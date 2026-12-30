@@ -238,7 +238,9 @@ again.
 Tasks lists the messages of the job's chats under headings that say whose each of them is
 ([The list](tasks.md#the-list)), and its link says to how many a reply is ready. A click on a
 message opens it in place, with what was said before it and after it, and with the button Open the
-chat where the reader found the address of the chat.
+chat where the reader found the address of the chat. What you promised in a meeting stands there as
+well ([What you promised in a meeting](tasks.md#what-you-promised-in-a-meeting)). Opened, it has a
+link to that moment of the meeting, and its button Not mine says that it is not yours to do.
 
 A reply that awaits you stands in the open task ([The reply](tasks.md#the-reply)), under what it
 rests on. A click on one of these places leads to that moment on the timeline, with the screen and
@@ -251,13 +253,14 @@ there when you open the task again, also where a newer reply has come meanwhile,
 you load the page again. While you type, nothing in the view moves: a line under the field says that
 something new has come, and it is shown when you leave the field.
 
-Four buttons stand under an open task. No reply needed and Done close it. A click makes such a
+Five buttons stand under an open task. No reply needed and Done close it. A click makes such a
 button ask, as in "Done?", and a second click closes the task, if it comes within three seconds and
 not within the first half second, so that a double click does not close one. I do it myself puts the
 task under Yours, and what you write in its chat sets it aside like any other. I wait for somebody
-asks for a name, and puts the task under You wait for until that person writes. Below them the page
-says which messages of that chat are for you, and a click on one of three buttons changes that for
-the messages that come from then on.
+asks for a name, and puts the task under You wait for until that person writes. The same as ... has
+you choose another open task that is about the same thing, and makes one line of the two. It is
+there where another task is open. Below them the page says which messages of that chat are for you,
+and a click on one of three buttons changes that for the messages that come from then on.
 
 Where your agent looks at the chats by itself, each message without a reply says why it has none,
 and above the list stands how many looks of the day are used, or since when no agent asks for work
@@ -352,19 +355,20 @@ lists what was changed of the job, the newest first, with the time and the way: 
 `command` for a command in a terminal, `program` for a program that holds the owner token, and
 `server` for the server, when it has built a download. There is a line for each task that was
 dismissed, done, taken or put to wait for somebody, or that a program closed because it needs no
-reply, for each reply that was asked for or called wrong, for each chat of which you said what
-counts there, for each setting of the job that was set or cleared, for each of its variables that
-was added, changed or removed, for each statement that was accepted, corrected, withdrawn or brought
-back, and for each download that was asked for, built, canceled or deleted. Statements that were
-accepted together have one line with their number, and so have replies whose words were forgotten,
-tasks of which it was forgotten what an agent had said, and the list of what agents have read when
-it is cleared. Each change of a piece of work has a line too, and the names that an agent gives to
-the time of a day have one together. A line names a task, a download and a piece of work by their
-numbers, a statement by its identifier and the others by their names, and holds no word of a task or
-of a statement, no title and no value. Without a job the command lists the changes of every job. It
-gives the newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its
-own, in which a deletion by the name of an application has an entry for each stretch that it took
-([Deleting a stretch](privacy.md#deleting-a-stretch)).
+reply, for each two that were joined and each that was parted again, for each reply that was asked
+for or called wrong, for each chat of which you said what counts there, for each setting of the job
+that was set or cleared, for each of its variables that was added, changed or removed, for each
+statement that was accepted, corrected, withdrawn or brought back, and for each download that was
+asked for, built, canceled or deleted. Statements that were accepted together have one line with
+their number, and so have replies whose words were forgotten, tasks of which it was forgotten what
+an agent had said, and the list of what agents have read when it is cleared. Each change of a piece
+of work has a line too, and the names that an agent gives to the time of a day have one together. A
+line names a task, a download and a piece of work by their numbers, a statement by its identifier
+and the others by their names, and holds no word of a task or of a statement, no title and no value.
+Without a job the command lists the changes of every job. It gives the newest 50, or as many as
+`--limit` says, up to 1000. What was deleted is in a list of its own, in which a deletion by the
+name of an application has an entry for each stretch that it took ([Deleting a
+stretch](privacy.md#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
 on both sides, run `jobos server page` on the server's computer and open the address it prints
@@ -390,14 +394,14 @@ typed, trimmed and watched to its end over a break, a file of a stretch, which w
 followed in the list, saved, canceled and deleted, the applications that were in front, with an
 invented day of 600 windows, and the view Computers, beside which a real recorder of a test picture
 was paused, resumed and stopped. The headings of the view Tasks, its buttons, what it says of the
-tasks that were set aside and of the looks of an agent, and the replies have run in Chrome without a
-window alone, with messages and replies that were made for the test: no agent wrote one, and none
-was pasted into a real chat. In Safari on macOS 27.2 the page signed in, and a script dismissed a
-task there with a button that the page had before these. Nobody has clicked one of them in a window
-yet, and none of this was tried on Windows. The page has not been tried through a forwarded port.
-The view Search has run without a window as well, in the same two browsers on Debian 13 and with
-recordings of made pages, whose words Tesseract had read. Nobody has searched the words of a real
-desktop with it yet.
+tasks that were set aside and of the looks of an agent, the replies and the promises have run in
+Chrome without a window alone, with messages, replies and statements that were made for the test: no
+agent wrote one, and none was pasted into a real chat. In Safari on macOS 27.2 the page signed in,
+and a script dismissed a task there with a button that the page had before these. Nobody has clicked
+one of them in a window yet, and none of this was tried on Windows. The page has not been tried
+through a forwarded port. The view Search has run without a window as well, in the same two browsers
+on Debian 13 and with recordings of made pages, whose words Tesseract had read. Nobody has searched
+the words of a real desktop with it yet.
 
 ## Saving a stretch with a command
 

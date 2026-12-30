@@ -23,7 +23,9 @@ so does `--clear` with the word of another option.
 
 `--read-meetings on` has the daily pass of the job's agent read each new meeting for what was
 decided, promised and left open. It is off until you turn it on ([What was decided and
-promised](memory.md#what-the-jobs-agent-writes-and-finds)).
+promised](memory.md#what-the-jobs-agent-writes-and-finds)). What you promised there also stands on
+the list of your tasks ([What you promised in a
+meeting](tasks.md#what-you-promised-in-a-meeting)).
 
 `--name-work on` has the daily pass of the job's agent give the time of each day its names, as
 pieces of work with their hours. It is off until you turn it on ([Having your agent name

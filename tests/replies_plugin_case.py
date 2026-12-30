@@ -21,6 +21,8 @@ PASS, OTHER = Execution("jobos-evening"), Execution("jobos-other")
 class Case(statements_plugin_case.Case, rests_case.Case):
     def setUp(self):
         super().setUp()
+        # The note of each list says otherwise that it has no promises of meetings.
+        self.store.job_settings.change("acme", {"read_meetings": True}, "command")
         # The plugin keeps what it gave out for as long as its process lives.
         tasks.GIVEN.clear()
         self.addCleanup(tasks.GIVEN.clear)

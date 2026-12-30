@@ -58,7 +58,7 @@ its own. A session started afterward has fifteen tools:
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
 | `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
 | `jobos_name_work` | gives the time of a day that has no name yet to pieces of work, and in a chat changes what an agent has named, as you ask for it |
-| `jobos_tasks` | what others ask of you in your work chats: the open messages, those that are yours to answer first, or one of them with the talk around it, the reply that is there, and what is known of the matter |
+| `jobos_tasks` | what others ask of you in your work chats and what you promised in meetings: the open ones, those that are yours to do first, or one of them with the talk around it, the reply that is there, and what is known of the matter |
 | `jobos_settle` | stores what comes of such a message: a reply for you to send, what has to be known for one, that none is needed, or what is to be done; it sends nothing |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
@@ -452,7 +452,8 @@ has the pass also read the meetings for what was decided, promised and left open
 are written ([What the job's agent writes and
 finds](memory.md#what-the-jobs-agent-writes-and-finds)). This is off until you turn it on, because
 it takes more of your agent's model each day. With it the message at the end of a run says how many
-statements wait to be accepted.
+statements wait to be accepted. What you promised there stands on the list of your tasks from then
+on ([What you promised in a meeting](tasks.md#what-you-promised-in-a-meeting)).
 
 ```
 jobos server job set acme --name-work on
@@ -577,13 +578,15 @@ agent stores the new draft, or what you said of the task.
 
 For a draft the agent is given the message and the talk around it: up to 25 messages from before it
 and those that came since, each cut to its first 600 characters. Beside them stand what else is open
-with the same people, the notes and statements that have to do with the matter, how you write ([What
-you set for a job](job.md#what-you-set-for-a-job)), and earlier drafts with what you said of them or
-sent in their place. That is at most 20,000 characters in all, and the agent can look for more in
-the meetings and on the screens. What JobOS takes for a password or a key is left out of the
-messages first, and so is the value of a variable of the job whose name ends in `PASSWORD`, `TOKEN`,
-`SECRET` or `KEY`. The rest goes to the provider of the agent's model ([What is recorded, and where
-it goes](privacy.md#what-is-recorded-and-where-it-goes)).
+with the same people, the ten newest things on the list that [you promised in a
+meeting](tasks.md#what-you-promised-in-a-meeting) to anybody, the notes and statements that have to
+do with the matter, how you write ([What you set for a job](job.md#what-you-set-for-a-job)), and
+earlier drafts with what you said of them or sent in their place. That is at most 20,000 characters
+in all, and the agent can look for more in the meetings and on the screens. What JobOS takes for a
+password or a key is left out of the messages first, and so is the value of a variable of the job
+whose name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY`. The rest goes to the provider of the
+agent's model ([What is recorded, and where it
+goes](privacy.md#what-is-recorded-and-where-it-goes)).
 
 The agent is told to name what a draft rests on, with a quote of each thing. The server looks up
 every quote. It refuses a draft with a quote that does not stand where the agent says, one that

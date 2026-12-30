@@ -68,10 +68,12 @@ tools and nothing else. Do its steps in this order.
    run, read it whole with `jobos_transcript`. Then give `jobos_add_statements` what the
    job will need to know later, in one call with the meeting's `id` and `whole`: what was
    decided, what has to hold, what somebody promised or is to do by when, and what stayed
-   open. Take what matters, no more than twelve for one meeting. Where nothing of the kind
-   was said, give an empty list, so that the meeting counts as read. Quote the transcript
-   word for word, also where a word was misheard, and put it right in the text. Where one
-   is refused, give it once more with the words as they stand there, and then leave it.
+   open. Take what matters, no more than twelve for one meeting. What the person promised or
+   is to do has `me` as its `whose` and stands on the list of their tasks from then on, so
+   write each such thing once. Where nothing of the kind was said, give an empty list, so
+   that the meeting counts as read. Quote the transcript word for word, also where a word
+   was misheard, and put it right in the text. Where one is refused, give it once more with
+   the words as they stand there, and then leave it.
 
 7. **Then look at what JobOS set aside.** Ask `jobos_tasks` with `list` set to `answered`.
    Where it gives none, go on. Where it answers that the pass is set to work without the

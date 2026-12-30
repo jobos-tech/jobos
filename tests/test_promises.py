@@ -416,6 +416,10 @@ class BesideAMessage(Case):
 
 
 class WhoIsTold(Case):
+    def setUp(self):
+        super().setUp()
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+
     def test_the_icon_counts_it_like_every_other_one_that_is_the_persons(self):
         self.looked_for()
         self.assertEqual(telling.for_the_icon(self.store, "acme", self.now)["front"], 0)

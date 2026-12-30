@@ -158,7 +158,7 @@
       <h2 id="tasks-head">Tasks</h2>
       <button type="button" id="again" class="quiet">Look again</button>
     </div>
-    <p class="hint">What others wrote to you in this job's chats. Open a message to read it whole, with what was said before it and after it, and the reply where your agent has written one. You answer in the chat itself: JobOS sends nothing.</p>
+    <p class="hint">What others wrote to you in this job's chats, and what you promised in its meetings. Open a message to read it whole, with what was said before it and after it, and the reply where your agent has written one. You answer in the chat itself: JobOS sends nothing.</p>
     <div id="failing" class="failing"></div>
     <p id="awaited" class="said" role="status" aria-live="polite"></p>
     <p id="unopened" class="trouble" role="alert"></p>
@@ -170,6 +170,7 @@
       </div>
       <ul id="aside-tasks" class="tasks"></ul>
     </div>
+    <p id="promises" class="hint channels" hidden>Promises in meetings are not on this list. <code id="read-meetings"></code> has the daily pass find them.</p>
     <p id="channels" class="hint channels" hidden>JobOS reads your chats. Channels are not read.</p>
     <div id="reported" class="reported" hidden>
       <h3>What the readers reported</h3>

@@ -419,8 +419,8 @@ class TheWordsOfASetting(unittest.TestCase):
             READING,
             "The daily pass then reads each new meeting of this job that lasts two hours at most "
             "for what was decided, promised and left open, and writes statements that wait for you "
-            "to accept them. It takes more of your agent's model each day, which the view AI usage "
-            "counts."))
+            "to accept them. What you promised is on the list of your tasks from then on. It takes "
+            "more of your agent's model each day, which the view AI usage counts."))
 
     def test_the_sentence_about_the_naming_of_work_says_what_it_reads_and_costs(self):
         self.assertEqual((KINDS["name_work"].words, KINDS["name_work"].about), (

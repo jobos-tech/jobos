@@ -49,6 +49,10 @@ class CommandCase(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.store.add_job("acme", "Acme Ltd")
         self.store.add_job("globex")
+        # Under each list it stands otherwise that it has no promises of meetings. Written like this
+        # it leaves no line in the record of changes.
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO job_settings VALUES ('acme', 'read_meetings', 'on', 5.0, 1)")
         # The identifiers are set, so that the two computers stand in another order by
         # their identifiers than by their names.
         with mock.patch.object(store_module.secrets, "token_hex",

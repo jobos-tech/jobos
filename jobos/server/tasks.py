@@ -159,7 +159,8 @@ _UNSEEN = ("not_named", "short")
 _PLACE = ("why", "own_message", "was")
 """The columns that say of a task that is off the list how it came there."""
 _BOTH = ("dismissed", "done")
-"""Why a promise is closed with the message that it belongs to: the person's own word on both."""
+"""Why a promise is closed with the message that it belongs to. The person says so, or an agent or a
+package that acts for them. A look and the daily pass can say neither of a task that is open."""
 _SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "lost_at")
 """The columns that hold what an agent or the person said of a task."""
 WORKING_DAYS = 1
@@ -1308,8 +1309,8 @@ class Tasks:
         its state, what is said of its place (`_PLACE`) and for whom the person waits, and keeps
         what is said of itself. A part that is closed by itself is part of nothing any more, unless
         `part_of` is given: the next reply to the other one would open it again. A promise that is
-        part of this one leaves the list with it at the person's own word alone (`_BOTH`). Where
-        anything else takes this one off, the promise stays, as a task of its own.
+        part of this one is closed with it where this one was dismissed or is done (`_BOTH`). Where
+        anything else takes this one off the list, the promise stays, as a task of its own.
         """
         if state not in STATES or not columns.keys() <= {*_PLACE, *_SAID}:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")

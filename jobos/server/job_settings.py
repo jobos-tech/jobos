@@ -138,8 +138,8 @@ KINDS = {
         "the reading of meetings for statements", "--read-meetings", False, bool,
         "The daily pass then reads each new meeting of this job that lasts two hours at most for "
         "what was decided, promised and left open, and writes statements that wait for you to "
-        "accept them. It takes more of your agent's model each day, which the view AI usage "
-        "counts.", switch=True),
+        "accept them. What you promised is on the list of your tasks from then on. It takes more "
+        "of your agent's model each day, which the view AI usage counts.", switch=True),
     "name_work": Kind(
         "the naming of each day's work", "--name-work", False, bool,
         "The daily pass then says which pieces of work the day went to, and the view Work and your "

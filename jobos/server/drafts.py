@@ -367,8 +367,9 @@ def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
     Each task is one that the look still has to settle, and not one that the person has seen to
     meanwhile. What is the same thing (`same_as`) is open with somebody who asks in this look, as
     `rests.given` names it there: the messages of one person could otherwise have what somebody else
-    asked taken off the list. The word that a person says of a reply is kept already when a look
-    begins, so none is taken from here.
+    asked taken off the list. A promise that is part of no other task is open with anybody, and no
+    look takes one off the list (`Tasks.put`). The word that a person says of a reply is kept
+    already when a look begins, so none is taken from here.
 
     What the look was given is held against the conversation for every outcome, once: a group that
     never rests would get no reply otherwise. The second time it is taken as it is, and a reply says
@@ -383,7 +384,8 @@ def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
             raise Refused(409, "not_yours",
                           f"Task {task['id']} is none of those that this look still has to settle.")
     for other in found[len(its):]:
-        if other["state"] in ("aside", "closed") or not any(
+        promised = promises.is_one(other) and other["part_of"] in (None, *(one["id"] for one in its))
+        if other["state"] in ("aside", "closed") or not promised and not any(
                 addressing.alike(task["author"], name) for task in its
                 for name in (other["author"], other["whom"])):
             raise Refused(409, "not_yours", f"Task {other['id']} is not open with anybody who asks "

@@ -4,6 +4,7 @@
 import json
 import unittest
 
+from tests import documents
 from tests.promises_case import CREW, noted
 from tests.test_server_tasks_cli import QUOTED, when
 from tests.test_tasks_reply_cli import Replied
@@ -172,6 +173,57 @@ class TheSame(Promised):
                             (("--same", "99"), "no task of that number")):
             with self.subTest(words=words):
                 self.assertIn(said, self.refused("task", "acme", str(number), *words))
+
+
+class Guide(Promised):
+    def setUp(self):
+        super().setUp()
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+
+    def test_the_example_of_the_guide_is_what_the_command_prints(self):
+        """With the number that such a task can have there."""
+        self.promise()
+        heading, line, blank, last = self.printed("tasks", "acme").splitlines()
+        self.assertEqual((heading, blank, last), ("Yours", "", "Times are acme's clock, UTC."))
+        self.assertIn(f"\n```\n{heading}\n{line.replace('   1  ', '  14  ', 1)}\n```\n",
+                      documents.read("docs/tasks.md"))
+
+    def test_the_sentence_of_the_guide_is_the_one_under_the_list(self):
+        self.assertIn(f"\n```\n{NoneOnTheList.SAYS}\n```\n", documents.read("docs/tasks.md"))
+
+
+class NoneOnTheList(Promised):
+    SAYS = ("Promises in meetings are not on this list. `jobos server job set acme --read-meetings on` "
+            "has the daily pass find them.")
+
+    def setUp(self):
+        super().setUp()
+        self.reads(False)
+
+    def reads(self, on: bool) -> None:
+        self.store.job_settings.change("acme", {"read_meetings": on}, "command")
+
+    def last(self, *words: str) -> list[str]:
+        """The last two lines of a list."""
+        return self.printed("tasks", "acme", *words).splitlines()[-2:]
+
+    def test_the_list_says_so_once_where_no_agent_looks_for_them(self):
+        self.assertEqual(self.last(), ["", self.SAYS])
+        self.filed()
+        self.assertEqual(self.last(), ["", self.SAYS])
+        self.assertEqual(self.printed("tasks", "acme").count("Promises"), 1)
+        self.reads(True)
+        self.assertNotIn(self.SAYS, self.last())
+
+    def test_it_says_nothing_of_that_where_there_is_one_or_another_list_is_asked_for(self):
+        asked = self.filed()
+        for words in (("--state", "new"), ("--state", "closed"), ("--state", "aside"), ("--json",)):
+            with self.subTest(words=words):
+                self.assertNotIn("Promises", self.printed("tasks", "acme", *words))
+        number = self.promise()
+        self.assertNotIn(self.SAYS, self.last())
+        self.kept.same("acme", asked, number)
+        self.assertNotIn(self.SAYS, self.last())
 
 
 if __name__ == "__main__":

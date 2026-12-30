@@ -11,6 +11,7 @@ OWNER = "the owner's token"
 class Requested(Case):
     def setUp(self):
         super().setUp()
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
         self.listening()
 
     def get(self, path: str = "") -> dict:
@@ -39,12 +40,27 @@ class Answers(Requested):
 
     def test_an_agent_is_given_both_with_as_chat(self):
         number = self.promise()
-        answer = self.get("?as=chat&state=open")
-        self.assertEqual([(one["id"], one["text"]) for one in answer["tasks"]],
-                         [(number, CREW["text"])])
+        [one] = self.get("?as=chat&state=open")["tasks"]
+        self.assertEqual((one["id"], one["text"]), (number, CREW["text"]))
+        self.assertEqual(one["promised"]["where"],
+                         "meeting of Saturday 2026-03-14 10:25, not checked by the person")
         given = self.get(f"/{number}?as=chat")
         self.assertEqual(([one["text"] for one in given["tasks"]], given["seen"]),
                          ([CREW["text"]], None))
+
+    def test_a_plugin_that_knows_no_promise_reads_the_time_of_it_as_that_of_a_message(self):
+        """It is the plugin of before in a gateway that was not started again since the update, and
+        makes a time of the `message` of each task."""
+        self.promise()
+        for query, given in (("?as=chat", str(int(self.noted["at"] * 1000))),
+                             ("", self.noted["id"])):
+            with self.subTest(query=query):
+                self.assertEqual([one["message"] for one in self.get(query)["tasks"]], [given])
+
+    def test_the_list_says_whether_the_meetings_are_read(self):
+        for on in (False, True):
+            self.store.job_settings.change("acme", {"read_meetings": on}, "page")
+            self.assertEqual({self.get(query)["read_meetings"] for query in ("", "?as=chat")}, {on})
 
     def test_a_statement_that_is_no_promise_is_in_neither(self):
         self.said(SIGNS)
@@ -68,6 +84,19 @@ class Refuses(Requested):
                 status, answer = self.post(f"tasks/{number}/{change}", body)
                 self.assertEqual((status, answer["error"]), (409, "not_allowed"))
         self.assertEqual((self.table("tasks"), self.table("changes")), before)
+
+    def test_a_reply_of_a_package_which_can_say_that_it_is_done(self):
+        """As `docs/passes.md` has it. That one is never `new` it says as well."""
+        number = self.promise()
+        self.assertEqual(self.get("?state=new")["tasks"], [])
+        result = {"writer": "package", "tasks": [number], "outcome": "reply", "text": "Here it is.",
+                  "seen": self.get(f"/{number}?as=chat")["seen"]}
+        status, answer = self.post("tasks/settle", result)
+        self.assertEqual((status, answer["error"]), (409, "not_allowed"))
+        self.assertEqual(self.of(number), {"state": "yours", "why": None})
+        status, answer = self.post("tasks/settle",
+                                   {"writer": "package", "tasks": [number], "outcome": "done"})
+        self.assertEqual((status, self.of(number)), (200, {"state": "closed", "why": "done"}))
 
     def test_to_open_one_whose_statement_is_withdrawn(self):
         number = self.promise()

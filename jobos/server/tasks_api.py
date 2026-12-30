@@ -29,9 +29,11 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  (`Looks.today`), `not_sent`, of which tasks
                                                  the message could not be sent, `told`, which
                                                  the last message was about
-                                                 (`Looks.told_last`), and `last`, when
+                                                 (`Looks.told_last`), `last`, when
                                                  messages of the job were last read
-                                                 (`Tasks.last`). `standing` of a task says
+                                                 (`Tasks.last`), and `read_meetings`, the
+                                                 setting without which no promise of a
+                                                 meeting is found. `standing` of a task says
                                                  why no reply is there yet
                                                  (`Looks.standings`), as it does of one task.
                                                  With `as=chat` they are for an agent, without
@@ -162,7 +164,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
                      for task in kept.tasks(job, _asked(query, "state"))]
             beside = {"aside": kept.aside(job), "looks": store.looks.today(job, now),
                       "not_sent": store.looks.not_sent(job), "told": store.looks.told_last(job),
-                      "last": kept.last(job)}
+                      "last": kept.last(job),
+                      "read_meetings": store.job_settings.all(job)["read_meetings"]}
             if for_chat:
                 return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
                              "as": "chat"}

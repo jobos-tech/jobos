@@ -4,10 +4,12 @@ statement, and to an agent, which is given its words like those of a message."""
 import json
 import unittest
 
-from jobos.server import rests, tasks
+from jobos.server import drafts, rests, tasks
+from jobos.server.refused import Refused
 from tests import test_rests_secrets
 from tests.promises_case import ASKED, CREW, OTHER_CHAT, Case
 from tests.test_rests_secrets import PASSWORD, VALUE
+
 
 class OnTheList(Case):
     def test_it_says_where_it_was_promised_and_whether_the_person_has_seen_it(self):
@@ -66,7 +68,8 @@ class ToAnAgent(Case):
         number = self.promise()
         given = self.given(number)
         self.assertEqual(given["tasks"], [{
-            "number": number, "id": self.noted["id"], "author": "",
+            "number": number, "id": self.noted["id"],
+            "promised": "meeting of Saturday 2026-03-14 10:25, not checked by the person",
             "at": self.by.written(self.noted["at"], rests._TIME), "text": CREW["text"],
             "quote": "I'll send you the crew list"}])
         self.assertEqual((given["said"], given["seen"], given["drafts"], given["word"]),
@@ -97,8 +100,95 @@ class ToAnAgent(Case):
         """What else is open with these people."""
         asked, number = self.asks(), self.promise()
         self.settles(number, outcome="waiting", waits_for="Ada Example")
-        [one] = [one for one in self.given(asked)["open"] if one["number"] == number]
-        self.assertEqual(one["what"], CREW["text"])
+        [one] = self.given(asked)["open"]
+        self.assertEqual((one["number"], one["what"]), (number, CREW["text"]))
+
+
+class WhatElseIsOpen(Case):
+    """An agent that looks at a message can say that it is what the person promised."""
+
+    def test_the_promises_stand_among_what_is_open_and_an_agent_can_name_one(self):
+        """Behind what is open with the same people, and in their own words."""
+        self.looked_for()
+        number = self.promise()
+        self.settles(number, to_do="Mail the roster.", by="2026-03-20")
+        first = self.asks(self.now - 1773483300 - 60, "Which day is the count?", chat=OTHER_CHAT)
+        self.tasks.mine("acme", first)
+        asked = self.asks(self.now - 1773483300)
+        self.now += 120
+        look = self.looks()
+        given = drafts.for_look(self.store, self.data, "acme", look, self.by)
+        self.assertEqual(given["open"], [
+            {"number": first, "by": None, "what": "Which day is the count?"},
+            {"number": number, "by": "2026-03-20", "what": CREW["text"],
+             "promised": "meeting of Saturday 2026-03-14 10:25, not checked by the person"}])
+        self.settles(asked, writer="look", look=look, same_as=number, to_do="Send it.")
+        self.assertEqual(self.of(number, "part_of"), {"part_of": asked})
+
+    def test_a_look_can_name_the_one_that_belongs_to_its_own_message_already(self):
+        """The person has said so before the agent does."""
+        self.looked_for()
+        number, asked = self.promise(), self.asks(self.now - 1773483300)
+        self.tasks.same("acme", asked, number)
+        self.now += 120
+        look = self.looks()
+        drafts.for_look(self.store, self.data, "acme", look, self.by)
+        self.settles(asked, writer="look", look=look, same_as=number, to_do="Send it.")
+        self.assertEqual((self.of(number, "part_of"), self.of(asked, "to_do")),
+                         ({"part_of": asked}, {"to_do": "Send it."}))
+
+    def test_a_look_names_no_promise_that_is_not_open_there(self):
+        """One that belongs to what somebody else asked goes with that, and one that is done is on no
+        list."""
+        self.looked_for()
+        theirs = self.asks(self.now - 1773483300 - 60, chat=OTHER_CHAT, author="Dora Example")
+        self.tasks.mine("acme", theirs)
+        number, done = self.promise(), self.promise({**CREW, "text": "Send Ada the names."})
+        self.tasks.same("acme", theirs, number)
+        self.tasks.close("acme", done, "done")
+        asked = self.asks(self.now - 1773483300)
+        self.now += 120
+        look = self.looks()
+        self.assertEqual(drafts.for_look(self.store, self.data, "acme", look, self.by)["open"], [])
+        for other in (number, done):
+            with self.subTest(other=other):
+                with self.assertRaises(Refused) as caught:
+                    self.settles(asked, writer="look", look=look, same_as=other, to_do="Send it.")
+                self.assertEqual((caught.exception.code, self.of(number, "part_of")),
+                                 ("not_yours", {"part_of": theirs}))
+
+    def test_each_kind_has_ten_at_the_most_the_newest_first(self):
+        numbers = [self.promise({**CREW, "text": f"Send Ada list {number}."}) for number in range(12)]
+        others = [self.asks(60 + number, f"Is it list {number}?", chat=f"19:{number}@thread.v2")
+                  for number in range(12)]
+        self.assertEqual([one["number"] for one in self.given(self.asks(300))["open"]],
+                         [*others[:1:-1], *numbers[:1:-1]])
+
+    def test_it_says_where_each_was_made_and_leaves_out_what_the_person_has_checked(self):
+        asked, number = self.asks(), self.promise()
+        self.statements.accept("acme", [self.noted["id"]], "page")
+        self.write(person=True, day="2026-03-20", statements=[
+            {"kind": "action", "whose": "me", "text": "Send Ada the names."}])
+        self.assertEqual([one["promised"] for one in self.given(asked)["open"]],
+                         ["noted for 2026-03-20", "meeting of Saturday 2026-03-14 10:25"])
+        self.assertEqual([one["number"] for one in self.given(asked)["open"]][1:], [number])
+
+    def test_one_that_is_part_of_the_message_is_known_whatever_its_words_are(self):
+        """The person has said that it is the same thing. It is not open beside it."""
+        asked = self.asks(text="Did it go out yet?")
+        number = self.promise()
+        self.assertEqual(self.given(asked)["known"], [])
+        self.tasks.same("acme", number, asked)
+        given = self.given(asked)
+        self.assertEqual((given["open"], given["known"]), ([], [{
+            "from": "statement", "id": self.noted["id"], "text": CREW["text"],
+            "quote": "I'll send you the crew list", "at": "Saturday 2026-03-14 10:41"}]))
+
+    def test_what_is_known_by_its_words_as_well_stands_there_once(self):
+        asked, number = self.asks(text="Is the crew list for Friday there?"), self.promise()
+        for _ in ("by its words", "by the task it belongs to as well"):
+            self.assertEqual([one["id"] for one in self.given(asked)["known"]], [self.noted["id"]])
+            self.tasks.same("acme", number, asked)
 
 
 class WhatIsSecret(test_rests_secrets.Case, Case):
@@ -112,7 +202,9 @@ class WhatIsSecret(test_rests_secrets.Case, Case):
             self.assertIn("Send Ada the password: [password left out]", json.dumps(given))
             self.assertNotIn(PASSWORD, json.dumps(given))
             self.assertNotIn(VALUE, json.dumps(given))
-        self.assertEqual(listed[0]["promised"]["title"], "password: [password left out]")
+        self.assertEqual((listed[0]["promised"]["title"], listed[0]["promised"]["where"]), (
+            "password: [password left out]",
+            "document password: [password left out]"))
 
 
 if __name__ == "__main__":

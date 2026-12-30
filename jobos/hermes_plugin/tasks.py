@@ -2,7 +2,8 @@
 comes of it.
 
 A reader delivers the messages of the chats, and the server makes a task of each one that asks
-something of the person. `tell` lists the tasks, or gives one whole: the message with the talk
+something of the person. What they promised in a meeting is one as well, without a message and so
+without a reply. `tell` lists the tasks, or gives one whole: the message with the talk
 around it, where the task stands, the reply that is there, and what is known of the matter. `settle`
 stores what comes of one, such as a reply. Nothing here sends anything to anybody: the person does.
 
@@ -33,6 +34,18 @@ LISTS = {"open": "Nothing is open.", "answered": "Nothing was set aside in the l
 """The lists that can be asked for, each with what is said of one that has nothing."""
 
 NEVER_READ = "No chat of this job was read yet, so nobody knows what was asked there."
+
+NO_PROMISES = "Promises in meetings are not on this list: the reading of meetings is off."
+"""What is said of a list that has none because no agent looks for them. Without it the person would
+be told that they promised nothing."""
+
+PROMISE = ("Nobody wrote this. The person promised it, where `promised` says, and no reply to it can be "
+           "stored. Do it with them. Of the outcomes of jobos_settle it takes `to_do`, `waiting`, "
+           "`taken`, `done` and `open`.")
+"""What is said of one task that is a promise."""
+
+MEMORY = "memory"
+"""The server's word for where such a task is from."""
 
 FIRST = ("you", "nobody", "agent", "other")
 """Who has a task, by the server's word for it, in the order of the list. Those that the person has
@@ -94,7 +107,7 @@ OLDER = ("This JobOS server does not hand the tasks of a job to an agent yet. `j
 
 GIVEN: dict[tuple[str, str, int], str] = {}
 """What the server said of a conversation as it was when a task of it was given, the newest last: by
-the chat of the agent, the job and the number of the task."""
+the chat of the agent, the job and the number of the task. Of a promise it said nothing."""
 
 MOST_GIVEN = 500
 """How many of them are kept."""
@@ -168,12 +181,15 @@ def _list(server: Server, clock: Clock, which: str) -> dict:
         if room < 0:
             break
         told.append(one)
+    # An older server does not say whether meetings are read.
+    without = [NO_PROMISES] if which == "open" and found.get("read_meetings") is False \
+        and not any(one.get("promised") for one in found["tasks"]) else []
     if found["last"] is None:
-        return {"tasks": told, "note": NEVER_READ}
+        return {"tasks": told, "note": " ".join([NEVER_READ, *without])}
     # What the person answers to a message of JobOS can leave its number out. An older server does
     # not say what that was about.
     last = {"last": found["told"]} if found.get("told") else {}
-    said = [f"The chats were last read on {clock.written(found['last'], TIME)}."]
+    said = [f"The chats were last read on {clock.written(found['last'], TIME)}.", *without]
     if len(told) < len(ones):
         said.insert(0, f"There is no room here for {len(ones) - len(told)} more.")
     elif not ones:
@@ -182,12 +198,14 @@ def _list(server: Server, clock: Clock, which: str) -> dict:
 
 
 def _entry(one: dict, clock: Clock) -> dict:
-    """A task as a list has it. The id of a message is the time at which it was sent."""
-    own = one["own"]
+    """A task as a list has it. The id of a message is the time at which it was sent. A promise has
+    none, and says where it was made, as does the message of somebody who asks for the same."""
+    own, promised = one["own"], one.get("promised") or {}
     return _kept({
         "task": one["id"], "from": one["author"],
         "chat": one["title"] if one["title"] != one["author"] else "",
-        "sent": clock.written(int(one["message"]) / 1000, TIME),
+        "sent": one.get("source") != MEMORY and clock.written(int(one["message"]) / 1000, TIME),
+        "promised": promised.get("where"),
         "asks": one["what"] or one["text"] or NO_WORDS, **_stands(one), "what": None,
         "reply": _cut(one["draft"] or ""),
         "wrote": own and {"sent": clock.written(own["sent"] / 1000, TIME), "text": own["text"]}})
@@ -229,9 +247,10 @@ def _whole(settings: dict, server: Server, clock: Clock, number: int) -> dict:
     beside = {"drafts": [_kept({"label": one["label"], "text": one["text"],
                                 "stands_nowhere": one["loose"]}) for one in found.pop("drafts")],
               "rests_on": resting(found.pop("rests_on"))}
-    told = _sent_back(found) | _kept(beside)
+    promise = any("promised" in one for one in found["tasks"])
+    told = _sent_back(found) | _kept(beside) | ({"note": PROMISE} if promise else {})
     # Once all of it is there: an agent that is told of a failure instead was not given the talk.
-    _keep(settings, server.job, numbers, was)
+    _keep(settings, server.job, numbers, was or "")
     return told
 
 
@@ -287,9 +306,11 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     body |= {"writer": "look", "look": look} if look else {
         "writer": settings.get("writer", "unattended")}
     if body.get("outcome") == "reply" and not look:
-        body["seen"] = seen(settings, server.job, numbers)
-        if body["seen"] is None:
+        was = seen(settings, server.job, numbers)
+        if was is None:
             raise No(NOT_GIVEN.format(", ".join(map(str, numbers))))
+        # A promise has no conversation, and the server says that no reply can go there.
+        body |= {"seen": was} if was else {}
     if isinstance(body.get("rests_on"), list):
         body["rests_on"] = [_timed(one, clock) for one in body["rests_on"]]
     try:

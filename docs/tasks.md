@@ -9,6 +9,7 @@ party, and the second half of the page says what that puts on your computer.
 
 - [The list](#the-list)
   - [The reply](#the-reply)
+  - [What you promised in a meeting](#what-you-promised-in-a-meeting)
   - [Why there is no reply yet](#why-there-is-no-reply-yet)
   - [What is set aside, and the way back](#what-is-set-aside-and-the-way-back)
   - [What counts in one chat](#what-counts-in-one-chat)
@@ -21,7 +22,8 @@ for you, what asks nothing and what you seem to have answered is set aside: it i
 list with the reason, and you can bring it back. JobOS never types into a chat and never sends. Your
 agent drafts a reply when you ask it to, and by itself where you have [switched that
 on](agents.md#replies-that-come-by-themselves). You send it. JobOS reads your chats. The channels of
-a team are not read.
+a team are not read. What you promised in a meeting stands on the same list ([What you promised in a
+meeting](#what-you-promised-in-a-meeting)).
 
 The reader works in your own Google Chrome, in one tab that stays behind yours, and reads Microsoft
 Teams on the web, at the hosts of its commercial service, `teams.cloud.microsoft` and
@@ -196,6 +198,61 @@ One reply can answer several messages, and two people can ask the same. One of t
 then, and the others leave the list. The one that leads names them under `Also part of this task`,
 and each of them says which one leads. `jobos server task acme 13 --mine` makes such a part a task
 of its own again.
+
+### What you promised in a meeting
+
+You say in a meeting "I'll send you the crew list", and your agent, or you yourself, write it down
+as a statement ([What was decided and promised](memory.md#what-was-decided-and-promised)). One of
+the kind `commitment` or `action` that is yours also stands on this list, until you say that it is
+done:
+
+```
+Yours
+  14  yours  you promised it  meeting of 2026-03-14 10:03  Send Ada the crew list by Friday noon.  not checked by you
+```
+
+The words are those of the statement. When you correct it, the list has the new ones. `not checked
+by you` stands there until you accept the statement. `jobos server task acme 14` shows what was
+said, and on the page a link leads to that moment of the meeting.
+
+```
+jobos server task acme 14 --done
+jobos server statement correct acme s_90ffd1c27b5e --whose Ada
+```
+
+The first takes the line off the list and leaves the statement as it is, because you did promise it.
+The second says that it is Ada's, and the line goes with that. It goes as well when you withdraw or
+remove the statement, and it is there again when you take the correction or the withdrawal back. The
+page has a button for each, Done and Not mine. The second of them names nobody else.
+
+Somebody can ask you in a chat for what you promised in a meeting. That is one line then. Your agent
+joins the two where it sees that they are the same thing, and you can do so yourself:
+
+```
+jobos server task acme 14 --same 12
+jobos server task acme 14 --not-same
+```
+
+The message stays on the list, because it has the chat, and says `you promised it too`. Of two
+messages the older one stays. When you say of the message that it is done or needs no reply, the
+promise is closed with it. Where the message leaves the list in another way, for example because you
+wrote in that chat, the promise is a line of its own again: that you wrote does not show that you
+have done it. What was to be done with either of them stays with that one, and `jobos server task
+acme 14` still shows the promise by itself. The second command parts them.
+
+No agent looks at a promise by itself, and there is no reply to one. You can take it up with your
+agent in a chat: "let's do 14".
+
+The daily pass of your agent finds the promises in your meetings once you have it read them ([What
+the job's agent writes and finds](memory.md#what-the-jobs-agent-writes-and-finds)). That is off
+until you turn it on. While it is off and no promise is on the list, this stands under it:
+
+```
+Promises in meetings are not on this list. `jobos server job set acme --read-meetings on` has the daily pass find them.
+```
+
+What was written down before the server had this list of promises has no line on it. It is in the
+memory alone.
 
 ### Why there is no reply yet
 

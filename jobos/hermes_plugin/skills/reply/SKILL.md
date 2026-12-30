@@ -66,10 +66,11 @@ order.
    beside it, say what under `to_do` and until when under `by`. Where they ask for a thing, that
    holds also if it was promised before. Where they only ask what was said or decided, a promise of
    which the reply tells is no `to_do`. If another number under `open` is the same thing, name it
-   under `same_as`. If it is refused, nothing was stored. Put right what the answer names, and store
-   it once more: a quote with the words as they stand there, or a reply without what rests on it;
-   and `missing` in the place of a reply that held a password or a key. If the conversation went on
-   meanwhile, read what is new under `said` and begin again at step 3.
+   under `same_as`, also one with `promised`, which the person said in a meeting that they would do.
+   If it is refused, nothing was stored. Put right what the answer names, and store it once more: a
+   quote with the words as they stand there, or a reply without what rests on it; and `missing` in
+   the place of a reply that held a password or a key. If the conversation went on meanwhile, read
+   what is new under `said` and begin again at step 3.
 
 8. **End a look with the one word Done,** when no number is `left`. What was stored needs no second
    look, and nobody reads the answer of such a run: the person gets what you stored, from JobOS

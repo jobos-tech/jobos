@@ -19,6 +19,10 @@ still open. Each of them is a statement, and has a kind:
 | `action` | what somebody is to do next |
 | `fact` | what else holds for the job |
 
+What you promised and what you are to do next also stand on the list of your tasks, until you say
+there that they are done ([What you promised in a
+meeting](tasks.md#what-you-promised-in-a-meeting)).
+
 A statement from a meeting or a document rests on a quote, the words there that it was made from.
 The server looks for these words in the transcript or in the document before it writes the statement
 down, and refuses one whose words do not stand there. So you can read for each what was really said.

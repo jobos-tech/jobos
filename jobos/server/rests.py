@@ -50,7 +50,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, digest, promises, screen_text, scrub, statements,
+from jobos.server import (addressing, clock, digest, promises, screen_text, scrub, statements,
                           text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
@@ -530,14 +530,17 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
     - `tasks`: the messages that are to be answered, in the order in which they were sent, each with
       the `number` of its task. They have `WORDS` characters together. Of several long ones each is
       cut to an equal share. A promise stands there in the words of its statement, with what was
-      said as the `quote`, and has nothing under `said`.
+      said as the `quote` and, in the place of an author, with where it was `promised`. It has
+      nothing under `said`.
     - `said`: the talk before and after them in the same order, each message with whether it is the
       person's `own`: the newest `BEFORE` from before the first task, and all from then on. Each has
       `EACH` characters and all together have `WORDS`. The oldest are left out first.
-    - `open`: what else is open with these people: `number`, `what` is asked and `by` which day.
-    - `known`: statements and notes in which a word of the messages stands by which one can tell
-      them (`_telling`): where a reply can have it `from`, the `id`, the `text` or the title of a
-      note, a `quote`, and `at` which moment that was said, or the note last written.
+    - `open`: what else is open with these people, and then what the person has promised to
+      anybody: `number`, `what` is asked or promised, `by` which day, and where it was `promised`.
+    - `known`: the promises that are part of these tasks, and the statements and notes in which a
+      word of the messages stands by which one can tell them (`_telling`): where a reply can have
+      it `from`, the `id`, the `text` or the title of a note, a `quote`, and `at` which moment that
+      was said, or the note last written.
     - `style`: what the person says about how they write.
     - `changed`: a `reply` that an agent wrote to another task, beside the `word` with which the
       person sent it back and the time `at` which they did, or beside what they `sent` in its place.
@@ -558,11 +561,12 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
     place = [whole[0][key] for key in ("source", "conversation")]
     newest = store._one("SELECT MAX(id) AS id FROM messages WHERE job = ? AND source = ? "
                         "AND conversation = ? AND waiting = 0", (job, *place))["id"]
-    asked = [{"number": one["id"], **_message(one["asked"] or _promise(one))} for one in whole
+    known = secrets(store, job)
+    asked = [{"number": one["id"], **_message(one["asked"] or _promise(one)),
+              **(_promised(one, known, by) if promises.is_one(one) else {})} for one in whole
              if [one["source"], one["conversation"]] == place]
     others = [one for one in _messages(store, job, whole[0])
               if one["id"] not in {its["id"] for its in asked}]
-    known = secrets(store, job)
     said = _clean(sorted(asked + others, key=lambda one: one["id"]), known)
     asked = [one for one in said if "number" in one]
     [title] = _cleaned([whole[0]["title"]], known)
@@ -581,9 +585,9 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
     for key, ones in (
             ("tasks", _asked(asked, room, by)),
             ("said", talk[:latest]),
-            ("open", _open(store, job, tasks, {one["author"] for one in asked}, known)),
-            ("known", _known(store, job, " ".join(scrub.unmarked(one["text"]) for one in asked),
-                             by)),
+            ("open", _open(store, job, tasks, {one["author"] for one in asked}, known, by)),
+            ("known", _joined(whole, _known(store, job, " ".join(
+                scrub.unmarked(one["text"]) for one in asked), by), by)),
             ("changed", _sent_back(store, job, place, tasks, known, by)
              + _changed(store, job, place, known)),
             ("said", talk[latest:])):
@@ -603,9 +607,14 @@ def listed(store: Store, job: str, tasks: list[dict], most: int) -> list[dict]:
 
     A message is looked at whole and with those before it, as `given` looks at it, and cut then. A
     password can stand behind the message that names it, and the half of a key is no key by the
-    rule. Nothing else of its chat is read, which can have thousands of messages."""
-    known = secrets(store, job)
-    return [_listed(store, job, task, known, most) for task in tasks]
+    rule. Nothing else of its chat is read, which can have thousands of messages.
+
+    `promised` has one key more, `where`, which says that in words. The `message` of a promise is
+    the time at which it was said, as the identifier of a message is the one at which that was
+    sent. A plugin that knows no promise reads it as a time, and would end on another word with
+    the whole list."""
+    known, by = secrets(store, job), clock.of(store, job)
+    return [_listed(store, job, task, known, most, by) for task in tasks]
 
 
 def replies(store: Store, job: str, written: list[dict]) -> list[dict]:
@@ -622,15 +631,18 @@ def replies(store: Store, job: str, written: list[dict]) -> list[dict]:
             for one in written]
 
 
-def _listed(store: Store, job: str, task: dict, known: Collection[str], most: int) -> dict:
+def _listed(store: Store, job: str, task: dict, known: Collection[str], most: int,
+            by: Clock) -> dict:
     row = store._one("SELECT * FROM tasks WHERE id = ?", (task["id"],))
     told = {**task, **{key: _cleaned([task[key]], known)[0] for key in SAID_OF_IT if task[key]},
             "text": _cut(_words(store, job, row, known), most)}
     for name in ("author", "title"):
         told[name] = _cut(told[name], NAME)
-    if task.get("promised"):
-        title = _cleaned([task["promised"]["title"] or ""], known)[0]
-        told["promised"] = {**task["promised"], "title": _cut(title, NAME) or None}
+    if said := task.get("promised"):
+        told["promised"] = {**said, "title": _title(said, known) or None,
+                            "where": _promised(task, known, by)["promised"]}
+        if promises.is_one(task):
+            told["message"] = str(int(said["at"] * 1000))
     if task["own"]:
         wrote = _clean(_messages(store, job, row, row["own_message"]), known)
         # One that the person has deleted since is not among them.
@@ -695,8 +707,9 @@ def _talk(said: list[dict], by: Clock) -> Iterator[dict]:
 
 def _told(message: dict, room: int, by: Clock) -> dict:
     """A message as an agent is given it, with `room` characters of what can be read of it."""
-    told = {"id": message["id"], "author": _cut(message["author"], NAME),
-            "at": by.written(message["at"], _TIME)}
+    whose = {"promised": message["promised"]} if "promised" in message else \
+        {"author": _cut(message["author"], NAME)}
+    told = {"id": message["id"], **whose, "at": by.written(message["at"], _TIME)}
     for part in _PARTS:
         text = _cut(message[part], room)
         room -= len(text)
@@ -710,20 +723,39 @@ def _told(message: dict, room: int, by: Clock) -> dict:
 
 
 def _open(store: Store, job: str, tasks: list[int], people: Iterable[str],
-          known: Collection[str]) -> list[dict]:
-    """What is open with these people beside the `tasks`, the newest first."""
-    found = [task for task in store.tasks.tasks(job, "open") if task["id"] not in tasks
-             and any(addressing.alike(person, name) for person in people
-                     for name in (task["author"], task["whom"]))]
+          known: Collection[str], by: Clock) -> list[dict]:
+    """What is open beside the `tasks`, the newest first: with these people, and then what the
+    person has promised. Nobody can tell to whom, and one of these can be what is asked now."""
+    others = [task for task in store.tasks.tasks(job, "open") if task["id"] not in tasks]
+    theirs = [task for task in others if any(
+        addressing.alike(person, name) for person in people
+        for name in (task["author"], task["whom"]))]
+    owed = [task for task in others if promises.is_one(task) and task not in theirs]
     return [{"number": task["id"], "by": task["by"],
-             "what": _cut(" ".join(_what(store, job, task, known).split()), LINE)}
-            for task in found[:OPEN]]
+             "what": _cut(" ".join(_what(store, job, task, known).split()), LINE),
+             **_promised(task, known, by)} for task in (*theirs[:OPEN], *owed[:OPEN])]
+
+
+def _promised(task: dict, known: Collection[str], by: Clock) -> dict:
+    """`promised`, where the person promised what a task is about, and that they have not checked it
+    where that is so. Nothing for a task of which there is no such statement."""
+    if not (said := task.get("promised")):
+        return {}
+    place = promises.where({**said, "title": _title(said, known)},
+                           lambda moment: by.written(moment, _TIME))
+    return {"promised": place if said["standing"] == "accepted" else
+            f"{place}, not checked by the person"}
+
+
+def _title(said: dict, known: Collection[str]) -> str:
+    """The title of the document of a promise, without what is secret in it."""
+    return _cut(_cleaned([said["title"] or ""], known)[0], NAME)
 
 
 def _what(store: Store, job: str, task: dict, known: Collection[str]) -> str:
     """What is asked in a task, as an agent said it and else as the message has it, which is looked
-    at with those before it."""
-    if told := task["what"] or task["to_do"]:
+    at with those before it. A promise is told by its own words."""
+    if (told := task["what"] or task["to_do"]) and not promises.is_one(task):
         return _cleaned([told], known)[0]
     return _words(store, job, store._one("SELECT * FROM tasks WHERE id = ?", (task["id"],)), known)
 
@@ -753,9 +785,7 @@ def _known(store: Store, job: str, text: str, by: Clock) -> list[dict]:
                 quote = one["quote"] or ""
                 if statements.stands(wanted, statements.words(f"{one['text']}\n{quote}")):
                     times[one["id"]] += 1
-                    found[one["id"]] = one["at"], {
-                        "from": "statement", "id": one["id"], "text": one["text"],
-                        "quote": _cut(quote, SIDE)}
+                    found[one["id"]] = one["at"], _stated(one["id"], one)
             for note in store.notes.listed(job, [word], limit=ASKED, whole=True)[0]:
                 piece = statements._Piece(list(enumerate(note["text"].splitlines())))
                 at = next(statements._each(wanted, piece.words), None)
@@ -769,6 +799,21 @@ def _known(store: Store, job: str, text: str, by: Clock) -> list[dict]:
             return [{**found[one][1], "at": by.written(found[one][0], _TIME)}
                     for one in first[:KNOWN]]
     return []
+
+
+def _joined(whole: list[dict], known: list[dict], by: Clock) -> Iterable[dict]:
+    """What is known, and before it the promises that are part of these tasks. The person or an
+    agent has said that they are the same thing, which no word of the message has to show."""
+    parts = [{**_stated(part["message"], part["promised"]),
+              "at": by.written(part["promised"]["at"], _TIME)}
+             for one in whole for part in one["parts"] if part.get("promised")]
+    return {one["id"]: one for one in (*parts, *known)}.values()
+
+
+def _stated(identifier: str, said: Any) -> dict:
+    """A statement under `known`, without the moment at which it was made."""
+    return {"from": "statement", "id": identifier, "text": said["text"],
+            "quote": _cut(said["quote"] or "", SIDE)}
 
 
 def said_of_replies(store: Store, job: str, place: Iterable[str],

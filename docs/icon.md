@@ -90,12 +90,12 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
   and on the server, as `jobos client delete --last 15m` does. No question comes after the click.
   The first line of that menu says what goes: a recording holds five minutes and goes as a whole, so
   some minutes before those that you chose can go with them. It cannot be undone.
-- **2 tasks of acme are yours** says how many messages of your work chats wait for you in the job
-  acme, and opens the server's page at them ([Tasks](tasks.md)). The reader of your chats gets the
-  number from the server once a minute, and it does not change while the menu is open. The item is
-  missing where nothing waits for you, where the reader is off, and once the server has given no
-  number for ten minutes. If the server is another computer, the item names that one, and a click on
-  it does nothing.
+- **2 tasks of acme are yours** says how many messages of your work chats and how many of your
+  promises wait for you in the job acme, and opens the server's page at them ([Tasks](tasks.md)).
+  The reader of your chats gets the number from the server once a minute, and it does not change
+  while the menu is open. The item is missing where nothing waits for you, where the reader is off,
+  and once the server has given no number for ten minutes. If the server is another computer, the
+  item names that one, and a click on it does nothing.
 - **Open the page of today** opens the server's page in your browser, at the timeline of today. The
   server shows its page only to a browser on its own computer. If your recordings go to another
   computer, the menu names that one in the place of this item. On a computer that other people have

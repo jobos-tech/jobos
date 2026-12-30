@@ -485,6 +485,10 @@ The message of your colleague and its task stay, and so do how and when a reply 
 command names these tasks before it asks. Where you remove a single note or statement, the replies
 that rest on it lose their words as well.
 
+What you promised in a meeting stands on the list of your tasks in the words of its statement and
+has none of its own. Its line is closed when the statement goes, and what your agent said of it goes
+as well, with the reply to a message that is one line with it.
+
 The words of a reply and what was said of a task also go by themselves, 90 days after the task was
 closed. The server looks for such tasks when it starts and once an hour.
 

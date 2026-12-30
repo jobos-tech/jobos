@@ -248,7 +248,8 @@ function emptied() {
   empty(byId("failing"));
   empty(byId("events"));
   byId("reported").hidden = true;
-  byId("channels").hidden = true;
+  byId("channels").hidden = byId("promises").hidden = true;
+  byId("read-meetings").textContent = "";
   byId("awaited").textContent = "";
   byId("unopened").textContent = "";
   byId("looks").textContent = "";
@@ -353,6 +354,11 @@ async function heard(found) {
   put(byId("looks"), used());
   reported(answers[0].events, name);
   byId("channels").hidden = !answers[0].readers.length;
+  /* Nobody would miss them otherwise: no agent looks for them. */
+  byId("promises").hidden = found.read_meetings || shown.some(function (task) {
+    return task.promised;
+  });
+  put(byId("read-meetings"), "jobos server job set " + page.job().slug + " --read-meetings on");
   put(awaited, shown.length ? "" : !answers[0].readers.length ? SAYS.nothing_read
     : SAYS.nothing_open + (found.last === null ? ""
       : " The last message was read " + at(found.last) + "."));

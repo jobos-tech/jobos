@@ -187,6 +187,30 @@ class Changed(Promised):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Corrected(Promised):
+    STEPS = SHOWN + """
+    await open(<one>);
+    await change();
+    one("#again").click();
+    await sleep(600);
+    seen.one = promise(<one>);
+    seen.line = lineOf(<one>);
+    """
+
+    @classmethod
+    def filed(cls):
+        super().filed()
+        cls.changes = iter([lambda: cls.store.statements.correct(
+            "acme", cls.of["one"], {"text": "Send Ada the roster."}, "command")])
+
+    def test_a_correction_shows_in_the_open_task_and_adds_no_button(self):
+        one = self.seen["one"]
+        self.assertEqual((one["words"], one["labels"], one["buttons"], self.seen["line"][2:]), (
+            ["Send Ada the roster."], ["in the words:"], ["Done", "Not mine", WAITS],
+            ["Send Ada the roster.", ""]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class TheSame(Promised):
     """The person says that a message is about what they promised, and takes that back."""
 
@@ -291,6 +315,39 @@ class TheSame(Promised):
 
     def test_there_is_no_such_button_where_no_other_task_is_open(self):
         self.assertEqual(self.seen["alone"], ["Done", "Not mine", WAITS])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NoneOnTheList(Promised):
+    STEPS = SHOWN + """
+    function none() {
+      return visible(one("#promises")) && one("#promises").textContent;
+    }
+    async function again() {
+      await change();
+      one("#again").click();
+      await sleep(600);
+      return none();
+    }
+    seen.off = none();
+    seen.noted = await again();
+    seen.closed = await again();
+    seen.reads = await again();
+    """
+
+    @classmethod
+    def filed(cls):
+        cls.of = {}
+        cls.ask(5, "Can you send me the crew list?", chat=NORTH, title="Ben Sample")
+        cls.changes = iter([
+            lambda: cls.promise("one"), lambda: cls.tasks.close("acme", cls.one, "done"),
+            lambda: cls.store.job_settings.change("acme", {"read_meetings": True}, "command")])
+
+    def test_the_list_says_so_where_no_agent_looks_for_them_and_there_is_none(self):
+        says = ("Promises in meetings are not on this list. jobos server job set acme "
+                "--read-meetings on has the daily pass find them.")
+        self.assertEqual([self.seen[key] for key in ("off", "noted", "closed", "reads")],
+                         [says, False, says, False])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

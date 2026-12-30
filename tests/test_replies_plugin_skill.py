@@ -115,7 +115,7 @@ class TheSkill(unittest.TestCase):
             tools = {name for name in named if name.startswith("jobos_")} - {"jobos_"}
             self.assertLessEqual(tools, {name for name, _ in EVERY_TOOL})
         given = {"tasks", "said", "open", "known", "word", "before", "style", "changed", "comes",
-                 "left", "alone", "reply"}
+                 "left", "alone", "reply", "promised"}
         takes = {"choices", "rests_on", "to_do", "by", "same_as"}
         outcomes = {"missing", "nothing"}
         self.assertLessEqual(takes, set(SETTLE))

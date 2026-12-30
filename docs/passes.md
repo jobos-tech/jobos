@@ -229,7 +229,9 @@ A refusal is an answer too: for a job that does not exist the status is 404, and
 The top of [`jobos/server/app.py`](../jobos/server/app.py) lists the requests.
 [`notes.py`](../jobos/server/notes.py), [`tasks_api.py`](../jobos/server/tasks_api.py) and
 [`text_api.py`](../jobos/server/text_api.py) beside it say what those for notes, for tasks and for
-the words on the screens take. No request adds a meeting or a task. A pass can store
+the words on the screens take. No request adds a meeting or a message. A statement of something that
+the person promised also puts a line on the list of their tasks ([What you promised in a
+meeting](tasks.md#what-you-promised-in-a-meeting)). A pass can store
 [the reply to a message](#the-reply-to-a-message), and close a task.
 
 The owner's token goes with every request, and it opens every recording of every job. The server
@@ -260,6 +262,10 @@ to see to two things itself:
 Each message that somebody else sent in a chat that a computer of the job reads is a
 [task](tasks.md). A pass can write the reply to it, and the person finds that on the server's page.
 JobOS sends nothing. The person does, or does not.
+
+What the person promised in a meeting is a task as well. Its `source` is `memory`, and in the place
+of the `message` it has the identifier of a statement. It is never `new`. A pass can store that it is
+`done`. A reply to it is refused with 409 `not_allowed`, because no chat waits for one.
 
 `GET /v1/owner/jobs/acme/tasks?state=new` lists the tasks that nobody has looked at. With `?as=chat`
 behind the number of one, the answer has what a reply needs: the message under `tasks`, the talk

@@ -127,6 +127,17 @@ def told(said: sqlite3.Row | None, whole: bool = False) -> dict | None:
     return found | ({key: said[key] for key in ("text", "quote")} if whole else {})
 
 
+def where(said: Any, written: Callable[[float], str]) -> str:
+    """Where a promise comes from: the meeting by when it began, or by when the words were said
+    where there is no meeting any more, the document by its title, or the day for which it was
+    noted. `said` is what `told` gives, and `written` writes a moment."""
+    if said["source"] == "document":
+        return f"document {said['title']}" if said["title"] else "document that is gone"
+    if said["source"] == "day":
+        return f"noted for {said['day']}"
+    return f"meeting of {written(said['at'] if said['began'] is None else said['began'])}"
+
+
 def follow(tasks: Any, db: sqlite3.Connection, job: str, identifier: str, at: float) -> None:
     """Bring the line of a statement to what the statement is now, in the transaction that has
     written or changed it. `tasks` is the `Tasks` of the records. A change of something that does

@@ -81,6 +81,10 @@ PROMISED = "you promised it"
 """What stands in the place of whoever asks where nobody does, and with it at a message about the
 same thing."""
 
+NOT_READ = ("Promises in meetings are not on this list. `jobos server job set {} --read-meetings on` "
+            "has the daily pass find them.")
+"""What stands under a list that can have no such promise, because no agent looks for them."""
+
 UNREAD = "not checked by you"
 """What is said of a promise that an agent has noted and that the person has not accepted yet."""
 
@@ -194,6 +198,7 @@ def _tasks(args: argparse.Namespace) -> int:
         looks = store.looks.today(args.job, now)
         asks = None if looks["asked_at"] is None else store.looks.asks(args.job, now)
         unsent = store.looks.not_sent(args.job)
+        reads = store.job_settings.all(args.job)["read_meetings"]
         if asks is not None:
             stands = store.looks.standings(args.job, now)
             found = [{**task, "standing": stands.get(task["id"])} for task in found]
@@ -227,11 +232,17 @@ def _tasks(args: argparse.Namespace) -> int:
             _say(f"The message{'s about the tasks' if others else ' about task'} "
                  f"{', '.join(others) + ' and ' if others else ''}{last} could not be sent. "
                  "The command hermes send --list shows the places.")
+    if state == "open" and not reads and not any(task.get("promised") for task in found):
+        _say()
+        _say(NOT_READ.format(args.job))
     if state == "aside" and found:
         _say()
         _say(f"`jobos server task {args.job} ID --mine` opens one of them again.")
         if any(task["own"] for task in found):
             _say_whose(by)
+    if any(map(promises.is_one, found)) and by.said():
+        _say()
+        _say_whose(by)
     return 0
 
 
@@ -377,14 +388,8 @@ def _promise(job: str, task: dict, by: clock.Clock) -> None:
 
 
 def _where(said: dict, by: clock.Clock) -> str:
-    """Where a promise comes from, in the words of the page: the meeting by when it began, or by
-    when the words were said where there is no meeting any more, the document by its title, or the
-    day for which it was noted."""
-    if said["source"] == "document":
-        return f"document {_line(said['title'])}" if said["title"] else "document that is gone"
-    if said["source"] == "day":
-        return f"noted for {said['day']}"
-    return f"meeting of {_when(said['at'] if said['began'] is None else said['began'], by)}"
+    """Where a promise comes from, on one line."""
+    return _line(promises.where(said, lambda moment: _when(moment, by)))
 
 
 def _say_looks(task: dict, stopped: str, command: str) -> None:

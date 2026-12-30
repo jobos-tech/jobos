@@ -183,6 +183,10 @@ class TimesCase(CommandCase):
         with mock.patch.object(store_module.secrets, "token_hex", side_effect=["ab1200000001"]):
             super().setUp()
         self.store._connection.execute("PRAGMA synchronous = OFF")
+        # Under its tasks a job says otherwise that no promise of a meeting is looked for. It is
+        # written into the records past the command, so that no change is noted.
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO job_settings VALUES ('acme', 'read_meetings', 'on', 5.0, 1)")
         self.asked = []
         for patch in (mock.patch.object(engines, "_importable", lambda name: True),
                       mock.patch.object(text_engines, "_version", lambda package: "3.10.1"),
