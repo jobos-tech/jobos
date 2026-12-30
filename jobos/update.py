@@ -1259,6 +1259,8 @@ class _Finish:
     def refresh_entries(self) -> None:
         """The entries of `jobos connect` name the Python of the JobOS that made them. One that
         starts another JobOS is left to that one, as a role is."""
+        if why := connect.not_all(self.dirs):
+            self.fails(why)
         for entry in connect.entries(self.dirs):
             with self.trying(f"the entry `{entry.name}` in the settings of "
                              f"{connect.AGENTS[entry.agent].name} could not be brought up to date"):

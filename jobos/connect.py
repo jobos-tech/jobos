@@ -485,15 +485,46 @@ def entries_file(dirs: paths.Dirs) -> Path:
     return dirs.state / "agent-entries.json"
 
 
+def _held(dirs: paths.Dirs) -> list:
+    """What stands on the list, as it is there. Raises `NotDone` where the file cannot be read or
+    holds no list, because nothing tells then what was entered."""
+    path, nothing = entries_file(dirs), object()
+    try:
+        held = files.read_json(path, default=nothing)
+    except OSError as error:
+        why = (error.strerror or str(error)).rstrip(".")
+    else:
+        if isinstance(held, list):
+            return held
+        if held is nothing and not os.path.lexists(path):
+            return []
+        why = "it does not hold a list"
+    raise NotDone(f"JobOS's list of its entries in AI agents, {path}, cannot be used: {why}.")
+
+
 def entries(dirs: paths.Dirs) -> list[Entry]:
     """What JobOS has entered into the agents of this computer, the newest at the end. A list that
-    is missing or cannot be read is an empty one, and what is no entry in it is left out."""
+    is missing or cannot be used is an empty one, and what is no entry in it is left out: `not_all`
+    tells of both."""
     try:
-        listed = files.read_json(entries_file(dirs))
-    except OSError:
+        return [Entry(one["agent"], one["job"], one["file"], one["made"])
+                for one in _held(dirs) if _is_entry(one)]
+    except NotDone:
         return []
-    return [Entry(one["agent"], one["job"], one["file"], one["made"])
-            for one in (listed if isinstance(listed, list) else []) if _is_entry(one)]
+
+
+def not_all(dirs: paths.Dirs) -> str:
+    """Why `entries` does not tell all that JobOS has entered, in sentences with what a person can
+    do about it. Empty where it does."""
+    try:
+        if all(map(_is_entry, _held(dirs))):
+            return ""
+        why = (f"JobOS's list of its entries in AI agents, {entries_file(dirs)}, has something on "
+               "it that this JobOS does not know.")
+    except NotDone as error:
+        why = str(error)
+    return (f"{why} Take the entries whose names begin with `jobos-` out of the settings of your "
+            "AI agents yourself, and then delete the list.")
 
 
 def _is_entry(one: object) -> bool:
@@ -520,8 +551,12 @@ def _forget(dirs: paths.Dirs, entry: Entry) -> None:
 
 
 def _write(dirs: paths.Dirs, listed: list[Entry]) -> None:
-    if listed:
-        files.write_json(entries_file(dirs), [one._asdict() for one in listed], private=True)
+    """Have the list name these entries. What is none stays on it: a newer JobOS can know an agent
+    that this one does not. Raises `NotDone` as `_held` does."""
+    held = [one for one in _held(dirs) if not _is_entry(one)]
+    held += [one._asdict() for one in listed]
+    if held:
+        files.write_json(entries_file(dirs), held, private=True)
     else:
         files.remove(entries_file(dirs))
 
@@ -629,7 +664,7 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
     try:
         _forget(dirs, entry)
         left = []
-    except OSError as error:
+    except (NotDone, OSError) as error:
         left = [f"JobOS's list of its entries still has `{entry.name}`. {_why(entry, error)}"]
     if before is Stand.NONE and entry.job in listed:
         return Taken([f"There was no entry `{entry.name}` any more in {where}."], [], left)
@@ -649,7 +684,7 @@ class Entered(NamedTuple):
     kept: list[str]
     """Those that the person has changed or that start another JobOS."""
     left: list[str]
-    """Those that JobOS cannot take out."""
+    """Those that JobOS cannot take out, and that the list does not tell all (`not_all`)."""
     theirs: list[Entry]
     """Those among the kept that another JobOS with this home made, which finds them by the same
     list."""
@@ -660,6 +695,8 @@ def entered(dirs: paths.Dirs) -> Entered:
     before they agree. It looks into the settings and changes nothing. An entry that is no longer
     there is in none of these lists."""
     found = Entered([], [], [], [])
+    if why := not_all(dirs):
+        found.left.append(why)
     for entry in entries(dirs):
         agent = AGENTS[entry.agent]
         why = agent.unable()
@@ -905,6 +942,9 @@ def _disconnect(args: argparse.Namespace) -> int:
                   f"{agent.by_hand(f'jobos-{args.job}', agent.place())}.", file=sys.stderr)
             return 1
         known = [of(agent, args.job)]
+    if not known and (why := not_all(dirs)):
+        print(f"jobos: {why}", file=sys.stderr)
+        return 1
     if not known:
         jobs = ", ".join(sorted({one.job for one in every_one}))
         print(f"JobOS has entered the job {args.job} into no AI agent."
@@ -924,6 +964,8 @@ def _disconnect(args: argparse.Namespace) -> int:
 def _show(dirs: paths.Dirs) -> int:
     """Say which agents are here and what is entered in each, an entry on a line."""
     known, lines = entries(dirs), []
+    if why := not_all(dirs):
+        print(f"jobos: {why}", file=sys.stderr, flush=True)
     for agent in AGENTS.values():
         own = [_standing(dirs, one) for one in known if one.agent == agent.word]
         lines += [f"  {agent.word:{max(map(len, AGENTS))}}  {_capital(agent.name)}: {said}"

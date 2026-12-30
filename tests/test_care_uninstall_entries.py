@@ -275,6 +275,35 @@ class Stays(Entries):
         self.assertTrue(out.endswith("Nothing was removed. Once what stands above is put right, "
                                      "`jobos uninstall` goes on.\n"), out)
 
+    def test_all_of_them_and_the_tool_where_the_list_is_damaged(self):
+        """The entries start this JobOS, and nothing else tells where they are."""
+        self.enters("cursor")
+        file = connect.entries_file(self.dirs)
+        ours = json.loads(file.read_text(encoding="utf-8"))
+        for held, why in (("[{", ", cannot be used: it does not hold a list."),
+                          (json.dumps([ours[0] | {"agent": "another"}]),
+                           ", has something on it that this JobOS does not know.")):
+            with self.subTest(held):
+                file.write_text(held, encoding="utf-8")
+                said = (f"JobOS's list of its entries in AI agents, {file}{why} Take the entries "
+                        "whose names begin with `jobos-` out of the settings of your AI agents "
+                        "yourself, and then delete the list.")
+                _, out, _ = self.uninstall(answers=["n"])
+                self.assertIn(said, out)
+                lines = self.ends(status=1)
+                left = self.group(lines, "Could not be removed:")
+                self.assertEqual(left[0], said)
+                self.assertTrue(left[1].startswith(
+                    "The tool stays, so that `jobos uninstall` can go on once what is named here "
+                    "is put right. "), left)
+                self.assertIn(self.list_stays(), self.group(lines, "Kept:"))
+                self.assertEqual((self.became, file.read_text(encoding="utf-8")), ([], held))
+                self.assertIn("jobos-acme", self.servers("cursor"))
+        file.unlink()
+        self.leaves_a_log()
+        self.ends()
+        self.assertEqual(self.became, TOOL)
+
     @unittest.skipUnless(os.name == "posix" and os.geteuid(), "the rights of a directory")
     def test_the_list_alone_where_its_directory_takes_no_change(self):
         """The entry is out then, and the summary does not say that it is not."""

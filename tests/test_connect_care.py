@@ -168,6 +168,18 @@ class Update(care_update_support.Computer):
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(set(self.started_by().values()), {MOVED})
 
+    def test_a_damaged_list_is_said_and_the_entries_stay_as_they_are(self):
+        file, before = connect.entries_file(self.dirs), self.started_by()
+        file.write_text("[{", encoding="utf-8")
+        self.python = MOVED
+        status, _, err = self.run_command("--finish")
+        self.assertEqual(status, 1)
+        self.assertTrue(err.startswith(
+            f"jobos: JobOS's list of its entries in AI agents, {file}, cannot be used: it does not "
+            "hold a list. Take the entries whose names begin with `jobos-` out of "), err)
+        self.assertIn("jobos: the update is not finished. ", err)
+        self.assertEqual((self.started_by(), file.read_text(encoding="utf-8")), (before, "[{"))
+
 
 class Status(care_client_support.Computer):
     """`jobos client status` names what is on JobOS's list, and looks into no agent's file."""

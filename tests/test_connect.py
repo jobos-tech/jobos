@@ -933,9 +933,57 @@ class TheList(Account):
             with self.subTest(agent=agent):
                 status, _, err = self.jobos("connect", "acme", agent, "--yes")
                 self.assertEqual(status, 1)
-                self.assertIn("agent-entries.json cannot be used: ", err)
+                self.assertIn("agent-entries.json, cannot be used: ", err)
                 self.assertEqual(self.text(agent), SETTINGS[agent])
         self.assertEqual(self.calls(), [])
+
+    BY_HAND = ("Take the entries whose names begin with `jobos-` out of the settings of your AI "
+               "agents yourself, and then delete the list.\n")
+
+    def test_one_that_is_damaged_is_said_and_stays_as_it_is(self):
+        """It is all that JobOS knows of the entries, so a new one is not written over it."""
+        self.has("cursor", "vscode")
+        self.connected("cursor")
+        file, before = connect.entries_file(self.dirs), self.text("cursor")
+        cannot = (f"jobos: JobOS's list of its entries in AI agents, {file}, cannot be used: it "
+                  "does not hold a list.")
+        for held in ("", "[{", "{}", "null"):
+            with self.subTest(held):
+                file.write_text(held, encoding="utf-8")
+                status, out, err = self.jobos("connect")
+                self.assertEqual((status, err), (0, f"{cannot} {self.BY_HAND}"))
+                self.assertIn("nothing entered", out)
+                self.assertEqual(self.jobos("disconnect", "acme"),
+                                 (1, "", f"{cannot} {self.BY_HAND}"))
+                for agent in ("cursor", "vscode"):
+                    status, _, err = self.jobos("connect", "acme", agent, "--yes")
+                    self.assertEqual(status, 1)
+                    self.assertTrue(err.startswith(f"{cannot} The job acme was not entered. "), err)
+                self.assertEqual(file.read_text(encoding="utf-8"), held)
+                self.assertEqual((self.text("cursor"), self.text("vscode")),
+                                 (before, SETTINGS["vscode"]))
+        status, out, err = self.jobos("disconnect", "acme", "cursor")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual({*self.servers("cursor")}, {"files"})
+        file.unlink()
+        self.connected("vscode")
+        self.assertEqual(self.jobos("connect")[2], "")
+
+    def test_what_only_a_newer_jobos_knows_stays_on_it(self):
+        self.has("cursor", "vscode")
+        self.connected("cursor")
+        file = connect.entries_file(self.dirs)
+        [ours] = json.loads(file.read_text(encoding="utf-8"))
+        newer = ours | {"agent": "another"}
+        file.write_text(json.dumps([newer, ours]), encoding="utf-8")
+        self.connected("vscode")
+        self.assertEqual(self.noted(), [("cursor", "acme"), ("vscode", "acme")])
+        self.assertEqual(self.jobos("disconnect", "acme")[0], 0)
+        self.assertEqual(json.loads(file.read_text(encoding="utf-8")), [newer])
+        said = (f"jobos: JobOS's list of its entries in AI agents, {file}, has something on it "
+                f"that this JobOS does not know. {self.BY_HAND}")
+        self.assertEqual(self.jobos("connect")[2], said)
+        self.assertEqual(self.jobos("disconnect", "acme"), (1, "", said))
 
 
 class Together(Account):
