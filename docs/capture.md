@@ -278,10 +278,11 @@ if __name__ == "__main__":
 
 A file is named by the second in which it begins, and that is what every later question about a
 moment is answered from. A film begins with its first picture. So ffmpeg names it, in the moment in
-which it opens it, and it opens it when that picture has come, however long the feeder needed for
-it. The recorder puts the words for that behind the arguments of the module. One of them is
-`-fps_mode vfr`, or `-vsync vfr` for an ffmpeg before 5.1: without it ffmpeg would repeat pictures
-up to a fixed rate. A module that says one of the two itself keeps its own.
+which it opens it, and it opens it when that picture has come and the encoder is ready, however long
+the feeder needed for it. An encoder that is slow to open makes the name late by that time. The
+recorder puts the words for that behind the arguments of the module. One of them is `-fps_mode vfr`,
+or `-vsync vfr` for an ffmpeg before 5.1: without it ffmpeg would repeat pictures up to a fixed
+rate. A module that says one of the two itself keeps its own.
 
 In the first pass after each full five minutes of the clock the recorder starts a new writer, with
 a feeder of its own, and ends the one before it once the new one has begun its file. So two

@@ -928,6 +928,12 @@ start of the programs is too early by the time that the first picture takes. Tha
 a virtual display of X11 at rest and up to 2.7 with every processor at work, and on Windows 11 one
 film was 20 seconds off: while Windows shows a question of its own, no program has a picture.
 
+A film can still be named up to about two seconds late where the encoder of a graphics chip is slow
+to open, because ffmpeg opens the film only after that. On Windows that was so for 5 of 51 films
+with three recorders at work on one chip, and for each of six with every processor at work. A moment
+in such a film is answered with a picture from that much earlier, and a deletion by time that ends
+in those seconds does not reach the film.
+
 The film before goes on meanwhile, until nine seconds after the boundary at the most. The server
 finds no picture of a film later than ten seconds after the end of its period (`ring.LATE_SECONDS`),
 and a deletion by time would leave it. The new programs run on then, and what passes before their
