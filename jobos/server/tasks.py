@@ -812,11 +812,12 @@ class Tasks:
     def _settle(self, db, task: sqlite3.Row, why: str, at: float) -> int:
         """End what the person had to answer in a task. -> 1 if that closed it, else 0.
 
-        What is to be done beside the reply stays with the person. Where the reply that they
-        sent asks something back, they wait for whoever is to answer it. A part of another task
-        that is settled by itself is a task of its own then.
+        What is to be done beside the reply stays with the person, also where it was said of
+        another message that is part of the task. Where the reply that they sent asks something
+        back, they wait for whoever is to answer it. A part of another task that is settled by
+        itself is a task of its own then.
         """
-        if task["to_do"]:
+        if self._to_do(db, task):
             self.put(db, task["id"], "yours", at, part_of=None)
         elif why == "sent" and task["whom"]:
             self.put(db, task["id"], "waiting", at, whom=task["whom"], part_of=None)
@@ -864,12 +865,20 @@ class Tasks:
                     or not (to or addressing.two(chat, task["author"])) \
                     or task["state"] == "ready" and self._asked_since(db, task, message["id"]):
                 continue
-            if task["to_do"]:
+            if self._to_do(db, task):
                 self.put(db, task["id"], "yours", at)
             else:
                 self.put(db, task["id"], "aside", at, why="own_words",
                          own_message=message["id"], was=task["state"])
         return 0
+
+    @staticmethod
+    def _to_do(db, task: sqlite3.Row) -> bool:
+        """Whether there is something to do beside the reply to a task or to a message that is part
+        of it. A promise that is part of it stays by itself (`_promises_stay`)."""
+        return db.execute("SELECT 1 FROM tasks WHERE to_do != '' AND (id = ?1 OR part_of = ?1 "
+                          "AND source != ?2) LIMIT 1",
+                          (task["id"], promises.SOURCE)).fetchone() is not None
 
     def _asked_since(self, db, task: sqlite3.Row, until: str) -> bool:
         """Whether the author of a task's message asked something else in that conversation after it
@@ -1273,7 +1282,9 @@ class Tasks:
             return _task(self._found(job, first["id"]))
 
     def _apart(self, db, part: dict | sqlite3.Row, at: float) -> None:
-        """Make a part of a task a task of its own, as `same` says it of each."""
+        """Make a part of a task a task of its own, as `same` says it of each. A look that has it
+        with the other one would join the two again, and has it no more."""
+        self._moved(db, part["id"], at)
         state = "yours" if promises.is_one(part) else \
             "new" if part["state"] in ("ready", "working") else part["state"]
         self.put(db, part["id"], state, at, part_of=None)
@@ -1342,10 +1353,13 @@ class Tasks:
                            (identifier, *values.values()))
 
     def _promises_stay(self, db, identifier: int, at: float) -> None:
-        """Make the promises that are part of a task tasks of their own, which are the person's."""
-        for part in db.execute("SELECT id FROM tasks WHERE part_of = ? AND source = ?",
-                               (identifier, promises.SOURCE)).fetchall():
-            self.put(db, part["id"], "yours", at, part_of=None)
+        """Make the promises that are part of a task a task of their own, which is the person's.
+        They are the same thing without the message as well, so the first leads the others."""
+        first = None
+        for part, in db.execute("SELECT id FROM tasks WHERE part_of = ? AND source = ? "
+                                "ORDER BY id", (identifier, promises.SOURCE)).fetchall():
+            self.put(db, part, "yours", at, part_of=first)
+            first = first or part
 
     def _retire(self, db, identifier: int, at: float) -> None:
         """The draft of a task that awaited the person stops awaiting at this moment, and so

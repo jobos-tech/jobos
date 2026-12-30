@@ -157,6 +157,20 @@ class WhereItGoes(Same):
         self.assertEqual(self.of(first, "state", "part_of"),
                          {"state": "new", "part_of": self.asked_for})
 
+    def test_a_look_that_has_both_has_the_one_no_more_that_is_parted(self):
+        """It would join them again, against the word of the person."""
+        self.looked_for()
+        first, second = (self.asks(self.now - 1773483300 + place, text)
+                         for place, text in enumerate(("Which list is it?", "And whose names?")))
+        self.joins(first, second)
+        self.now += 120
+        look = self.looks()
+        self.assertEqual(self.look_at(look), [first, second])
+        self.joins(second, None)
+        self.assertEqual(self.store.looks.left(self.store.looks.of("acme", look)), [first])
+        self.assertEqual([self.of(task, "state", "part_of") for task in (first, second)], [
+            {"state": "working", "part_of": None}, {"state": "new", "part_of": None}])
+
     def test_the_work_on_a_promise_is_the_work_on_the_message_that_it_is_part_of(self):
         """An agent that asks for the promise is given that message with its reply."""
         self.settles(self.asked_for, outcome="reply")
@@ -172,6 +186,37 @@ class WhereItGoes(Same):
         self.assertIsNone(self.settles(self.number, outcome="taken")["to_send"])
         self.assertEqual([self.of(task, "state") for task in (self.asked_for, self.number)],
                          [{"state": "working"}] * 2)
+
+    def test_what_is_to_be_done_for_one_keeps_both_when_the_other_is_answered(self):
+        """It was said of the newer message, and the person has only written to the older one."""
+        newer = self.asks(90, "Can you count the names too?")
+        self.settles(newer, to_do="Count the names.")
+        self.joins(newer, self.asked_for)
+        self.answers()
+        self.assertEqual((self.of(self.asked_for, "state"), self.of(newer, "state", "to_do")),
+                         ({"state": "yours"}, {"state": "yours", "to_do": "Count the names."}))
+        self.answers(150, "Here it is.", quote=f"Ada Example\n{ASKED}")
+        self.assertEqual([self.of(task, "state", "part_of") for task in (self.asked_for, newer)], [
+            {"state": "yours", "part_of": None}, {"state": "yours", "part_of": self.asked_for}])
+
+    def test_what_is_to_be_done_for_a_promise_keeps_no_message(self):
+        """The promise is a line of its own once the message is answered."""
+        self.settles(self.number, to_do="Mail the roster.")
+        self.joins(self.asked_for, self.number)
+        self.answers()
+        self.assertEqual((self.open(), self.of(self.asked_for, "state")),
+                         ([self.number], {"state": "aside"}))
+
+    def test_promises_that_were_one_thing_with_a_message_are_one_line_without_it(self):
+        """The person would owe the same thing twice otherwise."""
+        others = [self.promise({**CREW, "text": text}) for text in ("The names.", "The roster.")]
+        for task in (*others, self.number):
+            self.joins(task, self.asked_for)
+        self.answers()
+        self.assertEqual((self.open(), [self.of(task, "state", "part_of")
+                                        for task in (self.number, *others)]), ([self.number], [
+            {"state": "yours", "part_of": None}, *[
+                {"state": "yours", "part_of": self.number}] * 2]))
 
     def test_messages_that_are_parted_wait_for_an_agent_where_they_had_one_reply(self):
         """That was a reply to both. The task that leads keeps it."""
