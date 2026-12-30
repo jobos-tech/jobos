@@ -8,6 +8,7 @@ Windows alone and use the real kernel; none of them reads the screen or the soun
 import array
 import contextlib
 import ctypes
+import functools
 import hashlib
 import io
 import json
@@ -829,14 +830,21 @@ class ScreenFeeder(unittest.TestCase):
                                  "the screen is out of reach: no device for this screen\n")
 
     def test_a_feeder_that_is_not_the_first_starts_such_a_program_again(self):
-        """Until the time is over that a screen may stay out of reach."""
-        starts = self.root / "starts"
+        """Until the time is over that a screen may stay out of reach. How long a real program takes
+        to start is the computer's to say, so that time is over here once it was started twice."""
+        starts, began = self.root / "starts", time.monotonic()
+
+        def clock():
+            twice = starts.exists() and starts.stat().st_size > 1
+            return began + 4 * twice        # a longer step is a computer that was asleep
+
         with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
-                mock.patch.object(shared, "FIRST_SECONDS", 0.1), \
-                mock.patch.object(shared, "LOST_SECONDS", 0.5):
+                mock.patch.object(shared, "LOST_SECONDS", 3.0), \
+                mock.patch.object(W, "feed_screen",
+                                  functools.partial(shared.feed_screen, clock=clock)):
             code = self.feed(grabbing(NO_DEVICE_BODY, starts), Pipe(), FAILS)
         self.assertEqual(code, W.NO_PICTURE)
-        self.assertGreater(starts.stat().st_size, 1, "the grabbing program was started once")
+        self.assertEqual(starts.stat().st_size, 2)
         self.assertEqual(self.said.getvalue(),
                          "the screen is out of reach: no device for this screen\n")
 

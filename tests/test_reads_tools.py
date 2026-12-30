@@ -11,7 +11,7 @@ from unittest import mock
 
 from jobos import files, hermes
 from jobos.hermes_plugin import tools
-from jobos.server import clock, reads, run
+from jobos.server import app, clock, reads, run
 from tests import text_search_case
 from tests.care_records_case import P
 from tests.said_case import Meetings
@@ -32,10 +32,21 @@ class Case(Meetings, Served):
     recorded, shown = text_search_case.Case.recorded, text_search_case.Case.shown
 
     def setUp(self):
-        # The server writes its lines at once, and not within a second.
-        patch = mock.patch.object(reads, "start", functools.partial(reads.start, soon=0.01))
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.answered, handle = [], app.Handler._handle
+
+        def handles(request, method):
+            self.answered.append(request)
+            try:
+                handle(request, method)
+            finally:
+                self.answered.remove(request)
+
+        for patch in (
+                # The server writes its lines at once, and not within a second.
+                mock.patch.object(reads, "start", functools.partial(reads.start, soon=0.01)),
+                mock.patch.object(app.Handler, "_handle", handles)):
+            patch.start()
+            self.addCleanup(patch.stop)
         super().setUp()
         self.studio, self.texts = self.laptop, self.store.screen_text
 
@@ -49,7 +60,12 @@ class Case(Meetings, Served):
 
     def lines(self):
         """The agent and the word of each line that the server wrote since this was last asked. A
-        search that is asked for here is written after them all, and is not among them."""
+        search that is asked for here is written after them all, and is not among them. The server
+        notes what it gave once its answer has gone, so nothing is asked for before it is at no
+        request any more."""
+        until = time.monotonic() + 30
+        while self.answered and time.monotonic() < until:
+            time.sleep(0.001)
         running = files.read_json(self.dirs.state / "server.json")
         connection = http.client.HTTPConnection(running["host"], running["port"], timeout=30)
         self.addCleanup(connection.close)

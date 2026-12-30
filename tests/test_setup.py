@@ -10,6 +10,7 @@ import errno
 import io
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -63,9 +64,14 @@ elif sys.argv[1:3] == ["config", "get"]:
 
 
 def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    """A port of this computer at which nobody listens. It is below those that a system gives to
+    whoever asks for any port, which begin at 32768 or higher: another test can be given such a one
+    before the server has it, and keep it for as long as it runs."""
+    while True:
+        port = random.randrange(20000, 32768)
+        with socket.socket() as probe, contextlib.suppress(OSError):
+            probe.bind(("127.0.0.1", port))
+            return port
 
 
 def clock_time(seconds, form):
@@ -268,10 +274,9 @@ class Computer(unittest.TestCase):
     def serve(self, dirs=None):
         """Run a server, as the system or a person in another terminal would start it.
 
-        The port it listens on was chosen when the test began. Until the server has it, the
-        system can give it to another program, and other runs of these tests on the same
-        computer ask for ports all the time. Such a program has it for a moment, so a start
-        that finds the address taken is made again."""
+        The port it listens on was chosen when the test began. Until the server has it, another
+        run of these tests on the same computer can choose it as well and have it for a moment,
+        so a start that finds the address taken is made again."""
         dirs, deadline = dirs or self.dirs, time.monotonic() + 30
         self.served = True
         while True:
