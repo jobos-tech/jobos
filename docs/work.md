@@ -242,11 +242,12 @@ command lists them with their numbers.
   a table can stand among what is not counted. If you worked then, put that time into its piece of
   work. It counts from then on, because you say so.
 - **What you leave out of the recording, as time.** While the recording leaves something out, such
-  as your password manager ([What is left out of the recording](leave-out.md)), the time counts, and
-  the list says of it that `something that is not recorded could be seen`. Nobody can say whether
-  you sat there. On Windows and on Linux with X11 that is so for as long as the picture is gray,
-  whatever you do beside that window. So a password manager that stays open while you are away
-  counts as time as well.
+  as your password manager ([What is left out of the recording](leave-out.md)), the time counts.
+  Where that was so for half of a stretch or more, the list says of it that `something that is not
+  recorded could be seen`. Of a stretch with less of it, the list names the window as ever. Nobody
+  can say whether you sat there. On Windows and on Linux with X11 it is so for as long as the
+  picture is gray, whatever you do beside that window. So a password manager that stays open while
+  you are away counts as time as well.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
 - **Time that is not read, as a whole.** Whoever reads a long page changes no window, and only the
