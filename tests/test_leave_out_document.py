@@ -48,7 +48,7 @@ class TheDocument(commands.Computer):
         self.assertEqual(front.TITLE_SECONDS, 2)
         self.assertIn("refuses words with fewer than three characters", text)
         self.assertEqual(leave_out.SHORTEST, 3)
-        for words in re.findall(r"such as `(\S+)`: while a page has no title yet", text):
+        for words in re.findall(r"such as `(\S+)`, because they write the address", text):
             leave_out.add_words(self.dirs, words)
         page = commands.window("chrome.exe", "Chrome",
                                title="www.examplebank.com/next - Google Chrome")

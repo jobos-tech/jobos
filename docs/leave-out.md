@@ -147,11 +147,12 @@ These things are recorded all the same, the ones first that matter most:
   The window of the file has a title of its own.
 
 On the way from one page of a site to the next a browser can show the old page for as long as the
-new one takes, with the address of the new one in the title. So a window stays left out for two
+new one takes, and the title of the old one has gone by then. So a window stays left out for two
 seconds after the words have gone from its title. When you leave the site, you miss the first two
-seconds of what comes then. Where a site is slower than that, put a part of its address on the list
-as well, such as `examplebank.com`: while a page has no title yet, Chrome and Edge write its address
-there.
+seconds of what comes then. Where a page takes longer than that, the old one is recorded from the
+third second on, until the title of the new one is there. In Chrome and Edge a part of the address
+on the list prevents that, such as `examplebank.com`, because they write the address where a page
+has no title yet. Firefox writes only its own name there.
 
 JobOS refuses words with fewer than three characters. It also refuses the name of a browser, which
 can stand in the title of all of its windows, and what stands in the title of JobOS's own page.

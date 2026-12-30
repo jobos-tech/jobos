@@ -1183,6 +1183,10 @@ film stands still until the filter leaves it out. A menu of the browser has no t
 whose it is, so the menus are missing until half a second after the last private window has gone.
 The sound of the browser goes on, because macOS leaves out the sound of whole applications alone.
 
+A window of any application that has words of the list in its title is left out in the same way, by
+itself. The words mostly come into a window that the filter lets through. So the picture is gray
+until another filter leaves that window out.
+
 The browsers under `events` are asked by an Apple Event which of their windows are private
 (`Events.swift`). macOS lets a program do that once the person has allowed it, for each browser by
 itself, in a window of macOS that has a sentence of JobOS's in it. The list has these browsers there
@@ -1327,6 +1331,20 @@ starts the grabbing program anew: nothing that a program hands over is older tha
 thread looks ten times a second besides, for a window that comes and goes while the feeder waits.
 What cannot be told counts as something to leave out, as on a Mac.
 
+A window that is left out for its title stays so for two seconds in all once the words have gone
+from there (`front.TITLE_SECONDS`, in the helper `Judge.titleSeconds`). On the way to the next page
+of a site Chrome and Edge put the address of that page into the title at once, and show the old page
+until the new one is there. Firefox does the same with its own name in the title. Where the title of
+the new one came 1.5 seconds later, the film of an X display had the old page for 0.6 to 0.8 seconds
+before this rule. A page that takes longer than the two seconds is not covered by it. The looks on
+Windows, X11 and GNOME do not say which window is which, so there the rule holds for every window in
+sight of that application, and on a Mac for the window with that number.
+
+Words and titles are compared in one form, in which small and capital letters and the characters
+that Unicode counts as equal are the same (`front.comparable`). The words get it when the list is
+written, and a title when a look has it. While no words are on the list no title is gone through.
+The helper has to give the same answers for the cases in `tests/front_cases.json`.
+
 The desktop itself and the task bar or the panels are windows too. On Windows they are those of the
 Explorer, which is also the file manager, and in MATE the desktop is a window of the file manager
 Caja. They are always in sight, and nobody can close them. So a look has them for what they cover,
@@ -1336,9 +1354,9 @@ the mouse. With the file manager on the list its windows with files are left out
 filter takes everything of the Finder out of the picture, also the icons on the desktop, and the
 picture goes on.
 
-A console program has a window on Windows also while a terminal shows what it writes, as the Terminal
-of Windows 11 does. Nobody sees that window, so the list would leave out nothing by it. The terminal
-has opened it, and `leave-out add` finds the terminal that way and names it instead
+A console program has a window on Windows also while a terminal shows what it writes, as the
+Terminal of Windows 11 does. Nobody sees that window, so the list would leave out nothing by it. The
+terminal has opened it, and `leave-out add` finds the terminal that way and names it instead
 (`front_windows.terminals`).
 
 A look has each window with its program, its title and its place (`front_windows.look`,
