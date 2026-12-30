@@ -664,6 +664,7 @@ class WhatTheRecorderDoes(recorders.Case):
         self.one_pass()
         self.assertEqual(rests(), 20, "it is still awaited")
         self.assertEqual(rests(begins_at=3), 3)
+        self.one_pass()
         self.assertEqual(rests(), 20)
         self.t += 50
         self.made.writers[1].cut = True

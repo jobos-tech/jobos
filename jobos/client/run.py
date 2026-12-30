@@ -230,7 +230,8 @@ def request_file(dirs: paths.Dirs) -> Path:
 
 def ask_for_a_pass(dirs: paths.Dirs) -> None:
     """Have the upload loop that runs on this computer make its next pass now, and not at the
-    end of its wait. A loop that is in the middle of a pass makes another right after it.
+    end of its wait, and tell the server in it how this computer stands. A loop that is in the
+    middle of a pass makes another right after it.
 
     The request is a file, because Windows has no signal that one program can send another.
     The loop looks for it while it waits, and removes it. The file holds a word made for this
@@ -968,6 +969,7 @@ class _Loop:
         if not isinstance(word, str) or word == self.taken:
             return False
         self.taken = word
+        self.reported = float("-inf")       # what has changed is for the server to know as well
         try:
             files.remove(path)
         except OSError:

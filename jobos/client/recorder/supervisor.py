@@ -1933,15 +1933,18 @@ class Ring:
 
     def rest(self, seconds: float) -> None:
         """Wait for the next pass, or until the process is told to end, and look in the meantime who
-        uses the sound (`look`). The next pass comes as soon as a call is over. While the sound's
-        writer has not begun its file, it comes as soon as it has, so that the file before it is
-        sent soon (`ask`). And it comes as soon as the person has paused what is recorded or has
+        uses the sound (`look`). The next pass comes as soon as a call is over. While the status
+        does not name the file that the sound's encoder was started for, it comes as soon as that
+        is there, so that the file before it is sent soon (`ask`). It can be there already, begun
+        after the pass had read the ring. And it comes as soon as the person has paused what is
+        recorded or has
         written the settings anew: the menu and the commands tell them at once what is recorded.
         The end of the first film comes in time as well (`first_film`)."""
         sound = self.writers[1]
-        awaited = sound.alive() and not sound.begun()
-        for _ in range(int(seconds * 4)):
-            if self.stop_flag or awaited and sound.begun() or self.look():
+        begins = max((name for _encoder, name in sound.encoders), default="")
+        awaited = (self.sound or "") < begins
+        for waited in range(int(seconds * 4)):
+            if self.stop_flag or waited and awaited and sound.begun() or self.look():
                 return
             time.sleep(0.25)
             if self.signal_text and (self.stopped_since() or self.first_film() or self.settings

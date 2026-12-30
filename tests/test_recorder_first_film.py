@@ -248,9 +248,41 @@ class OfFilesThatTheRecorderNames(Asked):
         self.t = T0 + 270.0
         self.one_pass()
         self.grows(270)
+        self.one_pass()
         self.asks()
         self.assertEqual(self.rests(60, self.both_begin), [300.0])
         self.assertFalse(self.request.exists())
+
+
+class ItsSound(Asked):
+    """The page plays the film with it, and says of a film alone that it has none."""
+
+    def test_it_is_sent_right_after_the_film(self):
+        """Its next file can begin after the pass had read the ring and before the pass is over.
+        The status names it only in the next pass, which does not wait for its turn then."""
+        self.one_pass()
+        self.grows(40)
+        self.asks()
+        self.rests(20)
+        self.assertEqual(self.asked, [])
+        turns = self.made.turns
+
+        def and_begin(sig, listing):
+            told = turns(sig, listing)
+            self.both_begin()
+            return told
+
+        with mock.patch.object(self.made, "turns", and_begin):
+            self.rests(0.25)
+        self.assertEqual(self.made.sound, ring.segment_name("a", T0 + 40))
+        before = self.t
+        with mock.patch.object(S, "time", SimpleNamespace(**{
+                **vars(time), "sleep": lambda waited: setattr(self, "t", self.t + waited)})):
+            self.made.rest(S.PASS_SECONDS)
+        self.assertEqual(self.t - before, 0.25)
+        self.one_pass()
+        self.assertEqual((self.asked[-1], self.made.sound),
+                         ([40], ring.segment_name("a", T0 + 60)))
 
 
 class WithoutSound(Asked):

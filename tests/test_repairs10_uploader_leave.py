@@ -107,6 +107,26 @@ class ARequest(Loops):
         self.wait_for(self.arrived, PATIENCE, "the recording to arrive")
         self.assertEqual(self.arrived(), [name])
 
+    def test_the_pass_tells_the_server_as_well_how_this_computer_stands(self):
+        """The first report of a loop is older than the status of the recorder that starts with it,
+        and the server took it for a computer without one until the next, a minute later. The
+        setup opens the page before that."""
+        def told():
+            store = Store(server_run.store_path(self.server_dirs))
+            try:
+                return (store.clients()[0].status or {}).get("recorder", "no report")
+            finally:
+                store.close()
+
+        self.a_loop_runs()
+        self.it_waits(MINUTES)
+        self.assertIsNone(told())
+        files.write_json(pairing.recorder_dir(self.client_dirs) / "status.json",
+                         {"video": {"state": "running"}})
+        client_run.ask_for_a_pass(self.client_dirs)
+        self.wait_for(told, PATIENCE, "the report")
+        self.assertEqual(told(), {"video": {"state": "running"}})
+
     def test_the_wait_ends_about_a_second_after_it(self):
         """In real seconds, with the loop as it is: it looks once a second."""
         self.assertLessEqual(LOOK, 1.0)

@@ -68,16 +68,27 @@ class TheShortFilm(Case):
     def test_it_is_shown_as_soon_as_it_is_there(self):
         out = self.setup()
         self.assertEqual(self.clock.now, NOW + 24)
-        picture = self.dirs.state / f"acme-ltd-{clock_time(NOW, '%Y%m%dT%H%M%S')}.jpg"
+        picture = self.dirs.state / f"acme-ltd-{clock_time(NOW + 5, '%Y%m%dT%H%M%S')}.jpg"
         self.assertInOrder(out, [
             "The recorder is recording the screen and the sound.\n", f"{MADE}\n{LEAVE}\n",
-            f"This is your screen as it was recorded at {clock_time(NOW, '%H:%M:%S')}: {picture}\n",
-            "What you may need afterward:"])
+            f"This is your screen as it was recorded at {clock_time(NOW + 5, '%H:%M:%S')}: "
+            f"{picture}\n", "What you may need afterward:"])
         self.assertEqual(picture.read_bytes(), PICTURE)
         self.assertEqual(self.person.progressed,
                          [closes_in(left) for left in range(20, 0, -1)] + [ON_ITS_WAY] * 4)
         self.assertNotIn(TODAY, out)
         self.assertEqual(out.count(LEAVE), 1)
+
+    def test_the_person_looks_at_a_moment_that_has_its_sound(self):
+        """It begins a second or two after the picture, and of a moment before that the page says
+        that it was recorded without one. A film can be too short for it."""
+        for seconds, into in ((5, 0), (6, 5), (20, 5)):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(setup._into(NOW, NOW + seconds), NOW + into)
+        self.assertEqual(setup._into(NOW, None), NOW, "nobody knows how long it is")
+        with mock.patch.object(setup.timeline, "frame", return_value=PICTURE) as cut:
+            self.setup()
+        self.assertEqual(cut.call_args.args[3], NOW + 5)
 
     def test_one_request_is_written_once_the_recorder_runs(self):
         self.clock.after(10, self.serve)
@@ -170,7 +181,7 @@ class TheShortFilm(Case):
         with mock.patch.object(setup.Setup, "what_to_ask", what_to_ask):
             self.setup()
         self.assertEqual(
-            said, [f"  What stood on my screen at {clock_time(T0 + 125, '%H:%M:%S')}?"])
+            said, [f"  What stood on my screen at {clock_time(T0 + 130, '%H:%M:%S')}?"])
 
 
 WHAT_TO_ASK = setup.Setup.what_to_ask

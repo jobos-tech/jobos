@@ -68,6 +68,10 @@ the server: the short first film, and after that the recording of a period. Then
 down to the next end of a period. The film needs three to eight seconds of it on a usual
 computer."""
 
+INTO_SECONDS = 5
+"""How far into the first recording the person looks. Its sound begins a second or two after its
+picture, and of a moment before that the page says that it was recorded without one."""
+
 ASKED_EVERY_SECONDS = 10
 """How often the wait for the first recording asks the server whether it still answers. The wait
 reads the server's records itself, and would not notice that the server has ended."""
@@ -405,12 +409,18 @@ def _shown(seconds: float, form: str) -> str:
 
 
 def _recorded_time(start: int, ended: int | None = None) -> str:
-    """A time of day at which the recording that began at `start` has a picture: its first whole
-    minute, or the second at which it began where it ends before one. `ended` is what the server
+    """A time of day at which the recording that has a picture at `start` has one: the first whole
+    minute from then on, or that second where it ends before one. `ended` is what the server
     knows of its end, and without that it is the end of its period."""
     minute = math.ceil(start / 60) * 60
     return (_shown(minute, "%H:%M") if minute < (ended or ring.period_end(start))
             else _shown(start, "%H:%M:%S"))
+
+
+def _into(start: int, ended: int | None) -> int:
+    """The moment at which the person looks at the recording that began at `start`
+    (`INTO_SECONDS`), or its beginning where it does not last until then, or nobody knows."""
+    return start + INTO_SECONDS if ended and start + INTO_SECONDS < ended else start
 
 
 def _browser_has_a_window(system: str) -> bool:
@@ -493,7 +503,7 @@ class Setup:
         self.words_work: Install | None = None     # fetches what reads the words
         self.words_left: tuple[str, str] | None = None      # the command for them, for the end
         self.first_picture = 0.0            # when the recorder was seen to have one
-        # When the recording began of which a picture was shown, and its end, where that is known.
+        # The moment of which a picture was shown, and the end of its recording, where it is known.
         self.shown: tuple[int, int | None] | None = None
         self.readers: list[str] = []        # the agents that can look into the recordings now
         self.signed_in = True               # False where the setup knows that Hermes is not
@@ -1096,8 +1106,8 @@ class Setup:
 
     def first_recording(self) -> None:
         """Step 10: wait for the first recording of this setup to reach the server, and show the
-        screen at the start of it: on the page, where the person wants that, and otherwise as a
-        picture, cut as `jobos server frame` cuts one.
+        screen a moment after its start (`_into`): on the page, where the person wants that, and
+        otherwise as a picture, cut as `jobos server frame` cuts one.
 
         The first recording is one of this pairing that began after the setup did. The job
         may hold recordings of other computers, and what an earlier pairing for the same job
@@ -1171,9 +1181,10 @@ class Setup:
                     "client status` says what the recorder is doing, and "
                     f"`jobos server timeline {self.slug}` shows when a recording has arrived.")
                 return
-            start = mine[0]["start"]
+            ended = mine[0]["ended"]
+            at = _into(mine[0]["start"], ended)
             try:
-                picture = timeline.frame(store, Archive(self.dirs.data), self.slug, start,
+                picture = timeline.frame(store, Archive(self.dirs.data), self.slug, at,
                                          [self.known.client], None,
                                          str(run.settings(self.dirs).get("ffmpeg") or "ffmpeg"))
             except timeline.TimelineError as error:
@@ -1182,19 +1193,19 @@ class Setup:
                 return
         finally:
             store.close()
-        self.shown = start, mine[0]["ended"]
-        taken = f"This is your screen as it was recorded at {_shown(start, '%H:%M:%S')}"
-        if self.looked_at(start, taken):
+        self.shown = at, ended
+        taken = f"This is your screen as it was recorded at {_shown(at, '%H:%M:%S')}"
+        if self.looked_at(at, taken):
             return
-        target = self.dirs.state / f"{self.slug}-{_shown(start, '%Y%m%dT%H%M%S')}.jpg"
+        target = self.dirs.state / f"{self.slug}-{_shown(at, '%Y%m%dT%H%M%S')}.jpg"
         # A picture of the screen is recorded content: it is written for the account that
         # set this computer up, as `jobos server frame` writes one.
         files.write_atomic(target, picture, private=True)
         self.terminal.say(f"{taken}: {target}")
 
-    def looked_at(self, start: int, taken: str) -> bool:
-        """Offer to open the server's page in the person's browser, signed in, at `start`, the
-        moment of which `taken` tells. Whether it was opened.
+    def looked_at(self, at: int, taken: str) -> bool:
+        """Offer to open the server's page in the person's browser, signed in, at the moment `at`,
+        of which `taken` tells. Whether it was opened.
 
         A Ctrl-C is a no and does not end the setup: it can have been meant for the wait, which
         ended a moment ago, or for a browser that `webbrowser` waits for."""
@@ -1205,7 +1216,7 @@ class Setup:
                                     ["Yes.", "No."]) != 0:
                 return False
             _, opened = page.show(self.dirs, job=self.slug, view="timeline",
-                                  client=self.known.client, at=start)
+                                  client=self.known.client, at=at)
         except (KeyboardInterrupt, EOFError):
             print()     # below the question
             return False
