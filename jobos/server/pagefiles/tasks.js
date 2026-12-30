@@ -766,18 +766,22 @@ function viewOf(number) {
                  chats: make("p", "chat"), link: make("a", "button", "Open the chat"),
                  drafts: make("div", "drafts"), asks: null, word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
-                 open: null, none: null, done: null, own: null, other: null, again: null };
+                 open: null, none: null, done: null, own: null, other: null, same: null,
+                 again: null };
   view.link.target = "_blank";
   view.link.rel = "noopener noreferrer";
   view.block.append(view.beside, view.said, view.parts, view.reply.block, view.chats,
     view.drafts, view.word.block, view.dismiss);
   if (page.changes()) {
     const waits = waiterOf(view, number);
+    const same = sameOf(view, number);
     view.none = closer(view, number, "No reply needed", "dismissed");
     view.done = closer(view, number, "Done", "done");
     view.own = pressed("I do it myself", function () { return mine(view, number); });
+    view.same = same.button;
+    view.same.hidden = true;
     view.open = joined(make("div"), [joined(make("p", "controls"), [
-      view.none, view.done, view.own, waits.button]), waits.form]);
+      view.none, view.done, view.own, waits.button, view.same]), waits.form, same.form]);
     view.dismiss.appendChild(view.open);
   } else {
     const named = page.job().slug + " " + number;
@@ -1305,6 +1309,60 @@ function waiterOf(view, number) {
   return { button: button, form: form };
 }
 
+/* The open tasks that can be the same thing as the task of that number. */
+function othersOf(number) {
+  return shown.filter(function (task) { return String(task.id) !== number; });
+}
+
+/* The button with which the person says that another open task is the same thing, and the form that
+   it opens, in which they choose which. The two are one line from then on, and the one that leads
+   is opened. What there is to choose is written when the form opens, and stays while it is. */
+function sameOf(view, number) {
+  const form = make("form", "field same");
+  const label = make("label", "", "Which one is the same?");
+  const which = make("select");
+  const button = pressed("The same as ...", function () { shows(form.hidden); });
+
+  function shows(whether) {
+    form.hidden = !whether;
+    button.setAttribute("aria-expanded", String(whether));
+    view.denied.textContent = "";
+    if (whether) {
+      which.replaceChildren(...othersOf(number).map(function (task) {
+        const option = make("option", "", task.id + " · " + (isPromise(task) ? "You promised it"
+          : line(task.author)) + ": " + asks(task));
+        option.value = String(task.id);
+        return option;
+      }));
+    }
+    page.focus(whether ? which : button);
+  }
+
+  form.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+  label.htmlFor = which.id = "same-" + number;
+  form.append(label, joined(make("p", "choose"), [which]), make("p", "hint",
+    "Both are one line then. Each can be made a task of its own again."), joined(
+    make("p", "controls"), [make("button", "quiet", "They are the same"),
+      pressed("Cancel", function () { shows(false); })]));
+  form.addEventListener("submit", async function (event) {
+    const other = which.value;
+    event.preventDefault();
+    const found = view.sent === left ? null : await answered(view,
+      page.change("same", { job: page.job().slug, task: number }, { as: Number(other) }));
+    if (found) {
+      const leads = String(found.task.id);
+      shows(false);
+      page.aloud("Tasks " + number + " and " + other + " are one line now, that of task " + leads +
+        ".");
+      if (opened === number && leads !== number) {
+        open(leads);
+      }
+    }
+  });
+  return { button: button, form: form };
+}
+
 /* A field for one line with its label. What is typed there is neither kept nor checked by the
    browser, because some have that done elsewhere. */
 function typedIn(id, says, most) {
@@ -1519,6 +1577,7 @@ function told(row, task) {
     view.other = disowned(view, String(task.id));
     view.done.after(" ", view.other);
   }
+  offers(row, view.same, !gone && task.part_of === null && othersOf(String(task.id)).length > 0);
   offers(row, view.own, !gone && task.state !== "yours");
   offers(row, view.again, opens(task));
   offers(row, view.dismiss, !gone || view.again && opens(task));

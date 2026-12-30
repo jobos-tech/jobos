@@ -89,6 +89,7 @@ const ADDRESSES = {
   close: "/v1/owner/jobs/{job}/tasks/{task}/close",
   mine: "/v1/owner/jobs/{job}/tasks/{task}/mine",
   wait: "/v1/owner/jobs/{job}/tasks/{task}/wait",
+  same: "/v1/owner/jobs/{job}/tasks/{task}/same",
   wrong: "/v1/owner/jobs/{job}/tasks/{task}/wrong",
   ask: "/v1/owner/jobs/{job}/tasks/{task}/ask",
   forget: "/v1/owner/jobs/{job}/drafts/forget",
@@ -808,7 +809,8 @@ function lacking(room) {
    in a window that the person has in front. Another field of one line can keep the place for hours,
    as the one for the words of a search does. */
 function typing() {
-  return document.hasFocus() && document.activeElement.matches("textarea, .whole input");
+  return document.hasFocus() &&
+    document.activeElement.matches("textarea, .whole input, .whole select");
 }
 
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,

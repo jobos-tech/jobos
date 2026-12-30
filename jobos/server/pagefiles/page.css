@@ -1335,6 +1335,11 @@ h2 + * > .field:first-child {
   padding-block: 0.5rem;
 }
 
+/* What is chosen there is the beginning of a message, by which it is told from others. */
+.same select {
+  max-width: 100%;
+}
+
 .field .quiet {
   margin-top: 0.5rem;
 }

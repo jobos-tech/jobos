@@ -72,6 +72,9 @@ For the owner, with the owner token and from this computer only:
                                               set aside or closed
     POST /v1/owner/jobs/<job>/tasks/<id>/wait
                                               have the person wait for somebody's answer
+    POST /v1/owner/jobs/<job>/tasks/<id>/same
+                                              have it be one line with another task, or a line of
+                                              its own again
     POST /v1/owner/jobs/<job>/tasks/<id>/ask
                                               have an agent write a reply to it, or another one than
                                               the last

@@ -51,6 +51,8 @@ WHAT = {
     "task_closed": "closed the task {}",
     "task_taken": "took the task {}",
     "task_waiting": "put the task {} to wait for somebody",
+    "task_joined": "joined the tasks {}",
+    "task_parted": "parted the task {} from another one",
     "task_asked": "asked for a reply to the task {}",
     "task_chat": "set what counts in the chat of the task {}",
     "draft_wrong": "called the reply to the task {} wrong",
@@ -83,9 +85,9 @@ WHAT = {
     "reads_cleared": "cleared the list of what agents have read, lines in it: {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
-the name of the thing, for the number of the statements that were accepted at once, for the day of
-which time was given a name or left without one, and for the number of the lines that a list had. A
-word that a later JobOS wrote is not here."""
+the name of the thing, for the numbers of two tasks, for the number of the statements that were
+accepted at once, for the day of which time was given a name or left without one, and for the number
+of the lines that a list had. A word that a later JobOS wrote is not here."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/changes")
 

@@ -142,6 +142,7 @@ CHANGES = (
            ({"why": "dismissed"}, {"why": "done"})),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/mine"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/wait"), ("whom",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/same"), ("as",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/ask"), ("word",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/wrong"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/chat"), ("follow",)),

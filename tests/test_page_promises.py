@@ -10,7 +10,8 @@ import unittest
 from tests.page_replies_case import NORTH, Replied, minute
 from tests.promises_case import CREW, noted
 from tests.test_page_browser import chrome
-from tests.test_page_tasks_word import SAYING, WAITS
+from tests.test_page_tasks_reply import Placed
+from tests.test_page_tasks_word import SAME, SAYING, WAITS
 
 BEGAN = 1773482580
 """2026-03-14 10:03 UTC, a Saturday."""
@@ -108,7 +109,7 @@ class Shown(Promised):
                                                     "buttons", "order", "under")}, {
             "heads": ["What you promised"], "words": [CREW["text"]], "quote": [CREW["quote"]],
             "place": f"You promised it, meeting of Saturday, March 14, {minute(BEGAN)}",
-            "labels": ["in the words:", UNREAD], "buttons": ["Done", "Not mine", WAITS],
+            "labels": ["in the words:", UNREAD], "buttons": ["Done", "Not mine", WAITS, SAME],
             "order": ["beside", "said", "parts", "drafts", "word", "dismiss"], "under": []})
         self.assertEqual(one["href"], f"#job=acme&view=timeline&client={self.laptop.id}"
                                       f"&at={BEGAN + 2305}&task={self.one}")
@@ -186,6 +187,113 @@ class Changed(Promised):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class TheSame(Promised):
+    """The person says that a message is about what they promised, and takes that back."""
+
+    BUDGET = 200_000
+    STEPS = SHOWN + """
+    /* The form of the open task in which one of the others is chosen. */
+    function form() { return one(".whole .same"); }
+    await open(<one>);
+    const same = button(<one>, "The same as ...");
+    seen.before = [visible(form()), same.getAttribute("aria-expanded")];
+    await press(same);
+    const which = form().querySelector("select");
+    seen.form = { shows: visible(form()), label: which.labels[0].textContent,
+                  options: Array.from(which.options).map(function (each) { return each.text; }),
+                  place: document.activeElement === which,
+                  buttons: buttons(<one>).slice(-2), says: says(<one>, ".same .hint"),
+                  open: same.getAttribute("aria-expanded"), bold: which.querySelector("b") };
+    /* What comes by itself moves nothing while they choose. */
+    which.value = "<asked>";
+    await change();
+    await sleep(61000);
+    seen.chooses = [which.value, which.options.length, heads("#open")];
+    await press(button(<one>, "Cancel"));
+    await sleep(600);
+    seen.cancel = [visible(form()), document.activeElement === same, sent.length,
+                   heads("#open")];
+    await press(same);
+    seen.anew = which.options.length;
+    which.value = "<asked>";
+    answers = { error: "server" };
+    form().requestSubmit();
+    await sleep(600);
+    seen.fails = [sent.splice(0).length, visible(form()), which.value,
+                  says(<one>, ".dismiss .trouble").join("") !== ""];
+    answers = null;
+    await press(button(<one>, "They are the same"));
+    seen.joined = { sent: sent.splice(0), heads: heads("#open"),
+                    open: item(<asked>).querySelector(".line").getAttribute("aria-expanded"),
+                    parts: says(<asked>, ".parts .words"), aloud: one("#copied").textContent,
+                    address: location.hash };
+    await openClosed(<one>);
+    seen.part = buttons(<one>);
+    await open(<asked>);
+    await press(button(<asked>, "Make it a task of its own"));
+    seen.parted = [sent.splice(0), heads("#open"), says(<asked>, ".parts h3")];
+    await press(button(<asked>, "Done"));
+    await press(button(<asked>, "Done?"));
+    await open(<late>);
+    await press(button(<late>, "Done"));
+    await press(button(<late>, "Done?"));
+    await open(<one>);
+    seen.alone = buttons(<one>);
+    """
+
+    @classmethod
+    def filed(cls):
+        super().filed()
+        cls.asked = cls.ask(5, "<b>Can</b> you send me the crew list?", chat=NORTH,
+                            title="Ben Sample")
+        cls.tasks.close("acme", cls.ask(6, "I have found it.", chat="19:other@thread.v2"), "done")
+        cls.late = cls.asked + 2
+
+        def comes():
+            assert cls.ask(7, "And the plan?", chat="19:late@thread.v2") == cls.late
+        cls.changes = iter([comes])
+
+    def test_the_form_offers_the_other_open_tasks(self):
+        """Not the task itself, and none that is closed. A message makes no element."""
+        self.assertEqual(self.seen["before"], [False, "false"])
+        self.assertEqual(self.seen["form"], {
+            "shows": True, "label": "Which one is the same?", "place": True, "open": "true",
+            "options": [f'{self.asked} · Ben Sample: "<b>Can</b> you send me the crew list?"'],
+            "buttons": ["They are the same", "Cancel"], "bold": None,
+            "says": ["Both are one line then. Each can be made a task of its own again."]})
+
+    def test_nothing_moves_while_one_is_chosen(self):
+        lines = [["New · 1", str(self.asked)], ["Yours · 1", str(self.one)]]
+        self.assertEqual(self.seen["chooses"], [str(self.asked), 1, lines])
+        shows, place, sent, heads = self.seen["cancel"]
+        self.assertEqual((shows, place, sent, heads[0]), (
+            False, True, 0, ["New · 2", str(self.late), str(self.asked)]))
+        self.assertEqual(self.seen["anew"], 2)
+
+    def test_what_the_server_does_not_do_is_said_and_the_choice_stays(self):
+        self.assertEqual(self.seen["fails"], [1, True, str(self.asked), True])
+
+    def test_both_are_one_line_and_the_message_is_open_then(self):
+        joined = self.seen["joined"]
+        self.assertEqual(joined["sent"], [[f"tasks/{self.one}/same", {"as": self.asked}]])
+        self.assertEqual((joined["heads"], joined["open"], joined["parts"]), (
+            [["New · 2", str(self.late), str(self.asked)]], "true", [CREW["text"]]))
+        self.assertEqual(joined["aloud"], f"Tasks {self.one} and {self.asked} are one line now, "
+                                          f"that of task {self.asked}.")
+        self.assertIn(f"task={self.asked}", joined["address"])
+
+    def test_a_part_is_the_same_as_nothing_else_until_it_is_a_task_of_its_own(self):
+        self.assertNotIn(SAME, self.seen["part"])
+        self.assertIn("Make it a task of its own", self.seen["part"])
+        sent, heads, parts = self.seen["parted"]
+        self.assertEqual((sent, heads, parts), ([[f"tasks/{self.one}/mine", {}]], [
+            ["New · 2", str(self.late), str(self.asked)], ["Yours · 1", str(self.one)]], []))
+
+    def test_there_is_no_such_button_where_no_other_task_is_open(self):
+        self.assertEqual(self.seen["alone"], ["Done", "Not mine", WAITS])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class OnlyLooked(Promised):
     READ_ONLY = True
     STEPS = SHOWN + """
@@ -198,6 +306,48 @@ class OnlyLooked(Promised):
     def test_a_page_that_only_reads_gives_the_command_that_takes_it_off(self):
         self.assertEqual((self.seen["buttons"], self.seen["sent"]), (["Copy the command"], 0))
         self.assertEqual(self.seen["says"][-1], f"jobos server dismiss acme {self.one}")
+
+
+class PromisePlaced(Placed):
+    """A promise with the longest that can stand in it, open with both of its forms, beside a message
+    with the longest that one can have."""
+
+    STEPS = Placed.STEPS.partition("    /* By how many pixels")[0].replace(
+        "    const own = field(<count>);\n", "") + """
+    for (const says of ["I wait for somebody", "The same as ..."]) {
+      button(<count>, says).click();
+      await sleep(600);
+    }
+    seen.forms = all(".whole form").filter(visible).length;
+    seen.outside = outside();
+    seen.low = all(".whole form button, .whole form input, .whole form select, .dismiss button")
+      .filter(visible).filter(function (one) {
+        return one.getBoundingClientRect().height < 43.5;
+      }).length;
+    """
+
+    @classmethod
+    def filed(cls):
+        note, _ = cls.store.notes.write("acme", {"kind": "document", "title": "W" * 200,
+                                                 "text": "I send it."})
+        cls.count = noted(cls.store, cls.laptop, 1.0, text="W" * 300, quote="M" * 300,
+                          source="document", client=None, side=None, note=note["id"])
+        cls.asked = cls.ask(5, " ".join(["W" * 90] * 4), "M" * 120, NORTH, "W" * 120)
+        cls.settle(cls.count, outcome="to_do", to_do="W" * 200, by="2026-12-24")
+
+    def test_nothing_is_cut_and_nothing_lies_outside_the_window(self):
+        self.assertEqual((self.seen["forms"], self.seen["outside"]), (2, []))
+        if self.WINDOW[0] < 992:
+            self.assertEqual(self.seen["low"], 0, "a finger meets each of them")
+
+    test_the_whole_reply_is_in_sight_whatever_stands_in_it = None
+
+
+class PromiseInAVeryNarrowWindow(PromisePlaced):
+    WINDOW, PAGE = (500, 900), 360
+
+
+del Placed
 
 
 if __name__ == "__main__":

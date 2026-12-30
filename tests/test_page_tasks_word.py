@@ -21,6 +21,7 @@ from tests.test_server_tasks import SINCE, own, said
 
 LABEL = "<b>no</b>"
 WAITS = "I wait for somebody"
+SAME = "The same as ..."
 WRONG = "This was wrong"
 FORGET = "Forget this"
 CLOSES = ["No reply needed", "Done", "I do it myself"]
@@ -136,7 +137,7 @@ class Choices(Replied):
             "first": ["2 replies to choose from. You send one of them."],
             "labels": ["Your reply: yes", f"Your reply: {LABEL}"],
             "values": ["Yes, gladly.", "Not this week."], "bold": 0, "rests": 1,
-            "buttons": ["Copy", "Copy", WRONG, *CLOSES, WAITS], "chat": ["Open the chat"],
+            "buttons": ["Copy", "Copy", WRONG, *CLOSES, WAITS, SAME], "chat": ["Open the chat"],
             "order": ["beside", "said", "parts", "reply", "chat", "word", "drafts", "dismiss",
                       "follows"]})
         three = self.seen["three"]
@@ -397,12 +398,13 @@ class Said(Replied):
 
     def test_that_a_reply_was_wrong_is_asked_once_more_and_then_said(self):
         """It changes nothing else: the reply still awaits the person."""
-        self.assertEqual(self.seen["count"]["buttons"], ["Copy", WRONG, *CLOSES, WAITS])
+        self.assertEqual(self.seen["count"]["buttons"], ["Copy", WRONG, *CLOSES, WAITS, SAME])
         self.assertEqual(self.seen["asks"], [["This was wrong?"], 0])
         wrong = self.seen["wrong"]
         self.assertEqual(wrong["sent"], [[f"tasks/{self.count}/wrong", {}]])
         self.assertEqual((wrong["word"]["buttons"], wrong["word"]["says"]),
-                         (["Copy", *CLOSES, WAITS], ["You said that this reply was wrong."]))
+                         (["Copy", *CLOSES, WAITS, SAME],
+                          ["You said that this reply was wrong."]))
         self.assertEqual((wrong["place"], wrong["aloud"], wrong["link"]),
                          (True, "You said that this reply was wrong.", "Tasks · 2 ready"))
         with self.store.transaction() as db:
@@ -461,7 +463,7 @@ class Said(Replied):
         value, word = self.seen["next"]
         self.assertEqual((value, word["says"]), ("They are apart now.", []))
         self.assertEqual(word["buttons"], ["Copy", WRONG, "No reply needed", "Done",
-                                           "I do it myself", WAITS])
+                                           "I do it myself", WAITS, SAME])
 
     def test_a_task_that_never_had_a_reply_has_neither_button(self):
         self.assertEqual(self.seen["empty"], {"buttons": [], "says": [], "asks": [],

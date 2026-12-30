@@ -555,7 +555,8 @@ class EveryAddress(PageCase):
         "work", "work/hours", "work/piece", "reads",
     ))}
     CHANGES = {
-        *(f"{TASKS}/1/{what}" for what in ("close", "mine", "wait", "ask", "wrong", "chat")),
+        *(f"{TASKS}/1/{what}" for what in ("close", "mine", "wait", "same", "ask", "wrong",
+                                           "chat")),
         "/v1/owner/jobs/acme/drafts/forget", "/v1/owner/jobs/acme/settings",
         *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
         *(f"/v1/owner/jobs/acme/statements/{what}" for what in (

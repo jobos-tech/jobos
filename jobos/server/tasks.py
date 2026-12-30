@@ -1220,6 +1220,61 @@ class Tasks:
         db.execute("UPDATE tasks SET part_of = NULL WHERE id = ?", (first,))
         self._retire(db, first, at)
 
+    def same(self, job: str, identifier: int | str, other: int | None,
+             way: str = "program") -> dict:
+        """Have two open tasks be one line, because the person says that they are the same thing. ->
+        the task that leads.
+
+        A message leads a promise, because it has the chat, and of two messages the older one leads
+        (`promises.order`). The other is a part of it from then on, with all that was part of that
+        one, and goes where it goes. A reply to the one that leads still awaits the person. One to
+        the other does not, because there is one reply to both. Each keeps what was said of it. A
+        task that was part of a third one leaves that.
+
+        With None for `other` the task is the same as no other one: a part is a line of its own
+        again, and one that leads loses its parts. A promise is the person's then. A message that an
+        agent has, or whose reply was one to both, waits for an agent, and every other one stays
+        where it is.
+
+        What is so already stays as it is. A change leaves a line in the record of what was
+        changed. Refused is `bad_request` for what is no other task, and `not_allowed` for one that
+        is off the list.
+        """
+        if other is not None and type(other) is not int:
+            raise TasksError("bad_request", "as is the number of another task, or null for none")
+        with self._write() as db:
+            task, at = _on_the_list(self._found(job, identifier)), self.clock()
+            parts = [task] if task["part_of"] is not None else []
+            if other is None:
+                parts = parts or self._all("SELECT * FROM tasks WHERE part_of = ? ORDER BY id",
+                                           (task["id"],))
+                for part in parts:
+                    self._apart(db, part, at)
+                    changes.made(db, at, way, "task_parted", job, str(part["id"]))
+                return _task(self._found(job, task["id"]))
+            second = self._found(job, other)
+            if second["id"] == task["id"]:
+                raise TasksError("bad_request", "a task is the same as another one, not as itself")
+            second = _on_the_list(self._found(job, second["part_of"] or second["id"]))
+            if (task["part_of"] or task["id"]) == second["id"]:
+                return _task(second)
+            for part in parts:
+                self._apart(db, part, at)
+            first, last = sorted((self._found(job, task["id"]), second), key=promises.order)
+            # Also where `put` leaves both, because the one that leads is `new` or `ready`.
+            self._moved(db, last["id"], at)
+            self._retire(db, last["id"], at)
+            self.put(db, last["id"], first["state"], at, whom=first["whom"], part_of=first["id"])
+            db.execute("UPDATE tasks SET part_of = ? WHERE part_of = ?", (first["id"], last["id"]))
+            changes.made(db, at, way, "task_joined", job, f"{first['id']} and {last['id']}")
+            return _task(self._found(job, first["id"]))
+
+    def _apart(self, db, part: dict | sqlite3.Row, at: float) -> None:
+        """Make a part of a task a task of its own, as `same` says it of each."""
+        state = "yours" if promises.is_one(part) else \
+            "new" if part["state"] in ("ready", "working") else part["state"]
+        self.put(db, part["id"], state, at, part_of=None)
+
     def follow(self, job: str, identifier: int | str, how: str | None,
                way: str = "program") -> dict:
         """Keep the person's word on the conversation of a task: which of its messages are meant
@@ -1560,6 +1615,13 @@ def brought_back(task: sqlite3.Row, keep: bool = True) -> dict:
     `keep` it is not the person who does so."""
     back = {"kept": 1} if keep and task["state"] in ("aside", "closed") else {}
     return {"part_of": None, **back}
+
+
+def _on_the_list(task: dict) -> dict:
+    """The task, where it is open. What is off the list goes with nothing."""
+    if task["state"] in ("aside", "closed"):
+        raise TasksError("not_allowed", f"Task {task['id']} is off the list. Open it again first.")
+    return task
 
 
 def _of_a_message(task: dict) -> dict:

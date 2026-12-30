@@ -1,6 +1,7 @@
 """What `jobos server tasks` and `task` say of something that the person promised
 (`jobos.server.promises`), and that they say of everything else what they said before."""
 
+import json
 import unittest
 
 from tests.promises_case import CREW, noted
@@ -144,6 +145,33 @@ class Opened(Promised):
         self.assertIn(f"This is part of task {asked} and goes where that one goes. "
                       f"`jobos server task acme {number} --mine` makes it a task of its own.",
                       self.said(number))
+
+
+class TheSame(Promised):
+    def test_two_are_joined_and_parted_with_two_options(self):
+        asked, number = self.filed(), self.promise()
+        for one, other in ((number, asked), (asked, number)):
+            with self.subTest(named=one):
+                self.assertEqual(self.printed("task", "acme", str(one), "--same", str(other)),
+                                 f"Tasks {one} and {other} are one line now, that of task {asked}.\n")
+                self.assertEqual(self.heads(), [["New", asked]])
+                self.assertEqual(self.printed("task", "acme", str(one), "--not-same"),
+                                 f"Task {one} is one line with no other task.\n")
+                self.assertEqual(sorted(line[-1] for line in self.heads()), [asked, number])
+        self.assertEqual(self.changed(), [f"command  parted the task {number} from another one",
+                                          f"command  joined the tasks {asked} and {number}"] * 2)
+
+    def test_with_json_the_task_that_leads_is_printed(self):
+        asked, number = self.filed(), self.promise()
+        self.assertEqual(json.loads(self.printed("task", "acme", str(number), "--same", str(asked),
+                                                 "--json"))["id"], asked)
+
+    def test_what_cannot_be_joined_is_refused_with_a_sentence(self):
+        number = self.promise()
+        for words, said in ((("--same", str(number)), "not as itself"),
+                            (("--same", "99"), "no task of that number")):
+            with self.subTest(words=words):
+                self.assertIn(said, self.refused("task", "acme", str(number), *words))
 
 
 if __name__ == "__main__":

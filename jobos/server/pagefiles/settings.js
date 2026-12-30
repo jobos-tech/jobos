@@ -42,6 +42,8 @@ const CHANGED = {
   task_closed: "closed the task {}",
   task_taken: "took the task {}",
   task_waiting: "put the task {} to wait for somebody",
+  task_joined: "joined the tasks {}",
+  task_parted: "parted the task {} from another one",
   task_asked: "asked for a reply to the task {}",
   task_chat: "set what counts in the chat of the task {}",
   draft_wrong: "called the reply to the task {} wrong",

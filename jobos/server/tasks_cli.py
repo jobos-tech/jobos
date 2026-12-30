@@ -127,6 +127,11 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                         help="wait for somebody, whom you name as the chats do: the task is yours "
                              "again when they write, in any chat that is read")
     change.add_argument("--done", action="store_true", help="close the task, because it is done")
+    change.add_argument("--same", metavar="ID", type=int,
+                        help="make it one line with another open task that is the same thing: a "
+                             "message with what you promised, or two messages")
+    change.add_argument("--not-same", action="store_true",
+                        help="part it again from the tasks with which it is one line")
     change.add_argument("--wrong", action="store_true",
                         help="note that the reply that your agent wrote says something wrong. "
                              "Nothing else changes with it")
@@ -291,7 +296,7 @@ def _reasons_of(aside: dict[str, int]) -> str:
 
 def _task(args: argparse.Namespace) -> int:
     if (args.mine or args.chat or args.wait is not None or args.done or args.wrong or args.draft
-            or args.back is not None):
+            or args.back is not None or args.same is not None or args.not_same):
         return _change(args)
     with _records(args.job) as store:
         by, now = clock.of(store, args.job), time.time()
@@ -366,8 +371,8 @@ def _promise(job: str, task: dict, by: clock.Clock) -> None:
     if said["standing"] == "unread":
         _say(f"Noted by your agent, {UNREAD}. {its.format('accept')}` accepts it.")
     if task["state"] != "closed":
-        _say(f"`jobos server task {job} {task['id']} --done` takes it off the list. The memory keeps "
-             "it.")
+        _say(f"`jobos server task {job} {task['id']} --done` takes it off the list. "
+             "The memory keeps it.")
     _say(f"{its.format('correct')} --whose NAME` says whose it is, where it is not yours.")
 
 
@@ -531,6 +536,13 @@ def _change(args: argparse.Namespace) -> int:
         elif args.wait is not None:
             task = drafts.wait(store, args.job, args.task, args.wait, time.time(), "command")
             said = f"Task {task['id']} waits for {_line(task['whom'])}."
+        elif args.same is not None:
+            task = store.tasks.same(args.job, args.task, args.same, "command")
+            said = (f"Tasks {int(args.task)} and {args.same} are one line now, that of task "
+                    f"{task['id']}.")
+        elif args.not_same:
+            task = store.tasks.same(args.job, args.task, None, "command")
+            said = f"Task {task['id']} is one line with no other task."
         elif args.wrong:
             task = drafts.wrong(store, args.job, args.task, time.time(), "command")
             said = f"Noted: the reply to task {task['id']} was wrong."

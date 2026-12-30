@@ -21,7 +21,7 @@ from tests.test_page_views_browser import SIGNED_OUT, Viewed
 from tests.test_server_tasks import Clock
 
 # What the buttons of an open task say, and what they say while the first of them asks.
-BUTTONS = ["No reply needed", "Done", "I do it myself", "I wait for somebody"]
+BUTTONS = ["No reply needed", "Done", "I do it myself", "I wait for somebody", "The same as ..."]
 ASKS = ["No reply needed?", *BUTTONS[1:]]
 
 LIST = """
@@ -437,7 +437,9 @@ class BothKinds(Dismissing):
 
     COMMAND = {"says": ["Copy the command"], "looks": ["button"], "command": 1,
                "head": "JobOS reads only", "reads": ["reads only", "only reads"]}
-    BUTTON = {"says": BUTTONS, "looks": ["quiet"] * 4, "command": 0, "head": "JobOS", "reads": []}
+    # There is no other task here that could be the same thing.
+    BUTTON = {"says": BUTTONS[:-1], "looks": ["quiet"] * 4, "command": 0, "head": "JobOS",
+              "reads": []}
 
     def test_a_read_only_ticket_after_one_that_changes_takes_every_control_away(self):
         """The command stands in the place of the button, and the head says why. A page that may
@@ -550,7 +552,8 @@ class MayChange(Walked):
         that is done. So it comes to the button that calls a reply wrong as well."""
         self.assertEqual({address for address, _ in self.seen["sent"]["tasks"]}, {
             f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}"
-            for key in ("task", "report") for change in ("mine", "chat", "close", "wrong")})
+            for key in ("task", "report")
+            for change in ("mine", "chat", "close", "wrong", "same")})
 
     def test_the_view_of_the_computers_has_no_more_controls_than_with_the_other_key(self):
         self.assertEqual((self.seen["pressed"]["computers"], self.seen["sent"]["computers"]),
