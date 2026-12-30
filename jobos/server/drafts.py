@@ -602,14 +602,22 @@ def rests_on(db, task: int, round: int) -> list[dict]:
     note or of the window, and the `note`, the `statement` or the `message`. What a kind has not is
     None. The title of a note and the client of a statement, which is that of its meeting, are read
     now, and are None once the note or the statement is gone. Round 0 is what rests on something
-    without being a reply: what is missing for one, what is to be done, and why none is needed."""
-    return [dict(row) for row in db.execute(
+    without being a reply: what is missing for one, what is to be done, and why none is needed.
+
+    A message that its author has deleted since has no `quote` any more, and `gone`, which is True.
+    What somebody took back is shown to nobody again, and what rests on it stays."""
+    gone = {row["id"] for row in db.execute(
+        "SELECT m.id FROM tasks t JOIN messages m ON m.job = t.job AND m.source = t.source "
+        "AND m.conversation = t.conversation WHERE t.id = ? AND m.gone_at IS NOT NULL", (task,))}
+    rows = db.execute(
         "SELECT s.number, s.kind, s.quote, s.at, "
         "CASE s.kind WHEN 'statement' THEN t.client ELSE s.client END AS client, s.side, "
         "CASE s.kind WHEN 'note' THEN n.title ELSE s.title END AS title, s.note, s.statement, "
         "s.message FROM draft_sources s LEFT JOIN notes n ON n.job = s.job AND n.id = s.note "
         "LEFT JOIN statements t ON t.job = s.job AND t.id = s.statement "
-        "WHERE s.task = ? AND s.round = ? ORDER BY s.number", (task, round))]
+        "WHERE s.task = ? AND s.round = ? ORDER BY s.number", (task, round))
+    return [{**row, "quote": "", "gone": True} if row["message"] in gone else dict(row)
+            for row in rows]
 
 
 def of(db, task: int) -> list[dict]:

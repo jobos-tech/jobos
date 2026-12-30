@@ -384,6 +384,18 @@ class One(CommandCase):
         self.assertEqual(out.partition("After it:\n")[2].splitlines()[::2][:2], [
             f"  {sent(6)}  from your own, as User Name", f"  {sent(7)}  your own, as User Name"])
 
+    def test_a_message_that_its_author_deleted_is_shown_without_what_it_held(self):
+        """The command says so in a line of its own, which nobody can write into a message."""
+        self.deliver(read(said(3, "It is in the south.", quote="Where?", files=["plan.pdf"],
+                               images=1), said(5), said(6, "deleted by its author")))
+        task = [task["id"] for task in self.kept.tasks("acme")
+                if task["message"] == str(SINCE + 5)][0]
+        self.deliver(read({**said(3, "", author=""), "gone": True}))
+        out = self.printed("task", "acme", str(task))
+        self.assertEqual(out.partition("Before it:\n")[2].splitlines()[:6], [
+            f"  {sent(3)}  from Ben Sample", "    deleted by its author", "",
+            "After it:", f"  {sent(6)}  from Ben Sample", f"{QUOTED}deleted by its author"])
+
     def test_a_task_whose_message_is_gone_from_the_records_says_so(self):
         task = self.filed()
         with self.store._lock:

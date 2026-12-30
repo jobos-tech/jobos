@@ -118,7 +118,9 @@ Nothing was said after it.
 It has no draft yet.
 ```
 
-Of a task that is off the list it says why, and names the command that opens it again.
+Of a task that is off the list it says why, and names the command that opens it again. A message
+before it or after it that its author has deleted has the words `deleted by its author` in the place
+of its own.
 
 `jobos server dismiss` closes a task that needs no reply or that is done. `--note` keeps a sentence
 with it.

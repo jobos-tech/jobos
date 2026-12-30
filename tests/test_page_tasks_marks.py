@@ -16,6 +16,8 @@ from tests.test_page_tasks_browser import MARKUP, UNBROKEN
 from tests.test_page_tasks_reply import Placed
 from tests.test_server_tasks import SINCE, own, said
 
+WRONG = "The south comes first."
+
 MARKS = """
     /* The words that are marked in the field of a task, and what its button says. */
     function marks(number) {
@@ -170,12 +172,15 @@ class Since(Replied):
     nobody knows that, after the reply was made."""
 
     STEPS = MARKS + """
-    for (const number of [<known>, <unknown>, <single>, <busy>, <quiet>]) {
+    for (const number of [<known>, <unknown>, <single>, <busy>, <taken>, <quiet>]) {
       await open(number);
       const parts = Array.from(reply(number).querySelectorAll(".rests, .none, .since, textarea"));
       seen[number] = { says: since(number), written: written(number),
                        order: parts.filter(visible).map(function (one) {
-                         return one.className || one.tagName; }) };
+                         return one.className || one.tagName; }),
+                       messages: Array.from(item(number).querySelectorAll(".said .message")).map(
+                         function (one) { return texts(one.children); }),
+                       rests: rests(number), whole: item(number).textContent };
     }
     /* The next day. */
     const today = Date.now;
@@ -198,14 +203,14 @@ class Since(Replied):
         def mine(second):
             return second, lambda number: own(number, "One moment.")
 
-        def asked(name, *messages, newest=None):
+        def asked(name, *messages, things=(), newest=None):
             """A reply to somebody in a group is made, and then a reader finds these messages. What
             the person writes after a third one sets aside no task of the first. The newest message
             that the writer of the reply had read is the one sent so many seconds after the reply
             was made, or nobody knows it."""
             chat = f"19:{name}@thread.v2"
             task = cls.ask(at(0), ASKED, chat=chat, title="Shelves")
-            cls.settle(task, text="No, those are apart.")
+            cls.settle(task, text="No, those are apart.", things=things)
             made = cls.clock.now
             with cls.store.transaction() as db:
                 db.execute("UPDATE drafts SET read = ? WHERE task = ?",
@@ -221,6 +226,15 @@ class Since(Replied):
               dee(10, "", images=1))
         asked("single", dee(9, "Never mind."))
         asked("busy", *(dee(9 + number, f"Part {number}.") for number in range(12)))
+        taken = {"chat": "19:taken@thread.v2", "title": "Shelves", "kind": "group"}
+        source = at(0)
+        cls.deliver(said(source, WRONG, "Dee Sample", context=True), **taken)
+        made = asked("taken", dee(9, WRONG, quote=WRONG, files=[WRONG], images=2),
+                     dee(10, "Never mind."), things=[{
+                         "kind": "chat", "message": str(SINCE + source), "quote": WRONG,
+                         "at": (SINCE + source) / 1000}])
+        cls.deliver(*({**said(number, "", author=""), "gone": True}
+                      for number in (source, int((made + 9) * 1000) - SINCE)), **taken)
         cls.made = asked("quiet", dee(-20, "Wait."), mine(5))
 
     def says(self, name):
@@ -248,6 +262,25 @@ class Since(Replied):
         self.assertEqual(self.says("busy"), [
             "12 messages came after this reply was written. The last 3:",
             *(f'Dee Sample: "Part {number}."' for number in (9, 10, 11))])
+
+    def test_a_message_that_its_author_deleted_is_not_counted_and_shows_nothing_it_held(self):
+        """The view says that there was one, when and by whom."""
+        self.assertEqual(self.says("taken"), ["1 message came after this reply was written:",
+                                              'Dee Sample: "Never mind."'])
+        seen = self.seen[str(self.taken)]
+        [_, before, after, last] = seen["messages"]
+        for deleted in (before, after):
+            self.assertTrue(deleted[0].endswith(", from Dee Sample"), deleted)
+            self.assertEqual(deleted[1:], ["deleted by its author"])
+        self.assertEqual(last[1:], ["Never mind."])
+        self.assertNotIn(WRONG, seen["whole"])
+
+    def test_a_reply_that_rests_on_a_deleted_message_says_that_it_was_deleted(self):
+        """In the place of its words. The link leads to where the view says it as well."""
+        [[number, place, address, words]] = self.seen[str(self.taken)]["rests"]
+        self.assertEqual((number, words), ("1", "deleted by its author"))
+        self.assertTrue(place.startswith("In this chat at "), place)
+        self.assertIn(f"task={self.taken}", address)
 
     def test_what_the_person_wrote_themselves_makes_no_reply_old(self):
         self.assertEqual(self.says("quiet"), [])

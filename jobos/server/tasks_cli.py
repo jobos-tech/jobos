@@ -404,6 +404,8 @@ def _message(message: dict, by: clock.Clock) -> None:
     # Each of the two begins with words of its own, so that no name passes for the other.
     whose = f"your own, as {author}" if message["own"] else f"from {author}"
     _say(f"  {_when(message['sent'] / 1000, by)}  {whose}")
+    if message.get("gone"):
+        _say("    deleted by its author")
     _quote(message["text"])
     if message["quote"]:
         _say("    it quotes:")

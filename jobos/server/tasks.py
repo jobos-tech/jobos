@@ -1383,7 +1383,9 @@ class Tasks:
         how much of the draft that message carries, and how it was sent.
 
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
-        "edited", "context"}`; `sent` is the application's time in milliseconds.
+        "edited", "context"}`; `sent` is the application's time in milliseconds. Of one that its
+        author has deleted `gone` is True, and it has nothing of what it held. `asked` is not
+        among those: a task whose message was deleted is closed, and says why.
         """
         from jobos.server import drafts     # which rests on this module
 
@@ -1452,16 +1454,24 @@ def _words(message: dict) -> tuple:
 def _asked(message: sqlite3.Row, task: sqlite3.Row) -> dict:
     """The message a task was filed for, in the words of that task's version: what the task
     holds of it, and the rest as the message is stored."""
-    return {**_said(message), "author": task["author"], "text": task["text"],
+    said = {**_said(message), "author": task["author"], "text": task["text"],
             "quote": task["quote"], "files": json.loads(task["files"]),
             "images": task["images"]}
+    said.pop("gone", None)
+    return said
 
 
 def _said(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "author": row["author"], "own": bool(row["own"]),
+    """A message of a conversation. The records keep the words of one that its author has deleted,
+    because a page that was slow can have looked like that. What somebody took back is shown to
+    nobody again, so they are not given."""
+    said = {"id": row["id"], "author": row["author"], "own": bool(row["own"]),
             "sent": row["sent"], "text": row["text"], "quote": row["quote"],
             "files": json.loads(row["files"]), "images": row["images"],
             "edited": bool(row["edited"]), "context": bool(row["context"])}
+    if row["gone_at"] is not None:
+        said |= {"text": "", "quote": "", "files": [], "images": 0, "gone": True}
+    return said
 
 
 def _draft(row: sqlite3.Row) -> dict:

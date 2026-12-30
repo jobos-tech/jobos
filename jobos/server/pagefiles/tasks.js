@@ -86,6 +86,9 @@ const SENT = {
   quoted: "not sent: the message was answered in other words"
 };
 
+/* What stands in the place of the words of a message that its author has deleted. */
+const DELETED = "deleted by its author";
+
 /* Who said something in a meeting, by the word that the server has for the side. */
 const SIDES = { me: "you", them: "the others" };
 
@@ -545,13 +548,17 @@ function passage(className, text) {
 
 /* One message of a conversation: when it was sent and by whom, and under that its words,
    what it quotes, the names of its files and how many pictures it has. A message of the
-   person's own says so in words. */
+   person's own says so in words, and so does one that its author has deleted: the server
+   gives nothing of what it held. */
 function messageOf(said) {
   const block = make("div", said.own ? "message own" : "message");
   block.appendChild(worded("p", "by", [
     when(said.sent / 1000) + (said.own ? ", your own, as " : ", from "),
     { quoted: line(said.author) }
   ]));
+  if (said.gone) {
+    block.appendChild(make("p", "label", DELETED));
+  }
   if (said.text) {
     block.appendChild(passage("words", said.text));
   }
@@ -663,7 +670,7 @@ function addressOf(view, thing) {
 }
 
 /* The things on which a reply rests, each with its number, its place and its words. The place is a
-   link to where the page shows it. */
+   link to where the page shows it. A message that its author has deleted since has no words. */
 function restsOf(view, things) {
   const list = make("ol", "rests");
   things.forEach(function (thing) {
@@ -682,7 +689,8 @@ function restsOf(view, things) {
     }
     const item = list.appendChild(make("li"));
     item.append(make("span", "number", String(thing.number)),
-      joined(make("div"), [place, passage("words", "\"" + thing.quote + "\"")]));
+      joined(make("div"), [place, thing.gone ? make("p", "words", DELETED)
+        : passage("words", "\"" + thing.quote + "\"")]));
   });
   return list;
 }
@@ -698,10 +706,12 @@ function awaiting(task) {
 }
 
 /* What the others wrote since an agent read the chat for a reply: after the message that it had
-   been given last, and where nobody knows which one that was, after the reply was made. */
+   been given last, and where nobody knows which one that was, after the reply was made. What its
+   author has deleted is not counted. */
 function since(task, draft) {
   return task.later.filter(function (said) {
-    return !said.own && (draft.read ? said.id > draft.read : said.sent / 1000 > draft.created);
+    return !said.own && !said.gone &&
+      (draft.read ? said.id > draft.read : said.sent / 1000 > draft.created);
   });
 }
 

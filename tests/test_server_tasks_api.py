@@ -578,6 +578,32 @@ class Listing(OwnerCase):
             self.assertEqual(why, "this job has no task of that number")
         self.refused((404, "not_found"), "GET", f"/v1/owner/jobs/globex/tasks/{identifier}")
 
+    def test_of_a_message_that_its_author_deleted_nothing_is_given_of_what_it_held(self):
+        """What somebody took back is shown to nobody again. That they wrote, and when, stays: what
+        follows it can be the answer to it. The message of a task itself is as the task holds it,
+        because its deletion closes the task."""
+        held = {"quote": "Ada Example 10:02 Where are they?", "files": ["plan.pdf"], "images": 1}
+        first, other = said(3, "The returns are in the south.", **held), said(6, "In May.", **held)
+        self.deliver(read(first, own(4, "Thank you."), said(5), other, said(7, "Or in June?")))
+        tasks = {task["message"]: task["id"] for task in self.tasks.tasks("acme")}
+        task, taken_back = tasks[str(SINCE + 5)], tasks[str(SINCE + 6)]
+        before, its = self.one(task), self.one(taken_back)
+        self.assertEqual([set(one) for one in (*before["earlier"], *before["later"])],
+                         [{"id", "author", "own", "sent", "text", "quote", "files", "images",
+                           "edited", "context"}] * 4)
+        self.deliver(read(*({**said(number, "", author=""), "gone": True} for number in (3, 6))))
+        after = self.one(task)
+        for part, number in (("earlier", 3), ("later", 6)):
+            [deleted, *others] = after[part]
+            self.assertEqual((deleted["author"], deleted["sent"]), ("Ben Sample", SINCE + number))
+            self.assertEqual(deleted, {**before[part][0], "text": "", "quote": "", "files": [],
+                                       "images": 0, "gone": True})
+            self.assertEqual(others, before[part][1:])
+        self.assertEqual(self.one(taken_back)["asked"], its["asked"])
+        self.deliver(read(first, other))
+        self.assertEqual([self.one(task)[part] for part in ("earlier", "later")],
+                         [before["earlier"], before["later"]], "the reader found their words again")
+
     def test_a_job_that_the_server_does_not_have_is_said_at_every_address(self):
         identifier = self.filed()
         nowhere = "/v1/owner/jobs/nowhere"

@@ -117,6 +117,25 @@ class AReply(RepliesCase):
                          ["1798000000007"] * 3 + [""])
         self.assertEqual(self.for_chat(task)["drafts"][0]["read"], "")
 
+    def test_of_a_message_that_its_author_deleted_since_the_words_are_given_no_more(self):
+        """The reply stays as it is. That its source was taken back is what the person has to know
+        of it, and an agent in a chat with them."""
+        source = said(3, "The returns are counted apart from Monday on.")
+        self.deliver(source)
+        task = self.filed()
+        self.settle(task, rests_on=[{"from": "chat", "quote": "counted apart from Monday on"},
+                                    IN_THE_CHAT])
+        [was] = self.tasks.task("acme", task)["drafts"]
+        [first, second] = was["rests_on"]
+        self.assertEqual((first["message"], "gone" in first), (source["id"], False))
+        self.deliver({**source, "text": "", "author": "", "gone": True})
+        rests_on = [{**first, "quote": "", "gone": True}, second]
+        self.assertEqual(self.tasks.task("acme", task)["drafts"], [{**was, "rests_on": rests_on}])
+        self.assertEqual(self.for_chat(task)["rests_on"], rests_on)
+        self.deliver(source)
+        self.assertEqual(self.tasks.task("acme", task)["drafts"], [was],
+                         "the reader found its words again")
+
     def test_a_reply_that_promises_is_stored_with_the_thing_to_do(self):
         task = self.filed()
         self.settle(task, text="Will do, you have it by Friday.", to_do="the list of the returns",
