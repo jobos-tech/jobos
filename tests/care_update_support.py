@@ -33,8 +33,9 @@ OLD, NEW = "0.0.1 (4b066ec)", "0.0.1 (a27b6a9)"
 
 SYSTEMS = ("linux", "darwin", "win32")
 
-PIDS = {"server": 4711, "client": 4712}
-"""The process that each role writes down as its own."""
+PIDS = {"server": 5_004_711, "client": 5_004_712}
+"""The process that each role writes down as its own. No system gives so high a number, and one that
+is the number of the tests' own process would make this command a part of that role."""
 
 
 class Computer(unittest.TestCase):
@@ -253,7 +254,7 @@ class Computer(unittest.TestCase):
             if verb == "is-enabled":
                 return self.answer(0 if role in self.enabled else 1)
             if verb == "show":
-                return self.answer(0, "4711" if mine else "0")
+                return self.answer(0, str(PIDS["server"]) if mine else "0")
             if verb == "daemon-reload":
                 self.events.append("reload")
             elif verb == "stop":
@@ -269,7 +270,7 @@ class Computer(unittest.TestCase):
         if verb == "print":
             if role not in self.loaded:
                 return self.answer(113, complaint="Could not find service")
-            return self.answer(0, "\tstate = running\n\tpid = 4711\n" if mine else
+            return self.answer(0, f"\tstate = running\n\tpid = {PIDS['server']}\n" if mine else
                                "\tstate = not running\n")
         if verb == "bootout":
             self.loaded.discard(role)

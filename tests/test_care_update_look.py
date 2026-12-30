@@ -272,7 +272,9 @@ class Others(Computer):
         self.set_up()
         self.ends("client")
         left = str(self.tool / "Scripts" / "pythonw.exe")
-        self.assertEqual(self.found((6712, 4712, left)), [f"{left} (process 6712)"])
+        number = PIDS["client"] + 2000
+        self.assertEqual(self.found((number, PIDS["client"], left)),
+                         [f"{left} (process {number})"])
 
     def test_only_what_lies_in_the_directory_counts_however_it_is_spelled(self):
         beside = str(self.tool.with_name("jobos-of-another") / "python.exe")

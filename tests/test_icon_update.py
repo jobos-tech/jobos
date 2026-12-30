@@ -38,7 +38,7 @@ class WithAnIcon(Finishing):
         super().setUp()
         self.notifications = "allowed"
         for change in (mock.patch.dict(icon._FACES, dict.fromkeys(SYSTEMS)),
-                       mock.patch.dict(PIDS, {"icon": 4713}),
+                       mock.patch.dict(PIDS, {"icon": 5_004_713}),
                        mock.patch.object(icon, "stop", self.stop_icon)):
             change.start()
             self.addCleanup(change.stop)

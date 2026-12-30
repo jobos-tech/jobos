@@ -15,7 +15,7 @@ from jobos import autostart, files, hermes, hermes_plugin, update
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from jobos.server import run, store
-from tests.care_update_support import NEW, OLD, SYSTEMS, Computer
+from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS, Computer
 from tests.test_autostart_windows_switch import OFF
 from tests.test_recorder_macos_build import Tools, with_a_shell
 
@@ -117,7 +117,7 @@ class EndsAndStarts(Finishing):
 
     def test_a_role_that_a_person_started_from_a_jobos_that_it_does_not_name(self):
         self.starts("client", by="hand")
-        files.write_json(self.told_by("client"), {"pid": 4712})
+        files.write_json(self.told_by("client"), {"pid": PIDS["client"]})
         self.assertIn("The recorder was started by hand and goes on with an older JobOS. ",
                       self.finish())
 
@@ -312,7 +312,7 @@ class WithoutAJournal(Finishing):
     def test_a_role_that_does_not_say_which_jobos_it_runs_is_taken_for_an_older_one(self):
         self.entry("server")
         self.starts("server")
-        files.write_json(self.told_by("server"), {"pid": 4711})
+        files.write_json(self.told_by("server"), {"pid": PIDS["server"]})
         self.finish()
         self.assertEqual(self.events, ["end server", "start server"])
 
