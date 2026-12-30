@@ -133,11 +133,11 @@ class Feeder(Case):
             return json.loads((self.front / "screens.json").read_text("utf-8"))
         self.feeds()
         self.assertEqual(noted(), {"screens": {
-            "recorded": 2, "always": True,
+            "recorded": 2,
             "says": "Both of your screens are recorded, side by side in one picture."}})
         self.feeds("main")
         self.assertEqual(noted(), {"screens": {
-            "recorded": 1, "always": True,
+            "recorded": 1,
             "says": "Your main screen is recorded, and the other one is in no picture."}})
         self.server.monitors = [(LEFT, True)]
         self.feeds()

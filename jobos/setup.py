@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, leave_out_cli, pairing, screens_cli
+from jobos.client import describe, leave_out, pairing, told
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -550,39 +550,42 @@ class Setup:
     # The steps
 
     def explain(self) -> None:
-        """Step 1: what JobOS does on this computer, and how to stop it."""
+        """Step 1: what JobOS does on this computer, and how to stop it. An update says of the
+        windows and the screens only what was not said here (`told`)."""
+        found = told.now(self.dirs)
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
                           "sound, while somebody is logged in and the screen is not locked. In a "
                           "call, that includes what the other people say.")
-        for said in (*leave_out_cli.at_the_setup(self.dirs), *screens_cli.at_the_setup(self.dirs)):
-            self.terminal.say(said)
+        for thing in (*found.windows, *found.screens):
+            self.terminal.say(thing.text)
         self.terminal.say("The recordings are kept on a computer that you choose, and are sent "
                           "nowhere else.")
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
                           "`jobos client autostart off` keeps the recorder from starting at "
                           "login.")
-        self.what_is_left_out()
+        left_out = self.what_is_left_out(found.left_out)
         self.terminal.say()
+        told.remember(self.dirs, (*found.windows, *found.screens, *left_out))
 
-    def what_is_left_out(self) -> None:
-        """Whether password managers are left out here. It is promised only where the capture module
-        of this system says so. Nothing is said where the recorder's settings cannot be read, for
+    def what_is_left_out(self, left_out: list[told.Thing]) -> list[told.Thing]:
+        """Whether password managers are left out here, by what there is to say of that. Returns
+        what the person was told. Nothing is said where the recorder's settings cannot be read, for
         which the setup stops before it records.
 
-        With GNOME's extension comes the log of the windows as well (`leave_out_cli.at_the_setup`),
-        so the person hears of it before they are asked about the extension."""
-        try:
-            how, said = leave_out.asked(self.dirs)
-            if not how and leave_out.lacks_extension(self.dirs):
-                said = ["Password managers are recorded here like everything else, because GNOME "
-                        "tells no program which windows are open. JobOS brings a small extension "
-                        "of the desktop that changes this. It comes up before the first "
-                        "recording.", *(f"With it {one}" for one in leave_out_cli.noted(self.dirs))]
-        except ValueError:
-            return
-        self.terminal.say("Password managers are left out of the pictures from the start, and you "
-                          "can add other applications: `jobos client leave-out`." if how
-                          else " ".join(said))
+        On a GNOME without the extension that the setup offers next it says so in its own words.
+        With the extension comes the log of the windows as well, so the person hears of it before
+        they are asked."""
+        if not left_out or not leave_out.lacks_extension(self.dirs):
+            for thing in left_out:
+                self.terminal.say(thing.text)
+            return left_out
+        log = told.of_the_log(self.dirs)
+        self.terminal.say(" ".join([
+            "Password managers are recorded here like everything else, because GNOME tells no "
+            "program which windows are open. JobOS brings a small extension of the desktop that "
+            "changes this. It comes up before the first recording.",
+            *(f"With it {thing.text}" for thing in log)]))
+        return [*left_out, *log]
 
     def paired(self, known: pairing.Pairing) -> int:
         """Step 2, on a computer that is paired already. The pairing stays as it is. Where the

@@ -13,6 +13,7 @@ from unittest import mock
 from jobos import files, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, screens_cli
+from jobos.client import told as what_is_told
 from jobos.client.recorder import (front, front_gnome, gnome_extension, linux, screens,
                                    supervisor)
 from tests import care_uninstall_support as uninstalls
@@ -425,6 +426,7 @@ class TheSetup(Gnome, setups.Computer):
         super().setUp()
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "linux"))
         self.enterContext(mock.patch.object(leave_out, "lacks_extension", setups.LACKS))
+        self.enterContext(mock.patch.object(what_is_told, "now", setups.TOLD))
 
     def runs(self, *answers, **options):
         """What the setup says, in one row."""

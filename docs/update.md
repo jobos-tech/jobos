@@ -4,7 +4,8 @@
 
 This page is for whoever has JobOS already. After it you can bring it up to date, have it tell you
 [when there is a newer one](#being-told-of-a-newer-jobos), see which version is installed and which
-one runs, and go back to the older JobOS with a copy of its records.
+one runs, and go back to the older JobOS with a copy of its records. An update also tells you [what
+it records](#what-is-recorded-after-an-update) that you were not told before.
 
 ```
 jobos update
@@ -41,10 +42,9 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   `jobos client icon on`. While macOS still asks whether JobOS may give notifications, the icon is
   left alone, because that question would end with it. The command says so, and
   `jobos update --finish` starts the icon again later.
-- An older JobOS recorded the main screen alone on a Mac and on Windows. Where the newer one records
-  several and you have not chosen between them, the command says so once the recorder runs again, and
-  names the one that goes back, `jobos client screens main` ([What is
-  recorded](privacy.md#what-is-recorded-and-where-it-goes)).
+- A newer JobOS can record more than the one that you once said yes to, and an update asks you
+  nothing. So on a computer that is recorded the command ends with [what you were not told
+  yet](#what-is-recorded-after-an-update).
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
   yourself, and macOS can then show a notice that JobOS or its Python can run in the background,
   which wants no answer. One that you have switched off stays off, and where its server or recorder
@@ -235,6 +235,31 @@ also where JobOS runs on 3.13. uv then removes the installation in part and stop
 command is left, and a recorder that still runs records nothing. The way out is to end all of them,
 as the `pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and to run
 the install line again, which then installs JobOS anew.
+
+## What is recorded after an update
+
+The setup tells you what JobOS records before it records anything. A newer JobOS can record more, so
+`jobos update` tells you at its end what you were not told yet. On a computer with one screen that
+was set up before JobOS noted the windows it prints this, once:
+
+```
+This update says for the first time what JobOS records on this computer, and it can be more than before:
+JobOS also notes which window is in front, with its title, and `jobos client leave-out titles off` has it note the application alone.
+Password managers are left out of the pictures from the start, and you can add other applications: `jobos client leave-out`.
+```
+
+These are the sentences of the setup, as they are true on your computer, and with several screens
+there is one that says which of them are recorded. The recording goes on as it is, and each sentence
+names the command that changes what it says. The next update repeats none of them. It says only what
+is new since, and never what you have chosen yourself.
+
+If you are an agent and bring JobOS up to date for a person, pass these lines on to them word for
+word. They are not printed a second time.
+
+Nothing is said on a computer that only keeps recordings, nor where the settings of the recorder or
+your list of what is left out cannot be read, which `jobos client status` says. On Linux nothing is
+said while nobody is logged in at the screen, and the first update after that says it. JobOS keeps
+no text of what it told you, only a digest of each sentence, in `told.json` beside its other files.
 
 ## Being told of a newer JobOS
 

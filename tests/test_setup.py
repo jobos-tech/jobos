@@ -29,8 +29,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import (describe, icon, leave_out, leave_out_cli, pairing, screens_cli,
-                          uploader)
+from jobos.client import describe, icon, leave_out, pairing, told, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -48,6 +47,7 @@ LEAVE = "Ctrl-C ends the waiting, and the recorder goes on."
 ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
 OTHER = setup.Setup.other       # how it asks what else answers at the port, unreplaced
 LACKS = leave_out.lacks_extension       # how it asks for the extension of GNOME, unreplaced
+TOLD = told.now                 # and for what there is to say of the windows, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names the home of its agent,
 which has no plugin and no settings."""
@@ -245,11 +245,10 @@ class Computer(unittest.TestCase):
                 mock.patch.object(needs, "check", self.check),
                 # What the setup says of an icon is in `tests/test_icon_setup.py`.
                 mock.patch.dict(icon._FACES, clear=True),
-                # And of several screens in `tests/test_screens_command.py`. Those of the computer
-                # on which the tests run are not asked for.
-                mock.patch.object(screens_cli, "at_the_setup", lambda _dirs: []),
-                # And of the log of the windows in `tests/test_leave_out_commands.py`.
-                mock.patch.object(leave_out_cli, "at_the_setup", lambda _dirs: []),
+                # And of the windows and the screens in `tests/test_leave_out_commands.py` and
+                # `tests/test_screens_command.py`. Those of the computer on which the tests run are
+                # not asked for.
+                mock.patch.object(told, "now", lambda _dirs: told.Now([], [], [])),
                 # And of the extension of GNOME in `tests/test_gnome_extension.py`.
                 mock.patch.object(leave_out, "lacks_extension", lambda _dirs: False),
                 mock.patch.object(client_cli, "_allow", self.allow)):

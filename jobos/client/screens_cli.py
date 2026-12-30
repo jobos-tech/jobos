@@ -52,27 +52,10 @@ def were_recorded(dirs: paths.Dirs) -> bool:
     return (leave_out.kept_in(dirs) / screens.SINCE).exists()
 
 
-def are_new(dirs: paths.Dirs) -> bool:
-    """Whether this computer has several screens now of which nobody has chosen what is recorded.
-    Not where it does not tell its screens."""
-    try:
-        settings = _read(dirs.config / "recorder.json")
-        return "screens" not in settings and len(every_screen(settings)) > 1
-    except (OSError, ValueError, screens.Unknown):
-        return False
-
-
-def told_by_an_update(status: object) -> list[str] | None:
-    """What `jobos update` says of several screens, by the `status` of the recorder that it has
-    started again, where none before that one recorded more than the main one: how many are recorded
-    now, and how a person goes back. None where the status says nothing of several screens yet."""
-    told = _several(status)
-    if told is None:
-        return None
-    if told.get("recorded") == 1 or told.get("always"):
-        return []
-    return [f"Until this update JobOS recorded your main screen alone. {told.get('says')} "
-            f"{CHANGED_BY[screens.ALL]}"]
+def has_chosen(dirs: paths.Dirs) -> bool:
+    """Whether the person has chosen which screens are recorded. Raises ValueError where the
+    recorder's settings cannot be read."""
+    return "screens" in _read(dirs.config / "recorder.json")
 
 
 def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
@@ -97,8 +80,9 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
 
 
 def at_the_setup(dirs: paths.Dirs) -> list[str]:
-    """What the setup says of several screens, before one of them is recorded. Nothing of one, and
-    nothing where this computer does not tell."""
+    """What the setup says of several screens, before one of them is recorded, and an update where
+    the person was not told of them yet (`told.now`). Nothing of one, and nothing where this
+    computer does not tell."""
     try:
         settings = _read(dirs.config / "recorder.json")
         there = every_screen(settings)

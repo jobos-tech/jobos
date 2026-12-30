@@ -298,6 +298,7 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 
 def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    from jobos.client import told        # which uses this module itself
     from jobos.client.recorder import gnome_extension
 
     was = gnome_extension.state()
@@ -317,9 +318,11 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print(gnome_extension.SENTENCES[is_now])
         return 1
     # The log of the windows begins with the extension, and nothing else says so at that time.
+    log = told.of_the_log(dirs)
     _print(gnome_extension.SENTENCES["waits"] if is_now == "waits" else
            "GNOME tells JobOS the open windows. `jobos client leave-out` says what is left out.",
-           *(f"With it {sentence}" for sentence in noted(dirs)))
+           *(f"With it {thing.text}" for thing in log))
+    told.remember(dirs, log)
     return 0
 
 
@@ -344,27 +347,6 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         kind = ", private" if front.is_private(one, listed) else ""
         print(f"  {one.name} ({one.app}{kind}): {state}")
     return 0
-
-
-# -- what the setup says ---------------------------------------------------------------------------
-
-def noted(dirs: paths.Dirs) -> list[str]:
-    """What a person is told of the log of the windows as their settings stand, for a computer that
-    has such a log or gets one. Nothing where their list cannot be read."""
-    try:
-        return [NOTED[leave_out.current(dirs).titles]]
-    except leave_out.Unreadable:
-        return []
-
-
-def at_the_setup(dirs: paths.Dirs) -> list[str]:
-    """What the setup says of that log, before the first window is noted. Nothing on a computer that
-    will have none: whoever judges the pictures by the list of what is left out writes the log, so
-    there is one where the capture module leaves something out."""
-    try:
-        return noted(dirs) if leave_out.how(dirs) else []
-    except ValueError:          # the recorder's settings, for which the setup stops
-        return []
 
 
 # -- what the status says --------------------------------------------------------------------------

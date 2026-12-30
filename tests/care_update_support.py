@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import about, autostart, cli, files, hermes, paths, update
-from jobos.client import icon, pairing, screens_cli
+from jobos.client import icon, pairing, screens_cli, told
 from jobos.client.recorder import macos, macos_build, windows
 from jobos.server import run, running, store
 from tests import tasks_before
@@ -98,6 +98,9 @@ class Computer(unittest.TestCase):
                       mock.patch.object(update, "_environment", lambda: self.tool),
                       mock.patch.object(update, "_programs", self.programs),
                       mock.patch.object(screens_cli, "every_screen", lambda settings: []),
+                      # What is recorded is told in `tests/test_told_update.py`. The computer on
+                      # which the tests run is not asked for it.
+                      mock.patch.object(told, "now", lambda dirs: told.Now([], [], [])),
                       mock.patch.dict(icon._FACES, clear=True)):
             patch.start()
             self.addCleanup(patch.stop)

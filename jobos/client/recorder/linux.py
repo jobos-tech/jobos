@@ -2013,7 +2013,7 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
         print(f"X11 feeder: {exc}", file=sys.stderr)
         return NO_PICTURE
     with contextlib.suppress(OSError):
-        files.write_json(Path(directory, SCREENS), screens.told(there, wanted, always=True))
+        files.write_json(Path(directory, SCREENS), screens.told(there, wanted))
 
     def same_screen():
         try:
