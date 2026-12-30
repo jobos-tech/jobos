@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -70,6 +71,14 @@ if words[:2] == ["pip", "install"]:
     lay(names, target)
     for name in names:
         says(f" Downloaded {name}")
+    sys.exit(0)
+
+if words[:2] == ["tool", "upgrade"]:
+    # It keeps what the receipt names, and installs that anew.
+    named = re.findall(r"name = ['\"]([a-z-]+)", (
+        here / "uv tools" / "jobos" / "uv-receipt.toml").read_text(encoding="utf-8"))
+    shutil.rmtree(here / "site")
+    lay([name for name in named if name != "jobos"], here / "site")
     sys.exit(0)
 
 offline = "--offline" in words
@@ -202,21 +211,23 @@ class Case(unittest.TestCase):
         self.tool, self.site = self.tmp / "uv tools" / "jobos", self.tmp / "site"
         for directory in (self.tool, self.site, self.tmp / "hub"):
             directory.mkdir(parents=True)
-        self.hub = self.tmp / "hub"
+        self.hub, self.python = self.tmp / "hub", self.tmp / "python3.13"
+        self.python.touch()
         self.make_index()
         (self.tmp / "uv.py").write_text(UV, encoding="utf-8")
         self.mode()
         self.holds()
-        self.pip, self.platform, self.free = False, "linux", 10**12
-        self.runs = True
+        self.pip, self.free, self.runs, self.system = False, 10**12, True, "linux"
         account = {"JOBOS_HOME": str(self.tmp / "home"), "HOME": str(self.tmp),
                    "USERPROFILE": str(self.tmp), "HF_HUB_CACHE": str(self.hub),
                    "UV_CACHE_DIR": str(self.tmp / "cache"), "PYTHONPATH": str(self.site)}
         for patch in (
                 mock.patch.dict(os.environ, account),
                 mock.patch.object(sys, "prefix", str(self.tool)),
+                mock.patch.object(sys, "_base_executable", str(self.python), create=True),
                 mock.patch.object(sys, "path", [str(self.site), *sys.path]),
-                mock.patch.object(sys, "platform", self.platform),
+                mock.patch.object(words.sysconfig, "get_platform", lambda: "linux-x86_64"),
+                mock.patch.object(sys, "platform", self.system),
                 mock.patch.object(engines, "_python", lambda: engines.PYTHON),
                 mock.patch.object(engines, "_importable", lambda name: (
                     self.pip if name == "pip" else (self.site / name).is_dir())),
@@ -224,6 +235,7 @@ class Case(unittest.TestCase):
                 mock.patch.object(update, "_uv", lambda: [sys.executable, "-B",
                                                           str(self.tmp / "uv.py")]),
                 mock.patch.object(autostart, "runs", lambda role: self.runs),
+                mock.patch.object(autostart, "_system", lambda: self.system),
                 mock.patch.object(shutil, "disk_usage",
                                   lambda place: SimpleNamespace(free=self.free))):
             patch.start()
@@ -457,11 +469,11 @@ class Installs(Beside):
         self.assertEqual((code, err), (0, ""), out)
         three = ["--with", "rapidocr==3.10.1", "--with", "onnxruntime", "--with", "faster-whisper"]
         placed = ["tool", "install", "--python", "3.13", *self.TOOL, *three, SOURCE]
+        self.assertEqual(line, f"{places}uv {' '.join(map(engines._quoted, placed))}")
         self.assertEqual(self.asked(), [
             ["pip", "install", "--target", "ASIDE", "--python", sys.executable,
              "rapidocr==3.10.1", "onnxruntime", "faster-whisper"],
-            [*placed[:2], "--offline", *placed[2:]]])
-        self.assertEqual(line, f"{places}uv {' '.join(map(engines._quoted, placed))}")
+            ["tool", "install", "--offline", "--python", str(self.python), *placed[4:]]])
         self.assertTrue((self.site / "jobos_pass_minutes").is_dir())
         held = (self.tool / "uv-receipt.toml").read_text(encoding="utf-8")
         for entry in ("name = 'jobos-pass-minutes', editable = '/opt/minutes'",
@@ -469,6 +481,22 @@ class Installs(Beside):
                       'name = "rapidocr", specifier = "==3.10.1"'):
             self.assertIn(entry, held)
         self.assertEqual(list(self.dirs.state.glob("words-*")), [])
+
+    def test_without_the_python_that_jobos_was_made_from_its_version_is_named(self):
+        self.python.unlink()
+        self.assertEqual(self.run_command("install", "calls")[0], 0)
+        self.assertEqual(self.asked()[-1][2:5], ["--offline", "--python", "3.13"])
+
+    def test_an_update_keeps_what_was_installed(self):
+        """`jobos update` asks uv to upgrade JobOS. An install that does not name them would
+        remove them."""
+        self.assertEqual(self.run_command("install")[0], 0)
+        there = sorted(path.name for path in self.site.iterdir())
+        asked = subprocess.run([*update._uv(), *update.UPGRADE], capture_output=True, text=True,
+                               env={**os.environ, **about.tool_places()})
+        self.assertEqual((asked.returncode, asked.stderr), (0, ""))
+        self.assertEqual(sorted(path.name for path in self.site.iterdir()), there)
+        self.assertEqual(self.run_command(), (0, f"{SCREENS}\n{CALLS}\n", ""))
 
     def test_the_steps_are_said_as_they_begin(self):
         code, out, _ = self.run_command("install")
@@ -534,12 +562,12 @@ class Installs(Beside):
         self.assertFalse((self.site / "rapidocr").exists())
 
     def test_one_that_cannot_be_loaded_is_left_out_and_the_other_installed(self):
-        self.leaves_out("import", "rapidocr is installed and could not be loaded: ImportError: a "
-                                  "library was not found.")
+        self.leaves_out("import", "rapidocr could not be loaded: ImportError: a library was not "
+                                  "found.")
 
     def test_one_that_reads_nothing_is_left_out_and_the_other_installed(self):
-        self.leaves_out("blind", "rapidocr is installed, and reads none of the words in the "
-                                 "picture that JobOS tries it with.")
+        self.leaves_out("blind", "rapidocr reads none of the words in the picture that JobOS "
+                                 "tries it with.")
 
     def test_a_model_that_does_not_come_costs_nothing_and_leaves_no_half_file(self):
         other = self.hub / "models--Systran--faster-whisper-small" / "blobs" / "9.incomplete"
@@ -692,6 +720,82 @@ class BrokenOff(Beside):
         self.assertEqual((ends.call_count, install.call_count), (1, 1))
 
 
+class InAWindow(Beside):
+    """On Windows, where the second step is that of the window (`tests.test_words_window`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.system, self.put, self.hindered, self.status = "win32", [], None, 0
+        for name, value in (("hindered_beside", lambda dirs: self.hindered),
+                            ("put_beside", lambda dirs, beside: self.put.append(beside)
+                             or self.status)):
+            patch = mock.patch.object(update, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_window_gets_what_works_and_nothing_beside_jobos_has_changed_by_then(self):
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertUntouched()
+        three = ["--with", "rapidocr==3.10.1", "--with", "onnxruntime", "--with", "faster-whisper"]
+        self.assertEqual(self.put, [update.Beside(
+            ["tool", "install", "--python", str(self.python), *Installs.TOOL, *three, SOURCE],
+            ["words", "install", "--placed"])])
+        self.assertNotIn(SCREENS, out)
+        self.assertNotIn("The server finds them", out)
+
+    def test_what_does_not_work_does_not_get_there(self):
+        with mock.patch.dict(os.environ, STAND_IN_SCREENS="blind"):
+            code, out, err = self.run_command("install")
+        self.assertEqual(code, 1)
+        [(asks, then)] = self.put
+        self.assertNotIn("rapidocr==3.10.1", asks)
+        self.assertEqual(then, ["words", "install", "calls", "--placed"])
+        self.assertTrue(err.startswith("jobos: the recognizer for the screens is not installed."))
+        self.assertTrue(err.endswith("\njobos: `jobos words install` tries it again.\n"), err)
+
+    def test_where_nothing_works_no_window_opens(self):
+        self.mode(fetch="the network is unreachable")
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, self.put), (1, []))
+        self.assertIn("\njobos: Nothing of JobOS was changed, and what runs goes on. ", err)
+
+    def test_what_the_window_comes_to_is_the_status(self):
+        self.status = 1
+        self.assertEqual(self.run_command("install")[0], 1)
+
+    def test_a_windows_without_the_runtime_that_the_packages_need_is_told_of_it_first(self):
+        """As a new Windows 11 is. Both recognizers would be fetched and then fail."""
+        with mock.patch.object(engines, "has_runtime", lambda: False):
+            self.assertEqual(self.run_command("install"), (1, "", (
+                "jobos: What reads the words needs Microsoft's Visual C++ runtime, and this "
+                "Windows does not have it. Nothing was fetched. `winget install "
+                "Microsoft.VCRedist.2015+.x64 --source winget` installs it, and Windows asks for "
+                "your consent then. After that, `jobos words install` brings the rest.\n")))
+        self.assertEqual((self.asked(), self.put), ([], []))
+
+    def test_what_is_in_the_way_is_said_before_anything_is_fetched(self):
+        self.hindered = "Windows cannot replace a program that runs."
+        self.assertEqual(self.run_command("install"),
+                         (1, "", "jobos: Windows cannot replace a program that runs.\n"))
+        self.assertEqual((self.asked(), self.put), ([], []))
+
+    def test_at_the_end_of_the_window_it_is_tried_where_it_is_now(self):
+        self.puts("rapidocr", "onnxruntime", "faster_whisper")
+        self.holds('{ name = "rapidocr" }', '{ name = "onnxruntime" }',
+                   '{ name = "faster-whisper" }')
+        self.hindered = "What runs is in the way of a second window only."
+        code, out, err = self.run_command("install", "--placed")
+        self.assertEqual((code, err, self.asked(), self.put), (0, "", [], []))
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n"), out)
+
+    def test_the_end_of_the_window_opens_no_other_one(self):
+        code, out, err = self.run_command("install", "--placed")
+        self.assertEqual((code, self.asked(), self.put), (1, [], []))
+        self.assertTrue(err.startswith("jobos: uv has ended well, and what reads the words is not "
+                                       "beside JobOS. So nothing was installed. "), err)
+
+
 class Room(Case):
     def test_with_too_little_room_nothing_is_fetched(self):
         for free, enough in ((5_729_000_000, False), (5_730_000_000, True)):
@@ -777,9 +881,9 @@ class Progress(Case):
         work.step, work._arrived, work._model = "calls", 240, 100.4
         self.assertEqual(work.progress(), "Words: fetched 340 of 730 MB.")
         work._model = 0
-        self.assertEqual(work.progress(), "Words: trying what was fetched.")
+        self.assertEqual(work.progress(), "Words: trying what reads them.")
         work._model, work.beside = 100.4, ["calls"]
-        self.assertEqual(work.progress(), "Words: trying what was fetched.")
+        self.assertEqual(work.progress(), "Words: trying what reads them.")
 
     def test_without_the_size_of_the_model_the_whole_is_not_said(self):
         work = self.install({"transcribe": {"model": "large-v3"}})

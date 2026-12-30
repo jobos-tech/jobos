@@ -404,13 +404,13 @@ class Lines(unittest.TestCase):
         return path
 
     def run_lines(self, waits_for=(), seconds=30, meanwhile=lambda: None, fetched=False,
-                  **changes):
+                  beside=None, **changes):
         """Run the lines, with Enter pressed from the start. Returns their output and what the
         stand-ins noted."""
         with mock.patch.object(autostart, "_system", lambda: "win32"):
             lines = update._window_lines([str(self.uv)], str(self.python), self.tool,
                                          [*waits_for] or [99999999], self.mark, False, seconds,
-                                         fetched)
+                                         fetched, beside)
         env = {**os.environ, "NOTES": str(self.notes), "HOME": str(self.tmp),
                "PYTHONIOENCODING": "utf-8", **changes}
         timer = threading.Timer(1, meanwhile)

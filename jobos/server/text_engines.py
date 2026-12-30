@@ -385,7 +385,7 @@ class Rapidocr(Engine):
             return RapidOCR(params=self.SETTINGS)
         except (Exception, SystemExit) as error:
             raise _Broken(f"{named(self)} is installed and could not be loaded: "
-                          f"{engines._said(error)}")
+                          f"{engines._said(error)}{engines.lacks_runtime(error)}")
 
     def _given(self, path: Path) -> list[dict]:
         if self._loaded is None:

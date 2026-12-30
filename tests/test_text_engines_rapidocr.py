@@ -460,6 +460,15 @@ class Proving(Case):
                 self.assertEqual(self.refused(self.prove, engine), "rapidocr 3.10.1 is installed "
                                  f"and could not be loaded: {said}")
 
+    def test_what_windows_is_usually_missing_for_the_package_is_named(self):
+        self.packages.mode("import fails")
+        engine = self.installed()
+        with mock.patch.object(engines, "lacks_runtime",
+                               lambda error: f" It is a {type(error).__name__}."):
+            self.assertEqual(self.refused(self.prove, engine),
+                             "rapidocr 3.10.1 is installed and could not be loaded: ImportError: a "
+                             "library that the runtime needs was not found. It is a ImportError.")
+
     def test_an_engine_that_raises_on_the_picture_or_reads_none_of_its_words(self):
         engine = self.installed()
         self.packages.lines([["other words", 1, 1, 9, 9]])

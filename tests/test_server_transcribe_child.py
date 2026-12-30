@@ -338,6 +338,25 @@ class NotLoaded(unittest.TestCase):
         self.assertEqual(unloaded(numbered, "win32"),
                          f"{NOT_LOADED}OSError: {numbered}.{RUNTIME}")
 
+    def test_a_module_that_is_a_library_gets_the_line_where_the_runtime_is_missing(self):
+        """Its error is in the language of the system, so the runtime itself is looked for."""
+        error = ImportError("DLL load failed while importing _ext: Das angegebene Modul wurde "
+                            "nicht gefunden.")
+        with tempfile.TemporaryDirectory() as windows, \
+                mock.patch.dict(os.environ, {"SystemRoot": windows}), \
+                mock.patch.object(engines.sys, "platform", "win32"):
+            Path(windows, "System32").mkdir()
+            Path(windows, "System32", "vcruntime140.dll").touch()
+            self.assertEqual(engines.FasterWhisper.unloaded(error),
+                             f"{NOT_LOADED}ImportError: {error}{RUNTIME}")
+            self.assertEqual(engines.lacks_runtime(PermissionError(13, "Access is denied")), "")
+            Path(windows, "System32", "msvcp140.dll").touch()
+            self.assertEqual(engines.lacks_runtime(error), "")
+        with mock.patch.dict(os.environ, {"SystemRoot": str(Path(windows, "is", "gone"))}), \
+                mock.patch.object(engines.sys, "platform", "linux"):
+            self.assertTrue(engines.has_runtime(), "what Windows is missing is asked there alone")
+
+    @mock.patch.object(engines, "has_runtime", lambda: True)
     def test_no_other_error_gets_the_line_for_the_runtime(self):
         unloaded = engines.FasterWhisper.unloaded
         others = [ImportError("DLL load failed while importing _ext"),

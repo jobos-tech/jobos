@@ -577,21 +577,10 @@ class FasterWhisper:
         """What is said where the package is installed and its import ended in `error`:
         that the speech recognition could not be loaded, with the error's own words.
 
-        On Windows a second sentence follows where a library, or one that it needs, was
-        not found: it names Microsoft's Visual C++ runtime, which is usually what is
-        missing, and the line that installs it. Windows has the number 126 for that. For
-        a library that `ctypes` loads, which is how the package's own library is loaded,
-        Python raises a `FileNotFoundError` in words of its own that carries no number, so
-        such an error is taken for it as well as an error with the number. `platform` is
-        this system, unless one is given.
-        """
-        said = f"The speech recognition is installed and could not be loaded: {_said(error)}"
-        number = getattr(error, "winerror", None)
-        if (platform or sys.platform) == "win32" and (
-                number == 126 or number is None and isinstance(error, FileNotFoundError)):
-            said += (" What is usually missing is Microsoft's Visual C++ runtime, which "
-                     f"`{cls.RUNTIME}` installs.")
-        return said
+        On Windows a second sentence can follow (`lacks_runtime`). `platform` is this system,
+        unless one is given."""
+        return (f"The speech recognition is installed and could not be loaded: {_said(error)}"
+                f"{lacks_runtime(error, platform)}")
 
     def _load(self, make: Callable[..., Any]) -> Any:
         """The model of the settings, as `make`, the package's class for one, loads it: from the
@@ -631,6 +620,33 @@ class FasterWhisper:
             vad_parameters={"min_silence_duration_ms": int(QUIET * 1000)},
             word_timestamps=True, initial_prompt=", ".join(words) if words else None)
         return [part for piece in heard for part in _timed(piece)]
+
+
+def has_runtime() -> bool:
+    """Whether Microsoft's Visual C++ runtime, which the recognizers' packages need, is installed on
+    this Windows: its library for C++ lies among the system's then. The one for C alone tells
+    nothing, because Python brings it along. True on every other system."""
+    windows = os.environ.get("SystemRoot") if sys.platform == "win32" else None
+    return not windows or (Path(windows) / "System32" / "msvcp140.dll").is_file()
+
+
+def lacks_runtime(error: BaseException, platform: str | None = None) -> str:
+    """The sentence that names Microsoft's Visual C++ runtime and the line that installs it, with a
+    blank in front, where `error` says on Windows that a library, or one that it needs, was not
+    found: the runtime is usually what is missing. Nothing elsewhere.
+
+    Windows has the number 126 for that. For a library that `ctypes` loads, which is how the
+    package's own library is loaded, Python raises a `FileNotFoundError` in words of its own that
+    carries no number, so such an error is taken for it as well as an error with the number. For a
+    module that is a library itself it raises an `ImportError` in the words of the system, which are
+    in the system's language: there the runtime is looked for."""
+    number = getattr(error, "winerror", None)
+    if (platform or sys.platform) != "win32" or not (
+            number == 126 or number is None and isinstance(error, FileNotFoundError)
+            or isinstance(error, ImportError) and not has_runtime()):
+        return ""
+    return (" What is usually missing is Microsoft's Visual C++ runtime, which "
+            f"`{FasterWhisper.RUNTIME}` installs.")
 
 
 class Command:

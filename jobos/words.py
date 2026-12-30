@@ -28,6 +28,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -214,7 +215,7 @@ def plan(settings: dict, kinds: tuple[str, ...], found: list[Stand]) -> Plan:
     return Plan(wanted, tuple(lacks), anew, None if model and _has_model(model) else model)
 
 
-def _size(megabytes: int) -> str:
+def size(megabytes: int) -> str:
     return f"{megabytes / 1000:.1f} GB" if megabytes >= 1000 else f"{megabytes} MB"
 
 
@@ -222,7 +223,7 @@ def amounts(plan: Plan) -> str:
     """What the install takes, as a sentence."""
     fetched, taken = plan.megabytes()
     unknown = plan.model is not None and plan.model not in MODELS
-    said = f"About {_size(fetched)} are fetched for it, and {_size(taken)} of the disk are taken"
+    said = f"About {size(fetched)} are fetched for it, and {size(taken)} of the disk are taken"
     return said + (f", and with it the model {plan.model} that the settings name, whose size "
                    "JobOS does not know." if unknown else ".")
 
@@ -248,9 +249,26 @@ def too_little_room(plan: Plan, dirs: paths.Dirs) -> str | None:
     least = min(free, key=lambda place: float("inf") if free[place] is None else free[place])
     if free[least] is None or free[least] >= fetched + KEEP_FREE:
         return None
-    return (f"There is too little room for it: {_size(free[least])} are free on the disk of "
-            f"{least}. About {_size(fetched)} would be fetched, and {_size(KEEP_FREE)} are to stay "
-            "free for the recordings.")
+    return (f"There is too little room for it: {size(free[least])} are free on the disk of "
+            f"{least}. About {size(fetched)} would be fetched, and {size(KEEP_FREE)} are to stay "
+            "free for the recordings. Nothing was fetched.")
+
+
+def not_now(plan: Plan, dirs: paths.Dirs) -> str | None:
+    """Why nothing is fetched on this computer at the moment, and what to do about it. None where
+    nothing is in the way. On Windows that is said before the minutes that the fetching takes."""
+    from jobos import update
+
+    why = too_little_room(plan, dirs)
+    if why is not None or not plan.lacks:
+        return why
+    return update.hindered_beside(dirs) if engines.has_runtime() else NO_RUNTIME
+
+
+NO_RUNTIME = ("What reads the words needs Microsoft's Visual C++ runtime, and this Windows does "
+              f"not have it. Nothing was fetched. `{engines.FasterWhisper.RUNTIME}` installs it, "
+              "and Windows asks for your consent then. After that, `jobos words install` brings "
+              "the rest.")
 
 
 # -- the two steps ---------------------------------------------------------------------------
@@ -321,7 +339,7 @@ class Install:
                 return f"Words: fetched {min(have, self.total):.0f} of {self.total} MB."
             return f"Words: {have:.0f} MB fetched."
         if self.step in KINDS:
-            return "Words: trying what was fetched."
+            return "Words: trying what reads them."
         if self.step == "beside":
             return "Words: putting them beside JobOS."
         return ""
@@ -488,7 +506,10 @@ class Install:
                 with contextlib.suppress(OSError):
                     file.unlink()
         if "failed" in answer:
-            return answer["failed"]
+            said = answer["failed"]
+            # The engines speak of a package that is installed, and out of `aside` none is yet.
+            return re.sub(" is installed,? and (?=could|reads)", " ", said, count=1) \
+                if said and aside else said
         if status < 0:
             what = f"was ended by the signal {signal.Signals(-status).name}"
         else:
@@ -502,13 +523,30 @@ class Install:
 
     # The second step.
 
+    def ready(self) -> list[str]:
+        """The kinds whose packages are still to be put beside JobOS, and work."""
+        return [kind for kind in self.plan.lacks
+                if kind not in self.failures and kind not in self.beside]
+
+    def asks(self, kinds: list[str]) -> list[str]:
+        """What uv is asked to put the packages of these kinds beside JobOS: the line that a person
+        is told, with the Python that JobOS's environment was made from in the place of the number
+        of its version. By the number uv takes another one where it has fetched one since, and on
+        Windows it does not know its own again. Then it removes the environment and makes a new one,
+        below a JobOS that runs, and an install that breaks off there leaves no JobOS at all."""
+        asked = engines.uv_words(*(package for kind in kinds for package in PACKAGES[kind]),
+                                 anew=self.plan.anew if "screens" in kinds else None)
+        own = getattr(sys, "_base_executable", None)
+        if own and os.path.isfile(own):
+            asked[asked.index("--python") + 1] = own
+        return asked
+
     def place(self) -> None:
         """Put the packages of each recognizer that works beside JobOS, and try them there."""
-        kinds = [kind for kind in self.plan.lacks if kind not in self.failures]
+        kinds = self.ready()
         if kinds:
             self._at("beside")
-            words = engines.uv_words(*(package for kind in kinds for package in PACKAGES[kind]),
-                                     anew=self.plan.anew if "screens" in kinds else None)
+            words = self.asks(kinds)
             rows: list[str] = []
             # Out of the cache first, where the packages are since the first step. uv asks the
             # network only where that fails, as after a clean of the cache. It is not cut off: one
@@ -569,6 +607,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                     "that is there already. Where that fails, JobOS stays as it is.")
     brings.add_argument("what", nargs="?", choices=KINDS,
                         help="only the words on the screens, or only what is said in calls")
+    # What the window on Windows runs at its end, where the packages have to be there.
+    brings.add_argument("--placed", action="store_true", help=argparse.SUPPRESS)
 
 
 def _command(args: argparse.Namespace) -> int:
@@ -586,7 +626,7 @@ def _command(args: argparse.Namespace) -> int:
         return show(dirs, settings, terminal)
     with _ends_as_by_ctrl_c():
         return install(paths.prepare(dirs), settings, (args.what,) if args.what else KINDS,
-                       terminal)
+                       terminal, args.placed)
 
 
 def show(dirs: paths.Dirs, settings: dict, terminal) -> int:
@@ -621,11 +661,11 @@ def _line(plan: Plan) -> str:
                                   engines._left_out(), engines.before_install()]))
 
 
-def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal) -> int:
+def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal,
+            placed: bool = False) -> int:
     """`jobos words install`: fetch, try and place what is missing of these kinds, and try what is
-    there. Returns the status of the command."""
-    from jobos import update
-
+    there. Returns the status of the command. With `placed` uv has put it beside JobOS already, and
+    nothing more is fetched."""
     found = stands(settings, dirs)
     for stand in found:
         if stand.kind in kinds and not stand.ours:
@@ -633,24 +673,22 @@ def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal) 
     wanted = plan(settings, kinds, found)
     if not wanted.kinds:
         return 0 if all(stand.there for stand in found if stand.kind in kinds) else 1
-    uv = update._uv()
+    uv = None
     if wanted.lacks:
-        why = engines.hindrance() or (
-            None if uv else "uv, which installed JobOS, was not found: neither on the PATH nor "
-                            "where its installer puts it.")
-        if why is None and sys.platform == "win32":
-            why = "Windows cannot replace a program that runs."
+        why, uv = not_here()
+        if why is None and placed:
+            why = "uv has ended well, and what reads the words is not beside JobOS."
         if why is not None:
             print(f"jobos: {why} So nothing was installed. {_line(wanted)}", file=sys.stderr)
             return 1
-    short = too_little_room(wanted, dirs)
-    if short is not None:
-        print(f"jobos: {short} Nothing was fetched.", file=sys.stderr)
+    why = not_now(wanted, dirs)
+    if why is not None:
+        print(f"jobos: {why}", file=sys.stderr)
         return 1
     if wanted.lacks or wanted.model:
         terminal.say(f"{amounts(wanted)} {ALONE}")
     work = Install(dirs, settings, wanted, uv or [])
-    work.begin(places=True)
+    work.begin(places=not in_a_window())
     try:
         follow(work, terminal)
     except KeyboardInterrupt:
@@ -661,6 +699,22 @@ def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal) 
               "fetch again what uv has whole."), file=sys.stderr)
         return 1
     return outcome(work, terminal)
+
+
+def not_here() -> tuple[str | None, list[str] | None]:
+    """Why the command cannot install anything on this computer, or None and how uv is started."""
+    from jobos import update
+
+    uv = update._uv()
+    return engines.hindrance() or (
+        None if uv else "uv, which installed JobOS, was not found: neither on the PATH nor where "
+                        "its installer puts it."), uv
+
+
+def in_a_window() -> bool:
+    """Whether the second step is taken in a window of its own: on Windows, which replaces nothing
+    that runs."""
+    return autostart._system() == "win32"
 
 
 UNTOUCHED = "Nothing of JobOS was changed, and what runs goes on."
@@ -678,9 +732,12 @@ def follow(work: Install, terminal) -> None:
 
 
 def outcome(work: Install, terminal) -> int:
-    """Say what came of it, and return the status of the command."""
-    lacks, failures = work.plan.lacks, work.failures
-    works = [kind for kind in work.plan.kinds if kind not in failures]
+    """Say what came of it, and return the status of the command. Where the second step is still to
+    be taken, that is begun here, in a window that waits for the end of this command."""
+    from jobos import update
+
+    lacks, failures, ready = work.plan.lacks, work.failures, work.ready()
+    works = [kind for kind in work.plan.kinds if kind not in failures and kind not in ready]
     for stand in stands(work.settings, work.dirs):
         if stand.kind in works:
             terminal.say(stand.says)
@@ -689,8 +746,12 @@ def outcome(work: Install, terminal) -> int:
                      "recordings." if autostart.runs("server") else
                      "No server runs here now. Once one does, it begins with the newest "
                      "recordings.")
+    status = 0
+    if ready:
+        then = ["words", "install", *(ready if len(ready) == 1 else []), "--placed"]
+        status = update.put_beside(work.dirs, update.Beside(work.asks(ready), then))
     if not failures:
-        return 0
+        return status
     for why in dict.fromkeys(failures.values()):
         those = [kind for kind in work.plan.kinds if failures.get(kind) == why]
         whose = " and ".join(NAMES[kind] for kind in those)
@@ -699,8 +760,8 @@ def outcome(work: Install, terminal) -> int:
         if len(those) > 1:
             what = what.replace("was ", "were ").replace("is ", "are ").replace("does", "do")
         print(f"jobos: {whose} {what}. {why}", file=sys.stderr)
-    print(f"jobos: {'' if work.beside or not lacks else UNTOUCHED + ' '}`jobos words install` "
-          "tries it again.", file=sys.stderr)
+    print(f"jobos: {'' if work.beside or ready or not lacks else UNTOUCHED + ' '}`jobos words "
+          "install` tries it again.", file=sys.stderr)
     return 1
 
 

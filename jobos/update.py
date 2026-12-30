@@ -42,7 +42,8 @@ Windows does not replace a program that runs. So there nothing may run from the 
 tool but this command and the roles that it will end, and where something does, the command names
 it and changes nothing. The command itself is such a program too. It therefore opens a window in
 which a PowerShell waits for its end, asks uv and starts the installed `jobos update --finish`
-(`_in_a_window`). The roles are ended only once that window runs.
+(`_in_a_window`). The roles are ended only once that window runs. `jobos words install` puts what
+reads the words beside JobOS through the same window (`put_beside`).
 """
 
 from __future__ import annotations
@@ -542,6 +543,12 @@ def _hindrance(found: Found, copy: bool) -> str | None:
         return (f"this JobOS was not installed with uv, whose receipt is not in {_environment()}. "
                 "Bring it up to date in the way in which it was installed. Nothing was changed. "
                 f"{_by_other_means(copy)}")
+    return _in_the_way(found, _again_with(copy))
+
+
+def _in_the_way(found: Found, again: str) -> str | None:
+    """What runs from the directory of the tool on Windows and is not this command's to end, with
+    how a person ends it and what they run `again` then. None where nothing does."""
     if autostart._system() != "win32":
         return None
     by_hand = [role for role, state in found.roles.items()
@@ -560,7 +567,7 @@ def _hindrance(found: Found, copy: bool) -> str | None:
         starts.append("the agents can be opened again")
     return ("Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             f"{'; '.join(what)}. Nothing was changed. {' '.join(steps)} Then run "
-            f"{_again_with(copy)} again. Once its window asks for Enter, {_joined(starts)}.")
+            f"{again} again. Once its window asks for Enter, {_joined(starts)}.")
 
 
 def _install_line(source: str | None = None) -> str:
@@ -1377,8 +1384,23 @@ def _fetched(uv: list[str], archive: str) -> str | None:
         return about._packed(Path(aside, "jobos", about.COMMIT_FILE.name)) or ""
 
 
+class Beside(NamedTuple):
+    """Packages that uv puts beside JobOS in the window, in the place of an update: `jobos.words`
+    has fetched and tried them."""
+
+    asks: list[str]
+    """What uv is asked, in the words of `engines.uv_words`."""
+
+    then: list[str]
+    """What the installed JobOS is asked once they are there, in the words of its command."""
+
+    AGAIN = "`jobos words install`"
+    """The command that a person runs again where it comes to nothing."""
+
+
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
-                  copy: bool, seconds: int = LEFT_SECONDS, fetched: bool = False) -> str:
+                  copy: bool, seconds: int = LEFT_SECONDS, fetched: bool = False,
+                  beside: Beside | None = None) -> str:
     """What PowerShell does in the window. The first line writes `mark`. Then it waits for the
     processes `waits_for` to end, and for `seconds` at most until nothing runs from the directory
     `tool`. uv is asked only then: it would remove a part of an installation that runs, and leave
@@ -1386,7 +1408,8 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
     have to run again. `copy` is whether the person has asked for a copy of the records, and
     `fetched` whether uv has the newest JobOS already. It then goes without the network, and asks
     there only where that fails. uv is told where it keeps this JobOS, whatever the terminal says
-    in which the command was typed.
+    in which the command was typed. With `beside` uv puts those packages beside JobOS and updates
+    nothing, and the JobOS that is there is asked what `beside` says once the roles run again.
 
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
@@ -1399,14 +1422,23 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
         "The install line installs it anew:",
         "install it anew, one after the other in PowerShell:").split("\n"))
     under = quoted(os.path.join(tool, ""))
-    upgrade = f"& {' '.join(map(quoted, uv))} {' '.join(UPGRADE)}"
+    asked = " ".join(map(quoted, beside.asks)) if beside else " ".join(UPGRADE)
+    upgrade = f"& {' '.join(map(quoted, uv))} {asked}"
     asks = (f"""{upgrade} --offline
     if ($LASTEXITCODE -ne 0) {{
         {upgrade}
     }}""" if fetched else upgrade)
     begins = "uv installs what it has fetched ..." if fetched else "Asking uv for the newest ..."
+    what, again = (("What reads the words is put beside JobOS", Beside.AGAIN) if beside else
+                   ("JobOS is brought up to date", _again_with(copy)))
+    failed = ("uv did not put it beside JobOS" if beside else "uv did not bring JobOS up to date")
+    then = (f"""
+if ($done) {{
+    & {quoted(python)} -P -m jobos {' '.join(map(quoted, beside.then))}
+}}""" if beside else "")
     return f"""Set-Content -LiteralPath {quoted(mark)} -Value $PID{places}
-Write-Host 'JobOS is brought up to date in this window. Leave it open until it asks for Enter.'
+Write-Host '{what} in this window. Leave it open until it asks for Enter.'
+$done = $false
 Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
 foreach ($second in 0..{seconds}) {{
     $left = @(Get-Process | Where-Object {{
@@ -1419,23 +1451,24 @@ if ($left) {{
     foreach ($process in $left) {{
         Write-Host ('    ' + $process.Path + ' (process ' + $process.Id + ')')
     }}
-    Write-Host 'So uv was not asked. Run {_again_with(copy)} again once that has ended.'
+    Write-Host 'So uv was not asked. Run {again} again once that has ended.'
 }} else {{
     Write-Host '{begins}'
     {asks}
-    if ($LASTEXITCODE -ne 0) {{
-        Write-Host 'uv did not bring JobOS up to date. What it said stands above.'
+    $done = $LASTEXITCODE -eq 0
+    if (-not $done) {{
+        Write-Host '{failed}. What it said stands above.'
         & {quoted(python)} {' '.join(VERSION)} | Out-Null
         if ($LASTEXITCODE -eq 0) {{
             Write-Host 'Nothing was changed. If this computer has no network now, run'
-            Write-Host '{_again_with(copy)} again once it has one.'
+            Write-Host '{again} again once it has one.'
         }} else {{
             {install}
             Write-Host {quoted(_by_other_means(copy))}
         }}
     }}
 }}
-& {quoted(python)} {' '.join(FINISH)}
+& {quoted(python)} {' '.join(FINISH)}{then}
 Write-Host 'Press Enter to close this window.'
 $null = Read-Host"""
 
@@ -1477,23 +1510,37 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
             return _not_done(dirs, journal, f"{why}. What it said stands above.", whole=True)
         if commit and commit == about._packed():
             return _Finish(dirs).run(journal["copy_records"])
-    why, shell = "the window in which the update goes on did not start", program("powershell")
+    why, status = _hand_over(dirs, found, journal, fetched=archive is not None)
+    if why is not None:
+        return _not_done(dirs, journal,
+                         f"the window in which the update goes on did not start{why}")
+    print("The update goes on in the window that has opened, and ends there. If that window is "
+          "closed before it asks for Enter, `jobos update --finish` goes on from there.")
+    return status
+
+
+def _hand_over(dirs: paths.Dirs, found: Found, journal: dict, fetched: bool,
+               beside: Beside | None = None) -> tuple[str | None, int]:
+    """Open the window, and end what the journal names once it runs its lines. Returns why it did
+    not begin, for the end of a sentence, and every role runs on then; or None and the status of
+    this command, which ends now."""
+    shell = program("powershell")
     mark = dirs.state / "update.window"
     files.remove(mark)
     if shell is None:
-        return _not_done(dirs, journal, f"{why}: the program `powershell` was not found.")
+        return ": the program `powershell` was not found.", 1
     lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark,
-                          journal["copy_records"], fetched=archive is not None)
+                          journal["copy_records"], fetched=fetched, beside=beside)
     try:
         # As a command and not as a script file, which a policy of the computer can forbid. The
         # profile of the person is such a file too.
         window = _open_window([*shell, "-NoProfile", "-Command", lines])
     except OSError as error:
-        return _not_done(dirs, journal, f"{why}: {_refused(error)}.")
+        return f": {_refused(error)}.", 1
     try:
         if not _has_begun(window, mark):
             window.kill()
-            return _not_done(dirs, journal, f"{why}.")
+            return ".", 1
         files.remove(mark)
         update = _Finish(dirs, found)
         update.journal = journal
@@ -1502,9 +1549,43 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     except BaseException:
         window.kill()       # or it would go on after a command that says that it was broken off
         raise
-    print("The update goes on in the window that has opened, and ends there. If that window is "
-          "closed before it asks for Enter, `jobos update --finish` goes on from there.")
-    return 0 if update.whole else 1
+    return None, 0 if update.whole else 1
+
+
+def hindered_beside(dirs: paths.Dirs) -> str | None:
+    """Why packages cannot be put beside JobOS on this Windows now, and what to do. None where they
+    can, and on every other system."""
+    return _in_the_way(look(dirs), Beside.AGAIN) if autostart._system() == "win32" else None
+
+
+def put_beside(dirs: paths.Dirs, beside: Beside) -> int:
+    """Have a window put packages beside JobOS that uv has fetched already, and start again what is
+    ended for it: what an entry for the login had started. Returns the status of the command, which
+    ends now, because it runs from the directory of the tool as well."""
+    found = look(dirs)
+    hindrance = _in_the_way(found, Beside.AGAIN)
+    if hindrance:
+        print(f"jobos: {hindrance}", file=sys.stderr)
+        return 1
+    if found.by_entry:
+        print(_again(found.by_entry, "in a moment"), flush=True)
+    try:
+        journal = _begin(paths.prepare(dirs), found, found.by_entry)
+    except OSError as error:
+        print(f"jobos: nothing was put beside JobOS: {_refused(error)}. Nothing was changed, and "
+              f"what runs goes on. Run {Beside.AGAIN} again once that is put right.",
+              file=sys.stderr)
+        return 1
+    why, status = _hand_over(dirs, found, journal, fetched=True, beside=beside)
+    if why is not None:
+        if not any(at is not None for at in journal["ends"].values()):
+            files.remove(journal_file(dirs))
+        print(f"jobos: the window in which it goes on did not start{why} Nothing was changed, and "
+              f"what runs goes on. {Beside.AGAIN} tries it again.", file=sys.stderr)
+        return 1
+    print("It goes on in the window that has opened, and ends there. If that window is closed "
+          "before it asks for Enter, `jobos update --finish` starts again what was ended.")
+    return status
 
 
 def _update(dirs: paths.Dirs, copy: bool) -> int:
