@@ -7,7 +7,7 @@
 
 import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, pressed, put, quoted,
          sentence, teller, worded } from "./common.js";
-import { dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
+import { ago, dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
 
 /* How many events of the job's readers are listed, the newest. */
 const EVENTS = 10;
@@ -242,6 +242,7 @@ function emptied() {
   byId("channels").hidden = true;
   byId("awaited").textContent = "";
   byId("unopened").textContent = "";
+  byId("looks").textContent = "";
 }
 
 /* Asking for them */
@@ -304,7 +305,7 @@ async function heard(found) {
   }
   behind = page.typing();
   if (behind) {
-    if (answers[1] && JSON.stringify(answers[1].task) !== listed[asked].whole.task) {
+    if (answers[1] && textOf(answers[1].task) !== listed[asked].whole.task) {
       listed[asked].whole.block.classList.add("news");
       page.aloud(NEWS);
     }
@@ -339,7 +340,8 @@ async function heard(found) {
     page.focus(listed[sought].line);
   }
   sought = null;
-  failed(answers[0].readers, name);
+  failed(answers[0].readers, name, found.not_sent);
+  put(byId("looks"), used());
   reported(answers[0].events, name);
   byId("channels").hidden = !answers[0].readers.length;
   put(awaited, shown.length ? "" : !answers[0].readers.length ? SAYS.nothing_read
@@ -391,9 +393,38 @@ function counted() {
 
 /* The list */
 
+/* What the server says of a task, as a text to compare it by. Why nobody has looked at it yet is
+   left out: that changes by itself while the person reads, and is no news of the task. */
+function textOf(task) {
+  return JSON.stringify(Object.assign({}, task, { standing: null }));
+}
+
+/* How many looks of the day are used, or that no agent asks for work any more. */
+function used() {
+  const asks = asking();
+  if (asks === null) {
+    return "";
+  }
+  if (!asks) {
+    const day = dayOf(looks.asked_at);
+    return "No agent asks for work since " + (day === dayOf() ? "" : nearDay(day) + " at ") +
+      minute(looks.asked_at) + ". Replies are drafted while Hermes's gateway runs.";
+  }
+  if (!looks.most) {
+    return "Your agent looks at nothing by itself, as you have set it.";
+  }
+  if (looks.used > looks.most) {
+    return looks.used + " looks of today are used, more than the " + looks.most +
+      " that are set for a day.";
+  }
+  return looks.most === 1 ? "The one look of today is " + (looks.used ? "used." : "not used yet.")
+    : looks.used + " of the " + looks.most + " looks of today " +
+      (looks.used === 1 ? "is" : "are") + " used.";
+}
+
 /* Whether an agent asks for work, or null where none ever has. */
 function asking() {
-  return looks.asked_at === null ? null : Date.now() / 1000 - looks.asked_at <= ASKED;
+  return looks.asked_at === null ? null : ago(looks.asked_at) <= ASKED;
 }
 
 /* The headings in their order. Where no agent looks at the new ones by itself they are the
@@ -522,7 +553,8 @@ function returned(row, task) {
 
 /* What there is to do with a task, or why nothing is, where its heading does not say it: words of
    the page and what is quoted among them, as `lines` takes them. Only a task that is open on the
-   page can be closed: the list holds none that is. */
+   page can be closed: the list holds none that is. That no agent asks for work stands above the
+   list, and in the line of no task. */
 function standing(task) {
   if (task.state === "closed") {
     return ["closed: " + (WHY[task.why] || task.why)];
@@ -533,6 +565,9 @@ function standing(task) {
   }
   if (task.state === "ready") {
     return ["a reply is ready"];
+  }
+  if (asking() !== null && task.standing && task.standing.word !== "nobody") {
+    return [task.standing.sentence];
   }
   return task.missing ? ["something is missing"] : task.to_do ? ["to do" + due(task)] : [];
 }
@@ -644,7 +679,7 @@ function viewOf(number) {
                  said: make("div", "said"), messages: {}, parts: make("div", "parts"),
                  reply: replyOf(number),
                  chats: make("p", "chat"), link: make("a", "button", "Open the chat"),
-                 drafts: make("div", "drafts"), word: wordOf(number),
+                 drafts: make("div", "drafts"), asks: null, word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
                  open: null, own: null, again: null };
   view.link.target = "_blank";
@@ -1316,7 +1351,7 @@ function told(row, task) {
   const view = row.whole;
   const gone = task.state === "aside" || task.state === "closed";
   const chat = chatOf(task);
-  view.task = JSON.stringify(task);
+  view.task = textOf(task);
   offers(row, view.open, !gone);
   offers(row, view.own, !gone && task.state !== "yours");
   offers(row, view.again, gone);
@@ -1357,6 +1392,21 @@ function told(row, task) {
   }
   anew(row, view.drafts, [task.drafts, task.lost, task.closed, task.part_of, dayOf()],
     function () { return draftsOf(task); });
+  if (asking() !== null) {
+    unlooked(row, task);
+  }
+}
+
+/* Say why the open task has no reply yet. Only somebody whose agent looks at the chats by itself
+   has this place in a task. */
+function unlooked(row, task) {
+  const view = row.whole;
+  const why = task.standing ? task.standing.sentence : "";
+  if (!view.asks) {
+    view.asks = make("div", "asks");
+    view.drafts.after(view.asks);
+  }
+  anew(row, view.asks, why, function () { return why ? [make("p", "none", why)] : []; });
 }
 
 /* The message of a task, and what was said before it and after it. */
@@ -1553,8 +1603,10 @@ function open(number) {
 
 /* Where the last delivery of a reader failed, the page says so above the list, in the
    words of `jobos server reader`. A delivery that read nothing through nobody's fault
-   is no failure. */
-function failed(readers, name) {
+   is no failure. A message to the person that could not be sent stands there as well, by the
+   numbers of the tasks that it was about. */
+function failed(readers, name, unsent) {
+  const last = unsent.length - 1;
   lines(byId("failing"), "p", "trouble", readers.filter(function (reader) {
     return reader.error && NO_FAULT.indexOf(reader.error) < 0;
   }).map(function (reader) {
@@ -1566,7 +1618,9 @@ function failed(readers, name) {
       { quoted: [reader.error, reader.detail].map(line).filter(Boolean).join(": ") },
       " (" + reader.failed + " failed in a row)"
     ];
-  }));
+  }).concat(!unsent.length ? [] : [["The message" + (last ? "s about the tasks " +
+    unsent.slice(0, last).join(", ") + " and " : " about task ") + unsent[last] +
+    " could not be sent. The command hermes send --list shows the places."]]));
 }
 
 /* The newest events of the job's readers stand under the tasks, in the words of
