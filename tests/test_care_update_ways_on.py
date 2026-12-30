@@ -28,12 +28,12 @@ class TheInstallLine(Words):
 
     @unittest.skipUnless(os.name == "posix", "goes by the programs of Linux and macOS")
     def test_it_goes_by_what_is_on_this_computer(self):
-        curl, wget = f"curl -LsSf {SCRIPT} | sh", f"wget -qO- {SCRIPT} | sh"
+        curl, wget = f"curl -LsSf {SCRIPT} | sh", f"wget -nv -O- {SCRIPT} | sh"
         self.assertEqual(update._install_line(), curl, "neither: the first line of the guide")
         self.puts("wget")
         self.assertEqual(update._install_line(), wget)
         self.assertEqual(update._install_line(MAIN),
-                         f"wget -qO- {SCRIPT} | JOBOS_SOURCE={MAIN} sh")
+                         f"wget -nv -O- {SCRIPT} | JOBOS_SOURCE={MAIN} sh")
         self.puts("curl")
         self.assertEqual(update._install_line(), curl)
         self.assertEqual(update._install_line(MAIN),

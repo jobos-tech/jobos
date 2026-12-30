@@ -67,10 +67,10 @@ This file has a part "What stays the person's" and seven numbered sections. If o
 missing in what you have read, your reader has cut the file. Fetch it whole, with curl or wget, and
 begin anew.
 
-- Linux and macOS:
+- Linux:
+  `wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
+- macOS, and a Linux without `wget`:
   `curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
-- Linux that has `wget` and no `curl`:
-  `wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
 - Windows, in PowerShell:
   `irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex`
 

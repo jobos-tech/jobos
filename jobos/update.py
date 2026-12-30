@@ -76,7 +76,7 @@ _NOUN = {"server": "server", "client": "recorder", "icon": "icon"}
 
 INSTALL_LINES = {
     "win32": "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex",
-    "wget": "wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh",
+    "wget": "wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh",
     "": "curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh"}
 """The lines of the guide that install JobOS: on Windows, on another system that has `wget` and no
 `curl`, and on every other."""

@@ -105,7 +105,7 @@ irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 and on a Linux desktop that has `wget` and no `curl`:
 
 ```
-wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
+wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
 It has uv upgrade JobOS in the same way, and says `Installed:` with the version and the one whose

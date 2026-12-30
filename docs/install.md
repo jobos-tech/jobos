@@ -46,7 +46,13 @@ the recorder works without them there. The setup names them where they are missi
 
 ## Installing
 
-On Linux and macOS:
+On Linux:
+
+```
+wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
+```
+
+On macOS, and on a Linux without `wget`:
 
 ```
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
@@ -56,12 +62,6 @@ On Windows, in PowerShell:
 
 ```
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
-```
-
-On a Linux desktop that has `wget` and no `curl`, the line is:
-
-```
-wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
 Or say this to a coding agent that runs commands on that computer:
