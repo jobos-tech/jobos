@@ -8,8 +8,8 @@ computer that is paired already it starts the recorder where none runs, and does
 The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
 everything it talks to: the terminal, what starts a role at login, the clock and the system's
 name. The rest it does through the code of the commands a person would otherwise run by hand
-(`jobos client join`, `jobos client allow`, `jobos hermes install`), so that the setup and
-those commands cannot come to differ.
+(`jobos client join`, `jobos client allow`, `jobos hermes install`, `jobos connect`), so that the
+setup and those commands cannot come to differ.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import unicodedata
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import about, files, hermes, newer, paths, ring, words
+from jobos import about, connect, files, hermes, newer, paths, ring, words
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, pairing, screens_cli
 from jobos.client.api import Api, Refused, Unreachable
@@ -80,6 +80,9 @@ WORDS_LEFT = ("jobos words install", "has the words on your screens and in calls
 WORDS_HOW = ("jobos words", "says how the words on your screens and in calls can be read")
 """The command for them among those for afterward, where they are not read: the one that brings what
 is missing, and where that cannot work, the one that names a line for the person."""
+
+_HERMES = "hermes"
+"""The word for Hermes Agent beside those of the agents that `jobos connect` knows."""
 
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
 
@@ -352,6 +355,11 @@ def _gate(status: dict) -> str:
         return str(capture.get("gate") or "recording")
     # Without a capture module the signal is the display, and empty while none answers.
     return "recording" if status.get("signal") else "no_session"
+
+
+def _agent_name(word: str) -> str:
+    """How a sentence names an AI agent."""
+    return "Hermes Agent" if word == _HERMES else connect.AGENTS[word].name
 
 
 def _shown(seconds: float, form: str) -> str:
@@ -1058,26 +1066,71 @@ class Setup:
                           "until then is kept on this computer.")
 
     def agent(self, local: bool) -> None:
-        """Step 11: offer the recordings of the job to the Hermes agent of this computer, as
-        `jobos hermes install` gives them, or name that command for later. The command works
-        beside the server only. Where the server is another computer, it is named for that
-        computer and nothing is offered on this one."""
-        command = f"jobos hermes install {self.slug}"
+        """Step 11: offer the recordings of the job to the AI agents of this computer, as `jobos
+        hermes install` and `jobos connect` give them, and name these commands for the agents that
+        do not get them now. What an agent reads goes to its provider, so none gets them without a
+        yes. A Ctrl-C ends this step alone, because the computer is set up by now.
+
+        The commands work beside the server only. Where the server is another computer, they are
+        named for that computer and nothing is offered on this one."""
         if not local:
-            self.terminal.say("The tools that let a Hermes agent look into the recordings are "
-                              f"installed on the server's computer, with `{command}`.")
+            self.terminal.say("An AI agent looks into the recordings on the server's computer, with "
+                              f"`jobos hermes install {self.slug}` for Hermes Agent, and with "
+                              f"`jobos connect {self.slug}` for another one.")
             return
-        if hermes.program() is None:
+        here = [_HERMES] if hermes.program() else []
+        here += [agent.word for agent in connect.able()]
+        if not here:
             self.terminal.say("Once Hermes Agent is installed on this computer, this gives "
-                              f"its agent the recordings of the job: {command}")
+                              "its agent the recordings of the job: "
+                              f"jobos hermes install {self.slug}")
             return
-        wanted = self.offer(
-            "Hermes Agent is installed on this computer. Give its default agent the "
-            f"recordings of {client_cli._job(self.known)} now?", ["Yes.", "No."], 1) == 0
-        if wanted:
-            hermes._install(argparse.Namespace(job=self.slug, profile=None))
-        else:
-            self.terminal.say(f"To give a Hermes agent the recordings later: {command}")
+        given = []
+        try:
+            for word in self.agents_wanted(here):
+                if self.agent_reads(word):
+                    given.append(word)
+        except (KeyboardInterrupt, EOFError):
+            print()     # below the question
+        self.agents_for_later([word for word in here if word not in given])
+
+    def agents_wanted(self, here: list[str]) -> list[str]:
+        """Those of the agents of this computer that the person lets look into the recordings."""
+        if not self.asks:
+            return []
+        names = connect._capital(connect._in_a_row([_agent_name(word) for word in here], "and"))
+        job = client_cli._job(self.known)
+        if len(here) == 1:
+            question = (f"{names} is on this computer. Let it look into the recordings of {job}? "
+                        "What it reads goes to its provider.")
+            return here if self.terminal.choose(question, ["Yes.", "No."], 1) == 0 else []
+        choice = self.terminal.choose(
+            f"{names} are on this computer. Let them look into the recordings of {job}? What they "
+            "read goes to their providers.", ["All of them.", "Choose.", "None."], 2)
+        if choice != 1:
+            return here if choice == 0 else []
+        return [word for word in here if self.terminal.choose(
+            f"Let {_agent_name(word)} look into the recordings?", ["Yes.", "No."], 1) == 0]
+
+    def agent_reads(self, word: str) -> bool:
+        """Give an agent the recordings of the job, by the code of the command that does it. What
+        came of it is said there. Whether it has them."""
+        if word == _HERMES:
+            return hermes._install(argparse.Namespace(job=self.slug, profile=None)) == 0
+        return connect.give(self.terminal, self.slug, connect.AGENTS[word]) == 0
+
+    def agents_for_later(self, left: list[str]) -> None:
+        """Name the commands that give these agents the recordings later."""
+        if _HERMES in left:
+            self.terminal.say("To give a Hermes agent the recordings later: "
+                              f"jobos hermes install {self.slug}")
+        others = [word for word in left if word != _HERMES]
+        if others:
+            names = connect._in_a_row([_agent_name(word) for word in others], "or")
+            # Without the word of an agent the command asks which one is meant.
+            which = f" {others[0]}" if len(others) == 1 else ""
+            self.terminal.say(f"To let {names} look into the recordings later: "
+                              f"jobos connect {self.slug}{which}")
 
     def summary(self, local: bool) -> None:
         """Step 12: whether this computer records now, what runs and what starts at login,

@@ -374,6 +374,11 @@ AGENTS: dict[str, Agent] = {agent.word: agent for agent in (
 """The agents that JobOS knows, each by the word that names it in a command."""
 
 
+def able() -> list[Agent]:
+    """The agents of this computer into which JobOS can enter a job."""
+    return [agent for agent in AGENTS.values() if not agent.hindrance()]
+
+
 def _in_a_row(names: list[str], word: str) -> str:
     """Several names in a sentence, with `word` in front of the last one."""
     *before, last = names
@@ -834,6 +839,14 @@ def _connect(args: argparse.Namespace) -> int:
     except NotDone as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
+    return give(terminal, job, agent, lambda entry: _agreed(terminal, entry, args.yes))
+
+
+def give(terminal, job: str, agent: Agent,
+         agreed: Callable[[Entry], bool] = lambda entry: True) -> int:
+    """Enter a job into an agent, say what came of it and what the person does so that it counts,
+    and return the status of the command. `agreed` tells whether the person wants the entry, which
+    `jobos setup` has asked before."""
     entry, dirs = of(agent, job), paths.prepare(paths.dirs())
     if agent.hindrance():
         return _to_do_by_hand(entry, agent.hindrance())
@@ -842,7 +855,7 @@ def _connect(args: argparse.Namespace) -> int:
         if before is Stand.OTHER:
             print(f"jobos: {_of_another(entry)}", file=sys.stderr)
             return 1
-        if before is not Stand.CURRENT and not _agreed(terminal, entry, args.yes):
+        if before is not Stand.CURRENT and not agreed(entry):
             return 1
         enter(dirs, entry)
     except (NotDone, Unexpected, OSError) as error:

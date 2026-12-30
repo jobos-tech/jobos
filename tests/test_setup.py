@@ -26,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import about, cli, files, hermes, paths, ring, setup
+from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
 from jobos.client import describe, icon, pairing, screens_cli, uploader
 from jobos.client import run as client_run
@@ -224,6 +224,8 @@ class Computer(unittest.TestCase):
                 mock.patch.object(setup.Setup, "other",
                                   lambda flow: OTHER(flow) if self.served else ""),
                 mock.patch.object(hermes, "program", lambda: None),
+                # What the setup does with other agents is in `tests/test_setup_agents.py`.
+                mock.patch.object(connect, "able", lambda: []),
                 mock.patch.object(needs, "check", self.check),
                 # What the setup says of an icon is in `tests/test_icon_setup.py`.
                 mock.patch.dict(icon._FACES, clear=True),
@@ -1258,7 +1260,8 @@ class WithAServerOnAnotherComputer(Computer):
     def test_the_pasted_line_pairs_this_computer_and_the_recorder_is_started(self):
         hermes_home = self.hermes_is_installed()
         line = f"jobos client join {self.url} {self.code}"
-        code, out, err = self.first_run(["On a JobOS server on another computer", line, None])
+        with mock.patch.object(connect, "able", side_effect=AssertionError):
+            code, out, err = self.first_run(["On a JobOS server on another computer", line, None])
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.starts.roles, ["client"], "this computer is no server")
         paired = pairing.load(self.dirs)
@@ -1270,7 +1273,8 @@ class WithAServerOnAnotherComputer(Computer):
             "The recorder is recording the screen and the sound.",
             "The words on the screens and in calls are read on the server's computer: `jobos "
             "words` says there whether they are.\n",
-            "on the server's computer, with `jobos hermes install acme`.",
+            "An AI agent looks into the recordings on the server's computer, with `jobos hermes "
+            "install acme` for Hermes Agent, and with `jobos connect acme` for another one.\n",
             "The recorder starts at every login.", "jobos client status", "jobos client pause",
             "On the server", "jobos server timeline acme"])
         self.assertEqual(self.clock.now, NOW, "the first recording is the server's to show")
