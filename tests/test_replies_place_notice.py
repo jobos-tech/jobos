@@ -114,6 +114,18 @@ class ANotice(Case):
         self.assertGreater(len(title), 55)
 
 
+class ThePage(Case):
+    def test_the_guide_has_the_words_of_the_notices(self):
+        text = (Path(__file__).resolve().parent.parent / "docs" / "icon.md").read_text("utf-8")
+        there = text.partition("\n## When a reply is ready\n")[2].partition("\n## ")[0]
+        self.plan_says(12)
+        [(title, line)] = self.said()
+        self.assertIn(f"\n```\n{title}\n{line}\n```\n", there)
+        self.plan_says(13, 14, 15)
+        [(title, line)] = self.said()
+        self.assertIn(f"\"{title}\"", " ".join(there.split()))
+
+
 class WhereNothingIsShown(Case):
     def test_until_macos_allows_it_nothing_is_said_and_nothing_fails(self):
         self.of = "darwin"

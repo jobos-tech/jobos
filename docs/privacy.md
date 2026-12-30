@@ -28,8 +28,8 @@ recording](leave-out.md) says what that covers, and what is recorded all the sam
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps
 two files: `reader.json` with the switch and the names that you gave, and `reader-status.json` with
-the numbers of the last pass and what kept it from working. Neither holds a word of a chat, nor
-does the client's log. `jobos client leave` removes both.
+the numbers of the last pass, how many tasks are yours and what kept it from working. Neither holds
+a word of a chat, nor does the client's log. `jobos client leave` removes both.
 
 An agent can draft the reply to what a colleague wrote to you. For that it reads the message, what
 was said around it and what it finds in the recordings and the records of the job, and all of it

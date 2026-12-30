@@ -4,8 +4,9 @@ import re
 import unittest
 from pathlib import Path
 
-from jobos import autostart
+from jobos import autostart, files
 from jobos.client import icon_linux, icon_menu, leave_out, pairing
+from jobos.client.reader import run as reader
 from tests import icon_case as case
 from tests.icon_case import FIREFOX, NOW
 
@@ -55,6 +56,10 @@ class TheMenu(case.Computer):
         self.recorder_says("consent_needed")
         texts |= set(self.texts())
         self.held = False
+        texts |= set(self.texts())
+        reader.switch_on(self.dirs, ["User Name"])
+        files.write_json(reader.status_file(self.dirs),
+                         {"front": 2, "say": [], "front_at": int(NOW)})
         texts |= set(self.texts())
         named = {one for one in re.findall(r"`([^`\n]+)`", MENU) if not one.startswith("jobos ")}
         self.assertGreater(len(named), 4)

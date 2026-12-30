@@ -5,17 +5,14 @@
 On a recorded computer an icon says whether JobOS records: in the menu bar of a Mac, beside the
 clock of Windows and in the panel of a Linux desktop. Its menu pauses the recording, leaves an
 application out of it, deletes the last minutes and opens the page of today. JobOS also tells you
-with a notification when nothing is recorded although you are at the computer.
+with a notification when nothing is recorded although you are at the computer, and when a reply that
+your agent has drafted is ready.
 
 - [What it shows](#what-it-shows)
-- [On a Linux desktop](#on-a-linux-desktop)
 - [The menu](#the-menu)
-- [What came of a click](#what-came-of-a-click)
 - [Without a mouse](#without-a-mouse)
 - [When nothing is recorded](#when-nothing-is-recorded)
-- [When Windows shows no notification](#when-windows-shows-no-notification)
-- [How a Linux desktop shows it](#how-a-linux-desktop-shows-it)
-- [macOS asks first](#macos-asks-first)
+- [When a reply is ready](#when-a-reply-is-ready)
 - [Starting at login](#starting-at-login)
 
 ## What it shows
@@ -93,6 +90,12 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
   and on the server, as `jobos client delete --last 15m` does. No question comes after the click.
   The first line of that menu says what goes: a recording holds five minutes and goes as a whole, so
   some minutes before those that you chose can go with them. It cannot be undone.
+- **2 tasks of acme are yours** says how many messages of your work chats wait for you in the job
+  acme, and opens the server's page at them ([Tasks](tasks.md)). The reader of your chats gets the
+  number from the server once a minute, and it does not change while the menu is open. The item is
+  missing where nothing waits for you, where the reader is off, and once the server has given no
+  number for ten minutes. If the server is another computer, the item names that one, and a click on
+  it does nothing.
 - **Open the page of today** opens the server's page in your browser, at the timeline of today. The
   server shows its page only to a browser on its own computer. If your recordings go to another
   computer, the menu names that one in the place of this item. On a computer that other people have
@@ -217,6 +220,28 @@ moment when you choose Quit & Reopen after you have allowed JobOS to record the 
 can say then that JobOS is not open anymore. Choose Later there, because JobOS needs no new start.
 You can change a no at any time: open System Settings, Notifications, JobOS, and switch on Allow
 notifications. `jobos client status` says when macOS does not show them.
+
+## When a reply is ready
+
+An agent can draft the reply to what somebody asks you in a work chat ([Tasks](tasks.md)). Where it
+sends you no message about that, the computer that reads your chats tells you with a notification:
+
+```
+acme: a reply is ready
+Task 12
+```
+
+It has the name of the job and the number of the task, and says neither who wrote to you nor what,
+because everybody who looks at your screen sees it, also while you share it. You are told of each
+task once. Several that become ready within a minute are one notification, such as "acme: 3 replies
+are ready". The replies themselves are on the server's page, under Tasks.
+
+On a Mac you have to allow the notifications first ([macOS asks first](#macos-asks-first)). Until
+then nothing is said of a reply. Where Windows shows no notification at the time, this one comes
+later.
+
+The item of the menu and this notification were tried on Debian 13 with Xfce. Nobody has tried them
+yet on a Mac, on Windows or on GNOME.
 
 ## Starting at login
 
