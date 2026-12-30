@@ -651,6 +651,8 @@ class Known(Changed):
             [put("10:25-11:00", piece=7, sentence=AGREED), DAY]))
         self.assertEqual((out["all"].count("Stock report"), back["all"].count("Stock report")),
                          (0, 1))
+        self.assertEqual(out["done"], self.says("10:25-11:00 is in no piece now."),
+                         "the piece that is gone was joined to the one that he took it out of")
         self.assertEqual(back["typed"], AGREED)
 
 
@@ -921,6 +923,158 @@ class Unanswered(Changed):
             UNREACHABLE, self.says("09:02-10:25 is in no piece now."), ["Undo", ""]))
         self.assertEqual([one for one, _ in vain["sent"]], ["/put", ""],
                          "a new piece takes the time only where the old one is gone")
+
+
+class Elsewhere(Changed):
+    """Somebody else names times of the day since the page has asked for its list."""
+
+    NAMED = False
+    CALL = "Call with the doctor"
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "TIMES": {time: at(time) for time in ("09:02", "14:10")}}
+
+    @classmethod
+    def elsewhere(cls, title, *spans):
+        """A piece of work is begun with these times and a sentence."""
+        work_names.put(cls.store, "acme", "person",
+                       [tuple(map(at, span.split("-"))) for span in spans],
+                       clock.of(cls.store, "acme"), {}, cls.now, "command", title=title,
+                       sentence="Agreed on the date.")
+
+    @classmethod
+    def calls(cls):
+        cls.elsewhere(cls.CALL, "14:20-14:40")
+
+    @classmethod
+    def many(cls):
+        """Five pieces, one of which has time in another place too."""
+        cls.elsewhere("Call one", "09:02-09:05")
+        cls.elsewhere("Call two", "09:05-09:12")
+        cls.elsewhere("Call three", "09:12-09:25", "16:12-16:20")
+        cls.elsewhere("Call four", "09:25-09:27")
+        cls.elsewhere("Call five", "09:27-09:28")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OverAnother(Elsewhere):
+    """The person changes times of which another piece has got a part by then."""
+
+    GONE = f'It took 20 min out of "{Elsewhere.CALL}", of which nothing is left.'
+
+    STEPS = """
+    const RULES = "Booking rules for returns";
+    const WHEN = /*TIMES*/;
+    function time(text) {
+      return plain(byId("work-" + WHEN[text]).innerText);
+    }
+    async function names(text, title) {
+      await presses("Name it", time(text));
+      types("Piece of work", title);
+      return comes(function () { return presses("Save"); });
+    }
+    await does("calls");
+    seen.over = await names("14:10", RULES);
+    seen.back = await comes(takesBack);
+
+    /* The part is named behind the change, and that is taken back over it. */
+    await names("14:10", RULES);
+    await does("calls");
+    seen.undone = await comes(takesBack);
+
+    /* It is named behind the list from which the person takes the whole stretch out. */
+    await names("14:10", RULES);
+    await does("calls");
+    await presses("Change", RULES);
+    seen.out = await comes(function () { return presses("Take out", time("14:10")); });
+    seen.put = await comes(takesBack);
+
+    await does("many");
+    seen.several = await names("09:02", "Reading");
+    seen.fewer = [];
+    for (const some of ["three", "four"]) {
+      await takesBack();
+      await does(some);
+      seen.fewer.push((await names("09:02", "Reading")).done[0]);
+    }
+    """
+
+    @classmethod
+    def three(cls, title="Mail number"):
+        """The third one has time in another place too."""
+        cls.elsewhere(f"{title} one", "09:02-09:05")
+        cls.elsewhere(f"{title} two", "09:05-09:12")
+        cls.elsewhere(f"{title} three", "09:12-09:14", "16:20-16:22")
+
+    @classmethod
+    def four(cls):
+        cls.three("Letter number")
+        cls.elsewhere("Letter number four", "09:14-09:15", "16:22-16:24")
+
+    def test_a_piece_that_goes_is_named_behind_what_was_done(self):
+        """And read aloud with it."""
+        over = self.seen["over"]
+        self.assertEqual(over["done"], self.says(
+            f"14:10-15:05 is in Booking rules for returns now. {self.GONE}"))
+        self.assertEqual(over["aloud"], over["done"][0])
+        self.assertNotIn(self.CALL, over["all"])
+
+    def test_taking_it_back_gives_the_other_piece_nothing(self):
+        """The whole time has no name again, as in the list from which the person named it."""
+        back = self.seen["back"]
+        self.assertEqual(back["sent"], [put("14:10-15:05", again=True), DAY])
+        self.assertEqual(back["done"], BACK)
+        self.assertNotIn(self.CALL, back["all"])
+
+    def test_what_taking_it_back_takes_is_named_too(self):
+        """But not the piece into which he had put the time himself."""
+        self.assertEqual(self.seen["undone"]["done"], [f"That is taken back. {self.GONE}"])
+
+    def test_the_piece_out_of_which_he_takes_a_stretch_is_not_named(self):
+        """That it loses the time is what he asks for. What another one loses is not."""
+        self.assertEqual(self.seen["out"]["done"],
+                         self.says(f"14:10-15:05 is in no piece now. {self.GONE}"))
+        self.assertEqual(self.seen["put"]["done"], BACK)
+
+    def test_three_are_named_and_the_others_are_counted(self):
+        """Those that are gone first."""
+        self.assertEqual(self.seen["several"]["done"], self.says(
+            "09:02-10:09 is in Reading now.",
+            'It took 7 min out of "Call two", of which nothing is left.',
+            'It took 3 min out of "Call one", of which nothing is left.',
+            'It took 2 min out of "Call four", of which nothing is left, and 2 more pieces lost '
+            "time."))
+        self.assertEqual([one.partition("left. It took 2 min ")[2] for one in self.seen["fewer"]],
+                         ['out of "Mail number three".',
+                          'out of "Letter number three", and 1 more piece lost time.'])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LongLine(Elsewhere):
+    """What was done takes ten lines, on a narrow page."""
+
+    STEPS = """
+    const WHEN = /*TIMES*/;
+    document.body.style.width = "360px";
+    await does("many");
+    await presses("Name it", plain(byId("work-" + WHEN["09:02"]).innerText));
+    types("Piece of work", "Reading");
+    seen.several = await comes(function () { return presses("Save"); });
+    seen.height = byId("work-done").offsetHeight;
+    document.body.style.paddingBlock = "2000px";
+    seen.behind = buttons().filter(function (one) {
+      document.activeElement.blur();
+      scrollBy(0, one.getBoundingClientRect().bottom - innerHeight + 4);
+      one.focus();
+      return !inSight();
+    }).map(described);
+    """
+
+    def test_what_has_the_keyboards_place_is_in_sight_above_it(self):
+        self.assertGreater(self.seen["height"], 150)
+        self.assertTrue(self.seen["several"]["sight"])
+        self.assertEqual(self.seen["behind"], [])
 
 
 class Opened(Changed, Sized):

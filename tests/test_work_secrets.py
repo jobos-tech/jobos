@@ -49,7 +49,7 @@ class LeftOut(Case):
         self.lay()
         given = self.day(12000)
         self.assertIn(LACKS, "\n".join(row for one in given["unnamed"] for row in one["rows"]))
-        piece = work_names.put(
+        piece, _ = work_names.put(
             self.store, "acme", "person", [(first, last) for _, first, last in self.times("0 60")],
             self.by, SETTINGS, self.now, "command", title="Notes for the shelves")
         found = self.store.work.piece("acme", str(piece), self.by, SETTINGS, self.now)

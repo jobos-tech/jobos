@@ -226,7 +226,7 @@ class Changing(Asked):
         super().setUp()
         self.set_piece = self.instead(work_names, "set_piece", return_value=None)
         self.join = self.instead(work_names, "join", return_value=None)
-        self.put = self.instead(work_names, "put", return_value=16)
+        self.put = self.instead(work_names, "put", return_value=(16, []))
         self.piece = self.instead(type(self.work), "piece", side_effect=lambda _, job, of, *more: {
             "piece": {"id": int(of)}, "stopped": {}, "others": []})
 
@@ -277,18 +277,26 @@ class Changing(Asked):
                 {"out": True, "sentence": "Answered three requests."})):
             with self.subTest(times=times, more=more):
                 self.assertEqual(self.post("put", {"times": times, **more}),
-                                 {"piece": {"id": 16}}, "the piece that has it then")
+                                 {"piece": {"id": 16}, "took": []}, "the piece that has it then")
                 (store, *given), named = self.put.call_args
                 self.assertIs(store, self.store)
                 self.of_the_job(given.pop(3))
                 self.assertEqual((given, named), (["acme", "person", times, SETTINGS,
                                                    self.clock.now, "program"], more))
-        self.put.return_value = None
+        self.put.return_value = None, []
         self.piece.reset_mock()
         self.assertEqual(self.post("put", {"times": parts[0], "out": True, "writer": "mcp"}),
-                         {"piece": None})
+                         {"piece": None, "took": []})
         self.assertEqual(self.put.call_args.args[2], "mcp")
         self.piece.assert_not_called()
+
+    def test_what_other_pieces_lost_is_said_as_the_records_say_it(self):
+        lost = [{"id": 9, "title": "Mail and small requests", "counts_to": 11, "minutes": 9,
+                 "ended": True}]
+        for piece, body in ((16, {"piece": 16}), (None, {"out": True})):
+            self.put.return_value = piece, lost
+            answer = self.post("put", {"times": [[at("13:45"), at("13:54")]], **body})
+            self.assertEqual(answer["took"], lost)
 
     def test_the_piece_is_that_of_the_question_for_one(self):
         self.post("set", {"piece": 14, "counts": True})
@@ -392,7 +400,8 @@ class WhoMayAsk(Asked):
     def test_the_writer_of_a_page_key_is_the_person_whatever_it_says(self):
         """It cannot say that somebody else writes: such a body is refused, and nothing changes."""
         for (what, body), function in zip(self.CHANGES, ("set_piece", "join", "put")):
-            with mock.patch.object(work_names, function, autospec=True, return_value=1) as change:
+            with mock.patch.object(work_names, function, autospec=True,
+                                   return_value=(1, [])) as change:
                 for writer in work_names.WRITERS:
                     with self.subTest(what=what, writer=writer):
                         self.refused((403, "page_sends"), "POST", f"{WORK}/{what}",
@@ -508,15 +517,24 @@ class OverAWeek(Asked):
                  self.rules),
                 ("join", {"piece": self.shelves, "into": self.rules}, self.rules),
                 ("set", {"piece": self.shelves, "counts": True}, self.rules),
-                ("join", {"piece": self.shelves, "into": None}, self.shelves),
-                ("put", {"times": [[at("10:00"), at("10:30")]], "piece": self.shelves},
-                 self.shelves)):
+                ("join", {"piece": self.shelves, "into": None}, self.shelves)):
             with self.subTest(what=what, body=body):
                 answer = self.post(what, body)
                 self.assertEqual(answer, {"piece": self.get("/piece", of=of)["piece"]})
                 self.assertEqual(answer["piece"]["id"], of)
-        self.assertEqual(self.post("put", {"times": [[at("10:00"), at("10:30")]], "out": True}),
-                         {"piece": None})
+
+    def test_time_that_is_put_answers_with_the_pieces_that_lost_it_too(self):
+        """Somebody else has named a part of it since the list was made that the person sees."""
+        times = {"times": [[at("10:00"), at("10:30")]]}
+        call = self.put("10:10", "10:20", title="Call with the doctor", sentence="Agreed on it.")
+        answer = self.post("put", {**times, "piece": self.shelves})
+        self.assertEqual(answer, {"piece": self.get("/piece", of=self.shelves)["piece"], "took": [
+            {"id": call, "title": "Call with the doctor", "counts_to": call, "minutes": 10,
+             "ended": True}]})
+        self.assertEqual(self.post("put", {**times, "out": True}), {"piece": None, "took": [
+            {"id": self.shelves, "title": "Count of the shelves", "counts_to": self.shelves,
+             "minutes": 30, "ended": False}]})
+        self.assertEqual(self.post("put", {**times, "again": True}), {"piece": None, "took": []})
 
     def test_what_was_put_away_and_joined_is_as_before_once_it_is_taken_back(self):
         def standing():

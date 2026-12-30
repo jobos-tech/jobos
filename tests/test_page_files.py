@@ -55,7 +55,7 @@ SIZES = {
     "variables.js": 33_000,
     "stretch.js": 31_000,
     "work.css": 7_000,
-    "work.js": 53_000,
+    "work.js": 54_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]

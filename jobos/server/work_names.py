@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Iterable
@@ -154,10 +155,16 @@ def join(store: Store, job: str, writer: str, piece: int, into: int | None, now:
 def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: Clock,
         settings: dict, now: float, way: str, *, piece: int | None = None,
         title: str | None = None, out: bool = False, again: bool = False,
-        sentence: str = "") -> int | None:
+        sentence: str = "") -> tuple[int | None, list[dict]]:
     """Put time of one day into a `piece`, into a new one with a `title`, `out` of every piece, or
     `again` to what has no name, so that the daily pass can name it. `times` are its parts, each
-    from one moment to another. Returns the piece that has the time then.
+    from one moment to another. Returns the piece that has the time then, and what other pieces lost
+    by it.
+
+    The person sees a list that was made before this, and somebody can have named a part of the time
+    since. So each piece that lost some is told with its `id`, its `title`, the piece to which it
+    `counts_to`, or itself, the `minutes` that it lost, and whether it has `ended`, because no time
+    of it is left on any day. Those that have ended come first, and then the one that lost the most.
 
     With a `sentence` the piece says that of the day from now on. The one that it had went with its
     last minute there, so whoever gives the time back gives this back too.
@@ -192,17 +199,22 @@ def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: C
         change.may_take(minutes, held, None if out else piece or 0)
         if title is not None:
             piece = change.begin(title, minutes)
+        before = work.pieces_of(db, job)
         lost = change.give(minutes, held, piece, seen, keep=not again)
+        left = work.pieces_of(db, job)
         if lost and piece is not None:
             change.note("work_put", piece)
-        elif lost == {None}:
+        elif set(lost) == {None}:
             change.note("work_left", day)
         else:
-            for one in sorted(lost - {None}):
+            for one in sorted(set(lost) - {None}):
                 change.note("work_taken", one)
         if sentence := _sentence(sentence):
             change.tell(piece, seen, sentence)
-    return piece
+    took = [{"id": one, "title": before[one]["title"], "counts_to": before[one]["counts_to"],
+             "minutes": lost[one], "ended": one not in left}
+            for one in lost if one not in (None, piece)]
+    return piece, sorted(took, key=lambda one: (not one["ended"], -one["minutes"], one["id"]))
 
 
 # What is refused before anybody looks at the records
@@ -550,10 +562,11 @@ class _Change:
                             (piece, its[0][1], _rests(its, shown), sentence, self.writer, self.now))
 
     def give(self, minutes: dict[int, str], held: dict[int, dict], piece: int | None, day: _Day,
-             keep: bool = True) -> set[int | None]:
+             keep: bool = True) -> Counter[int | None]:
         """Have these minutes belong to a piece, or with None to none, and with `keep` off have no
-        row at all. What a row keeps of its time stays as it was. The answer has the pieces that
-        lose time, and None for minutes that were in none. It is empty where nothing changes."""
+        row at all. What a row keeps of its time stays as it was. The answer has how many minutes
+        each piece loses, and None for minutes that were in none. It is empty where nothing
+        changes."""
         changed = {minute: client for minute, client in minutes.items()
                    if (not self._is_so(held.get(minute), piece) if keep else minute in held)}
         spans = [span for _, *span in _runs(dict.fromkeys(changed))]
@@ -569,7 +582,7 @@ class _Change:
                 for (client, was), first, until in _runs(its)])
         for lost in {row["work"] for row in rows.values()} - {None, piece}:
             self._lost_time(lost, day)
-        return {held[minute]["work"] if minute in held else None for minute in changed}
+        return Counter(held[minute]["work"] if minute in held else None for minute in changed)
 
     def _is_so(self, row: dict | None, piece: int | None) -> bool:
         """Whether a minute is already where it is to be. Time that an agent put there can still

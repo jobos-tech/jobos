@@ -58,6 +58,10 @@ const STEERS = {
 /* As many days of a piece as the server gives at the most, the newest. */
 const MOST = 31;
 
+/* So many of the pieces that lost time by a change are named. Of the others it is said how many
+   there are. */
+const LOST = 3;
+
 /* How wide the picture of where a piece stopped is asked for, in pixels. */
 const WIDTH = 640;
 
@@ -260,7 +264,8 @@ function busy() {
 /* Send changes, one after the other, then ask for the day again and say what was done. Each of
    `steps` has the function that does it (`act`) with the `body` of its request, the body that takes
    it `back`, or a function that gives what does so as the list is then, and what it `says`
-   (`worded`), or a function that says it of the piece in the answer.
+   (`worded`), or a function that says it of the piece in the answer. `of` is the piece out of which
+   the person himself takes time. What any other one loses is said behind that.
    `fields` is the identifier of the fields in which that was typed: they go once everything was
    done, unless they `stay`. The keyboard's place goes to the first element of `then` that is there,
    or of `undone` when it was taken back.
@@ -281,9 +286,11 @@ async function change({ steps, fields, stay, then, undone, offer }) {
   while (done.length < steps.length && !refused) {
     const step = steps[done.length];
     try {
-      const { piece } = await sent(step);
+      const { piece, took = [] } = await sent(step);
       done.push(Object.assign({}, step, {
-        says: typeof step.says === "function" ? step.says(piece) : step.says
+        says: typeof step.says === "function" ? step.says(piece) : step.says,
+        put: piece && piece.id,
+        lost: took.filter(function (one) { return one.counts_to !== step.of; })
       }));
     } catch (trouble) {
       refused = trouble;
@@ -349,19 +356,33 @@ function putting(body) {
    the place of this one, and one that takes another back has no button of its own. */
 function did(steps, undone) {
   const back = steps.filter(function (one) { return one.back; }).reverse();
+  const says = back.length ? steps.map(function (one) { return worded("span", "", one.says); })
+    : [make("span", "", "That is taken back.")];
   empty(parts.done);
-  parts.done.append(joined(make("span"), back.length ? steps.map(function (one) {
-    return worded("span", "", one.says);
-  }) : [make("span", "", "That is taken back.")]));
+  parts.done.append(joined(make("span"), says.concat(steps.flatMap(losses))));
   page.aloud(parts.done.textContent);
   if (back.length) {
     parts.done.append(" ", pressed("Undo", function () {
       return change({ steps: back.map(function (one) {
-        return Object.assign({ act: one.act },
+        return Object.assign({ act: one.act, of: one.put },
           typeof one.back === "function" ? one.back() : { body: one.back });
       }), then: undone });
     }));
   }
+  /* The style sheet leaves so much room below what the keyboard brings into sight. */
+  parts.list.style.setProperty("--done", parts.done.offsetHeight + "px");
+}
+
+/* What other pieces `lost` by a step, a sentence for each. Somebody else can have named a part of
+   the time since the list was made. */
+function losses({ lost }) {
+  const rest = lost.length - LOST;
+  return lost.slice(0, LOST).map(function (one, index) {
+    return worded("span", "", ["It took " + lasted(one.minutes) + " out of \"",
+      { quoted: one.title }, "\"" + (one.ended ? ", of which nothing is left" : "") +
+      (rest > 0 && index === LOST - 1 ? ", and " + counted(rest, "more piece") + " lost time" : "")
+      + "."]);
+  });
 }
 
 /* Say why something was not done: below its fields, or where these are gone, in the line of
@@ -520,6 +541,7 @@ function takeOut(id, one, each) {
     stay: true,
     steps: [{
       act: putting,
+      of: one.id,
       body: { times: times, out: true },
       back: function () { return returned(one, times, known ? known.joined : []); },
       says: [between(each.from, each.to) + " is in no piece now."]

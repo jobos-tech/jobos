@@ -36,7 +36,11 @@ class NameCase(Tuesday):
                                self.by, self.settings, self.now, "program")
 
     def put(self, *spans: str, writer: str = "person", **where) -> int | None:
-        """Put time elsewhere, as the page and the command do."""
+        """Put time elsewhere, as the page and the command do. The piece that has it then."""
+        return self.moved(*spans, writer=writer, **where)[0]
+
+    def moved(self, *spans: str, writer: str = "person", **where) -> tuple[int | None, list[dict]]:
+        """The same, with what other pieces lost by it."""
         times = [tuple(work_case.at(one) for one in span.split()) for span in spans]
         return work_names.put(self.store, "acme", writer, times, self.by, self.settings, self.now,
                               "command", **where)
@@ -812,6 +816,68 @@ class PutElsewhere(NameCase):
                 self.assertEqual(self.refused(lambda: work_names.put(
                     self.store, "acme", "person", times, self.by, self.settings, self.now,
                     "command", out=True)), (400, "bad_work", said))
+
+
+class WhatOthersLose(NameCase):
+    """What is said of the pieces out of which time is taken. The list that a person had before him
+    can be older than what somebody else has named since."""
+
+    def setUp(self):
+        super().setUp()
+        self.numbers = self.named()
+        self.now += 60
+
+    def took(self, *spans: str, **where) -> list[dict]:
+        return self.moved(*spans, **where)[1]
+
+    def lost(self, title: str, minutes: int, ended: bool = False, to: str | None = None) -> dict:
+        """What is said of a piece that lost time."""
+        return {"id": self.numbers[title], "title": title, "counts_to": self.numbers[to or title],
+                "minutes": minutes, "ended": ended}
+
+    def test_a_piece_is_named_with_the_time_that_it_lost_and_whether_any_is_left(self):
+        rules = self.numbers[RULES]
+        self.assertEqual(self.moved("16:12 16:20", piece=rules), (rules, [self.lost(MAIL, 8)]))
+        self.assertIn(self.numbers[MAIL], self.titles())
+        self.assertEqual(self.took("16:20 16:30", piece=rules), [self.lost(MAIL, 10, ended=True)])
+        self.assertNotIn(self.numbers[MAIL], self.titles())
+
+    def test_so_it_is_wherever_the_time_is_put(self):
+        for where in ({"piece": self.numbers[RULES]}, {"title": "Chairs for the garden"},
+                      {"out": True}, {"again": True}, {"out": True, "writer": "chat"}):
+            with self.subTest(where=where):
+                self.assertEqual(self.took("16:12 16:20", **where), [self.lost(MAIL, 8)])
+                self.put("16:12 16:20", again=True)
+                self.put("16:12 16:20", piece=self.numbers[MAIL], writer="chat")
+
+    def test_time_that_was_in_no_other_piece_was_taken_out_of_none(self):
+        """Also where it becomes his own in the piece that has it, and where nothing changes."""
+        rules = self.numbers[RULES]
+        for spans in (["13:45 13:54"], ["13:45 13:54"], ["09:02 09:10", "13:54 14:10"]):
+            self.assertEqual(self.moved(*spans, piece=rules), (rules, []))
+        self.put("13:45 13:54", out=True)
+        for where in ({"out": True}, {"again": True}, {"again": True}):
+            self.assertEqual(self.moved("13:45 13:54", **where), (None, []))
+
+    def test_a_piece_with_time_on_another_day_is_still_there(self):
+        self.timed(self.numbers[MAIL], "-1 9:00 9:30")
+        self.assertEqual(self.took("16:12 16:30", out=True), [self.lost(MAIL, 18)])
+
+    def test_of_several_those_that_are_gone_come_first_and_then_the_one_that_lost_the_most(self):
+        self.assertEqual(self.took("10:25 11:40", title="Talk about the shelves"),
+                         [self.lost(PLANNING, 35, ended=True), self.lost(RULES, 40)])
+        self.assertEqual(self.took("12:30 12:40", "13:20 13:25", "15:05 15:20", "16:20 16:25",
+                                   out=True),
+                         [self.lost(UPDATE, 15), self.lost(COUNT, 10),
+                          self.lost(PHOTOGRAPHS, 5), self.lost(MAIL, 5)])
+
+    def test_a_joined_piece_is_named_by_itself_and_with_the_one_to_which_it_counted(self):
+        """Also where that one goes in the same moment."""
+        self.join(self.numbers[PHOTOGRAPHS], self.numbers[COUNT])
+        self.assertEqual(self.took("13:20 13:25", out=True), [self.lost(PHOTOGRAPHS, 5, to=COUNT)])
+        self.assertEqual(self.took("12:25 13:45", out=True), [
+            self.lost(COUNT, 55, ended=True),
+            self.lost(PHOTOGRAPHS, 20, ended=True, to=COUNT)])
 
 
 class WhateverIsDone(NameCase):

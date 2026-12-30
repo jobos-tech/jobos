@@ -173,7 +173,9 @@ changed on the screen, such as a quarter of an hour in which you read. "Change" 
 the sentence of a piece. There you can also take a single time out of it, join it to another piece,
 and say that it was no work, which leaves it out of the sums on every day. A change is saved at
 once. A line at the lower edge of the window says what was done, and its button Undo takes that back
-until you change something else or go to another day.
+until you change something else or go to another day. If another piece had got some of that time
+since the view made its list, from another tab or by a command, the line says what that piece lost.
+Undo does not give it back to that piece.
 
 Week and Month show the hours as a table with a row for each piece and a column for each day. A
 number leads to its day. "Copy the table" copies it for a spreadsheet, and "Copy with sentences" a

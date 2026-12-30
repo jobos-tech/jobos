@@ -123,7 +123,7 @@
 }
 
 /* What was done stays in sight at the lower edge of the window, because the list can be long. What
-   the keyboard brings into sight comes to stand above it. */
+   the keyboard brings into sight comes to stand above it, however high it is (`--done`). */
 #work-done {
   display: flex;
   flex-wrap: wrap;
@@ -144,7 +144,7 @@
 }
 
 #view-work .worked * {
-  scroll-margin-bottom: 6rem;
+  scroll-margin-bottom: max(6rem, var(--done, 0px) + 1rem);
 }
 
 /* In a window that is wide and not high `page.css` has lower buttons, and so has this view. */

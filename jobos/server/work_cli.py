@@ -47,6 +47,10 @@ column on most days."""
 DAYS = 7
 """So many days have a column each. More are shown by weeks."""
 
+NAMED = 3
+"""So many of the pieces that lost time by a change are named. Of the others it is said how many
+there are."""
+
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     """Add the commands to `jobos server`. `guarded` turns what the records refuse into one line on
@@ -504,29 +508,47 @@ def _put(args: argparse.Namespace) -> int:
         day = text_cli._cli()._asked_day(args.day, now, by)
         first, until = _moment(args.first, day, by), _moment(args.until, day, by, ends=True)
         day = by.date(first)
-        times, still = _meant(store.work.day(args.job, day, by, settings, now), first, until)
+        shown = store.work.day(args.job, day, by, settings, now)
+        times, still = _meant(shown, first, until)
         whose = "" if args.day is None else f" --day {args.day}"
         with _or_join(f"put {args.job} {args.first} {args.until}{whose} --piece"):
-            piece = work_names.put(store, args.job, "person", times, by, settings, now, "command",
-                                   piece=args.piece, title=args.title, out=args.out,
-                                   again=args.again)
+            piece, took = work_names.put(store, args.job, "person", times, by, settings, now,
+                                         "command", piece=args.piece, title=args.title,
+                                         out=args.out, again=args.again)
         minutes = sum(ends - begins for begins, ends in times) // 60
         spent = f"{work.length(minutes)} of {_named(str(day))}"
         if piece is not None:
             called = _called(_one(store, args.job, piece))
             has = work.length(_minutes(store, args.job, piece, *by.day(day)))
+    # Whoever types the two times of a stretch means the piece that has it, and need not be told
+    # that it loses them. Of a piece that is gone by it he is told all the same: his list can be an
+    # older one, in which the stretch had no name yet.
+    his = [one["id"] for one in shown["pieces"] for stretch in one["stretches"]
+           if (stretch["from"], stretch["to"]) == (first, until)]
+    lost = _lost([one for one in took if one["ended"] or one["counts_to"] not in his])
     if args.again:
-        tasks_cli._say(f"{spent} have no name again.")
+        tasks_cli._say(f"{spent} have no name again.{lost}")
     elif args.out:
-        tasks_cli._say(f"Took {spent} out of every piece of work.")
+        tasks_cli._say(f"Took {spent} out of every piece of work.{lost}")
     else:
-        tasks_cli._say(f"Put {spent} into a new piece of work, {called}." if args.title is not None
-                       else f"Put {spent} into {called}, which has {has} there now.")
+        tasks_cli._say((f"Put {spent} into a new piece of work, {called}." if args.title is not None
+                        else f"Put {spent} into {called}, which has {has} there now.") + lost)
         if still:
             spans = " and ".join(f"from {_span(*span, by)}" for span in still)
             tasks_cli._say(f"Nothing had changed on the screen {spans}; it counts because you say "
                            "so.")
     return 0
+
+
+def _lost(took: list[dict]) -> str:
+    """What other pieces lost by a change, to stand behind what was done: a sentence for each of the
+    first `NAMED`, and how many more there are."""
+    rest = len(took) - NAMED
+    said = [f'It took {work.length(one["minutes"])} out of "{tasks_cli._line(one["title"])}"'
+            + ", of which nothing is left" * one["ended"] for one in took[:NAMED]]
+    if rest > 0:
+        said[-1] += f", and {rest} more piece{'s' * (rest > 1)} lost time"
+    return "".join(f" {one}." for one in said)
 
 
 def _one(store: Store, job: str, piece: int) -> dict:

@@ -194,7 +194,8 @@ class Put(ChangeCase):
     def test_two_other_times_mean_all_that_lies_between_them(self):
         self.assertEqual(self.changed("put", "acme", "11:05", "11:20", "--piece", "16"),
                          'Put 15 min of Tuesday 2026-03-10 into 16 "Count of the north shelves", '
-                         "which has 1 h 10 min there now.\n")
+                         'which has 1 h 10 min there now. It took 15 min out of "Booking rules for '
+                         'returns".\n')
         self.assertIn("Nothing is recorded from 09:48 to 09:56,",
                       self.refused("put", "acme", "09:02", "10:24", "--piece", "16"))
         self.assertIn("Nothing is recorded from 09:48 to 09:56,",
@@ -237,7 +238,8 @@ class Put(ChangeCase):
 
     def test_out_of_every_piece_and_back(self):
         self.assertEqual(self.changed("put", "acme", "10:25", "11:00", "--out"),
-                         "Took 35 min of Tuesday 2026-03-10 out of every piece of work.\n")
+                         "Took 35 min of Tuesday 2026-03-10 out of every piece of work. It took "
+                         '35 min out of "Weekly planning", of which nothing is left.\n')
         self.assertEqual(self.day()["sums"]["out"], 35)
         self.assertEqual(self.changed("put", "acme", "10:25", "11:00", "--again"),
                          "35 min of Tuesday 2026-03-10 have no name again.\n")
@@ -288,6 +290,84 @@ class Put(ChangeCase):
                                  2)
 
 
+class WhatOthersLose(ChangeCase):
+    """A person can type two times from a list that is older than what the page has named since."""
+
+    CALL = "Call with the doctor"
+
+    def called(self, first: str, last: str, title: str = CALL) -> None:
+        """Somebody names a time on the page."""
+        work_names.put(self.store, "acme", "person", [(at(first), at(last))],
+                       clock.of(self.store, "acme"), {}, self.now, "page", title=title,
+                       sentence="Agreed on the date.")
+
+    WAYS = ((["--title", "Lunch"], 'into a new piece of work, [0-9]+ "Lunch"[.]'),
+            (["--piece", "9"], "which has 27 min there now[.]"),
+            (["--out"], "Took 9 min of .* out of every piece of work[.]"),
+            (["--again"], "9 min of .* have no name again[.]"))
+
+    def test_a_piece_that_goes_by_it_is_named(self):
+        """Also where it was given the very stretch that the person types: his list can be from
+        before that, and the stretch had no name in it."""
+        for first, last, minutes in (("13:47", "13:52", 5), ("13:45", "13:54", 9)):
+            for where, says in self.WAYS:
+                with self.subTest(first=first, where=where):
+                    self.called(first, last)
+                    self.assertRegex(
+                        self.changed("put", "acme", "13:45", "13:54", *where),
+                        f'{says} It took {minutes} min out of "Call with the doctor", of which '
+                        "nothing is left[.]\n$")
+                    self.assertNotIn(self.CALL, self.titles().values())
+                    self.changed("put", "acme", "13:45", "13:54", "--again")
+
+    def test_it_stands_in_front_of_what_counts_because_he_says_so(self):
+        self.called("13:50", "14:00")
+        self.assertEqual(
+            self.changed("put", "acme", "13:50", "14:10", "--piece", "9"),
+            'Put 20 min of Tuesday 2026-03-10 into 9 "Mail and small requests", which has 38 min '
+            'there now. It took 10 min out of "Call with the doctor", of which nothing is left.\n'
+            "Nothing had changed on the screen from 14:00 to 14:10; it counts because you say "
+            "so.\n")
+
+    def test_the_piece_whose_stretch_he_types_is_the_one_that_he_means(self):
+        """So nothing is said of it while it has other time. The stretch can be in part that of a
+        piece which was joined to it."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE work_times SET until = ? WHERE work = 19", (at("16:00"),))
+        self.timed(16, "16:00 16:06")
+        self.timed(17, "16:06 16:12")
+        self.join(17, 16)
+        for first, last, where in (("12:25", "13:45", ["--title", "Lunch"]),
+                                   ("11:00", "11:40", ["--piece", "9"]),
+                                   ("09:02", "10:25", ["--out"])):
+            with self.subTest(first=first, where=where):
+                self.assertNotIn("It took", self.changed("put", "acme", first, last, *where))
+
+    def test_a_part_of_a_stretch_does_not_mean_its_piece(self):
+        """He can have typed it from a list in which that time was in none."""
+        for first, last, minutes in (("11:00", "11:20", 20), ("11:25", "11:40", 15)):
+            with self.subTest(first=first):
+                self.assertIn(f'It took {minutes} min out of "Booking rules for returns".\n',
+                              self.changed("put", "acme", first, last, "--piece", "9"))
+
+    def test_three_are_named_and_the_others_are_counted(self):
+        """The one that lost the most comes first."""
+        self.changed("put", "acme", "09:02", "09:30", "--again")
+        said = ('It took 9 min out of "Call number 3", of which nothing is left. '
+                'It took 7 min out of "Call number 2", of which nothing is left. '
+                'It took 3 min out of "Call number 1", of which nothing is left')
+        times = (("09:02", "09:05"), ("09:05", "09:12"), ("09:12", "09:21"), ("09:21", "09:23"),
+                 ("09:23", "09:24"))
+        for many, ends in ((3, "."), (4, ", and 1 more piece lost time."),
+                           (5, ", and 2 more pieces lost time.")):
+            with self.subTest(many=many):
+                for number, (first, last) in enumerate(times[:many], 1):
+                    self.called(first, last, f"Call number {number}")
+                self.assertIn(f" {said}{ends}\n", self.changed(
+                    "put", "acme", "09:02", "09:30", "--title", "Lunch"))
+                self.changed("put", "acme", "09:02", "09:30", "--again")
+
+
 class APieceThatIsNotThere(ChangeCase):
     def test_each_command_says_where_the_pieces_are_listed(self):
         for words in (["set", "acme", "41", "--no-work"], ["join", "acme", "41", "16"],
@@ -334,7 +414,8 @@ class Printed(ChangeCase):
         for words in (["set", "acme", "14", "--sentence", "Done."], ["join", "acme", "17", "16"],
                       ["part", "acme", "17"], ["part", "acme", "17"],
                       ["set", "acme", "7", "--no-work"], ["set", "acme", "14", "--title", "New"],
-                      ["put", "acme", "13:45", "13:54", "--piece", "9"]):
+                      ["put", "acme", "13:45", "13:54", "--piece", "9"],
+                      ["put", "acme", "10:30", "10:40", "--again"]):
             with self.subTest(words):
                 out = self.changed(*words)
                 self.assertNotIn("\x1b", out)
@@ -342,7 +423,7 @@ class Printed(ChangeCase):
 
     def test_the_person_is_the_writer_of_everything(self):
         with mock.patch.multiple(work_names, set_piece=mock.DEFAULT, join=mock.DEFAULT,
-                                 put=mock.Mock(return_value=None)) as asked:
+                                 put=mock.Mock(return_value=(None, []))) as asked:
             self.changed("set", "acme", "14", "--no-work")
             self.changed("join", "acme", "17", "16")
             self.changed("put", "acme", "13:45", "13:54", "--out")

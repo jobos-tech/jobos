@@ -110,8 +110,11 @@ These put something right:
   puts it into another one. With `--out` in the place of `--piece 9` it is in no piece and in no
   sum, and with `--again` it has no name again.
 
-A piece whose last minute is put elsewhere is gone, with its title and its sentences. `jobos server
-changes` lists what was changed, with the number of the piece and never with a title.
+A piece whose last minute is put elsewhere is gone, with its title and its sentences. The list that
+you go by can be older than a name that was given since. So `piece put` also says what other pieces
+lost, as in `It took 20 min out of "Call with the doctor", of which nothing is left.` Of a piece
+whose own stretch you typed it says that only where the piece is gone. `jobos server changes` lists
+what was changed, with the number of the piece and never with a title.
 
 ## Having your agent name it
 

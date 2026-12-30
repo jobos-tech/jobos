@@ -24,7 +24,9 @@ What is here is how a query and a body are read, and what an answer is made of:
     POST /v1/owner/jobs/<job>/work/put                 put `times`, each from one minute to another,
                                                        into a piece, into a new one, out of every
                                                        one, or back to what has no name. With a
-                                                       `sentence` the piece says that of the day
+                                                       `sentence` the piece says that of the day.
+                                                       The answer has under `took` what other pieces
+                                                       lost by it (`work_names.put`)
 
 A day is written `YYYY-MM-DD` and is one by the clock of the job. Without `day` the first request
 gives today. It takes `words` as well: how many characters the rows of the stretches may have
@@ -116,7 +118,7 @@ def _changed(handler, job: str, what: str, by: clock.Clock) -> dict:
         return {"names": work_names.name(store, job, body["writer"], day, names, left, by,
                                          settings, now, way),
                 "day": store.work.day(job, day, by, settings, now)}
-    writer, piece = body.pop("writer", "person"), body.get("piece")
+    writer, piece, more = body.pop("writer", "person"), body.get("piece"), {}
     if writer not in work_names.WRITERS:
         raise Refused(400, "bad_work", f"writer is one of {_or(work_names.WRITERS)}")
     if what == "set":
@@ -150,10 +152,11 @@ def _changed(handler, job: str, what: str, by: clock.Clock) -> dict:
                                            "and one of `piece`, a number, `title`, `out` and "
                                            "`again`, which are true. It can have `sentence`, a "
                                            "text, beside them")
-        piece = work_names.put(store, job, writer, times, by, settings, now, way, **body)
+        piece, more["took"] = work_names.put(store, job, writer, times, by, settings, now, way,
+                                             **body)
     if piece is None:
-        return {"piece": None}
-    return {"piece": store.work.piece(job, str(piece), by, settings, now)["piece"]}
+        return {"piece": None, **more}
+    return {"piece": store.work.piece(job, str(piece), by, settings, now)["piece"], **more}
 
 
 def _day(text: str | None, key: str, code: str, by: clock.Clock) -> date:
