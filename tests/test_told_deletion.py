@@ -2,9 +2,11 @@
 everything that goes, and nothing of which there is none."""
 
 import os
+import re
 import unittest
 from unittest import mock
 
+from jobos import ring
 from jobos.client import cli as client_cli
 from jobos.client import deletions, front_log, pairing, run
 from jobos.server import deletion
@@ -21,7 +23,8 @@ LOG_HERE = "What this computer still has of the log of the windows of that time 
 PLAN = {**CREW, "text": "Send Ada the plan of the yards."}
 KNOWN = pairing.Pairing("http://127.0.0.1:1", "c_0123456789ab", "", {"slug": "acme"})
 COUNTS = ("meetings", "notes", "statements", "downloads", "work", "replies", "windows",
-          "promises", "tasks")
+          "promises", "tasks", "with_words")
+READ = "the words read from them"
 
 
 class Told(Promises, Replies, Log):
@@ -34,6 +37,14 @@ class Told(Promises, Replies, Log):
     def log_of_it(self) -> None:
         since = int(self.first - self.began)
         self.noted((since, NOTES), (since + 90, SHEET), end=since + 5 * P)
+
+    def was_read(self, name: str, *shows: str) -> None:
+        """Have a picture of this recording read, on which these lines stood."""
+        self.assertTrue(self.store.screen_text.write(
+            self.store.segment(self.client.id, name), "example 1.0", size=[1920, 1080],
+            chosen=[[0, 0, 300_000, 1]],
+            read=[[0, [{"text": text, "left": 1, "top": 40 * row, "width": 90, "height": 20}
+                       for row, text in enumerate(shows)]]]))
 
     def noted_of_it(self) -> int:
         """How many windows and times without a touch the records have."""
@@ -124,12 +135,79 @@ class AtTheServer(CommandCase, Told):
 
         def older(plan):
             return {key: found for key, found in shown(plan).items()
-                    if key not in ("windows", "promises")}
+                    if key not in ("windows", "promises", "with_words")}
 
         with mock.patch.object(deletion._Plan, "shown", older):
             out = self.shown()
         self.assertIn("These statements from the meetings are deleted:", out)
         self.assertNotIn("the list of tasks", out)
+        self.assertIn(f" and {READ}.\n", out, "what it does not count can be there")
+
+
+class TheWordsOfTheScreen(CommandCase, Told):
+    """They are named where some were read, by `jobos server delete` before it and afterward."""
+
+    def said(self, *words) -> tuple[str, str]:
+        """What stands behind the number of the recordings, before the deletion and afterward."""
+        status, out, err = self.deletes(*words, "--yes")
+        self.assertEqual((status, err), (0, ""))
+        [before] = re.findall(r"(?m)^(?:This deletes|Whole recordings) .* recordings? \(0\.0 MB\)"
+                              r"(.*)\.$", out)
+        [after] = re.findall(r"(?m)^Deleted: \d+ recordings? \(0\.0 MB\)(.*), (?:in|from) ", out)
+        return before, after
+
+    def pictures(self, *periods: int) -> list[str]:
+        return [self.deliver(self.client, T0 + number * P, T0 + (number + 1) * P - 1)
+                for number in periods]
+
+    def test_where_no_picture_was_read_there_are_none(self):
+        self.pictures(0, 1)
+        self.assertEqual(self.said(*self.stretch(T0, T0 + 2 * P)), ("", ""))
+
+    def test_where_only_the_sound_was_recorded_there_are_none(self):
+        self.deliver(self.client, T0, T0 + P - 1, ring.AUDIO)
+        self.assertEqual(self.said(*self.stretch(T0, T0 + P)), ("", ""))
+
+    def test_on_a_screen_without_a_word_none_were_read(self):
+        [name] = self.pictures(0)
+        self.was_read(name)
+        self.assertEqual(self.said(*self.stretch(T0, T0 + P)), ("", ""))
+
+    def test_they_go_with_the_recordings_of_which_some_were_read(self):
+        """Also where that is one of them alone, and of one recording."""
+        first, _, third = self.pictures(0, 1, 2)
+        for name in (first, third):
+            self.was_read(name, "Pallets", "to count")
+        self.assertEqual(self.said(*self.stretch(T0, T0 + 2 * P)), (f" and {READ}",) * 2)
+        self.assertEqual(self.said(*self.stretch(T0 + 2 * P, T0 + 3 * P)),
+                         (" and the words read from it",) * 2)
+        self.assertEqual(self.store._one("SELECT COUNT(*) AS n FROM screen_text")["n"], 0)
+
+    def test_the_words_of_a_recording_that_stays_are_not_named(self):
+        _, other = self.pictures(0, 1)
+        self.was_read(other, "Pallets")
+        self.assertEqual(self.said(*self.stretch(T0, T0 + P)), ("", ""))
+
+    def test_the_same_of_an_application(self):
+        """In each of its stretches some can have been read, or none."""
+        names = self.pictures(*range(12))
+        for first in (0, 6 * P):
+            self.noted((first, SHEET), (first + 400, NOTES), (first + 500, SHEET),
+                       (first + 1000, NOTES), (first + 1010, SHEET), end=first + 6 * P)
+        self.was_read(names[0], "Pallets")
+        self.was_read(names[9], "Pallets")
+        words = ("--app", NOTES[1])
+        self.assertEqual(self.said(*words, *self.stretch(T0, T0 + 6 * P)), ("", ""))
+        self.assertEqual(self.said(*words, *self.stretch(T0 + 6 * P, T0 + 12 * P)),
+                         (f" and {READ}",) * 2)
+
+    def test_of_an_application_an_older_server_does_not_count_them(self):
+        self.pictures(*range(6))
+        self.noted((0, SHEET), (400, NOTES), (500, SHEET), end=6 * P)
+        shown = deletion._Plan.shown
+        with mock.patch.object(deletion._Plan, "shown", lambda plan: {
+                key: found for key, found in shown(plan).items() if key != "with_words"}):
+            self.assertEqual(self.said("--app", NOTES[1]), (" and the words read from it",) * 2)
 
 
 class OfAnApplication(CommandCase, Told):
@@ -213,12 +291,23 @@ class AtTheComputer(beforehand.Case, Told):
 
     def would(self) -> dict:
         answer = self.api().would_delete(int(self.first), int(self.last))
-        return {key: answer[key] for key in COUNTS[-3:]}
+        return {key: answer[key] for key in COUNTS[-4:]}
 
     def test_of_recordings_alone_nothing_else_is_named(self):
         _, out = self.asked()
-        self.assertIn("and on its server (Acme Ltd) 4 recordings (400 bytes) of that time and the "
-                      "words read from them. It cannot be undone. Go on? [y/N] ", out)
+        self.assertIn("and on its server (Acme Ltd) 4 recordings (400 bytes) of that time. It "
+                      "cannot be undone. Go on? [y/N] ", out)
+
+    def test_the_words_of_the_screen_are_named_where_some_were_read(self):
+        self.first, self.last = beforehand.FIRST, beforehand.LAST
+        rows = [row["name"] for row in self.store.segments("acme", int(self.first), int(self.last))
+                if row["track"] == ring.VIDEO]
+        self.was_read(rows[0])
+        self.assertEqual(self.would()["with_words"], 0, "no word stood there")
+        self.was_read(rows[1], "Pallets")
+        self.assertEqual(self.would()["with_words"], 1)
+        self.assertIn(f" 4 recordings (400 bytes) of that time and {READ}. It cannot be undone. ",
+                      self.question())
 
     def test_everything_that_goes_is_named(self):
         self.meets()
@@ -231,7 +320,7 @@ class AtTheComputer(beforehand.Case, Told):
         self.reply(task, rests)
         self.rests(other, 0, rests)
         said = self.question()
-        self.assertIn(" of that time, the words read from them, the transcripts of the meetings in "
+        self.assertIn(" of that time, the transcripts of the meetings in "
                       "it, and the records and the statements about those meetings. Where enough "
                       "of a meeting is left, it has a new transcript with the words of the "
                       "recordings that are left. 2 promises leave the list of tasks with their "
@@ -239,7 +328,8 @@ class AtTheComputer(beforehand.Case, Told):
                       "what it rests on loses its words there. What was said of a task goes where "
                       "it names something of that time as what it rests on. "
                       f"{LOG} ", said)
-        self.assertEqual(self.would(), {"windows": self.noted_of_it(), "promises": 2, "tasks": 1})
+        self.assertEqual(self.would(), {"windows": self.noted_of_it(), "promises": 2, "tasks": 1,
+                                        "with_words": 0})
         self.assertEqual(sorted(self.open()), [*lines, task, other])
         self.api().delete("0" * 32, int(self.first), int(self.last))
         self.assertEqual((self.noted_of_it(), sorted(self.open())), (0, [task, other]))
@@ -276,25 +366,26 @@ class TheWords(unittest.TestCase):
 
     def test_each_kind_is_named_by_itself(self):
         begins = "2 recordings (2.0 KB) of that time"
-        read = "the words read from them"
         for counts, words in (
-                ({}, f"{begins} and {read}. It cannot"),
-                ({"downloads": 1}, f"{begins}, {read}, and the downloads made from them. It "),
-                ({"meetings": 1}, f"{begins}, {read}, and the transcripts of the meetings in it. "
+                ({}, f"{begins}. It cannot"),
+                ({"with_words": 1}, f"{begins} and {READ}. It "),
+                ({"downloads": 1}, f"{begins} and the downloads made from them. It "),
+                ({"with_words": 2, "downloads": 1}, f"{begins}, {READ}, and the downloads made "
+                                                    "from them. It "),
+                ({"meetings": 1}, f"{begins} and the transcripts of the meetings in it. "
                                   "Where enough of a meeting is left, "),
-                ({"notes": 1}, f"{begins}, {read}, and the records about meetings in it. It "),
-                ({"statements": 1}, f"{begins}, {read}, and the statements about meetings in it. "),
-                ({"meetings": 1, "statements": 2}, "the transcripts of the meetings in it, and the "
-                                                   "statements about those meetings. "),
-                ({"work": 1}, f"{begins}, {read}, and the hours of that time in the pieces of "
-                              "work. It "),
-                ({"promises": 1}, f"{read}. 1 promise leaves the list of tasks with its statement. "
-                                  "It "),
-                ({"replies": 3}, f"{read}. A reply to a colleague that names something of that "
+                ({"notes": 1}, f"{begins} and the records about meetings in it. It "),
+                ({"statements": 1}, f"{begins} and the statements about meetings in it. "),
+                ({"meetings": 1, "statements": 2}, f"{begins}, the transcripts of the meetings in "
+                                                   "it, and the statements about those meetings. "),
+                ({"work": 1}, f"{begins} and the hours of that time in the pieces of work. It "),
+                ({"promises": 1}, f"{begins}. 1 promise leaves the list of tasks with its "
+                                  "statement. It "),
+                ({"replies": 3}, f"{begins}. A reply to a colleague that names something of that "
                                  "time as what it rests on loses its words there. It "),
-                ({"tasks": 1}, f"{read}. What was said of a task goes where it names something of "
-                               "that time as what it rests on. It "),
-                ({"windows": 1}, f"{read}. {LOG} It ")):
+                ({"tasks": 1}, f"{begins}. What was said of a task goes where it names something "
+                               "of that time as what it rests on. It "),
+                ({"windows": 1}, f"{begins}. {LOG} It ")):
             with self.subTest(counts):
                 self.assertIn(words, self.said(**counts))
 

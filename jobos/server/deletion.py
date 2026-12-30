@@ -421,6 +421,9 @@ class _Plan:
     windows: int
     """How many windows, and times in which nobody touched the computer, that log loses."""
 
+    with_words: int
+    """Of how many of the recordings words on the screen were read, which go with them."""
+
     copies: list[str]
 
     left: list[dict]
@@ -490,6 +493,7 @@ class _Plan:
                 "replies": {key: self.replied[key]
                             for key in ("each", "of", "tasks", "unnamed", "unnamed_tasks")},
                 "promises": self.replied["promises"], "windows": self.windows,
+                "with_words": self.with_words,
                 "copies": self.copies}
 
 
@@ -571,7 +575,8 @@ class Deletions:
                   if computer == stands[client.id] and one != client.id]
         left = self._delete(client.job, first, last, others, dry=True)[1].rows if others else []
         return {**_looked(plan), "windows": plan.windows, "tasks": len(plan.replied["tasks"]),
-                "promises": len(plan.replied["promises"]), **_out_of_reach(plan),
+                "promises": len(plan.replied["promises"]), "with_words": plan.with_words,
+                **_out_of_reach(plan),
                 **({"earlier": len(left)} if left else {})}
 
     def by_owner(self, job: str, body: dict) -> dict:
@@ -741,6 +746,7 @@ class Deletions:
             in_front=in_front, windows=len({(client, *one) for client, *span in in_front
                                             for one in self.store.front.would_go(db, client,
                                                                                  *span)}),
+            with_words=self.store.screen_text.with_words(db, rows),
             copies=copies(self.store.path), left=found, being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,

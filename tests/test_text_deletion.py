@@ -293,11 +293,14 @@ class WithAProcess(WithProcesses):
 
 
 class WhatAPersonIsTold(Reading):
-    """The words are named whether or not any was read."""
+    """The words are named where some were read, and here that was the last recording."""
 
     def answer(self, count: int, size: int) -> dict:
-        for period in range(count):
-            self.recorded(period, size=size)
+        names = [self.recorded(period, size=size) for period in range(count)]
+        self.assertTrue(self.texts.write(
+            self.store.segment(self.studio.id, names[-1]), "example 1.0", size=[1920, 1080],
+            chosen=[[0, 0, 300_000, 1]],
+            read=[[0, [{"text": SCREEN, "left": 1, "top": 1, "width": 90, "height": 20}]]]))
         return self.plan(T0, T0 + count * P)
 
     ARGUMENTS = argparse.Namespace(client=None, job="acme", keep_notes=False, day_notes=None)

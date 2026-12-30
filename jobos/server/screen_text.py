@@ -414,6 +414,13 @@ class Texts:
                 return
             after = tuple(rows[-1][key] for key in ("start", "client", "name"))
 
+    def with_words(self, db: sqlite3.Connection, rows: list[dict]) -> int:
+        """Of how many of these recordings, as rows of `segments`, words were read. A picture on
+        which no word stood gives none. `db` is the connection of the caller's transaction."""
+        return sum(db.execute(
+            "SELECT EXISTS (SELECT 1 FROM screen_text WHERE client = ? AND name = ? "
+            "AND words != '')", (row["client"], row["name"])).fetchone()[0] for row in rows)
+
     def source(self, job: str, at: float,
                clients: Collection[str] | None = None) -> tuple[str, str] | None:
         """The pairing and the name of the recording of which a picture was read at exactly `at`,

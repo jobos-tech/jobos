@@ -479,7 +479,8 @@ def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand)
             return (f". Its server ({_job(known)}) has no recording of that time{whose}, and takes "
                     "none later.")
         kinds = [f"{_counted(count, size)} of that time"]
-    kinds.append("the words read from them")
+    if _may_go(asked, "with_words"):
+        kinds.append("the words read from them")
     if _may_go(asked, "downloads"):
         kinds.append("the downloads made from them")
     if meetings := _may_go(asked, "meetings"):
@@ -492,7 +493,7 @@ def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand)
                      f"{'those meetings' if meetings else 'meetings in it'}")
     if _may_go(asked, "work"):
         kinds.append("the hours of that time in the pieces of work")
-    listed = " and ".join(kinds) if len(kinds) == 2 else f"{', '.join(kinds[:-1])}, and {kinds[-1]}"
+    listed = " and ".join(kinds) if len(kinds) < 3 else f"{', '.join(kinds[:-1])}, and {kinds[-1]}"
     said = [f", and on its server ({_job(known)}) {listed}."]
     if meetings:
         said.append("Where enough of a meeting is left, it has a new transcript with the words of "

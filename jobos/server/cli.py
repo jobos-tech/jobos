@@ -726,7 +726,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
     else:
         lines = [f"This deletes what {computer or 'was'} recorded for {args.job} from "
                  f"{by.span(first, last, sure=True)}: "
-                 f"{_with_words(answer['recordings'], answer['bytes'])}."]
+                 f"{_with_words(answer['recordings'], answer['bytes'], plan)}."]
         if removed["from"] < first or removed["to"] > last:
             lines.append("A recording that holds some of that time is deleted as a whole, and any "
                          "other stays. What is deleted reaches from "
@@ -881,7 +881,7 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
         return f"{begins}: " + "; ".join([
             *records, *replied, "the server had no recording of that time, and turns away what "
                                 "comes of it later."])
-    said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, "
+    said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'], answer['plan'])}, "
             f"{f'in {stretches} stretches ' if stretches > 1 else ''}from "
             f"{by.span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
@@ -990,8 +990,12 @@ def _recordings(count: int, size: int) -> str:
     return f"{_counted(count, 'recording')} ({_megabytes(size)})"
 
 
-def _with_words(count: int, size: int) -> str:
-    """Recordings that are deleted: what was read on their screens goes with them."""
+def _with_words(count: int, size: int, plan: dict) -> str:
+    """Recordings that are deleted by this plan, and the words that were read on their screens,
+    which go with them. They are not named where none were read. A server that still runs an older
+    JobOS does not count them, and then there can be some."""
+    if plan.get("with_words") == 0:
+        return _recordings(count, size)
     return f"{_recordings(count, size)} and the words read from {'it' if count == 1 else 'them'}"
 
 

@@ -301,7 +301,9 @@ def _as_one(answers: list[dict]) -> dict:
     found: dict[str, dict] = {kind: {} for kind in ("clients", "meetings", "notes", "day_notes",
                                                     "statements", "downloads")}
     writing = {}
-    # A server that still runs an older JobOS does not say which replies it has counted.
+    # A server that still runs an older JobOS does not count the recordings with words, and does not
+    # say which replies it has counted.
+    read = [answer["plan"].get("with_words") for answer in answers]
     replies = {tuple(one) for answer in answers
                for one in answer["plan"]["replies"].get("each", ())}
     for answer in answers:
@@ -324,6 +326,7 @@ def _as_one(answers: list[dict]) -> dict:
             "plan": {**{kind: list(known.values()) for kind, known in found.items()},
                      "copies": answers[0]["plan"]["copies"],
                      "windows": sum(answer["plan"].get("windows", 0) for answer in answers),
+                     "with_words": None if None in read else sum(read),
                      "promises": sorted({line for answer in answers
                                          for line in answer["plan"].get("promises", ())}),
                      "read": _read([answer["plan"]["read"] for answer in answers]),
@@ -380,7 +383,7 @@ def _planned(app: str, whole: dict, there: list[_There], unnoted: list[str],
     rows = [row for one in there for row in one.recordings]
     if rows:
         lines += ["Whole recordings of five minutes are deleted, with all else that they show: "
-                  f"{cli._with_words(len(rows), deletion._bytes(rows))}.",
+                  f"{cli._with_words(len(rows), deletion._bytes(rows), whole['plan'])}.",
                   "These are the times of the recordings that go:",
                   *cli._columns([line for one in there for line in _times(one, by)])]
         if any(row["ended"] is None for row in rows):

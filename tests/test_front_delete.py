@@ -83,7 +83,7 @@ class Deleting(Case):
         lines = [f"Signal was in front of laptop for 7 min, 3 times, from "
                  f"{span(T0 + 400, T0 + 2800, sure=True)}.",
                  "Whole recordings of five minutes are deleted, with all else that they show: "
-                 "4 recordings (0.0 MB) and the words read from them.", TIMES,
+                 "4 recordings (0.0 MB).", TIMES,
                  *self.times(("laptop", P, 2 * P - 1), ("laptop", 3 * P, 4 * P - 1),
                              ("laptop", 8 * P, 10 * P - 1)),
                  f"{BESIDE}, unless it lies in one of these recordings.",
@@ -101,7 +101,7 @@ class Deleting(Case):
         status, out, err = self.deletes("--app", "Signal", keyboard=Keyboard("y"))
         self.assertEqual((status, err), (0, ""))
         self.assertTrue(out.endswith(
-            "Go on? [y/N] Deleted: 4 recordings (0.0 MB) and the words read from them, in 3 "
+            "Go on? [y/N] Deleted: 4 recordings (0.0 MB), in 3 "
             f"stretches from {span(T0 + P, T0 + 10 * P - 1)}.\n"), out[-300:])
         self.assertEqual(self.left(), [0, 2, 4, 5, 6, 7, 10, 11])
         self.assertEqual(self.windows(), {"LibreOffice Calc", "Mail"})
@@ -138,7 +138,7 @@ class Deleting(Case):
             "Signal was in front of tower for 5 min, once, from "
             f"{span(T0 + 6 * P, T0 + 7 * P, sure=True)}.",
             "Whole recordings of five minutes are deleted, with all else that they show: "
-            "5 recordings (0.0 MB) and the words read from them."])
+            "5 recordings (0.0 MB)."])
         self.assertIn("\n".join([TIMES, *self.times(
             ("laptop", P, 2 * P - 1), ("laptop", 3 * P, 4 * P - 1), ("laptop", 8 * P, 10 * P - 1),
             ("tower", 6 * P, 7 * P - 1)), BESIDE]), out)
@@ -231,7 +231,7 @@ class Deleting(Case):
         between = self.restarted()
         _, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 12 * P, T0 + 13 * P),
                                  "--yes")
-        self.assertEqual(out.count(": 3 recordings (2.0 MB) and the words read from them"), 2, out)
+        self.assertEqual(out.count(": 3 recordings (2.0 MB)"), 2, out)
         self.assertIn("\n".join([TIMES, *self.times(("laptop", 12 * P, 13 * P - 1)), BESIDE]), out)
         self.assertEqual(self.names(self.client)[-1], between)
 
@@ -473,14 +473,14 @@ class InBetween(Case):
         self.assertTrue(again.startswith("Signal was in front of laptop for 10 s, once, from "),
                         again)
         self.assertTrue(again.endswith(
-            "Go on? [y/N] Nothing more was deleted.\nDeleted: 1 recording (0.0 MB) and the words "
-            f"read from it, from {span(T0 + P, T0 + 2 * P - 1)}.\n"), again[-300:])
+            "Go on? [y/N] Nothing more was deleted.\nDeleted: 1 recording (0.0 MB), "
+            f"from {span(T0 + P, T0 + 2 * P - 1)}.\n"), again[-300:])
         self.assertEqual(self.stretches(), [(400, 500)])
 
     def test_at_the_second_y_the_rest_goes_and_all_of_it_is_counted(self):
         status, out, err = self.deletes("--app", "signal", keyboard=Keyboard(self.later, "y"))
         self.assertEqual((status, err), (0, ""))
-        self.assertTrue(out.endswith("Deleted: 3 recordings (0.0 MB) and the words read from them, "
+        self.assertTrue(out.endswith("Deleted: 3 recordings (0.0 MB), "
                                      f"in 2 stretches from {span(T0 + P, T0 + 4 * P + 7)}.\n"), out)
 
     def grown(self, meanwhile=lambda: None, after: int = 1):
@@ -511,7 +511,7 @@ class InBetween(Case):
         self.assertEqual((status, err), (0, ""))
         self.assertTrue(out.endswith(
             "By now more would go than you were shown, so this was stopped there. Nothing is left "
-            "of Mail.\nDeleted: 1 recording (0.0 MB) and the words read from it, from "
+            "of Mail.\nDeleted: 1 recording (0.0 MB), from "
             f"{span(T0 + P, T0 + 2 * P - 1)}.\n"), out)
         self.assertEqual(self.left(), [0, 2, *range(4, 12)])
         self.assertIn("Mail Merge", self.windows())
@@ -568,8 +568,8 @@ class InBetween(Case):
         _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard(self.later, "n"))
         self.assertEqual(out.count("The transcripts of these meetings are deleted:\n"), 2)
         self.assertTrue(out.endswith(
-            "Nothing more was deleted.\nDeleted: 2 recordings (0.0 MB) and the words read from "
-            f"them, from {span(T0 + P, T0 + 2 * P - 1)}.\n"), out[-300:])
+            "Nothing more was deleted.\nDeleted: 2 recordings (0.0 MB), "
+            f"from {span(T0 + P, T0 + 2 * P - 1)}.\n"), out[-300:])
 
     def ended(self, *words, by=KeyboardInterrupt, body=lambda body: "within" in body, client=None):
         """Run the command, and have it end by Ctrl-C at the second request that deletes, or at the

@@ -505,13 +505,14 @@ fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
 
 The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
 `null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
-answer to a deletion. Three numbers are in this answer alone: `windows` counts what the server would
+answer to a deletion. Four numbers are in this answer alone: `windows` counts what the server would
 delete of [the log of the windows](#post-v1front), the windows and the times in which nobody touched
-the computer, `promises` the promises that would leave the list of the person's tasks, and `tasks`
-the tasks that stay and lose what was said of them, without a reply that `replies` counts. The
-server of an older JobOS leaves the three out. Another field is `earlier`, where it is not 0: how
-many recordings of the stretch the server has that this computer delivered under an earlier pairing.
-They stay when this client deletes the stretch, and the server's owner can delete them.
+the computer, `promises` the promises that would leave the list of the person's tasks, `tasks` the
+tasks that stay and lose what was said of them, without a reply that `replies` counts, and
+`with_words` the recordings of which words on the screen were read. The server of an older JobOS
+leaves the four out. Another field is `earlier`, where it is not 0: how many recordings of the
+stretch the server has that this computer delivered under an earlier pairing. They stay when this
+client deletes the stretch, and the server's owner can delete them.
 
 The server refuses the question with the same errors as the deletion. Every JobOS that knows `POST
 /v1/delete` refuses a field that it does not know, so an older one answers `bad_request` and deletes

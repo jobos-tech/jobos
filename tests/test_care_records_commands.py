@@ -134,7 +134,7 @@ class ThePlan(CommandCase):
         tower = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
         lines = [
             f"This deletes what was recorded for acme from {span(*self.asked, sure=True)}: 8 "
-            "recordings (2.0 MB) and the words read from them.",
+            "recordings (2.0 MB).",
             f"{WHOLE}What is deleted reaches from {gone}.",
             *sorted(table(
                 (f"laptop ({self.client.id})", gone, "7 recordings (0.0 MB)"),
@@ -201,7 +201,7 @@ class ThePlan(CommandCase):
                 status, out, err = self.deletes(*self.words, keyboard=Keyboard(typed))
                 self.assertEqual((status, err), (0, ""))
                 if typed == "y":
-                    said = ("Deleted: 8 recordings (2.0 MB) and the words read from them, from "
+                    said = ("Deleted: 8 recordings (2.0 MB), from "
                             f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose the words "
                             "of that time; 1 record is deleted.\n")
                 else:
@@ -252,7 +252,7 @@ class ThePlan(CommandCase):
                 gone = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
                 self.assertTrue(out.startswith(
                     f"This deletes what tower recorded for acme from {span(*self.asked, sure=True)}"
-                    f": 1 recording (2.0 MB) and the words read from it.\n{WHOLE}What is deleted "
+                    f": 1 recording (2.0 MB).\n{WHOLE}What is deleted "
                     f"reaches from {gone}.\n  tower ({self.other.id})  {gone}  1 recording"), out)
                 self.assertNotIn("laptop", out)
         status, out, err = self.deletes(*self.words, "--client", "tablet", "--yes")
@@ -289,8 +289,8 @@ class ThePlan(CommandCase):
                     self.assertTrue(between, out)
                     self.assertTrue(again.startswith(
                         "This deletes what was recorded for acme from "
-                        f"{span(*self.asked, sure=True)}: 9 recordings (2.0 MB) and the words read "
-                        f"from them.\n{WHOLE}What is deleted reaches from "
+                        f"{span(*self.asked, sure=True)}: 9 recordings (2.0 MB).\n"
+                        f"{WHOLE}What is deleted reaches from "
                         f"{span(T0 + 8 * P, T0 + 15 * P + 7, True)}.\n"), again)
                     self.assertTrue(again.endswith("Go on? [y/N] Nothing was deleted.\n"))
                     self.assertEqual(self.store.deletions(), [])
@@ -449,7 +449,7 @@ class TheStretch(CommandCase):
                 _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
                 self.assertTrue(out.startswith(
                     f"This deletes what was recorded for acme from {span(first, last, sure=True)}: "
-                    "1 recording (0.0 MB) and the words read from it.\n"
+                    "1 recording (0.0 MB).\n"
                     f"  laptop ({self.client.id})  "
                     f"{gone}  1 recording (0.0 MB)\n"), out)
 
@@ -465,7 +465,7 @@ class TheStretch(CommandCase):
                 _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
                 self.assertTrue(out.startswith(
                     f"This deletes what was recorded for acme from {span(first, last, sure=True)}: "
-                    f"1 recording (0.0 MB) and the words read from it.\n{WHOLE}What is deleted "
+                    f"1 recording (0.0 MB).\n{WHOLE}What is deleted "
                     f"reaches from {gone}.\n  laptop ({self.client.id})  {gone}  "), out)
                 self.assertNotIn("tower", out)
         self.assertEqual(self.deletes(*self.stretch(T0 + 100, T0 + 200), "--yes")[0], 0)

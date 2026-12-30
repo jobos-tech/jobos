@@ -47,7 +47,7 @@ class AtTheServer(CommandCase, statements_case.Case):
         self.assertEqual(lines[at + 1:at + 3], table((pilot["id"], PILOT["text"]),
                                                      (signs["id"], SIGNS["text"])))
         self.assertEqual(lines[-1], (
-            "Deleted: 1 recording (0.0 MB) and the words read from it, from "
+            "Deleted: 1 recording (0.0 MB), from "
             f"{span(*self.gone)}; 1 meeting loses the words of that time; 2 statements are "
             "deleted."))
         self.assertEqual([row["text"] for row in self.rows()], [CREW["text"]])

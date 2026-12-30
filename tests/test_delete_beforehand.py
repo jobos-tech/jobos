@@ -18,7 +18,7 @@ from tests.test_care_records_commands import CommandCase, Keyboard, at
 FIRST, LAST = T0 + 8 * P, T0 + 10 * P
 NUMBERS = {"number", "removed", "recordings", "bytes", "meetings", "notes", "statements",
            "downloads", "work", "replies", "unfinished"}
-MORE = {"windows", "promises", "tasks"}         # which only the question is told
+MORE = {"windows", "promises", "tasks", "with_words"}   # which only the question is told
 
 
 class Case(CommandCase):
@@ -61,14 +61,14 @@ class TheQuestion(Case):
         status, out = self.asked(first=FIRST + 60)
         self.assertEqual(status, 1)
         self.assertIn(": no recordings here, and on its server (Acme Ltd) 4 recordings (400 bytes) "
-                      "of that time and the words read from them. ", out)
+                      "of that time. ", out)
         self.assertIn(" any other stays. What is deleted on the server reaches from "
                       f"{at(FIRST)} to {at(LAST - 1)}. It cannot be undone. Go on? [y/N] ", out)
         self.nothing_was_deleted()
 
     def test_where_no_recording_reaches_further_nothing_is_said_of_it(self):
         _, out = self.asked()
-        self.assertIn(" the words read from them. It cannot be undone. Go on? [y/N] ", out)
+        self.assertIn(" of that time. It cannot be undone. Go on? [y/N] ", out)
 
     def test_after_yes_the_server_deletes_what_was_said(self):
         status, out = self.asked(types="y")
@@ -166,7 +166,7 @@ class WhatStays(Case):
         self.pair(again)
         self.deliver(again, T0 + 12 * P, T0 + 13 * P - 1)
         _, out = self.asked(first=T0 + 11 * P, last=T0 + 13 * P)
-        self.assertIn(" on its server (Acme Ltd) 1 recording (100 bytes) of that time and ", out)
+        self.assertIn(" on its server (Acme Ltd) 1 recording (100 bytes) of that time. ", out)
         self.assertIn(" 2 recordings of that time, which this computer delivered under an earlier "
                       "pairing, stay there until the server's owner deletes them. It cannot ", out)
         _, out = self.asked(first=T0 + 13 * P, last=T0 + 14 * P)
