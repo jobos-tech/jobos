@@ -34,7 +34,8 @@ and how often anybody did something is asked nowhere and written nowhere.
 These lines name a window as every other one does, so that a JobOS from before, whose uploader can
 still be running after an update, takes them for what they are to it. While no window is in front,
 as on a bare desktop, such a time has a file of its own, whose lines have `at` and `untouched`
-alone. Of other times without a window there is no line.
+alone. Where the system stops saying it meanwhile, the line that ends such a time has `at` alone.
+Of other times without a window there is no line.
 
 The files wait here until the server has them (`jobos.client.run.send_windows`). `written` finds
 them, and `entry` is what a request says of one.
@@ -180,7 +181,7 @@ def entry(file: Written) -> dict:
         said = [json.loads(line) for line in file.path.read_bytes().split(b"\n")[:-1]]
         rows = [[one["at"], *(LEFT_OUT if one.get("left_out") else
                               (one["app"], one["name"], one.get("title")))]
-                for one in said if set(one) != {"at", "untouched"}]
+                for one in said if set(one) - {"at", "untouched"}]
         last = max(file.first, round(file.last, 1))
         untouched = _untouched([(one["at"], one.get("untouched")) for one in said], last)
     except (LookupError, TypeError, ValueError):

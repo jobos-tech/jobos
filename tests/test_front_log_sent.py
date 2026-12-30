@@ -136,11 +136,15 @@ class TheWay(Case):
              "untouched": [[T0 - 50.0, T0 + 30.0], [T0 + 41.5, T0 + 120.5]]}]})
 
     def test_a_time_without_a_window_has_no_row(self):
-        """On a bare desktop the log says that nobody touches the computer, and nothing else."""
-        self.log(T0, {"untouched": T0 - 60.0}, {"untouched": None}, ended=T0 + 10.5)
-        self.loop().step()
-        self.assertEqual(json.loads(self.server.bodies[0]), {"stretches": [
-            {"from": T0, "to": T0 + 10.5, "rows": [], "untouched": [[T0 - 60.0, T0 + 10.0]]}]})
+        """On a bare desktop the log says that nobody touches the computer, and nothing else. The
+        system can stop saying it meanwhile."""
+        for ends in ({"untouched": None}, {}):
+            with self.subTest(ends=ends):
+                self.log(T0, {"untouched": T0 - 60.0}, ends, ended=T0 + 10.5)
+                self.loop().step()
+                self.assertEqual(json.loads(self.server.bodies.pop()), {"stretches": [
+                    {"from": T0, "to": T0 + 10.5, "rows": [],
+                     "untouched": [[T0 - 60.0, T0 + 10.0]]}]})
 
     def test_a_computer_that_was_touched_all_the_time_says_that_there_are_none(self):
         """Of one that says nothing of it nothing is said."""
