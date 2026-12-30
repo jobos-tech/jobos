@@ -89,6 +89,10 @@ size that is recorded fails its test (`Capture.encodes`) and gives way to the ne
 AGAIN_SECONDS = 600
 """How long the main screen is recorded alone before the others are tried again with it."""
 
+TWICE_SECONDS = 600
+"""Within how long two feeders that got no picture make the next one read the screen the other way.
+A recorder runs for weeks, and one such feeder now and then says nothing against its way."""
+
 ALONE = ("Windows gives no picture of all your screens together, so your main screen is recorded "
          "alone.")
 """What the status says meanwhile."""
@@ -408,6 +412,7 @@ class Capture(shared.Capture):
         self.refused: list[Monitor] = []
         self.again_at = 0.0
         self.misses = self.failures = 0
+        self.missed_at = 0.0        # when a feeder ended last without a picture
         # Whether another desktop is in front, and whether one has been since the picture's feeder
         # was started.
         self.asking = self.asked = False
@@ -602,7 +607,7 @@ class Capture(shared.Capture):
         """The video writer ended by itself, and its feeder with `code`.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
-        the other way, and so does a feeder that got no picture twice in a row. Of the main
+        the other way, and so do two in a row that got no picture (`TWICE_SECONDS`). Of the main
         screen alone, only the first feeder of a run ends in the first of these ways. Several
         screens are read the other way too, and where that fails the main one goes on alone. A
         feeder of theirs also ends in that way later, once one of them has been out of reach for
@@ -623,7 +628,9 @@ class Capture(shared.Capture):
                 self.fed = False
             return
         if code in (NO_PICTURE, CANNOT_GRAB):
-            self.misses += 1
+            t = time.time()
+            self.misses = self.misses + 1 if t - self.missed_at <= TWICE_SECONDS else 1
+            self.missed_at = t
             if code == NO_PICTURE:
                 self.error = "Windows gave no picture of the screen."
             # A program that could not begin will not begin the next time either. A screen

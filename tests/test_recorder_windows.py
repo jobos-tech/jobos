@@ -306,6 +306,19 @@ class Recording(WithCapture):
         self.video.feeder.code = W.NO_PICTURE       # and the second
         self.assertEqual(self.tick()["grabber"], "ddagrab")
 
+    def test_two_feeders_without_a_picture_count_within_ten_minutes(self):
+        """Two in the many weeks of a run would change the way of reading the screen for good."""
+        for between, way in ((599, "gdigrab"), (601, "ddagrab")):
+            with self.subTest(between=between):
+                self.capture.grabber, self.capture.misses = "ddagrab", 0
+                began = time.time()
+                for at in (began, began + between):
+                    with mock.patch.object(W.time, "time", return_value=at):
+                        self.tick()
+                        self.video.feeder.code = W.NO_PICTURE
+                        found = self.tick()["grabber"]
+                self.assertEqual(found, way)
+
     def test_a_grabbing_program_that_could_not_begin_says_nothing_against_the_encoder(self):
         for _ in range(3):
             self.tick()
