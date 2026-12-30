@@ -33,7 +33,7 @@ told to forget that entry, and is then asked about the new one as `jobos client 
 The same is done where nothing differs for macOS and it does not let the application record the
 screen, as after a question that nobody has answered.
 
-macOS forgets the permission for the titles of browser windows as well then. A build does not ask
+macOS forgets the permission for the titles of Safari's windows as well then. A build does not ask
 about that one again: it says what holds without it, and which command asks (`private_mac`).
 """
 
@@ -55,8 +55,9 @@ from typing import Callable
 from jobos import paths
 from jobos.client.recorder import macos_sign
 
-SOURCES = ("main.swift", "Calls.swift", "Face.swift", "Front.swift", "Log.swift", "Menu.swift",
-           "Titles.swift", "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
+SOURCES = ("main.swift", "Browsers.swift", "Calls.swift", "Events.swift", "Face.swift",
+           "Front.swift", "Log.swift", "Menu.swift", "Titles.swift", "Info.plist",
+           "JobOS.entitlements", "JobOS.icns", "build.sh")
 """The files that the application is built from. Its program begins in `main.swift`: where there
 are several Swift files, only one of this name may have statements outside its functions."""
 

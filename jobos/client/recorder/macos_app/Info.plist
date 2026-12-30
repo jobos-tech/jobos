@@ -20,6 +20,8 @@
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>JobOS asks only which windows are private, and their place and title, to keep the private ones out of the recording. It reads no page and changes nothing.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>JobOS records your voice in calls and meetings into the recordings of your job.</string>
 </dict>

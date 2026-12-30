@@ -21,21 +21,28 @@
 //   JobOS users                         the processes that listen to a microphone or play now, as
 //                                       one line of JSON (Calls.swift)
 //   JobOS state                         what macOS allows this application, as one line of JSON:
-//                                       {"every_screen":true,"hears_titles":true,"leaves_out":2,
+//                                       {"asks_browsers":true,"every_screen":true,
+//                                       "hears_titles":true,"leaves_out":2,
 //                                       "microphone":"granted","screen":true}. The microphone is
 //                                       "granted", "denied" or "unknown". `every_screen` and
 //                                       `leaves_out` say that this program can record several
 //                                       screens and that it knows the list of what is left out,
-//                                       and `hears_titles` that it can hear what windows say to a
-//                                       screen reader where macOS lets it (Titles.swift)
+//                                       `asks_browsers` that it can ask browsers which of their
+//                                       windows are private (Events.swift), and `hears_titles` that
+//                                       it can hear what windows say to a screen reader where macOS
+//                                       lets it (Titles.swift)
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
 //   JobOS titles                        have macOS ask the person whether this application may
 //                                       hear what windows say to a screen reader (Titles.swift).
-//                                       Nothing else has it ask that. With `allowed` behind it
-//                                       whether it may, as {"allowed":false}. macOS puts whoever
-//                                       looks on the page of that permission, so this is for a
-//                                       person who has said yes to it
+//                                       Nothing else has it ask that
+//   JobOS browsers front DIRECTORY      whether macOS lets this application ask each browser that
+//                                       the list in that directory has under `asked` or `events`,
+//                                       as {"com.example.browser":"allowed"}. The other words are
+//                                       "refused", "open" where macOS has not asked the person yet,
+//                                       and "gone" where that cannot be told, because the browser
+//                                       does not run. With `ask` behind it macOS asks the person
+//                                       about those that run (Events.swift)
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
 //                                       at login: "on", "off" when the person switched it off
 //                                       under Login Items in System Settings, or "unknown"
@@ -47,7 +54,9 @@
 //                                       one line of JSON (`Window` in Front.swift). With `front
 //                                       DIRECTORY` behind it a window of a browser that the list
 //                                       there has under `asked` has as `mark` what it says to a
-//                                       screen reader, where macOS lets this application hear that
+//                                       screen reader, and one of a browser under `events` has
+//                                       "private", "ordinary" or "perhaps private" there, where
+//                                       macOS lets this application ask that
 //   JobOS judge FILE                    the answers to the cases in FILE, for the tests
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
@@ -165,7 +174,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     // what decides which pictures are written.
     var judge: Judge?
     var film: Film<CVPixelBuffer>?
-    var heard: Titles?      // what browsers say of their windows to a screen reader
+    var heard: Browsers?    // what browsers have said of their windows
     /// What macOS was asked for on the main queue and has not answered yet: a single picture, or
     /// another filter.
     let asked = DispatchGroup()
@@ -615,7 +624,7 @@ func microphoneState() -> String {
 func state() -> [String: Any] {
     // 1 stands for the applications of the list alone, 2 for the private windows of browsers too.
     ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2,
-     "every_screen": true, "hears_titles": canHearTitles]
+     "every_screen": true, "hears_titles": canHearTitles, "asks_browsers": true]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the
@@ -735,10 +744,11 @@ func start(_ command: [String], _ files: UnsafePointer<posix_spawn_file_actions_
     ended(WNOHANG)
 }
 
-let usage = "usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | "
+let usage = "usage: JobOS [agent PLIST | browsers front DIRECTORY [ask] | "
+    + "face PROGRAM ARGUMENT... | judge FILE | "
     + "run PROGRAM ARGUMENT... | "
     + "screen WIDTH HEIGHT FPS [DISPLAY,LEFT,TOP,WIDTH,HEIGHT]... [front DIRECTORY] | "
-    + "sound [front DIRECTORY] | state | titles [allowed] | users | windows [front DIRECTORY]]"
+    + "sound [front DIRECTORY] | state | titles | users | windows [front DIRECTORY]]"
 let words = Array(CommandLine.arguments.dropFirst())
 switch words.first {
 case "run" where words.count > 1:
@@ -767,13 +777,15 @@ case "state":
     printJSON(state())
 case "titles" where words.count == 1:
     askForTitles()
-case "titles" where words == ["titles", "allowed"]:
-    printJSON(["allowed": hearsTitles()])
+case "browsers" where words.count > 2 && words[1] == "front"
+    && [[], ["ask"]].contains(words.dropFirst(3)):
+    printJSON(browsers(words[2], asks: words.count == 4))
 case "windows" where words.count == 1 || (words.count == 3 && words[1] == "front"):
     guard let windows = look(Screen.main(), Applications())
     else { fail("macOS gives no list of the windows") }
     let list = words.count == 3 ? FrontFiles(words[2]).list()?.hearing(hearsTitles()) : nil
     let marks = said(windows, list?.asked ?? [:])
+        .merging(marks(windows, list?.events ?? [])) { $1 }
     printJSON(windows.map { window in
         window.fields.merging(marks[window.number].map { ["mark": $0] } ?? [:]) { $1 }
     })

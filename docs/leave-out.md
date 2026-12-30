@@ -6,8 +6,8 @@ JobOS can leave applications out of what it records. The password managers that 
 list from the start, and you can put any other application on it. Look whether yours is there.
 
 It also leaves out the private windows of browsers, wherever the browser tells it which windows are
-private. On a Mac that is Firefox from the start, and Safari, Chrome, Edge and Brave once you have
-allowed JobOS to read the titles of their windows ([Private windows of
+private. On a Mac that is Firefox from the start, Chrome, Edge and Brave once macOS lets JobOS ask
+them, and Safari only with a permission that reaches further ([Private windows of
 browsers](#private-windows-of-browsers)).
 
 It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayland once an
@@ -33,7 +33,8 @@ jobos client pause --for 5m
 
 - [The list](#the-list)
 - [Private windows of browsers](#private-windows-of-browsers)
-- [Safari, Chrome, Edge and Brave on a Mac](#safari-chrome-edge-and-brave-on-a-mac)
+- [Chrome, Edge and Brave on a Mac](#chrome-edge-and-brave-on-a-mac)
+- [Safari on a Mac](#safari-on-a-mac)
 - [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
 - [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
@@ -55,10 +56,8 @@ Left out of what this computer records:
   NordPass, Passwords, Proton Pass, RoboForm
                           password managers, which JobOS brings
   private windows         of Firefox, and of no other browser
-Private windows of Safari, Chrome, Edge and Brave are recorded like any other window. To know
-them, JobOS would have to read the titles of these browsers' windows, which takes the
-permission that macOS calls "Device Control and Data Access".
-`jobos client leave-out private on` shows what macOS says of it, and asks you.
+Private windows of Safari are recorded like any other window, until you let JobOS ask which
+windows are private: `jobos client leave-out private on`.
 KeePassXC is left out of the picture now, and the rest is recorded.
 
 An application on this list is in no picture and in no word that JobOS takes from your screen,
@@ -102,10 +101,11 @@ So these things are recorded although the application is on the list:
 
 ## Private windows of browsers
 
-**On a Mac JobOS leaves out the private windows of Firefox from the start, and those of Safari,
-Chrome, Edge and Brave only if you allow it what that takes.** Until then they are recorded there
-like any other window ([Safari, Chrome, Edge and Brave on a
-Mac](#safari-chrome-edge-and-brave-on-a-mac)).
+**On a Mac JobOS leaves out the private windows of Firefox from the start, and those of Chrome,
+Edge, Brave and Safari only if you allow it what that takes.** For the first three that is one click
+for each ([Chrome, Edge and Brave on a Mac](#chrome-edge-and-brave-on-a-mac)), and for Safari a
+permission that reaches much further ([Safari on a Mac](#safari-on-a-mac)). Until then they are
+recorded there like any other window.
 
 JobOS goes by what a browser says of its own window, in every language that the browser has. Some
 browsers say it on one system and not on another:
@@ -148,8 +148,9 @@ what you need. Ordinary windows of the same browser are recorded as ever.
   until the window has said what it is, so that nothing of a private one gets into a picture. A
   browser needs longer than that where it hangs or the computer is very busy. On Windows the picture
   is gray then until Chrome, Brave, Opera or Firefox has said it, for ten seconds at the most. After
-  that, and on other systems after the first second, the window is recorded until it has said that it
-  is private.
+  that, and on other systems after the first second, the window is recorded until it has said that
+  it is private. Not so with Chrome, Edge and Brave on a Mac: their window is missing from the
+  picture then, until the browser has answered.
 - **What leaves the private window is recorded,** such as a file that you save from it and open, a
   text that you copy into another window, or a video that it shows in a small window of its own.
   Chrome on Windows does not say of that small window that it belongs to a private one.
@@ -161,38 +162,81 @@ undoes it:
 jobos client leave-out private off
 ```
 
-## Safari, Chrome, Edge and Brave on a Mac
+## Chrome, Edge and Brave on a Mac
 
-These four browsers tell only a screen reader which of their windows are private. macOS lets a
-program hear that with one permission, and this permission reaches much further. macOS 27.2 calls it
-"Device Control and Data Access" and says of it in System Settings: "Apps with this access can view
-and send email, edit contacts and photos, monitor your keyboard, track websites, record your screen,
-control any app on your Mac, and more."
+These three browsers tell a program which of their windows are private, if macOS lets the program
+ask them. JobOS asks for three things: which windows are private, where each one is, and its title.
+By the last two it finds the window in the picture. It reads no page and changes nothing in the
+browser, and of the answers it keeps whether a window is a private one, and not the words.
 
-JobOS does one thing with it: it reads the titles of the windows of these four browsers. It asks no
-other application, and looks at nothing else in a window. Of what it hears it keeps whether the
-window is a private one, and not the words.
-
-So JobOS asks you before macOS does. `jobos setup` does it once on a Mac, after the recording has
-begun, and this command does it later:
+`jobos setup` asks you whether you want this, once the recording has begun, if one of the three is
+installed. Enter is yes. This command does it later:
 
 ```
 jobos client leave-out private on
 ```
 
-It shows what macOS says of the permission, and gives you two answers. Enter takes `Not now.`:
-macOS is not asked, and private windows of the four are recorded like any other window. After `Yes,
-macOS asks next.` macOS shows a window that says that JobOS would like to control this Mac and
-access your data. Choose Open System Settings there, turn JobOS on in the list and give the password
-of the account. Nothing has to be started again.
+Then macOS shows a window for each of these browsers that is open: "JobOS" wants access to control
+"Google Chrome". Choose Allow. The permission holds for that one browser. It would let JobOS do more
+there than it does, which is why the window speaks of documents and data and of actions, and has a
+sentence of JobOS's own below that.
 
-To take it back, turn JobOS off in the same list: System Settings, Privacy & Security, Device
-Control and Data Access.
+**About a browser that is not open macOS asks later,** the first time that you open it while JobOS
+records. So its window can come up in the middle of something else, but only once for each browser.
+Until you have answered, no window of that browser is in the recording.
 
-Neither an update nor a start of JobOS has macOS ask for the permission. Before your yes JobOS does
-not even look whether it has it, because macOS puts every program that looks on that list, switched
-off. `jobos client leave-out` says whose private windows are left out on your Mac, and `jobos client
-status` has it in one row.
+After Don't Allow macOS does not ask again, and the private windows of that browser are recorded
+like any other window. The switch is in System Settings, under Privacy & Security, Automation,
+JobOS. There you also take the permission back. JobOS notices either within half a minute, or with
+the next window that the browser opens.
+
+Two windows that lie exactly on each other and have the same title are told apart by what JobOS knew
+of them before. Where it knew neither, as when the recording begins, and one of them is private,
+both are left out until one is moved or shows another page. `jobos client status` calls a window
+that is left out for such a reason `perhaps private`.
+
+## Safari on a Mac
+
+Safari tells only a screen reader which of its windows are private. macOS lets a program hear that
+with one permission, and this permission reaches much further. macOS 27.3 calls it "System & App
+Protection Override" and says of it in System Settings: "Apps that override system and app
+protections can fully control your Mac and apps, which allows them to gain access to all of your
+data." macOS 27.2 calls it "Device Control and Data Access" and says of it in System Settings: "Apps
+with this access can view and send email, edit contacts and photos, monitor your keyboard, track
+websites, record your screen, control any app on your Mac, and more."
+
+JobOS does one thing with it: it reads the titles of Safari's windows. It asks no other application
+for them, and looks at nothing else in a window. Of what it hears it keeps whether the window is a
+private one, and not the words.
+
+So the setup does not ask for it, and says that Safari's private windows are recorded. The command
+above asks you, after the other browsers. It shows what macOS says of the permission, and gives you
+two answers. Enter takes `Not now.`: macOS is not asked, and Safari's private windows are recorded
+like any other window.
+
+**On macOS 27.3** the other answer is `Yes, for Safari alone.` System Settings then shows the page
+of the permission, and there you have to do this:
+
+1. Press the plus sign and choose JobOS under Recently Requested.
+2. Choose "Choose Apps", and not the button on the left, "Override System Protections": that one
+   would give JobOS the whole Mac.
+3. Press the plus sign again, choose Safari, press Add and give the password of the account.
+4. Choose Always in the menu beside Safari and give the password once more. With Ask First, which
+   stands there before, macOS lets JobOS hear Safari only until the next day.
+5. Press Done.
+
+macOS shows a sign in the menu bar when JobOS asks Safari. To take the permission back, select JobOS
+in that list and press the minus sign.
+
+**On macOS 27.2 and older** the other answer is `Yes, macOS asks next.` macOS shows a window that
+says that JobOS would like to control this Mac and access your data. Choose Open System Settings
+there, turn JobOS on in the list and give the password of the account. To take it back, turn JobOS
+off in the same list: System Settings, Privacy & Security, Device Control and Data Access.
+
+Nothing has to be started again in either case. Neither an update nor a start of JobOS has macOS ask
+for this permission. Before your yes JobOS does not even look whether it has it, because macOS puts
+every program that looks on that list, switched off. `jobos client leave-out` says for each browser
+what holds on your Mac, and `jobos client status` has it in one row.
 
 ## What the recording of a Mac shows
 

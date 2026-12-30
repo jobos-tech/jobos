@@ -462,8 +462,8 @@ class PrivateWindows(Computer):
         self.how = "cut"
         self.assertIn("\n  private windows         of Firefox, and of no other browser\n",
                       self.says())
-        self.assertIn("Private windows of Firefox are left out from now on. For Safari, Chrome, "
-                      "Edge and Brave see below. Those of every other browser are recorded,",
+        self.assertIn("Private windows of Firefox are left out from now on. For Safari see below. "
+                      "Those of every other browser are recorded,",
                       " ".join(self.says("private", "on").split()))
 
     def test_an_older_helper_application_promises_none_and_says_what_to_do(self):

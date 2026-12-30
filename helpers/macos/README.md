@@ -137,24 +137,37 @@ downloaded it, which is one more reason to build it where it runs.
 ## Permissions
 
 All are in System Settings, under Privacy & Security. JobOS records with the first two, and asks you
-about the third before macOS does:
+about the others before macOS does:
 
 | Permission | What it is for |
 |---|---|
 | Screen & System Audio Recording | the pictures of the screen and the sound the Mac plays |
 | Microphone | your own voice |
-| Device Control and Data Access, on macOS 26 and older Accessibility | which windows of Safari, Chrome, Edge and Brave are private |
+| Automation, for each browser | which windows of Chrome, Edge and Brave are private |
+| System & App Protection Override, on macOS 27.0 to 27.2 Device Control and Data Access, before that Accessibility | which windows of Safari are private |
 
-The third is not asked for by `jobos client allow`, by a start or by a build. [The page on what is
-left out](../../docs/leave-out.md#safari-chrome-edge-and-brave-on-a-mac) says what macOS says of it,
-what JobOS does with it and which command asks. In the application `Titles.swift` alone uses it: it
-asks these browsers for their windows, and each window for its number and once for its title. A test
-reads the sources and fails for anything beyond that (`tests/test_titles_mac.py`).
+Neither `jobos client allow` nor a build asks for the last two. [The page on what is left
+out](../../docs/leave-out.md#chrome-edge-and-brave-on-a-mac) says what JobOS does with them and which
+command asks.
 
-macOS 27.2 puts a program on the page of this permission, switched off, as soon as the program looks
-whether it has it. A program that a terminal has started puts the terminal there. So nothing looks
-before the person has said yes to JobOS's question, and then the application does it in its own
-name. What follows is about the first two.
+The third is for Apple Events. In the application `Events.swift` alone sends them: it asks these
+browsers for the mode, the place and the title of their windows. They go to the process of a browser
+that runs, so none is started. macOS asks the person in a window that has the sentence of
+`NSAppleEventsUsageDescription` in it, and the application is signed with Apple's entitlement for
+Apple Events, without which the hardened runtime lets it send none. macOS asks where the application
+does so with a prompt: once the person has said yes to JobOS's question, for a browser that runs,
+and later in the recording for one that did not.
+
+The fourth is for what windows say to a screen reader. `Titles.swift` alone uses it: it asks Safari
+for its windows, and each window for its number and once for its title. macOS 27.2 puts a program on
+the page of this permission, switched off, as soon as the program looks whether it has it. A program
+that a terminal has started puts the terminal there. So nothing looks before the person has said yes
+to JobOS's question, and then the application does it in its own name. macOS 27.3 can give the
+permission for single applications. It says yes to a program that asks without a name as soon as one
+application is allowed, whichever that is, so JobOS names Safari there.
+
+Tests read the sources and fail for anything beyond that (`tests/test_events_mac.py`,
+`tests/test_titles_mac.py`). What follows is about the first two.
 
 macOS gives a permission to the application that is responsible for a process, and that is the
 one that started the chain of programs. So there are two cases:

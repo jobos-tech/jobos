@@ -37,7 +37,8 @@ swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos$TARGET" \
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 cp "$here/JobOS.icns" "$app/Contents/Resources/JobOS.icns"
 
-# The hardened runtime lets the application use the microphone only with the entitlement for it.
+# The hardened runtime lets the application use the microphone and ask a browser by an Apple Event
+# only with the entitlements for that.
 env ${JOBOS_SIGN_HOME:+"HOME=$JOBOS_SIGN_HOME"} \
     codesign --force --timestamp=none --options runtime --entitlements "$here/JobOS.entitlements" \
     ${JOBOS_SIGN_KEYCHAIN:+--keychain "$JOBOS_SIGN_KEYCHAIN"} -s "${JOBOS_SIGN_IDENTITY:--}" "$app"

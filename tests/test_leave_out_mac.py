@@ -8,6 +8,7 @@ way to find their answers, and a stand-in takes the place of the application.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
@@ -460,11 +461,12 @@ STORIES += [
                "how": "cut", "since": 1.05, "seen": None, "error": ""}),
     story("without the permission nobody is asked and it is a window like all others",
           [hears(NOTES, allowed=False), *stream(0.05, 1.95), (1.0, {"windows": [SECRET, NOTES]})],
-          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=1),
+          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=1,
+          browsers={OWL: "refused", YAK: "refused"}),
     story("until the person has said yes nobody looks whether the permission is there",
           [begin({**HEARD, "asked": {}}, [OWL], [NOTES]), (0.0, {"hears": True}),
            *stream(0.05, 1.95), (1.0, {"windows": [SECRET, NOTES]})],
-          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=0, hears=[]),
+          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=0, browsers={}),
     story("the permission counts from the moment at which it is there",
           [hears(SECRET, NOTES, allowed=False), *stream(0.05, 2.55), (1.02, {"hears": True})],
           written(0.05, 1.05) + [[1.1, "plain"]], 2.59, wants=True, asked=[[1.05, OWL, [1, 2]]]),
@@ -491,20 +493,22 @@ STORIES += [
            (1.0, {"windows": [says(OWL, "Mail", 5, "Mail - Owl (Private)"), SECRET, NOTES]}),
            (10.0, {"list": HEARD}), (20.0, {"answers": {OWL: 0.02}})],
           None, 31.0, wants=True, asked=[[0.0, OWL, [1, 2]], [30.1, OWL, [1, 2, 5]]],
-          hears=[OWL, YAK],
+          browsers={OWL: "allowed", YAK: "allowed"},
           now={"at": 31.0, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Owl (private)"],
                "how": "plain", "since": 30.2, "seen": 31.0, "error": ""}),
     story("while it refuses, its windows are like all others and nothing says that it is asked",
           [hears(SECRET, NOTES), (0.0, {"answers": {OWL: "refused"}}), *stream(0.05, 1.95),
            (1.0, {"windows": [says(OWL, "Mail", 5, "Mail - Owl (Private)"), SECRET, NOTES]})],
-          written(0.05, 1.95), 1.99, wants=False, asked=[[0.0, OWL, [1, 2]]], hears=[YAK],
+          written(0.05, 1.95), 1.99, wants=False, asked=[[0.0, OWL, [1, 2]]],
+          browsers={OWL: "refused", YAK: "allowed"},
           now={"at": 1.99, "front": {"app": OWL, "name": "Owl"}, "left_out": [], "how": "cut",
                "since": None, "seen": None, "error": ""}),
     story("the others are asked as before, and a list that has changed is a new beginning",
           [hears(says(YAK, "Mail", 7, "Privately: Mail"), NOTES),
            (0.0, {"answers": {OWL: "refused"}}), (1.0, {"hears": False}),
            (2.0, {"hears": True, "answers": {OWL: 0.02}})],
-          None, 3.0, hears=[OWL, YAK], asked=[[0.0, OWL, [1]], [0.0, YAK, [7]], [2.0, OWL, [1]]]),
+          None, 3.0, browsers={OWL: "allowed", YAK: "allowed"},
+          asked=[[0.0, OWL, [1]], [0.0, YAK, [7]], [2.0, OWL, [1]]]),
     story("a sheet never answers: it holds the film for a second and is then asked once a second",
           [hears(NOTES), *stream(0.05, 4.55), (1.0, {"windows": [SHEET, NOTES]})],
           written(0.05, 0.95) + written(2.05, 4.55), 4.59, wants=False, asked=[
@@ -883,20 +887,27 @@ class TheCases(unittest.TestCase):
         self.assertEqual(len(set(named)), len(named))
 
 
+@functools.cache
+def built() -> tempfile.TemporaryDirectory:
+    """The application, built from its sources as they are, in a directory that is there until the
+    tests have ended."""
+    directory = tempfile.TemporaryDirectory()
+    subprocess.run(["swiftc", "-swift-version", "5",
+                    "-target", f"{os.uname().machine}-apple-macos15.0",
+                    *map(str, sorted(HELPER.glob("*.swift"))),
+                    "-o", str(Path(directory.name, "JobOS"))],
+                   check=True, stdin=subprocess.DEVNULL)
+    return directory
+
+
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"),
                      "only a Mac with Apple's compiler can build the helper application")
-class TheHelperItself(unittest.TestCase):
-    """The application, built from its sources as they are."""
+class Built(unittest.TestCase):
+    """What the application answers to cases."""
 
     @classmethod
     def setUpClass(cls):
-        directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        cls.program = str(Path(directory.name, "JobOS"))
-        subprocess.run(["swiftc", "-swift-version", "5",
-                        "-target", f"{os.uname().machine}-apple-macos15.0",
-                        *map(str, sorted(HELPER.glob("*.swift"))), "-o", cls.program],
-                       check=True, stdin=subprocess.DEVNULL)
+        cls.program = str(Path(built().name, "JobOS"))
 
     def judged(self, cases):
         """What `JobOS judge` answers for the cases, one answer for each."""
@@ -910,6 +921,8 @@ class TheHelperItself(unittest.TestCase):
         self.assertEqual(len(answers), len(cases))
         return answers
 
+
+class TheHelperItself(Built):
     def test_the_table_of_cases_gives_the_same_answers_in_the_helper(self):
         shared = [one for path in SHARED_CASES for one in json.loads(path.read_bytes())]
         for one, answer in zip(CASES + shared, self.judged(CASES + shared)):
@@ -922,7 +935,7 @@ class TheHelperItself(unittest.TestCase):
         for one, answer in zip(STORIES, self.judged(STORIES)):
             answer["asked"].sort()
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "cut", "now", "asked", "hears", "looked"):
+                for name in ("film", "looks", "wants", "cut", "now", "asked", "browsers", "looked"):
                     if one.get(name) is not None:
                         self.assertEqual(answer[name], one[name], name)
 

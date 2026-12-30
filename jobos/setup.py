@@ -985,10 +985,11 @@ class Setup:
         return closes if closes - ends <= supervisor.NEAR_A_CUT_SECONDS else ends
 
     def other_private_windows(self, recording: bool) -> None:
-        """After step 8, on a Mac: whether JobOS may read by what Safari, Chrome, Edge and Brave
-        tell a private window. macOS has a permission for that which reaches much further, so Enter
-        is a no here, and `private_mac` says what it is before anybody is asked. Where nobody is
-        asked, or nothing is recorded yet, the command that asks is named.
+        """After step 8, on a Mac: whether JobOS leaves out the private windows of Chrome, Edge and
+        Brave, which it asks the browsers about. macOS then has the person click once for each of
+        them, and Enter is a yes. That Safari's are recorded is said, with the command that asks
+        about them (`private_mac`). Where nobody is asked, or nothing is recorded yet, that command
+        is named for all of them.
 
         A recorder that the person started in a terminal has the terminal's permissions, and nothing
         is said there."""

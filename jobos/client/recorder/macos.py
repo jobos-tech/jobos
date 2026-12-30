@@ -137,10 +137,15 @@ def ask_for_titles(app: str) -> None:
     """Have the application ask for the permission with which it hears what windows say to a screen
     reader. The question belongs to macOS, and stays on the screen when the application has ended.
 
-    `ask` does not do that, and nothing but a person's word is to (`private_mac.ask`). Raises what
-    `ask` does."""
+    `ask` does not do that, and nothing but a person's word is to (`private_mac.ask_about_safari`).
+    Raises what `ask` does."""
     with contextlib.suppress(subprocess.TimeoutExpired):
         _open(app, ["-W"], ["titles"], timeout=20)
+
+
+def show_settings(page: str) -> None:
+    """Open a page of System Settings. Where macOS does not, the person finds it by its name."""
+    subprocess.run(["open", page], stdin=subprocess.DEVNULL, capture_output=True)
 
 
 def allowed(app: str) -> dict:
@@ -151,21 +156,27 @@ def allowed(app: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def may_hear_titles(app: str) -> bool:
-    """Whether macOS lets the application whose program is `app` hear what windows say to a screen
-    reader. macOS puts it on the page of that permission by this, so it is asked only once the
-    person has said yes to it (`leave_out.ask_browsers`). False where it gave no answer."""
-    found = _answered(app, ["titles", "allowed"])
-    return isinstance(found, dict) and found.get("allowed") is True
+def browsers(app: str, directory: Path, asks: bool = False) -> dict[str, str]:
+    """What macOS says of each browser that the list in `directory` has the application ask which of
+    its windows are private, by what macOS calls the browser: "allowed", "refused", "open" where it
+    has not asked the person yet, or "gone" where nothing is known because the browser does not run.
+    With `asks` macOS asks the person about those that run, and this waits for the answers, ten
+    minutes at the most. Empty where the application gave no answer.
+
+    macOS puts the application on the page of the permission for Safari by this, where the list has
+    Safari, so the person has said yes to that before (`leave_out.ask_safari`)."""
+    found = _answered(app, ["browsers", "front", str(directory), *["ask"] * asks],
+                      600 if asks else 20)
+    return found if isinstance(found, dict) else {}
 
 
-def _answered(app: str, words: list[str]):
+def _answered(app: str, words: list[str], seconds: float = 20):
     """What the application prints for these words in its own name. None where it gave no answer."""
     try:
         # A new directory for every answer: `open` writes at the end of a file that is there.
         with tempfile.TemporaryDirectory(prefix="jobos-") as directory:
             answer = Path(directory, "answer")
-            _open(app, ["-W", "-g", "-o", str(answer)], words, timeout=20)
+            _open(app, ["-W", "-g", "-o", str(answer)], words, timeout=seconds)
             return json.loads(answer.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -175,8 +186,8 @@ def state(app: str) -> dict:
     """What the application whose program is `app` says to `state`, from a new process of it: what
     macOS allows the program that asks (`allowed` has what it allows the application), with
     `leaves_out` that it knows the list of what is left out, with `every_screen` that it can record
-    several screens in one picture, and with `hears_titles` that it can hear what windows say to a
-    screen reader where macOS lets it. Nothing where it gave no answer."""
+    several screens in one picture, and with `asks_browsers` that it can ask browsers which of their
+    windows are private, where macOS lets it. Nothing where it gave no answer."""
     try:
         answer = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
                                            capture_output=True, timeout=20).stdout)
@@ -395,9 +406,9 @@ def windows(app: str) -> list[dict]:
 
 
 def heard_windows(app: str, directory: Path) -> list[dict]:
-    """The same for an application that hears what windows say to a screen reader. A window of a
-    browser that the list in `directory` has under `asked` has that as its `mark`. macOS lets the
-    application hear it, and not the terminal in which a command runs, so macOS opens it for this.
+    """The same with what the browsers say of their windows that the list in `directory` has under
+    `asked` or `events`, as the `mark` of each (`leave_out.with_asked`). macOS lets the application
+    ask them, and not the terminal in which a command runs, so macOS opens it for this.
 
     Where it gives no such answer the windows come without marks."""
     found = _answered(app, ["windows", "front", str(directory)])

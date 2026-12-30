@@ -122,18 +122,18 @@ def _refused(*sentences: str) -> int:
 def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     found, (how, said) = leave_out.current(dirs), leave_out.asked(dirs)
     now = leave_out.seen_now(leave_out.kept_in(dirs), time.time())
-    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
+    told = leave_out.told(dirs, time.time()) if how == "cut" else None
     if args.json:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
             "error": now.get("error") or "", "titles": found.titles, "private": found.private,
-            "browsers": leave_out.browsers(how, hears),
+            "browsers": leave_out.browsers(how, told),
             **{part: [asdict(one) for one in getattr(found, part)]
                for part in ("added", "brought", "taken_off")}}, indent=2))
         return 0
     if how:
         print("Left out of what this computer records:")
-        _print_the_list(found, how, hears)
+        _print_the_list(found, how, told)
         _print(*_at_this_moment(now))
         print()
         _print(*said, f"{NOTED[found.titles]} {NOTED_OF_THE_LISTED}")
@@ -147,14 +147,14 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     return 0
 
 
-def _print_the_list(found: leave_out.List, how: str, hears: list[str] | None = None) -> None:
+def _print_the_list(found: leave_out.List, how: str, told: dict[str, str] | None = None) -> None:
     for one in dict.fromkeys((one.name, one.since) for one in found.added):
         _print_entry(one[0], f"you put it on the list{_on(one[1])}")
     if found.brought:
         _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
     if found.private and leave_out.browsers(how):
-        _print_entry("private windows", leave_out.whose(how, hears))
-    _print(*private_mac.how_it_is(hears))
+        _print_entry("private windows", leave_out.whose(how, told))
+    _print(*private_mac.how_it_is(told))
     if found.taken_off:
         names = _names(found.taken_off)
         _print(f"{front.named(names)} {'is' if len(names) == 1 else 'are'} recorded, because you "
@@ -289,18 +289,18 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
     out = args.out == "on"
     leave_out.leave_private_out(dirs, out)
-    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
-    names = leave_out.browsers(how, hears)
+    told = leave_out.told(dirs, time.time()) if how == "cut" else None
+    names = leave_out.browsers(how, told)
     if not how or not names:
         # The last sentence says why none is left out.
         _print(f"Private windows are {'on' if out else 'off'} the list.", said[-1])
     elif out:
-        lacks = leave_out.unheard(hears)
+        lacks = leave_out.recorded(told)
         below = f" For {front.named(lacks)} see below." if lacks else ""
         _print(f"Private windows of {front.named(names)} are left out from now on.{below} Those of "
                "every other browser are recorded, because JobOS cannot tell them from ordinary "
                "ones here. `jobos client leave-out private off` undoes this.")
-        _print(*private_mac.at_the_command(dirs, lacks))
+        _print(*private_mac.at_the_command(dirs, told))
     else:
         _print("Private windows are recorded from now on, like every other window. `jobos client "
                "leave-out private on` undoes this.")
@@ -340,8 +340,9 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
-    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
-    there = leave_out.look(dirs, marks=True) if hears else leave_out.look(dirs)
+    told = leave_out.told(dirs, time.time()) if how == "cut" else None
+    asks = set((told or {}).values()) - {leave_out.UNASKED}
+    there = leave_out.look(dirs, marks=True) if asks else leave_out.look(dirs)
     if there is None:
         return _refused("JobOS cannot look at the windows here.", *([] if how else said))
     windows, screens = there
@@ -358,7 +359,9 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         state = "can be seen" if any(one is other for other in seen) else "cannot be seen"
         if any(one is other for other in left_out):
             state += " and is left out" if how else " and is on the list"
-        kind = ", private" if front.is_private(one, listed) else ""
+        kind = ""
+        if front.is_private(one, listed):
+            kind = ", perhaps private" if one.mark == "perhaps private" else ", private"
         print(f"  {one.name} ({one.app}{kind}): {state}")
     return 0
 
@@ -380,19 +383,19 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
         if seen:
             names = seen.get("left_out")
             return [*([describe.can_be_seen(names, seen.get("how"))] if names else []),
-                    *private_mac.in_the_status(_heard_now(dirs, seen, now))]
+                    *private_mac.in_the_status(_told_now(dirs, seen, now))]
         how, said = leave_out.asked(dirs)
     except ValueError:          # `jobos client check` says what is wrong with the settings
         return []
     return [] if how else said
 
 
-def _heard_now(dirs: paths.Dirs, seen: dict, now: float) -> list[str] | None:
-    """What `leave_out.hears` answers, by the word of the recorder that looks now alone: a status
+def _told_now(dirs: paths.Dirs, seen: dict, now: float) -> dict[str, str] | None:
+    """What `leave_out.told` answers, by the word of the recorder that looks now alone: a status
     starts no application. None also where the list cannot be read, which is said elsewhere."""
-    if isinstance(seen.get("hears"), list):
+    if isinstance(seen.get("browsers"), dict):
         with contextlib.suppress(ValueError):
-            return leave_out.hears(dirs, now)
+            return leave_out.told(dirs, now)
     return None
 
 

@@ -329,22 +329,29 @@ class InForce(Case):
 
     def test_on_a_mac_the_browsers_that_have_to_be_asked_stand_by_themselves(self):
         """The helper application reads lists of texts there and nothing else. One that was built
-        before does not look at `asked`, and goes on with `private` as it is. They stand there once
-        the person has said yes, and until then the application has nobody to ask."""
+        before looks neither at `asked` nor at `events`, and goes on with `private` as it is. They
+        stand there once the person has said yes, to the one or to the other, and until then the
+        application has nobody to ask."""
         for system, there in (("mac", True), ("windows", False), ("linux", False)):
             with self.subTest(system):
                 self.on(system)
                 self.put()
-                self.assertEqual(self.in_force().get("asked"), {} if there else None)
+                found = self.in_force()
+                self.assertEqual((found.get("asked"), found.get("events")),
+                                 ({}, []) if there else (None, None))
         self.on("mac")
-        self.assertIs(leave_out.current(self.dirs).ask_browsers, False)
+        now = leave_out.current(self.dirs)
+        self.assertEqual((now.ask_browsers, now.ask_safari), (False, False))
         leave_out.ask_browsers(self.dirs)
-        self.assertIs(leave_out.current(self.dirs).ask_browsers, True)
-        found = self.in_force()
+        now, found = leave_out.current(self.dirs), self.in_force()
+        self.assertEqual((now.ask_browsers, now.ask_safari, found["asked"]), (True, False, {}))
+        self.assertEqual(found["events"], ["com.brave.browser", "com.google.chrome",
+                                           "com.microsoft.edgemac"])
+        leave_out.ask_safari(self.dirs)
+        now, found = leave_out.current(self.dirs), self.in_force()
+        self.assertEqual((now.ask_browsers, now.ask_safari), (True, True))
         self.assertEqual(list(found["private"]), ["org.mozilla.firefox"])
-        self.assertEqual(sorted(found["asked"]), [
-            "com.apple.safari", "com.brave.browser", "com.google.chrome",
-            "com.microsoft.edgemac"])
+        self.assertEqual((list(found["asked"]), len(found["events"])), (["com.apple.safari"], 3))
         self.assertIn(", Private Browsing", found["asked"]["com.apple.safari"]["ends"])
         self.assertEqual(len(found["asked"]["com.apple.safari"]["starts"]), 1)
         for one in (*found["private"].values(), *found["asked"].values()):

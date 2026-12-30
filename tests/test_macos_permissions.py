@@ -927,16 +927,15 @@ class AnotherBuild(Building):
                          "for the microphone macOS asks anew by itself")
         self.assertNotIn("Safari", out, "the person had not said yes to that")
 
-    def test_whoever_had_allowed_the_titles_of_browsers_hears_that_it_is_over(self):
+    def test_whoever_had_allowed_the_titles_of_safari_hears_that_it_is_over(self):
         """macOS shows the switch as on for the new build and refuses it. Nobody is asked for that
         by a build, so it is said what holds now and which command asks."""
-        leave_out.ask_browsers(paths.dirs())
+        leave_out.ask_safari(paths.dirs())
         _, out, err = self.build()
         self.assertEqual(err, "")
-        self.assertIn(f"{self.FORGOTTEN}\nThat includes the titles of browser windows: private "
-                      "windows of Safari, Chrome, Edge and Brave are recorded like any other "
-                      "window from now on. `jobos client leave-out private on` asks about it "
-                      "again.\n", out)
+        self.assertIn(f"{self.FORGOTTEN}\nThat includes the titles of Safari's windows: its private "
+                      "windows are recorded like any other window from now on. `jobos client "
+                      "leave-out private on` asks about it again.\n", out)
         self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
                                                   [APPLICATION, "screen"]])
         self.mac.change(screen={}, noted=False)

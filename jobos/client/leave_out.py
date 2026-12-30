@@ -70,14 +70,23 @@ class List:
     private: bool = True
     """Whether the private windows of the browsers that JobOS knows are left out (`browsers`)."""
     ask_browsers: bool = False
-    """Whether the person has said yes to JobOS's question about the browsers of `ASKED`. Until then
-    JobOS does not even look whether macOS lets it hear them: macOS 27.2 puts a program that looks
-    on the page of that permission in System Settings."""
+    """Whether the person has said yes to JobOS's question about the browsers of `BY_EVENT`. Until
+    then nothing has macOS ask whether JobOS may ask them."""
+    ask_safari: bool = False
+    """The same of Safari. Until then JobOS does not even look whether macOS lets it hear Safari:
+    macOS 27.2 puts a program that looks on the page of that permission in System Settings."""
 
 
-ASKED = ("Safari", "Chrome", "Edge", "Brave")
-"""The browsers that say to a screen reader alone on a Mac which of their windows are private
-(`asked_windows`), in the order in which a person is told of them."""
+BY_EVENT = ("Chrome", "Edge", "Brave")
+"""The browsers on a Mac that tell a program which of their windows are private, where macOS lets it
+ask them (`by_event`), in the order in which a person is told of them."""
+
+SAFARI = "Safari"
+"""The one that says it to a screen reader alone (`asked_windows`)."""
+
+ALLOWED, REFUSED, OPEN, UNASKED = "allowed", "refused", "open", "unasked"
+"""What holds for such a browser (`told`): macOS lets JobOS ask it, or does not, or has not asked
+the person yet. The last is one about which the person has not said yes to JobOS's own question."""
 
 
 class Unreadable(ValueError):
@@ -121,26 +130,28 @@ def _browsers() -> tuple[dict, ...]:
     of what else they say of themselves, and `first` the titles that a window can have before its
     browser has said whether it is one (`front.is_private`, `front.undecided`). A title that begins
     in such a way has it under `starts`. Under `mac_asked` is what a Mac calls one that says it to a
-    screen reader alone.
+    screen reader alone, and under `mac_events` one that says it to an Apple Event.
 
     The file says where the ends are from and which program makes it anew."""
     held = importlib.resources.files("jobos.client.recorder").joinpath("private_windows.json")
     return tuple(json.loads(held.read_text("utf-8"))["browsers"])
 
 
-def browsers(how: str, hears: Collection[str] | None = ()) -> list[str]:
+def browsers(how: str, told: Mapping[str, str] | None = None) -> list[str]:
     """The names of the browsers whose private windows are left out on this system, where the
     capture module answers `how`. A helper application that does not know them leaves none out. On a
-    Mac `hears` is what `hears` below answers: the browsers that macOS lets JobOS ask as well."""
+    Mac `told` is what `told` below answers, for the browsers that JobOS has to ask. One about which
+    macOS has not asked the person yet counts, because none of its windows is recorded until then.
+    """
     return [] if how == "apps" else sorted(
-        one["name"] for one in _browsers()
-        if SYSTEM in one or not set(one.get("mac_asked", ())).isdisjoint(hears or ()))
+        [one["name"] for one in _browsers() if SYSTEM in one]
+        + [name for name, state in (told or {}).items() if state in (ALLOWED, OPEN)])
 
 
-def whose(how: str, hears: Collection[str] | None = ()) -> str:
+def whose(how: str, told: Mapping[str, str] | None = None) -> str:
     """The same in the words of the list and of the icon's menu. Without the names, whoever uses
     another browser would take it for a promise."""
-    names = browsers(how, hears)
+    names = browsers(how, told)
     return f"of {front.named(names)}, and of no other browser" if names else ""
 
 
@@ -154,7 +165,8 @@ def _merged(person: dict) -> List:
               for one in person["add"]),
         tuple(one for one in own if one.name.lower() not in taken_off),
         tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True),
-        person.get("private", True), person.get("ask_browsers", False))
+        person.get("private", True), person.get("ask_browsers", False),
+        person.get("ask_safari", False))
 
 
 def current(dirs: paths.Dirs) -> List:
@@ -208,11 +220,16 @@ def leave_private_out(dirs: paths.Dirs, out: bool) -> None:
 
 
 def ask_browsers(dirs: paths.Dirs) -> None:
-    """Have the recorder ask the browsers of `ASKED` from now on which of their windows are private,
-    where macOS lets it: the person has said yes to that.
+    """Have the recorder ask the browsers of `BY_EVENT` from now on which of their windows are
+    private, and macOS ask the person whether it may: they have said yes to that.
 
     Raises `Unreadable`, and `OSError` where the list cannot be written."""
     _write(dirs, {**_read(settings_file(dirs)), "ask_browsers": True})
+
+
+def ask_safari(dirs: paths.Dirs) -> None:
+    """The same of Safari, which the recorder hears where macOS lets it."""
+    _write(dirs, {**_read(settings_file(dirs)), "ask_safari": True})
 
 
 def _write(dirs: paths.Dirs, person: dict) -> None:
@@ -226,8 +243,9 @@ def put_in_force(person: Path, state: Path) -> None:
     applications, in small letters. `titles`, for words of titles by which a window is left out, is
     empty, and `keep_titles` says whether the log of the windows keeps their titles. `private` has
     by what the private windows of each browser are known, and nothing where they are recorded. So
-    has `asked` on a Mac, for the browsers whose windows say it to a screen reader alone, once the
-    person has said yes to that.
+    has `asked` on a Mac, for Safari, whose windows say it to a screen reader alone. `events` has
+    the browsers that say it to an Apple Event. Both are empty until the person has said yes to
+    that.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and `OSError` where the file cannot be written. Where the person's list
@@ -263,7 +281,8 @@ def list_file(state: Path) -> Path:
 
 def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
-    asked = {"asked": asked_windows() if found.private and found.ask_browsers else {}
+    asked = {"asked": asked_windows() if found.private and found.ask_safari else {},
+             "events": sorted(by_event()) if found.private and found.ask_browsers else []
              } if SYSTEM == "mac" else {}
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
             "titles": [], "keep_titles": found.titles,
@@ -278,19 +297,32 @@ def private_windows() -> dict:
 
 
 def asked_windows() -> dict:
-    """The same of the browsers on a Mac whose windows say it to a screen reader alone, as `asked`
-    has it. Every value is a list, which is all that the helper application reads there."""
+    """The same of Safari, whose windows say it to a screen reader alone, as `asked` has it. Every
+    value is a list, which is all that the helper application reads there."""
     return {app: {key: one[key] for key in ("starts", "ends") if key in one}
             for one in _browsers() for app in one.get("mac_asked", ())}
 
 
+def by_event() -> dict[str, str]:
+    """The browsers of `BY_EVENT` by what macOS calls each, as `events` has them, with their
+    names."""
+    return {app: one["name"] for one in _browsers() for app in one.get("mac_events", ())}
+
+
 def with_asked(listed: dict) -> dict:
     """What `in_force` answers, for windows that `look` has found: `private` has the browsers of
-    `asked` too. A window of theirs is known by its `mark` alone, which is what it says to a screen
-    reader. It has none where macOS does not let JobOS hear that."""
+    `asked` and `events` too. A window of theirs is known by its `mark` alone: what it says to a
+    screen reader, or the helper application's word for what its browser has answered. It has none
+    where macOS does not let JobOS ask."""
     asked = {app: {**one, "first": [], "asked": True}
-             for app, one in listed.get("asked", {}).items()}
+             for app, one in (*listed.get("asked", {}).items(),
+                              *((app, PRIVATE) for app in listed.get("events", ())))}
     return {**listed, "private": {**listed["private"], **asked}}
+
+
+PRIVATE = {"ends": ["private"]}
+"""By which the mark of a private window of these browsers is known. That of an ordinary one is
+"ordinary", and that of one that is left out because nobody knows it yet "perhaps private"."""
 
 
 def seen_now(state: Path, now: float) -> dict:
@@ -301,7 +333,7 @@ def seen_now(state: Path, now: float) -> dict:
 
     `how` is "cut" where all but these windows is recorded and "plain" where no picture is. It is
     "part" where one or more of several screens show such a window and are not recorded, and the
-    others are. On a Mac `hears` has the browsers of `asked` that macOS lets the recorder ask."""
+    others are. On a Mac `browsers` has what macOS says of each browser that the recorder asks."""
     try:
         found = files.read_json(state / "front" / "now.json")
     except OSError:
@@ -459,45 +491,59 @@ def lacks_extension(dirs: paths.Dirs) -> bool:
         and gnome_extension.state() == "missing"
 
 
-def hears(dirs: paths.Dirs, now: float) -> list[str] | None:
-    """The browsers on a Mac whose windows macOS lets JobOS ask whether they are private, by what
-    macOS calls them (`asked_windows`): as the recorder has found it at its last look, and where it
-    does not look now, as the helper application is told. There are none before the person has said
-    yes, and nobody looks then. None where that is no question: on another system, where the person
-    has private windows recorded, and with a recorder or an application that does not know it.
+def told(dirs: paths.Dirs, now: float) -> dict[str, str] | None:
+    """What holds on a Mac for each browser that JobOS has to ask which of its windows are private,
+    by its name: `ALLOWED`, `REFUSED`, `OPEN` or `UNASKED`. It is as the recorder has found it at
+    its last look, and where it does not look now, as the helper application is told. Before the
+    person has said yes nobody looks. None where that is no question: on another system, where the
+    person has private windows recorded, and with a recorder or an application that does not know
+    it.
 
     Raises what `how` and `current` do."""
     if SYSTEM != "mac" or not (found := current(dirs)).private:
         return None
-    seen = seen_now(kept_in(dirs), now).get("hears")
-    if isinstance(seen, list):
-        return [app for app in asked_windows() if app in seen]
-    from jobos.client.recorder import macos
+    said = seen_now(kept_in(dirs), now).get("browsers")
+    if not isinstance(said, dict):
+        from jobos.client.recorder import macos
 
-    cfg = _settings(dirs)
-    if not _built_in(cfg):
-        return None
-    app = macos.app_program(cfg)
-    if os.path.exists(app):
-        if not macos.state(app).get("hears_titles"):
+        cfg = _settings(dirs)
+        if not _built_in(cfg):
             return None
-        if found.ask_browsers and macos.may_hear_titles(app):
-            return list(asked_windows())
-    return []
+        app, said = macos.app_program(cfg), {}
+        if os.path.exists(app):
+            if not macos.state(app).get("asks_browsers"):
+                return None
+            if found.ask_browsers or found.ask_safari:
+                said = macos.browsers(app, list_file(kept_in(dirs)).parent)
+    return by_name(found, said)
 
 
-def unheard(hears: Collection[str] | None) -> list[str]:
-    """The names of the browsers on a Mac whose private windows are recorded because macOS does not
-    let JobOS hear which they are. None where `hears` answers that it is no question."""
-    return [] if hears is None else [one for one in ASKED if one not in browsers("cut", hears)]
+def by_name(found: List, said: Mapping[str, str]) -> dict[str, str]:
+    """The same for the person's list `found`, where macOS has said this of the browsers by what it
+    calls them. Of one that it says nothing of it has not asked yet. Safari is refused until macOS
+    says that it is allowed."""
+    [safari] = asked_windows()
+    return {SAFARI: UNASKED if not found.ask_safari
+            else ALLOWED if said.get(safari) == ALLOWED else REFUSED,
+            **{name: UNASKED if not found.ask_browsers
+               else said[app] if said.get(app) in (ALLOWED, REFUSED) else OPEN
+               for app, name in by_event().items()}}
+
+
+def recorded(told: Mapping[str, str] | None) -> list[str]:
+    """The names of the browsers on a Mac whose private windows are recorded because JobOS may not
+    ask which they are, by what `told` answers. One that is not installed is none of them."""
+    names = [name for name in (SAFARI, *BY_EVENT) if (told or {}).get(name) in (REFUSED, UNASKED)]
+    others = {by_event().get(one.app.lower()) for one in _installed()}
+    return [name for name in names if name == SAFARI or name in others]
 
 
 def look(dirs: paths.Dirs,
          marks: bool = False) -> tuple[list[front.Window], list[front.Box]] | None:
     """The windows that are on the desktop at this moment, from front to back, and the places of the
     recorded screens there, for a command. None where JobOS cannot look at them, or the desktop does
-    not tell them. With `marks` those of the browsers of `hears` on a Mac come with what they say to
-    a screen reader, for which macOS starts the helper application.
+    not tell them. With `marks` those of the browsers of `told` on a Mac come with what is known of
+    them, for which macOS starts the helper application.
 
     Raises `OSError` with a sentence where there is no answer, and what `how` does."""
     from jobos.client.recorder import supervisor

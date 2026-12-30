@@ -623,7 +623,8 @@ class HelperApplication(unittest.TestCase):
         self.assertEqual(f"Contents/MacOS/{info['CFBundleExecutable']}", macos.PROGRAM)
         self.assertTrue(info["NSMicrophoneUsageDescription"])
         entitlements = plistlib.loads((HELPER / "JobOS.entitlements").read_bytes())
-        self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
+        self.assertEqual(entitlements, {"com.apple.security.automation.apple-events": True,
+                                        "com.apple.security.device.audio-input": True})
 
     def test_the_application_and_the_module_agree_on_the_exit_codes(self):
         source = (HELPER / "main.swift").read_text(encoding="utf-8")

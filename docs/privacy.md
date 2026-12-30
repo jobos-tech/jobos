@@ -58,11 +58,13 @@ screen comes or goes, about twenty seconds are missing from the recording.
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. On GNOME with Wayland that begins with the
 first login after its extension was installed. The private windows of some browsers are left out as
-well. On a Mac those of Firefox are, and those of Safari, Chrome, Edge and Brave only if you let
-JobOS read the titles of these browsers' windows. macOS wants a permission for that which reaches
-much further, so JobOS asks you first, and Enter is a no ([Safari, Chrome, Edge and Brave on a
-Mac](leave-out.md#safari-chrome-edge-and-brave-on-a-mac)). [What is left out of the
-recording](leave-out.md) says what all this covers, and what is recorded all the same.
+well. On a Mac those of Firefox are. Those of Chrome, Edge and Brave are once you have let JobOS ask
+these browsers which of their windows are private, for which macOS asks you once for each ([Chrome,
+Edge and Brave on a Mac](leave-out.md#chrome-edge-and-brave-on-a-mac)). JobOS asks them for the place
+and the title of each window too, and keeps neither from there. Safari's are recorded unless you
+give JobOS a permission that reaches much further ([Safari on a
+Mac](leave-out.md#safari-on-a-mac)). [What is left out of the recording](leave-out.md) says what all
+this covers, and what is recorded all the same.
 
 On these systems JobOS also notes which window is in front while the screen is recorded: since when,
 the application, and what stands in the title of its window, such as "Letter to the landlord.odt".
