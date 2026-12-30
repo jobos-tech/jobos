@@ -116,18 +116,19 @@ SLEPT_SECONDS = 5
 When none arrive for this long, the stream has stopped, as it can when the screen changes its size.
 How long the computer may sleep in between is said by `shared.SLEPT_SECONDS`."""
 
-AFTER_A_SLEEP = ("aselect='if(gt(t-prev_t,{slept}),st(0,t)+st(1,1));"
-                 "not(ld(1)*between(t-ld(0),0,{seconds}))'")
-"""The filter through which ffmpeg takes each side of the sound. After a sleep it lets nothing pass
-for some seconds.
+ENDS_AT_A_LEAP = ("asetpts='st(1,ld(1)+ld(2)*gt(T-ld(0),{seconds}));st(0,T);st(2,1);"
+                  "PTS+ld(1)*1000000000/TB',atrim=end=100000000")
+"""The filters that each side of the sound goes through in ffmpeg. They end it where its time leaps by
+more than so many seconds, as after a sleep of the computer.
 
-The samples have the time of the computer's clock, which leaps over the sleep. ffmpeg knows nothing
-of one and would go on in the file that was open, whose name then says a time that is not the one
-of what follows. The recorder ends it in that time and begins a new file (`Capture._after_a_sleep`).
-Where nobody does, as after a leap that was none of a sleep, the sound goes on after it."""
+The samples have the time of the clock, and ffmpeg would go on with them in the file that was open,
+which would then reach to the wake. The first filter compares the time of each piece with that of
+the one before it. From a leap on it moves all of them behind the end that the second filter has,
+so the side ends with the last piece from before the leap. Once both sides have ended, ffmpeg closes
+the file and ends as well. The recorder begins a new one: at once after a sleep
+(`Capture._after_a_sleep`), and in its next pass where the clock was set.
 
-NOTHING_SECONDS = 3
-"""For how long it does. The recorder looks at the clocks four times a second."""
+`aselect` is made to leave pieces out, but in ffmpeg 8.0.1 it lets all of them through."""
 
 DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)(?=\x00\x00\x01)", re.S)
 """The unit of an H.264 byte stream that describes its pictures, their size among the rest. One
@@ -785,8 +786,8 @@ class Capture:
                 inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
         for number, side in enumerate(self.audio_maps):
             # Each side has a graph of its own, so that one goes on where the other has ended.
-            leaves_out = AFTER_A_SLEEP.format(slept=shared.SLEPT_SECONDS, seconds=NOTHING_SECONDS)
-            inputs += ["-filter_complex", f"[{number}:a]{leaves_out}{side}"]
+            ends = ENDS_AT_A_LEAP.format(seconds=shared.SLEPT_SECONDS)
+            inputs += ["-filter_complex", f"[{number}:a]{ends}{side}"]
         return inputs
 
     def sound_users(self) -> tuple[set[str], set[str]] | None:

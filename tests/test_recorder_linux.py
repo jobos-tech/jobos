@@ -751,7 +751,7 @@ class Recording(Desktop):
         self.assertLess(command.index("@DEFAULT_MONITOR@"), command.index("@DEFAULT_SOURCE@"))
         self.assertEqual(command[-5:-1], ["-map", "[far]", "-map", "[near]"])
         self.assertEqual([(one[:5], one[one.rindex("["):]) for one in command
-                          if "aselect" in one], [("[0:a]", "[far]"), ("[1:a]", "[near]")])
+                          if "atrim" in one], [("[0:a]", "[far]"), ("[1:a]", "[near]")])
         self.sound("speakers", "microphone")
         self.tick()
         self.assertEqual(self.audio.renewed, 0, "the devices are not compared on every pass")

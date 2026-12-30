@@ -337,17 +337,19 @@ class BetweenTwoPasses(films.Asked):
 class TheSoundAroundASleep(unittest.TestCase):
     """What a real ffmpeg makes of samples whose clock leaps, with the module's own arguments."""
 
-    def heard(self, leap):
-        """The stretches of the file in which each side has sound, where the clock leaps by so many
-        seconds after three seconds of it, and nine seconds of it follow."""
+    def heard(self, *leaps, begins=0):
+        """The stretches of the file in which each side has sound, where its clock leaps by so many
+        seconds after three seconds of it, and nine seconds of it follow. `begins` is what that
+        clock shows at first."""
         with tempfile.TemporaryDirectory() as tmp:
             capture, _ = recorders.recorder_of(recorders.settings(Path(tmp)))
             with mock.patch.object(linux, "defaults", return_value=(("out", "1"), ("in", "2"))):
                 inputs = capture.audio_inputs()
-            for name in ("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@"):
+            for name, leap in zip(("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@"), leaps):
                 at = inputs.index(name)
                 inputs[at - 5:at + 1] = [
-                    "-f", "lavfi", "-i", f"sine=r=48000:d=12,asetpts='PTS+gte(T,3)*{leap}/TB'"]
+                    "-itsoffset", str(begins), "-f", "lavfi", "-i",
+                    f"sine=r=48000:d=12,asetpts='PTS+gte(T,3)*{leap}/TB'"]
             path = Path(tmp, "sound.mkv")
             far, near = capture.audio_maps
             subprocess.run([FFMPEG, "-v", "error", "-nostdin", *inputs, "-map", far, "-map", near,
@@ -362,14 +364,20 @@ class TheSoundAroundASleep(unittest.TestCase):
                 sides[side][-1][1] = at
             else:
                 sides[side].append([at, at])
-        return [[[round(at) for at in stretch] for stretch in side] for side in sides]
+        return tuple([[round(at) for at in stretch] for stretch in side] for side in sides)
 
-    def test_what_comes_right_after_a_sleep_is_not_put_into_the_file_from_before_it(self):
-        self.assertEqual(self.heard(120), [[[0, 3], [126, 132]]] * 2)
+    def test_nothing_that_comes_after_a_sleep_is_put_into_the_file_from_before_it(self):
+        self.assertEqual(self.heard(120, 120), ([[0, 3]], [[0, 3]]))
+
+    def test_a_side_goes_on_where_the_other_has_ended(self):
+        self.assertEqual(self.heard(120, 0), ([[0, 3]], [[0, 12]]))
 
     def test_the_sound_goes_on_where_the_computer_did_not_sleep(self):
-        self.assertEqual(self.heard(4), [[[0, 3], [7, 16]]] * 2)
-        self.assertEqual(self.heard(0), [[[0, 12]]] * 2)
+        self.assertEqual(self.heard(4, 4), ([[0, 3], [7, 16]], [[0, 3], [7, 16]]))
+        self.assertEqual(self.heard(0, 0), ([[0, 12]], [[0, 12]]))
+
+    def test_the_first_sound_is_no_leap_whatever_its_clock_shows(self):
+        self.assertEqual(self.heard(0, 0, begins=1000), ([[1000, 1012]], [[1000, 1012]]))
 
 
 if __name__ == "__main__":

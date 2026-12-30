@@ -405,9 +405,9 @@ starts both programs again on a new file and asks for `video_arguments` anew.
 
 A feeder ends where the computer has slept for more than five seconds: its file would go on under
 the time at which it began. The recorder then begins new files. Where ffmpeg reads a device itself,
-nothing ends it, and the module has to. The module for Linux looks at two clocks in `changed`, ends
-both writers in the next pass, and has a filter keep what comes right after the sleep out of the
-file from before it.
+nothing ends it, and the module has to. The module for Linux looks at two clocks in `changed` and
+ends both writers in the next pass. Until then a filter in ffmpeg keeps the sound that comes after
+the sleep out of the file from before it.
 
 A feeder that only had no turn goes on, as where all processors are at work for a while.
 `shared.interleave` and `shared.feed_screen` tell the two apart by two clocks. `clock` goes on while
