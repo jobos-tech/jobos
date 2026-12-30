@@ -61,12 +61,13 @@ program has the server's port, the setup ends with status 1 and names the settin
 gives the server another one ([More computers](#more-computers)).
 
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
-setup says what will appear and has the system asked, as `jobos client allow` does. GNOME's dialog
-says that an app wants to share your screen, without naming JobOS. With one screen that is chosen
-in it already, and Share is all it takes. After Cancel nothing is recorded until `jobos client
-allow` has brought the dialog up again. macOS is asked about the helper application, which it calls
-JobOS. Where you start the recorder yourself there, the setup names the line that has macOS ask
-about your terminal instead.
+setup says what will appear and has the system asked, as `jobos client allow` does. The dialog of a
+Wayland desktop covers the terminal, so the setup waits for Enter before it has the desktop open it.
+GNOME's says "An app wants to share your screen" and does not name JobOS, which that app is. With
+one screen that is chosen in it already, and Share is all it takes. After Cancel nothing is recorded
+until `jobos client allow` has brought the dialog up again. macOS is asked about the helper
+application, which it calls JobOS. Where you start the recorder yourself there, the setup names the
+line that has macOS ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
 starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
@@ -89,14 +90,16 @@ what answers your questions about them ([Giving an agent the recordings](agents.
   reads goes to its AI provider. An agent whose settings JobOS cannot change on this system is not
   named.
 - **Where it finds none,** it offers to install [Hermes
-  Agent](https://github.com/NousResearch/hermes-agent). You see the line with which its makers
-  install it, and after a yes the setup runs that line in your terminal. Then it asks whether to
-  sign the agent in to your ChatGPT, Claude or Grok plan, and whether the agent may look into the
-  recordings. Enter is no at each of the three. On Linux and macOS the line needs `git` and `curl`.
-  Where one of them is missing, the setup says so before it asks, with the command that installs it
-  if JobOS knows one, and looks again once you say that it is there. On Debian 13 it took three
-  minutes and 3.5 GB of the disk. The setup does not offer it where less than 5 GB would stay free
-  after that, because JobOS needs them for the recordings.
+  Agent](https://github.com/NousResearch/hermes-agent). Its installer needs `git` and `curl` on
+  Linux and macOS. Where one of them is missing, the setup says so first. If the computer has `apt`,
+  Enter installs it in the same terminal, with a line that you see before and that asks for your
+  password. Elsewhere you install it yourself and say when it is there, and on a Mac the setup names
+  the command. Then you see the line with which its makers install it, and after a yes the setup
+  runs that line in your terminal. After that it asks whether to sign the agent in to your ChatGPT,
+  Claude or Grok plan, and whether the agent may look into the recordings. Enter is no at each of
+  these three. On Debian 13 the install took three minutes and 3.5 GB of the disk. The setup does
+  not offer it where less than 5 GB would stay free after that, because JobOS needs them for the
+  recordings.
 
 What you leave out, and what fails, is named with its command, and the setup goes on. This computer
 records by then, and nothing of this ends that. Where the server is another computer, none of it is

@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, connect, hermes, setup, talk, words
-from jobos.client.recorder import macos_build
+from jobos.client.recorder import macos_build, needs
 from tests import connect_support, test_setup
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
@@ -233,12 +233,13 @@ class WhatGoesWrong(Case):
 
 LINE = "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive"
 PAGE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
-INSTALL, SIGN_IN = "Install it now?", (
+INSTALL, SIGN_IN = "Install Hermes Agent now (3.5 GB)?", (
     "Hermes Agent is installed. Sign it in to your ChatGPT, Claude or Grok plan now? A key of a "
     "provider is set up with `hermes model` instead.")
-GO_ON = "It is installed now, go on."
-NEEDS_GIT = ("Hermes's installer needs git, which is missing here: `sudo apt install git`, in "
-             "another terminal, installs it.")
+GO_ON = "git is installed now, go on."
+NEEDS_GIT = "Hermes's installer needs git, which is missing here."
+NEEDS_BOTH = ("Hermes's installer needs git and curl, which are missing here. Install them now "
+              "with `{}sudo apt install git curl`? It asks for your password.")
 LETS_LOOK = ("Hermes Agent is on this computer. Let it look into the recordings of Acme Ltd? "
              f"{PROVIDER}")
 WAYS = (f"Once Hermes Agent is installed on this computer ({PAGE}), this gives its agent the "
@@ -263,6 +264,7 @@ class WhereThereIsNone(Case):
                           sys.executable, str(program)] if self.is_there else None),
                       mock.patch.object(words, "_free", lambda place: self.room),
                       mock.patch.object(hermes, "lacking", self.looks),
+                      mock.patch.object(needs, "_planned", lambda names: True),
                       mock.patch.object(hermes, "in_terminal", self.runs)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -280,7 +282,7 @@ class WhereThereIsNone(Case):
 
     def runs(self, command):
         self.ran.append(command)
-        self.is_there = self.is_there or self.brings
+        self.is_there = self.is_there or self.brings and command[0] != "sh"     # which is apt's
         return self.ends.pop(0)
 
     def has_the_job(self):
@@ -298,8 +300,9 @@ class WhereThereIsNone(Case):
         self.assertInOrder(out, [
             SHOWN, "JobOS answers questions through an AI agent, and it found none on this "
             "computer. Hermes Agent is one that is free and open source; it takes a ChatGPT, "
-            "Claude or Grok plan, or a key of a provider. This line of its makers installs it "
-            f"({PAGE}), in some minutes and with about 3.5 GB of the disk:\n\n    {LINE}\n",
+            "Claude or Grok plan, or a key of a provider.\n"
+            f"After a yes JobOS runs this line of Hermes's makers for you ({PAGE}). It takes some "
+            f"minutes and about 3.5 GB of the disk:\n\n    {LINE}\n",
             INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at "])
         self.assertNotIn("recordings later", out)
         self.assertNotIn(SIGN_IN_LATER, out)
@@ -319,18 +322,44 @@ class WhereThereIsNone(Case):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(cli.main(["client", "leave"]), 0)
 
-    def test_what_the_installer_needs_is_looked_for_before_the_question(self):
-        """And again after each answer that it is there."""
-        self.lacks = [["git"], ["git"], []]
-        with self.apt():
-            out, err = self.setup(GO_ON, GO_ON, "Yes.", None, None)
+    def test_enter_installs_what_the_installer_needs_before_hermes_is_offered(self):
+        """In this terminal, as for what the recorder needs."""
+        self.lacks, self.ends = [["git", "curl"], []], [0, 0]
+        with self.apt("/usr/bin/apt"):
+            out, err = self.setup(None, "Yes.", None, None)
         self.assertEqual(err, "")
-        self.assertEqual(self.asked[:3], [NEEDS_GIT, NEEDS_GIT, INSTALL])
-        self.assertInOrder(out, [f"    {LINE}\n", NEEDS_GIT, "  2  Not now.\n", INSTALL, SIGN_IN])
-        self.assertEqual(self.ran, [["bash", "-c", LINE]])
+        self.assertEqual(self.asked[:3], [NEEDS_BOTH.format(""), INSTALL, SIGN_IN])
+        self.assertEqual(self.ran, [["sh", "-c", "sudo apt install git curl"],
+                                    ["bash", "-c", LINE]])
+        self.assertInOrder(out, [
+            NEEDS_BOTH.format(""), "\n  1  Yes.\n  2  git and curl are installed now, go on.\n"
+            "  3  Not now.\n", f"    {LINE}\n", INSTALL])
+        self.assertNotIn("did not end well", out)
 
-    def apt(self, has="/usr/bin/apt"):
-        """A Linux that has `apt`, or lacks it."""
+    def test_a_line_that_did_not_bring_it_is_offered_once_more_and_enter_goes_on(self):
+        self.lacks, self.ends = [["git", "curl"]] * 2, [100]
+        with self.apt("/usr/bin/apt"):
+            out = self.at_the_step("Yes.", None, system="linux")
+        self.assertEqual(self.ran, [["sh", "-c", "sudo apt install git curl"]])
+        self.assertInOrder(out, [
+            NEEDS_BOTH.format(""),
+            "\nThe line did not end well, and what it said last stands above.\n",
+            NEEDS_BOTH.format("sudo apt update; ")])
+        self.assertTrue(out.endswith(f"  3  Not now.\n{WAYS}"), out)
+
+    def test_it_is_looked_for_again_after_each_answer_that_it_is_there(self):
+        for has, asks in (("/usr/bin/apt", NEEDS_BOTH.format("")), (None, (
+                "Hermes's installer needs git and curl, which are missing here."))):
+            with self.subTest(has=has), self.apt(has):
+                self.fresh(0)
+                self.lacks = [["git", "curl"], ["git", "curl"], []]
+                there = "git and curl are installed now, go on."
+                self.at_the_step(there, there, "Yes.", None, None, system="linux")
+                self.assertEqual(self.person.questions[:3], [asks, asks, INSTALL])
+                self.assertEqual(self.ran, [["bash", "-c", LINE]])
+
+    def apt(self, has=None):
+        """A Linux with `apt` at the place that it `has`, or without it."""
         which = shutil.which
         return mock.patch.object(shutil, "which", lambda name, *more, **named: (
             has if name == "apt" else which(name, *more, **named)))
@@ -346,19 +375,14 @@ class WhereThereIsNone(Case):
                 self.assertEqual((self.ran, self.person.questions), ([], [NEEDS_GIT]))
                 self.assertTrue(out.endswith(f"\n{WAYS}"), out)
 
-    def test_what_brings_it_is_named_where_it_is_known(self):
-        both, git = "git and curl, which are missing here", "git, which is missing here"
-        for missing, system, has, said in (
-                (["git", "curl"], "linux", "/usr/bin/apt", (
-                    f"{both}: `sudo apt install git curl`, in another terminal, installs them.")),
-                (["git", "curl"], "linux", None, f"{both}."),
-                (["git"], "darwin", None, (
-                    f"{git}: `xcode-select --install`, in another terminal, installs it. Apple's "
-                    "dialog for that may open behind this window."))):
-            with self.subTest(missing=missing, system=system, has=has), self.apt(has):
-                self.lacks = [missing]
-                self.at_the_step(None, system=system)
-                self.assertEqual(self.person.questions, [f"Hermes's installer needs {said}"])
+    def test_on_a_mac_the_person_installs_it_with_a_line_to_copy(self):
+        self.lacks = [["git"]]
+        out = self.at_the_step(None, system="darwin")
+        self.assertEqual((self.ran, self.person.questions), ([], [
+            f"{NEEDS_GIT} This line installs it. Copy it into another terminal:\n\n"
+            "    xcode-select --install\n\nApple's dialog for that may open behind this window."]))
+        self.assertIn(f"\n  1  {GO_ON}\n  2  Not now.\n", out)
+        self.assertNotIn("| bash", out, "a line that fails here, for a person to copy")
 
     def test_it_is_not_offered_where_the_recordings_would_lack_the_room(self):
         """A computer whose disk is full after that records no longer."""

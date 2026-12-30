@@ -29,6 +29,8 @@ PICTURE = b"\xff\xd8 a picture"
 class Case(test_setup.Computer):
     """This computer at the end of the wait, with a display and a browser."""
 
+    system = "linux"
+
     def setUp(self):
         super().setUp()
         self.opened, self.starts_one = [], True

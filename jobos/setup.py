@@ -925,9 +925,14 @@ class Setup:
             self.terminal.say("macOS has to be asked before a program may record the screen "
                               "and the microphone.")
         else:
-            self.terminal.say("The desktop has to be asked before a program may see the "
-                              "screen. It now opens its dialog for sharing the screen, and "
-                              "remembers the answer.")
+            # The dialog covers the terminal, so the person reads this before it comes.
+            self.terminal.say("The desktop has to be asked before a program may see the screen. It "
+                              "opens its dialog for sharing the screen next, and remembers the "
+                              "answer. GNOME's says \"An app wants to share your screen\", and "
+                              "that app is JobOS: choose the whole screen there, if it is not "
+                              "chosen yet, and click Share.")
+            if self.asks:
+                self.terminal.line("Press Enter to see the dialog:")
         return client_cli._allow(argparse.Namespace()) == 0
 
     def with_words(self, local: bool, recording: bool | None = None) -> None:
@@ -1181,8 +1186,10 @@ class Setup:
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
-        the person reads before they answer. Whether it is there after that. It is not offered where
-        the disk would have too little room for the recordings then, which end where it is full."""
+        the person reads before they answer. Whether it is there after that. What the line needs
+        comes first: a person copies the first line that stands there, and without `curl` that one
+        of the makers fails in whatever terminal they put it. It is not offered where the disk would
+        have too little room for the recordings then, which end where it is full."""
         if not self.asks:
             return False
         none = "JobOS answers questions through an AI agent, and it found none on this computer."
@@ -1193,15 +1200,16 @@ class Setup:
                               f"{Path.home()}, and {words.size(words.KEEP_FREE)} are to stay free "
                               "for the recordings.")
             return False
-        line, command = hermes.installer(self.system)
         self.terminal.say(f"{none} Hermes Agent is one that is free and open source; it takes a "
-                          "ChatGPT, Claude or Grok plan, or a key of a provider. This line of its "
-                          f"makers installs it ({hermes.GUIDE}), in some minutes and with about "
-                          f"{takes} of the disk:")
+                          "ChatGPT, Claude or Grok plan, or a key of a provider.")
+        if not self.hermes_has_its_needs():
+            return False
+        line, command = hermes.installer(self.system)
+        self.terminal.say("After a yes JobOS runs this line of Hermes's makers for you "
+                          f"({hermes.GUIDE}). It takes some minutes and about {takes} of the disk:")
         self.terminal.say()
         self.terminal.say(f"    {line}")
-        if not self.hermes_has_its_needs() \
-                or self.terminal.choose("Install it now?", ["Yes.", "No."], 1) != 0:
+        if self.terminal.choose(f"Install Hermes Agent now ({takes})?", ["Yes.", "No."], 1) != 0:
             return False
         # The shell tells how `bash` ended, and that ends well where `curl` has brought it nothing.
         if hermes.in_terminal(command) == 0 and hermes.program():
@@ -1211,20 +1219,36 @@ class Setup:
         return False
 
     def hermes_has_its_needs(self) -> bool:
-        """Whether the installer of Hermes will find what it needs. Where something is missing, the
-        person is told what installs it, and it is looked for again once they say that it is there.
-        A clean Debian has no Git, so the installer would end there right after its start."""
+        """Whether the installer of Hermes will find what it needs. A clean Debian has no Git, so
+        the installer would end there right after its start. Where `apt` is there, the line that
+        installs what is missing is run in this terminal, as for what the recorder needs (`check`).
+        Elsewhere the person installs it. It is looked for again after either."""
+        from jobos.client.recorder import needs
+
+        ran = False         # whether the line was run
         while missing := hermes.lacking(self.system):
-            one, line = len(missing) == 1, hermes.what_brings(missing, self.system)
-            said = (f"Hermes's installer needs {connect._in_a_row(missing, 'and')}, which "
-                    f"{'is' if one else 'are'} missing here")
-            if line:
-                said += f": `{line}`, in another terminal, installs {'it' if one else 'them'}"
-            dialog = (" Apple's dialog for that may open behind this window."
-                      if self.system == "darwin" else "")
-            if self.terminal.choose(f"{said}.{dialog}", ["It is installed now, go on.",
-                                                         "Not now."], 1) != 0:
+            line = hermes.what_brings(missing, self.system, again=ran)
+            names = connect._in_a_row(missing, "and")
+            are, them = ("is", "it") if len(missing) == 1 else ("are", "them")
+            said = f"Hermes's installer needs {names}, which {are} missing here."
+            choices = [f"{names} {are} installed now, go on.", "Not now."]
+            runs = line.startswith("sudo ")
+            if runs:
+                said += f" Install {them} now with `{line}`? It asks for your password."
+                choices.insert(0, "Yes.")
+            elif line:
+                said += (f" This line installs {them}. Copy it into another terminal:\n\n"
+                         f"    {line}\n\nApple's dialog for that may open behind this window.")
+            last = len(choices) - 1
+            # A line that was run and did not bring everything is not what Enter runs again.
+            answer = self.terminal.choose(said, choices, 0 if runs and not ran else last)
+            if answer == last:
                 return False
+            if runs and answer == 0:
+                ran = True
+                if hermes.in_terminal(needs.command(line, self.system)) != 0:
+                    self.terminal.say("The line did not end well, and what it said last stands "
+                                      "above.")
         return True
 
     def hermes_signed_in(self) -> bool:

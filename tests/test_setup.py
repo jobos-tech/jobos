@@ -1218,6 +1218,21 @@ class WhereTheSystemHasToBeAsked(Computer):
                                  "The recorder is recording the screen and the sound."])
         self.assertNotIn("macOS", out)
 
+    def test_the_dialog_does_not_come_before_the_person_has_read_what_it_is(self):
+        """It covers the terminal, and GNOME's names no program."""
+        def enter():
+            self.assertEqual(self.allowed, [], "the dialog is there already")
+            return ""
+
+        code, out, err = self.first_run([None, None, enter], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions[2], "Press Enter to see the dialog:")
+        self.assertInOrder(out, [
+            'GNOME\'s says "An app wants to share your screen", and that app is JobOS: choose the '
+            "whole screen there, if it is not chosen yet, and click Share.\nPress Enter",
+            "The stand-in for the system allows the recording."])
+        self.assertEqual(self.allowed, ["consent_needed"])
+
     def test_on_macos_its_questions_are_explained_and_asked_for(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False, system="darwin")
         self.assertEqual((code, err), (0, ""))

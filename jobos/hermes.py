@@ -277,11 +277,17 @@ def lacking(system: str) -> list[str]:
     return missing
 
 
-def what_brings(missing: list[str], system: str) -> str:
-    """The command that installs what `lacking` found missing. Empty where JobOS knows none."""
+def what_brings(missing: list[str], system: str, again: bool = False) -> str:
+    """The line that installs what `lacking` found missing. Empty where JobOS knows none. Where
+    `apt` installs it, `again` is what it is for `needs.one_line`."""
     if system == "darwin":
         return "xcode-select --install"
-    return f"sudo apt install {' '.join(missing)}" if shutil.which("apt") else ""
+    if not shutil.which("apt"):
+        return ""
+    from jobos.client.recorder import needs
+
+    return needs.one_line([needs.Need(name, False, packages=(name,)) for name in missing],
+                          system, again)
 
 
 HEARS = 0.2

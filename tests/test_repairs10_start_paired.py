@@ -127,7 +127,7 @@ class WhoseRecorderDoesNotRun(Paired):
 
     def test_the_system_has_its_question_asked_on_the_way(self):
         self.gate = "consent_needed"
-        code, said, err = self.again([None])
+        code, said, err = self.again([None, ""])        # the Enter that brings the dialog
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.allowed, ["consent_needed"])
         self.assertEqual(said[-2:], ["The stand-in for the system allows the recording.", RECORDS])
