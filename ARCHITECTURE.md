@@ -2363,7 +2363,7 @@ arrives and about once a minute. It takes three steps:
 | A pause inside a run | one period without sound | a conversation has pauses; two such periods end the run |
 | Widening | one period before the run and one after, by which the records know the meeting. Everybody is told a time that ends with the recording around the run, at the first one of the computer, at the last one and at a gap, unless somebody spoke beyond it | people greet each other before a period reaches the factor, and nobody was recorded in a period without a recording |
 | A period is over | once its sound reaches its end to within 10 seconds, and otherwise 120 seconds after its end by the server's clock | the next file can open 10 seconds late, and a recorder that was stopped or cannot reach the server delivers nothing that would say it |
-| The length that a period is judged by | what its files hold together, 300 seconds at the most; 300 seconds for as long as it is not over | files that follow each other overlap, and some talk in a file that was closed early is no sound of a period whose rest is quiet |
+| The length that a period is judged by | what its files hold together, 180 seconds at the least and 300 at the most; 300 seconds for as long as it is not over | a chime costs most through the silence after it, files that follow each other overlap, and some talk in a file that was closed early is no sound of a period whose rest is quiet |
 | A run has ended | once the two periods after its last one with sound are over and have none | the file of a quiet period can turn out to have sound, and the meeting then goes on |
 | A long meeting | more than 90 minutes; kept whole and marked | it may be two that followed each other, and sizes cannot tell where the first ended |
 | What a pass judges again | the last seven days | what is older is judged again only when a segment for that time arrives |
@@ -2375,6 +2375,12 @@ period with sound is a run already, and a period has sound once its bytes are ov
 however little of the five minutes they come from: a video that is watched for a minute looks like a
 conversation, and nine pieces of speech and music did after 30 to 60 seconds. With files from a
 recorder that did not replace its encoder yet, one second could be enough.
+
+A period of which less than three minutes were recorded is held against what silence of three
+minutes holds. A short sound costs mostly through the silence after it, for which Opus goes on with
+some 2,100 bytes a second until the recorder takes a new encoder 45 seconds later. Of some fifty
+sounds of a desktop the costliest left 131,743 bytes more than silence. Two short sounds that lie 25
+seconds or more apart in such a period can still be listed as a meeting.
 
 A meeting is known by its start. Its identifier is the minute it begins, in UTC, and the first
 digits of its client's identifier, as in `20260314T1015-4998`. The pass brings the meetings in the
@@ -3029,7 +3035,10 @@ answer as JSON is that of one request, and `--next` goes on with one kind: with 
 A search is for words that all stood on one screen at the same time. They are compared as the search
 of the notes compares them ([Notes](#notes)), and each is found inside of a longer word as well. The
 answer has places, the newest first and twenty of them at the most, unless the question names
-another number up to a hundred.
+another number up to a hundred. Those that show JobOS's own page come behind all others, and have
+`own`. The log of the windows tells which they are: a browser was in front, with a title that begins
+with `JobOS: `, the name of a job of this server and a comma. `next` begins with `own` once the
+others are given.
 
 A place is made of pictures of one pairing that were read, follow each other and have every word, so
 a line that was typed over ten minutes is one place. It ends at a picture that lacks a word or could

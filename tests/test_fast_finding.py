@@ -582,8 +582,8 @@ class WhatTheDocumentsSay(unittest.TestCase):
                       "have passed since that end", protocol)
         self.assertIn(f"once its sound reaches its end to within {late} seconds, and otherwise "
                       f"{clock} seconds after its end by the server's clock", architecture)
-        self.assertIn(f"{P} seconds at the most; {P} seconds for as long as it is not over",
-                      architecture)
+        self.assertIn(f"{meetings.LEAST} seconds at the least and {P} at the most; {P} seconds for "
+                      "as long as it is not over", architecture)
         silence = (meetings.GAP_PERIODS + 1) * P
         self.assertEqual((silence, silence + clock), (10 * 60, 12 * 60))
         self.assertIn("some ten minutes after that one ended, or some twelve where the computer "
