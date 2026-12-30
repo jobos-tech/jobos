@@ -27,6 +27,7 @@ short file, made to be copied, and its README has the commands that install it.
 - [The kind of source](#the-kind-of-source)
 - [The check](#the-check)
 - [What is left out](#what-is-left-out)
+- [Several screens](#several-screens)
 - [Programs of the module's own](#programs-of-the-modules-own)
 - [On Windows](#on-windows)
 - [What is promised](#what-is-promised)
@@ -131,6 +132,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `close()` | does nothing | Nothing. The writers have ended, and what the module started itself ends here |
 | `needs(cfg)` | `None` | What the source needs on this computer ([The check](#the-check)). It is a class method |
 | `leaves_out(cfg)` | `""` | Whether applications that the person has put on the list of `jobos client leave-out` are left out of the recording ([What is left out](#what-is-left-out)). It is a class method |
+| `every_screen(cfg)` | raises `screens.Unknown` | The screens of this computer, where the person can choose between all of them and the main one ([Several screens](#several-screens)). It is a class method |
 
 ### The attributes of the class
 
@@ -491,6 +493,29 @@ windows. If it does not know the list, the module has an answer of its own for t
 The programs of the built-in modules that leave something out also note which window is in front, by
 the same looks ([What is recorded](privacy.md)). With a module of a package nothing is noted.
 
+## Several screens
+
+With `jobos client screens` a person has all screens of the computer recorded or the main one alone.
+Whether there is something to choose goes by the module's answer to `every_screen`, which like
+`needs` is a method of the class. The base class raises `screens.Unknown`, an exception whose text
+the command prints: that JobOS does not tell the screens of this computer apart. A module with a
+source of its own needs no more than that, or raises it with a sentence that says what it records.
+
+A module that goes by the choice answers with a list. What it needs for that is in
+`jobos.client.recorder.screens`:
+
+| | What it is |
+|---|---|
+| `Screen(box, size, main)` | one screen: its place on the desktop as left, top, width and height, the width and the height in which it is recorded, and whether it is the main one |
+| `chosen(cfg)` | `"all"` or `"main"`. The recorder sees to it in each pass that `self.cfg` has the word that the settings file has then. A module asks in `ready` or in `signal`, and ends the writer of the picture with `self.video.stop()` where the answer is another one than before |
+| `recorded(there, wanted)` | those of the screens `there` that are recorded with that word |
+| `arrange(screens, most)` | the size of the one picture that holds them, `most` at the most, and the place of each in it. What they leave free is to be black |
+| `told(there, wanted)` | what the module adds to its `report`, so that `jobos client status` says which screens are recorded. It is empty for a single one |
+
+Where the system gives no answer, `every_screen` raises `OSError` with a sentence without its full
+stop. Of the built-in modules those for Windows and for Linux with X11 go by the choice. On X11 the
+screens lie in the picture as the desktop has them.
+
 ## Programs of the module's own
 
 A module can start programs itself and name what they write as an input: a side of the sound, or
@@ -529,9 +554,10 @@ package has been tried on Windows or macOS yet.
 ## What is promised
 
 The interface is the class `jobos.client.recorder.shared.Capture` with the methods, the
-attributes and the settings that this document names. It may change until JobOS has a first
-release, as the interfaces of the other packages that can be added to JobOS may. Everything else
-in `jobos.client.recorder`, the feeders of the built-in modules among it, is JobOS's own and
+attributes and the settings that this document names, and what it names of
+`jobos.client.recorder.screens`. It may change until JobOS has a first release, as the
+interfaces of the other packages that can be added to JobOS may. Everything else in
+`jobos.client.recorder`, the feeders of the built-in modules among it, is JobOS's own and
 changes without notice.
 
 What a module cannot change is what is recorded into: two writers, one for the picture and one

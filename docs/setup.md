@@ -10,8 +10,8 @@ that. It also says how one server takes the recordings of several computers.
 jobos setup
 ```
 
-says what JobOS records on this computer and how to stop it, and asks where the recordings are
-kept:
+says what JobOS records on this computer, with several screens also which of them, and how to stop
+it, and asks where the recordings are kept:
 
 - **On this computer, which is then the server too.** The setup asks what the job is called, or
   which of the server's jobs is meant, offers to start the server and the recorder, and pairs the
@@ -164,6 +164,9 @@ Each step of the setup is a command of its own. With the server and the recorder
    at once that a recorder was ended from outside, as with the Task Manager. Where the ring lies on
    a file system that cannot lock a file, it notices once the recorder's last report is a minute
    old.
+
+   On a computer with several screens one more line says which of them are recorded ([What is
+   recorded](privacy.md)).
 
    Where JobOS leaves no application out of the recording, as on a Linux desktop with Wayland, one
    more line says so ([What is left out of the recording](leave-out.md)).

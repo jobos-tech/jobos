@@ -18,6 +18,9 @@ So far it does this on a Mac, on Windows and on Linux with X11:
 | Linux with X11 | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
 
+Where the whole picture is gray, that goes for all screens in it. One such window on any of them is
+enough.
+
 Where nothing is left out, `jobos setup`, `jobos client status` and `jobos client leave-out` say so.
 Pause the recording before you open your password manager there. A pause can end by itself:
 

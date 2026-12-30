@@ -8,14 +8,34 @@ and have a stretch of time deleted.
 
 A recorded computer records its screen, the sound it plays and its microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-other people say. With more than one monitor, Windows and macOS record the main one, Wayland the one
-that is shared in the dialog, and X11 the whole display; only computers with one monitor have been
-tried. On macOS a display that sleeps counts as a locked screen. A recorder whose settings name the
-capture module of a package records what that module was made for, and the module decides whether
-somebody has to be logged in for it. The recordings go to the server the computer is paired with and
-to nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
-server. If you have agreed to it, JobOS also asks GitHub once a day whether there is a newer one,
-and that request holds nothing about you ([What JobOS asks GitHub](#what-jobos-asks-github)).
+other people say. On macOS a display that sleeps counts as a locked screen. A recorder whose
+settings name the capture module of a package records what that module was made for, and the module
+decides whether somebody has to be logged in for it. The recordings go to the server the computer is
+paired with and to nowhere else: JobOS has no service of its own, and nothing in it sends data to
+anyone but that server. If you have agreed to it, JobOS also asks GitHub once a day whether there is
+a newer one, and that request holds nothing about you ([What JobOS asks
+GitHub](#what-jobos-asks-github)).
+
+With several screens, Windows and Linux with X11 record all of them, in one picture. macOS records
+the main one alone, and Wayland the one that you share in the dialog. `jobos client screens` says
+what is recorded on your computer:
+
+```
+Both of your screens are recorded, side by side in one picture.
+`jobos client screens main` records the main one alone.
+```
+
+After `jobos client screens main` the other screens are in no picture, and `jobos client screens
+all` has them recorded again. The recorder takes up either within some seconds, without a new start,
+and what was recorded before stays. The main screen is the one that your system's settings call the
+main or the primary one. An earlier JobOS recorded that one alone on Windows. So for a week after
+several screens were first recorded, `jobos client status` names the command that changes it, unless
+you have chosen by then.
+
+Where the picture gets another size because a screen is plugged in or taken away, the recorder
+begins a new file. Some seconds are missing before it, in a trial on Windows 11 about seven at the
+most. Where Windows gives no picture of all screens together, the recorder records the main one
+alone and tries all of them again after ten minutes. `jobos client status` says so meanwhile.
 
 So that it knows when a call is over, the recorder looks every two seconds which programs use the
 microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
@@ -386,6 +406,10 @@ in both files.
 `fps` in that file, a whole number as in `{"fps": 5}`, is how many pictures the recorder takes in a
 second, 10 without it. More pictures cost more of the processor, on Linux also while the screen
 stands still. The recorder reads the file when it starts.
+
+`screens` in it is what `jobos client screens` writes, `"all"` or `"main"`. Without it all screens
+are recorded, and any other word counts as `"main"`. This is the one setting that the recorder looks
+at again while it runs, so a change by hand counts within some seconds too.
 
 Four more settings of that file are for a computer that the defaults do not fit. `ffmpeg` names the
 ffmpeg program where it is not on the `PATH`, and `holder_python`, on Wayland, the Python that has
