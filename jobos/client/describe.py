@@ -97,8 +97,18 @@ def can_be_seen(names: list[str], how: str | None) -> str:
     who, one = named(names), len(names) == 1
     if how == "cut":
         return f"{who} {'is' if one else 'are'} left out of the picture."
-    return (f"{'A window' if one else 'Windows'} of {who} can be seen, so no picture is recorded "
-            f"until {'it has' if one else 'they have'} gone. The sound goes on.")
+    what, goes_on = not_recorded(names, how)
+    return (f"{'A window' if one else 'Windows'} of {who} can be seen, so {what} recorded "
+            f"until {'it has' if one else 'they have'} gone. {goes_on}")
+
+
+def not_recorded(names: list[str], how: str | None) -> tuple[str, str]:
+    """What is not recorded while windows of the applications `names` can be seen that are not cut
+    out of the picture, for a sentence that ends in "recorded", and the sentence on what is."""
+    if how == "part":
+        return ("the screen with it is not" if len(names) == 1 else "no screen with them is",
+                "The rest is recorded.")
+    return "no picture is", "The sound goes on."
 
 
 def _records_nothing(status: dict, gate: str) -> str:
@@ -396,11 +406,12 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
     names = front.get("left_out")
     if names:
         who, one = named(names), len(names) == 1
+        what, goes_on = not_recorded(names, front.get("how"))
         return "left_out", (
             f"{who} {'is' if one else 'are'} left out. The rest is recorded."
             if front.get("how") == "cut" else
-            f"{'A window' if one else 'Windows'} of {who} can be seen, so no picture is recorded. "
-            "The sound goes on.")
+            f"{'A window' if one else 'Windows'} of {who} can be seen, so {what} recorded. "
+            f"{goes_on}")
     return "recording", "JobOS records the screen and the sound."
 
 

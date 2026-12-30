@@ -83,6 +83,8 @@ class EachState(Case):
     def test_while_a_window_of_the_list_can_be_seen(self):
         for how, first in (
                 ("cut", "KeePassXC is left out. The rest is recorded."),
+                ("part", "A window of KeePassXC can be seen, so the screen with it is not "
+                         "recorded. The rest is recorded."),
                 ("plain", "A window of KeePassXC can be seen, so no picture is recorded. The "
                           "sound goes on.")):
             with self.subTest(how):

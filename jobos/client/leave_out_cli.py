@@ -183,7 +183,8 @@ def _at_this_moment(now: dict) -> list[str]:
     if now.get("how") == "cut":
         return [f"{front.named(names)} {'is' if one else 'are'} left out of the picture now, and "
                 "the rest is recorded."]
-    return [f"{front.named(names)} can be seen now, so no picture is recorded until "
+    what, _ = describe.not_recorded(names, now.get("how"))
+    return [f"{front.named(names)} can be seen now, so {what} recorded until "
             f"{'its window has' if one else 'their windows have'} gone."]
 
 

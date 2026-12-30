@@ -255,7 +255,11 @@ def seen_now(state: Path, now: float) -> dict:
     """What was seen at the last look at the windows, as whoever judges the pictures has written it
     into `front/now.json` in the directory `state`: `left_out`, the names of the applications on the
     list that can be seen, `how` they are left out and, as `error`, why nobody can tell the windows.
-    Empty where nobody has looked for `SEEN_SECONDS`."""
+    Empty where nobody has looked for `SEEN_SECONDS`.
+
+    `how` is "cut" where all but these windows is recorded and "plain" where no picture is. It is
+    "part" where one or more of several screens show such a window and are not recorded, and the
+    others are."""
     try:
         found = files.read_json(state / "front" / "now.json")
     except OSError:

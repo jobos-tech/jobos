@@ -906,6 +906,9 @@ class AWindowOfTheList(Desk):
     def test_an_application_that_is_cut_out_of_the_film_is_not_said(self):
         self.assertEqual(self.seen(3 * HOUR, "KeePassXC", how="cut"), [])
 
+    def test_nor_is_one_on_one_of_several_screens_while_another_is_recorded(self):
+        self.assertEqual(self.seen(3 * HOUR, "KeePassXC", how="part"), [])
+
     def test_a_window_that_goes_in_time_is_not_said(self):
         for _ in range(5):
             self.assertEqual(self.seen(840, "KeePassXC"), [])

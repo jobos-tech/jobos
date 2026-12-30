@@ -183,6 +183,12 @@ On the list for when it does:
                  "their windows have gone."),
                 (["Signal", "KeePassXC"], {"how": "cut"},
                  "Signal and KeePassXC are left out of the picture now, and the rest is recorded."),
+                (["Signal"], {"how": "part"},
+                 "Signal can be seen now, so the screen with it is not recorded until its window "
+                 "has gone."),
+                (["Signal", "KeePassXC"], {"how": "part"},
+                 "Signal and KeePassXC can be seen now, so no screen with them is recorded until "
+                 "their windows have gone."),
                 ([], {"error": "access denied"}, front.cannot_tell("access denied")),
                 ([], {}, None), (["Signal"], {"ago": 31}, None), (["Signal"], {"ago": -31}, None)):
             with self.subTest(names=names, **more):
@@ -548,7 +554,13 @@ class TheStatus(Computer):
                     "they have gone. The sound goes on."]),
                 (["1Password"], {"how": "cut"}, ["1Password is left out of the picture."]),
                 (["1Password", "Signal"], {"how": "cut"},
-                 ["1Password and Signal are left out of the picture."])):
+                 ["1Password and Signal are left out of the picture."]),
+                (["1Password"], {"how": "part"}, [
+                    "A window of 1Password can be seen, so the screen with it is not recorded "
+                    "until it has gone. The rest is recorded."]),
+                (["1Password", "Signal"], {"how": "part"}, [
+                    "Windows of 1Password and Signal can be seen, so no screen with them is "
+                    "recorded until they have gone. The rest is recorded."])):
             with self.subTest(names=names, **more):
                 self.seen(*names, **more)
                 self.assertEqual(self.status(), [self.RECORDS, *said])
