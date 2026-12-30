@@ -512,14 +512,15 @@ removes it at once. The question cannot count what has not arrived yet.
 time that `--last`, `--day` or `--from` names. The command says for how long the application was in
 front of which computer, how many recordings that takes, and what goes with them. These are whole
 recordings too, so what else the screen showed in the same minutes goes as well. The command names
-the times of these recordings, the first eight of each computer, and how many more there are. A part
-of the name is enough where no other application has it in its name. Where several do, nothing is
-deleted: the command lists them, and you give the whole name of one. It goes by the log that a
-recorded computer keeps of its windows. The log has the window in front and none beside it: what the
-application showed beside another window stays, unless it lies in one of these recordings. The
-command says of which times the log has nothing. What a computer has not delivered yet is not found
-either, so give the command again once a computer that was away has delivered. No recorder of JobOS
-keeps this log yet, so for now the command finds nothing by a name.
+the times of these recordings, the first eight of each computer, and how many more there are. When
+it is ended before all of them are deleted, it prints a line for each time that is left, which
+deletes the rest. A part of the name is enough where no other application has it in its name. Where
+several do, nothing is deleted: the command lists them, and you give the whole name of one. It goes
+by the log that a recorded computer keeps of its windows. The log has the window in front and none
+beside it: what the application showed beside another window stays, unless it lies in one of these
+recordings. The command says of which times the log has nothing. What a computer has not delivered
+yet is not found either, so give the command again once a computer that was away has delivered. No
+recorder of JobOS keeps this log yet, so for now the command finds nothing by a name.
 
 A deletion without `--client` covers every computer of the job. One with `--client` covers the
 computer that has this name, across its pairings. A computer that is paired anew under another name,

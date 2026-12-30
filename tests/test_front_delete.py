@@ -638,6 +638,13 @@ class InBetween(Case):
                 self.run_the_lines(err)
                 self.assertEqual(self.names(other), [])
 
+    def test_they_name_one_pairing_where_the_command_was_about_one(self):
+        """The name would stand for every pairing of the computer."""
+        err = self.ended("--client", self.client.id, "--yes")
+        self.assertIn(self.command_for(1000, 1011, "--client", self.client.id, "--yes"), err)
+        self.assertIn(self.command_for(1000, 1011, "--client laptop"),
+                      self.ended("--client", "laptop", "--yes"))
+
     def test_an_error_in_between_names_them_too(self):
         err = self.ended("--yes", by=ValueError("the server at 127.0.0.1:1 gave no answer"))
         self.assertTrue(err.startswith("jobos: the server at 127.0.0.1:1 gave no answer. " + REST

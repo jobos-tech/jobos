@@ -128,16 +128,20 @@ def _after_the_first(there: list[_There]) -> list[_There]:
 def _the_rest(left: list[_There], args: argparse.Namespace, by: clock.Clock) -> str:
     """How the person deletes what is left: a line for each stretch, which can be typed as it
     stands. A computer is named by the pairings that brought the log of the stretch where its name
-    is not one word, or not its alone (`text_cli._names`)."""
+    is not one word, or not its alone (`text_cli._names`), and where `--client` named a pairing."""
     more = [f"--{name}" for name in ("keep-notes", "day-notes", "yes")
             if getattr(args, name.replace("-", "_"))]
-    lines = [" ".join(["  jobos server delete", args.job, "--from", by.at(first).isoformat(),
-                       "--to", by.at(last).isoformat(), "--client", client, *more])
-             for one in left for first, last in one.stretches
-             for client in ([one.name] if re.fullmatch(r"\w[\w.-]*", one.name) else dict.fromkeys(
-                 visit["client"] for visit in front.during(one.visits, first, last)))]
-    return "\n".join(["The same command may not find the rest any more, because the log goes with "
-                      "the recordings. These delete it:", *lines])
+    lines = ["The same command may not find the rest any more, because the log goes with the "
+             "recordings. These delete it:"]
+    for one in left:
+        by_name = re.fullmatch(r"\w[\w.-]*", one.name) and args.client not in one.pairings
+        for first, last in one.stretches:
+            whose = [one.name] if by_name else dict.fromkeys(
+                visit["client"] for visit in front.during(one.visits, first, last))
+            lines += [" ".join(["  jobos server delete", args.job, "--from",
+                                by.at(first).isoformat(), "--to", by.at(last).isoformat(),
+                                "--client", client, *more]) for client in whose]
+    return "\n".join(lines)
 
 
 def _found(store: Store, args: argparse.Namespace, app: str | None, left: list[_There], first: int,
