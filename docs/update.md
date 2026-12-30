@@ -249,9 +249,15 @@ Password managers are left out of the pictures from the start, and you can add o
 ```
 
 These are the sentences of the setup, as they are true on your computer, and with several screens
-there is one that says which of them are recorded. The recording goes on as it is, and each sentence
-names the command that changes what it says. The next update repeats none of them. It says only what
-is new since, and never what you have chosen yourself.
+there is one that says which of them are recorded. On a Mac there is one more, with the browsers
+that you have, unless JobOS has asked you about them before or you have private windows recorded:
+
+> Private windows of Safari, Chrome, Edge and Brave are recorded like any other window, until you
+> let JobOS ask which windows are private: `jobos client leave-out private on`.
+
+The recording goes on as it is, and each sentence names the command that changes what it says. The
+next update repeats none of them. It says only what is new since, and never what you have chosen
+yourself.
 
 If you are an agent and bring JobOS up to date for a person, pass these lines on to them word for
 word. They are not printed a second time.

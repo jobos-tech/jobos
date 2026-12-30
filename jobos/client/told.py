@@ -3,7 +3,9 @@
 They have said yes to the recording at the setup, which tells them before that. A newer JobOS can
 record more than they said yes to, and an update asks nothing. So `jobos update` says at its end
 what they were not told yet. The setup and the update take it from `now`: that the window in front
-is noted, which of several screens are recorded, and what is left out of the pictures.
+is noted, which of several screens are recorded, and what is left out of the pictures. On a Mac an
+update adds whose private windows are recorded (`of_private_windows`). The setup asks about these,
+once the recording has begun, and an update asks nothing.
 
 Each of these is said once, however often JobOS is updated. A file in the state directory remembers
 it as a digest for each, which tells nobody what is recorded here, and what a newer JobOS adds is
@@ -17,7 +19,7 @@ import hashlib
 from typing import Callable, Iterable, NamedTuple
 
 from jobos import files, paths
-from jobos.client import leave_out, leave_out_cli, screens_cli
+from jobos.client import leave_out, leave_out_cli, private_mac, screens_cli
 from jobos.client.recorder import front, screens
 
 FILE = "told.json"
@@ -86,6 +88,13 @@ def of_the_log(dirs: paths.Dirs) -> list[Thing]:
     return [Thing(leave_out_cli.NOTED[titles], leave_out_cli.NOTED[True])]
 
 
+def of_private_windows(names: list[str]) -> Thing:
+    """That those of these browsers are recorded on a Mac until the person lets JobOS ask them. A
+    browser that is installed later makes it nothing new."""
+    every = [leave_out.SAFARI, *leave_out.BY_EVENT]
+    return Thing(private_mac.recorded(names), private_mac.recorded(every))
+
+
 def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None]) -> None:
     """Say at the end of an update what the person was not told yet, and remember it. `several` is
     whether a recorder from before the update had noted that it records several screens. The JobOS
@@ -102,6 +111,9 @@ def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None]) -> None:
     knows = {_digest(screens_cli.CHANGED_BY[screens.ALL])} if known is None and several else set()
     knows |= known or set()
     every = [*found.windows, *found.screens, *found.left_out]
+    with contextlib.suppress(ValueError):
+        if names := private_mac.unasked(dirs):
+            every.append(of_private_windows(names))
     news = [one.text for one in every if not one.chosen and _digest(one.known_by) not in knows]
     for line in news and [FIRST if known is None else CHANGED, *news]:
         say(line)

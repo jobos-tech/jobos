@@ -108,13 +108,14 @@ def permission() -> Permission:
 
 # -- what is so ------------------------------------------------------------------------------------
 
-def lacking(dirs: paths.Dirs) -> list[str]:
-    """The installed browsers whose private windows this Mac records because JobOS may not ask which
-    they are. None where nothing would change that: on another system, where the person has private
-    windows recorded, and with a helper application that does not know it.
+def unasked(dirs: paths.Dirs) -> list[str]:
+    """The installed browsers whose private windows this Mac records and about which the person has
+    not said yes. None where no yes would change that: on another system, where the person has
+    private windows recorded, and with a helper application that does not know it.
 
     Raises `ValueError` where the recorder's settings or the person's list cannot be read."""
-    return leave_out.recorded(_told(dirs))
+    told = _told(dirs)
+    return [name for name in leave_out.recorded(told) if told[name] == UNASKED]
 
 
 def _told(dirs: paths.Dirs) -> dict[str, str] | None:
@@ -205,6 +206,14 @@ def in_the_status(told: Mapping[str, str] | None) -> list[str]:
 
 # -- the questions ---------------------------------------------------------------------------------
 
+def _knows(dirs: paths.Dirs) -> None:
+    """The person is told whose private windows are recorded, or asked about it, so that no update
+    says it to them any more."""
+    from jobos.client import told           # which has the sentence from here
+
+    told.remember(dirs, [told.of_private_windows([SAFARI, *BY_EVENT])])
+
+
 def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
     """Ask the person about the browsers that JobOS may ask by an Apple Event, and say whose
     private windows are recorded all the same. Without `asks` nobody is asked."""
@@ -214,7 +223,10 @@ def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
         return
     if told is None:
         return
-    new = [name for name in leave_out.recorded(told) if name in _where(told, UNASKED)]
+    lacks = leave_out.recorded(told)
+    if lacks:
+        _knows(dirs)
+    new = [name for name in lacks if name in _where(told, UNASKED)]
     if new and asks:
         ask(dirs, terminal, new)
         told = {**told, **dict.fromkeys(new, OPEN)}     # what came of it has been said
@@ -235,6 +247,7 @@ def at_the_command(dirs: paths.Dirs, told: Mapping[str, str] | None) -> list[str
     if not terminal.interactive():
         return [f"For {front.named(names)}, run this command in a terminal of the Mac: it says "
                 "what macOS asks of you there, and asks you first."]
+    _knows(dirs)
     new, off = ([name for name in names if name in _where(told, state)]
                 for state in (UNASKED, REFUSED))
     try:

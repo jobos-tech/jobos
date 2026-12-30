@@ -534,7 +534,7 @@ def recorded(told: Mapping[str, str] | None) -> list[str]:
     """The names of the browsers on a Mac whose private windows are recorded because JobOS may not
     ask which they are, by what `told` answers. One that is not installed is none of them."""
     names = [name for name in (SAFARI, *BY_EVENT) if (told or {}).get(name) in (REFUSED, UNASKED)]
-    others = {by_event().get(one.app.lower()) for one in _installed()}
+    others = {by_event().get(one.app.lower()) for one in _installed()} if names else set()
     return [name for name in names if name == SAFARI or name in others]
 
 

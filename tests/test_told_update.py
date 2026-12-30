@@ -1,19 +1,21 @@
 """What `jobos update` says of the recording at its end: what a person was not told yet of the
 window in front, of their screens and of what is left out, each thing once."""
 
+import contextlib
 import json
 import re
 import unittest
 from unittest import mock
 
 from jobos import files, setup, update
-from jobos.client import leave_out, leave_out_cli, pairing, screens_cli, told
+from jobos.client import leave_out, leave_out_cli, pairing, private_mac, screens_cli, told
 from jobos.client.recorder import front, gnome_extension, linux, screens
 from tests.care_update_support import NEW, OLD, SYSTEMS
 from tests.documents import read
 from tests.test_care_update_another import Another
 from tests.test_care_update_finish import Finishing
 from tests.test_care_update_last_words import RECORDER_BY_HAND, Words
+from tests.test_private_mac import CHROME, EDGE, SAFARI, OnAMac
 from tests.test_screens_arrange import FULL_HD, ON_THE_RIGHT
 
 FIRST = ("This update says for the first time what JobOS records on this computer, and it can be "
@@ -30,6 +32,7 @@ BOTH = ("Both of your screens are recorded, side by side in one picture. `jobos 
         "main` records the main one alone.")
 MANAGERS = ("Password managers are left out of the pictures from the start, and you can add other "
             "applications: `jobos client leave-out`.")
+FOUR = ["Safari", "Chrome", "Edge", "Brave"]
 NOW = told.now      # what there is to say, unreplaced
 NAMES = {"linux": "linux", "darwin": "mac", "win32": "windows"}
 """What `leave_out.SYSTEM` is on each system."""
@@ -301,11 +304,105 @@ class WhereNobodyCanSayIt(Telling):
                 files.remove(self.memory)
 
 
+class PrivateWindowsOnAMac(OnAMac, Telling):
+    """Those of some browsers are recorded on a Mac until the person has let JobOS ask the browsers.
+    An update says that once to whoever has not been asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.a_mac()
+        self.how = "cut"
+
+    def what_is_left_out(self, dirs):
+        return self.how, self.left_out
+
+    def test_it_is_said_once_and_names_the_command_that_asks(self):
+        said = self.says()
+        self.assertEqual(said, [FIRST, WINDOWS, MANAGERS, private_mac.recorded(FOUR)])
+        self.assertIn("`jobos client leave-out private on`", said[-1])
+        self.assertEqual(self.says(), [])
+        self.assertEqual((self.asks, self.looks), ([], []), "nobody asks macOS, nor looks")
+
+    def test_it_names_the_browsers_that_are_there(self):
+        self.has = [EDGE]
+        self.assertEqual(self.says()[-1], private_mac.recorded(["Safari", "Edge"]))
+        self.has = [CHROME, EDGE]
+        self.assertEqual(self.says(), [], "one that is installed later is nothing new")
+
+    def test_after_an_older_jobos_that_said_the_rest_it_is_said_alone(self):
+        told.remember(self.dirs, [thing for part in told.now(self.dirs) for thing in part])
+        self.assertEqual(self.says(), [CHANGED, private_mac.recorded(FOUR)])
+
+    def test_whoever_was_asked_knows_it(self):
+        def at_the_setup(*answers):
+            terminal = mock.Mock(choose=mock.Mock(side_effect=answers))
+            private_mac.at_the_setup(self.dirs, terminal, True)
+
+        def at_the_command(*answers):
+            with mock.patch.object(setup.Terminal, "interactive", lambda _: True), \
+                    mock.patch.object(setup.Terminal, "choose", side_effect=answers):
+                private_mac.at_the_command(self.dirs, leave_out.told(self.dirs, 0))
+
+        for where, answers in ((at_the_setup, [1]), (at_the_setup, [KeyboardInterrupt]),
+                               (at_the_command, [1, 0]), (at_the_command, [KeyboardInterrupt])):
+            with self.subTest(where.__name__, answers=answers):
+                files.remove(self.memory)
+                with contextlib.suppress(KeyboardInterrupt):
+                    where(*answers)
+                self.assertEqual(self.says(), [CHANGED, WINDOWS, MANAGERS])
+
+    def test_a_setup_that_asks_nobody_has_said_it(self):
+        said = []
+        private_mac.at_the_setup(self.dirs, mock.Mock(say=said.append), False)
+        self.assertEqual(said, [private_mac.recorded(FOUR)])
+        self.assertEqual(self.says(), [CHANGED, WINDOWS, MANAGERS])
+
+    def test_an_agent_that_runs_the_command_has_told_nobody(self):
+        with mock.patch.object(setup.Terminal, "interactive", lambda _: False):
+            private_mac.at_the_command(self.dirs, leave_out.told(self.dirs, 0))
+        self.assertEqual(self.says()[-1], private_mac.recorded(FOUR))
+
+    def test_nothing_is_said_where_nothing_would_change_it(self):
+        def recorded_by_choice():
+            leave_out.leave_private_out(self.dirs, False)
+
+        def an_older_application():
+            self.knows = {"hears_titles": True}
+
+        def not_a_mac():
+            leave_out.SYSTEM = "linux"
+
+        def refused_by_macos():
+            self.allow(SAFARI)
+            self.says_macos[CHROME] = "refused"
+
+        for case in (recorded_by_choice, an_older_application, self.allow, not_a_mac,
+                     refused_by_macos):
+            with self.subTest(case.__name__):
+                files.remove(self.memory)
+                files.remove(leave_out.settings_file(self.dirs))
+                self.knows, leave_out.SYSTEM = {"asks_browsers": True}, "mac"
+                self.says_macos.clear()
+                case()
+                self.assertEqual(self.says(), [FIRST, WINDOWS, MANAGERS])
+
+    def test_the_setup_does_not_say_it_before_it_asks(self):
+        said = BehindTheSetup.set_it_up(self)
+        self.assertEqual(said[-2:], [MANAGERS, ""])
+        self.assertEqual(self.says(), [CHANGED, private_mac.recorded(FOUR)])
+
+    def test_settings_that_cannot_be_read_hinder_no_update(self):
+        with mock.patch.object(leave_out, "told", side_effect=ValueError("no settings")):
+            self.assertEqual(self.says(), [FIRST, WINDOWS, MANAGERS])
+
+
 class TheGuide(Telling):
     def test_it_shows_what_an_update_prints_word_for_word(self):
         guide = read("docs/update.md").split("\n## What is recorded after an update\n", 1)[1]
-        [example] = re.findall(r"(?ms)^```\n(.*?)^```$", guide.split("\n## ", 1)[0])
+        guide = guide.split("\n## ", 1)[0]
+        [example] = re.findall(r"(?ms)^```\n(.*?)^```$", guide)
         self.assertEqual("\n".join([*self.says(), ""]), example)
+        self.assertIn(private_mac.recorded(FOUR), " ".join(guide.replace("\n> ", "\n").split()))
 
 
 class BeforeTheLastWords(Recorded, Words):

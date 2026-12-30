@@ -115,6 +115,10 @@ class TheCommands(OnAMac, Commands):
             "browsers": {names.get(name, SAFARI): state for name, state in browsers.items()}})
         self.enterContext(mock.patch.object(private_mac.time, "time", lambda: self.clock.now))
 
+    def lacking(self):
+        """The browsers whose private windows are recorded, as every command goes by it."""
+        return leave_out.recorded(private_mac._told(self.dirs))
+
     def in_force(self):
         listed = json.loads(leave_out.list_file(self.dirs.state).read_text())
         return listed["asked"], listed["events"]
@@ -331,12 +335,12 @@ class TheCommands(OnAMac, Commands):
                 if case == "it is allowed":
                     self.allow()
                 self.assertNotIn("below", one_row(self.at_a_terminal()))
-                self.assertEqual(private_mac.lacking(self.dirs), [])
+                self.assertEqual(self.lacking(), [])
         self.assertEqual(self.at_a_terminal(word="off").count("`"), 2)
         self.assertEqual(self.in_force(), ({}, []))
         self.assertEqual(self.asks, [])
         with mock.patch.object(leave_out, "SYSTEM", "windows"):
-            self.assertEqual(private_mac.lacking(self.dirs), [])
+            self.assertEqual(self.lacking(), [])
 
     def test_nobody_looks_before_the_person_has_said_yes(self):
         """macOS puts JobOS on the page of the permission for Safari as soon as it looks."""
@@ -347,7 +351,7 @@ class TheCommands(OnAMac, Commands):
         self.at_a_terminal("2", "")
         self.at_a_terminal(KeyboardInterrupt)
         self.says_macos = {SAFARI: "allowed"}   # as for a program of the same name from before
-        self.assertEqual(private_mac.lacking(self.dirs), ["Safari", "Chrome", "Edge", "Brave"])
+        self.assertEqual(self.lacking(), ["Safari", "Chrome", "Edge", "Brave"])
         self.assertEqual(self.looks, [])
         self.at_a_terminal("", "")
         self.assertNotIn(SAFARI, sum(self.looks, []), "the yes was not to Safari")
@@ -404,11 +408,11 @@ class TheCommands(OnAMac, Commands):
         """One that somebody has started in a terminal has the terminal's permissions."""
         self.allow()
         self.recorder_says(chrome="refused", edge="allowed", brave="allowed", safari="refused")
-        self.assertEqual(private_mac.lacking(self.dirs), ["Safari", "Chrome"])
+        self.assertEqual(self.lacking(), ["Safari", "Chrome"])
         self.recorder_says(ago=40)
-        self.assertEqual(private_mac.lacking(self.dirs), [], "nobody looks now")
+        self.assertEqual(self.lacking(), [], "nobody looks now")
         self.app.unlink()
-        self.assertEqual(private_mac.lacking(self.dirs), ["Safari"], "none is built")
+        self.assertEqual(self.lacking(), ["Safari"], "none is built")
 
     def in_the_status(self):
         return leave_out_cli.in_the_status(self.dirs, described.status(), self.clock.now)
