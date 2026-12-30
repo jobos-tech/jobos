@@ -1304,7 +1304,8 @@ private one until it does, for ten seconds after its first question at the most.
 Windows itself (class `#32770`), which a browser opens too, never answer and are not asked. In
 Chrome 159 the question switched nothing on for the pages: `chrome://accessibility` had the native
 interface on and nothing else after a minute of the recorder's looks. A program that Windows has as
-a package gets its name from the Start menu, because its file has none or another one. The first
+a package gets its name from the Start menu, because its file has none or another one. So does the
+Explorer, which is no package: its file says Windows Explorer, and the menu File Explorer. The first
 answer in a process takes about half a second on a slow computer. So a thread asks for it as well,
 once for each process, and until then the look has the name that the file gives. What is left out
 goes by the file alone. A window covers what is behind it only where that is known. While a desktop

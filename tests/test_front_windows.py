@@ -814,6 +814,7 @@ class TheExplorerOnTheList(Case):
         super().setUp()
         self.desktop.programs[60] = "C:\\Windows\\explorer.exe"
         self.desktop.descriptions["C:\\Windows\\explorer.exe"] = "Windows Explorer"
+        self.enterContext(mock.patch.object(W, "in_the_menu", lambda identity: ""))
         self.bar = self.of_it("Shell_TrayWnd", (0, 1032, 1920, 48))
         self.behind = self.of_it("Progman", (0, 0, *SCREEN))
 
@@ -950,6 +951,20 @@ class Packages(Case):
             ("mspaint.exe", "Paint"), ("Time.exe", "Clock"), ("mspaint.exe", "Paint"),
             ("Editor.exe", "Example Editor")])
         self.assertEqual(sorted(self.asked), [self.CLOCK, self.PAINT], "each process once")
+
+    def test_the_explorer_is_called_so_too_although_it_is_no_package(self):
+        self.desktop.programs[60] = "C:\\Windows\\Explorer.EXE"
+        self.desktop.descriptions["C:\\Windows\\Explorer.EXE"] = "Explorador de Windows"
+        self.menu["Microsoft.Windows.Explorer"] = "Explorador de archivos"
+        there = Made(60), Made(10), Made(60)
+        self.assertEqual(self.apps(*there), [
+            ("Explorer.EXE", "Explorador de Windows"), ("Editor.exe", "Example Editor"),
+            ("Explorer.EXE", "Explorador de Windows")])
+        self.told()
+        self.assertEqual(self.apps(*there), [
+            ("Explorer.EXE", "Explorador de archivos"), ("Editor.exe", "Example Editor"),
+            ("Explorer.EXE", "Explorador de archivos")])
+        self.assertEqual(self.asked, ["Microsoft.Windows.Explorer"])
 
     def test_one_that_the_start_menu_does_not_have_is_called_by_its_file(self):
         self.menu = {}

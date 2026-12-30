@@ -17,6 +17,7 @@ from jobos import about, files, setup, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, private_mac
 from jobos.client import run as client_run
+from jobos.client.leave_out import Listed
 from jobos.client.recorder import front, front_gnome, linux, shared
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
@@ -298,6 +299,17 @@ class Adding(Computer):
         self.assertEqual(self.says("add", "KeePassXC"),
                          "KeePassXC (keepassxc.exe) is left out already.\n")
 
+    def test_with_the_explorer_of_windows_goes_the_control_panel(self):
+        """It has no program of its own, and a person can think that it has."""
+        self.windows = [window("explorer.exe", "File Explorer")]
+        self.assertEqual(self.says("add", "File", "Explorer"),
+                         "File Explorer (explorer.exe) is left out from now on.\n"
+                         "The Control Panel is the same program and is left out with it.\n"
+                         "What was recorded of it before stays. `jobos client delete` deletes a "
+                         "stretch of time.\n")
+        self.assertEqual(self.says("add", "Explorer"),
+                         "File Explorer (explorer.exe) is left out already.\n")
+
     def test_one_of_jobos_own_that_was_taken_off_comes_back(self):
         leave_out.remove(self.dirs, "KeePassXC")
         self.assertIn("KeePassXC (keepassxc.exe) is left out from now on.",
@@ -387,6 +399,35 @@ class Removing(Computer):
         self.assertEqual(self.says("remove", "my", "chat"),
                          "My Chat is recorded again from now on.\n")
         self.assertEqual(self.listed()["added"], [])
+
+    def test_the_name_that_put_it_there_takes_it_off_when_its_window_is_closed(self):
+        self.enterContext(mock.patch.object(
+            leave_out, "_installed", return_value=[Listed("explorer.exe", "Windows Explorer")]))
+        for typed, name in (("Explorer", "File Explorer"),
+                            ("windows explorer", "Windows Explorer")):
+            with self.subTest(typed):
+                self.windows = [window("explorer.exe", "File Explorer")]
+                self.assertIn(f"{name} (explorer.exe) is left out from now on.\n",
+                              self.says("add", *typed.split()))
+                self.windows = OSError("nobody has to look for it")
+                self.assertEqual(self.says("remove", *typed.split()),
+                                 f"{name} is recorded again from now on.\n")
+                self.assertEqual(self.listed()["added"], [])
+
+    def test_a_name_that_only_its_window_has_is_understood_while_that_is_open(self):
+        leave_out.add(self.dirs, "chat.exe", "Chat")
+        for there in ([], OSError("the helper application is older"), None):
+            self.windows = there
+            self.assertEqual(self.refuses("remove", "Chat 2"),
+                             "jobos: Chat 2 is not on the list of what is left out.\n")
+        self.windows = [window("chat.exe", "Chat 2")]
+        self.assertEqual(self.says("remove", "Chat 2"), "Chat is recorded again from now on.\n")
+        self.assertEqual(self.listed()["added"], [])
+
+    def test_a_password_manager_is_known_for_one_by_each_of_its_names(self):
+        self.assertIn("KeePassXC is recorded again from now on. It is a password manager: ",
+                      self.says("remove", "keepassxc.exe"))
+        self.assertEqual(self.listed()["taken_off"], ["KeePassXC"])
 
     def test_where_nothing_is_left_out_nothing_is_said_to_change(self):
         self.how = ""

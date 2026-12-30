@@ -397,14 +397,17 @@ by what the system calls it:
 jobos client leave-out add Signal --id org.whispersystems.signal-desktop
 ```
 
+On Windows the File Explorer is found by that name and by the one that it has in the language of
+your Windows. The Control Panel is the same program and is left out with it.
+
 [The menu of JobOS's icon](icon.md#the-menu) leaves out the application in front with one click, and
 takes one that you have added off the list again.
 
 A change counts from then on, and nothing has to be started again. What was recorded before stays,
 until you [delete that stretch](privacy.md#deleting-a-stretch).
 
-`remove` takes a password manager of JobOS's own list off as well, and says what that means. `add`
-puts it back.
+`remove` takes each name that `add` does, whichever of them stands on the list. It takes a password
+manager of JobOS's own list off as well, and says what that means. `add` puts it back.
 
 `windows` shows the windows that are open now, from front to back: what each application is called,
 by you and by the system, whether it is a private window that JobOS knows, whether some of the
@@ -420,12 +423,13 @@ Linux that is so for as long as the picture is gray, whichever window is in fron
 the rest of the screen is recorded, it is so while such a window is in front.
 
 An application is noted by the name under which you know it. On Windows that is its name in the
-Start menu for what comes with Windows or from its Store, and what its file says for every other
-one. On Linux with X11 it is the one that its window has, and for a program from a snap whose window
-has a name such as `firefox_firefox` the one in the menu. An earlier JobOS noted `mspaint` for
-Paint, `Time` for the Clock and `firefox_firefox` for Ubuntu's own Firefox. What it noted stays as
-it is. So both names can stand there after an update, in the list of a day and where you look for an
-application, and for the time before the update you look for the old one.
+Start menu for most of what comes with Windows and for what is from its Store, and what its file
+says for every other one. On Linux with X11 it is the one that its window has, and for a program
+from a snap whose window has a name such as `firefox_firefox` the one in the menu. An earlier JobOS
+noted `Windows Explorer` for the File Explorer, `mspaint` for Paint, `Time` for the Clock and
+`firefox_firefox` for Ubuntu's own Firefox. What it noted stays as it is. So both names can stand
+there after an update, in the list of a day and where you look for an application, and for the time
+before the update you look for the old one.
 
 While JobOS cannot tell which windows are open, nothing is noted.
 

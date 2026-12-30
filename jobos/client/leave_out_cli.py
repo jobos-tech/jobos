@@ -18,7 +18,7 @@ import textwrap
 import time
 from dataclasses import asdict
 from datetime import date
-from typing import Callable
+from typing import Callable, Iterator
 
 from jobos import paths
 from jobos.client import describe, leave_out, private_mac
@@ -234,6 +234,8 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print(f"{who} is left out already.")
     else:
         _print(f"{who} is left out from now on.",
+               *(["The Control Panel is the same program and is left out with it."]
+                 if one.app.lower() == "explorer.exe" else []),
                "What was recorded of it before stays. `jobos client delete` deletes a stretch of "
                "time.")
     return 0
@@ -253,21 +255,29 @@ def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -
 
 
 def _remove(args: argparse.Namespace, dirs: paths.Dirs) -> int:
-    name, (how, said) = " ".join(args.name), leave_out.asked(dirs)
-    was = leave_out.current(dirs)
-    own, added = ([one.name for one in part if one.name.lower() == name.lower()]
-                  for part in (was.brought, was.added))
-    leave_out.remove(dirs, name)
-    name = (own + added)[0]
-    if not how:
-        _print(f"{name} is off the list.", *said)
-    elif own:
-        _print(f"{name} is recorded again from now on. It is a password manager: what its window "
-               "shows will be in the pictures and in the words. `jobos client leave-out add "
-               f"{name}` undoes this.")
-    else:
-        _print(f"{name} is recorded again from now on.")
+    how, said = leave_out.asked(dirs)
+    own = {one.name for one in leave_out.current(dirs).brought}
+    gone = leave_out.remove(dirs, " ".join(args.name), _open_now(dirs))
+    for name in dict.fromkeys(one.name for one in gone):
+        if not how:
+            _print(f"{name} is off the list.", *said)
+        elif name in own:
+            _print(f"{name} is recorded again from now on. It is a password manager: what its "
+                   "window shows will be in the pictures and in the words. `jobos client leave-out "
+                   f"add {name}` undoes this.")
+        else:
+            _print(f"{name} is recorded again from now on.")
     return 0
+
+
+def _open_now(dirs: paths.Dirs) -> Iterator[front.Window]:
+    """The windows that are open, and none where JobOS cannot look at them. It looks at them when
+    somebody asks for the first one, so not for a name that is on the list."""
+    try:
+        there = leave_out.look(dirs)
+    except OSError:
+        return
+    yield from there[0] if there else ()
 
 
 def _titles(args: argparse.Namespace, dirs: paths.Dirs) -> int:

@@ -93,6 +93,10 @@ a private window stands at the end of its title, however long the one of the pag
 PROGRAMS: dict[int, Program] = {}
 """The program of each process that had a window in the last look, by the number of the process."""
 
+EXPLORER = "Microsoft.Windows.Explorer"
+"""By which identifier the Start menu has the Explorer. It is no package, and its file says another
+name than the menu."""
+
 MENU_SECONDS = 5.0
 """How long a command waits at the most for what the Start menu calls the programs (`named`)."""
 
@@ -550,9 +554,11 @@ class Program:
 
     Paint, the Terminal and most of what comes with Windows 11 or from its Store are packages, and a
     person knows them by the Start menu. Their files say nothing of that, or something else: the one
-    of the Clock says "Time". On a slow computer the menu took half a second for the first question
-    of a process and a tenth for the next. So a thread asks it, once, and no look waits. Until it
-    has answered, and where it has no such application, the file gives the name."""
+    of the Clock says "Time". So it is with the Explorer, which is no package: its file says
+    "Windows Explorer", and the menu "File Explorer". On a slow computer the menu took half a second
+    for the first question of a process and a tenth for the next. So a thread asks it, once, and no
+    look waits. Until it has answered, and where it has no such application, the file gives the
+    name."""
 
     def __init__(self, handle: int, path: str) -> None:
         self.handle = handle        # Open, so that no other process gets the number of this one.
@@ -560,9 +566,12 @@ class Program:
         self.name = description(path) or self.file.rpartition(".")[0]
         self.asks: threading.Thread | None = None
         room, size = ctypes.create_unicode_buffer(130), c_uint32(130)   # No identifier is longer.
+        identity = EXPLORER if self.file.lower() == "explorer.exe" else ""
         if function("kernel32", "GetApplicationUserModelId", c_int, c_void_p, c_void_p, c_wchar_p)(
                 handle, byref(size), room) == 0:
-            self.asks = threading.Thread(target=self.ask, args=(room.value,), daemon=True)
+            identity = room.value
+        if identity:
+            self.asks = threading.Thread(target=self.ask, args=(identity,), daemon=True)
             self.asks.start()
 
     def ask(self, identity: str) -> None:

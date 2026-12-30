@@ -28,7 +28,7 @@ import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Collection, Iterator
+from typing import Iterable, Iterator
 from xml.parsers.expat import ExpatError
 
 from jobos import files, paths
@@ -190,18 +190,30 @@ def add(dirs: paths.Dirs, app: str, name: str) -> None:
     _write(dirs, person)
 
 
-def remove(dirs: paths.Dirs, name: str) -> None:
-    """Record every application of this name again from now on. Of JobOS's own the person's list
-    keeps the name.
+def remove(dirs: paths.Dirs, name: str, windows: Iterable[front.Window] = ()) -> list[Listed]:
+    """Record every application of this name again from now on, and return what the list had of
+    them. Of JobOS's own the person's list keeps the name.
+
+    An application has more names than the one on the list, and `add` is given any of them. So what
+    stands there under this name goes first, then what the system calls so, and then what `find`
+    has for it, with `windows`.
 
     Raises `ValueError` with a sentence where none is on the list, `Unreadable`, and `OSError` where
     the list cannot be written."""
     person = _read(settings_file(dirs))
-    kept = [one for one in person["add"] if one["name"].lower() != name.lower()]
-    own = [one.name for one in _merged(person).brought if one.name.lower() == name.lower()]
-    if not own and len(kept) == len(person["add"]):
+    found = _merged(person)
+    listed = (*found.brought, *found.added)
+    gone = [one for one in listed if one.name.lower() == name.lower()] \
+        or [one for one in listed if _is_called(one.app, name)]
+    if not gone:
+        apps = {one.app.lower() for one in find(name, windows)}
+        gone = [one for one in listed if one.app.lower() in apps]
+    if not gone:
         raise ValueError(f"{name} is not on the list of what is left out.")
-    _write(dirs, {**person, "add": kept, "remove": person["remove"] + own[:1]})
+    own = dict.fromkeys(one.name for one in gone if one in found.brought)
+    kept = [entry for entry, one in zip(person["add"], found.added) if one not in gone]
+    _write(dirs, {**person, "add": kept, "remove": [*person["remove"], *own]})
+    return gone
 
 
 def keep_titles(dirs: paths.Dirs, keep: bool) -> None:
@@ -374,29 +386,36 @@ def _said(value: object) -> bool:
 
 # -- how a name leads to an application ------------------------------------------------------------
 
-def find(name: str, windows: list[front.Window]) -> list[Listed]:
+def find(name: str, windows: Iterable[front.Window]) -> list[Listed]:
     """The applications of this name, which is compared without regard to case, from the first place
     that has it: JobOS's own list, also where the person has taken it off, then `windows`, those of
-    a look, and then what is installed. What the system calls an application is its name too, on
-    Windows without the ending of the file. The person has to choose where there is more than
-    one."""
+    a look, and then what is installed. What the system calls an application is its name too. The
+    person has to choose where there is more than one."""
     for place in (lambda: [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one],
                   lambda: [Listed(one.app, one.name) for one in windows if one.app],
                   _installed):
         found = {one.app.lower(): one for one in place()
-                 if name.lower() in (one.name.lower(), one.app.lower().removesuffix(".exe"))}
+                 if one.name.lower() == name.lower() or _is_called(one.app, name)}
         if found:
             return list(found.values())
     return []
 
 
+def _is_called(app: str, name: str) -> bool:
+    """Whether the system calls an application so. On Windows that is the file of its program, which
+    a person can name without the ending."""
+    return name.lower() in (app.lower(), app.lower().removesuffix(".exe"))
+
+
 def _installed() -> Iterator[Listed]:
     """What is installed on this computer, once for each name that it has there. Windows has no list
-    that leads from the name of an application to its program."""
+    that leads from the name of an application to its program, so there it is the Explorer alone."""
     if SYSTEM == "mac":
         yield from _bundles()
     elif SYSTEM == "linux":
         yield from _desktop_files()
+    else:
+        yield from _explorer()
 
 
 def _applications() -> list[Path]:
@@ -418,6 +437,19 @@ def _bundles() -> Iterator[Listed]:
             for name in (bundle.stem, said.get("CFBundleDisplayName"), said.get("CFBundleName")):
                 if _said(app) and _said(name):
                     yield Listed(app, name)
+
+
+def _explorer() -> Iterator[Listed]:
+    """The Explorer of Windows by its three names: the English one, what its file says, and what the
+    Start menu calls it in the language of Windows. The last is the one that its windows have
+    (`front_windows.Program`), so it is also the one for `explorer`."""
+    from jobos.client.recorder import front_windows
+
+    file = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
+    for name in ("File Explorer", front_windows.description(file),
+                 front_windows.in_the_menu(front_windows.EXPLORER)):
+        if name:
+            yield Listed("explorer.exe", name)
 
 
 def _desktop_places() -> list[Path]:

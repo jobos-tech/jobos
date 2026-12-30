@@ -5,9 +5,11 @@ The lists are in temporary directories. Neither the windows of this computer nor
 on it are looked at."""
 
 import importlib.resources
+import itertools
 import json
 import os
 import plistlib
+import re
 import runpy
 import sys
 import tempfile
@@ -21,7 +23,7 @@ from unittest import mock
 from jobos import files, paths
 from jobos.client import leave_out
 from jobos.client.leave_out import Listed
-from jobos.client.recorder import front, front_gnome, linux, modules
+from jobos.client.recorder import front, front_gnome, front_windows, linux, modules
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import test_recorder_change_of_files as recorder
@@ -185,6 +187,51 @@ class OfThePerson(Case):
         self.assertEqual(self.person(), {"add": [], "remove": ["Passwords"]})
         self.assertTrue({"org.example.passwords", "com.apple.passwords"}.isdisjoint(
             self.in_force()["apps"]))
+
+    def test_each_name_that_puts_an_application_on_the_list_takes_it_off_again(self):
+        """The list has one name of it, and the person can know another: what the system calls it,
+        what the Start menu does, or what it is called in another language."""
+        def window(app, name):
+            return [Window(app, name, "", (0, 0, 9, 9), False, False)]
+
+        calculator = "org.gnome.Calculator"
+        for system, windows, installed, names in (
+                ("windows", window("explorer.exe", "File Explorer"),
+                 [Listed("explorer.exe", name) for name in ("Windows Explorer", "File Explorer")],
+                 ("windows explorer", "Explorer", "explorer.exe", "File Explorer")),
+                ("linux", window("firefox_firefox", "Firefox"), [], ("firefox", "Firefox_Firefox")),
+                ("linux", [], [Listed(calculator, "Calculator"), Listed(calculator, "Rechner")],
+                 ("calculator", "Rechner", calculator)),
+                ("mac", window(SIGNAL, "Signal"), [Listed(SIGNAL, "Signal Desktop")],
+                 ("signal", "Signal Desktop", SIGNAL))):
+            self.on(system)
+            with mock.patch.object(leave_out, "_installed", return_value=installed):
+                for added, removed in itertools.product(names, repeat=2):
+                    with self.subTest(system, added=added, removed=removed):
+                        [one] = leave_out.find(added, windows)
+                        leave_out.add(self.dirs, one.app, one.name)
+                        self.assertEqual(leave_out.remove(self.dirs, removed, windows),
+                                         [Listed(one.app, one.name, "2026-03-14")])
+                        self.assertEqual(self.person(), {"add": [], "remove": []})
+
+    def test_what_stands_on_the_list_under_a_name_goes_before_what_the_system_calls_so(self):
+        """Otherwise more would be recorded than the person has asked for."""
+        self.on("windows")
+        for app, name in (("other.exe", "Explorer"), ("explorer.exe", "File Explorer")):
+            leave_out.add(self.dirs, app, name)
+        for left in (["File Explorer"], []):
+            leave_out.remove(self.dirs, "explorer")
+            self.assertEqual([one.name for one in leave_out.current(self.dirs).added], left)
+
+    def test_one_of_jobos_is_taken_off_by_what_the_system_calls_it(self):
+        self.on("linux")
+        for app in KEEPASSXC["linux"]:
+            with self.subTest(app):
+                self.assertEqual({one.name for one in leave_out.remove(self.dirs, app)},
+                                 {"KeePassXC"})
+                self.assertEqual(self.person()["remove"], ["KeePassXC"])
+                self.assertTrue(set(KEEPASSXC["linux"]).isdisjoint(self.in_force()["apps"]))
+                leave_out.add(self.dirs, app, "KeePassXC")
 
     def test_what_is_on_no_list_cannot_be_removed(self):
         leave_out.remove(self.dirs, "KeePassXC")
@@ -513,6 +560,25 @@ class Finding(Case):
                     self.assertEqual(leave_out.find(word, self.windows((app, name))),
                                      [Listed(app, name)], word)
 
+    def test_the_explorer_of_windows_has_three_names(self):
+        """In the Start menu, by which JobOS calls its windows, in its file and in English."""
+        self.on("windows")
+        menu, said = "Explorador de archivos", "Explorador de Windows"
+        self.enterContext(mock.patch.multiple(
+            front_windows, in_the_menu={"Microsoft.Windows.Explorer": menu}.__getitem__,
+            description=lambda path: said if re.fullmatch(r".+\W+explorer\.exe", path) else ""))
+        for windows in (self.windows(("explorer.exe", menu)), []):
+            for typed, name in ((menu, menu), (said, said), ("file explorer", "File Explorer"),
+                                ("Explorer", menu), ("EXPLORER.EXE", menu)):
+                with self.subTest(typed, open=bool(windows)):
+                    self.assertEqual(leave_out.find(typed.lower(), windows),
+                                     [Listed("explorer.exe", name)])
+        for gives, name in ((said, said), ("", "File Explorer")):
+            with self.subTest(name), mock.patch.multiple(
+                    front_windows, in_the_menu=lambda _: "", description=lambda _: gives):
+                self.assertEqual(leave_out.find("explorer", []), [Listed("explorer.exe", name)])
+                self.assertEqual(leave_out.find(menu, []), [], "a menu without it")
+
     def test_two_applications_with_one_name_are_both_found(self):
         self.assertEqual(
             leave_out.find("chat", self.windows(("org.one", "Chat"), ("org.two", "CHAT"))),
@@ -591,7 +657,9 @@ class Finding(Case):
         self.on("windows")
         there = [Listed("signal", "Signal")]
         with mock.patch.object(leave_out, "_bundles", return_value=there), \
-                mock.patch.object(leave_out, "_desktop_files", return_value=there):
+                mock.patch.object(leave_out, "_desktop_files", return_value=there), \
+                mock.patch.multiple(front_windows, in_the_menu=lambda _: "File Explorer",
+                                    description=lambda _: "Windows Explorer"):
             self.assertEqual(leave_out.find("Signal", []), [])
 
 
