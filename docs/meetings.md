@@ -127,8 +127,18 @@ The model comes from Hugging Face, where it is published, about 490 MB for `smal
 there, as after a change of the setting `model`, is downloaded for the first transcript. If that is
 cut off, the next transcript downloads what is missing. What had arrived of the large file then is
 not used again and not removed: a file of up to 480 MB, whose name ends in `.incomplete`, stays in
-the package's cache, `~/.cache/huggingface/hub`, until you delete it. JobOS does not look for a
-newer model. To have one fetched anew, remove the model's directory from that cache.
+the package's cache, `~/.cache/huggingface/hub`, until you delete it.
+
+JobOS does not look for a newer model. To have one fetched anew, remove the model's directory from
+that cache, such as `models--Systran--faster-whisper-small`. The large file of the model can lie
+beside it, below `blobs`, and `model.bin` in the directory is then a link to it. Such a file stays
+when the directory goes, takes nearly all of the room, and is used again for the next download of
+the same model. So remove it as well. On Linux and macOS this line says where it is, as long as the
+directory is there:
+
+```
+readlink -f ~/.cache/huggingface/hub/models--Systran--faster-whisper-small/snapshots/*/model.bin
+```
 
 One recording is heard at a time, in a process of its own at the lowest priority. Those of meetings
 that go on or have ended within the last hour come first, in the order in which they arrived. Every

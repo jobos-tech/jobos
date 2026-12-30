@@ -738,6 +738,64 @@ class SpeechModels(Ends):
             self.assertEqual(self.named(*options), [(str(place), "3.0 MB")], options)
         self.assertTrue((place / "blobs" / "1").exists())
 
+    def shared(self, place, number=0x42, size=4_000_000):
+        """Have the package keep a large file of a model as its newer versions do: once for the
+        whole cache, with a link to it in the directory of the model and one to that link."""
+        name = f"{number:02x}{'0' * 62}"
+        file = self.put(self.hub / "blobs" / name[:2] / name, size)
+        self.put(file.with_name(f"{name}.refs"))
+        own = place / "blobs" / f"of {number}"
+        os.symlink(Path("..", "..", *file.parts[-3:]), own)
+        (place / "snapshots" / name).mkdir(parents=True)
+        for one in (own.name, "1"):     # the small file in the directory has a link as well
+            os.symlink(Path("..", "..", "blobs", one), place / "snapshots" / name / one)
+        return file
+
+    def said(self):
+        """What the summary says of the models."""
+        return [line for line in self.group(self.ends(), "Not JobOS's, and left:")
+                if "model" in line]
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_file_that_lies_beside_the_directory_is_named_and_counted_too(self):
+        """Otherwise a person deletes the directory and keeps nearly all of it."""
+        self.server_is_here()
+        place = self.fetched("Systran--faster-whisper-small")
+        first = self.shared(place)
+        stays = "Another program can use it too, so it stays. If none does, delete that directory"
+        self.assertEqual(self.said(), [
+            f"The speech model for the words of calls is in {place}, and a part of it in {first}, "
+            f"7.0 MB together. {stays} and that file."])
+        other = self.shared(place, 0x7, 1_000_000)
+        self.assertEqual(self.said(), [
+            f"The speech model for the words of calls is in {place}, and parts of it in {other} "
+            f"and {first}, 8.0 MB together. {stays} and those files."])
+        self.assertTrue(first.exists() and other.exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_the_cache_can_be_on_another_disk(self):
+        """Its files are named where the person finds the cache, and not where that leads."""
+        self.server_is_here()
+        disk, self.hub = self.hub, self.tmp / "cache" / "hub"
+        disk.mkdir()
+        self.hub.parent.mkdir()
+        os.symlink(disk, self.hub)
+        with mock.patch.dict(os.environ, {"HF_HUB_CACHE": str(self.hub)}):
+            place = self.fetched("Systran--faster-whisper-small")
+            file = self.shared(place)
+            [said] = self.said()
+        self.assertIn(f" is in {place}, and a part of it in {file}, 7.0 MB together. ", said)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_what_a_link_leads_to_outside_of_the_cache_is_not_counted_and_not_named(self):
+        """Nor is a file that is not there any more."""
+        self.server_is_here()
+        place = self.fetched("Systran--faster-whisper-small")
+        for number, target in enumerate((self.put(self.tmp / "mine" / "model.bin", 5_000_000),
+                                         self.hub / "blobs" / "42" / "gone")):
+            os.symlink(target, place / "blobs" / f"to {number}")
+        self.assertEqual(self.named(), [(str(place), "3.0 MB")])
+
     def test_the_one_that_the_settings_name_is_named_as_well(self):
         for name, folder in (("medium", "Systran--faster-whisper-medium"),
                              ("acme/for-calls", "acme--for-calls")):

@@ -3182,10 +3182,32 @@ def _places_of_models(dirs: paths.Dirs) -> tuple[Path, ...]:
 def _speech_models(places: Iterable[Path]) -> list[str]:
     """Which of these models are there. One can be more than all that JobOS and uv have brought,
     and another program that uses such a model finds it at the same place."""
-    sizes = [(place, _size(_files_in(place))) for place in places]
-    return [f"The speech model for the words of calls is in {place}, {describe.size(size)}. "
-            "Another program can use it too, so it stays. If none does, delete that directory."
-            for place, size in sizes if size]
+    said = []
+    for place in places:
+        found = list(_files_in(place))
+        beside = _linked_beside(place, found)
+        if not (size := _size([*found, *beside])):
+            continue
+        where, those = f"{place}, {describe.size(size)}", ""
+        if beside:
+            part, those = (("a part", " and that file") if len(beside) == 1 else
+                           ("parts", " and those files"))
+            where = (f"{place}, and {part} of it in {_and(map(str, beside))}, "
+                     f"{describe.size(size)} together")
+        said.append(f"The speech model for the words of calls is in {where}. Another program can "
+                    f"use it too, so it stays. If none does, delete that directory{those}.")
+    return said
+
+
+def _linked_beside(directory: Path, found: Iterable[str]) -> list[Path]:
+    """The files to which the links among `found`, the files of a model's directory, lead within
+    the cache that holds the directory. The package that fetches the models can keep a large file
+    there once for all of them, and has only a link to it in the directory. What lies outside of
+    the cache is a person's own and not told."""
+    cache = directory.parent
+    ends = {Path(os.path.realpath(path)) for path in found if os.path.islink(path)}
+    return sorted(cache / one.relative_to(os.path.realpath(cache)) for one in ends
+                  if _inside(one, cache) and not _inside(one, directory) and one.is_file())
 
 
 def _item(text: str) -> str:
