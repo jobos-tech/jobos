@@ -503,7 +503,8 @@ class RealWriters(packaged.Case):
 
         The supervisor's clock stands still meanwhile (`recorders.Held`) and is moved to the
         boundary once the first files are ready for it. So nothing here depends on how long
-        this computer takes to start a program."""
+        this computer takes to start a program. ffmpeg would name the films by a clock that goes
+        on, so it is given their names."""
         clock, period = recorders.Held(S.now()), made.cfg["segment_seconds"]
         tracks, trouble = (ring.VIDEO, ring.AUDIO), []
 
@@ -528,7 +529,8 @@ class RealWriters(packaged.Case):
         saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         watcher = threading.Thread(target=watch)
         with mock.patch.object(S, "now", clock.now), \
-                mock.patch.object(S, "PASS_SECONDS", 0.5), recorders.patient():
+                mock.patch.object(S, "PASS_SECONDS", 0.5), recorders.patient(), \
+                mock.patch.object(S.Writer, "pattern", S.Writer.target):
             watcher.start()
             try:
                 self.assertEqual(made.run(), 0)

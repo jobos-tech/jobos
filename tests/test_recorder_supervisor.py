@@ -42,6 +42,13 @@ def put(root, track, start, size=10, mtime=None):
     return path
 
 
+def writes_since(writer, moment):
+    """Have `writer` be one whose programs have had a file open since that moment."""
+    writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
+    writer.segment_started_at = moment
+    writer.encoders = [(writer.proc, ring.segment_name(writer.prefix, moment))]
+
+
 def segment_files(root):
     return sorted(name for name in os.listdir(root) if ring.parse_name(name))
 
@@ -139,6 +146,8 @@ class Case(unittest.TestCase):
         # Which programs this computer has is no part of these tests: a name in the settings
         # stays a name, unless a test says where the program was found.
         self.enterContext(mock.patch.object(S.programs, "find", return_value=None))
+        # Nor is the ffmpeg of this computer asked for its version (`TheWordForTheRate`).
+        self.enterContext(mock.patch.object(S, "as_they_come", return_value=("-fps_mode", "vfr")))
 
     def defaults(self):
         with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
@@ -378,6 +387,7 @@ class WriterPasses(Case):
             self.processes.append(process)
             self.events.append("start")
             writer.proc, writer.feeder = process, None
+            writer.encoders.append((process, ring.segment_name(writer.prefix, S.now())))
             writer.started_at = writer.last_growth_at = writer.segment_started_at = S.now()
             writer.display_size_at_start = S.display_size(self.cfg["display"])
             writer.last_seen_bytes = writer.output_bytes()
@@ -504,12 +514,11 @@ class WriterPasses(Case):
     def test_both_writers_get_a_new_file_at_the_boundary(self):
         for name, prefix in (("video", "v"), ("audio", "a")):
             writer = S.Writer(name, prefix, self.cfg, self.logfh)
-            writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
-            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+            writes_since(writer, S.now() - 2 * self.cfg["segment_seconds"])
             self.assertTrue(writer.roll_due(), name)
-            writer.segment_started_at = S.now()
+            writes_since(writer, S.now())
             self.assertFalse(writer.roll_due(), name)
-            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+            writes_since(writer, S.now() - 2 * self.cfg["segment_seconds"])
             writer.proc.poll.return_value = 0       # a writer that ended has no file to end
             self.assertFalse(writer.roll_due(), name)
 
@@ -782,6 +791,9 @@ class Commands(Case):
         grab = ("-f x11grab -framerate 30 -draw_mouse 1 "
                 "-use_wallclock_as_timestamps 1 -i :7").split()
         out = "-flush_packets 1 -f matroska -cluster_time_limit 1000".split()
+        film = ("-fps_mode vfr -f segment -segment_time 1000000 -avoid_negative_ts disabled "
+                "-strftime 1 -segment_format_options "
+                "flush_packets=1:cluster_time_limit=1000").split()
         with mock.patch.object(S, "vaapi_usable", return_value=True):
             self.assertEqual(
                 video.video_command("v.mkv"),
@@ -789,7 +801,7 @@ class Commands(Case):
                 + ["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                           "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
                           "out_color_primaries=bt709:out_color_transfer=bt709"]
-                + "-c:v h264_vaapi -rc_mode CQP -qp 26 -bf 0 -g 150".split() + out + ["v.mkv"])
+                + "-c:v h264_vaapi -rc_mode CQP -qp 26 -bf 0 -g 150".split() + film + ["v.mkv"])
         video.encoder = "libx264"
         self.assertEqual(
             video.video_command("v.mkv"),
@@ -797,7 +809,7 @@ class Commands(Case):
             + ("-c:v libx264 -preset veryfast -crf 28 -g 150 -keyint_min 150 -pix_fmt yuv420p "
                "-vf scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv "
                "-colorspace bt709 -color_range tv -color_primaries bt709 -color_trc bt709").split()
-            + out + ["v.mkv"])
+            + film + ["v.mkv"])
         self.assertEqual(
             audio.audio_command("a.mkv"),
             base + ("-f pulse -use_wallclock_as_timestamps 1 -i far.monitor "
@@ -813,8 +825,8 @@ class Commands(Case):
         self.assertEqual(self.cfg["segment_seconds"], ring.PERIOD)
         for writer in writers:
             name = ring.segment_name(writer.prefix, T0)
-            # The pattern is for ffmpeg, which names the files it cuts; the supervisor names
-            # the others. Both give the ring's names.
+            # The pattern is for ffmpeg, which names the films and the files that it cuts; the
+            # supervisor names the others. Both give the ring's names.
             self.assertEqual(time.strftime(writer.pattern(), time.gmtime(T0)),
                              os.path.join(self.root, name))
             with mock.patch.object(S, "now", return_value=T0 + 0.9):
@@ -839,9 +851,8 @@ class Commands(Case):
         # One file, which the supervisor replaces on the clock, flushed with every packet so
         # that its growth shows.
         self.assertNotIn("-segment_atclocktime", command)
-        self.assertIn("-flush_packets", command)
-        self.assertEqual(os.path.dirname(command[-1]), self.root)
-        self.assertIsNotNone(ring.parse_name(os.path.basename(command[-1])))
+        self.assertIn("flush_packets=1:cluster_time_limit=1000", command)
+        self.assertEqual(command[-1], video.pattern())
         self.assertIsNone(video.feeder_command())
 
     def test_sound_is_two_titled_opus_streams_in_one_file(self):
@@ -1007,8 +1018,8 @@ class Encoder(Case):
         self.assertIn("hwupload,scale_vaapi=format=nv12", filters)
         self.assertIn("out_color_matrix=bt709", filters)
         self.assertNotIn("libx264", command)
-        self.assertEqual(command[-7:], ["-flush_packets", "1", "-f", "matroska",
-                                        "-cluster_time_limit", "1000", "v.mkv"])
+        self.assertEqual(command[-3:], ["-segment_format_options",
+                                        "flush_packets=1:cluster_time_limit=1000", "v.mkv"])
 
     def test_auto_tests_once_and_keeps_what_works(self):
         writer = self.writer("auto")
@@ -1292,8 +1303,10 @@ class CaptureSeam(Case):
         video, audio = made.writers
         base = "ffmpeg -hide_banner -loglevel error -nostdin -y".split()
         out = "-flush_packets 1 -f matroska -cluster_time_limit 1000".split()
-        self.assertEqual(video.video_command("v.mkv"),
-                         base + "-f rawvideo -i - -c:v fake264".split() + out + ["v.mkv"])
+        self.assertEqual(video.video_command("v.mkv"), base + (
+            "-f rawvideo -i - -c:v fake264 -fps_mode vfr -f segment -segment_time 1000000 "
+            "-avoid_negative_ts disabled -strftime 1 -segment_format_options "
+            "flush_packets=1:cluster_time_limit=1000 v.mkv").split())
         self.assertEqual(video.encoder, "fake264")
         self.assertEqual(
             audio.audio_command("a.mkv"),
@@ -1352,6 +1365,7 @@ class CaptureSeam(Case):
         for writer in made.writers:
             writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
             writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+        writes_since(video, S.now() - 2 * self.cfg["segment_seconds"])
         self.assertEqual((video.roll_due(), audio.roll_due()), (True, False))
         made.capture.lasting = ("video", "audio")
         self.assertEqual((video.roll_due(), audio.roll_due()), (False, False))
@@ -1554,7 +1568,7 @@ class CaptureSeam(Case):
         self.assertEqual(feeder.kwargs["stdout"], subprocess.PIPE)
         self.assertIs(feeder.kwargs["stderr"], made.logfh)
         self.assertEqual(encoder.args[0], "ffmpeg")
-        self.assertEqual(encoder.args[-1], os.path.join(self.root, ring.segment_name("v", T0)))
+        self.assertEqual(encoder.args[-1], video.pattern(), "ffmpeg names the film")
         self.assertIs(encoder.kwargs["stdin"], feeder.stdout)
         # The supervisor keeps no end of the pipe.
         feeder.stdout.close.assert_called_once_with()

@@ -73,7 +73,8 @@ class Asked(listening.WhatTheRecorderDoes):
         """The programs that were started last have begun their files."""
         for writer in self.made.writers:
             if writer.alive():
-                recorders.put(self.root, writer.prefix, int(writer.started_at), mtime=self.t)
+                _program, earliest = writer.encoders[-1]
+                recorders.put(self.root, writer.prefix, ring.parse_name(earliest)[1], mtime=self.t)
 
 
 for _name in dir(listening.WhatTheRecorderDoes):    # which are run in their own class
@@ -307,12 +308,22 @@ class OfAStillScreen(Asked):
                 self.assertIsNot(self.film.ahead[one], ahead[one])
                 self.assertEqual((self.film.proc, self.film.feeder), self.before)
         self.assertEqual(self.film.goes_on_until, T0 + 60 + 65, "which begins no new wait")
+        self.assertEqual(self.made.capture.exits, [],
+                         "the module for Wayland would take the share from the film")
         # Where they end again and again there is one start in each pass, and none in between.
         self.film.ahead[0].poll.return_value = 1
         self.one_pass()
         self.film.ahead[0].poll.return_value = 1
         self.film.writing(self.made.listing())
         self.assertEqual(self.one_wait(), S.PASS_SECONDS)
+
+    def test_another_cut_later_has_a_wait_of_its_own(self):
+        self.rests(66, self.goes_on)
+        self.assertIsNone(self.film.ahead)
+        self.film.cut = True
+        self.one_pass()
+        self.assertIsNotNone(self.film.ahead)
+        self.assertEqual(self.film.goes_on_until, self.t + 65)
 
     def test_a_pause_ends_both(self):
         self.one_pass(sig="")
@@ -356,16 +367,18 @@ class OfAStillScreen(Asked):
         self.assertIsNot(sound.proc, before)
         self.assertIsNone(sound.ahead)
         del self.made.capture.first_picture_seconds
-        self.t += 2
+        self.t = self.film.goes_on_until + 2
         self.one_pass()
+        self.begins_with(int(self.t) - T0)
+        self.t += 2
         before, self.film.cut = self.film.proc, True
         self.one_pass()
         self.assertIsNot(self.film.proc, before)
         self.assertIsNone(self.film.ahead)
 
 
-class OfFilesThatTheRecorderNames(Asked):
-    """As on X11 and on Windows. Such a file is there before its first picture."""
+class OfFilesThatHaveProgramsOfTheirOwn(Asked):
+    """As on X11 and on Windows."""
 
     lasting = ()
 

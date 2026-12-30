@@ -72,6 +72,7 @@ class Recorded(support.Computer):
                 (S, "time", clock), (S, "now", self.clock.time), (S, "WINDOWS", False),
                 (S, "process_start", lambda pid: "a start"),
                 (S.programs, "find", lambda name: None), (S.subprocess, "Popen", self.launch),
+                (S, "as_they_come", lambda ffmpeg: ("-fps_mode", "vfr")),
                 (S, "capture_module", lambda: SimpleNamespace(Capture=recorders.FakeCapture)),
                 (leave_out_cli, "in_the_status", lambda *_asked: []),
                 (autostart, "runs", lambda role: role == "client"),
@@ -86,7 +87,7 @@ class Recorded(support.Computer):
         if command[0] == "feeder":
             return shared.Feeder()
         self.encoders.append(Encoder(command[-1], self.clock.time))
-        track, _start = ring.parse_name(os.path.basename(command[-1]))
+        track, _start = ring.parse_name(self.encoders[-1].path.name)
         self.encoders[-1].hangs = track == ring.VIDEO
         return self.encoders[-1]
 

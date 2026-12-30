@@ -37,6 +37,7 @@ import argparse
 import contextlib
 import ctypes
 import errno
+import functools
 import importlib
 import json
 import os
@@ -109,6 +110,23 @@ FLUSHED = ("-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000
 and a Matroska cluster holds one second at most. A low-bitrate stream otherwise sits in the
 muxer for a long time, and a file that does not grow is taken for a writer that is stuck."""
 
+NAMED = ("-f", "segment", "-segment_time", "1000000", "-avoid_negative_ts", "disabled",
+         "-strftime", "1", "-segment_format_options", "flush_packets=1:cluster_time_limit=1000")
+"""How a film is written that ffmpeg does not cut: as promptly as `FLUSHED` has it, into one file
+that ffmpeg names itself, by the second in which it opens it (`Writer.pattern`).
+
+It opens the film once it has the first picture, and that picture is time zero of the film. Every
+question about a moment is answered by the name and the time in the film together. A name that was
+given at the start of the programs would be too early, for the whole film, by the time that the
+source took for its first picture. As a rule that is less than a second. On a busy computer it is
+some seconds, and while Windows shows a question of its own no picture comes at all.
+
+The first number is the time after which ffmpeg would begin another file, eleven days. The word
+behind it is for x264, which stores some pictures ahead of others: the first one is to be decoded
+before it is shown. By itself ffmpeg would move the whole film until no time of decoding is
+negative, which is by two pictures: 0.2 seconds at ten pictures a second, and two seconds on a
+screen that stands still."""
+
 CUT_BEHIND_SECONDS = 0.05
 """How long after a period's boundary ffmpeg begins the next file, where it cuts the files
 itself.
@@ -146,6 +164,12 @@ could begin its first file in the second in which the old one makes its cut, and
 one file. The old one is told to end `BEGINS_SECONDS` later at the latest, and has ended eight
 seconds after that (`Writer._stop_pair`). After the boundary the cut of the sound has this long to
 be made (`Writer.cut_missed`)."""
+
+GOES_ON_SECONDS = ring.LATE_SECONDS - 1
+"""How far past the end of its period a film goes on at the most while the next one has no picture
+(`Writer._next_file`). The server finds no picture of a film that lies further behind that end than
+`ring.LATE_SECONDS`, and a deletion leaves it. The second between the two is for the pass that ends
+the film."""
 
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
@@ -602,6 +626,25 @@ def remove_left_status(cfg: dict) -> None:
             files.remove(os.path.join(default, "status.json"))
 
 
+@functools.cache
+def as_they_come(ffmpeg: str) -> tuple[str, str]:
+    """The words by which this ffmpeg writes each picture once, with the time that it has.
+
+    Into a file that it is given by name it does so by itself. Where it names the film (`NAMED`),
+    it would repeat pictures until they come at a fixed rate: of a still screen a thousand a second,
+    as fine as the times are. ffmpeg 5.1 gave the option another name, 9 no longer knows the old
+    one, and distributions with an older one are in use. One that does not say its version is taken
+    for a newer one."""
+    try:
+        said = subprocess.run([ffmpeg, "-version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, errors="replace", timeout=30, **shared.HIDDEN).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    library = re.search(r"^libavutil +(\d+)\. *(\d+)\.", said, re.MULTILINE)
+    older = library and (int(library[1]), int(library[2])) < (57, 28)
+    return "-vsync" if older else "-fps_mode", "vfr"
+
+
 def vaapi_usable(cfg: dict, recorded: Callable[[], str] = lambda: "") -> bool:
     """Whether H.264 can be encoded through VA-API here: one short test encode, and then one of the
     size that `recorded` names as `WxH`, unless it knows none.
@@ -857,9 +900,11 @@ class Writer:
         # that can go on does.
         self.cut = False
         # The programs of the next file while they have no picture for it and the present file goes
-        # on, and until when it does (`_next_file`).
+        # on, until when it does (`_next_file`), and what `started_at` and `segment_started_at`
+        # are for them.
         self.ahead: tuple[subprocess.Popen, subprocess.Popen | None] | None = None
         self.goes_on_until = 0.0
+        self.ahead_since = 0.0, 0.0
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
         self.encoder: str | None = None
@@ -873,8 +918,11 @@ class Writer:
         self.display_size_at_start: str | None = None
         # The encoders that were started and have not ended, the oldest first, each with the
         # name of its file. For one that cuts its files itself it is the earliest name that the
-        # first of them can have.
+        # first of them can have, and so it is for a film until that is there (`_find_film`).
         self.encoders: list[tuple[subprocess.Popen, str]] = []
+        # The encoder whose film is not there yet, with the files of the track that were there
+        # when it was started.
+        self.unnamed: tuple[subprocess.Popen, set[str]] | None = None
 
     # -- commands --------------------------------------------------------------------------
 
@@ -991,10 +1039,10 @@ class Writer:
         return [self.cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
 
     def video_command(self, target: str | None = None) -> list[str]:
-        """The video encoder's command. It writes `target`, or the file named by the present
-        second, unless ffmpeg cuts this writer's files itself."""
+        """The video encoder's command. It writes `target`, or a film that ffmpeg names
+        (`NAMED`), unless ffmpeg cuts this writer's files itself."""
         cfg = self.cfg
-        out = [*FLUSHED, target or self.target()]
+        out = [*NAMED, target or self.pattern()]
         given = self.capture.video_arguments() if self.capture else None
         self.grabs_display = not given
         if given:
@@ -1002,7 +1050,10 @@ class Writer:
             self.encoder, arguments = given
             if self.cut_by_ffmpeg():
                 out = self._segment_args()
+            elif not {"-fps_mode", "-vsync"} & set(arguments):
+                out = [*as_they_come(cfg["ffmpeg"]), *out]
             return self._ffmpeg() + arguments + out
+        out = [*as_they_come(cfg["ffmpeg"]), *out]
         fps = cfg["fps"]
         gop = str(int(cfg["gop_seconds"] * fps))
         grab = ["-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
@@ -1060,8 +1111,12 @@ class Writer:
         with the `feeder` of the encoder before it, which goes on."""
         self.renew = self.cut = False
         self.ended = ""
+        names = self.names_its_film()
+        if names:
+            self._await_a_name()
+        there = set(self._track()) if names else set()
         target = self.target()
-        command = self.video_command(target) if self.name == "video" else self.audio_command(target)
+        command = self.video_command() if self.name == "video" else self.audio_command(target)
         feed = None if feeder else self.feeder_command()
         self.feeder = feeder
         if feed:
@@ -1073,6 +1128,7 @@ class Writer:
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(), **CHILD)
             self.encoders.append((self.proc, os.path.basename(target)))
+            self.unnamed = (self.proc, there) if names else None
         finally:
             if self.feeder and not self.feeder_goes_on():
                 # The pipe is the encoder's now. Without a copy here, a feeder whose encoder
@@ -1140,17 +1196,21 @@ class Writer:
 
     def roll_due(self, listing: Listing | None = None) -> bool:
         """Whether this writer is to begin a file with new programs: `renew` or `cut` asks for it,
-        or the wall clock has passed a period's boundary since the file was opened. ffmpeg cuts the
-        files of a writer that lasts on the same boundaries, so there it is only where that cut has
-        not been made."""
+        or the wall clock has passed a period's boundary since the file was opened. A film without
+        a picture so far is not open: it gets its name with the first one. ffmpeg cuts the files of
+        a writer that lasts on the same boundaries, so there it is only where that cut has not been
+        made."""
         if not self.alive():
             return False
         if self.renew or self.cut:
             return True
         if self.cut_by_ffmpeg():
             return self.name == "audio" and self.cut_missed(listing)
+        if self.ahead:
+            return False        # the next film has its programs already
         period = self.cfg["segment_seconds"]
-        return int(now() // period) != int(self.segment_started_at // period)
+        began = self.began(listing) if self.names_its_film() else self.segment_started_at
+        return began is not None and int(now() // period) != int(began // period)
 
     def cut_missed(self, listing: Listing | None = None) -> bool:
         """Whether an ffmpeg that cuts the files of the sound still writes one of an earlier
@@ -1169,19 +1229,22 @@ class Writer:
     def began(self, listing: Listing | None = None) -> int | None:
         """The second in the name of the file that this writer has open, None where it has none."""
         name = self.writing(listing or Listing(self.cfg["root"], [self.prefix]))
+        if self.names_its_film():
+            # An older encoder that could not be ended can still have its film open.
+            name = None if self._waits(self.proc) else dict(self.encoders).get(self.proc)
         return ring.parse_name(name)[1] if name else None
 
     def may_overlap(self, listing: Listing | None = None) -> bool:
         """Whether the next encoder may begin its file while this one still writes.
 
-        The supervisor names the file of an encoder that writes one, so it may. An encoder that
-        cuts its files itself names them itself, by the second in which it begins each. The next
-        one may be started beside it only where the two cannot begin a file in the same second:
-        this one has made its cut for the present period, in an earlier second, and the next cut
-        is more than `NEAR_A_CUT_SECONDS` away.
+        An encoder that writes one file has its name already, so it may; and where ffmpeg names
+        that file, it may once it is there. An encoder that cuts its files itself names them itself,
+        by the second in which it begins each. The next one may be started beside it only where the
+        two cannot begin a file in the same second: this one has made its cut for the present
+        period, in an earlier second, and the next cut is more than `NEAR_A_CUT_SECONDS` away.
         """
         if not self.cut_by_ffmpeg():
-            return True
+            return not self.names_its_film() or self.began(listing) is not None
         t, period, began = now(), self.cfg["segment_seconds"], self.began(listing)
         return (began is not None and t // period * period <= began < int(t)
                 and period - t % period > NEAR_A_CUT_SECONDS)
@@ -1216,7 +1279,8 @@ class Writer:
     def writing(self, listing: Listing) -> str | None:
         """The name of the file of this track that an encoder has open, None where none has one.
         The uploader goes by it: whatever began before that file is finished, and that file is
-        not (`jobos.ring.closed`).
+        not (`jobos.ring.closed`). A film without a picture so far stands there by the second in
+        which its encoder was started.
 
         At a change of files two encoders run, and the file is that of the older one until it
         has ended, also where it could not be ended in time (`_stop_pair`). Where ffmpeg cuts the
@@ -1225,11 +1289,12 @@ class Writer:
         can have begun. `listing` is the pass's read of the ring.
         """
         self.encoders = [one for one in self.encoders if one[0].poll() is None]
+        begun = [os.path.basename(path) for path, *_ in listing.segments(self.prefix)]
+        self._find_film(begun)
         if not self.encoders:
             return None
         (_encoder, name), later = self.encoders[0], self.encoders[1:2]
         if self.cut_by_ffmpeg():
-            begun = (os.path.basename(path) for path, *_ in listing.segments(self.prefix))
             return max((one for one in begun if one >= name
                         and all(one < next_name for _encoder, next_name in later)), default=None)
         return name
@@ -1238,12 +1303,48 @@ class Writer:
         """Whether the encoder that was started last has a file in the ring by now."""
         if not self.encoders:
             return False
-        _encoder, name = self.encoders[-1]
+        encoder, name = self.encoders[-1]
+        there = self._track()
+        if self.names_its_film():
+            self._find_film(there)
+            return not self._waits(encoder)
+        return any(one >= name for one in there)
+
+    def names_its_film(self) -> bool:
+        """Whether each encoder of this writer writes one film and names it itself (`NAMED`)."""
+        return self.name == "video" and not self.cut_by_ffmpeg()
+
+    def _track(self) -> list[str]:
+        """The names of this track's files as they are in the ring now."""
         try:
-            return any(one >= name for one in os.listdir(self.cfg["root"])
-                       if one.startswith(f"{self.prefix}-"))
+            names = os.listdir(self.cfg["root"])
         except OSError:
-            return False
+            return []
+        return [name for name in names
+                if name.startswith(f"{self.prefix}-") and ring.parse_name(name)]
+
+    def _waits(self, encoder: subprocess.Popen | None) -> bool:
+        """Whether that encoder has no film so far, as the last look has found (`_find_film`)."""
+        return bool(self.unnamed) and self.unnamed[0] is encoder
+
+    def _find_film(self, there: list[str]) -> None:
+        """Take the name of a film that is not known so far (`unnamed`) from the names of this track
+        that are `there`. It is the one that was not there before its encoder was started, because
+        nothing else writes films into the ring. That holds also where the clock was set back and
+        the ring has files that are named by a later second."""
+        found = set(there) - self.unnamed[1] if self.unnamed else None
+        if found:
+            encoder, self.unnamed = self.unnamed[0], None
+            self.encoders = [(one, min(found) if one is encoder else name)
+                             for one, name in self.encoders]
+
+    def _await_a_name(self) -> None:
+        """Wait until no file of this track has the name of the present second, for a second at the
+        most: the film that begins now could begin in this second still and would replace it."""
+        for _ in range(20):
+            if not os.path.exists(self.target()):
+                return
+            time.sleep(0.05)
 
     def await_file(self) -> None:
         """Wait until the encoder that was started last has begun its file, for `BEGINS_SECONDS`
@@ -1267,19 +1368,14 @@ class Writer:
 
         The new programs begin their file before the old ones are ended (`await_file`): closing
         first would lose all of the time that new programs take to start. So the two files overlap,
-        by less than a second as a rule, and a reader joins them there. Some of the source is in
-        neither file where the new programs take longer than that wait, and where only one program
-        at a time can read it. A module whose source is like that names its writers in `lasting`.
-
-        A desktop can give a new reader of the screen its first picture only when something on it
-        changes. Its module says so by `first_picture_seconds`. For so long the first film goes on
-        in its programs until the next ones have a picture (`_go_over`). Nothing else waits for
-        that: what the person has just asked to leave out is not recorded for another minute.
+        by less than a second as a rule, and a reader joins them there. Where the new programs have
+        no picture after that wait, the film goes on in the old ones until they have one
+        (`_may_go_on_until`, `_go_over`). Some of the source is in neither file where they take
+        longer than that, and where only one program at a time can read it. A module whose source is
+        like that names its writers in `lasting`.
         """
         self._give_up_the_next()
         proc, feeder = self.proc, self.feeder
-        late = (getattr(self.capture, "first_picture_seconds", 0)
-                if self.name == "video" and self.cut and not self.renew else 0)
         self._account_segment(proc)
         self.encoder_failures = 0       # this one ran until now
         if self.cut_by_ffmpeg() and not self.cut:
@@ -1296,22 +1392,43 @@ class Writer:
                 self.restarts -= 1      # a new file is not a restart
             return
         overlap = self.may_overlap(listing)
+        until = self._may_go_on_until(listing) if overlap else 0.0
         if not overlap:
             self._stop_pair(proc, feeder)
+        since = self.started_at, self.segment_started_at
         self.start()
         self.restarts -= 1
         if overlap:
             self.await_file()
-            if late and not self.begun():
+            if until > now() and not self.begun():
                 self.ahead = self.proc, self.feeder
+                self.ahead_since = self.started_at, self.segment_started_at
                 self.proc, self.feeder = proc, feeder
-                if self.goes_on_until <= now():
-                    self.goes_on_until = now() + late
+                self.started_at, self.segment_started_at = since
+                if self.goes_on_until != until:
+                    self.goes_on_until = until
                     log(self.logfh, f"{self.name}: the next file has no picture yet; this one goes "
-                                    f"on for up to {late} s")
+                                    f"on for up to {round(until - now())} s")
                 return
             self._stop_pair(proc, feeder)
         self._heard_of_its_end(feeder)
+
+    def _may_go_on_until(self, listing: Listing | None) -> float:
+        """Until when the present file may go on while the next one has no picture. A moment that is
+        past says that it ends after the short wait all the same.
+
+        A film may go on for as long as the server looks for pictures of it (`GOES_ON_SECONDS`).
+        Where ffmpeg cuts the films, it waits only for a cut that is asked for: a desktop can give a
+        new reader of the screen its first picture only when something on it changes, and its module
+        says by `first_picture_seconds` for how long that may be. Nothing waits where other programs
+        are asked for: what the person has just asked to leave out is not recorded for longer."""
+        if self.name != "video" or self.renew:
+            return 0.0
+        if self.names_its_film():
+            return ring.period_end(self.began(listing)) + GOES_ON_SECONDS
+        if self.goes_on_until > now():
+            return self.goes_on_until       # programs that are started again begin no new wait
+        return now() + getattr(self.capture, "first_picture_seconds", 0)
 
     def _heard_of_its_end(self, feeder: subprocess.Popen | None) -> None:
         # The old feeder can tell only now that the person has stopped the recording, where the
@@ -1325,22 +1442,44 @@ class Writer:
         """Whether the programs of the next file (`ahead`) run."""
         return bool(self.ahead) and all(one is None or one.poll() is None for one in self.ahead)
 
+    def goes_over(self) -> bool:
+        """Whether the next pass goes over to them: they have begun it, or the present film has gone
+        on for as long as it can be found (`GOES_ON_SECONDS`)."""
+        return bool(self.ahead) and (self._runs_ahead() and self.begun() or (
+            not self.cut_by_ffmpeg() and now() >= self.goes_on_until))
+
     def _go_over(self) -> None:
-        """Go over to the programs of the next file (`ahead`) once they have begun it, and end those
-        of the present one. Where one of them has ended, they are started again: a feeder can give
-        itself less time for its first picture. They are given up once they have had long enough,
-        and close to the end of the period, where ffmpeg closes the file by itself and both could
-        begin one in that second."""
-        t, period, runs = now(), self.cfg["segment_seconds"], self._runs_ahead()
-        if runs and self.begun():
+        """Go over to the programs of the next file (`ahead`) once it is time (`goes_over`), and end
+        those of the present one. They are given up once they have had long enough, and close to the
+        end of the period: that closes the file as well, and where ffmpeg does it, both could begin
+        one in that second.
+
+        Where one of them has ended, they are started again: a feeder can give itself less time for
+        its first picture. The module hears how they ended, so that it can try another way. It does
+        not where its programs last: it would open its source anew, from which the present ones
+        still read."""
+        t, period = now(), self.cfg["segment_seconds"]
+        if self.goes_over():
             proc, feeder = self.proc, self.feeder
-            (self.proc, self.feeder), self.ahead = self.ahead, None
+            self._take_the_next()
             self._stop_pair(proc, feeder)
             self._heard_of_its_end(feeder)
         elif t >= self.goes_on_until or period - t % period <= NEAR_A_CUT_SECONDS:
             self._give_up_the_next()
-        elif not runs:
+        elif not self._runs_ahead():
+            if not self.cut_by_ffmpeg():
+                present = self.proc, self.feeder, self.started_at, self.segment_started_at
+                self._take_the_next()
+                self.over()
+                log(self.logfh, f"{self.name}: the programs of the next file have ended "
+                                f"({self.ended}), and are started again")
+                self.proc, self.feeder, self.started_at, self.segment_started_at = present
             self.cut = True
+
+    def _take_the_next(self) -> None:
+        """Have the programs of the next file (`ahead`) as those of this writer."""
+        (self.proc, self.feeder), self.ahead = self.ahead, None
+        self.started_at, self.segment_started_at = self.ahead_since
 
     def _give_up_the_next(self) -> None:
         ahead, self.ahead = self.ahead, None
@@ -1371,6 +1510,8 @@ class Writer:
             return self._state("waiting")
         if self.ahead:
             self._go_over()
+            if self.stopped():      # an end was the person's word
+                return self._state("waiting")
         if self.roll_due(listing):
             self._next_file(listing)
         self.silent_since = self.silent_since or t      # until its file is seen to grow
@@ -1997,7 +2138,8 @@ class Ring:
         awaited = [writer for writer, named in known if named is not None
                    and named < max((name for _encoder, name in writer.encoders), default="")]
         for waited in range(int(seconds * 4)):
-            if (self.stop_flag or waited and any(writer.begun() for writer in awaited)
+            if (self.stop_flag or waited and (film.goes_over()
+                                              or any(writer.begun() for writer in awaited))
                     or self.look()):
                 return
             time.sleep(0.25)

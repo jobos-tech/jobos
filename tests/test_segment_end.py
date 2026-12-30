@@ -62,12 +62,13 @@ class Feeder(recorders.Process):
 
 
 class Encoder(recorders.Process):
-    """An ffmpeg that writes one file. It makes the file when it starts. Told to end, it goes on
-    until the test lets it finish, and then writes the end of the file."""
+    """An ffmpeg that writes one file. It makes the file when it starts, and names it by that second
+    where `path` is a pattern. Told to end, it goes on until the test lets it finish, and then writes
+    the end of the file."""
 
     def __init__(self, path, clock):
         super().__init__()
-        self.path, self.clock = Path(path), clock
+        self.path, self.clock = Path(time.strftime(path, time.gmtime(clock()))), clock
         self.write(BEGINNING)
 
     def write(self, data):

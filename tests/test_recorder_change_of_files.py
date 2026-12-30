@@ -69,6 +69,9 @@ class InTheLoop(at_the_sign.MacOSInTheRecordersLoop):
 
     def popen(self, command, **options):
         self.programs.append(Program(command))
+        if command[-1].endswith(S.Writer.pattern(self.made.writers[0])) \
+                and "-segment_atclocktime" not in command:
+            shared.put(self.cfg["root"], "v", self.now)     # its first picture comes at once
         self.programs[-1].reads = options.get("stdin")
         self.starts()
         return self.programs[-1]
@@ -87,6 +90,8 @@ class InTheLoop(at_the_sign.MacOSInTheRecordersLoop):
             if seconds == 0.25:
                 happens.pop(0)()
                 self.made.stop_flag = not happens
+            elif seconds == 0.05:       # a film waits for a second of its own
+                self.now += seconds
             else:
                 self.assertEqual(seconds, S.STOP_LOOK)
                 self.waits += 1

@@ -153,8 +153,9 @@ class Words(Case):
         for word in ("-f", "-framerate", "-draw_mouse", "-i"):
             self.assertEqual(words[words.index(word) + 1], alone[alone.index(word) + 1])
         self.assertEqual(words[words.index("-video_size") + 1], "1367x769")
-        # ffmpeg has that word only since its release 5.1.
-        for told in (words, self.writers()[0].video_command("v.mkv")):
+        # ffmpeg has that word only since its release 5.1. The supervisor adds the one that the
+        # ffmpeg here knows.
+        for told in (words, self.writers()[0].capture.video_arguments()[1]):
             self.assertNotIn("-fps_mode", told)
 
     def test_an_encoder_that_fails_gives_way_in_both_programs(self):
