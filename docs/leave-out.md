@@ -247,7 +247,9 @@ jobos client leave-out extension off
 
 It counts from your next login on, because GNOME looks for new extensions only then. Until then the
 recording is as before, and your password manager is recorded like everything else. `jobos client
-leave-out` and `jobos client status` say so for as long as that is so.
+leave-out` and `jobos client status` say so for as long as that is so. With the extension JobOS also
+notes [which window is in front](#what-is-noted-of-the-windows). The setup says that where it offers
+the extension, and so does the first of these lines.
 
 With the extension the whole picture is plain gray while any part of a window of the application can
 be seen. The gray begins with the window and ends one to two seconds after it. A window that is

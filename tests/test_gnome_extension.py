@@ -283,12 +283,19 @@ class WhatAPersonIsTold(Gnome, commands.Computer):
         self.assertEqual(leave_out.asked(self.dirs), ("plain", front.sentences("plain", True)))
 
     def test_the_command_installs_it(self):
-        self.assertEqual(self.flat("extension", "on"), SAID["waits"])
+        """And says that the log of the windows comes with it, which begins without another word."""
+        log = ("With it JobOS also notes which window is in front, with its title, and `jobos "
+               "client leave-out titles off` has it note the application alone.")
+        self.assertEqual(self.flat("extension", "on"), f"{SAID['waits']} {log}")
         self.assertEqual(gnome_extension.state(), "waits")
         self.logs_in()
         self.ran()
-        self.assertIn("GNOME tells JobOS the open windows.", self.flat("extension", "on"))
+        self.assertEqual(self.flat("extension", "on"), "GNOME tells JobOS the open windows. `jobos "
+                         f"client leave-out` says what is left out. {log}")
         self.assertEqual(self.ran(), [])
+        leave_out.keep_titles(self.dirs, False)
+        self.assertTrue(self.flat("extension", "on").endswith(
+            f"With it {leave_out_cli.NOTED[False]}"))
 
     def test_and_takes_it_away(self):
         self.assertIn("not installed", self.flat("extension", "off"))

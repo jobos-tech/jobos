@@ -313,10 +313,13 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
                gnome_extension.SENTENCES["missing"])
         return 0
     is_now = was if was == "runs" else gnome_extension.install()
-    if is_now != "runs":
+    if is_now not in ("runs", "waits"):
         _print(gnome_extension.SENTENCES[is_now])
-        return 0 if is_now == "waits" else 1
-    _print("GNOME tells JobOS the open windows. `jobos client leave-out` says what is left out.")
+        return 1
+    # The log of the windows begins with the extension, and nothing else says so at that time.
+    _print(gnome_extension.SENTENCES["waits"] if is_now == "waits" else
+           "GNOME tells JobOS the open windows. `jobos client leave-out` says what is left out.",
+           *(f"With it {sentence}" for sentence in noted(dirs)))
     return 0
 
 
