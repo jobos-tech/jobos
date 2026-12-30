@@ -22,6 +22,12 @@ LATE = ring.LATE_SECONDS
 DAY = 24 * 3600
 
 
+def as_sent(stretch: Stretch) -> dict:
+    """A stretch as a request has it."""
+    return {"from": stretch.first, "to": stretch.last, "rows": [list(row) for row in stretch.rows],
+            "untouched": [list(time) for time in stretch.untouched]}
+
+
 class Case(front_case.Case):
     def recorded(self, *spans, client=None, track: str = ring.VIDEO) -> list[str]:
         """Have the server take a recording for each `(start, end)`, in seconds after `T0`. The end
@@ -219,9 +225,9 @@ class TheLogComesLate(Case):
     def post(self, *stretches, client=None):
         """One request with these stretches, each of which counts as taken."""
         name = (client or self.client).name
-        self.assertEqual(self.ask("POST", "/v1/front", self.tokens[name], {"stretches": [
-            {"from": one.first, "to": one.last, "rows": [list(row) for row in one.rows]}
-            for one in stretches]}), (200, {"taken": len(stretches)}))
+        self.assertEqual(self.ask("POST", "/v1/front", self.tokens[name],
+                                  {"stretches": list(map(as_sent, stretches))}),
+                         (200, {"taken": len(stretches)}))
 
     def setUp(self):
         super().setUp()
@@ -510,8 +516,8 @@ class TheDays(Case):
 
     def test_what_is_past_them_when_it_comes_is_not_kept_until_the_next_pass(self):
         self.listening()
-        body = {"stretches": [{"from": T0 + at, "to": T0 + at + 300,
-                               "rows": [[T0 + at, *SHEET], [T0 + at + 100, *MAIL]]}
+        body = {"stretches": [as_sent(self.log((at, SHEET), (at + 100, MAIL), start=at,
+                                               end=at + 300, untouched=[(at, at + 300)]))
                               for at in (0, 300, 600)]}
         self.now = T0 + 30 * DAY + 450
         for keep_days, kept in ((30, [(450, 600, M), (600, 700, S), (700, 900, M)]),
@@ -522,6 +528,76 @@ class TheDays(Case):
                 self.assertEqual(self.ask("POST", "/v1/front", self.tokens["laptop"], body),
                                  (200, {"taken": 3}))
                 self.assertEqual(self.kept(), kept)
+                self.assertEqual(self.untouched(), [(kept[0][0], 900)])
+
+    def test_they_count_for_the_times_in_which_nobody_touched_the_computer_too(self):
+        self.take(self.log((0, SHEET), untouched=[(10, 80), (150, 300)]))
+        for now, left in ((10, [(10, 80), (150, 300)]), (10.5, [(150, 300)]), (150.5, [])):
+            self.now = T0 + 30 * DAY + now
+            for keep_days in (0, 30):
+                self.passes(engine="off", keep_days=keep_days)
+            with self.subTest(now=now):
+                self.assertEqual(self.untouched(), left)
+
+
+class NobodyTouchedIt:
+    """Every way once more with a log by which nobody touched the computer for as long as a window
+    was in front of it. Those times go with the windows and stay with them, to the second."""
+
+    def log(self, *rows, **more) -> Stretch:
+        made = super().log(*rows, **more)
+        return made._replace(untouched=[(made.rows[0][0], made.last)] if made.rows else [])
+
+    def kept(self, client=None) -> list[tuple]:
+        found, times = super().kept(client), []
+        for start, end, _ in found:
+            if times and times[-1][1] >= start:
+                times[-1] = times[-1][0], end
+            else:
+                times.append((start, end))
+        self.assertEqual(self.untouched(-1e9, 1e9, client or self.client), times)
+        return found
+
+
+class AStretchThatNobodyTouched(NobodyTouchedIt, AStretch):
+    # These times have no title that could be read.
+    test_no_title_of_a_deleted_time_can_be_read_in_the_files_of_the_records = None
+
+
+class LaterThatNobodyTouchedIt(NobodyTouchedIt, Later):
+    pass
+
+
+class TheLogThatNobodyTouchedComesLate(NobodyTouchedIt, TheLogComesLate):
+    def test_a_time_that_began_before_its_file_keeps_what_the_deletion_left_of_it(self):
+        self.recorded((300, 429), (430, 520), (530, 599))
+        file = front_case.Case.log(self, (300, SHEET), start=300, end=600, untouched=[(240, 600)])
+        self.post(file)
+        self.delete(T0 + 450, T0 + 460)
+        for _ in range(2):
+            self.assertEqual(self.untouched(), [(240, 430), (530, 600)])
+            self.post(file)
+
+    def test_what_reaches_back_from_a_new_file_into_a_deleted_time_is_not_taken(self):
+        """A file that was begun after the deletion can say that nobody touched the computer since
+        before its beginning. The computer itself asked for the deletion at 900, or its owner."""
+        now = self.now
+        for owner, since, begins in ((False, 870, 911), (False, 895, 895), (True, 895, 911)):
+            client = self.paired(f"computer {owner} {since}")
+            self.now = T0 + 900
+            if owner:
+                self.delete(T0 + 610, T0 + 620, clients=[client.id])
+            else:
+                self.asks(client, T0 + 610, T0 + 620)
+            self.now = now
+            self.post(front_case.Case.log(self, (920, SHEET), start=920, end=1000,
+                                          untouched=[(since, 1000)]), client=client)
+            with self.subTest(owner=owner, since=since):
+                self.assertEqual(self.untouched(0, 2000, client), [(begins, 1000)])
+
+
+class ARecordingThatNobodyTouchedIsTurnedAway(NobodyTouchedIt, ARecordingIsTurnedAway):
+    pass
 
 
 class WhatStays(Case):

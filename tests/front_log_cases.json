@@ -143,6 +143,52 @@
 
   {"says": "where the titles are switched off the window in front has a line without one",
    "looks": [[0, 5, "mail"], [5, 9, "mail without a title"]],
-   "files": [["101500", 8.9, [[0, "mail"], [5, "mail without a title"]]]]}
+   "files": [["101500", 8.9, [[0, "mail"], [5, "mail without a title"]]]]},
+
+  {"says": "a minute after the last key a line says since when, and the next key ends that time",
+   "touched": [0, 3.2, 100.4, 110],
+   "looks": [[0, 120, "mail"]],
+   "files": [["101500", 119.9, [[0, "mail"], [63.2, "mail", 3.2], [100.4, "mail"]]]]},
+
+  {"says": "less than a minute between two keys has no line",
+   "touched": [0, 59.9, 119.8],
+   "looks": [[0, 170, "mail"]],
+   "files": [["101500", 169.9, [[0, "mail"]]]]},
+
+  {"says": "every line of such a time says since when it lasts",
+   "touched": [-20],
+   "looks": [[0, 5, "mail"], [5, 50, "count"], [50, 60, "left out"], [60, 70, "mail"]],
+   "files": [["101500", 69.9, [[0, "mail"], [5, "count"], [40, "count", -20], [50, "left out", -20],
+                               [60, "mail", -20]]]]},
+
+  {"says": "the next file says it anew, and from no longer than a minute before it begins",
+   "touched": [-90],
+   "looks": [[-100, 15, "mail"]],
+   "files": [["101320", 9.9, [[-100, "mail"], [-30, "mail", -90]]], ["101510", 14.9, [[10, "mail", -50]]]]},
+
+  {"says": "what began in the last minute of a file is said in the next one",
+   "touched": [-5],
+   "looks": [[-30, 60, "mail"]],
+   "files": [["101430", 9.9, [[-30, "mail"]]], ["101510", 59.9, [[10, "mail"], [55, "mail", -5]]]]},
+
+  {"says": "before the first window it is not noted either",
+   "touched": [0],
+   "looks": [[0, 70, "nothing"], [70, 75, "mail"]],
+   "files": [["101610", 74.9, [[70, "mail", 10]]]]},
+
+  {"says": "nor is it of a time in which nobody looked",
+   "touched": [0],
+   "looks": [[0, 70, "mail"], [200, 205, "mail"]],
+   "files": [["101500", 69.9, [[0, "mail"], [60, "mail", 0]]], ["101820", 204.9, [[200, "mail", 140]]]]},
+
+  {"says": "a key that is known some seconds later ends it at its own moment",
+   "touched": [0, 72.5],
+   "looks": [[0, 70, "mail"], [74, 76, "mail"]],
+   "files": [["101500", 75.9, [[0, "mail"], [60, "mail", 0], [72.5, "mail"]]]]},
+
+  {"says": "a window that came by itself shortly before the key keeps its moment",
+   "touched": [0, 80.5],
+   "looks": [[0, 80, "mail"], [80, 85, "count"]],
+   "files": [["101500", 84.9, [[0, "mail"], [60, "mail", 0], [80.5, "mail"], [80, "count"]]]]}
 ]
 }

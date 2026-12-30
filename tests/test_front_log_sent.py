@@ -121,6 +121,20 @@ class TheWay(Case):
         self.assertEqual([(one["from"], one["to"], len(one["rows"]))
                           for one in self.server.stretches_kept], [(T0, T0 + 8, 2)])
 
+    def test_the_times_in_which_nobody_touched_the_computer_go_beside_the_windows(self):
+        """The lines that say when such a time begins and ends name the window that is there
+        already, and that is one window."""
+        self.log(T0, MAIL, {**MAIL, "untouched": T0 - 50.0}, {**COUNT, "untouched": T0 - 50.0},
+                 COUNT, {"left_out": True}, {"left_out": True, "untouched": T0 + 41.5},
+                 ended=T0 + 120.5)
+        self.loop().step()
+        self.assertEqual(json.loads(self.server.bodies[0]), {"stretches": [
+            {"from": T0, "to": T0 + 120.5, "rows": [
+                [T0, "firefox", "Firefox", "Mail - user@example.com"],
+                [T0 + 20.0, "calc", "LibreOffice Calc", None],
+                [T0 + 40.0, None, None, None]],
+             "untouched": [[T0 - 50.0, T0 + 30.0], [T0 + 41.5, T0 + 120.5]]}]})
+
     def test_it_goes_with_the_report_of_each_minute_and_after_the_recordings(self):
         loop = self.loop(report_every=60.0)
         for start in (T0, T0 + 300):
@@ -276,7 +290,7 @@ class WhatHappens(Case):
                          [200, 200, 50])
         self.server.bodies.clear()
         for start in range(T0, T0 + 10):
-            self.log(start, *[{**MAIL, "title": "\u00e9" * 300}] * 30)
+            self.log(start, *[{**MAIL, "title": one * 300} for one in "\u00e9\u00e8"] * 15)
         self.loop().step()
         self.assertEqual(self.there(), [])
         self.assertGreater(len(self.server.bodies), 1)
@@ -341,7 +355,8 @@ class WhatHappens(Case):
 
     def test_a_file_with_anything_else_than_lines_of_the_log_is_damaged(self):
         for other in (b"Mail", b"7", b"[]", b"\xff", b"", b'{"app": "Mail"}',
-                      b'{"at": 1, "app": "Mail"}'):
+                      b'{"at": 1, "app": "Mail"}',
+                      b'{"at": 1, "app": "Mail", "name": "Mail", "untouched": "then"}'):
             with self.subTest(other):
                 path = self.front / self.log(T0, COUNT)
                 path.write_bytes(path.read_bytes() + other + b"\n")

@@ -98,6 +98,35 @@ class Bringing(Requests):
         self.assertEqual(self.service.timeline("acme", {}), {"stretches": []})
 
 
+class Untouched(Requests):
+    """The times without a key and the mouse, which a stretch can have beside its rows."""
+
+    def test_they_are_kept_with_the_windows(self):
+        one = {**sent((0, MAIL)), "untouched": [[T0 + 20.5, T0 + 130], [T0 + 150, T0 + 300]]}
+        self.assertEqual(self.post(one, sent((300, MAIL), start=300, end=600)),
+                         (200, {"taken": 2}))
+        self.assertEqual(self.untouched(), [(20.5, 130), (150, 300)])
+
+    def test_one_that_cannot_be_read_is_passed_over_and_costs_no_window(self):
+        """So a later JobOS can say more of such a time, and this one still takes its windows."""
+        right = [T0 + 20, T0 + 130]
+        for number, wrong in enumerate((
+                None, SECRET, 5, {"0": right}, [None], [SECRET], [5], [{}], [[]], [right[:1]],
+                [[*right, 5]], [right[::-1]], [[None, T0]], [[T0, SECRET]], [[True, T0]],
+                [[-1, T0]], [[T0, LATEST + 1]], [[T0, 10 ** 400]], [[math.nan, T0]],
+                [[T0, math.inf]])):
+            with self.subTest(wrong=wrong):
+                client = self.paired(f"computer {number}")
+                token = self.tokens[client.name]
+                self.assertEqual(self.post({**sent((0, MAIL)), "untouched": wrong}, token=token),
+                                 (200, {"taken": 1}))
+                self.assertEqual((self.kept(client), self.untouched(0, 900, client)),
+                                 ([(0, 300, M)], []))
+                if isinstance(wrong, list):
+                    self.post({**sent((0, MAIL)), "untouched": [*wrong, right]}, token=token)
+                    self.assertEqual(self.untouched(0, 900, client), [(20, 130)])
+
+
 class Damaged(Requests):
     def test_a_damaged_file_does_not_hold_up_the_others(self):
         """The answer names it by its place, which is counted from 0."""

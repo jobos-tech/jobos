@@ -10,7 +10,14 @@ begun, because the file that was begun last tells of a moment, in whatever order
 While something was open that is not recorded, the log says so and not what it was. Such a row has
 no application, no name and no title.
 
-A title is a word that stood on the screen, and goes as such a word does:
+Beside its windows a file can say when **nobody touched the computer**: from the last key or mouse
+event before such a time to the next one after it, or to the end of the file. The table `untouched`
+has these times. Which key it was, where the mouse went and how often is nowhere, because the
+computer does not say it. Two files can both have the last minute before the later one was begun,
+and then they say the same of it, so what is kept of a pairing is put together when it is asked for.
+
+A title is a word that stood on the screen, and goes as such a word does. The times without a touch
+go with the windows, always in one transaction:
 
 - The deletion of a stretch takes out the rows of that time and of every recording that goes with
   it, also of one that the server has not got (`jobos.server.deletion.around`). A row that reaches
@@ -29,7 +36,7 @@ import bisect
 import math
 import operator
 import sqlite3
-from typing import Callable, Collection, Iterable, NamedTuple
+from typing import Callable, Collection, Iterable, NamedTuple, Sequence
 
 from jobos import ring
 from jobos.server import notes, scrub
@@ -38,6 +45,11 @@ from jobos.server.refused import Refused
 REACH = ring.PERIOD + ring.LATE_SECONDS
 """No row is longer than this many seconds, because no stretch counts for more (`Front.take`): it is
 as long as a recording can be."""
+
+BEFORE = 60
+"""How many seconds before its file a time can have begun in which nobody touched the computer. A
+computer says so once it has lasted for that long, and the file can have been begun meanwhile. What
+lasts longer already has been said by the file before."""
 
 NAMELESS = "not named"
 """What an application is called of which a computer sent an empty name."""
@@ -64,10 +76,24 @@ CREATE TABLE IF NOT EXISTS front (
     PRIMARY KEY (client, start)
 );
 CREATE INDEX IF NOT EXISTS front_by_start ON front (start);
+CREATE TABLE IF NOT EXISTS untouched (
+    client TEXT NOT NULL REFERENCES clients(id),
+    start  REAL NOT NULL,   -- when a key or the mouse was touched last before it
+    until  REAL NOT NULL,   -- when one was touched next, or when the file ended that says it
+    PRIMARY KEY (client, start)
+);
+CREATE INDEX IF NOT EXISTS untouched_by_start ON untouched (start);
 """
 
 _PUT = ("INSERT INTO front (client, start, until, app, name, title, begun) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)")
+
+_THERE = "client = ? AND start > ? AND start < ? AND until > ?"
+"""The rows of a pairing that hold a moment of a time. They are looked for from the longest row
+before its beginning on."""
+
+_REST = ("INSERT INTO untouched (client, start, until) VALUES (?, ?, ?) "
+         "ON CONFLICT (client, start) DO UPDATE SET until = MAX(until, excluded.until)")
 
 TITLES = ("SELECT start, client, title FROM front WHERE title IS NOT NULL "
           "AND (start, client) < (?, ?) ORDER BY start DESC, client DESC LIMIT ?")
@@ -77,11 +103,13 @@ TITLES = ("SELECT start, client, title FROM front WHERE title IS NOT NULL "
 class Stretch(NamedTuple):
     """What one file of the log says: from when to when it was written, in seconds since 1970, and
     its windows in the order in which they were noted, each as the moment at which it came, the
-    application, its name and the title. The last three are None for one that was left out."""
+    application, its name and the title. The last three are None for one that was left out.
+    `untouched` are the times in which nobody touched the computer, each from when to when."""
 
     first: float
     last: float
     rows: list[tuple[float, str | None, str | None, str | None]]
+    untouched: Sequence[tuple[float, float]] = ()
 
 
 def _cleaned(title: str | None, secret: Collection[str]) -> str | None:
@@ -91,7 +119,7 @@ def _cleaned(title: str | None, secret: Collection[str]) -> str | None:
 
 
 def install(connection: sqlite3.Connection) -> None:
-    """Create the table in the file that `connection` has open. Safe to run again."""
+    """Create the tables in the file that `connection` has open. Safe to run again."""
     for statement in filter(None, map(str.strip, TABLES.split(";"))):
         connection.execute(statement)
 
@@ -252,6 +280,10 @@ class Front:
         (`_begun_later`). So it is within a file whose computer had its clock set back: from the
         moment on that a window names, what was noted before it does not count.
 
+        A time in which nobody touched the computer can have begun before its file (`BEFORE`), and
+        so before a deletion that was asked for before that. What lies around a deleted stretch is
+        passed over there as for a file that was begun when that time began.
+
         A stretch counts for `REACH` at the most. A computer that slept writes in the file that it
         had open once more when it wakes, and the window that was in front as it fell asleep was
         not in front until then. It is not cut by the end of the period in which it begins: a file
@@ -266,15 +298,21 @@ class Front:
         secret = self._store.variables.secret(client)
         taken = [(first, min(last, first + REACH),
                   [(at, *(text and text[:LONGEST] for text in (app, name, _cleaned(title, secret))))
-                   for at, app, name, title in rows])
-                 for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first)]
+                   for at, app, name, title in rows], untouched)
+                 for first, last, rows, untouched in sorted(stretches,
+                                                            key=lambda stretch: stretch.first)]
         with self._store.transaction() as db:
             passed = deletion.passed_over(self._store, client)
-            for first, last, rows in taken:
+            for first, last, rows, untouched in taken:
+                past = -math.inf, self._ago(keep_days)
+                for since, until in untouched:
+                    for begins, ends in without(max(since, first - BEFORE), min(until, last),
+                                                [past, *passed(since)]):
+                        db.execute(_REST, (client, begins, ends))
                 for begins, ends in without(first, last, [
-                        (-math.inf, self._ago(keep_days)), *passed(first),
+                        past, *passed(first),
                         *self._begun_later(db, client, first, last)]):
-                    self.take_out(db, client, begins, ends)
+                    self._windows_out(db, client, begins, ends)
                     for at, *window in reversed(rows):
                         start = max(at, begins)
                         if start < ends:
@@ -294,6 +332,7 @@ class Front:
         """Delete every row that is past `keep_days`: its window came longer ago than that many
         days, 0 being no limit. Returns of how many windows."""
         with self._store.transaction() as db:
+            db.execute("DELETE FROM untouched WHERE start < ?", (self._ago(keep_days),))
             return db.execute("DELETE FROM front WHERE start < ?",
                               (self._ago(keep_days),)).rowcount
 
@@ -301,11 +340,21 @@ class Front:
         """Take what was kept of a pairing from `first` up to `last` out of the records, in the
         transaction of the caller. A row that reaches out of that time keeps what lies outside.
         Returns how many windows were in front in it."""
-        there = "client = ? AND start > ? AND start < ? AND until > ?"
+        its = client, first - REACH - BEFORE, last, first
+        rests = db.execute(f"SELECT start, until FROM untouched WHERE {_THERE}", its).fetchall()
+        db.execute(f"DELETE FROM untouched WHERE {_THERE}", its)
+        for start, until in rests:
+            for begins, ends in ((start, first), (last, until)):
+                if begins < ends:
+                    db.execute(_REST, (client, begins, ends))
+        return self._windows_out(db, client, first, last)
+
+    def _windows_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> int:
+        """The same for the windows alone, whose place others take."""
         its = client, first - REACH, last, first
-        cut = db.execute(f"SELECT * FROM front WHERE {there} AND (start < ? OR until > ?)",
+        cut = db.execute(f"SELECT * FROM front WHERE {_THERE} AND (start < ? OR until > ?)",
                          (*its, first, last)).fetchall()
-        gone = db.execute(f"DELETE FROM front WHERE {there}", its).rowcount
+        gone = db.execute(f"DELETE FROM front WHERE {_THERE}", its).rowcount
         secret = self._store.variables.secret(client) if cut else []
         for _, start, until, app, name, title, begun in cut:
             # The later part has another beginning, and `Texts.renew` can have been there already.
@@ -336,6 +385,20 @@ class Front:
         return joined(cut(({**dict(row), "left_out": row["app"] is None} for row in rows),
                           start, end), "app", "name", "title")
 
+    def untouched(self, clients: Collection[str], start: float,
+                  end: float) -> list[tuple[float, float]]:
+        """The times from `start` up to `end` in which nobody touched the computer of these
+        pairings, in their order and cut at both. No two of them touch each other. Of a computer
+        that does not say it there are none."""
+        found: list[tuple[float, float]] = []
+        for since, until in self._rows("start, until", clients, start, end, "untouched", BEFORE):
+            since, until = max(since, start), min(until, end)
+            if found and since <= found[-1][1]:
+                since, before = found.pop()
+                until = max(before, until)
+            found.append((since, until))
+        return found
+
     def noted(self, clients: Collection[str], start: float,
               end: float) -> list[tuple[float, float]]:
         """The times of which the log of these pairings says something, be it that something was
@@ -343,9 +406,11 @@ class Front:
         two, in the order in which they begin."""
         return [tuple(row) for row in self._rows("start, until", clients, start, end)]
 
-    def _rows(self, what: str, clients: Collection[str], start: float,
-              end: float) -> list[sqlite3.Row]:
+    def _rows(self, what: str, clients: Collection[str], start: float, end: float,
+              table: str = "front", more: float = 0) -> list[sqlite3.Row]:
+        """The rows of a table that hold a moment of a time. None is longer than `REACH` and
+        `more`."""
         return self._store._all(
-            f"SELECT {what} FROM front WHERE client IN ({', '.join('?' * len(clients))}) "
+            f"SELECT {what} FROM {table} WHERE client IN ({', '.join('?' * len(clients))}) "
             "AND start > ? AND start < ? AND until > ? ORDER BY start, client",
-            (*clients, start - REACH, end, start))
+            (*clients, start - REACH - more, end, start))

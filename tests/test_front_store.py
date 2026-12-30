@@ -210,6 +210,53 @@ class Taking(front_case.Case):
             self.assertEqual(found, seconds)
 
 
+class Untouched(front_case.Case):
+    """The times in which nobody touched a key or the mouse, which a stretch has beside its
+    windows."""
+
+    def test_they_are_kept_beside_the_windows(self):
+        self.take(self.log((0, SHEET), (100, MAIL), untouched=[(20.5, 130), (150, 300)]))
+        self.assertEqual(self.untouched(), [(20.5, 130), (150, 300)])
+        self.assertEqual(self.kept(), [(0, 100, S), (100, 300, M)])
+
+    def test_the_same_stretches_twice_change_nothing(self):
+        first = self.log((0, SHEET), end=309, untouched=[(200, 309)])
+        second = self.log((300, SHEET), start=300, end=600, untouched=[(240, 420)])
+        for order in ((first, second), (second, first), (first, second, first, second)):
+            client = self.paired(f"computer {len(order)} {order[0] is first}")
+            for stretch in order:
+                self.take(stretch, client=client)
+            self.assertEqual(self.untouched(-9999, 9999, client), [(200, 420)])
+
+    def test_one_that_goes_on_in_the_next_file_is_one_and_two_of_two_files_are_two(self):
+        self.take(self.log((0, SHEET), untouched=[(100, 300)]),
+                  self.log((301, SHEET), start=301, end=600, untouched=[(241, 420)]),
+                  self.log((600, SHEET), start=600, end=900, untouched=[(540, 700)]))
+        self.assertEqual(self.untouched(), [(100, 420), (540, 700)])
+
+    def test_a_time_begins_no_earlier_than_a_minute_before_its_file_and_ends_with_it(self):
+        """What a computer says of more than that is of no file, or it slept."""
+        self.take(self.log((600, SHEET), start=600, end=700, untouched=[(0, 800)]))
+        self.assertEqual(self.untouched(), [(540, 700)])
+        self.take(self.log((900, SHEET), start=900, end=9000, untouched=[(900, 9000)]))
+        self.assertEqual(self.untouched(800), [(900, 900 + front.REACH)])
+
+    def test_it_is_given_for_a_time_and_cut_at_its_ends(self):
+        self.take(self.log((0, SHEET), end=309, untouched=[(-60, 309)]))
+        self.assertEqual(self.untouched(10, 20), [(10, 20)])
+        self.assertEqual(self.untouched(308, 400), [(308, 309)])
+        self.assertEqual((self.untouched(309, 400), self.untouched(-90, -60)), ([], []))
+
+    def test_each_pairing_has_its_own_and_those_of_one_computer_are_put_together(self):
+        other, third = self.paired("desk"), self.paired("tablet")
+        self.take(self.log((0, SHEET), untouched=[(0, 100), (200, 250)]))
+        self.take(self.log((0, SHEET), untouched=[(50, 220)]), client=other)
+        self.assertEqual(self.untouched(0, 300, third), [])
+        self.take(self.log((0, SHEET), untouched=[(210, 215)]), client=third)
+        self.assertEqual(self.untouched(), [(0, 100), (200, 250)])
+        self.assertEqual(self.untouched(0, 300, self.client, other, third), [(0, 250)])
+
+
 class Without(unittest.TestCase):
     def test_it_is_what_is_left_of_a_time_in_its_order(self):
         """Held against the single seconds, whatever the spans are and however they lie."""
@@ -347,8 +394,8 @@ class Between(front_case.Case):
 
 
 class TheRecordsForm(unittest.TestCase):
-    """The table is new, and the number of the records' form with it: an older JobOS would leave the
-    titles of a time that it deletes."""
+    """The two tables came one after the other, and a number of the records' form with each: an
+    older JobOS would leave what they have of a time that it deletes."""
 
     def setUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -364,13 +411,13 @@ class TheRecordsForm(unittest.TestCase):
             raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(number),))
         return path
 
-    def layout(self, path: Path) -> list:
-        """The columns of the table in a file, what they refer to, and its indexes."""
+    def layout(self, path: Path, table: str = "front") -> list:
+        """The columns of a table in a file, what they refer to, and its indexes."""
         with contextlib.closing(sqlite3.connect(path)) as raw:
-            return [raw.execute("PRAGMA table_info(front)").fetchall(),
-                    raw.execute("PRAGMA foreign_key_list(front)").fetchall(),
+            return [raw.execute(f"PRAGMA table_info({table})").fetchall(),
+                    raw.execute(f"PRAGMA foreign_key_list({table})").fetchall(),
                     sorted((name, raw.execute(f"PRAGMA index_info({name})").fetchall())
-                           for _, name, *_ in raw.execute("PRAGMA index_list(front)"))]
+                           for _, name, *_ in raw.execute(f"PRAGMA index_list({table})"))]
 
     def test_a_file_of_each_earlier_form_gets_the_table_of_a_new_one(self):
         new = self.path / "new.db"
@@ -381,19 +428,26 @@ class TheRecordsForm(unittest.TestCase):
             ("name", "TEXT", 0), ("title", "TEXT", 0), ("begun", "REAL", 1)])
         self.assertEqual([one[2:5] for one in refers], [("clients", "client", "id")])
         self.assertIn("front_by_start", [name for name, _ in indexes])
+        columns, refers, indexes = beside = self.layout(new, "untouched")
+        self.assertEqual([column[1:4] for column in columns], [
+            ("client", "TEXT", 1), ("start", "REAL", 1), ("until", "REAL", 1)])
+        self.assertEqual([one[2:5] for one in refers], [("clients", "client", "id")])
+        self.assertIn("untouched_by_start", [name for name, _ in indexes])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
                 path = self.of_form(number)
                 Store(path).close()
                 self.assertEqual(self.layout(path), wanted)
+                self.assertEqual(self.layout(path, "untouched"), beside)
 
     def test_a_jobos_that_knows_no_log_refuses_the_file(self):
         path = self.path / "new.db"
         Store(path).close()
-        with mock.patch.object(store_module, "SCHEMA", 15), \
-                self.assertRaises(StoreError) as refused:
-            Store(path)
-        self.assertEqual(refused.exception.code, "schema")
+        for number, knows in ((15, "no log"), (17, "none of the times without a key")):
+            with self.subTest(knows), mock.patch.object(store_module, "SCHEMA", number), \
+                    self.assertRaises(StoreError) as refused:
+                Store(path)
+            self.assertEqual(refused.exception.code, "schema")
 
     def test_each_step_has_a_number_of_its_own_and_the_form_is_that_of_the_last(self):
         """The source is read, because of two steps that are written under one number the table has

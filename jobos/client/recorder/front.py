@@ -32,7 +32,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from jobos import files
 from jobos.client import front_log
@@ -246,7 +246,7 @@ class Judge:
     """
 
     def __init__(self, look, screens: Sequence[Box], directory: Path, clock=time.monotonic, *,
-                 gone_seconds: float):
+                 gone_seconds: float, idle: Callable[[], float | None] = lambda: None):
         """`look()` gives the windows that are on the desktop, from front to back, as a list of
         `Window`. No two threads are in it at once. `screens` are the places of the recorded ones
         there, and `directory` is the one that is called `front`. `clock` is the one by which
@@ -256,8 +256,12 @@ class Judge:
         `gone_seconds` is how long a picture can still show a window after the last look that had
         it. A system draws a window for a while after it has taken it off its list, as while it
         fades out. How long differs from system to system, and the film stays plain for that time,
-        so the module that has the look says it."""
+        so the module that has the look says it.
+
+        `idle()` says for how many seconds nobody has touched a key or the mouse in this session,
+        and None where the system does not tell it. It is asked with each look, for the log."""
         self.look, self.screens, self.directory = look, screens, Path(directory)
+        self.idle = idle
         self.clock, self.gone_seconds = clock, gone_seconds
         self.lock = threading.Lock()        # around a look and what it leaves in this object
         self.log = front_log.Log(self.directory)
@@ -375,13 +379,21 @@ class Judge:
                 == (ahead.name, ahead.title, ahead.box)]
         # One of the list can be in front and in no picture, and then the film goes on.
         if plain or any(_is_listed(one, self.listed) for one in same):
-            return self.log.look(time.time(), front_log.LEFT_OUT)
+            return self.log.look(time.time(), front_log.LEFT_OUT, self.untouched())
         # So can one of a browser that has yet to say what it is, as on a screen that is not
         # recorded. Its title can be that of a private window.
         if self.held or any(has_yet_to_say(one, self.listed) for one in same):
             return False
         return self.log.look(time.time(), ahead and (
-            ahead.app, ahead.name, ahead.title if self.keep_titles else None))
+            ahead.app, ahead.name, ahead.title if self.keep_titles else None), self.untouched())
+
+    def untouched(self) -> float | None:
+        """For how many seconds nobody has touched the computer. A system that fails to say it
+        costs the log that time and nothing else."""
+        try:
+            return self.idle()
+        except Exception:
+            return None
 
     # The files.
 

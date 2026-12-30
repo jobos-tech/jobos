@@ -3,7 +3,9 @@ the judge of the pictures hands to the log.
 
 `front_log_cases.json` has looks and the files that come of them, for every program that writes such
 a log, in Python or not. A look is made ten times a second in it. Its times are seconds from
-10:15:00 on 14 March 2026 in UTC.
+10:15:00 on 14 March 2026 in UTC. `touched` has the moments of the last key or mouse event, and
+where it is missing the system says nothing of them. A line in a file then has a third entry, which
+is since when nobody touched the computer.
 """
 
 import json
@@ -39,13 +41,14 @@ def lines(path):
     return [json.loads(line) for line in path.read_text("ascii").splitlines()]
 
 
-def line(seconds, shown):
-    """What a file has for a window."""
+def line(seconds, shown, untouched=None):
+    """What a file has for a window, and since when nobody has touched the computer."""
+    since = {} if untouched is None else {"untouched": moment(untouched)}
     if shown == front_log.LEFT_OUT:
-        return {"at": moment(seconds), "left_out": True}
+        return {"at": moment(seconds), "left_out": True, **since}
     app, name, title = shown
     return {"at": moment(seconds), "app": app, "name": name,
-            **({} if title is None else {"title": title})}
+            **({} if title is None else {"title": title}), **since}
 
 
 class Case(unittest.TestCase):
@@ -55,10 +58,13 @@ class Case(unittest.TestCase):
         self.directory = Path(directory.name) / "state" / "front"
         self.log = front_log.Log(self.directory)
 
-    def looks(self, first, until, shown, log=None):
-        """Ten looks a second from `first` up to `until`, each of which is written at once."""
+    def looks(self, first, until, shown, log=None, touched=()):
+        """Ten looks a second from `first` up to `until`, each of which is written at once.
+        `touched` are the moments at which somebody touches a key or the mouse."""
         for tenth in range(round(first * 10), round(until * 10)):
-            (log or self.log).look(moment(tenth / 10), shown)
+            last = max((one for one in touched if one <= tenth / 10), default=None)
+            (log or self.log).look(moment(tenth / 10), shown,
+                                   None if last is None else round(tenth / 10 - last, 1))
             (log or self.log).write()
 
     def files(self):
@@ -79,10 +85,11 @@ class TheCases(Case):
                         self.log.lost()
                     else:
                         one = shown[what]
-                        self.looks(first, until, one and tuple(one))
+                        self.looks(first, until, one and tuple(one),
+                                   touched=case.get("touched", ()))
                 self.assertEqual(self.files(), [
                     (f"w-20260314T{name}.jsonl", moment(last),
-                     [line(at, tuple(shown[what])) for at, what in there])
+                     [line(at, tuple(shown[what]), *since) for at, what, *since in there])
                     for name, last, there in case["files"]])
 
     def test_no_two_cases_have_one_name(self):
@@ -159,17 +166,45 @@ class TheFiles(Case):
             ("w-20260314T101505.jsonl", [line(5.1, MAIL)])])
 
 
+class Untouched(Case):
+    """The times in which nobody touches a key or the mouse, beside what the table has of them."""
+
+    def test_the_line_is_there_to_be_written_as_soon_as_the_minute_is_over(self):
+        said = [tenth for tenth in range(1000)
+                if self.log.look(moment(tenth / 10), MAIL, (tenth - 850 * (tenth > 849)) / 10)]
+        self.assertEqual(said, [10, 600, 850])
+
+    def test_where_the_system_does_not_say_it_any_more_the_time_ends_with_that_look(self):
+        for at in range(130):
+            self.log.look(moment(at), MAIL, at if at < 90 else None)
+        self.log.write()
+        self.assertEqual(self.files()[0][2], [line(0, MAIL), line(60, MAIL, 0), line(90, MAIL)])
+
+    def test_nothing_else_of_it_is_written(self):
+        """It is a time and no more: not how often somebody touched the computer, nor when they
+        did as long as they do."""
+        self.looks(0, 300, MAIL, touched=[at / 4 for at in range(1200)])
+        self.assertEqual(self.files(), [("w-20260314T101500.jsonl", moment(299.9),
+                                         [line(0, MAIL)])])
+
+
 class TheJudge(Case):
     """What the judge of the pictures hands to its log. The threads do nothing here."""
 
     def setUp(self):
         super().setUp()
-        self.windows, self.passed = [], 0.0
+        self.windows, self.passed, self.touched = [], 0.0, None
         self.list("vault.exe")
         self.enterContext(mock.patch.object(front.threading, "Thread"))
         self.enterContext(mock.patch.object(front.time, "time", lambda: moment(self.passed)))
         self.judge = front.Judge(self.look, [(0, 0, 640, 480)], self.directory,
-                                 lambda: 1000 + self.passed, gone_seconds=0.5)
+                                 lambda: 1000 + self.passed, gone_seconds=0.5, idle=self.idle)
+
+    def idle(self):
+        """For how many seconds nobody has touched the computer."""
+        if isinstance(self.touched, Exception):
+            raise self.touched
+        return None if self.touched is None else round(self.passed - self.touched, 1)
 
     def list(self, *apps, titles=(), **more):
         files.write_json(self.directory / "list.json",
@@ -201,6 +236,26 @@ class TheJudge(Case):
         self.goes_on(3, self.window(MAIL), self.window(COUNT, ahead=False))
         self.goes_on(3, self.window(COUNT), self.window(MAIL, ahead=False))
         self.assertEqual(self.noted(), [line(0, MAIL), line(3, COUNT)])
+
+    def test_with_each_look_it_says_for_how_long_nobody_has_touched_the_computer(self):
+        """Also while something is left out, and of that nothing else."""
+        self.touched = 0
+        self.goes_on(70, self.window(MAIL))
+        self.goes_on(5, self.window(VAULT))
+        self.touched = 74
+        self.goes_on(5, self.window(VAULT))
+        self.assertEqual(self.noted(), [line(0, MAIL), line(60, MAIL, 0),
+                                        line(70, front_log.LEFT_OUT, 0),
+                                        line(74, front_log.LEFT_OUT)])
+
+    def test_a_system_that_does_not_say_it_costs_no_window(self):
+        for touched in (None, OSError("nobody answers"), ValueError("no number")):
+            with self.subTest(touched=touched):
+                self.touched = touched
+                self.goes_on(5, self.window(MAIL))
+                self.goes_on(5, self.window(COUNT))
+        self.assertEqual([one["title"] for one in self.noted()],
+                         [shown[2] for _ in range(3) for shown in (MAIL, COUNT)])
 
     def test_a_window_that_was_in_front_for_less_than_a_second_makes_none(self):
         self.goes_on(3, self.window(MAIL))

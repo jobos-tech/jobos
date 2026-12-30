@@ -396,6 +396,20 @@ class Asked(Listener):
         self.assertEqual({one["name"]: [window["name"] for window in one.get("windows", ())]
                           for one in computers}, {"studio": [], "laptop": ["Text Editor"]})
 
+    def test_a_computer_has_its_own_times_in_which_nobody_touched_it(self):
+        """Also those of the hour before what was asked and of the hour after it."""
+        laptop = self.paired("laptop")
+        self.take(self.log((-4000, NOTES), start=-4000, end=-3700, untouched=[(-4000, -3700)]),
+                  self.log((0, NOTES), untouched=[(100, 300)]), client=laptop)
+        for first, last, times in ((0, P, [(100, 300)]), (9000, 9300, None),
+                                   (-3600, 0, [(-4000, -3700), (100, 300)])):
+            computers = text_search.asked(self.store, "acme", {}, T0 + first, T0 + last,
+                                          T0 + P)["computers"]
+            with self.subTest(first=first):
+                self.assertEqual({one["name"]: one.get("untouched") for one in computers}, {
+                    "studio": None,
+                    "laptop": times and [(T0 + since, T0 + until) for since, until in times]})
+
     def test_plain_pictures_around_a_moment_teach_nothing_of_the_desktop(self):
         """Its own lines stand on three of four screens, and a plain one shows none of them. The
         title of a place that is found comes from the time around it as well."""
