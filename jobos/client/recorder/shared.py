@@ -12,7 +12,8 @@ systems do alike:
 - `interleave`, the loop of a sound feeder: both sides of the sound as one stereo stream that
   keeps to the clock;
 - `feed_screen`, the loop of a screen feeder: each new picture of a program that grabs the
-  screen, and the last one again while the screen is still.
+  screen, and the last one again while the screen is still;
+- `Together`, several such programs, one for each screen, whose pictures are put into one.
 
 The sound travels as one stereo stream, what the computer plays on the left and the microphone
 on the right. The audio writer splits it into the two mono streams, `far` and `near`, that an
@@ -28,6 +29,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple, Sequence
 
 from jobos import files
 from jobos.client.recorder import screens
@@ -501,8 +503,10 @@ class Grabber:
     steady = False
     """Whether the program hands over a picture at every tick of its rate (`Steady`)."""
 
-    def __init__(self, command, size):
-        self.changed = threading.Condition()
+    def __init__(self, command, size, changed=None):
+        """`changed` is the condition that is notified of each picture and of the end, for whoever
+        reads several programs."""
+        self.changed = changed or threading.Condition()
         self.picture, self.count, self.ended, self.said = None, 0, False, b""
         self.size = size
         self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
@@ -570,6 +574,211 @@ class Grabber:
                 pipe.close()
 
 
+WHOLE_SECONDS = 5.0
+"""How long the picture of several screens waits for the one that has none yet."""
+
+RUNS_SECONDS = 5.0
+"""A program that has been started again and has not ended for so long has its screen back, also
+where nothing changes there. One that cannot begin ends within that time."""
+
+
+class Part(NamedTuple):
+    """One screen in the picture of several."""
+
+    command: list[str]
+    """The program that writes the pictures of this screen as NV12, in the size of its place."""
+    place: tuple[int, int, int, int]
+    """Left, top, width and height in the whole picture, all of them even."""
+
+
+class _Grabbed:
+    """The program of one part, and what `Together` knows of it."""
+
+    def __init__(self, part: Part, changed: threading.Condition, now: float) -> None:
+        self.command, self.place = part
+        self.changed = changed
+        self.shown = self.delivered = False     # whether its place has a picture, and its own one
+        self.failing: float | None = None       # since when its program does not run
+        self.tries, self.again_at = 0, 0.0
+        self.start(now)
+
+    def start(self, now: float) -> None:
+        _, _, width, height = self.place
+        self.grabber = Grabber(self.command, width * height * 3 // 2, self.changed)
+        self.started, self.taken = now, 0
+        # While the program is silent: when its screen is looked at the next time, the seconds from
+        # then to the time after, and what was seen there last, until it is in the whole picture.
+        self.look_at, self.pause = now + FIRST_SECONDS, AGAIN_SECONDS
+        self.seen: bytes | None = None
+        self.fresh = False
+
+    def news(self) -> bytes | None:
+        """The picture that is not in the whole one yet, if there is one."""
+        if self.grabber.count != self.taken:
+            self.taken, self.delivered, self.fresh = self.grabber.count, True, False
+            return self.grabber.picture
+        if self.fresh:
+            self.fresh = False
+            return self.seen
+        return None
+
+    def has_news(self) -> bool:
+        return self.fresh or self.grabber.count != self.taken
+
+
+class Together:
+    """The programs of several screens as the one grabber that `feed_screen` reads. What it hands
+    over is the picture of all of them, a new one as soon as one program has written another.
+
+    The screens do without each other. While others go on, a program that has ended is started
+    again, and its screen keeps the last picture. Where it cannot go on for `UNABLE_SECONDS`, the
+    feeder ends with `CANNOT_GRAB` (`over`), so that the screens are read the other way. Only when
+    none of them runs has the whole ended, as one program does.
+
+    A program that hands over changes alone is silent before a screen that is still from the start.
+    `still` is a command that writes one picture of all screens as they are now, from which such a
+    screen has its picture. As `feed_screen` does for one screen, it is looked at again to find out
+    a program that is silent although its screen does change, here ever more seldom and by a thread,
+    because the other screens can be at work.
+
+    The first picture is handed over once every screen has one, or after `WHOLE_SECONDS`. The place
+    of a screen without one is black then."""
+
+    def __init__(self, parts: Sequence[Part], size: tuple[int, int], still=None, pause=0.0,
+                 clock=time.monotonic) -> None:
+        """`size` is the width and the height of the whole picture, both even. `pause` is the least
+        time in seconds from one to the next. What the screens hand over within it is in one, so
+        two that both change do not make twice the pictures."""
+        self.width, self.height = size
+        self.clock, self.still = clock, still
+        self.pause, self.next_at = pause, float("-inf")
+        light = self.width * self.height
+        self.whole = bytearray(b"\x10" * light + b"\x80" * (light // 2))
+        self.count = 0
+        self.over: int | None = None    # with which exit code the feeder has to end
+        self.changed, self.closed = threading.Condition(), threading.Event()
+        self.began = clock()
+        self.parts = [_Grabbed(part, self.changed, self.began) for part in parts]
+        self.asker = threading.Thread(target=self.watch, daemon=True)
+        if still:
+            self.asker.start()
+
+    @property
+    def ended(self) -> bool:
+        return all(one.failing is not None for one in self.parts)
+
+    @property
+    def delivered(self) -> bool:
+        """Whether one of the programs has written a picture, which a look at `still` is not."""
+        return any(one.delivered for one in self.parts)
+
+    def newest(self, seen, wait):
+        """As `Grabber.newest`. It is one object each time, and changes in this call alone."""
+        with self.changed:
+            if self.count == seen and not any(one.has_news() for one in self.parts) \
+                    and not self.ended:
+                self.changed.wait(wait)
+        self.closed.wait(max(self.next_at - self.clock(), 0))
+        with self.changed:
+            news = [(one, picture) for one in self.parts if (picture := one.news()) is not None]
+        for one, picture in news:
+            self.put(picture, one.place)
+            one.shown = True
+        self.mend()
+        shown = [one.shown for one in self.parts]
+        if any(shown) and (news or not self.count) and (
+                all(shown) or self.clock() - self.began >= WHOLE_SECONDS):
+            self.count, self.next_at = self.count + 1, self.clock() + self.pause
+        return self.whole if self.count else None, self.count
+
+    def mend(self) -> None:
+        """Start the programs anew that have ended, each after a pause, as long as another runs."""
+        now = self.clock()
+        for one in self.parts:
+            if one.grabber.ended and not one.has_news():
+                if one.failing is None:
+                    one.failing, one.tries = now, 0
+                    print("a screen is out of reach:", one.grabber.why(), file=sys.stderr,
+                          flush=True)
+                if not one.again_at:
+                    one.again_at = now + REPEAT_SECONDS * min(2.0, 2.0 ** (one.tries - 1))
+            elif one.failing is not None and (one.taken or now - one.started >= RUNS_SECONDS):
+                one.failing = None
+        for one in self.parts if not self.ended else ():
+            if one.failing is None or not one.again_at:
+                continue
+            if now - one.failing >= UNABLE_SECONDS:
+                self.over = CANNOT_GRAB
+            elif now >= one.again_at:
+                one.grabber.close()
+                one.tries, one.again_at = one.tries + 1, 0.0
+                one.start(now)
+
+    def why(self) -> str:
+        """As `Grabber.why`, of the first program that does not run."""
+        return next((one.grabber.why() for one in self.parts if one.grabber.ended),
+                    "its picture stands still while the screen changes")
+
+    def close(self) -> None:
+        self.closed.set()
+        for one in self.parts:
+            one.grabber.close()
+        if self.asker.is_alive():
+            self.asker.join(5)
+
+    # The screens whose programs are silent.
+
+    def watch(self) -> None:
+        """The thread that looks at them."""
+        while not self.closed.is_set():
+            self.ask()
+            self.closed.wait(0.25)
+
+    def ask(self) -> None:
+        """Look at all screens where one is due whose program runs and has written nothing."""
+        now = self.clock()
+        with self.changed:
+            silent = [(one, one.grabber) for one in self.parts
+                      if not one.grabber.count and not one.grabber.ended and now >= one.look_at]
+        if not silent:
+            return
+        found = one_picture(self.still, len(self.whole))
+        with self.changed:
+            for one, grabber in silent:
+                one.look_at, one.pause = one.look_at + one.pause, 2 * one.pause
+                if found is None or grabber.count or one.grabber is not grabber:
+                    continue
+                picture = self.cut(found, one.place)
+                if one.seen is not None and differs(one.seen, picture):
+                    self.over = NO_PICTURE
+                one.seen, one.fresh = picture, True
+            self.changed.notify()
+
+    # The rows of a screen in the whole picture.
+
+    def rows(self, place):
+        """Where each begins: first those of the light, and then the half as many of the color, in
+        which two bytes stand for two pixels."""
+        left, top, _, height = place
+        for plane, first, count in ((0, top, height),
+                                    (self.width * self.height, top // 2, height // 2)):
+            for row in range(first, first + count):
+                yield plane + row * self.width + left
+
+    def put(self, picture, place) -> None:
+        """Put the picture of a screen into its place. With 1,920 by 1,080 pixels that takes about a
+        millisecond."""
+        whole, source, width, at = memoryview(self.whole), memoryview(picture), place[2], 0
+        for start in self.rows(place):
+            whole[start:start + width] = source[at:at + width]
+            at += width
+
+    def cut(self, whole, place) -> bytes:
+        """What a picture of all screens has in the place of one."""
+        source = memoryview(whole)
+        return b"".join(source[start:start + place[2]] for start in self.rows(place))
+
+
 def element(ident: str, *content: bytes, more: int = 0) -> bytes:
     """One element of a Matroska stream: which one it is, its length, and its content, of which
     `more` bytes are still to be written behind this."""
@@ -635,6 +844,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 steady=False):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
+    `command` can also be a function that starts the program, or several, and returns what stands
+    for them (`Together`). It is called for each new start.
 
     The loop ends with 0 when the reader is gone, when `same_screen()` says that the screen has
     another shape now, when the computer has slept, and when the screen has been out of reach
@@ -666,7 +877,9 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
-        return clock() if judge else None, (Steady if steady else Grabber)(command, size)
+        return clock() if judge else None, command() if several else \
+            (Steady if steady else Grabber)(command, size)
+    several = callable(command)
     (started, grabber), seen, picture, taken = begin(), 0, None, None
     began = good = last = checked = clock()
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
@@ -678,10 +891,13 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             if now - last > SLEPT_SECONDS:
                 return 0
             last = now
+            if several and grabber.over is not None:
+                print("the screen is out of reach:", grabber.why(), file=sys.stderr, flush=True)
+                return grabber.over
             if count != seen:
                 # The grabber delivers, so `still` has nothing left to do.
                 picture, seen, good, ask_at, restarts = found, count, now, None, 0
-                taken, grabbed = started, True
+                taken, grabbed = started, grabbed or not several or grabber.delivered
             elif grabber.ended:
                 if final and grabber.process.wait() in final:
                     print(grabber.why(), file=sys.stderr, flush=True)

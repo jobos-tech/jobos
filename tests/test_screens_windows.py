@@ -104,6 +104,56 @@ class WhatWindowsNames(unittest.TestCase):
             self.assertEqual(W.look({"screens": "main"}), ([], [FULL_HD.box]))
 
 
+class Graphics:
+    """Stands in for DXGI, for `call` and `release`. `cards` has for each graphics adapter what
+    Windows calls the display devices of its outputs."""
+
+    def __init__(self, *cards):
+        self.objects, self.given, self.released = {1: cards}, 1, []
+
+    def CreateDXGIFactory1(self, _interface, out):
+        out._obj.value = 1
+        return 0
+
+    def call(self, obj, index, *arguments, types=()):
+        assert index == 7 and len(types) == len(arguments)
+        there = self.objects[obj.value]
+        if isinstance(there, str):
+            [room] = arguments
+            assert ctypes.sizeof(room._obj) == 96
+            said = there.encode("utf-16-le")
+            room._obj[:len(said)] = said
+            return
+        number, out = arguments
+        if number >= len(there):
+            raise OSError("DXGI_ERROR_NOT_FOUND")
+        self.given += 1
+        self.objects[self.given] = there[number]
+        out._obj.value = self.given
+
+    def release(self, obj):
+        self.released.append(obj.value)
+
+
+class WhereDesktopDuplicationFindsThem(unittest.TestCase):
+    def test_each_screen_by_its_adapter_and_its_number_there(self):
+        graphics = Graphics([r"\\.\DISPLAY1", r"\\.\DISPLAY3"], [], [r"\\.\DISPLAY2"])
+        with mock.patch.object(W, "dll", return_value=graphics), \
+                mock.patch.object(W, "call", graphics.call), \
+                mock.patch.object(W, "release", graphics.release):
+            self.assertEqual(W.outputs(), {r"\\.\DISPLAY1": (0, 0), r"\\.\DISPLAY3": (0, 1),
+                                           r"\\.\DISPLAY2": (2, 0)})
+        self.assertEqual(sorted(graphics.released), sorted(graphics.objects),
+                         "nothing is kept that was given")
+
+    def test_without_an_answer_there_is_an_error(self):
+        nothing = mock.Mock(CreateDXGIFactory1=mock.Mock(return_value=-1))
+        with mock.patch.object(W, "dll", return_value=nothing), \
+                mock.patch.object(W.ctypes, "WinError", lambda code: OSError(code), create=True), \
+                self.assertRaises(OSError):
+            W.outputs()
+
+
 class Recording(recorders.WithCapture):
     def setUp(self):
         super().setUp()
@@ -118,9 +168,14 @@ class Recording(recorders.WithCapture):
 
     BOTH = ["0,0,1920,1080,0", "1920,0,1920,1080,0"]
 
-    def reads(self, *words):
+    def reads(self, *words, way="ddagrab"):
         return ["screens", os.path.join(self.cfg["state_dir"], "front"), "ffmpeg.exe", "15",
-                "gdigrab", *words]
+                way, *words]
+
+    def fails(self, code=W.CANNOT_GRAB):
+        """The feeder ends with this, and the pass after that starts the next one."""
+        self.video.feeder.code = code
+        return self.tick()
 
     ALONE = ["1920", "1080", "0", "15"]
 
@@ -132,7 +187,7 @@ class Recording(recorders.WithCapture):
         report = self.tick()
         self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first"))
         self.assertEqual((report["gate"], report["grabber"], report["error"]),
-                         ("recording", "gdigrab", ""))
+                         ("recording", "ddagrab", ""))
         self.assertEqual(self.capture.signal(None), "3840x1080")
         self.assertEqual(self.audio.command[-1], "sound")
 
@@ -184,53 +239,78 @@ class Recording(recorders.WithCapture):
         self.tick()
         self.assertIsNot(self.video.proc, before, "another screen has become the main one")
 
+    def test_where_desktop_duplication_has_not_all_of_them_gdi_reads_them(self):
+        self.tick()
+        report = self.fails()
+        self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first", way="gdigrab"),
+                         "in the same pass, and it gives up at once as well")
+        self.assertEqual((report["gate"], report["error"], report["grabber"]),
+                         ("recording", "", "gdigrab"))
+        self.fails(0)
+        self.assertEqual(self.feeder(), self.reads(*self.BOTH, way="gdigrab"),
+                         "the way stays, and a later one is patient")
+        self.there = [FULL_HD, ON_THE_LEFT]
+        self.assertEqual(self.tick()["grabber"], "ddagrab", "others are tried anew")
+        self.assertEqual(self.feeder()[-1], "first")
+
     def test_where_they_cannot_be_read_together_the_main_one_goes_on(self):
-        self.tick()
-        self.video.feeder.code = W.CANNOT_GRAB
-        self.tick()
+        self.tick(), self.fails()
+        self.fails()
         self.assertTrue(self.alone(), "in the same pass")
         report = self.tick()
         self.assertEqual((report["gate"], report["error"], report["grabber"]),
                          ("recording", W.ALONE, "ddagrab"))
         self.there = [FULL_HD, ON_THE_LEFT]
-        self.assertEqual(self.tick()["error"], "")
+        report = self.tick()
+        self.assertEqual((report["error"], report["grabber"]), ("", "ddagrab"))
         self.assertEqual(self.feeder()[-1], "first", "others are tried at once")
 
     def test_they_are_tried_again_after_a_while(self):
         """Another desktop can have been in front, as the one of an administrator's approval."""
-        self.tick()
-        self.video.feeder.code = W.CANNOT_GRAB
-        self.tick()
+        self.tick(), self.fails(), self.fails()
         self.clock += W.AGAIN_SECONDS - 1
         self.tick()
         self.assertTrue(self.alone())
         self.clock += 1
         self.tick()
-        self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first"))
-        self.video.feeder.code = W.CANNOT_GRAB
-        self.tick()
+        self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first"), "both ways anew")
+        self.fails(), self.fails()
         self.assertTrue(self.alone())
         self.clock += W.AGAIN_SECONDS - 1
         self.tick()
         self.assertTrue(self.alone(), "the time counts from the last try")
 
-    def test_a_feeder_of_both_that_gets_no_picture_twice_leaves_the_main_one(self):
+    def test_a_feeder_of_both_that_gets_no_picture_twice_gives_way_too(self):
         self.tick()
         self.assertEqual(self.feeder()[-1], "first")
-        self.video.feeder.code = W.NO_PICTURE
-        self.tick()
+        self.fails(W.NO_PICTURE)
         self.assertEqual(self.feeder(), self.reads(*self.BOTH), "a later one is patient")
-        self.video.feeder.code = W.NO_PICTURE
-        self.tick()
+        self.fails(W.NO_PICTURE)
+        self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first", way="gdigrab"))
+        self.fails(W.NO_PICTURE), self.fails(W.NO_PICTURE)
         self.assertTrue(self.alone())
         self.assertEqual(self.capture.grabber, "ddagrab", "the way of one screen stays")
 
+    def test_the_first_feeder_of_the_main_one_alone_gives_up_at_once_too(self):
+        """In a run that began with both. Without Desktop Duplication a patient one would wait for
+        its first picture for twenty seconds, and nothing would be recorded meanwhile."""
+        self.tick()
+        self.cfg["screens"] = "main"
+        self.tick()
+        self.assertTrue(self.alone())
+        self.assertEqual(self.feeder()[-1], "first")
+        self.assertEqual(self.fails()["grabber"], "gdigrab")
+        self.assertEqual(self.feeder()[-1], "gdigrab", "a later one is patient")
+        self.cfg["screens"] = "all"
+        self.tick(), self.fails(0)
+        self.cfg["screens"] = "main"
+        self.tick()
+        self.assertEqual(self.feeder()[-1], "gdigrab", "it has been tried in this run")
+
     def test_the_main_one_keeps_its_two_ways_meanwhile(self):
-        self.tick()
-        self.video.feeder.code = W.CANNOT_GRAB
-        self.tick()
-        self.video.feeder.code = W.CANNOT_GRAB
-        self.assertEqual(self.tick()["grabber"], "gdigrab")
+        self.tick(), self.fails(), self.fails()
+        self.assertTrue(self.alone())
+        self.assertEqual(self.fails()["grabber"], "gdigrab")
         self.assertTrue(self.alone())
 
     def test_an_encoder_is_tried_again_for_another_size(self):
@@ -278,6 +358,52 @@ class Feeder(unittest.TestCase):
                 mock.patch.object(W.sys, "stdout", mock.Mock()), \
                 mock.patch.object(W.sys, "stderr", mock.Mock()):
             return W.main(argv), judge, fed
+
+    def test_through_desktop_duplication_each_screen_has_a_program(self):
+        """The numbers are those that the graphics adapters give them, by the names of the
+        screens."""
+        there = [FULL_HD, monitor(3, (-1280, -200, 1280, 1024), turn=2)]
+        words = ("screens", "front", "ffmpeg.exe", "15", "ddagrab", "0,0,1920,1080,0",
+                 "-1280,-200,1280,1024,2", "first")
+        found = {FULL_HD.name: (0, 0), ON_THE_RIGHT.name: (0, 1), there[1].name: (1, 0)}
+        with mock.patch.object(W, "monitors", return_value=there[::-1]), \
+                mock.patch.object(W, "outputs", return_value=found), \
+                mock.patch.object(W, "Together") as together:
+            code, judge, fed = self.run_main(*words)
+            begin, size, _, still, same_screen = fed.call_args.args
+            self.assertIs(begin(), together.return_value)
+            self.assertIs(same_screen(), False, "they are named in another order by now")
+        self.assertEqual((code, size, still), (0, 3200 * 1080 * 3 // 2, None))
+        self.assertEqual(judge.call_args.args[1], [one.box for one in there])
+        parts, *others = together.call_args.args
+        self.assertEqual(others, [(3200, 1080), W.grab_desktop("ffmpeg.exe", there, 15, once=True),
+                                  1 / 15])
+        self.assertEqual(parts, [
+            shared.Part(W.grab_output("ffmpeg.exe", 0, 0, (1920, 1080), 0, 15),
+                        (1280, 0, 1920, 1080)),
+            shared.Part(W.grab_output("ffmpeg.exe", 1, 0, (1280, 1024), 2, 15),
+                        (0, 0, 1280, 1024))])
+
+    def test_the_program_of_one_screen_gets_its_adapter_and_its_number(self):
+        command = W.grab_output("ffmpeg.exe", 1, 2, (1280, 1024), 3, 15)
+        self.assertEqual(command, [
+            "ffmpeg.exe", "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-init_hw_device", "d3d11va=card:1", "-filter_hw_device", "card", "-filter_complex",
+            "ddagrab=output_idx=2:framerate=15:dup_frames=0,hwdownload,format=bgra,"
+            "transpose=cclock,scale=1280:1024:out_color_matrix=bt709:out_range=tv,format=nv12",
+            "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+
+    def test_a_screen_that_desktop_duplication_has_not_makes_way_for_gdi(self):
+        words = (*self.WORDS[:-1], "ddagrab", "0,0,1920,1080,0", "1920,0,1920,1080,0")
+        for there, found in (
+                ([FULL_HD, ON_THE_RIGHT], {FULL_HD.name: (0, 0)}),
+                ([FULL_HD], {FULL_HD.name: (0, 0), ON_THE_RIGHT.name: (0, 1)}),  # it went
+                ([FULL_HD, ON_THE_RIGHT], OSError("no DXGI"))):
+            with mock.patch.object(W, "monitors", return_value=there), \
+                    mock.patch.object(W, "outputs", side_effect=[found]):
+                code, judge, fed = self.run_main(*words)
+            self.assertEqual(code, W.CANNOT_GRAB)
+            judge.assert_not_called(), fed.assert_not_called()
 
     def test_both_are_written_as_one_picture_and_judged_on_both(self):
         there = [FULL_HD, ON_THE_LEFT]

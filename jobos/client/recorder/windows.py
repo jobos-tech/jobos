@@ -17,8 +17,9 @@ the sound, by which the recorder knows the end of a call (`jobos.client.recorder
 
 Several screens are in one picture, as `jobos.client.recorder.screens` arranges them. The feeder is
 then the one called `screens` and has a word for each, the main one first, by its place on the
-desktop: LEFT,TOP,WIDTH,HEIGHT,TURN. GDI reads all of them with one program. Where that gives no
-picture, the main screen is recorded alone until the others are tried again.
+desktop: LEFT,TOP,WIDTH,HEIGHT,TURN. Desktop Duplication has a program for each screen, whose
+pictures the feeder puts together (`shared.Together`), and GDI reads all of them with one. Where
+neither gives a picture, the main screen is recorded alone until the others are tried again.
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -60,7 +61,8 @@ from typing import NamedTuple, Sequence
 
 from jobos.client import recorder
 from jobos.client.recorder import calls, screens, shared
-from jobos.client.recorder.shared import CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, feed_screen
+from jobos.client.recorder.shared import (CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, Part, Together,
+                                          feed_screen)
 
 WINDOWS = sys.platform == "win32"
 
@@ -370,11 +372,12 @@ class Capture(shared.Capture):
         self.screens = self.given = [Monitor("", (0, 0, 0, 0), True, 0)]
         self.encoder, self.tested = "", (0, 0)      # the size for which it was chosen
         self.gave_up = False        # whether an encoder of the graphics chip failed in the film
-        self.grabber = "ddagrab"
-        self.fed = False            # whether this run has started a screen feeder yet
-        # Several screens that a feeder was started for, and those that gave no picture together,
-        # with the moment at which they are tried again.
-        self.tried: list[Monitor] = []
+        # How the main screen is read alone, and how several are.
+        self.grabber = self.together = "ddagrab"
+        self.fed = False            # whether a feeder of this run has read the main screen alone
+        # Several screens that a feeder was started for, with the way they were read. Then those
+        # that gave no picture together either way, and the moment at which they are tried again.
+        self.tried: tuple[list[Monitor], str] = [], ""
         self.refused: list[Monitor] = []
         self.again_at = 0.0
         self.misses = self.failures = 0
@@ -454,7 +457,9 @@ class Capture(shared.Capture):
             "security, Microphone). Your own voice is not recorded.")
         self.screens = screens.recorded(monitors(), screens.chosen(self.cfg))
         if self.refused and (self.screens != self.refused or time.time() >= self.again_at):
-            self.tried = self.refused = []
+            self.tried, self.refused = ([], ""), []
+        if len(self.screens) > 1 and self.screens != self.tried[0]:
+            self.together = "ddagrab"
         if self.refused:
             self.screens, self.error = self.screens[:1], self.error or ALONE
         if not self.screens:
@@ -482,7 +487,7 @@ class Capture(shared.Capture):
 
     def way(self) -> str:
         """How the screens are read that are recorded now."""
-        return "gdigrab" if len(self.screens) > 1 else self.grabber
+        return self.together if len(self.screens) > 1 else self.grabber
 
     def video_arguments(self):
         """The name of the encoder, and the arguments of the video writer from its input to
@@ -537,17 +542,17 @@ class Capture(shared.Capture):
         python = self.cfg["python"]
         if writer == "audio":
             return recorder.helper("windows", "sound", python=python)
-        # The first screen feeder of a run is told that it is the first, and gives up at once
-        # where its grabbing program cannot begin (`feeder_exit`). Every later one is patient. The
-        # same holds for the first one that reads these screens together.
-        several = len(self.screens) > 1
-        first = ("first",) if not self.fed or several and self.screens != self.tried else ()
-        self.fed, self.given = True, self.screens
+        # The first feeder of a run that reads the main screen alone is told that it is the first,
+        # and gives up at once where its grabbing program cannot begin (`feeder_exit`). Every later
+        # one is patient. The same holds for the first one that reads several screens in one way.
+        self.given = self.screens
         front, ffmpeg = os.path.join(self.cfg["state_dir"], "front"), self.cfg["ffmpeg"]
-        if several:
-            self.tried = self.screens
+        if len(self.screens) > 1:
+            trying = self.screens, self.way()
+            first, self.tried = ("first",) if trying != self.tried else (), trying
             return recorder.helper("windows", "screens", front, ffmpeg, self.cfg["fps"], self.way(),
                                    *(one.word() for one in self.screens), *first, python=python)
+        first, self.fed = () if self.fed else ("first",), True
         [one] = self.screens
         return recorder.helper("windows", "screen", front, ffmpeg, *one.size, one.turn,
                                self.cfg["fps"], self.grabber, *first, python=python)
@@ -563,11 +568,12 @@ class Capture(shared.Capture):
         """The video writer ended by itself, and its feeder with `code`.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
-        the other way, and so does a feeder that got no picture twice in a row. Only the
-        first screen feeder of a run ends in the first of these ways. Where several screens
-        were read, the main one goes on alone. An encoder of the graphics chip that failed
-        within 20 seconds of its start three times in a row gives way to x264 for the rest of
-        the run.
+        the other way, and so does a feeder that got no picture twice in a row. Of the main
+        screen alone, only the first feeder of a run ends in the first of these ways. Several
+        screens are read the other way too, and where that fails the main one goes on alone. A
+        feeder of theirs also ends in that way later, once one of them has been out of reach for
+        a while. An encoder of the graphics chip that failed within 20 seconds of its start three
+        times in a row gives way to x264 for the rest of the run.
         """
         if writer != "video":
             return
@@ -579,7 +585,9 @@ class Capture(shared.Capture):
             # of which no picture came in time gets a second feeder before the way changes.
             if code == CANNOT_GRAB or self.misses >= 2:
                 self.misses = 0
-                if len(self.given) > 1:
+                if len(self.given) > 1 and self.tried[1] == "ddagrab":
+                    self.together = "gdigrab"
+                elif len(self.given) > 1:
                     # The main screen goes on alone, from the feeder on that starts next.
                     self.refused, self.again_at = self.given, time.time() + AGAIN_SECONDS
                     self.screens = self.given[:1]
@@ -631,6 +639,56 @@ def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
                   "-offset_y", "0", "-video_size", f"{width}x{height}", "-i", "desktop",
                   "-vf", shape[1:]]
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *source, *RAW[once]]
+
+
+def outputs() -> dict[str, tuple[int, int]]:
+    """Where Desktop Duplication finds each screen, by what Windows calls its display device
+    (`Monitor.name`): the number of its graphics adapter and its own number among the screens of
+    that one. Both are counted as ffmpeg counts them. Raises OSError where there is no answer."""
+    factory = c_void_p()
+    code = dll("dxgi").CreateDXGIFactory1(byref(GUID(FACTORY)), byref(factory))
+    if code:
+        raise ctypes.WinError(code)
+    found = {}
+    try:
+        # IDXGIFactory1::EnumAdapters, IDXGIAdapter::EnumOutputs and IDXGIOutput::GetDesc, each of
+        # which is the seventh in its table.
+        for adapter, card in _each(factory):
+            for output, screen in _each(card):
+                about = (ctypes.c_ubyte * 96)()         # DXGI_OUTPUT_DESC, with the name first
+                call(screen, 7, byref(about), types=(c_void_p,))
+                found[bytes(about[:64]).decode("utf-16-le").partition("\0")[0]] = adapter, output
+    finally:
+        release(factory)
+    return found
+
+
+FACTORY = "770aae78-f26f-4dba-a829-253c83d1b387"        # IDXGIFactory1
+
+
+def _each(owner):
+    """What a graphics adapter or the factory of them has, with its number, until it has no more."""
+    for number in range(64):
+        one = c_void_p()
+        try:
+            call(owner, 7, number, byref(one), types=(c_uint32, c_void_p))
+        except OSError:
+            return
+        try:
+            yield number, one
+        finally:
+            release(one)
+
+
+def grab_output(ffmpeg, adapter, output, size, turn, fps):
+    """The ffmpeg command that writes the pictures of one of several screens as NV12, through
+    Desktop Duplication: those alone that differ from the one before. The source is a filter here,
+    because only a filter can be given a graphics adapter."""
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-init_hw_device", f"d3d11va=card:{adapter}", "-filter_hw_device", "card",
+            "-filter_complex", f"ddagrab=output_idx={output}:framerate={fps}:dup_frames=0,"
+                               f"hwdownload,format=bgra{TURNS[turn]},{SHAPE.format(*size)}",
+            *RAW[False]]
 
 
 def grab_desktop(ffmpeg, there, fps, once=False):
@@ -868,11 +926,24 @@ def _one_screen(asked: Asked) -> tuple:
 
 
 def _several(asked: Asked) -> tuple:
-    """The same for several screens."""
+    """The same for several screens. Raises OSError where Desktop Duplication has not all of
+    them."""
     def places(there: Sequence[Monitor]) -> list:
         return [(one.box, one.turn) for one in there]
-    return (grab_desktop(asked.ffmpeg, asked.there, asked.fps), None,
-            lambda: places(monitors()) == places(asked.there))
+
+    def same_screens() -> bool:
+        return places(monitors()) == places(asked.there)
+    if asked.grabber != "ddagrab":
+        return grab_desktop(asked.ffmpeg, asked.there, asked.fps), None, same_screens
+    names, found = {one.box: one.name for one in monitors()}, outputs()
+    whole, parts = screens.arrange(asked.there, MOST), []
+    for one, place in zip(asked.there, whole.places):
+        at = found.get(names.get(one.box))
+        if at is None:
+            raise OSError("Desktop Duplication does not have every screen")
+        parts.append(Part(grab_output(asked.ffmpeg, *at, place[2:], one.turn, asked.fps), place))
+    still = grab_desktop(asked.ffmpeg, asked.there, asked.fps, once=True)
+    return lambda: Together(parts, whole.size, still, 1 / asked.fps), None, same_screens
 
 
 def main(argv=None) -> int:
@@ -892,7 +963,11 @@ def main(argv=None) -> int:
 
         _, ffmpeg, there, fps, grabber, first = asked
         width, height = screens.arrange(there, MOST).size
-        command, still, same_screen = (_one_screen if len(there) == 1 else _several)(asked)
+        try:
+            command, still, same_screen = (_one_screen if len(there) == 1 else _several)(asked)
+        except OSError as error:
+            print("the screens are out of reach:", error, file=sys.stderr, flush=True)
+            return CANNOT_GRAB
         # Before Python 3.13 `time.monotonic` counts in steps of 16 milliseconds here.
         out = shared.Dated(out, width, height, b"NV12", fps, time.perf_counter)
         judge = front.Judge(front_windows.look, [one.box for one in there], Path(asked.front),
