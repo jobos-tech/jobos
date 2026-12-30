@@ -394,8 +394,8 @@ that were heard in them, the records that an agent wrote of those meetings and t
 [statements](memory.md) with words from them. Where an earlier JobOS made the
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
 with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
-enough of a meeting is left, it has a new transcript with the words of the
-recordings that are left, and none of these is heard again.
+enough of a meeting is left, it has a new transcript with the words of the recordings that are left,
+and none of these is heard again.
 
 Where the time of a day has names, as pieces of work with their hours, the pieces lose the minutes
 that these recordings hold. A sentence about the work goes with any of the minutes that it tells of.
@@ -404,17 +404,16 @@ another, keeps its title. The command says so where that title was given for tim
 it can have a word that you want to be gone. The hours that go cannot be had back, and
 `--keep-notes` does not keep them.
 
-The record of a
-day is kept, because most of it is about other things, and the command names it. It can say what the
-screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
-stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the
-server's computer. Where the two clocks differ, it can be the record of one day more. The command
-also names the records of the day before and of the day after where they can hold some of that time:
-where the two clocks give different days, where the server's computer does not know the time zone of
-the job, and where that was set, changed or cleared after the stretch began. `--day-notes` leaves
-these, and `jobos server note remove` takes one away. The facts, the documents, the statements for a
-day or from a document and the brief of the job are kept, and so are what was set for it, its
-variables, what was read of its chats, and the list of what its agents have read.
+The record of a day is kept, because most of it is about other things, and the command names it. It
+can say what the screens showed in the stretch, and `--day-notes` deletes it too. That goes for each
+day on which the stretch lies, or a meeting began that was heard in it, by the clock of the job or
+by that of the server's computer. Where the two clocks differ, it can be the record of one day more.
+The command also names the records of the day before and of the day after where they can hold some
+of that time: where the two clocks give different days, where the server's computer does not know
+the time zone of the job, and where that was set, changed or cleared after the stretch began.
+`--day-notes` leaves these, and `jobos server note remove` takes one away. The facts, the documents,
+the statements for a day or from a document and the brief of the job are kept, and so are what was
+set for it, its variables, what was read of its chats, and the list of what its agents have read.
 
 A video file that you had built of a stretch goes whole where one of the deleted recordings is in
 it, because nothing can be cut out of it. The command names these downloads by their numbers before
@@ -550,7 +549,10 @@ A deletion does not reach everything. These can stay:
 - **What has left JobOS:** what an agent or an AI provider has kept of an answer, a message about a
   meeting that was sent to you, a picture, a video file or a copy that a person saved, and what a
   package keeps for itself, such as a recognizer or a pass.
-  Before the command asks, it names the agents that have read some of that time and says how often.
+  Before `jobos server delete` asks, it names the agents that have read some of that time and says
+  how often. `jobos client delete` says neither that nor whether the title of a piece of work was
+  given for that time. `jobos server reads acme --of DAY` and `jobos server work acme --day DAY`
+  show both.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
   server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is
