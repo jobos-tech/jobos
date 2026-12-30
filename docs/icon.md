@@ -155,6 +155,9 @@ Nothing has been recorded since 14:12. The recorder has ended by itself. Choose 
 the menu of the icon, or run `jobos client autostart on`.
 ```
 
+Where macOS or your desktop lets JobOS record the screen no more, it comes after one minute, because
+that ends only once you allow it again.
+
 It says since when, why, and what you can do. JobOS goes by the recordings on this computer: they
 grow every second while it records, also while the screen stands still and nobody speaks. So it
 notices as well when the recorder runs and writes nothing.
@@ -167,7 +170,7 @@ screen is not locked.
 
 | What JobOS says | When |
 |---|---|
-| JobOS is not recording | Nothing was recorded for five minutes. The recorder has ended by itself, macOS does not let JobOS record the screen, the disk has too little room, or the one that your settings name for the recordings is not attached, for example |
+| JobOS is not recording | Nothing was recorded for five minutes. The recorder has ended by itself, macOS or your desktop does not let JobOS record the screen, the disk has too little room, or the one that your settings name for the recordings is not attached, for example |
 | JobOS is not recording the picture | For five minutes there was sound and no picture |
 | JobOS is not recording the sound | For five minutes there was a picture and no sound |
 | JobOS has recorded no picture for 15 minutes | On Windows and on Linux, where no picture is recorded while a window of an application that is left out can be seen: one could be seen all that time |

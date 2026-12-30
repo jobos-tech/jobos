@@ -69,12 +69,13 @@ class WhatItSays(Desk):
 
     def test_its_times_are_those_of_the_program(self):
         for seconds, words in ((watch.GAP_SECONDS, "After five minutes at the computer"),
+                               (watch.LOST_SECONDS, "it comes after one minute"),
                                (watch.AWAY_SECONDS, "in the last ten minutes"),
                                (watch.HOUR, "at the computer for an hour since")):
             with self.subTest(words):
                 self.assertIn(words, FLAT)
-                self.assertEqual({"five": 300, "ten": 600, "an": 3600}[
-                    re.search(r"(five|ten|an) (?:minutes|hour)", words)[1]], seconds)
+                self.assertEqual({"one": 60, "five": 300, "ten": 600, "an": 3600}[
+                    re.search(r"(one|five|ten|an) (?:minutes?|hour)", words)[1]], seconds)
 
 
 class WhereItIs(unittest.TestCase):

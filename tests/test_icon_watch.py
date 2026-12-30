@@ -392,6 +392,30 @@ class TheReason(Desk):
             "macOS does not let JobOS record the screen. Choose Allow it now in the menu of the "
             "icon, or run `jobos client allow`.")))
 
+    def test_a_permission_that_is_lost_is_said_after_one_minute(self):
+        """It ends by the person alone, so nobody is served by five."""
+        self.passes(60)
+        self.status(capture={"gate": "consent_needed"})
+        self.assertEqual(self.nothing(watch.LOST_SECONDS - watch.LOOK_SECONDS), [])
+        [found] = self.nothing(watch.LOOK_SECONDS)
+        self.assertEqual(found.title, "JobOS is not recording")
+        self.assertEqual(self.nothing(HOUR - watch.LOOK_SECONDS), [], "and not again for an hour")
+
+    def test_one_that_was_never_given_has_the_time_of_every_gap(self):
+        """The setup asks for it at that moment, and the person may be reading the question."""
+        self.status(capture={"gate": "consent_needed"})
+        self.assertEqual(self.nothing(watch.GAP_SECONDS - watch.LOOK_SECONDS), [])
+        self.assertEqual(len(self.nothing(2 * watch.LOOK_SECONDS)), 1)
+
+    def test_what_a_recorder_said_that_is_gone_makes_no_minute_of_it(self):
+        self.passes(60)
+        self.status(capture={"gate": "consent_needed"})
+        self.ended()
+        self.now += 100         # by which nobody takes that status for one of this moment
+        self.assertEqual(self.nothing(watch.GAP_SECONDS - watch.LOOK_SECONDS), [])
+        [found] = self.nothing(watch.LOOK_SECONDS)
+        self.assertIn("The recorder has ended by itself.", found.text)
+
     def test_the_ring_is_not_found(self):
         """What `jobos client status` says of it does not fit into a notification."""
         said = self.running(ring_away=RING_AWAY, capture={"gate": "ring_away"})

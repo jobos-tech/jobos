@@ -38,6 +38,10 @@ recorded is what they would miss most."""
 GAP_SECONDS = 300
 """After how long without a recording the person is told."""
 
+LOST_SECONDS = 60
+"""The same where the system lets JobOS record the screen no more, although it has recorded before.
+Nobody but the person ends that, so more patience would only make the gap longer."""
+
 HOUR = 3600
 """After how long a pause without an end counts as forgotten, and how far apart two words of the
 same kind are at least."""
@@ -153,10 +157,11 @@ class Watch:
             (ring.AUDIO,): ("JobOS is not recording the sound", "No sound"),
         }.get(gone, ("JobOS is not recording", "Nothing"))
         stretches = [self.missing[track] for track in gone]
-        if begins or not any(self._is_due(stretch, title) for stretch in stretches):
-            return None
         plain = seen.blind and gone == (ring.VIDEO,)        # its file grows all the same
         last = self.picture_at if plain else self.recordings.last(*gone)
+        after = LOST_SECONDS if last is not None and seen.is_not_allowed() else GAP_SECONDS
+        if begins or not any(self._is_due(stretch, title, after) for stretch in stretches):
+            return None
         if last is None:
             began, there = f"{what} is recorded", ", and you are at the computer"
         else:
@@ -241,12 +246,13 @@ class Watch:
         self.full = False
         return Word("JobOS records again", "The disk has room again.")
 
-    def _is_due(self, stretch: _Stretch, kind: str) -> bool:
-        """Whether a stretch has lasted long enough to be told, and an hour has passed since it was
-        told last. For one that was not told yet it is the hour since the same kind of word was
-        said of an earlier one."""
+    def _is_due(self, stretch: _Stretch, kind: str, after: int | None = None) -> bool:
+        """Whether a stretch has lasted long enough to be told, which is its own number of seconds
+        or `after`, and an hour has passed since it was told last. For one that was not told yet it
+        is the hour since the same kind of word was said of an earlier one."""
         last = self.told.get(kind) if stretch.told is None else stretch.told
-        return stretch.lasts >= stretch.after and (last is None or self.there - last >= HOUR)
+        return (stretch.lasts >= (stretch.after if after is None else after)
+                and (last is None or self.there - last >= HOUR))
 
     def _say(self, kind: str, *stretches: _Stretch) -> None:
         """Note that these stretches are told now, by a word of this kind."""
@@ -317,6 +323,12 @@ class _Seen:
         ring before it has written a status of its own."""
         return describe._stopped(self.status) and not self.held
 
+    def is_not_allowed(self) -> bool:
+        """Whether a recorder runs that the system does not let record the screen."""
+        capture = self.status.get("capture")
+        return (isinstance(capture, dict) and capture.get("gate") == "consent_needed"
+                and bool(self.held or describe.runs(self.status, self.now, self.held)))
+
     def why(self, plain: bool, system: str) -> str:
         """Why something is missing, and what the person can do. `plain` is whether that is a
         picture whose file grows."""
@@ -335,9 +347,7 @@ class _Seen:
             return (f"The disk {'has' if lack.free < lack.least else 'had'} less than "
                     f"{describe.size(lack.least)} free. Make more room on it, and JobOS goes on by "
                     "itself.")
-        capture = self.status.get("capture")
-        if (system == "darwin" and isinstance(capture, dict)
-                and capture.get("gate") == "consent_needed"):
+        if system == "darwin" and self.is_not_allowed():
             return ("macOS does not let JobOS record the screen. Choose Allow it now in the menu "
                     "of the icon, or run `jobos client allow`.")
         said = [RECORDS]
