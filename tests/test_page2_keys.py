@@ -10,6 +10,7 @@ The server, the Chrome and the lines that drive the page are those of
 tests are skipped.
 """
 
+import itertools
 import json
 import re
 import unittest
@@ -254,6 +255,8 @@ class Edges(Driven):
             cls.who["old"], ring.segment_name("v", DAY + clock("14:00"))))
         cls.met("laptop", "09:02", "09:04", "Good morning.")
         cls.met("bare", "17:00", "17:30", "Good evening.")
+        # A picture that has not come long after its sound does not come any more.
+        cls.store.clock = itertools.count(2_000_000).__next__
 
     @classmethod
     def filed(cls, key, track, begin, ended, lasts=None):

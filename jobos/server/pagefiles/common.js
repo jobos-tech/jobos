@@ -34,6 +34,8 @@ export const SAYS = {
   nothing: "Nothing was recorded for this job on this day.",
   nothing_lately: "Nothing was recorded for this job in the last 12 hours.",
   no_picture: "Nothing was recorded at this moment.",
+  coming: "The picture of this moment is on its way to the server. Choose the moment again in a " +
+    "minute or two.",
   no_ffmpeg: "The server found no ffmpeg, which it needs to show a picture and to " +
     "play a recording.",
   timeout: "The server took too long over this. Try it once more.",
@@ -309,8 +311,9 @@ export function sentence(found) {
   if (!(found instanceof Trouble)) {
     throw found;
   }
-  if (SAYS[found.error]) {
-    return SAYS[found.error];
+  const word = found.answer && found.answer.coming ? "coming" : found.error;
+  if (SAYS[word]) {
+    return SAYS[word];
   }
   return "The server answered: " + (found.message || found.error) + ".";
 }

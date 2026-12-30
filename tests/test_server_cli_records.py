@@ -140,7 +140,9 @@ class DeletedPictures(CommandCase):
                           (newest, 2_500_000, 0, 0)])
 
     def test_a_stretch_of_sound_alone_has_lost_no_picture(self):
-        self.index("a", self.T0, 40_000)
+        """One that has been here for longer than a picture can be on its way."""
+        with mock.patch.object(self.store, "clock", lambda: self.T0 + 300):
+            self.index("a", self.T0, 40_000)
         retention.prune(self.store, Archive(paths.dirs().data), 1, self.T0 + 9 * 86400)
         code, out, _ = self.run_command("server", "timeline", "acme")
         self.assertEqual(code, 0)

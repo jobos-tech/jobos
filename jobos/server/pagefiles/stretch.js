@@ -424,7 +424,8 @@ async function filled(waiting, clients, signal) {
       });
       shown.src = URL.createObjectURL(blob);
     } catch (found) {
-      shown = make("span", "", found.error === "no_picture" && clock.ago(one.at) < COMES
+      shown = make("span", "", found.error === "no_picture"
+        && (found.answer.coming || clock.ago(one.at) < COMES)
         ? "not here yet" : WHY[found.error] || sentence(found));
     }
     if (!signal.aborted) {

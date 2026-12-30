@@ -169,7 +169,7 @@ these words:
 
 | `code` | Why |
 |---|---|
-| `no_picture` | nothing was recorded at that moment |
+| `no_picture` | nothing was recorded at that moment, or its picture has not arrived yet |
 | `not_kept` | the server has deleted the video of that time, for its age or at a person's word |
 | `several_clients` | more than one computer recorded then, and `clients` has to name one |
 | `no_ffmpeg` | the server finds no ffmpeg |

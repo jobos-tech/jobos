@@ -137,10 +137,10 @@ The panel This stretch under the bars says which computer it is of, from when to
 how long it is. Its buttons move the beginning and the end by a minute. It lists the meetings that
 lie in the stretch or reach into it, and a click on one shows its transcript. Six pictures show the
 stretch, one from the middle of each sixth of it, and a click on one shows that moment large. Where
-there is no picture its place says why, such as `no recording` or `no longer kept`. For the last ten
-minutes it says `not here yet`, because what was recorded then can still be on its way to the
-server. The link Search this stretch leads to the view Search, which then looks for your words in
-that time and on that computer alone.
+there is no picture its place says why, such as `no recording` or `no longer kept`. It says `not
+here yet` for the last ten minutes, because what was recorded then can still be on its way to the
+server, and for an earlier moment where the server knows that it is. The link Search this stretch
+leads to the view Search, which then looks for your words in that time and on that computer alone.
 
 Where the server has a log of the windows, the panel ends with the applications that were in front
 in the stretch: for how long, and how often each came there, the longest first and what was left out

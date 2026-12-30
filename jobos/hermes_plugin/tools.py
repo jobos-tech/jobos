@@ -543,9 +543,10 @@ def _exactly(moment: str, clock: Clock) -> str:
     return _local(int(seconds), clock, point + thousandths)
 
 
-BESIDE = ("clients", "tasks", "said", "seen")
+BESIDE = ("clients", "coming", "tasks", "said", "seen")
 """What a refusal of the server can have for a tool beside its sentence: the computers that a name
-stands for, and a conversation as it is now (`tasks.settle`)."""
+stands for, whether the picture that is not there is on its way, and a conversation as it is now
+(`tasks.settle`)."""
 
 NAME_CHARACTERS = 200
 """How many characters of an agent's name the server is sent. It keeps fewer, and refuses a request
@@ -726,11 +727,12 @@ def screen(settings: dict, args: dict) -> dict:
             if no.more.get("code") == "no_picture":
                 if at != moments[-1]:
                     continue
-                if missing and any(one["why"] in ("late", "elsewhere")
-                                   for one in said["computers"]):
+                coming = no.more.get("coming", False)
+                if missing and not coming and any(one["why"] in ("late", "elsewhere")
+                                                  for one in said["computers"]):
                     return {**told, **missing}      # nobody knows yet whether it was recorded
                 # Without an `error`: an agent that looks for a moment asks for several.
-                return {"recorded": False, **told, "note": str(no), **missing}
+                return {"recorded": coming, **told, "note": str(no), **missing}
             if no.more.get("code") == "not_kept":
                 # The sentence names the clock of a time in it by itself: `clock` is that of `at`.
                 no.more |= told

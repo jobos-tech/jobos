@@ -67,6 +67,7 @@ def refusal(status, code, message, **more):
 NO_JOB = refusal(404, "no_job", "there is no job called acme")
 NOTHING = refusal(404, "no_picture", "nothing was recorded for this job at that moment")
 STOPPED = refusal(404, "no_picture", "the recording had stopped by that moment")
+COMES = refusal(404, "no_picture", "the picture of that moment is on its way", coming=True)
 DELETED = "what was recorded at that time was deleted at a person's word on "
 DAYS = "`days` is a whole number from 1 to 31."
 DAYS_OF_NOTES = "`days` is a whole number from 1 to 366."
@@ -570,6 +571,12 @@ class WithoutARecording(BothWays):
                     told = {"recorded": False, "at": read, "clock": NO_ZONE,
                             "note": said[1]["message"]}
                     self.assertEqual(self.ask("jobos_screen", {"at": at}), (told, told, False))
+
+    def test_a_picture_that_is_on_its_way_is_not_called_unrecorded(self):
+        self.answers = {JOB + "/frame": COMES}
+        told = {"recorded": True, "at": "2026-03-14T10:17:30", "clock": NO_ZONE,
+                "note": COMES[1]["message"]}
+        self.assertEqual(self.ask("jobos_screen", {"at": told["at"]}), (told, told, False))
 
     def test_nothing_in_the_last_days_where_no_moment_is_given(self):
         told = {"recorded": False, "note": (

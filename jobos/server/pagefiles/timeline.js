@@ -1333,7 +1333,8 @@ async function play(clients, at, after) {
     blob = await response.blob();
   } catch (found) {
     if (turn === turnOf.screen) {
-      const over = after && found instanceof Trouble && found.error === "no_picture";
+      const over = after && found instanceof Trouble && found.error === "no_picture"
+        && !found.answer.coming;
       if (over && clients.length > 1) {
         return play(clients.slice(1), at, after);
       }

@@ -1699,6 +1699,15 @@ if it is still too old. Without the setting, or with `0`, everything is kept. A 
 whole number of days keeps the server from starting: a setting that deletes recordings is neither
 passed over nor rounded.
 
+The sound and the picture of a period are two files, and a computer sends the sound first. So the
+server can have the one and not the other yet: for some seconds after each period, and for longer
+after a time in which the computer did not reach it. No answer says then that nothing was recorded
+(`timeline.is_on_its_way`). The last report of the computer names the file that its recorder has
+open and counts the files that wait, and the server goes by that. Where the report says nothing of
+it, a picture counts as on its way for two minutes after its sound. The error is `no_picture` as for
+a moment that nobody recorded, with `coming` beside it, so a program that knows the word alone goes
+on as before.
+
 The server keeps room free on the disk of its recordings: `min_free_gb`, 5 gigabytes where the
 setting is not there, and none with `0`. The archive looks at the free room each time it is about to
 write a piece, and refuses one that would leave less with the error `reserve` (HTTP 507). The look

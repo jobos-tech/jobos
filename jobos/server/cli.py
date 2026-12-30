@@ -299,6 +299,9 @@ def _timeline(args: argparse.Namespace) -> int:
         by = clock.of(store, args.job)
         stretches = timeline.stretches(store, args.job)
         names = {client.id: client.name for client in store.clients()}
+        coming = [not (stretch["video_bytes"] or stretch["video_deleted"])
+                  and timeline.is_on_its_way(store, args.job, stretch["start"], [stretch["client"]])
+                  for stretch in stretches]
     finally:
         store.close()
     if args.json:
@@ -307,10 +310,10 @@ def _timeline(args: argparse.Namespace) -> int:
     if not stretches:
         print(f"Nothing is recorded for {args.job} yet.")
         return 0
-    for stretch in stretches:
+    for stretch, comes in zip(stretches, coming):
         print(f"{by.span(stretch['start'], stretch['end'])}"
               f"  {names.get(stretch['client'], stretch['client']):24}"
-              f" {_pictures(stretch)},"
+              f" {'picture on its way' if comes else _pictures(stretch)},"
               f" {_megabytes(stretch['audio_bytes'])} sound")
     if said := by.said():
         print(said)

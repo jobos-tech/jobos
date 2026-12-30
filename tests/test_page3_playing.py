@@ -14,6 +14,7 @@ stands and when it has come to its end.
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
 
+import itertools
 import unittest
 from unittest import mock
 
@@ -146,6 +147,9 @@ class PairedAnew(Driven):
         cls.filed("studio next", "08:05:01", "08:10:04")
         cls.filed("studio later", "08:00:01", "08:05:04", day=1)
         cls.filed("studio later", "08:05:04", "08:10:04", day=1)
+
+        # A picture that has not come long after its sound does not come any more.
+        cls.store.clock = itertools.count(2_000_000).__next__
 
     @classmethod
     def filed(cls, key, first, after, pictures=0, day=0, track="v"):
