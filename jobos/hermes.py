@@ -245,8 +245,8 @@ def program() -> list[str] | None:
     places = [Path.home() / ".local/bin"]
     if files.WINDOWS and os.environ.get("LOCALAPPDATA"):
         places.append(Path(os.environ["LOCALAPPDATA"], "hermes", "bin"))
-    found = (shutil.which("hermes")
-             or shutil.which("hermes", path=os.pathsep.join(map(str, places))))
+    found = (programs.which("hermes")
+             or programs.which("hermes", os.pathsep.join(map(str, places))))
     return [found] if found else None
 
 

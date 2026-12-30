@@ -285,7 +285,7 @@ def _has_manager(system: str) -> bool:
     """Whether this computer has the package manager for which JobOS knows names."""
     if system == "darwin":
         return _brew() is not None
-    return system in _MANAGERS and bool(shutil.which(_MANAGERS[system][0]))
+    return system in _MANAGERS and bool(programs.which(_MANAGERS[system][0]))
 
 
 def _brew() -> str | None:

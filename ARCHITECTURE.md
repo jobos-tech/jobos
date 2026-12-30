@@ -4763,6 +4763,16 @@ directory that is closed. The three directories themselves stay as they are, and
 settings that a person writes, what the passes keep and what the table does not know. An access list
 beside the mode of a file is not looked at.
 
+### Where programs are looked for
+
+On Windows a program that is named without its directory is looked for first in the directory in
+which somebody types, by Windows and by Python alike. Whoever can put a file into a folder, such as
+that of the downloads, would have it started there under the name of ffmpeg or uv. So
+`jobos.cli.main` sets the variable `NoDefaultCurrentDirectoryInExePath`, at which Windows looks on
+the `PATH` alone, for itself and for what it starts. Python goes by that variable since 3.12 only,
+and JobOS looks for its programs itself (`programs.which`). A program that is started with `jobos
+server env run` does not get the variable, because what that one starts is the person's.
+
 ### Removing
 
 `jobos uninstall` (`jobos/uninstall.py`) looks first and changes nothing. What it finds is one

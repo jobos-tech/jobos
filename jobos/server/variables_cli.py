@@ -426,9 +426,11 @@ def _start(program: list[str], values: dict[str, str]) -> int:
     """Start the program on Windows, with these variables over those of this process, and return its
     status when it has ended. A variable there has one name, however its letters are written."""
     replaced = {name.upper() for name in values}
+    if os.environ.get(programs.PATH_ALONE) == programs.OF_JOBOS:
+        replaced.add(programs.PATH_ALONE.upper())       # the person has not asked for it
     environment = {name: value for name, value in os.environ.items()
                    if name.upper() not in replaced} | values
-    found = _found(program[0], environment)
+    found = programs.on_the_path(program[0], environment)
     if found is None:
         return _not_started(program[0], None)
     try:
@@ -442,26 +444,6 @@ def _start(program: list[str], values: dict[str, str]) -> int:
             break
     # Windows has a status without a sign, and Python ends with one that has it.
     return status - 2 ** 32 if status >= 2 ** 31 else status
-
-
-def _found(name: str, environment: dict[str, str]) -> str | None:
-    """The file that Windows would start under this name in this environment: one on its `PATH`, by
-    the endings of its `PATHEXT` where the name has none of these. `shutil.which` takes the endings
-    of its own process.
-
-    It is a whole path, also for a name like `./tool`: the shell that runs a `.cmd` file takes a
-    slash for the beginning of an option.
-    """
-    own = {key.upper(): value for key, value in environment.items()}
-    endings = list(filter(None, own.get("PATHEXT", os.pathsep.join(
-        (".COM", ".EXE", ".BAT", ".CMD"))).split(os.pathsep)))
-    names = [name]
-    if not name.lower().endswith(tuple(ending.lower() for ending in endings)):
-        # A name with another ending is a file that Windows says something of when it is started.
-        names = [name + ending for ending in endings] + names * bool(os.path.splitext(name)[1])
-    places = [""] if os.path.dirname(name) else filter(None, own.get("PATH", "").split(os.pathsep))
-    return next((os.path.abspath(at) for place in places for one in names
-                 if os.path.isfile(at := os.path.join(place, one))), None)
 
 
 def _not_started(name: str, error: OSError | None) -> int:

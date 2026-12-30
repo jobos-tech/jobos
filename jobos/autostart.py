@@ -117,7 +117,6 @@ import hashlib
 import os
 import plistlib
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -694,7 +693,7 @@ def _uid() -> int:
 
 def program(name: str) -> list[str] | None:
     """A tool of the system as the start of a command; None when the `PATH` has none."""
-    found = shutil.which(name)
+    found = programs.which(name)
     return [found] if found else None
 
 

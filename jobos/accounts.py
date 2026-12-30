@@ -30,7 +30,6 @@ import os
 import re
 import select
 import shlex
-import shutil
 import signal
 import stat
 import subprocess
@@ -545,13 +544,13 @@ def _claude() -> str | None:
     places = [str(Path.home() / place) for place in HOME_PLACES]
     if not WINDOWS:
         places += SYSTEM_PLACES
-    return shutil.which("claude") or shutil.which("claude", path=os.pathsep.join(places))
+    return programs.which("claude") or programs.which("claude", os.pathsep.join(places))
 
 
 def _claude_of_npm(gone: Callable[[], bool] = _never) -> str | None:
     """Claude's program where npm keeps what it installs for a whole account, or None. Hermes does
     not look there, and it does not let the place be set by its own command either."""
-    npm = shutil.which("npm")
+    npm = programs.which("npm")
     if npm is None:
         return None
     try:
@@ -561,7 +560,7 @@ def _claude_of_npm(gone: Callable[[], bool] = _never) -> str | None:
     prefix = next((line.strip() for line in reversed(said) if line.strip()), "")
     if not os.path.isabs(prefix):
         return None
-    return shutil.which("claude", path=prefix if WINDOWS else os.path.join(prefix, "bin"))
+    return programs.which("claude", prefix if WINDOWS else os.path.join(prefix, "bin"))
 
 
 def _own_directory(asked: _Hermes) -> str:

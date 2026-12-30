@@ -30,7 +30,6 @@ import errno
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -410,7 +409,7 @@ def program(name: str) -> list[str] | None:
     """An agent's own command, as the start of one. None where there is none: neither on the `PATH`
     nor in the directory into which the installers of Claude Code and Codex put it, which a
     terminal has on its `PATH` only if it was opened afterward."""
-    found = programs.find(name) or shutil.which(name, path=str(Path.home() / ".local" / "bin"))
+    found = programs.find(name) or programs.which(name, str(Path.home() / ".local" / "bin"))
     return [found] if found else None
 
 

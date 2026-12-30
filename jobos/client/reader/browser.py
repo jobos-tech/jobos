@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol
 
-from jobos import files, paths
+from jobos import files, paths, programs
 from jobos.client.reader.redraw import Redraw
 
 
@@ -361,7 +361,7 @@ def program(given: str | os.PathLike | None = None, env: Mapping[str, str] | Non
     env = os.environ if env is None else env
     if given is not None:
         return [str(given)] if os.path.isfile(given) else None
-    found = shutil.which("chrome-use", path=env.get("PATH", ""))
+    found = programs.which("chrome-use", env.get("PATH", ""))
     if found:
         return [found]
     platform = sys.platform if platform is None else platform

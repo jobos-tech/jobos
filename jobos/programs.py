@@ -32,6 +32,9 @@ On Linux and on a Mac a program of JobOS makes its files closed to the other acc
 computer (`close_files`), and what it starts takes that over: an ffmpeg writes the recordings. The
 files of Hermes, of uv and of a browser are not JobOS's. `of_the_person` is what their start is
 given, so that they make them as they would without JobOS.
+
+Windows looks for a program first in the directory in which somebody types, and so does Python for
+it. `which` passes that directory over, and `look_on_the_path_alone` has Windows do the same.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 FFMPEG = "Gyan.FFmpeg_*/*/bin"
@@ -98,6 +102,48 @@ def as_the_person():
         os.umask(before)
 
 
+PATH_ALONE, OF_JOBOS = "NoDefaultCurrentDirectoryInExePath", "jobos"
+"""The variable at which Windows looks for a program on the `PATH` alone, and the value by which
+JobOS knows that no person has set it. Windows asks only whether it is there."""
+
+
+def look_on_the_path_alone() -> None:
+    """Have neither this process nor what it starts take a program out of the directory in which
+    somebody types. Windows looks there first. So a file that somebody else has put into a folder,
+    such as that of the downloads, would be started under the name of ffmpeg or uv."""
+    if os.name == "nt":
+        os.environ.setdefault(PATH_ALONE, OF_JOBOS)
+
+
+def which(name: str, path: str | None = None) -> str | None:
+    """`shutil.which` without the present directory, into which that one looks first on Windows:
+    before Python 3.12 whatever `PATH_ALONE` says. A name with a directory in it says itself where
+    the program is."""
+    if os.name != "nt" or os.path.dirname(name):
+        return shutil.which(name, path=path)
+    return on_the_path(name, os.environ if path is None else {**os.environ, "PATH": path})
+
+
+def on_the_path(name: str, environment: Mapping[str, str]) -> str | None:
+    """The file that Windows would start under this name in this environment: one on its `PATH`, by
+    the endings of its `PATHEXT` where the name has none of these. `shutil.which` takes the endings
+    of its own process, and a file of the present directory first.
+
+    It is a whole path, also for a name like `./tool`: the shell that runs a `.cmd` file takes a
+    slash for the beginning of an option.
+    """
+    own = {key.upper(): value for key, value in environment.items()}
+    endings = list(filter(None, own.get("PATHEXT", os.pathsep.join(
+        (".COM", ".EXE", ".BAT", ".CMD"))).split(os.pathsep)))
+    names = [name]
+    if not name.lower().endswith(tuple(ending.lower() for ending in endings)):
+        # A name with another ending is a file that Windows says something of when it is started.
+        names = [name + ending for ending in endings] + names * bool(os.path.splitext(name)[1])
+    places = [""] if os.path.dirname(name) else filter(None, own.get("PATH", "").split(os.pathsep))
+    return next((os.path.abspath(at) for place in places for one in names
+                 if os.path.isfile(at := os.path.join(place, one))), None)
+
+
 def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:
     """The path by which to start the program that `name` names; None when it is not here.
 
@@ -127,18 +173,18 @@ def find(name: str, platform: str | None = None, path: str | None = None) -> str
 def of_hermes(name: str) -> str | None:
     """The program of a Hermes agent that this process would start by `name` and that `find` passes
     over. None where the name is a path or leads to no such program."""
-    found = None if os.path.dirname(name) else shutil.which(name)
+    found = None if os.path.dirname(name) else which(name)
     return found if found and _is_hermes(found) else None
 
 
 def _which(name: str, path: str | None) -> str | None:
-    """`shutil.which` without the programs of a Hermes agent. A path that somebody has named is
-    taken wherever it leads."""
-    found = shutil.which(name, path=path)
+    """`which` without the programs of a Hermes agent. A path that somebody has named is taken
+    wherever it leads."""
+    found = which(name, path)
     if not found or os.path.dirname(name) or not _is_hermes(found):
         return found
     places = (os.environ.get("PATH", "") if path is None else path).split(os.pathsep)
-    behind = (shutil.which(name, path=place) for place in places)
+    behind = (which(name, place) for place in places)
     return next((found for found in behind if found and not _is_hermes(found)), None)
 
 

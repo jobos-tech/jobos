@@ -243,7 +243,7 @@ def _has_jobos(python: str) -> bool:
 def program(name: str, path: str | None = None) -> list[str] | None:
     """A program that this command runs, as the start of a command; None where there is none on
     the `PATH`, or in the directories of `path` where they are given."""
-    found = shutil.which(name, path=path)
+    found = programs.which(name, path)
     return [found] if found else None
 
 
