@@ -124,6 +124,10 @@ NUMBER = re.compile(r"(\d{1,15})(\.0)?")
 NOT_READ = ("Nothing was written, because something in this call has the wrong form. Put it right "
             "and send the whole call again.")
 
+MIDWAY = ("What stands in `done` went through before this. jobos_work shows what is there now, and "
+          "whether the rest went through as well.")
+"""What stands beside a call that failed after it had begun to change something."""
+
 RULES = ("persons", "naming_off", "unattended")
 """The server's words for what it lets this agent not do. It answers these with the status that a
 wrong token has too, and has done its work all the same: an agent counts a failure against all of
@@ -622,12 +626,12 @@ def name(settings: dict, args: dict) -> dict:
 
 
 def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
-    writer, told = settings.get("writer", "unattended"), {"job": server.job}
+    writer = settings.get("writer", "unattended")
     entries, corrections = _read(args)
     day = tools._days({"day": args.get("day")}, clock)[1].isoformat()
     with _older_told():
         if writer == "pass" and not _names_work(server):
-            return told | {"note": SWITCHED_OFF}
+            return {"job": server.job, "note": SWITCHED_OFF}
         listing = LISTED.get((settings.get("chat"), server.job, day))
         if listing is None:
             # The process was started anew, or nobody says which chat this is: then the day as it is
@@ -637,26 +641,45 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
         _apart(entries, lambda begins: [
             minute for _, first, until in listing.times.get(begins, ())
             for minute in range(first, until, 60)])
-        corrected, wrong = _corrected(server, writer, corrections)
-        answers, names = {}, {}         # what became of an entry, and what is sent, by its place
-        for place, one in enumerate(entries):
-            try:
-                entry = _entry(one, listing, writer)
-                if one.get("out"):
-                    answers[place] = _taken_out(server, writer, entry)
-                else:
-                    names[place] = entry
-            except No as no:
-                answers[place] = {"refused": str(no)}
-        # Last and in every case: this answer has the day as it is after all of the changes. Only a
-        # pass that gave a list, and be it an empty one, has said what it leaves without a name.
+        # Only a pass that gave a list, and be it an empty one, has said what it leaves without a
+        # name.
         leaves = writer == "pass" and args.get("work") is not None
-        answer = _sent(server, "names", {
-            "writer": writer, "day": day, "names": list(names.values()),
-            "left": _left(listing, entries) if leaves else []})
+        done: list[str] = []
+        try:
+            return _written_down(settings, server, clock, listing, entries, corrections,
+                                 _left(listing, entries) if leaves else [], done)
+        except Failed as failed:
+            if done or not isinstance(failed, No):
+                failed.more |= {"done": done, "note": MIDWAY}
+            raise
+
+
+def _written_down(settings: dict, server: Server, clock: Clock, listing: Listing,
+                  entries: list[dict], corrections: list[dict], left: list[list],
+                  done: list[str]) -> dict:
+    """Have the server make these changes. Each that went through is added to `done`, because the
+    next one can fail."""
+    writer, told, day = settings.get("writer", "unattended"), {"job": server.job}, listing.day
+    corrected, wrong = _corrected(server, writer, corrections, done)
+    answers, names = {}, {}             # what became of an entry, and what is sent, by its place
+    for place, one in enumerate(entries):
+        try:
+            entry = _entry(one, listing, writer)
+            if one.get("out"):
+                answers[place] = _taken_out(server, writer, entry)
+                done.append(f"{_and(one['stretches'])} taken out of every piece")
+            else:
+                names[place] = entry
+        except No as no:
+            answers[place] = {"refused": str(no)}
+    # Last and in every case: this answer has the day as it is after all of the changes.
+    answer = _sent(server, "names", {"writer": writer, "day": day, "names": list(names.values()),
+                                     "left": left})
     for place, one in zip(names, answer["names"]):
         answers[place] = {"refused": one["message"]} if "refused" in one else {
             "piece": one["named"], **({"new": True} if one.get("new") else {})}
+        if "refused" not in one:
+            done.append(f"{_and(entries[place]['stretches'])} put into piece {one['named']}")
     found = answer["day"]
     now = _listing(found, clock, _to_name(found, writer))
     # What was called by its beginning before still can be, also where it is a part of another
@@ -832,31 +855,35 @@ def _left(listing: Listing, entries: list) -> list[list]:
     return [part for one, parts in listing.shown.items() if one not in named for part in parts]
 
 
-def _corrected(server: Server, writer: str, corrections: list) -> tuple[list[int], list[dict]]:
+def _corrected(server: Server, writer: str, corrections: list[dict],
+               done: list[str]) -> tuple[list[int], list[dict]]:
     """Change pieces of work as the person asked for it: the numbers of those that were changed, and
     what was refused."""
-    done, refused = {}, []
+    changed, refused = {}, []
     for one in corrections:
         try:
-            for what, change in _changes(one):
+            for what, change, said in _changes(one):
                 _sent(server, what, {"writer": writer, **change})
-                done[change["piece"]] = True
+                changed[one["piece"]] = True
+                done.append(f"piece {one['piece']} {said}")
         except No as no:
             refused.append({"piece": one["piece"], "why": str(no)})
-    return list(done), refused
+    return list(changed), refused
 
 
-def _changes(one: dict) -> Iterator[tuple[str, dict]]:
-    """The changes for which an entry of `correct` asks, each as the server takes it. A `no_work`
-    that is false says that a piece is work after all, but only where it stands alone: beside
-    another change a model has filled in a key that it did not need."""
+def _changes(one: dict) -> Iterator[tuple[str, dict, str]]:
+    """The changes for which an entry of `correct` asks, each as the server takes it, and as it is
+    said once it is done. A `no_work` that is false says that a piece is work after all, but only
+    where it stands alone: beside another change a model has filled in a key that it did not
+    need."""
     piece, title, into, no_work = (one[key] for key in ("piece", "title", "into", "no_work"))
     if title:
-        yield "set", {"piece": piece, "title": title}
+        yield "set", {"piece": piece, "title": title}, "renamed"
     if into:
-        yield "join", {"piece": piece, "into": into}
+        yield "join", {"piece": piece, "into": into}, f"joined to {into}"
     if no_work or no_work is False and not (title or into):
-        yield "set", {"piece": piece, "counts": not no_work}
+        yield ("set", {"piece": piece, "counts": not no_work},
+               f"marked as {'no ' if no_work else ''}work")
 
 
 # How it is written

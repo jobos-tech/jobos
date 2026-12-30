@@ -786,13 +786,64 @@ class WhereSomethingFails(Case):
                             {"piece": 14, "title": "Rules"}]), {
                                 "today": "2026-03-10", "clock": CLOCK, "error": work.OLDER})
 
+    NOTE = ("What stands in `done` went through before this. jobos_work shows what is there now, "
+            "and whether the rest went through as well.")
+
+    EVERYTHING = {"correct": [{"piece": 14, "title": "Rules"}, {"piece": 9, "into": 14},
+                              {"piece": 9, "no_work": True}, {"piece": 14, "no_work": False}]}
+    DONE = ["piece 14 renamed", "piece 9 joined to 14", "piece 9 marked as no work",
+            "piece 14 marked as work", "10:09 and 16:12 taken out of every piece"]
+
+    def broken(self, name: str, *entries, side_effect=None, **args) -> dict:
+        """The answer where this function of the server breaks."""
+        if side_effect is not None:
+            with mock.patch.object(work_names, name, side_effect=side_effect):
+                return self.name(*entries, **args)
+        with mock.patch.object(work_names, name, side_effect=RuntimeError("broken")), \
+                self.assertLogs("jobos.server", "ERROR"):
+            return self.name(*entries, **args)
+
     def test_a_server_that_fails_is_a_failure_and_no_refusal(self):
         self.work()
-        with mock.patch.object(work_names, "set_piece", side_effect=RuntimeError("broken")), \
-                self.assertLogs("jobos.server", "ERROR"):
-            answer = self.name(correct=[{"piece": 14, "title": "Rules"}])
-        self.assertIs(answer["failed"], True)
+        answer = self.broken("set_piece", **self.EVERYTHING)
+        self.assertEqual((answer["failed"], answer["done"], answer["note"]), (True, [], self.NOTE))
         self.assertNotIn("refused", answer)
+
+    def test_what_went_through_before_a_failure_is_said_beside_it(self):
+        self.work()
+        out = {"stretches": ["10:09", "16:12"], "out": True}
+        named = {"stretches": ["09:02"], "piece": 14}
+        answer = self.broken("join", out, named, **self.EVERYTHING)
+        self.assertEqual((answer["failed"], answer["done"]), (True, self.DONE[:1]))
+        answer = self.broken("put", out, named, **self.EVERYTHING)
+        self.assertEqual((answer["failed"], answer["done"]), (True, self.DONE[:4]))
+        answer = self.broken("name", named, out, **self.EVERYTHING)
+        self.assertEqual((answer["failed"], answer["done"], answer["note"]),
+                         (True, self.DONE, self.NOTE))
+        self.assertEqual({row["id"]: row["title"] for row in self.held("work")}[14], "Rules")
+        self.assertEqual(self.has("09:02", "10:09"), {"09:02": None, "10:09": (None, "chat")})
+
+    def test_what_went_through_before_the_whole_call_is_refused_is_said_too(self):
+        self.work()
+        refused = work_names.Refused(409, "bad_work", "Not now.")
+        answer = self.broken("name", side_effect=refused, correct=self.EVERYTHING["correct"][:1])
+        self.assertEqual(answer, {
+            "today": "2026-03-10", "clock": CLOCK, "code": "bad_work", "error": "Not now.",
+            "done": self.DONE[:1], "note": self.NOTE})
+        self.assertEqual(self.broken("name", side_effect=refused), {
+            "today": "2026-03-10", "clock": CLOCK, "code": "bad_work", "error": "Not now."})
+
+    def test_names_that_went_through_are_said_where_the_answer_cannot_be_written(self):
+        """It asks the server for the names of the computers, and the names are there by then."""
+        self.work()
+        with mock.patch.object(tools.Server, "clients", side_effect=tools.Failed("It is gone.")):
+            answer = self.name({"stretches": ["09:02", "10:09"], "piece": 14},
+                               {"stretches": ["10:25"], "title": "No."},
+                               {"stretches": ["16:12"], "title": "Three mails"})
+        self.assertEqual({key: answer[key] for key in ("error", "failed", "done", "note")}, {
+            "error": "It is gone.", "failed": True, "note": self.NOTE,
+            "done": ["09:02 and 10:09 put into piece 14", "16:12 put into piece 15"]})
+        self.assertEqual(self.has("09:02", "16:12"), {"09:02": (14, "chat"), "16:12": (15, "chat")})
 
 
 if __name__ == "__main__":
