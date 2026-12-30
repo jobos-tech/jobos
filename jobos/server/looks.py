@@ -729,9 +729,14 @@ class Looks:
     def over(self, job: str) -> None:
         """Take back the looks of a job whose try is over (`_take_back`). An agent that asks for
         work has this done as well. Where none asks any more, a delivery of a reader has it done,
-        and the person who asks for a reply."""
-        with self._store.transaction() as db:
-            self._take_back(db, job, self._store.clock())
+        and the person who asks for a reply or looks at the tasks: with an agent and a reader that
+        have stopped, a task would be said to be with the agent for good. It begins no transaction
+        where there is nothing to take back."""
+        now = self._store.clock()
+        if any(look["began"] is not None and not self._at_work(look, now) for look in
+               self._store._all("SELECT * FROM looks WHERE job = ? AND how IS NULL", (job,))):
+            with self._store.transaction() as db:
+                self._take_back(db, job, now)
 
     def _take_back(self, db, job: str, now: float) -> None:
         """Take back each look whose try is over before something was stored for every task. What is

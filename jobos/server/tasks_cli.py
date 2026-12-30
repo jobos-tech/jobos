@@ -150,6 +150,7 @@ def _records(job: str):
     store = Store(run.store_path(paths.prepare(paths.dirs())))
     try:
         store.job(job)
+        store.looks.over(job)       # no task is said to be with an agent whose time is up
         yield store
     finally:
         store.close()

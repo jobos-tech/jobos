@@ -12,6 +12,7 @@ from tests.replies_case import ASKED
 from tests.test_server_tasks import OTHER_CHAT
 
 TRY = looks.NUMBERS.try_seconds
+TASKS = "/v1/owner/jobs/acme/tasks"
 ALONE = "No agent asks for work{}. Replies are drafted while Hermes's gateway runs."
 
 
@@ -284,6 +285,31 @@ class Requests(Served):
         self.asked()
         _, answer = self.ask("GET", f"/v1/owner/jobs/acme/tasks/{task}")
         self.assertIsNone(answer["task"]["standing"])
+
+
+    def test_a_look_whose_time_is_up_is_said_to_be_with_nobody(self):
+        """The agent and the reader have both stopped, so nobody but the person comes by."""
+        for path in (TASKS, f"{TASKS}/1", f"{TASKS}/1?as=chat"):
+            with self.subTest(path=path):
+                self.store._connection.executescript(
+                    "DELETE FROM looks; DELETE FROM tasks; DELETE FROM sqlite_sequence")
+                self.at_work()
+                self.clock.now += looks.NUMBERS.try_seconds - 1
+                self.ask("GET", path)
+                self.assertEqual(self.states(1), ["working"])
+                self.clock.now += 1
+                _, answer = self.ask("GET", path)
+                [state] = [task["state"] for task in answer["tasks"]] if path == TASKS else \
+                    [answer.get("task", answer.get("stands"))["state"]]
+                self.assertEqual(state, "new")
+
+    def test_where_there_is_nothing_to_take_back_nothing_is_written(self):
+        self.at_work()
+        for _ in range(2):
+            with mock.patch.object(self.store, "transaction", side_effect=AssertionError):
+                self.looks.over("acme")
+            self.clock.now += looks.NUMBERS.try_seconds
+            self.looks.over("acme")     # it waits for its next try from now on
 
 
 class Setting(LooksCase):

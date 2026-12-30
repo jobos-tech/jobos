@@ -151,6 +151,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         match = _TASKS.fullmatch(path)
         if match:
             job, now = store.job(match.group(1))["slug"], store.clock()
+            store.looks.over(job)
             for_chat, stands = _for_chat(query), store.looks.standings(job, now)
             found = [{**task, "standing": stands.get(task["id"])}
                      for task in kept.tasks(job, _asked(query, "state"))]
@@ -164,6 +165,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         match = _TASK.fullmatch(path)
         if match:
             job = store.job(match.group(1))["slug"]
+            store.looks.over(job)
             if not _for_chat(query):
                 task = kept.task(job, match.group(2))
                 standing = store.looks.standing(job, task["id"], store.clock())

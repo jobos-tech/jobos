@@ -1,6 +1,7 @@
 """What `jobos server tasks`, `task`, `dismiss` and `reader` say of whose each task is: the headings
 with their tasks, what was set aside and why, the ways out and back, and how the chats were read."""
 
+import functools
 import json
 import re
 import unittest
@@ -8,6 +9,8 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from jobos.server import addressing, clock, tasks_cli
+from jobos.server.store import Store
+from jobos.server.tasks import DRAWN
 from tests.test_server_tasks import OTHER_CHAT, SINCE, own, read, said
 from tests.test_server_tasks_cli import QUOTED, SHOWS, CommandCase, sent, when
 
@@ -18,8 +21,9 @@ MOVES = "When does the server move?"
 
 class Shown(CommandCase):
     def run_command(self, *words, **more):
-        """The command runs at the moment that the test's clock shows."""
-        with mock.patch.object(tasks_cli.time, "time", lambda: self.clock.now):
+        """The command runs at the moment that the test's clock shows, and so do its records."""
+        with (mock.patch.object(tasks_cli.time, "time", self.clock),
+              mock.patch.object(tasks_cli, "Store", functools.partial(Store, clock=self.clock))):
             return super().run_command(*words, **more)
 
     def put(self, task, state, **columns):
@@ -51,6 +55,17 @@ class Shown(CommandCase):
 
 
 class Headed(Shown):
+    def test_a_look_whose_time_is_up_is_said_to_be_with_nobody(self):
+        """The agent has stopped, and so has the reader, whose next delivery would say so."""
+        release = self.filed(6, "Which release is it?")
+        self.put(release, "working")
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO looks (job, source, conversation, tasks, why, asked_at, tries, "
+                       "began) VALUES ('acme', 'teams', ?, ?, 'rule', 1, 1, 1)",
+                       (ADA, json.dumps([release])))
+        self.assertEqual(self.heads(), [["New", release]])
+        self.assertEqual(self.kept.task("acme", release)["state"], "new")
+
     def test_the_list_has_headings_and_a_column_for_each_thing(self):
         count = self.filed(5, "Does the count include the returns?", author="Ada Example")
         self.kept.draft("acme", count, "No, they are counted apart.")
@@ -372,7 +387,10 @@ class ReadInADay(Shown):
             "From the sending to the reading: half within 1 second, nine of ten within 1."])
 
     def test_messages_that_show_no_words_are_said_where_there_are_some(self):
+        """The page may not have drawn one that has just come."""
         self.deliver(read(said(5, ""), said(6, MOVES), said(7, "")))
+        self.assertNotIn("no words", self.numbers()[0])
+        self.clock.now += DRAWN
         read_, *_ = self.numbers()
         self.assertEqual(
             read_, "Read in 24 hours: 1 message, 0 of them yours. 0 mention somebody, 0 of them "
