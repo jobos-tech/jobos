@@ -131,6 +131,7 @@ async function asks(text) {
     return;
   }
   sent = text;
+  question.abort();     /* an answer that is on its way knows nothing of this question */
   let found;
   try {
     found = await page.change("question", { job: page.job().slug }, { question: text });

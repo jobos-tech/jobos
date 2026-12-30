@@ -390,6 +390,41 @@ class OnlyLooks(Asks):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class AnOlderAnswer(Asks):
+    """What the server said before a question was asked comes after its answer to the question."""
+
+    STEPS = """
+    await begun();
+    await chosen("Ask");
+    await chosen("Timeline");
+    let release;
+    const held = new Promise(function (resolve) { release = resolve; });
+    window.fetch = async function (address, more) {
+      const answer = await real.call(window, address, more);
+      if (String(address).indexOf("/questions") > 0 && !(more && more.method === "POST")) {
+        await held;
+      }
+      return answer;
+    };
+    await chosen("Ask");
+    field().value = "What was said?";
+    await after(function () { enter(); });
+    window.fetch = real;
+    seen.asked = asking();
+    release();
+    await sleep(300);
+    seen.then = asking();
+    """
+
+    def test_it_takes_no_question_off_the_page(self):
+        for moment in ("asked", "then"):
+            with self.subTest(moment=moment):
+                self.assertEqual([(one["question"], one["stop"])
+                                  for one in self.seen[moment]["asked"]],
+                                 [("What was said?", True)])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Narrow(Asks):
     """Long words of a person and of a model, in a window as wide as a telephone."""
 
