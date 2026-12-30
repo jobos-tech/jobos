@@ -609,11 +609,12 @@ class ForAMoment(Kept):
             self.assertEqual(self.found(), self.WITHOUT)
 
     def test_the_window_of_a_window_manager_that_starts_is_none(self):
-        """It has one of its own from then on, of the same class as its switcher."""
+        """It has one of its own from then on, of the same class as its switcher, and that counts
+        nowhere, also where it can be seen."""
         [own] = self.server.holds["_NET_SUPPORTING_WM_CHECK"]
         window = self.server.windows.pop(own)
         self.assertEqual(self.found(), self.WITHOUT)
-        new = self.server.add("xfwm4", "Xfwm4", popup=True, box=window.box, holds=window.holds)
+        new = self.server.add("xfwm4", "Xfwm4", popup=True, box=(9, 9, 5, 5), holds=window.holds)
         for holds in (self.server.holds, self.server.windows[new].holds):
             holds["_NET_SUPPORTING_WM_CHECK"] = (new,)
         self.assertEqual(self.found(), self.WITHOUT)
