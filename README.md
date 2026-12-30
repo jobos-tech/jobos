@@ -36,8 +36,8 @@ Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tec
 
 A script installs JobOS for your account with [uv](https://docs.astral.sh/uv/), and uv first where
 it is missing. It starts nothing, so nothing is recorded yet. The file for a coding agent tells it
-to ask you before anything is recorded. A Hermes agent has followed it in trials on a virtual
-machine with Debian, and no agent on a real computer yet.
+to ask you before anything is recorded. So far a Hermes agent has followed it, on virtual machines
+with Debian alone.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says which of
 them your computer lacks, and [Installing JobOS](docs/install.md) has the lines that bring them on
@@ -59,8 +59,8 @@ This says what will be recorded and how to stop it. Then it asks:
   with the others.
 - **Should JobOS start now, and at every login?** It asks this twice: for the program that keeps
   the recordings, and for the one that records.
-- **May JobOS ask GitHub daily for a newer one?** This comes at the very end, and the request says
-  nothing about you ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
+- **May JobOS ask GitHub daily for a newer one?** The request says nothing about you
+  ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
 
 On macOS, and on a Linux desktop with Wayland, the system asks you as well, and nothing is recorded
 before you allow it there.
