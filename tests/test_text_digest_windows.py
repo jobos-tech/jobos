@@ -120,6 +120,21 @@ class HeadsByTheLog(screens.Stretches):
         self.assertEqual(self.told(bare), self.told({key: value for key, value in read.items()
                                                      if key != "windows"}))
 
+    def test_a_title_from_the_screen_counts_where_the_log_has_less_of_the_time(self):
+        """The topmost row of a browser is the bar with its tabs, which stays the same while the log
+        has another title for each page. So it would stand there longer than any of them."""
+        tabs = "Timetable \u00d7 | Which gate \u00d7 + | V"
+        for name, last, head in (("Firefox", 4, "Sextant, Firefox, 6 min"),
+                                 ("", 4, "Sextant, 6 min"), ("Firefox", 3.9, tabs)):
+            with self.subTest(name=name, last=last):
+                read = shows((10, screens.window(tabs, "one")),
+                             (6 + last, screens.window(tabs, "two")), windows=fronts(
+                                 ("Sextant", name, 6), ("Compass", name, last), begins=10))
+                self.assertEqual(self.heads(read), [head])
+        read = shows((3, screens.window(tabs, "one")), (12, screens.window(tabs, "two")),
+                     windows=fronts(("", "", 12), begins=3))
+        self.assertEqual(self.heads(read), [tabs], "the log has no name for its part")
+
     def test_the_moments_between_two_files_of_the_log_have_no_title_of_their_own(self):
         files = [window(5 * number + 0.15, 5 * number + 5, "offer.docx", "Word")
                  for number in range(8)]        # nine seconds are missing before each of them

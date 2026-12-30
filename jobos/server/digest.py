@@ -345,8 +345,9 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
 
     The head is the title that stood there for the longest time, in `TITLE` characters at most. By
     the log that is the window that was in front the longest, with its application and its minutes
-    (`offer.docx, Word, 48 min`), and where the log has nothing it is the title of a scene. It is
-    None where nothing is known, and of a meeting, whose record has a title that somebody gave it.
+    (`offer.docx, Word, 48 min`). The title of a scene can be the head where the log has nothing, or
+    less of the time than the scenes without it (`_stands`). The head is None where nothing is
+    known, and of a meeting, whose record has a title that somebody gave it.
 
     Where something was left out for half of the time or more, `left_out` is there and True, and
     there is no head: a window from before or after would stand for that time. Of what was open
@@ -399,7 +400,12 @@ def _titled(window: dict) -> _Title:
 
 def _stands(span: dict, titles: dict[object, tuple[_Title, float]],
             windows: list[tuple[dict, float]]) -> dict:
-    """The `head` of a stretch by what stood over it, the longest first, and `left_out`."""
+    """The `head` of a stretch by what stood over it, the longest first, and `left_out`.
+
+    A title from the screens is the topmost row there, such as the bar with the tabs of a browser.
+    That stays the same from page to page, while the log has another title for each. So the titles
+    from the screens count only where all of them have more of the time than the windows of the log
+    have together."""
     if span["meeting"]:
         return {"head": None}
     left_out = sum(seconds for window, seconds in windows if window["left_out"])
@@ -411,7 +417,11 @@ def _stands(span: dict, titles: dict[object, tuple[_Title, float]],
             window = title.window
             longest, before = sums.get(window, (title, 0.0))
             sums[window] = longest, before + seconds
-    title, seconds = max(sums.values(), key=lambda one: one[1], default=(None, 0))
+    every = list(sums.values())
+    by_log = [one for one in every if one[0].name is not None]
+    if 2 * sum(lasted for _, lasted in by_log) >= sum(lasted for _, lasted in every):
+        every = by_log
+    title, seconds = max(every, key=lambda one: one[1], default=(None, 0))
     if title is None or title.name is None:
         return {"head": title and _cut(title.text, TITLE)}
     # That module imports this one, so it is looked up when it is needed.

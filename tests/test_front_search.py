@@ -215,6 +215,11 @@ class WhatAPlaceIsCalled(Case):
         self.noted((0, SHEET), end=60)
         self.assertEqual(self.titles(), ["LibreOffice Calc: north-shelves-count.ods"])
 
+    def test_the_bar_of_a_browser_that_is_read_as_a_sign_or_two_is_no_title(self):
+        self.shown(T0, (0, ["\u5360 | G", "", "The north shelves"]), ended=T0 + 60)
+        self.noted((0, ("web", "Firefox", "Kumquat - Fruit from A to Z")), end=60)
+        self.assertEqual(self.titles(), ["Firefox: Kumquat - Fruit from A to Z"])
+
     def test_it_is_told_as_in_the_text_of_a_stretch(self):
         self.shown(T0, (0, [self.BAR, "", "The north shelves"]), ended=T0 + 60)
         for window in (SHEET, ("a", "", "north.md"), ("a", " \n", None), ("a", "Notes", None),
