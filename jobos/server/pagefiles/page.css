@@ -1170,6 +1170,10 @@ h3 {
   min-width: 0;
 }
 
+.field.back .controls > * {
+  margin-top: 0;
+}
+
 /* It can name a word that is as long as the window is wide. */
 .reply .controls .button {
   max-width: 100%;

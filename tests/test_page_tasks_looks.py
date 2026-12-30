@@ -564,6 +564,12 @@ class LooksPlaced(Looked, Placed):
         function (one) { return one.getBoundingClientRect().height < 43.5; }).length;
     }
     seen.back = [says(<count>, ".was p").length, says(<count>, ".back button"), low()];
+    /* The field for the word and its button stand in one row, or one below the other. */
+    const [word, sends] = all(".back input, .back button").map(function (one) {
+      return one.getBoundingClientRect();
+    });
+    seen.row = word.right < sends.left ? [word.top - sends.top, word.bottom - sends.bottom]
+      : sends.top - word.bottom;
 """)
 
     @classmethod
@@ -578,6 +584,7 @@ class LooksPlaced(Looked, Placed):
     def test_all_of_it_is_there_and_can_be_met_with_a_finger(self):
         self.assertEqual(self.seen["new"], [1, True, 1, [], 0])
         self.assertEqual(self.seen["back"], [1, ["Send back"], 0])
+        self.assertEqual(self.seen["row"], [0, 0] if self.PAGE > 360 else 8)
 
 
 class LooksInAVeryNarrowWindow(LooksPlaced):
