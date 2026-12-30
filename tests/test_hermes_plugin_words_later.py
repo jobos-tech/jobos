@@ -231,9 +231,9 @@ class WhatTheServerIsAsked(Asked):
 class WhatTheModelReads(unittest.TestCase):
     def test_it_is_told_that_what_was_said_last_can_change_what_was_said_before(self):
         self.assertIn("Where a word was said again after the newest place that has them all, "
-                      "`alone` has the newest two places of that word since then: read them before "
-                      "you answer, because what was said last can change what was said before.",
-                      schemas.SAID["description"])
+                      "`alone` has the newest two places of that word since then. Read both before "
+                      "you answer: `places` has what you asked for, and what was said last can "
+                      "have changed it.", schemas.SAID["description"])
 
 
 if __name__ == "__main__":
