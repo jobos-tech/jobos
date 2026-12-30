@@ -45,9 +45,6 @@ KINDS = [
           [[2, HERE, "Mail"], [1, THERE, "News"]], {2: "private", 1: "ordinary"}),
     kinds("its title is not asked for where its place says it",
           [[PRIVATE, HERE, "Mail (3)"]], [[2, HERE, "Mail (2)"]], {2: "private"}),
-    kinds("whatever is not the word for an ordinary window is private",
-          [["guest", HERE, "Mail"], ["", THERE, "News"]],
-          [[2, HERE, "Mail"], [1, THERE, "News"]], {2: "private", 1: "private"}),
     kinds("a place can be a point off, as macOS rounds it",
           [[PRIVATE, [101, 99, 900, 600], "Mail (3)"]], [[2, HERE, "Mail (2)"]], {2: "private"}),
     kinds("and no more than that", [[PRIVATE, [102, 100, 898, 600], "Mail (3)"]],
@@ -82,8 +79,15 @@ KINDS = [
     kinds("also where every title of the browser is there",
           [[PRIVATE, HERE, "Mail"], [NORMAL, HERE, "News"]],
           [[2, HERE, "Mail"], [5, HERE, "News"], [1, HERE, "News"]], {}),
-    kinds("a sheet as large as its window has another title, and only the window is known at once",
-          [[NORMAL, HERE, "News"]], [[3, HERE, "Open"], [1, HERE, "News"]], {1: "ordinary"}),
+    kinds("an ordinary one has come to the place of a private one, whose title has changed: it "
+          "would stand for that one, and the private one for it",
+          [[NORMAL, THERE, "Mail"], [PRIVATE, HERE, "Mail"]],
+          [[1, HERE, "Mail"], [2, HERE, "News"]], {}),
+    kinds("nor is a private one known where more are at its place than the browser told there",
+          [[NORMAL, THERE, "News"], [PRIVATE, HERE, "Mail"]],
+          [[1, HERE, "Mail"], [2, HERE, "Maps"]], {}),
+    kinds("so nothing is known at the place of a sheet that is as large as its window",
+          [[NORMAL, HERE, "News"]], [[3, HERE, "Open"], [1, HERE, "News"]], {}),
     kinds("two of one kind need no title",
           [[PRIVATE, HERE, "Mail"], [PRIVATE, HERE, "News"]],
           [[2, HERE, "Maps"], [1, HERE, "Maps"]], {2: "private", 1: "private"}),
@@ -164,12 +168,10 @@ KINDS = [
           [[1, HERE, "Mail"], [2, STRIP, "Mail"]], {}),
     kinds("a sheet on the stage does not count for the private one at the side",
           [[NORMAL, HERE, "News"], [PRIVATE, HERE, "Mail"]],
-          [[1, HERE, "News"], [3, HERE, "Open"], [2, STRIP, "Mail"]],
-          {1: "ordinary", 2: "private"}),
+          [[1, HERE, "News"], [3, HERE, "Open"], [2, STRIP, "Mail"]], {2: "private"}),
     kinds("nor does it once that one is known",
           [[NORMAL, HERE, "News"], [PRIVATE, HERE, "Mail"]],
-          [[1, HERE, "News"], [3, HERE, "Open"], [2, STRIP, "Mail"]],
-          {1: "ordinary"}, {2: "private"}),
+          [[1, HERE, "News"], [3, HERE, "Open"], [2, STRIP, "Mail"]], {}, {2: "private"}),
     kinds("nor for an ordinary one at the side",
           [[NORMAL, HERE, "News"], [NORMAL, HERE, "Maps"]],
           [[1, HERE, "News"], [3, HERE, "Open"], [4, STRIP, "Maps"]],
@@ -191,8 +193,7 @@ KINDS = [
           [[2, STRIP, "Mail"], [5, THERE, "Mail"], [1, HERE, "News"]],
           {5: "private", 1: "ordinary"}, {2: "private"}),
     kinds("one that came after the question is not known by the answer",
-          [[NORMAL, HERE, "News"]], [[2, HERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"},
-          later=[2]),
+          [[NORMAL, HERE, "News"]], [[2, HERE, "Mail"], [1, HERE, "News"]], {}, later=[2]),
     kinds("nor as a sheet",
           [[NORMAL, HERE, "News"]], [[2, THERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"},
           later=[2]),
@@ -419,11 +420,41 @@ STORIES = [
 
 class TheTable(unittest.TestCase):
     def test_no_two_cases_have_one_name(self):
-        named = [one["case"] for one in (*KINDS, *STORIES)]
+        named = [one["case"] for one in (*KINDS, *BROWSERS, *STORIES)]
         self.assertEqual(len(set(named)), len(named))
 
 
+def browser(says, orders, found):
+    """The windows of a browser by its answers to four questions. `orders` has its windows as they
+    are at each of these, the front one first."""
+    return {"case": says, "orders": orders, "windows": found}
+
+
+MAIL, NEWS = ["incognito", HERE, "Mail"], ["normal", HERE, "News"]
+MAIL_AND_NEWS = [["private", HERE, "Mail"], ["ordinary", HERE, "News"]]
+BROWSERS = [
+    browser("each window has its own place and title", [[MAIL, NEWS]] * 4, MAIL_AND_NEWS),
+    browser("also where another one comes to the front between two questions",
+            [[MAIL, NEWS], [NEWS, MAIL], [MAIL, NEWS], [NEWS, MAIL]], MAIL_AND_NEWS),
+    browser("and back again", [[MAIL, NEWS], [NEWS, MAIL], [NEWS, MAIL], [MAIL, NEWS]],
+            MAIL_AND_NEWS),
+    browser("whatever is not the word for an ordinary window is private",
+            [[["guest", HERE, "Mail"], ["", THERE, "News"]]] * 4,
+            [["private", HERE, "Mail"], ["private", THERE, "News"]]),
+    browser("where one is closed meanwhile the answer counts for nothing",
+            [[MAIL, NEWS], [NEWS], [NEWS], [NEWS]], None),
+    browser("a browser without a window has none", [[]] * 4, []),
+]
+
+
 class TheHelper(mac.Built):
+    def test_the_answers_of_a_browser_never_mix_a_private_window_with_an_ordinary_one(self):
+        """It tells its windows from the front one on, and while one opens that order changes
+        between two questions. Chrome has told a private one with the title of another so."""
+        for one, answer in zip(BROWSERS, self.judged(BROWSERS)):
+            with self.subTest(one["case"]):
+                self.assertEqual(answer, {"windows": one["windows"]})
+
     def test_which_window_is_which_follows_from_the_answer(self):
         for one, answer in zip(KINDS, self.judged(KINDS)):
             with self.subTest(one["case"]):
@@ -471,8 +502,9 @@ class TheSources(unittest.TestCase):
         self.assertEqual(re.findall(r'case (\w+) = "(....)"', self.events),
                          [("mode", "mode"), ("place", "pbnd"), ("title", "pnam")])
         self.assertEqual(sorted(set(re.findall(r'"([^"]{4})"', self.events))),
-                         ["----", "abso", "all ", "core", "cwin", "form", "from", "getd", "indx",
-                          "mode", "obj ", "pbnd", "pnam", "prop", "seld", "want"])
+                         ["----", "=   ", "NOT ", "cmpd", "core", "cwin", "exmn", "form", "from",
+                          "getd", "logc", "logi", "mode", "obj ", "obj1", "obj2", "pbnd", "pnam",
+                          "prop", "relo", "seld", "term", "test", "want"])
         self.assertEqual(self.events.count("eventClass:"), 1)
         self.assertEqual(self.events.count(".sendEvent("), 1)
 

@@ -1067,7 +1067,8 @@ func judge(_ file: String) {
     else { fail("\(file) holds no cases") }
     printJSON(cases.map {
         $0["story"] != nil ? filmed($0) : $0["looks"] != nil ? logged($0)
-            : $0["parts"] != nil ? wholes($0) : $0["told"] != nil ? found($0) : judged($0)
+            : $0["parts"] != nil ? wholes($0) : $0["told"] != nil ? found($0)
+            : $0["orders"] != nil ? answered($0) : judged($0)
     })
 }
 
@@ -1189,7 +1190,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                     if let mode = $0["mode"] as? String {
                         let place = Window(["box": $0["told_box"] as Any]).box
                         let title = $0["told_title"] as? String ?? one.title
-                        tells[one.process]!.told.append(Told(mode, place, title))
+                        tells[one.process]!.told.append(
+                            Told(isPrivate: mode != "normal", box: place, title: title))
                     }
                     return one
                 }
@@ -1233,9 +1235,12 @@ func found(_ one: [String: Any]) -> [String: Any] {
     else { return [:] }
     let words: [Said: String] = [.itIsPrivate: "private", .ordinary: "ordinary",
                                  .nothingYet: "sheet"]
-    let found = kinds(Set(open), told.map { Told($0[0] as! String, box($0[1]), $0[2] as! String) },
-                      there.map { There(number: $0[0] as! CGWindowID, box: box($0[1]),
-                                        title: $0[2] as! String) }) { number in
+    let all = told.map {
+        Told(isPrivate: $0[0] as! String != "normal", box: box($0[1]), title: $0[2] as! String)
+    }
+    let found = kinds(Set(open), all, there.map {
+        There(number: $0[0] as! CGWindowID, box: box($0[1]), title: $0[2] as! String)
+    }) { number in
         words.first { $0.value == known[String(number)] }?.key
     }
     return ["kinds": Dictionary(uniqueKeysWithValues: found.map {

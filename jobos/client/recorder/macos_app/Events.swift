@@ -20,11 +20,6 @@ import AppKit
 /// A window as its browser tells it. The place is in points, as in `There`.
 struct Told {
     let isPrivate: Bool, box: Box, title: String
-
-    /// `mode` is the browser's word. Whatever is not the one for an ordinary window is private.
-    init(_ mode: String, _ box: Box, _ title: String) {
-        (isPrivate, self.box, self.title) = (mode != "normal", box, title)
-    }
 }
 
 /// A window of a process in macOS's list, on the screen or not.
@@ -43,9 +38,13 @@ struct There {
 ///
 /// Between the answer and the list a window can be moved, and a page can get another title, also
 /// the one that another window had. So of several at one place the titles say which is which only
-/// where the list has each that the browser tells there, and just as often. None is taken for an
-/// ordinary one while a private one of the answer can be `lost`, and for nothing while its title is
-/// that of a window of the other kind elsewhere. The browser is asked again a moment later.
+/// where the list has each that the browser tells there, and just as often. **Where more windows
+/// stand at a place than the browser told there, none of them is taken for anything:** one has
+/// come from elsewhere. An ordinary one that is taken for a private one would stand for that one
+/// from then on, and what is left for the private one is the entry of an ordinary window. None is
+/// taken for an ordinary one while a private one of the answer can be `lost`, and for nothing while
+/// its title is that of a window of the other kind elsewhere. The browser is asked again a moment
+/// later.
 ///
 /// `nothingYet` stands for one that the browser does not count among its windows, as a sheet or a
 /// message. That is known only where none is lost and none has its title. A window that is not
@@ -97,8 +96,9 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
             same($0.box, one.box) && !(aside.contains($0.title) && isAway($0))
         }
         if here.isEmpty && named.isEmpty && !isAnyLost { found[one.number] = .nothingYet }
+        guard here.isEmpty || there.count <= here.count else { continue }
         let hereNamed = here.filter { $0.title == one.title }
-        let isByPlace = Set(here.map(\.isPrivate)).count == 1 && there.count <= here.count
+        let isByPlace = Set(here.map(\.isPrivate)).count == 1
         let agree = here.allSatisfy { one in
             there.filter { $0.title == one.title }.count
                 == here.filter { $0.title == one.title }.count
@@ -136,7 +136,7 @@ func permission(_ process: pid_t, asks: Bool) -> Permission {
 }
 
 /// What is asked for, by the code that the dictionaries of these browsers have for it.
-private enum Property: String {
+enum Property: String {
     case mode = "mode"
     case place = "pbnd"
     case title = "pnam"
@@ -146,24 +146,39 @@ private func code(_ four: String) -> OSType {
     four.unicodeScalars.reduce(0) { $0 << 8 | $1.value }
 }
 
-/// The answer of a process to the question for one property of all its windows, one after the other
-/// from the front one on. Nil where it gives none in time.
-private func answer(_ process: pid_t, _ property: Property) -> [NSAppleEventDescriptor]? {
-    /// A part of `whole`, in the form in which Apple Events name one.
-    func part(_ kind: String, _ form: String, _ which: NSAppleEventDescriptor,
-              of whole: NSAppleEventDescriptor) -> NSAppleEventDescriptor? {
+/// The answer of a process to the question for one property of its private windows, or of all the
+/// others, one after the other from the front one on. Nil where it gives none in time. Whatever the
+/// browser does not call `normal` is private.
+private func answer(_ process: pid_t, _ property: Property,
+                    ofPrivate: Bool) -> [NSAppleEventDescriptor]? {
+    func word(_ four: String) -> NSAppleEventDescriptor { .init(enumCode: code(four)) }
+    func record(_ kind: String,
+                _ parts: [String: NSAppleEventDescriptor?]) -> NSAppleEventDescriptor? {
         let one = NSAppleEventDescriptor.record()
-        one.setDescriptor(NSAppleEventDescriptor(typeCode: code(kind)), forKeyword: code("want"))
-        one.setDescriptor(NSAppleEventDescriptor(enumCode: code(form)), forKeyword: code("form"))
-        one.setDescriptor(which, forKeyword: code("seld"))
-        one.setDescriptor(whole, forKeyword: code("from"))
-        return one.coerce(toDescriptorType: code("obj "))
+        for (name, part) in parts {
+            guard let part else { return nil }
+            one.setDescriptor(part, forKeyword: code(name))
+        }
+        return one.coerce(toDescriptorType: code(kind))
     }
-    var every = code("all ")
-    guard let all = NSAppleEventDescriptor(descriptorType: code("abso"), bytes: &every, length: 4),
-          let windows = part("cwin", "indx", all, of: .null()),
-          let wanted = part("prop", "prop",
-                            NSAppleEventDescriptor(typeCode: code(property.rawValue)), of: windows)
+    /// A part of `whole`, in the form in which Apple Events name one.
+    func part(_ kind: String, _ form: String, _ which: NSAppleEventDescriptor?,
+              of whole: NSAppleEventDescriptor?) -> NSAppleEventDescriptor? {
+        record("obj ", ["want": .init(typeCode: code(kind)), "form": word(form), "seld": which,
+                        "from": whole])
+    }
+    func named(_ property: Property,
+               of whole: NSAppleEventDescriptor?) -> NSAppleEventDescriptor? {
+        part("prop", "prop", .init(typeCode: code(property.rawValue)), of: whole)
+    }
+    // The windows for which it holds that their mode is this word, or that it is not.
+    let each = NSAppleEventDescriptor(descriptorType: code("exmn"), bytes: nil, length: 0)
+    let isOrdinary = record("cmpd", ["relo": word("=   "), "obj1": named(.mode, of: each),
+                                     "obj2": .init(string: "normal")])
+    let one = NSAppleEventDescriptor.list()
+    if let isOrdinary { one.insert(isOrdinary, at: 1) }
+    let those = ofPrivate ? record("logi", ["logc": word("NOT "), "term": one]) : isOrdinary
+    guard let wanted = named(property, of: part("cwin", "test", those, of: .null()))
     else { return nil }
     let event = NSAppleEventDescriptor(
         eventClass: code("core"), eventID: code("getd"),
@@ -178,27 +193,36 @@ private func answer(_ process: pid_t, _ property: Property) -> [NSAppleEventDesc
     return (0..<all.numberOfItems).compactMap { all.atIndex($0 + 1) }
 }
 
-/// The windows of a browser as it tells them, with those of its process in macOS's list after that.
+/// All windows of a browser, by its answers to four questions: for the places and the titles of
+/// its private windows, and for those of the others.
 ///
-/// The browser is asked for its windows one property after the other, and one can open or close
-/// meanwhile, or come to the front. So the first question is asked again at the end, and an answer
-/// counts only where both agree.
+/// **One question is about windows of one kind.** A browser tells its windows from the front one
+/// on, and while one opens that order changes and changes back. Asked for the modes, the places and
+/// the titles of all windows, Chrome has told a private one with the title of an ordinary one. Here
+/// a window has at the most the title of another one of its own kind.
+func everyWindow(_ ask: (_ what: Property, _ ofPrivate: Bool) -> [NSAppleEventDescriptor]?)
+        -> [Told]? {
+    var told: [Told] = []
+    for isPrivate in [true, false] {
+        guard let places = ask(.place, isPrivate), let titles = ask(.title, isPrivate),
+              places.count == titles.count else { return nil }
+        for (place, title) in zip(places, titles) {
+            guard let place = box(place) else { return nil }
+            told.append(Told(isPrivate: isPrivate, box: place, title: title.stringValue ?? ""))
+        }
+    }
+    return told
+}
+
+/// The windows of a browser as it tells them, with those of its process in macOS's list after that.
 func tells(_ process: pid_t, asks: Bool) -> Answer {
     switch permission(process, asks: asks) {
     case .allowed: break
     case .refused: return .refused
     case .open, .gone: return .gone
     }
-    guard let modes = answer(process, .mode)?.map(\.stringValue),
-          let places = answer(process, .place)?.map(box), let titles = answer(process, .title),
-          let again = answer(process, .mode)?.map(\.stringValue), modes == again,
-          places.count == modes.count, titles.count == modes.count else { return .nothing }
-    var told: [Told] = []
-    for (number, mode) in modes.enumerated() {
-        guard let place = places[number] else { return .nothing }
-        told.append(Told(mode ?? "", place, titles[number].stringValue ?? ""))
-    }
-    guard let there = listed(process) else { return .nothing }
+    guard let told = everyWindow({ answer(process, $0, ofPrivate: $1) }),
+          let there = listed(process) else { return .nothing }
     return .windows(told, there: there)
 }
 
@@ -288,4 +312,27 @@ func marks(_ windows: [Window], _ events: Set<String>) -> [CGWindowID: String] {
         }
     }
     return marks
+}
+
+// MARK: - for the tests
+
+/// The windows that the browser of a case has by its answers. `orders` has its windows as they are
+/// when each question comes.
+func answered(_ one: [String: Any]) -> [String: Any] {
+    var orders = one["orders"] as? [[[Any]]] ?? []
+    let told = everyWindow { what, ofPrivate in
+        guard !orders.isEmpty else { return nil }
+        return orders.removeFirst().filter { ($0[0] as? String != "normal") == ofPrivate }.map {
+            let box = $0[1] as! [Int]
+            var edges = [box[1], box[0], box[1] + box[3], box[0] + box[2]].map(Int16.init)
+            return what == .title ? NSAppleEventDescriptor(string: $0[2] as! String)
+                : NSAppleEventDescriptor(descriptorType: typeQDRectangle, bytes: &edges, length: 8)!
+        }
+    }
+    return ["windows": told.map {
+        $0.map { one -> [Any] in
+            [one.isPrivate ? "private" : "ordinary",
+             [one.box.left, one.box.top, one.box.width, one.box.height], one.title]
+        }
+    } as Any? ?? NSNull()]
 }
