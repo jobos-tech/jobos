@@ -547,10 +547,12 @@ def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
         if asked["say"]:
             db.execute("UPDATE tasks SET note = ? WHERE id = ?", (asked["say"], task["id"]))
             _rest(db, task, 0, rows, ("note",))
-        # What the daily pass finds to be answered keeps the word with which it was set aside.
-        why = {"nothing": "no_reply", "done": "done"}[outcome]
-        kept.put(db, task["id"], "closed", now, **({} if asked["writer"] == "pass" else
-                                                   {"why": why}))
+        # What the daily pass finds to be answered keeps the word with which it was set aside, and
+        # what is closed together with the task that it is a part of stays with that one.
+        why = {} if asked["writer"] == "pass" else {
+            "why": {"nothing": "no_reply", "done": "done"}[outcome]}
+        leads = task["part_of"] if task["part_of"] in asked["tasks"] else None
+        kept.put(db, task["id"], "closed", now, part_of=leads, **why)
         changes.made(db, now, program, "task_closed", task["job"], str(task["id"]))
 
 

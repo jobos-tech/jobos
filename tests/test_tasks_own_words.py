@@ -377,7 +377,7 @@ class ItsAuthorDeletedIt(WritingCase):
 
     def test_words_that_come_back_changed_are_an_edit(self):
         task = self.filed(5, COUNT)
-        self.put(task, "ready")
+        self.tasks.draft("acme", task, "It is attached.")
         self.deliver(read(self.gone(5)))
         self.deliver(read(said(5, COUNT + " By noon, please.")))
         self.assertEqual(self.tasks.task("acme", task)["why"], "replaced")

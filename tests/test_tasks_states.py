@@ -145,6 +145,16 @@ class Putting(StatesCase):
         self.assertEqual(self.row(second)["aside_at"], 1000.0)
         self.assertEqual(self.tasks.task("acme", other)["state"], "new")
 
+    def test_a_part_that_is_closed_by_itself_is_part_of_nothing_any_more(self):
+        first, second = self.filed(1), self.filed(2)
+        for state in tasks_module.STATES:
+            with self.subTest(state=state):
+                self.put(second, "yours", part_of=first)
+                self.put(second, state)
+                self.assertEqual(self.row(second)["part_of"], None if state == "closed" else first)
+        self.put(second, "closed", part_of=first)
+        self.assertEqual(self.row(second)["part_of"], first, "it was closed together with it")
+
     def test_a_task_does_not_go_where_its_part_goes(self):
         first, second = self.filed(1), self.filed(2)
         self.put(second, "new", part_of=first)

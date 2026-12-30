@@ -542,8 +542,10 @@ class Tasks:
         it all the same."""
         for state, since, days, then in (("aside", "aside_at", addressing.ASIDE_DAYS, "closed"),
                                          ("working", "working_at", WORKING_DAYS, "yours")):
+            # What is part of another one goes with it.
             rows = db.execute(f"SELECT id FROM tasks WHERE job = ? AND state = '{state}' "
-                              f"AND {since} <= ?", (job, at - days * 24 * 3600))
+                              f"AND part_of IS NULL AND {since} <= ?",
+                              (job, at - days * 24 * 3600))
             for row in rows.fetchall():
                 self.put(db, row["id"], then, at)
 
@@ -763,12 +765,13 @@ class Tasks:
         """End what the person had to answer in a task. -> 1 if that closed it, else 0.
 
         What is to be done beside the reply stays with the person. Where the reply that they
-        sent asks something back, they wait for whoever is to answer it.
+        sent asks something back, they wait for whoever is to answer it. A part of another task
+        that is settled by itself is a task of its own then.
         """
         if task["to_do"]:
-            self.put(db, task["id"], "yours", at)
+            self.put(db, task["id"], "yours", at, part_of=None)
         elif why == "sent" and task["whom"]:
-            self.put(db, task["id"], "waiting", at)
+            self.put(db, task["id"], "waiting", at, whom=task["whom"], part_of=None)
         else:
             self.put(db, task["id"], "closed", at, why=why)
             return 1
@@ -819,9 +822,10 @@ class Tasks:
         """Give the person back what waits for the author of a message that is new, in whatever
         conversation it was written. One from before the message of the task, or from before the
         reply with which the person asked something back, is no answer to it: a conversation can
-        be read a while after somebody wrote there."""
+        be read a while after somebody wrote there. What is part of another task goes with it."""
         for task in db.execute(
-                "SELECT id, whom FROM tasks WHERE job = ?1 AND state = 'waiting' AND ?2 > "
+                "SELECT id, whom FROM tasks WHERE job = ?1 AND state = 'waiting' "
+                "AND part_of IS NULL AND ?2 > "
                 "COALESCE((SELECT MAX(sent_message) FROM drafts WHERE task = tasks.id), message)",
                 (job, message["id"])).fetchall():
             if addressing.alike(message["author"], task["whom"]):
@@ -851,8 +855,8 @@ class Tasks:
             self._alone(db, task, at)
             self.put(db, task["id"], "closed", at, why="gone",
                      was=" ".join(filter(None, (task["state"], task["why"]))))
-        for task in db.execute(where + "AND own_message = ? AND state = 'aside'",
-                               (*key, message)).fetchall():
+        for task in db.execute(where + "AND own_message = ? AND state = 'aside' "
+                                       "AND part_of IS NULL", (*key, message)).fetchall():
             self._restore(db, task, at)
         return len(tasks)
 
@@ -865,13 +869,15 @@ class Tasks:
 
     def _restore(self, db, task: sqlite3.Row, at: float) -> None:
         """Bring a task back to where it stood before something that was read took it off the
-        list (`was`), with the drafts that awaited the person until then."""
+        list (`was`), with the drafts that awaited the person until then. One that was part of
+        another task had the reply to both, which is with that one, and waits."""
         state, _, why = (task["was"] or "new").partition(" ")
         since = task["closed_at"] if task["state"] == "closed" else task["aside_at"]
+        if state == "ready" and not db.execute(
+                "UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE task = ? "
+                "AND state = 'superseded' AND replaced_at = ?", (task["id"], since)).rowcount:
+            state = "new"
         self.put(db, task["id"], state, at, why=why or None)
-        if state == "ready":
-            db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE task = ? "
-                       "AND state = 'superseded' AND replaced_at = ?", (task["id"], since))
 
     def _store(self, db, key: tuple, message: dict, at: float) -> str:
         """Keep one message of the conversation `key`, once, and say what this read of it was.
@@ -1168,10 +1174,14 @@ class Tasks:
 
         The draft of the task that awaited the person stops awaiting where the new state is
         another one than `ready`. A task that is part of this one goes where it goes: it takes
-        its state and what is said of its place (`_PLACE`), and keeps what is said of itself.
+        its state, what is said of its place (`_PLACE`) and for whom the person waits, and keeps
+        what is said of itself. A part that is closed by itself is part of nothing any more, unless
+        `part_of` is given: the next reply to the other one would open it again.
         """
         if state not in STATES or not columns.keys() <= {*_PLACE, *_SAID}:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
+        if state == "closed":
+            columns = {"part_of": None, **columns}
         if state != "ready":
             self._retire(db, identifier, at)
         place = {"state": state, "was": None, "closed_at": at if state == "closed" else None,
@@ -1181,6 +1191,8 @@ class Tasks:
         elif state != "closed":
             place |= {"why": None, "own_message": None, "aside_at": None}
         place |= {name: columns[name] for name in _PLACE if name in columns}
+        if state == "waiting" and "whom" in columns:
+            place["whom"] = columns["whom"]
         said = {name: columns[name] for name in _SAID if name in columns}
         for values, which in ((place, "id = ?1 OR part_of = ?1"), (said, "id = ?1")):
             if values:

@@ -259,6 +259,133 @@ class ForSeveral(SentCase):
                 self.assertIn(tasks[1], self.listed("new"))
                 self.assertEqual(self.tasks.task("acme", tasks[0])["parts"], [])
 
+    def pair(self, number, **more):
+        """Two messages of a chat of their own that have one result. -> their tasks."""
+        chat = f"19:{number}@thread.v2"
+        tasks = [self.filed(number * 10 + at, text, chat=chat)
+                 for at, text in ((0, ASKED), (1, SOUTH))]
+        self.settle(*tasks, **more)
+        return chat, *tasks
+
+    def test_a_part_that_was_closed_by_itself_does_not_come_back_with_the_next_reply(self):
+        """Its new version, or nothing at all, is what the person has of that message."""
+        for number, (change, why, newer) in enumerate((
+                (lambda chat, at, part: self.deliver(said(at, INVOICE), chat=chat),
+                 "replaced", ["new"]),
+                (lambda chat, at, part: self.deliver(said(at, "", author="", gone=True), chat=chat),
+                 "gone", []),
+                (lambda chat, at, part: self.tasks.close("acme", part, "dismissed"),
+                 "dismissed", []),
+                (lambda chat, at, part: self.settle(part, outcome="nothing"), "no_reply", []),
+                (lambda chat, at, part: self.sends("It is on its way.", chat=chat, quote=SOUTH),
+                 "answered", [])), 1):
+            with self.subTest(why=why):
+                chat, first, second = self.pair(number)
+                change(chat, number * 10 + 1, second)
+                self.assertEqual(self.stands(first, second), [("ready", None), ("closed", why)])
+                self.assertEqual(self.tasks.task("acme", first)["parts"], [])
+                self.settle(first, text="No, they are not in it.")
+                self.assertEqual(self.stands(first, second), [("ready", None), ("closed", why)])
+                self.assertEqual([one["state"] for one in self.tasks.tasks("acme", "open")
+                                  if one["conversation"] == chat and one["id"] != first], newer)
+
+    def test_what_closes_together_with_the_one_that_leads_stays_with_it(self):
+        def after_two_days(chat, *tasks):
+            self.sends("I look into it.", chat=chat)
+            self.clock.now += 2 * 24 * 3600
+            self.deliver()
+
+        for number, closes in enumerate((
+                lambda chat, *tasks: self.sends(REPLY, chat=chat),
+                lambda chat, *tasks: self.tasks.close("acme", tasks[0], "dismissed"),
+                lambda chat, *tasks: self.settle(*tasks, outcome="nothing"),
+                lambda chat, *tasks: self.settle(*tasks, outcome="done"), after_two_days), 1):
+            with self.subTest(number=number):
+                chat, first, second = self.pair(number)
+                closes(chat, first, second)
+                self.assertEqual([state for state, _ in self.stands(first, second)],
+                                 ["closed"] * 2)
+                self.tasks.mine("acme", first)
+                self.assertEqual(self.stands(first, second), [("yours", None)] * 2)
+                self.assertEqual([part["id"] for part in self.tasks.task("acme", first)["parts"]],
+                                 [second])
+
+    def test_a_part_whose_message_is_there_again_waits_by_itself(self):
+        """A page that was slow showed nothing of it. The reply that it had was to both, and is with
+        the other one."""
+        chat, first, second = self.pair(1)
+        self.deliver(said(11, "", author="", gone=True), chat=chat)
+        self.deliver(said(11, SOUTH), chat=chat)
+        self.assertEqual(self.stands(first, second), [("ready", None), ("new", None)])
+        self.assertEqual(self.listed(), [second, first])
+
+    def test_a_pair_that_was_set_aside_is_on_the_list_again_as_the_pair_that_it_was(self):
+        """The message of the person's own was deleted that had set it aside."""
+        chat, first, second = self.pair(1)
+        self.sends("I look into it.", chat=chat)
+        message = self.tasks._all("SELECT own_message FROM tasks WHERE id = ?", (first,))[0][0]
+        self.deliver({**own(int(message) - SINCE, ""), "author": "", "gone": True}, chat=chat)
+        self.assertEqual(self.stands(first, second), [("ready", None)] * 2)
+        self.assertEqual(self.replies(first), [("", "ready")])
+        self.assertEqual(self.listed(), [first])
+
+    def test_of_a_pair_that_was_set_aside_the_part_that_is_left_has_no_reply(self):
+        """The message that led was deleted, and after it the person's own that had set both
+        aside."""
+        chat, first, second = self.pair(1)
+        self.sends("I look into it.", chat=chat)
+        message = self.tasks._all("SELECT own_message FROM tasks WHERE id = ?", (first,))[0][0]
+        self.deliver(said(10, "", author="", gone=True), chat=chat)
+        self.assertEqual(self.stands(first, second), [("closed", "gone"),
+                                                      ("aside", "own_words")])
+        self.deliver({**own(int(message) - SINCE, ""), "author": "", "gone": True}, chat=chat)
+        self.assertEqual(self.stands(first, second), [("closed", "gone"), ("new", None)])
+
+    def test_what_was_part_of_one_that_waits_waits_for_the_same_one(self):
+        """Also where it waited for somebody else before. The message of the one that leads is
+        deleted or edited, or its own is taken for deleted and is there again."""
+        asks = "Which of the two halls do you mean?"
+        for number, changes in enumerate((
+                lambda at: [said(at, "", author="", gone=True)], lambda at: [said(at, INVOICE)],
+                lambda at: [said(at + 1, "", author="", gone=True), said(at + 1, SOUTH)]), 1):
+            with self.subTest(number=number):
+                chat = f"19:{number}@thread.v2"
+                first, second = (self.filed(number * 10 + at, text, chat=chat)
+                                 for at, text in ((0, ASKED), (1, SOUTH)))
+                self.settle(second, outcome="waiting", waits_for="Ada Example")
+                self.settle(first, second, text=asks, waits_for="Ben Sample")
+                self.sends(asks, chat=chat)
+                self.writes("Ada Example", chat=OTHER_CHAT)
+                self.deliver(said(number * 10 + 2, "Lunch?"), chat=OTHER_CHAT)  # before the reply
+                self.assertEqual(self.stands(first, second), [("waiting", None)] * 2)
+                for message in changes(number * 10):
+                    self.deliver(message, chat=chat)
+                self.assertEqual(self.stands(second), [("waiting", None)])
+                self.assertEqual(self.tasks.task("acme", second)["whom"], "Ben Sample")
+                self.assertIn(second, self.listed("waiting"))
+                self.writes("Ben Sample", chat=OTHER_CHAT)
+                self.assertEqual(self.stands(second), [("yours", None)])
+
+    def test_a_part_that_is_settled_by_itself_is_on_the_list_with_what_is_left_of_it(self):
+        """The person had quoted its message, or had sent the reply that it had by itself, and that
+        was read after the reply to both was written."""
+        for number, (more, words, state) in enumerate((
+                ({"outcome": "to_do", "to_do": "send the list"},
+                 {"text": "I look into it.", "quote": SOUTH}, "yours"),
+                ({"text": INVOICE, "waits_for": "Ben Sample"}, {"text": INVOICE}, "waiting")), 1):
+            with self.subTest(state=state):
+                chat = f"19:{number}@thread.v2"
+                first, second = (self.filed(number * 10 + at, text, chat=chat)
+                                 for at, text in ((0, ASKED), (1, SOUTH)))
+                self.settle(second, **more)
+                sent = own(int(self.clock.now * 1000) + 30_000 - SINCE, **words)
+                self.clock.now += 60
+                self.settle(first, second)
+                self.deliver(sent, chat=chat)
+                self.assertEqual(self.stands(first, second), [("ready", None), (state, None)])
+                self.assertEqual(self.tasks.task("acme", first)["parts"], [])
+                self.assertIn(second, self.listed(state))
+
     def test_what_was_part_of_something_to_be_done_is_the_persons_by_itself(self):
         first, second = self.filed(5), self.filed(6, SOUTH)
         self.settle(first, second, outcome="to_do", to_do="send both lists")
