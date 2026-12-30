@@ -403,12 +403,14 @@ class SoundInFiles(unittest.TestCase):
             flush = self.ffmpeg.stdin.flush
 
             def write(_self, data):
-                if stopped and time.perf_counter() - stopped[0] > 2:
+                # A loop that has not stopped would go on for good.
+                if time.perf_counter() > (stopped[0] + 2 if stopped else began[1] + 30):
                     raise BrokenPipeError
                 self.written += self.ffmpeg.stdin.write(data)
         shared.interleave([Side(), Side()], Pipe(), sleep=sleep,
                           clock=clock,
                           running=lambda: time.monotonic() + self.STOP * len(stopped))
+        self.assertTrue(stopped, "the loop was to have no turn once")
         self.ffmpeg.stdin.close()
         self.assertEqual(self.ffmpeg.wait(20), 0)
         path = file(at.iterdir())
@@ -434,8 +436,9 @@ class SoundInFiles(unittest.TestCase):
 
     def test_a_file_is_not_late_by_a_stop_before_its_first_block(self):
         """ffmpeg names it when that comes. The loop can stop before the round that writes it, and
-        in that round, which is the first one after a tenth of a second."""
-        for place, after in (("sleep", 0), ("read", 0), ("read", 0.101)):
+        in that round, which is the first one after a tenth of a second. On a busy computer the very
+        first round can be that one, so the first two stops come at once."""
+        for place, after in (("sleep", -1), ("read", -1), ("read", 0.1)):
             with self.subTest(place=place, after=after):
                 def stops(at, _left, _begun, place=place, after=after):
                     waited = self.waits()
