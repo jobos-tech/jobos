@@ -453,6 +453,31 @@ class Fed(Case):
         with mock.patch.object(shared, "UNABLE_SECONDS", 0.0):
             self.assertEqual(self.feed(Pictures(10 ** 6), write), shared.CANNOT_GRAB)
 
+    def test_no_picture_is_written_once_the_screens_stand_elsewhere(self):
+        """The judge would look for its windows at the places of before, and see none of a screen
+        that has another now. One screen is asked for its shape once a second, as ever."""
+        moved, out = threading.Event(), Pictures(10 ** 6)
+
+        def write(left, right, _start):
+            left.writes(picture(50)), right.writes(picture(200, RIGHT))
+            while whole(50, 200) not in out.got:
+                time.sleep(0.001)
+            moved.set()
+            left.writes(picture(51))
+        programs = threading.Thread(target=lambda: write(*self.both(), 0))
+        programs.start()
+        self.addCleanup(programs.join)
+        self.assertEqual(shared.feed_screen(lambda: Together((LEFT, RIGHT), WHOLE), 48, out,
+                                            same_screen=lambda: not moved.is_set()), 0)
+        self.assertEqual(set(out.got), {whole(50, 200)})
+
+    @staticmethod
+    def both():
+        """The two programs, once they are started."""
+        while len(Program.made) < 2:
+            time.sleep(0.001)
+        return Program.made[:2]
+
     def test_nothing_of_before_is_shown_once_a_window_that_is_left_out_has_gone(self):
         """It was on the second screen, which is still ever since: its new program says nothing. The
         old picture of that screen can show the window, so it is not put beside a new one of the

@@ -929,7 +929,9 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 return NO_PICTURE
             elif steady and picture is not None:
                 good = now      # the program runs, and has nothing new to hand over
-            if now - checked >= 1:
+            # Several screens are asked for with each picture. Of one that has moved a program goes
+            # on handing over pictures, and the judge looks for its windows where it was before.
+            if several or now - checked >= 1:
                 checked = now
                 if not same_screen():
                     return 0
