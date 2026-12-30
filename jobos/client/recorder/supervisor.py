@@ -813,6 +813,9 @@ class Writer:
         self.silent_since: float | None = None
         self.next_start_at = 0.0
         self.segment_started_at = 0.0
+        # Why the programs of the last start have ended, for what the log says of the next one
+        # (`tick`). Empty while they run, and where nobody has said why.
+        self.ended = ""
         # Whether the next pass is to give this writer new programs and with them a new file,
         # although the present one is not over: the capture module asks for it here.
         self.renew = False
@@ -878,8 +881,11 @@ class Writer:
     def over(self) -> None:
         """This writer has ended by itself, or one half of its pair has: note how, and end what is
         left of it."""
+        ended = [f"{what} with status {process.poll()}"
+                 for what, process in (("the feeder", self.feeder), ("ffmpeg", self.proc))
+                 if process and process.poll() is not None]
         self._note_exit()
-        self.stop()
+        self.stop(f"by itself, {' and '.join(ended)}")
 
     def _note_exit(self) -> None:
         """A writer ended by itself. Tell the capture module how its feeder ended, and count
@@ -1008,6 +1014,7 @@ class Writer:
         """Start the encoder on a new file, and before it the feeder if this writer has one, or
         with the `feeder` of the encoder before it, which goes on."""
         self.renew = self.cut = False
+        self.ended = ""
         target = self.target()
         command = self.video_command(target) if self.name == "video" else self.audio_command(target)
         feed = None if feeder else self.feeder_command()
@@ -1036,10 +1043,12 @@ class Writer:
         self.last_seen_bytes = self.output_bytes()
         self.restarts += 1
 
-    def stop(self) -> None:
-        """End this writer's processes so that its file is closed properly."""
+    def stop(self, why: str = "") -> None:
+        """End this writer's processes so that its file is closed properly. `why` is the reason
+        that the log names at the next start, unless there is an earlier one (`ended`)."""
         proc, feeder = self.proc, self.feeder
         self.proc = self.feeder = None
+        self.ended = self.ended or why
         self._stop_pair(proc, feeder)
 
     @staticmethod
@@ -1278,11 +1287,13 @@ class Writer:
                 if self.stopped():      # that end was the person's word
                     return self._state("waiting")
             if t >= self.next_start_at:
-                was_idle = self.idle_since
+                was_idle, ended = self.idle_since, self.ended
                 self.start()
                 log(self.logfh, f"{self.name}: started (start {self.restarts})"
                                 + (f" after {int(t - was_idle)} s without a signal or output"
-                                   if was_idle else ""))
+                                   if was_idle else "")
+                                + (f". Start {self.restarts - 1} had ended: {ended}"
+                                   if ended and self.restarts > 1 else ""))
             else:
                 state = "waiting"
         else:
@@ -1313,7 +1324,7 @@ class Writer:
                     self.idle_since = self.last_growth_at
                     log(self.logfh, f"{self.name}: no output for {cfg['stall_seconds']} s; "
                                     f"restarting the writer")
-                self.stop()
+                self.stop(f"no output for {cfg['stall_seconds']} s")
                 self.next_start_at = t + cfg["idle_retry_seconds"]
                 state = "idle"
         if state == "running" and self.idle_since is not None:
@@ -1774,6 +1785,15 @@ class Ring:
             per.append(dict(writer.tick(bool(sig), listing), **writer.report()))
         return per
 
+    def tell_writers_the_gate(self, report: object) -> None:
+        """Have the log say at the next start that recording was not allowed, with the word for the
+        gate in `report`, the part `capture` of this pass's status (`Writer.ended`). It is the first
+        such word: a screen that is locked can turn dark before somebody unlocks it."""
+        gate = report.get("gate") if isinstance(report, dict) else None
+        if gate:
+            for writer in self.writers:
+                writer.ended = writer.ended or f"recording was not allowed ({gate})"
+
     def listen(self, listing: Listing) -> None:
         """Read what the sound's writer has added to its file, and have it begin a new one where a
         call is over, where the others in it have fallen silent, or where silence costs too much
@@ -1869,6 +1889,8 @@ class Ring:
                     per = self.turns(sig, listing)
                 self.prune(listing)
                 status = self.status(per, listing)
+                if not sig:
+                    self.tell_writers_the_gate(status["capture"])
                 self.write_status(status)
                 self.ask(status)
                 self.rest(PASS_SECONDS if sig else self.cfg["signal_poll_seconds"])

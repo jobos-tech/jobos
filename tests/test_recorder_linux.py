@@ -103,6 +103,7 @@ class Writer:
         self.segment_started_at = 0.0
         self.renew = False
         self.restarts = self.renewed = 0
+        self.reasons = []       # why the module has ended this writer, where it said so
 
     def alive(self):
         return (self.proc is not None and self.proc.poll() is None
@@ -129,7 +130,8 @@ class Writer:
         self.encoder, arguments = self.capture.video_arguments()
         return [self.cfg["ffmpeg"], *arguments, target]
 
-    def stop(self):
+    def stop(self, why=""):
+        self.reasons += [why] if why else []
         ended = self.proc, self.feeder
         self.proc = self.feeder = None
         self.end(*ended)
@@ -673,8 +675,11 @@ class Recording(Desktop):
         # The service manager was asked once, not on every pass.
         self.assertEqual((self.facts / "environment.asked").read_text(), "asked\n")
         self.login(sid="6", environment="DISPLAY=:4")
+        self.video.reasons, self.audio.reasons = [], []
         self.tick()
         self.assertEqual((self.video.restarts, self.audio.restarts), (2, 2))
+        for writer in (self.video, self.audio):
+            self.assertEqual(writer.reasons, ["another session at the screen"])
         env = self.video.feeder.options["env"]
         self.assertEqual(env["DISPLAY"], ":4")
         self.assertNotIn("XAUTHORITY", env)

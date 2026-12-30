@@ -178,9 +178,9 @@ class InTheRecorder(recorders.Case):
             stop.assert_not_called()
             self.cfg["screens"] = "main"
             self.words()
-            stop.assert_called_once_with()
+            stop.assert_called_once_with("other screens are to be recorded")
             self.words()
-            stop.assert_called_once_with()
+            stop.assert_called_once()
         self.video.feeder = None
 
     def test_the_report_has_what_the_feeder_noted(self):

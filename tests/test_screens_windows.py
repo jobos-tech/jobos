@@ -215,6 +215,7 @@ class Recording(recorders.WithCapture):
         self.tick()
         self.assertTrue(self.alone())
         self.assertIsNot(self.video.proc, before)
+        self.assertEqual(self.video.reasons, ["other screens are to be recorded"])
         self.assertIs(self.audio.proc, sound, "the sound goes on")
         self.cfg["screens"] = "all"
         self.tick()

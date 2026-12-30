@@ -163,6 +163,9 @@ module that has an `__init__` of its own calls it first.
 | `self.video`, `self.audio` | the two writers. `stop()` ends the programs of one, `alive()` says whether they run, `started_at` is when they were started, and `next_start_at` is the moment before which they are not started again, both in seconds since 1970. Where the module sets `renew` to `True`, the writer gets new programs and a new file in its next turn, which is in the same pass where `signal` sets it. The new programs are started first, so less is missing between the two files than after `stop()` |
 | `self.error` | a sentence about something that is wrong and does not keep the source from being recorded, which `jobos client status` says as well; an empty text where nothing is |
 
+`stop` also takes a text, as in `self.video.stop("another camera")`. The recorder's log gives it at
+the next start of the writer as the reason why the programs before had ended.
+
 `die_with_parent` is for [programs of the module's own](#programs-of-the-modules-own).
 
 ## The picture

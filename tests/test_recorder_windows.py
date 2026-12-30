@@ -55,11 +55,13 @@ class Writer:
         self.started_at = 0.0
         # What the capture module gave for the last start.
         self.encoder, self.arguments, self.command = "", [], []
+        self.reasons = []       # why the module has ended this writer, where it said so
 
     def start(self):
         self.proc, self.feeder, self.started_at = Process(), Process(), time.time()
 
-    def stop(self):
+    def stop(self, why=""):
+        self.reasons += [why] if why else []
         self.proc = self.feeder = None
 
 

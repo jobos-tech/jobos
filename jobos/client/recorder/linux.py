@@ -553,8 +553,8 @@ class Capture:
         session = (sid, kind)
         if session != self.session:
             self.closed_at = 0.0
-            self.video.stop()
-            self.audio.stop()
+            self.video.stop("another session at the screen")
+            self.audio.stop("another session at the screen")
             self.close()
             # The new session chooses its encoder afresh and owes no wait that the old one
             # earned.
@@ -947,7 +947,8 @@ class Capture:
             return ""
         self._follow_devices()
         if not self.wayland and self.video.feeder and self.given != screens.chosen(self.cfg):
-            self.video.stop()       # the next feeder begins in this pass
+            # The next feeder begins in this pass.
+            self.video.stop("other screens are to be recorded")
         return display
 
     def _look_later(self) -> None:

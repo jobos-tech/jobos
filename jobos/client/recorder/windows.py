@@ -494,7 +494,7 @@ class Capture(shared.Capture):
         if self.video.feeder and self.others():
             # A screen has come or gone, or the person has chosen anew. The next feeder begins in
             # this pass.
-            self.video.stop()
+            self.video.stop("other screens are to be recorded")
         return "recording"
 
     def others(self) -> bool:
