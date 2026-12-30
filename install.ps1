@@ -124,8 +124,8 @@
             Write-Host "         $call server stop`n         $call client icon off`n"
             Write-Host '     Close every AI agent that was given `jobos mcp`. If `jobos` no longer'
             Write-Host "     answers, end JobOS's pythonw.exe and python.exe tasks in Task Manager."
-            Write-Host "  2. Run the install line again."
-            Write-Host "  3. Start them again, now and at each login, the icon with the recorder:`n"
+            Write-Host "  2. Run the install line again.`n  3. Start again only what ran before," `
+                "now and at each login. The icon comes`n     with the recorder:`n"
             Write-Host "         $call server autostart on`n         $call client autostart on`n"
             throw "a program of JobOS runs from $tool, so nothing was changed"
         }

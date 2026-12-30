@@ -124,8 +124,8 @@ steps. On Windows the install line changes nothing while the server, the recorde
 runs, or an agent that has the tools of `jobos mcp`. It says so and names `jobos update`, which ends
 and starts again by itself what JobOS runs. For the install line it names these steps: end the three
 with `jobos client stop`, `jobos server stop` and `jobos client icon off`, close the agent, run the
-install line again, and start them with `jobos server autostart on` and `jobos client autostart on`,
-which brings the icon back too.
+install line again, and start again what ran before: the server with `jobos server autostart on`,
+and the recorder with `jobos client autostart on`, which brings the icon back too.
 
 Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, `jobos update`
 works there by itself. The install line that it prints names the place then: copy it whole, on

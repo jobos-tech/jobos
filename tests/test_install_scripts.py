@@ -131,7 +131,8 @@ To use the install line instead:
      Close every AI agent that was given `jobos mcp`. If `jobos` no longer
      answers, end JobOS's pythonw.exe and python.exe tasks in Task Manager.
   2. Run the install line again.
-  3. Start them again, now and at each login, the icon with the recorder:
+  3. Start again only what ran before, now and at each login. The icon comes
+     with the recorder:
 
          {jobos} server autostart on
          {jobos} client autostart on

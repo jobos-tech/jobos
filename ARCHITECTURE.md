@@ -4212,8 +4212,9 @@ recorder that still runs records nothing. `install.ps1` therefore looks for prog
 the tool's directory before it changes an installed JobOS, changes nothing where it finds one, and
 names `jobos update`, whose window ends what JobOS runs and starts it again. It also names the steps
 for the install line itself: end the three and close every agent that has the tools of `jobos mcp`,
-run the install line again, start them again. Each command stands there with the path of `jobos`
-where PowerShell does not find it by its name, as in the window of the first install. A program
+run the install line again, and start again what ran before, because a computer can have the
+recorder or the server alone. Each command stands there with the path of `jobos` where PowerShell
+does not find it by its name, as in the window of the first install. A program
 whose path Windows does not tell, as one of another account, is passed over. An agent that has the
 tools of `jobos mcp` keeps such a program running for as long as it is open.
 
