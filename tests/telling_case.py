@@ -6,6 +6,7 @@ import contextlib
 import json
 from unittest import mock
 
+from jobos import ring
 from jobos.server import clock, drafts, forgetting, rests, telling
 from tests.replies_case import RepliesCase
 from tests.test_server_tasks import CHAT, OTHER_CHAT, delivery, read
@@ -163,7 +164,16 @@ class LooksCase(TellingCase):
             for look in tell["looks"] if tell else ():
                 db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
                            "WHERE id = ?", (self.clock.now, look))
+            if tell and "fault" in tell:
+                db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                           (f"looks_fault:{job}", str(tell["fault"])))
         return tell
+
+    def recorded(self, first, last, days=0):
+        """The screen of the person was recorded from the one time to the other."""
+        for start in range(at(first, days), at(last, days), ring.PERIOD):
+            self.store.record_segment(self.client, "acme", ring.segment_name(ring.VIDEO, start),
+                                      ring.VIDEO, start, 100, "0" * 64, start + ring.PERIOD)
 
     def reported(self, tell, told):
         """The agent says whether a message was sent."""

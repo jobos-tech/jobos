@@ -8,7 +8,8 @@ rows that the page shows too, and a program of the agent sends it as it is.
 
 `due` says which message goes now. It reads the looks of the agent (`jobos.server.looks`), whose
 rows also have what became of the message about each. It writes nothing: whoever hands the message
-out notes that.
+out notes that. Where nothing is ready it says what is wrong, because a silence would look like a
+quiet day: that the agent stores nothing, or that nothing is read of the chats.
 
 What somebody else wrote stands in the message under their name, on one line and in quotation marks
 (`_quoted`). A break in it begins no line, and no sign in it ends the quotation, so it is never
@@ -23,8 +24,10 @@ import sqlite3
 import unicodedata
 from datetime import date, timedelta
 
+from jobos import ring
 from jobos.server import clock, digest, rests
 from jobos.server.clock import Clock
+from jobos.server.tasks import FAILING
 
 TOGETHER = 180
 """For how many seconds at the most a message waits for a look that is still at work, so that the
@@ -37,6 +40,17 @@ second. After that the list alone has what it said."""
 KEPT = 72 * 3600
 """For how many seconds after its end a look is told of. An agent that asks for nothing over a
 weekend has on Monday what was ready on Friday, and nothing that is older."""
+
+IN_A_ROW = 3
+"""How many looks one after the other have to store nothing before the person is told of it."""
+
+SILENT = 1800
+"""For how many seconds nothing was read of the chats when the person is told of it, and how long
+they have been at work when they are told that something is wrong."""
+
+TRIES = 300
+"""For how many seconds after its last delivery a reader counts as one that tries to read. It
+delivers once a minute, and one that was switched off delivers nothing."""
 
 ASKED = 600
 """How many characters of the messages that a reply answers stand in its message, all together. Of
@@ -63,6 +77,20 @@ _SIDES = {"me": "you", "them": "the others"}
 """Who said something in a meeting, as the page names them (`pagefiles/tasks.js`)."""
 
 _NOTHING = "It rests on nothing that is recorded."
+
+_MORE = "The page of JobOS says more, under Tasks."
+
+_FAULTS = {
+    "signed_out": ("Teams asks you to sign in",
+                   'The tab of the reader stands in the group "JobOS" of your Chrome.'),
+    "not_connected": ("your Chrome is closed or does not answer", _MORE),
+}
+"""Why nothing is read, by the word of the reader (`jobos/client/reader/run.py`), and what helps. Of
+every other word the page has the sentence. The reader's own can hold what stood in the browser, and
+nothing of a chat goes into such a message."""
+
+_COUNTS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+           "twelve")
 
 _ENDS = dict.fromkeys(map(ord, '"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\u301d\u301e\uff02'),
                       "'")
@@ -303,10 +331,10 @@ def text(job: dict, tasks: list[dict], by: Clock, now: float, again: str = "",
 
 def _goes(look: sqlite3.Row, now: float) -> bool:
     """Whether the message about a look that has ended can go: it was never given out, or it could
-    not be sent and its time has come again. One that was given out and never reported does not."""
-    if look["told"] is None:
-        return True
-    return look["tells"] <= len(AGAIN) and now - look["told_at"] >= AGAIN[look["tells"] - 1]
+    not be sent and its time has come again. One of which nobody reported anything does not."""
+    return look["told"] is None or (
+        look["told"] == "failed" and look["tells"] <= len(AGAIN)
+        and now - look["told_at"] >= AGAIN[look["tells"] - 1])
 
 
 def _about(store, job: str, looks: list[sqlite3.Row]) -> dict[int, sqlite3.Row]:
@@ -394,11 +422,22 @@ def due(store, job: str, now: float) -> dict | None:
     one for which no reply is needed, and none that they have settled. A message waits while another
     look is at work, `TOGETHER` at the most. What was given out is not given out again, also where
     nobody reported whether it was sent: the same message twice would make the person doubt each
-    number. One that could not be sent comes again, twice (`AGAIN`)."""
+    number. One that could not be sent comes again, twice (`AGAIN`).
+
+    Where nothing is ready, the message says what is wrong, once for each fault and only to somebody
+    who has been at work for a while. Where nothing is read of the chats, no look is told of. The
+    answer has a whole number in `fault` then, which is to be kept in `meta` as `looks_fault:` and
+    the job: the last fault of which the person was told."""
+    return _news(store, job, now) or (
+        _nothing_written(store, job, now) or _nothing_read(store, job, now)
+        if _is_there(store, job, now) else None)
+
+
+def _news(store, job: str, now: float) -> dict | None:
+    """The message about what the looks of the agent have stored."""
     looks = [look for look in store._all(
-        "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' "
-        "AND (told IS NULL OR told = 'failed') ORDER BY id", (job, now - KEPT))
-        if _goes(look, now)]
+        "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' ORDER BY id",
+        (job, now - KEPT)) if _goes(look, now)]
     about = _about(store, job, looks)
     if not about:
         return None
@@ -412,3 +451,60 @@ def due(store, job: str, now: float) -> dict | None:
                    again=_again(alone) if alone else "", last=last)
     return {"looks": sorted({*(look["id"] for look in about.values()), *ended}), "text": message,
             "exact": _exact(message, alone) if alone else []}
+
+
+# What is wrong
+
+def _is_there(store, job: str, now: float) -> bool:
+    """Whether the person has been at work for as long as a fault has to last: their screen was
+    recorded so long, with one or two recordings less at the most, of which the last one can still
+    be on its way. Whoever closes the browser and leaves is not told in the evening that nothing is
+    read, and not in the morning before they opened it again."""
+    [periods] = store._one(
+        "SELECT COUNT(DISTINCT start / ?) FROM segments WHERE job = ? AND track = ? AND start > ?",
+        (ring.PERIOD, job, ring.VIDEO, int(now) - SILENT - 2 * ring.PERIOD))
+    return periods * ring.PERIOD >= SILENT
+
+
+def _nothing_written(store, job: str, now: float) -> dict | None:
+    """The message that the last looks of the agent stored nothing, where there were `IN_A_ROW` or
+    more and no message told of one of them. They begin after the last one that stored something,
+    also where that was given up in the end. What an agent wrote in a chat says nothing of the
+    looks."""
+    looks = store._all(
+        "SELECT * FROM looks WHERE job = ?1 AND how = 'given_up' AND ended > COALESCE("
+        "(SELECT MAX(ended) FROM looks WHERE job = ?1 AND why != 'chat' "
+        "AND (how = 'stored' OR id IN (SELECT look FROM drafts))), 0) ORDER BY ended, id", (job,))
+    if len(looks) < IN_A_ROW or now - looks[-1]["ended"] > KEPT \
+            or not all(_goes(look, now) for look in looks):
+        return None
+    count = len({number for look in looks for number in json.loads(look["tasks"])})
+    messages = (f"{_COUNTS[count - 1] if count <= len(_COUNTS) else count} "
+                f"message{'s' if count > 1 else ''}")
+    since = _when(looks[0]["asked_at"], clock.of(store, job), now)
+    return {"looks": [look["id"] for look in looks], "exact": [],
+            "text": f"{job}: your agent has written nothing for {messages} since {since}. "
+                    '"jobos hermes status" says what is known.'}
+
+
+def _nothing_read(store, job: str, now: float) -> dict | None:
+    """The message that no reader of the job has read anything for `SILENT` seconds, where one
+    still tries and fails. The fault is named by the second in which a reader last read something,
+    0 where none ever did, so it is the same one until one reads again."""
+    readers = store.tasks.reader(job)
+    failing = [reader for reader in readers
+               if reader["failed"] >= FAILING and now - reader["last"] < TRIES]
+    good = max((reader["good"] for reader in readers if reader["good"] is not None), default=None)
+    fault = int(good or 0)
+    told = store._one("SELECT value FROM meta WHERE key = ?", (f"looks_fault:{job}",))
+    if not failing or told is not None and int(told["value"]) == fault:
+        return None
+    began = good if good is not None else store._one(
+        "SELECT MAX(at) FROM reader_events WHERE job = ? AND kind = 'failing'", (job,))[0]
+    if now - (began or 0) < SILENT:
+        return None
+    last = max(failing, key=lambda reader: reader["last"])
+    why, helps = _FAULTS.get(last["error"], ("the reader of your chats does not work", _MORE))
+    since = "yet" if good is None else f"since {_when(good, clock.of(store, job), now)}"
+    return {"looks": [], "exact": [], "fault": fault,
+            "text": f"{job}: {why}, so no message has been read {since}.\n{helps}"}
