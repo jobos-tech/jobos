@@ -287,6 +287,27 @@ _ELEMENTS = {
 """The parts of GStreamer that the recorder uses on Wayland, each with its package and with what it
 does, in the order in which the pictures go through them."""
 
+INSPECT_SECONDS = 120
+"""How long `gst-inspect-1.0` may take for an answer. Its first run on a computer reads every plugin
+of GStreamer, which took two seconds for 273 of them on a fast computer and takes longer from a slow
+disk. A later run reads what the first one has kept."""
+
+
+def _elements(inspect: str) -> set[str] | None:
+    """Those of `_ELEMENTS` that GStreamer has, as its program `inspect` tells. None where that
+    gives no answer. It is asked for no other element then, because each could take as long."""
+    there = set()
+    for element in _ELEMENTS:
+        try:
+            told = subprocess.run([inspect, "--exists", element], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=INSPECT_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if told.returncode == 0:
+            there.add(element)
+    return there
+
 
 def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
     from jobos.client.recorder import front_x11, linux
@@ -311,23 +332,24 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
         needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
                               "gstreamer1.0-tools", path))
         inspect = shutil.which("gst-inspect-1.0")
-        if inspect:
+        there = _elements(inspect) if inspect else None
+        if there is not None:
             for element, (package, use) in _ELEMENTS.items():
-                found = subprocess.run(
-                    [inspect, "--exists", element], stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
                 what = f"GStreamer's {element}"
-                needs.append(Need(what, True) if found else _brought(what, use, package))
+                needs.append(Need(what, True) if element in there else
+                             _brought(what, use, package))
         else:
             # Nothing is known about the elements then. Their packages may all be installed, so
             # none of them is said to be missing. Nor is the program, because the recorder never
             # starts it: only this check does. The line that brings `gst-launch-1.0` brings the
             # program with it, and those of the packages that are not installed.
             line = needs[-1].packages
+            why = (", because `gst-inspect-1.0` gave no answer. Run this check again later"
+                   if inspect else " without `gst-inspect-1.0`" + (
+                       "" if line else ". Debian and Ubuntu: sudo apt install gstreamer1.0-tools, "
+                                       "then run this check again"))
             needs.append(Need("GStreamer's elements", True,
-                              "they read and encode the screen, and could not be checked without "
-                              "`gst-inspect-1.0`" + ("" if line else ". Debian and Ubuntu: sudo "
-                              "apt install gstreamer1.0-tools, then run this check again"),
+                              f"they read and encode the screen, and could not be checked{why}",
                               checked=False, packages=_not_installed(dict.fromkeys(
                                   package for package, _ in _ELEMENTS.values())) if line else ()))
         # The one that the recorder takes, and no other that has them.

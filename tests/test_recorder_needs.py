@@ -160,6 +160,40 @@ class OnLinux(Computer):
         self.assertIn("python3-dbus python3-gi",
                       found["a Python with the D-Bus and GLib bindings"].detail)
 
+    def test_what_gives_no_answer_about_the_elements_is_given_time_once(self):
+        """The first run of `gst-inspect-1.0` on a computer reads every plugin of GStreamer. Where
+        it has not ended after a long time, nothing is known of any element, whatever it has told
+        of others before, and asking for the next one would take as long again."""
+        self.session = ("2", "wayland", False)
+        asked = []
+
+        def answer(command, **options):
+            if not command[0].endswith("gst-inspect-1.0"):
+                return self.answer(command, **options)
+            asked.append((command[1:], options["timeout"]))
+            if command[-1] in told:
+                return subprocess.CompletedProcess(command, told[command[-1]])
+            raise error
+
+        for error in (subprocess.TimeoutExpired("gst-inspect-1.0", 120), OSError("exec format")):
+            for told in ({}, {"pipewiresrc": 0, "videorate": 1}):
+                with self.subTest(error=error, told=told), \
+                        mock.patch.object(needs.subprocess, "run", answer):
+                    asked.clear()
+                    found = self.check()
+                    until = ("pipewiresrc", "videorate", "videoconvert")[:len(told) + 1]
+                    self.assertEqual(asked, [(["--exists", name], 120) for name in until])
+                    self.assertEqual([what for what in found if what.startswith("GStreamer")],
+                                     ["GStreamer's elements"])
+                    self.assertEqual(found["GStreamer's elements"], needs.Need(
+                        "GStreamer's elements", True,
+                        "they read and encode the screen, and could not be checked, because "
+                        "`gst-inspect-1.0` gave no answer. Run this check again later",
+                        checked=False))
+                    self.assertEqual(needs.verdict(dict(self.cfg, capture="auto"),
+                                                   list(found.values())),
+                                     ("Nothing that JobOS can check is missing.", False))
+
     def test_a_named_interpreter_for_the_holder_counts(self):
         self.session = ("2", "wayland", False)
         self.bindings = {"/opt/python"}

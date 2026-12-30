@@ -47,8 +47,9 @@ the list says whether the recorder starts without what is missing. Without ffmpe
 Wayland the check looks for the parts of GStreamer with the program `gst-inspect-1.0`. Where that is
 missing, one line that is marked `unknown` says that they could not be checked, and counts as
 nothing missing, because the recorder itself does not use the program: install it to have them
-checked. The Python that the check names there is the one with which the recorder asks the desktop
-for the screen.
+checked. The same line comes where the program has not answered after two minutes, as can happen the
+first time that it runs on a slow computer: check again later. The Python that the check names there
+is the one with which the recorder asks the desktop for the screen.
 
 On Linux [JobOS's icon](icon.md#on-a-linux-desktop) needs the GLib bindings for the system's Python
 too, on Debian and Ubuntu the package `python3-gi`. For X11 the check does not list them, because

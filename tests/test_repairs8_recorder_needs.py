@@ -4,6 +4,7 @@ interpreter that the recorder's settings name.
 The programs are scripts on a `PATH` of the test's own.
 """
 
+import os
 import unittest
 from unittest import mock
 
@@ -44,7 +45,11 @@ class OnWayland(stand_ins.Desktop):
         return {need.what: need for need in needs.check(self.cfg, "linux")}
 
     def missing(self):
-        return [what for what, need in self.check().items() if not need.found]
+        return self.missing_in(self.check())
+
+    @staticmethod
+    def missing_in(found):
+        return [what for what, need in found.items() if not need.found]
 
     def uses(self):
         """The interpreter that a recorder with these settings runs its holder with."""
@@ -69,6 +74,16 @@ class OnWayland(stand_ins.Desktop):
                             "`gst-inspect-1.0`. Debian and Ubuntu: sudo apt install "
                             "gstreamer1.0-tools, then run this check again", checked=False))
         self.assertNotIn(INSPECT, found, "it is of use to the check alone")
+
+    def test_one_that_does_not_end_is_ended_and_counts_as_no_answer(self):
+        self.program(INSPECT, 'echo $$ >> inspecting; exec sleep 600')
+        with mock.patch.object(needs, "INSPECT_SECONDS", 1):
+            found = self.check()
+        [pid] = (self.facts / "inspecting").read_text().split()
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid), 0)
+        self.assertFalse(found[ELEMENTS].checked)
+        self.assertEqual(self.missing_in(found), [])
 
     def test_where_it_tells_each_missing_element_is_named_with_its_package(self):
         self.fact("elements", "videorate\nvideoconvert\nh264parse\n")
