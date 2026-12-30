@@ -3,6 +3,7 @@ agent asks for a chat to look at, and what keeps one from coming. With the compu
 `tests/test_hermes_status.py`, and the records of its server."""
 
 import contextlib
+import os
 import time
 import unittest
 
@@ -92,6 +93,21 @@ class WhatKeepsThemAway(Replies):
         self.assertEqual(self.drafts(code=1), [ON + HERE, f"{no}since {at}{RESTART}"])
         self.asks(looks.NUMBERS.asked - 30)
         self.drafts(code=0)
+
+    def test_right_after_the_install_nothing_is_wrong_yet(self):
+        """A gateway that runs reads the settings again by itself, and then its plugin asks."""
+        settings = self.root / "config.yaml"
+        settings.touch()
+        for ago in (None, 3600):
+            with self.subTest(ago=ago):
+                since = "yet" if ago is None else f"since {self.asks(ago)}"
+                self.assertEqual(self.drafts(), [
+                    ON + HERE, f"No agent has asked for a chat to look at {since}. The settings of "
+                    "this one were changed a moment ago, and it can take a minute until it does. "
+                    "Run this again then."])
+                os.utime(settings, (time.time() - looks.NUMBERS.asked - 5,) * 2)
+                self.assertTrue(self.drafts(code=1)[1].endswith(RESTART))
+                settings.touch()
 
     def test_without_a_gateway_that_is_what_is_wrong(self):
         (self.root / "cron" / "ticker_heartbeat").unlink()

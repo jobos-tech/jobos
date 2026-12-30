@@ -254,9 +254,14 @@ class Agent:
             self.fails(hermes_replies.NOT_READ)
         if self.runs and (asked_at is None or now - asked_at > looks.NUMBERS.asked):
             since = "yet" if asked_at is None else f"since {self._time(asked_at)}"
-            self.fails(f"No agent has asked for a chat to look at {since}, although a gateway "
-                       "runs. One that was started before the replies were there asks after "
-                       f"{hermes.gateway_restart(self.agent)}.")
+            if now - self._set_at() < looks.NUMBERS.asked:
+                self.holds(f"No agent has asked for a chat to look at {since}. The settings of "
+                           "this one were changed a moment ago, and it can take a minute until "
+                           "it does. Run this again then.")
+            else:
+                self.fails(f"No agent has asked for a chat to look at {since}, although a gateway "
+                           "runs. One that was started before the replies were there asks after "
+                           f"{hermes.gateway_restart(self.agent)}.")
         elif asked_at is not None:
             self.holds(f"An agent last asked for a chat to look at on {self._time(asked_at)}.")
         if used >= most:
@@ -267,6 +272,13 @@ class Agent:
             self.fails(f"The message about {which} could not be sent. What it said is on the page "
                        f"of JobOS under Tasks, and `{by_hand(self.profile, 'send --list')}` shows "
                        "the places that Hermes knows.")
+
+    def _set_at(self) -> float:
+        """When something in the agent's settings was last changed, and 0 where nobody can tell."""
+        try:
+            return (self.home / "config.yaml").stat().st_mtime
+        except OSError:
+            return 0
 
     def _outcome(self, job: dict, what: str) -> None:
         """Say how the last run of a job ended, where that was not well."""
