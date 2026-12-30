@@ -33,7 +33,8 @@ What is secret in a chat stays in the records as it was read, and is not to go t
 words of a chat leave here with a mark such as `[password left out]` in the place of each password
 and key that `jobos.server.scrub` knows, and of each value that the person keeps in a secret
 variable of the job. A quote with such a mark is found. The forms are those of the words on a
-screen: `password: ...` is one, and `the password is ...` is none and goes out.
+screen: `password: ...` is one, and `the password is ...` is none and goes out. `listed` does the
+same for the list of tasks.
 """
 
 from __future__ import annotations
@@ -94,6 +95,10 @@ was sent."""
 SIDE, STYLE, LINE, NAME = 300, 500, 120, 80
 """How many characters are given of a quote and of each side of such a pair, of what the person says
 about how they write, of what is asked in another task, and of a name or a title."""
+
+SAID_OF_IT = ("author", "title", "whom", "what", "missing", "to_do", "note", "draft")
+"""The texts that the list has of a task beside the words of its message: names, which others
+choose, and what an agent or the person said of it."""
 
 TELLING, LONG, ASKED = 8, 6, 50
 """How many words of a question the memory of the job is asked for, how many letters a word without
@@ -481,6 +486,33 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
             room -= _size(one)
     answer["said"].reverse()
     return answer
+
+
+def listed(store: Store, job: str, tasks: list[dict], most: int) -> list[dict]:
+    """Tasks of a job, each as the list gives it, as an agent is given them: without what is secret
+    in any of their texts, and with `most` characters of the message and of what the person wrote
+    after it.
+
+    A message is looked at whole and with those before it, as `given` looks at it, and cut then. A
+    password can stand behind the message that names it, and the half of a key is no key by the
+    rule."""
+    known = secrets(store, job)
+    return [_listed(store, job, task, known, most) for task in tasks]
+
+
+def _listed(store: Store, job: str, task: dict, known: Collection[str], most: int) -> dict:
+    whole, own = store.tasks.task(job, task["id"]), task["own"]
+    until = own["sent"] if own else 0
+    said = _clean([_message(one) for one in (
+        *whole["earlier"], whole["asked"],
+        *(one for one in whole["later"] if one["sent"] <= until))], known)
+    told = {**task, **{key: _cleaned([task[key]], known)[0] for key in SAID_OF_IT if task[key]},
+            "text": _cut(said[len(whole["earlier"])]["text"], most)}
+    for name in ("author", "title"):
+        told[name] = _cut(told[name], NAME)
+    if own:
+        told["own"] = {**own, "text": _cut(said[-1]["text"], most)}
+    return told
 
 
 _TIME = "%A %Y-%m-%d %H:%M"

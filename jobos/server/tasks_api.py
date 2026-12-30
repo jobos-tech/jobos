@@ -23,7 +23,9 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  `state` narrows them. Beside them `aside`,
                                                  how many are set aside for each reason
                                                  (`Tasks.aside`), and `last`, when messages
-                                                 of the job were last read (`Tasks.last`)
+                                                 of the job were last read (`Tasks.last`).
+                                                 With `as=chat` they are for an agent, without
+                                                 what is secret in their texts (`rests.listed`)
     GET  /v1/owner/jobs/<job>/tasks/<id>         one task, whole (`Tasks.task`)
     GET  /v1/owner/jobs/<job>/tasks/<id>?as=chat what an agent in a chat is given of it, before it
                                                  writes a reply (`drafts.for_chat`)
@@ -70,7 +72,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
-from jobos.server import clock, drafts, forgetting, tasks
+from jobos.server import clock, drafts, forgetting, rests, tasks
 from jobos.server.refused import Refused
 
 PASS_BYTES = 4 * 1024 ** 2
@@ -125,16 +127,16 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if method == "GET":
         match = _TASKS.fullmatch(path)
         if match:
-            job = store.job(match.group(1))["slug"]
-            return 200, {"tasks": kept.tasks(job, _asked(query, "state")),
-                         "aside": kept.aside(job), "last": kept.last(job)}
+            job, for_chat = store.job(match.group(1))["slug"], _for_chat(query)
+            found = kept.tasks(job, _asked(query, "state"))
+            if for_chat:
+                found = rests.listed(store, job, found, tasks.PREVIEW)
+            return 200, {"tasks": found, "aside": kept.aside(job), "last": kept.last(job)}
         match = _TASK.fullmatch(path)
         if match:
-            job, how = store.job(match.group(1))["slug"], _asked(query, "as")
-            if how is None:
+            job = store.job(match.group(1))["slug"]
+            if not _for_chat(query):
                 return 200, {"task": kept.task(job, match.group(2))}
-            if how != "chat":
-                raise tasks.TasksError("bad_request", "as must be chat, or be left out")
             return 200, drafts.for_chat(store, handler.service.archive.root, job, match.group(2),
                                         clock.of(store, job))
         match = _READER.fullmatch(path)
@@ -177,6 +179,14 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         return 200, {"task": kept.card(job, identifier, body.get("card"), body.get("state"),
                                        body.get("note", ""))}
     return None
+
+
+def _for_chat(query: str) -> bool:
+    """Whether the tasks are asked for as an agent is given them, which `as=chat` says."""
+    how = _asked(query, "as")
+    if how not in (None, "chat"):
+        raise tasks.TasksError("bad_request", "as must be chat, or be left out")
+    return how is not None
 
 
 def _body(handler, named: tuple) -> dict:

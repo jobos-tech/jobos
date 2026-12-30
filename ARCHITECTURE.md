@@ -1067,7 +1067,8 @@ GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of tha
                                           description and what the person is called there
 GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered,
                                           how many are set aside for each reason, and when
-                                          messages were last read
+                                          messages were last read; with `as=chat`, for an
+                                          agent, without what is secret in them
 GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before and after
                                           it, and its drafts with what they rest on; with
                                           `as=chat`, what an agent in a chat is given of it
