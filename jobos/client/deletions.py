@@ -37,10 +37,10 @@ import secrets
 import time
 from dataclasses import MISSING, asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Iterator, get_args, get_type_hints
+from typing import Iterable, Iterator, get_args, get_type_hints
 
 from jobos import autostart, files, paths, ring
-from jobos.client import pairing, run
+from jobos.client import front_log, pairing, run
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.uploader import UNCLOSED_SECONDS, recording_end
 
@@ -229,7 +229,7 @@ def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
             replace(entry, last=entry.asked) for entry in entries(dirs)]
     looked = places(dirs) if kept else []
     return [replace(entry, here=entry.here and unknown is not None or bool(
-                held_for(dirs, entry, entry.shut, looked)
+                held_for(dirs, entry, entry.shut, looked) or windows(dirs, entry)
                 or out_of_reach(dirs, entry.first, entry.last, entry.shut)))
             for entry in kept]
 
@@ -448,6 +448,27 @@ def holds(dirs: paths.Dirs, name: str, ended: int | None) -> bool:
                for entry in entries(dirs))
 
 
+def stretches(dirs: paths.Dirs) -> list[tuple[float, float]]:
+    """The stretches of the deletions on the list, each from its first moment up to its last, for
+    the log of the windows. Nothing of them is sent (`run.send_windows`)."""
+    return [_stretch(entry) for entry in entries(dirs) if entry.names is None]
+
+
+def _stretch(entry: Deletion) -> tuple[float, float]:
+    return entry.first, math.inf if entry.last is None else entry.last
+
+
+def windows(dirs: paths.Dirs, entry: Deletion,
+            recordings: Iterable[Held] = ()) -> list[front_log.Written]:
+    """The files of the log of the windows that go with `entry`: those that may hold a moment of its
+    stretch, or of one of these `recordings`. Each covers a period of the recording at the most and
+    goes whole, as a recording does. A program that still writes one begins another."""
+    spans = [_stretch(entry)] if entry.names is None else []
+    spans += [(one.start, one.until + 1) for one in recordings]
+    return [file for file in front_log.written(run.windows_dir(dirs))
+            if any(file.holds(*span) for span in spans)]
+
+
 def _aside(dirs: paths.Dirs) -> list[Path]:
     """The directories of the recordings that were set aside when this computer was paired anew."""
     try:
@@ -551,7 +572,7 @@ def _closed_in_time(dirs: paths.Dirs) -> bool:
 
 def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     """Remove from this computer what `entry` is to remove (`held_for`), and note what is left of
-    it.
+    it. The log of the windows of that time goes too (`windows`).
 
     `closed` says that no writer has a file open, because no recorder runs or because recording
     is paused and the recorder has closed its files. Every recording has its own end then, and one
@@ -567,19 +588,23 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     """
     closed = closed or entry.shut
     removed, failed = [], []
-    for one in held_for(dirs, entry, closed):
-        if one.ended is None and not closed:
-            continue
+    going = [one for one in held_for(dirs, entry, closed) if one.ended is not None or closed]
+    log = windows(dirs, entry, going)
+    for one in going:
         try:
             if files.remove(one.path):
                 removed.append(one)
         except OSError as error:
             failed.append((one, error))
+    for one in log:
+        with contextlib.suppress(OSError):
+            files.remove(one.path)      # or else at the next pass, if it is of the stretch itself
     _forget_the_gone(dirs)
     left, unknown = held_for(dirs, entry, closed), pairing.ring_unknown(dirs)
     beyond = out_of_reach(dirs, entry.first, entry.last, entry.shut)
     kept = [one for one in left if one.ended is None and not closed]
-    entry = note(dirs, entry, here=bool(left or beyond) or unknown is not None,
+    entry = note(dirs, entry,
+                 here=bool(left or beyond or windows(dirs, entry)) or unknown is not None,
                  shut=entry.shut or not kept and not beyond and unknown is None)
     return Cleared(entry, removed, kept, failed, beyond, unknown)
 
@@ -755,7 +780,8 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     for entry in kept:
         if _at_work(entry):
             continue
-        if entry.here or held_for(dirs, entry, closed or entry.shut, looked):
+        if (entry.here or held_for(dirs, entry, closed or entry.shut, looked)
+                or windows(dirs, entry)):
             entry = clear(dirs, _with_its_end(dirs, entry), closed).entry
         if entry.request != WAITING:
             continue

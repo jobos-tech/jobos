@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import autostart, cli, files, hermes, own_files, paths, ring, uninstall
-from jobos.client import api, deletions, describe, leaving, pairing, uploader
+from jobos.client import api, deletions, describe, front_log, leaving, pairing, uploader
 from jobos.client import cli as client_cli
 from jobos.client import run as client_run
 from jobos.client.reader import run as reader_run
@@ -664,6 +664,29 @@ class Whole(Files):
         self.assertEqual(uninstall.look(self.dirs).data, ("the recordings",))
         self.removed("--delete-data")
         self.assertEqual(os.listdir(old), [], "JobOS did not make it")
+
+    def test_the_log_of_the_windows_stays_and_goes_with_the_recordings(self):
+        """It says what the person did, and waits for the server among the working files."""
+        self.everything()
+        log = self.put(self.dirs.state / "front" / "w-20260314T101500.jsonl", 3000)
+        working = self.put(self.dirs.state / "front" / "now.json")
+        out = self.removed()
+        self.assertEqual((log.exists(), working.exists()), (True, False))
+        self.assertIn(f"  the log of the windows that were in front, 3.0 KB in {log.parent}\n", out)
+        self.assertNotIn("ecordings among the logs", out)
+        self.assertIn("w-20260314T101500.jsonl", uninstall.EXAMPLES)
+        self.removed("--delete-data")
+        self.assertFalse(log.parent.exists())
+
+    def test_a_log_of_the_windows_in_another_place_is_named_once(self):
+        """The settings of the recorder have it there. A day has a hundred files."""
+        states = self.tmp / "states"
+        for minute in range(3):
+            self.put(states / "front" / f"w-20260314T10150{minute}.jsonl")
+        self.assertEqual(uninstall._moved_files({"state_dir": str(states)}, self.dirs), [
+            "The recorder's settings name places outside JobOS's directories. What it wrote there "
+            "stays, because a file of yours can have the name: "
+            f"{states / 'front' / 'w-*.jsonl'}."])
 
     def test_the_home_of_the_account_stays_also_where_it_is_one_of_the_directories(self):
         """An account whose home is a directory `jobos`, beside which a variable places JobOS's
@@ -2000,6 +2023,55 @@ class Covered(Files):
         because the state directory went."""
         files.remove(pairing.recorded_for_file(self.dirs))
         client_run.set_aside(self.dirs, known)
+
+    def windows(self, start):
+        """A file of the log of the windows that begins in the second `start`."""
+        return self.put(self.dirs.state / "front" / front_log.file_name(start), 30)
+
+    def test_the_log_of_a_deleted_time_goes_with_the_first_yes(self):
+        """Also where nothing but the log is left of that time."""
+        for recorded in (True, False):
+            with self.subTest(recorded), self.copy(self.tmp / f"copy {recorded}"):
+                paths.prepare(self.dirs)
+                if recorded:
+                    self.recording()
+                gone, stays = self.windows(T0), self.windows(T0 + 600)
+                entry = deletions.add(self.dirs, T0, T0 + 300, None)
+                stretch = uninstall._stretch(entry, time.time())
+                plan = uninstall.look(self.dirs)
+                self.assertIn(f"the log of the windows {stretch}, which you have had deleted and "
+                              "which is still here, 30 bytes", [str(one) for one in plan.removed])
+                self.assertEqual([one.size for one in plan.kept if one.what == uninstall.WINDOWS],
+                                 [30], "what goes with the first yes is not said to be kept")
+                out = self.removed()
+                self.assertEqual((gone.exists(), stays.exists()), (False, True))
+                self.assertIn(f"  The log of the windows {stretch}, which you had had deleted, "
+                              "went now.\n", out)
+                self.assertNotIn("list of what", out)
+                self.assertIn("  The log of the windows that were in front is removed from "
+                              f"{stays.parent}, 30 bytes in 1 file.\n",
+                              self.removed("--delete-data"))
+
+    def test_a_log_of_a_deleted_time_that_is_refused_is_named_and_keeps_the_list(self):
+        """Also where the person has everything deleted."""
+        remove = files.remove
+        for number, words in enumerate(((), ("--delete-data",))):
+            with self.subTest(words), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                log = self.windows(T0)
+                deletions.add(self.dirs, T0, T0 + 300, None)
+
+                def refuses(path, log=log):
+                    if Path(path) == log:
+                        raise PermissionError(13, "Permission denied", str(path))
+                    return remove(path)
+
+                with mock.patch.object(files, "remove", refuses):
+                    out = self.removed(*words)
+                self.assertTrue(log.exists())
+                self.assertIn(f"  {log} stays, because the system does not let it be removed", out)
+                self.assertNotIn("went now", out)
+                self.assertTrue(deletions.deletions_file(self.dirs).exists())
 
     @unittest.skipUnless(os.name == "posix", "makes links")
     def test_the_list_stays_where_a_deletion_does_not_go_on(self):

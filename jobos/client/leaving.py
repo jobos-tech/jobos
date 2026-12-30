@@ -63,6 +63,9 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     It is for a caller that has something to say first, and is called only where something waits
     to be delivered.
 
+    What the log of the windows still holds is deleted, because no server gets it any more and
+    nobody else reads it (`run.drop_windows`).
+
     With `keep_ring` the ring is left as it is, with what the server has of it. Nothing of it is
     delivered, removed or looked at, and `Left.recordings` is empty. That is for a caller that has
     delivered by itself, and for one that does not know where the ring is.
@@ -103,6 +106,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     # Asked here: a volume that has come back meanwhile is looked into by what follows.
     unknown = pairing.ring_unknown(dirs)
     run.drop_delivered(dirs)
+    run.drop_windows(dirs, None)
     if delete_recordings:
         root = pairing.ring_dir(dirs)
         for segment in ring.list_segments(root):

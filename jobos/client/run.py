@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import logging
+import math
 import os
 import re
 import secrets
@@ -196,6 +197,11 @@ def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
     (`standstill`)."""
     still = standstill(dirs, current)
     return still.since if still is not None and still.refusal is None else None
+
+
+def windows_dir(dirs: paths.Dirs) -> Path:
+    """The directory with the log of the windows, among the files of whoever judges the pictures."""
+    return leave_out.kept_in(dirs) / "front"
 
 
 def untaken_file(dirs: paths.Dirs) -> Path:
@@ -697,15 +703,18 @@ def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
 
 def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path], list[dict]]:
     """The files of the log that go with the next request, and what it says of each. One that holds
-    no line is deleted, and so is one that cannot be read."""
+    no line is deleted, and so is one that cannot be read. One that a deletion is about to remove
+    stays where it is."""
+    from jobos.client import deletions      # which uses this module itself
+
     # The files are found before it is asked since when this pairing records. So none of them is of
     # a pairing that was made in between.
-    found = [one for one in front_log.written(leave_out.kept_in(dirs) / "front")
+    found = [one for one in front_log.written(windows_dir(dirs))
              if abs(time.time() - one.last) >= quiet]
-    since = _since(dirs, api)
+    since, deleted = _since(dirs, api), deletions.stretches(dirs) if found else []
     going, stretches, size = [], [], len(encoded({"stretches": []}))
     for one in found:
-        if one.first < since:
+        if one.first < since or any(one.holds(*stretch) for stretch in deleted):
             continue
         try:
             stretch = front_log.entry(one)
@@ -723,6 +732,23 @@ def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path],
         going.append(one.path)
         stretches.append(stretch)
     return going, stretches
+
+
+def drop_windows(dirs: paths.Dirs, current: pairing.Pairing | None) -> None:
+    """Delete the files of the log of the windows that no server is to have any more: those that
+    have waited for `front_log.KEPT_DAYS`, and those from before the pairing `current`, which are
+    all of them where there is none. They are of another job, and nobody looks into this log where
+    it lies, as they can into recordings that were set aside. A file that cannot be deleted now is
+    not sent, and goes with the next pass."""
+    found, since = front_log.written(windows_dir(dirs)), 0 if current else math.inf
+    if current and found:
+        with contextlib.suppress(OSError):      # nobody can tell it, and nothing is sent either
+            since = pairing.recorded_since(dirs, current)
+    oldest = time.time() - front_log.KEPT_DAYS * 24 * 3600
+    for one in found:
+        if one.last < oldest or one.first < since:
+            with contextlib.suppress(OSError):
+                files.remove(one.path)
 
 
 def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> str | None:
@@ -819,6 +845,7 @@ class _Loop:
             self.reported = self.windows_at = float("-inf")
         closed = closed_for_a_pause(dirs)
         go_on_with_deletions(dirs, current, self.api, closed)
+        drop_windows(dirs, current)
         if self.api is None:
             return self.interval
         done = Pass()

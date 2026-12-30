@@ -91,7 +91,12 @@ class Written:
     first: int
     """The second in which it begins, by its name."""
     last: float
-    """When it was written last."""
+    """When it was written last. A file that was copied or restored has the time of that, so it is
+    no later than a file can end that begins in the second `first`."""
+
+    def holds(self, first: float, last: float) -> bool:
+        """Whether it may hold a moment from `first` up to, and not including, `last`."""
+        return ring.may_hold(self.first, self.last, first, last)
 
 
 def written(directory: Path | str) -> list[Written]:
@@ -102,10 +107,15 @@ def written(directory: Path | str) -> list[Written]:
         named = ring.parse_name(path.name.removesuffix(SUFFIX) + ".mkv")
         try:
             if named is not None:
-                found.append(Written(path, named[1], path.stat().st_mtime))
+                found.append(Written(path, named[1], min(path.stat().st_mtime, _until(named[1]))))
         except FileNotFoundError:
             pass
     return sorted(found, key=lambda one: one.first)
+
+
+def _until(start: float) -> int:
+    """The moment from which on nothing more goes into a file that begins at `start`."""
+    return ring.period_end(int(start)) + ring.LATE_SECONDS
 
 
 def entry(file: Written) -> dict:
@@ -259,7 +269,7 @@ class _File:
 
     def __init__(self, first: float) -> None:
         self.first = self.last = first              # the first line's moment and the last look's
-        self.until = ring.period_end(int(first)) + ring.LATE_SECONDS
+        self.until = _until(first)
         self.lines: list[tuple[float, tuple]] = []  # those that are not in the file yet
         self.path: Path | None = None               # None until it is made
         self.size = 0                               # of all lines that are in it

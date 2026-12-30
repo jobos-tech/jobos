@@ -67,7 +67,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import autostart, cli, connect, files, hermes, own_files, paths, ring, uninstall
-from jobos.client import api, deletions, icon, pairing, uploader
+from jobos.client import api, deletions, front_log, icon, leave_out, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import macos, supervisor
 from jobos.own_files import Class, Kind
@@ -152,6 +152,9 @@ WORKING, PAIRING, RECORDING, RECORD, SETTING, PASS, MINE, LINK, OUTSIDE, DELETED
     "working file", "pairing", "recording", "record", "setting", "file of a pass",
     "file of the person's", "link", "file outside", "recording that was to be deleted",
     "list of what was to be deleted", "damaged list of what was to be deleted")
+WINDOWS = "log of the windows"
+"""It stays and goes with the recordings and has sentences of its own. One of a time that was to be
+deleted is `DELETED`, as the recordings of that time are."""
 ENTRY, STARTS, OTHERS = ("entry at login", "entry at login that can start a role of this home",
                          "entry at login of another home")
 APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of the screen"
@@ -180,7 +183,7 @@ TAKES, GONE, AWAY = "takes it", "has deleted the time", "goes away"
 GOES = {"no": (),
         "yes, no": (WORKING, NOTE, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE),
         "yes, yes": (WORKING, NOTE, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE,
-                     DAMAGED, RECORDING, RECORD, SETTING)}
+                     DAMAGED, RECORDING, WINDOWS, RECORD, SETTING)}
 """What may be gone after each pair of answers. All else is as it was. The list goes no earlier than
 what is on it, and one that is damaged no earlier than every recording."""
 
@@ -298,6 +301,7 @@ class State:
         self.knows = False      # whether the command finds that list
         self.is_shared = False  # whether it finds an entry there that starts another JobOS
         self.is_behind = False  # and whether a link is in its place, or in that of its directory
+        self.noting = random.Random(f"the log of the windows {seed}")
         self.shows = False      # whether an icon runs
         self.in_use = set()     # the files that the system does not remove
         self.detached = []      # the directories whose disk is away while the command runs
@@ -636,6 +640,7 @@ class State:
                         and not (in_one and what == MINE and path.endswith(".json"))):
                     self.file(getattr(dirs, name) / path, what,
                               "{}" if path.endswith(".json") else None)
+        self.windows(dirs, T0, WINDOWS)
         self.recordings(dirs)
         self.pair(dirs)
         for name, beside in BESIDE.items():
@@ -1029,6 +1034,7 @@ class State:
         if self.ring_is_there() and self.can_have(dirs.state / "paused"):
             now = int(time.time())
             self.recording(self.ring, now - 1800, what=DELETED)
+            self.windows(dirs, now - 1800, DELETED)
             os.utime(self.recording(self.ring, now - 20), (now, now))   # and not in the future
             made = deletions.add(dirs, now - 3600, None, None)
             files.write_json(path, [{**asdict(made), "asked": now - 30}])
@@ -1091,6 +1097,14 @@ class State:
         self.file(path, SETTING, json.dumps(settings))
         self.told.append(f"settings {json.dumps(settings)}")
 
+    def windows(self, dirs, start, what):
+        """In most states a file of the log of the windows, which begins in the second `start` and
+        was written just now, as one is that was brought back from a copy. No deletion finds one
+        that lies in another place than the recorder's settings name."""
+        if self.noting.random() < 0.6 and (
+                what == WINDOWS or leave_out.kept_in(dirs) == dirs.state):
+            self.file(dirs.state / "front" / front_log.file_name(start), what)
+
     def recordings(self, dirs):
         """Recordings in the ring, in the archive, set aside, and where a ring once was."""
         if self.films == self.ring:
@@ -1112,6 +1126,7 @@ class State:
             self.note(dirs.state / "deletions" / "recorder.lock", WORKING)
             self.told.append("a deletion that was not finished")
             self.recording(aside, EARLIER, what=DELETED)
+            self.windows(dirs, EARLIER, DELETED)
             if self.ring:
                 self.recording(self.ring, EARLIER, what=DELETED)
 
@@ -1635,7 +1650,7 @@ class Promises(Computer):
             if given == "yes, yes" and what == OUTSIDE and os.path.dirname(path) == ringed \
                     and ring.parse_name(os.path.basename(path)):
                 continue
-            number = 1 if what in (RECORDING, RECORD, SETTING) else 2
+            number = 1 if what in (RECORDING, WINDOWS, RECORD, SETTING) else 2
             yield f"{number}: {path}, a {what}, is {'changed' if path in after else 'gone'}"
         new = {path for path in after.keys() - before.keys()
                if not any(Path(one).is_relative_to(path) for one in aside.values())}
@@ -1654,12 +1669,12 @@ class Promises(Computer):
         for path, what in state.what.items() if state.stays else ():
             if (after.get(path) != before.get(path) and what not in (
                     *(() if waits else (PAIRING,)), DELETED, ENTRY, PLUGIN, PICTURE,
-                    *((RECORDING,) if given == "yes, yes" else ()),
+                    *((RECORDING, WINDOWS) if given == "yes, yes" else ()),
                     *((APP, BUILD) if state.untold != "client" else ()))
                     and os.path.basename(path) not in (LEAVING[1:] if waits else LEAVING)
                     and what != OF_AN_AGENT and path not in state.lists):
                 yield f"2: {path} is taken from a role that may run or be started"
-        for one, covers in ((LIST, (DELETED,)), (DAMAGED, (DELETED, RECORDING))):
+        for one, covers in ((LIST, (DELETED,)), (DAMAGED, (DELETED, RECORDING, WINDOWS))):
             if any(what == one and path not in after for path, what in state.what.items()):
                 yield from (f"1: {path} is there, and the list that keeps it from delivery is gone"
                             for path, what in state.what.items() if what in covers
@@ -1779,6 +1794,7 @@ class Promises(Computer):
              ("notes of which recordings", (NOTE,)), ("list of what you asked", (LIST, DAMAGED)),
              ("files of a pairing", (PAIRING,)),
              ("(?<!notes of which )recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
+             ("log of the windows", (WINDOWS, DELETED)),
              ("settings", (SETTING,)), ("passes", (PASS,)), ("pictures", (PICTURE,)))
 
     def kinds(self, words):
@@ -1834,7 +1850,7 @@ class Promises(Computer):
                     and not os.listdir(one) and not self.is_told(state, one, left)):
                 yield f"3: {one} is empty and still there"
         for sentence in removed:
-            whole = re.match(r"(?!\d)(.+?) are removed from .+\.$", sentence)
+            whole = re.match(r"(?!\d)(.+?) (?:is|are) removed from .+\.$", sentence)
             if whole and not re.search(r": \d+ of \d+$", whole[1]):    # each of the others is named
                 places = self.places(state, sentence)
                 for path in of(whole[1], there, places):
@@ -1914,7 +1930,8 @@ class Promises(Computer):
                           sentence)
         if not number or not ("that no server has" in sentence or "went now" in sentence):
             return
-        found = [path for path, what in those.items() if what in (RECORDING, DELETED)
+        found = [path for path, what in those.items()
+                 if what in (RECORDING, DELETED) and not path.endswith(front_log.SUFFIX)
                  or what == OUTSIDE and ring.parse_name(os.path.basename(path))]
         if number[1]:       # what is in the ring was not set aside, wherever that is
             top, older = str(state.dirs.data / "set-aside"), state.earlier()
@@ -2044,7 +2061,7 @@ class Promises(Computer):
         command had written them itself, for the server or for a deletion."""
         groups = [(self.kinds(group[1]), group[3], int(group[2] or group[4]), sentence, [])
                   for sentence in removed if (group := re.fullmatch(
-                      r"(.+?)(?:: (\d+) of \d+)? are removed from (.+), [\d.]+ \w+"
+                      r"(.+?)(?:: (\d+) of \d+)? (?:is|are) removed from (.+), [\d.]+ \w+"
                       r"(?: in (\d+) files?)?\.", sentence))]
         for path, what in gone.items():
             fitting = [one for one in groups
@@ -2141,8 +2158,9 @@ class Promises(Computer):
             # With `--delete-data` the one question names all of it.
             asked = " ".join(self.asked[0 if state.typed else 1:])
             for what in {state.what[path] for path in state.what if path not in after}:
-                if what in (RECORDING, RECORD, SETTING) and not any(
-                        what in self.kinds(word) for word in asked.split()):
+                about = RECORDING if what == WINDOWS else what
+                if about in (RECORDING, RECORD, SETTING) and not any(
+                        about in self.kinds(word) for word in asked.split()):
                     yield f"5: a {what} is gone, and was not asked about: {asked or 'nothing was'}"
 
     def takes_out(self, state, given, before, after, out):

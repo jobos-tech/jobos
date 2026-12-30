@@ -139,11 +139,11 @@ class TheWay(Case):
 
     def test_a_file_that_is_still_written_waits(self):
         """Also where a later one is there: two feeders overlap at the end of a period."""
-        self.log(T0 + 600, MAIL, ended=NOW - 9.9)
-        self.log(T0 + 900, MAIL, ended=NOW - 10)
+        self.log(T0 + 900, MAIL, ended=NOW - 9.9)
+        self.log(T0 + 901, MAIL, ended=NOW - 10)
         self.log(T0 + 950, MAIL, ended=NOW + 3600)      # the clock was set back since
         self.loop().step()
-        self.assertEqual(self.there(), [front_log.file_name(T0 + 600)])
+        self.assertEqual(self.there(), [front_log.file_name(T0 + 900)])
 
     def test_once_a_pause_has_closed_the_files_the_log_goes_at_once(self):
         """`jobos client leave` pauses the recording and waits only for the recordings."""

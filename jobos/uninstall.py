@@ -67,7 +67,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring
 from jobos.client import cli as client_cli
-from jobos.client import deletions, describe, icon, icon_windows, leaving, pairing
+from jobos.client import deletions, describe, front_log, icon, icon_windows, leaving, pairing
 from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
@@ -373,8 +373,8 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     # Where no recorder runs, every recording has its end.
     unfinished = _unfinished(dirs, noted, closed=recorder is None) if ring_.place else []
     # What the person has had deleted goes with the first yes, and is not among what is kept.
-    deleted = {str(one.path) for _, those in unfinished if not (stuck or blocked)
-               for one in those}
+    deleted = {str(one.path) for entry, those in unfinished if not (stuck or blocked)
+               for one in (*those, *deletions.windows(dirs, entry, those))}
     stays = [one for one in found if one.path not in deleted]
     ringed = replace(ring_, outside=tuple(
         one for one in ring_.outside if one.path not in deleted))
@@ -399,7 +399,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
         shared if sharing else (),
         removed=(*_about_roles(ends), *([] if "icon" in held else _about_name()),
                  *(() if stuck else _about_pairing(dirs, found, known, unsent, waiting, away)),
-                 *(() if stuck or blocked or held else _about_deletions(unfinished)),
+                 *(() if stuck or blocked or held else _about_deletions(dirs, unfinished)),
                  *_about_stale_links(name for name in _roles() if not (
                      name == "client" and unheld or name == "server" and serves_on)),
                  *_about_agents(go), *_pictures_of(agent for agent, _ in go),
@@ -630,16 +630,24 @@ def _server_is_off(ring_: Ring, unsent: list[ring.Segment], waiting: list[deleti
         f"terminal of its own, and run {again} again."])]
 
 
-def _about_deletions(unfinished: Iterable[tuple[deletions.Deletion, list[deletions.Held]]]
-                     ) -> list[Thing]:
+def _about_deletions(dirs: paths.Dirs, unfinished: Iterable[
+        tuple[deletions.Deletion, list[deletions.Held]]]) -> list[Thing]:
     """What is still here of the stretches that the person has had deleted, and of what had been
     deleted on the server. The recorder would remove it once it can, and there will be no
     recorder."""
-    return [Thing(f"{_recordings(len(held))} {_whose(one, 'have had')} and which {_is(held)} still "
-                  "here", size=sum(recording.size for recording in held),
-                  name="recordings that you have had deleted" if one.names is None
-                  else "recordings whose time was deleted on the server")
-            for one, held in unfinished if held]
+    said = []
+    for one, held in unfinished:
+        if held:
+            said.append(Thing(
+                f"{_recordings(len(held))} {_whose(one, 'have had')} and which {_is(held)} still "
+                "here", size=sum(recording.size for recording in held),
+                name="recordings that you have had deleted" if one.names is None
+                else "recordings whose time was deleted on the server"))
+        if log := deletions.windows(dirs, one, held):
+            said.append(Thing(f"the log of the windows {_whose(one, 'have had')} and which is "
+                              "still here", size=_size([each.path for each in log]),
+                              name="a log of the windows that you have had deleted"))
+    return said
 
 
 def _whose(one: deletions.Deletion, had: str) -> str:
@@ -684,13 +692,15 @@ def _unfinished(dirs: paths.Dirs, noted: Iterable[deletions.Deletion], closed: b
                 ) -> list[tuple[deletions.Deletion, list[deletions.Held]]]:
     """Those of these deletions of which something is still on this computer, each with its
     recordings. It has none where nobody can tell, because the ring is not there now
-    (`deletions.as_they_stand`). One that was finished is asked too, for as long as it is on the
+    (`deletions.as_they_stand`), and where only the log of the windows is left of its time
+    (`deletions.windows`). One that was finished is asked too, for as long as it is on the
     list: a disk that was away can bring a recording back. `closed` is whether no recorder has a
     recording open."""
     unknown, noted = pairing.ring_unknown(dirs) is not None, list(noted)
     looked = deletions.places(dirs) if noted else []
     found = ((one, deletions.held_for(dirs, one, closed or one.shut, looked)) for one in noted)
-    return [(one, held) for one, held in found if held or unknown]
+    return [(one, held) for one, held in found
+            if held or unknown or deletions.windows(dirs, one)]
 
 
 def _of_what_is_here(dirs: paths.Dirs, noted: list[deletions.Deletion], ring_: Ring,
@@ -1512,6 +1522,7 @@ def _grouped(files_of: Iterable[Entry], name) -> list[Group]:
 
 
 LOGS = "logs and working files"
+WINDOWS = "the log of the windows that were in front"
 CERTIFICATE = "the certificate of the helper application and its key"
 
 
@@ -1549,6 +1560,8 @@ def _in_place(dirs: paths.Dirs, found: Iterable[Entry]) -> list[Group]:
     there: dict[str, list[Entry]] = {}
     for one in _files(found, Class.RECORDINGS, Class.RECORDS):
         beside = os.path.dirname(one.path)
+        if one.path.endswith(front_log.SUFFIX):
+            continue        # it has a line of its own (`_elsewhere`)
         if one.what is Class.RECORDS and one.top == str(dirs.state):
             there.setdefault(beside, []).append(one)
         elif one.what is Class.RECORDS or one.top == str(dirs.data) or beside in ours:
@@ -1560,13 +1573,15 @@ def _in_place(dirs: paths.Dirs, found: Iterable[Entry]) -> list[Group]:
 
 def _elsewhere(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[Group]:
     """The recordings in the two other directories. The recorder's settings had put the ring there,
-    or have it there now."""
+    or have it there now. The log of the windows is always there."""
     in_place = {one.path for group in _in_place(dirs, found) for one in group.files}
 
     def name(one: Entry) -> tuple[str, str]:
         beside = os.path.dirname(one.path)
         if beside == str(ring_.place):
             return "the recorder's recordings", beside
+        if one.path.endswith(front_log.SUFFIX):
+            return WINDOWS, beside
         first = Path(one.path).relative_to(one.top).parts[0]
         among = "logs" if one.top == str(dirs.state) else "settings"
         return (f"recordings among the {among}",
@@ -1942,6 +1957,8 @@ def _moved_files(settings: dict | None, dirs: paths.Dirs) -> list[str]:
     if "state_dir" in moved:
         found += _by_name(moved["state_dir"], CAPTURE_FILES)
         found += _by_name(moved["state_dir"] / "front", FRONT_FILES)
+        if front_log.written(moved["state_dir"] / "front"):     # a day has a hundred of them
+            found.append(moved["state_dir"] / "front" / f"w-*{front_log.SUFFIX}")
     for key in ("status_path", "log_path"):
         if key in moved:
             found += _by_name(moved[key].parent, (moved[key].name,))
@@ -2258,14 +2275,16 @@ def _noted_as_kept(dirs: paths.Dirs) -> bool:
 
 def _covered(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[str] | None:
     """The recordings for which the list of the deletions stays also after a yes to everything, as
-    long as one of them is there: those that it covers, and any where the list cannot be used. None
-    where some can be in a place that this command did not look at."""
+    long as one of them is there: those that it covers, with the log of the windows of their time,
+    and any where the list cannot be used. None where some can be in a place that this command did
+    not look at."""
     if not (ring_.place or ring_.listed):
         return None
     noted, unused = _deletions(dirs)
     if unused:
         return [one.path for one in (*_files(found, Class.RECORDINGS), *ring_.outside)]
-    return [str(held.path) for _, those in _unfinished(dirs, noted) for held in those]
+    return [str(one.path) for entry, those in _unfinished(dirs, noted)
+            for one in (*those, *deletions.windows(dirs, entry, those))]
 
 
 def _without(found: Iterable[Entry], *groups: Group | None) -> list[Entry]:
@@ -4055,8 +4074,8 @@ def _went(group: Group, stay: Iterable[str]) -> str:
     if len(gone) < all_of_them:
         return (f"{_capital(group.what)}: {len(gone)} of {all_of_them} are removed from "
                 f"{group.path}, {size}.")
-    return (f"{_capital(group.what)} are removed from {group.path}, {size} in {len(gone)} "
-            f"file{'' if len(gone) == 1 else 's'}.")
+    return (f"{_capital(group.what)} {'is' if group.what == WINDOWS else 'are'} removed from "
+            f"{group.path}, {size} in {len(gone)} file{'' if len(gone) == 1 else 's'}.")
 
 
 def _went_with_the_pairing(plan: Plan, delete: bool) -> list[str]:
@@ -4147,10 +4166,10 @@ def _how_to_find(dirs: paths.Dirs, now: Iterable[Entry], group: Group | None) ->
 
 EXAMPLES = ("v-20260314T101500.mkv", "v-20260314T101500.mkv.0123456789abcdef.part",
             "20260314T1015-0123.json", "20260314T1015-0123.txt",
-            "20260314T1015-0123.txt.ab12cd34.tmp", "3-1.mp4")
+            "20260314T1015-0123.txt.ab12cd34.tmp", "3-1.mp4", "w-20260314T101500.jsonl")
 """A name of each form in which recordings and what was made of them are kept: a recording, one that
-has not arrived yet, the two files of a transcript, one that was not written to its end, and a file
-that was built of a stretch."""
+has not arrived yet, the two files of a transcript, one that was not written to its end, a file that
+was built of a stretch, and one of the log of the windows."""
 
 
 def _is_all_of(dirs: paths.Dirs, now: Iterable[Entry], group: Group) -> bool:
@@ -4190,6 +4209,7 @@ def _finish_deletions(plan: Plan, report: Report) -> dict[str, OSError]:
             for one in _of_what_is_here(dirs, noted, plan.ring, said=True)]
         return {}
     for one, held in _unfinished(dirs, noted):
+        log = [each.path for each in deletions.windows(dirs, one, held)]
         try:
             done = deletions.clear(dirs, one, closed=True)
             gone, failed = done.removed, done.failed
@@ -4202,6 +4222,14 @@ def _finish_deletions(plan: Plan, report: Report) -> dict[str, OSError]:
             report.removed.append(f"{_recordings(len(gone))} {_whose(one, 'had had')}"
                                   f"{',' if one.names is None else ''} went now.")
         refused.update((str(recording.path), error) for recording, error in failed)
+        for path in log:
+            try:
+                files.remove(path)      # where the deletion could not, this says why
+            except OSError as error:
+                refused[str(path)] = error
+        if any(str(path) not in refused for path in log):
+            report.removed.append(f"The log of the windows {_whose(one, 'had had')}"
+                                  f"{',' if one.names is None else ''} went now.")
     return refused
 
 
