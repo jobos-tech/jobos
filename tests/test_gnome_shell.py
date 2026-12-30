@@ -243,7 +243,7 @@ class Answers(unittest.TestCase):
         # A menu says nothing of itself, and belongs to the window over which it opened.
         self.assertEqual(menu, {**main, "id": 6, "title": None, "front": False,
                                 "apps": [None] * 4 + own + ["org.example.Vault.desktop"]})
-        self.assertEqual((desk["apps"][0], desk["front"], "name" in desk), ("ding", False, False))
+        self.assertEqual((desk["apps"][0], desk["front"], desk["name"]), ("ding", False, ""))
 
     def test_the_desktop_itself_is_not_in_front(self):
         self.assertEqual(self.said["desktop"], [False] * 3)

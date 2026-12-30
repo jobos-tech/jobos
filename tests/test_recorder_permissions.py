@@ -245,6 +245,42 @@ class AtADock(wayland.Holding):
         self.assertEqual(self.world.requested[0], 20)
         self.assertEqual(self.world.given[-1], docked)
 
+    def test_a_screen_that_goes_before_the_desktop_has_the_permission_leaves_it_unspent(self):
+        """On a busy computer the session for it can take seconds."""
+        alone, docked = self.allow(LAPTOP), self.allow(LAPTOP, DESK)
+        self.world.at(0.005, setattr, self.world, "here", [LAPTOP])
+        self.assertEqual(self.hold(), [(0.04, self.granted(1, 1))])
+        self.assertEqual(self.world.given, ["", "", alone])
+        self.assertEqual(len(self.world.closed), 4)     # the session of the other set as well
+        self.assertIn(([name(LAPTOP), name(DESK)], docked), Permissions(self.token, True).kept())
+
+    def test_where_none_is_allowed_for_the_others_the_holder_waits_again(self):
+        docked = self.allow(LAPTOP, DESK)
+        self.world.at(0.005, setattr, self.world, "here", [LAPTOP])
+        self.world.at(20, self.world.change, LAPTOP, DESK)
+        self.assertEqual(self.hold(), [(0.01, self.NEEDED), (20.04, self.granted(2, 2))])
+        self.assertEqual(self.world.given, ["", docked])
+
+    def test_no_dialog_comes_for_a_screen_that_goes_right_after_the_first_look(self):
+        docked, look = self.allow(LAPTOP, DESK), self.world.call_blocking
+
+        def goes(*question, timeout):
+            answer = look(*question, timeout=timeout)
+            self.world.here = [LAPTOP]
+            return answer
+        with mock.patch.object(self.world, "call_blocking", goes):
+            self.assertEqual(self.hold(), [(0.01, self.NEEDED)])
+        self.assertEqual(self.world.given, [""])
+        self.assertEqual(Permissions(self.token, True).kept(),
+                         [([name(LAPTOP), name(DESK)], docked)])
+
+    def test_a_desktop_that_does_not_tell_its_screens_is_given_no_permission_for_several(self):
+        docked = self.allow(LAPTOP, DESK)
+        self.world.at(0.005, setattr, self.world, "here", None)
+        self.world.at(5, setattr, self.world, "here", [LAPTOP, DESK])
+        self.assertEqual(self.hold(), [(0.01, self.NEEDED), (6.04, self.granted(2, 2))])
+        self.assertEqual(self.world.given, ["", docked])
+
     def test_a_screen_that_comes_is_recorded_where_that_was_allowed(self):
         """GNOME goes on with the share of the other one. So the holder ends it, as GNOME does
         where a screen goes, and the recorder opens the larger one."""

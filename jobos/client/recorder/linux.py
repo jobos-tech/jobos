@@ -285,6 +285,11 @@ class Declined(Exception):
     """A person has said no in the desktop's dialog."""
 
 
+class OtherScreens(Exception):
+    """The saved permission does not fit the screens that are there any more. The desktop has not
+    been given it."""
+
+
 def session_and_idleness(known: str = "") -> tuple[str, str, bool, bool]:
     """The session to record, as `(id, type, locked, idle)`: this user's graphical login on a
     seat.
@@ -1451,13 +1456,15 @@ class Portal:
             self.keeps = None
         return self.stopping
 
-    def open(self, token: str, interactive: bool) -> tuple[list[Stream], str]:
+    def open(self, token: str, interactive: bool, fits=lambda: True) -> tuple[list[Stream], str]:
         """Open a session; return its streams, one for each monitor, and a new restore token, ""
         if the portal gave none.
 
         With `interactive` the person has as long as they like. Without it the desktop has
-        `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on, and
-        the supervisor hears of that first: whoever ends the holder then loses the permission.
+        `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on and
+        `fits()` says that the permission is still the one for the screens that are there, which
+        raises OtherScreens otherwise. The supervisor hears of it first: whoever ends the holder
+        then loses the permission.
 
         A portal refuses a token that has not the form of one, as from a damaged file. Whoever asked
         for the dialog gets it without the token then.
@@ -1471,8 +1478,12 @@ class Portal:
         # permission that lasts until the person takes it back (persist mode 2).
         options = {"types": dbus.UInt32(1), "multiple": self.several,
                    "cursor_mode": dbus.UInt32(2), "persist_mode": dbus.UInt32(2)}
-        if not interactive and self.dark():
-            raise TimeoutError      # since `wait_for_light`, while a busy desktop took its time
+        if not interactive:
+            # Both can have changed since the first look, while a busy desktop took its time.
+            if not fits():
+                raise OtherScreens
+            if self.dark():
+                raise TimeoutError
         if token:
             print(json.dumps({"waiting": "answer"}), flush=True)
             self._keep()
@@ -1678,18 +1689,19 @@ class Portal:
             self.session = None
 
 
-def wait_for_screens(portal, token) -> None:
-    """Return when a session can be opened from a saved permission: at once where `token()` has one
-    for the screens that are there, and otherwise when it has.
+def wait_for_screens(portal, token) -> str:
+    """Return the token of a saved permission from which a session can be opened: at once where
+    `token()` has one for the screens that are there, and otherwise when it has.
 
     The supervisor is told once that a permission is needed. It ends the holder where a person asks
     for the dialog.
     """
-    if token():
-        return
+    if found := token():
+        return found
     print(json.dumps({"consent": "needed", "waiting": "screens"}), flush=True)
-    while not token():
+    while not (found := token()):
         portal.rest(SCREENS_SECONDS)
+    return found
 
 
 def wait_for_light(portal) -> None:
@@ -1738,11 +1750,10 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
         try:
             if not interactive:
                 wait_for_light(portal)
-                if kept.several:
-                    wait_for_screens(portal, saved)
-            token = "" if anew else saved()
+            token = "" if anew else saved() if interactive or not kept.several \
+                else wait_for_screens(portal, saved)
             try:
-                streams, replacement = portal.open(token, interactive)
+                streams, replacement = portal.open(token, interactive, lambda: saved() == token)
             except Declined:
                 raise
             except Exception:
@@ -1773,6 +1784,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 return
             # The person granted this share once; its replacement must not ask again.
             interactive = False
+        except OtherScreens:
+            continue
         except TimeoutError:
             if portal.stopping:
                 return

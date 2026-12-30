@@ -33,7 +33,7 @@ function tell(actor) {
         apps: [window, window.find_root_ancestor()].flatMap(one => [
             one.get_wm_class(), one.get_wm_class_instance(), one.get_gtk_application_id(),
             one.get_sandboxed_app_id()]).concat(app?.get_id()),
-        name: app?.get_name(),
+        name: app?.get_name() ?? '',        // not every window has an application
         title: window.get_title(),
         box: [x, y, width, height],
         shows: shows(actor),

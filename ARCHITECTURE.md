@@ -987,16 +987,18 @@ A portal deletes a saved permission as soon as it is given it for a new session,
 one with the answer that opens the session. Whoever ends the request in between has lost the
 permission. A busy computer can take many seconds for that answer, as at an unlock while a call is
 being written down, so the holder waits two minutes for each one. Right before it gives the
-permission away it looks once more whether the screen is dark, and tells the recorder, which leaves
-it alone from then on, also through a lock and a pause. A holder that is told to stop at that time
-waits two seconds more. Where GNOME shows its dialog, because the permission does not hold any more
-or a lock came in between, the dialog stays for the person, and after ten seconds without an answer
-the status says that the desktop may be asking. A refusal by the person, which every portal tells
-with the code 1, is final. An opening that came to nothing in any other way is tried again with the
-saved permission: after five seconds, after twice as long each further time up to a quarter of an
-hour, and at once when the screen is unlocked, a pause ends or the recorder starts. A permission
-that the portal refuses as invalid, as from a damaged file, is left aside where a person asks for the
-dialog, and counts as one that opens nothing otherwise.
+permission away it looks once more whether the screen is dark and whether the permission still fits
+the screens that are there, because a dock can be taken away meanwhile. Then it tells the recorder,
+which leaves it alone from there on, also through a lock and a pause. A holder that is told to stop
+at that time waits two seconds more. Where GNOME shows its dialog, because the permission does not
+hold any more or a lock came in between, the dialog stays for the person, and after ten seconds
+without an answer the status says that the desktop may be asking. A refusal by the person, which
+every portal tells with the code 1, is final. An opening that came to nothing in any other way is
+tried again with the saved permission: after five seconds, after twice as long each further time up
+to a quarter of an hour, and at once when the screen is unlocked, a pause ends or the recorder
+starts. Once a share has been opened, no earlier failure counts. A permission that the portal
+refuses as invalid, as from a damaged file, is left aside where a person asks for the dialog, and
+counts as one that opens nothing otherwise.
 
 It is lost as well with a request that comes while a screen of the permission is missing, and GNOME
 shows its dialog then. So where several screens can be chosen, `portal-tokens.json` has a permission

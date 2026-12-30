@@ -129,7 +129,9 @@ def shown(one: dict, new: bool) -> Shown:
     app, *others = names.values() or [""]
     left, top, width, height = one["box"]
     box = EVERYWHERE if one["copied"] else (left, top, width, height) if one["shows"] else NOWHERE
-    return Shown(front.Window(app, one["name"] or app, one["title"] or "", box, False,
+    # The extension of an older JobOS runs until the next login. It leaves the name out for a window
+    # without an application.
+    return Shown(front.Window(app, one.get("name") or app, one["title"] or "", box, False,
                               one["front"], new=new), tuple(others))
 
 

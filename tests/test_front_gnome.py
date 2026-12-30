@@ -133,9 +133,16 @@ class Names(Case):
         self.assertEqual(self.apps("window:12"), [("", "", False)])
 
     def test_a_window_of_which_nothing_is_said_is_there_without_a_name(self):
-        self.bus.windows = told({**window(), "title": None})
-        self.assertEqual(self.desktop.look(),
-                         [front.Window("", "", "", tuple(PLACE), False, False)])
+        nothing = {**window(), "title": None}
+        without = {key: value for key, value in nothing.items() if key != "name"}
+        for one in nothing, {**nothing, "name": ""}, without:
+            self.bus.windows = told(one)
+            self.assertEqual(self.desktop.look(),
+                             [front.Window("", "", "", tuple(PLACE), False, False)])
+
+    def test_a_listed_window_without_an_application_is_left_out(self):
+        """By what its own class says. Its name in the desktop is empty."""
+        self.assertEqual(self.left_out(["vault"], {**window("vault"), "name": ""}), ["vault"])
 
     def test_the_password_managers_of_jobos_s_own_list_are_found(self):
         """From a package of the system, from a snap and from a flatpak, as GNOME 48 on Debian 13
