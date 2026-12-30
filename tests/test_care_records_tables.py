@@ -96,6 +96,11 @@ class Tables(Case):
             db.execute("INSERT INTO draft_sources (task, round, number, job, kind, client, at, "
                        "until, quote) VALUES (1, 1, 1, 'acme', 'meeting', ?, ?, ?, 'on Monday')",
                        (self.client.id, first + 5, first + 9))
+            db.execute("INSERT INTO bots (job, number, name, connected_at) "
+                       "VALUES ('acme', 1, 'acme_example_bot', 0)")
+            db.execute("INSERT INTO bot_messages (number, job, kind, key, part, least, quiet, "
+                       "made_at, until) VALUES (1, 'acme', 'name', '1', 'live', 'owner', 0, 0, 1)")
+            db.execute("INSERT INTO bot_words VALUES (1, 'Somebody said: on Monday')")
         self.store.front.take(self.client.id, [Stretch(
             T0, T0 + P, [(T0, "app", "App", "Title")], [(T0 + 60, T0 + P)])])
         for table in deletion.KEPT:

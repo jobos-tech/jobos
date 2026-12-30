@@ -19,6 +19,7 @@ import contextlib
 import http.client
 import json
 import re
+import selectors
 import socket
 import ssl
 import sys
@@ -78,6 +79,14 @@ def context() -> ssl.SSLContext:
     return made
 
 
+def _is_over(connection: socket.socket) -> bool:
+    """Whether the other end has closed a connection that nobody uses. There is something to read
+    then: its end. A request on such a one would fail as if it had been sent."""
+    with selectors.DefaultSelector() as look:
+        look.register(connection, selectors.EVENT_READ)
+        return bool(look.select(0))
+
+
 def checked(token: str) -> str:
     """`token` without the spaces around it, where it has the form of a bot's token. Raises
     `ValueError` with a sentence that does not repeat it."""
@@ -96,13 +105,14 @@ class Telegram:
         self._address = parse.urlsplit(address or ADDRESS)
         self._lock = threading.Lock()
         self._idle: list[tuple[float, http.client.HTTPConnection]] = []
-        self._busy: set[http.client.HTTPConnection] = set()
+        self._waiting: set[http.client.HTTPConnection] = set()      # for messages
         self._closed = False
 
     def call(self, method: str, seconds: float = SECONDS, **fields: Any) -> Any:
         """Ask Telegram for one of its methods and return the result. Raises `TelegramError`."""
-        status, said = self._exchange("POST", f"/bot{self._token}/{method}",
-                                      json.dumps(fields).encode(), seconds, MOST_BYTES)
+        status, said = self._exchange(
+            "POST", f"/bot{self._token}/{method}", json.dumps(fields).encode(), seconds,
+            MOST_BYTES, waits=method == "getUpdates")
         refused = None
         with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
             answer = json.loads(said)
@@ -133,15 +143,15 @@ class Telegram:
         return said
 
     def close(self) -> None:
-        """End every request that is on its way, also one that waits for messages, and take no
-        more."""
+        """Take no more requests, and end the one that waits for messages. Any other that is on its
+        way is left to its end: of a message that is cut off nobody could say whether it arrived."""
         with self._lock:
             self._closed = True
-            busy, idle = list(self._busy), self._idle
+            waiting, idle = list(self._waiting), self._idle
             self._idle = []
         for _, connection in idle:
             connection.close()
-        for connection in busy:
+        for connection in waiting:
             # The thread that waits on it closes it. Closing it here would leave that one waiting.
             if connection.sock is not None:
                 with contextlib.suppress(OSError):
@@ -151,13 +161,13 @@ class Telegram:
                     with contextlib.suppress(OSError):
                         socket.close(connection.sock.detach())
 
-    def _exchange(self, verb: str, path: str, body: bytes | None, seconds: float,
-                  most: int) -> tuple[int, bytes]:
+    def _exchange(self, verb: str, path: str, body: bytes | None, seconds: float, most: int,
+                  waits: bool = False) -> tuple[int, bytes]:
         """Send one request, and return the status of its answer and up to one byte more than
-        `most` of it."""
+        `most` of it. One that `waits` is ended by `close`."""
         asked, failed, connection = False, "", None
         try:
-            connection = self._taken(seconds)
+            connection = self._taken(seconds, waits)
             asked = True
             connection.request(verb, path, body, {"Content-Type": "application/json"}
                                if body is not None else {})
@@ -175,7 +185,7 @@ class Telegram:
         self._give_back(connection, whole)
         return status, said
 
-    def _taken(self, seconds: float) -> http.client.HTTPConnection:
+    def _taken(self, seconds: float, waits: bool) -> http.client.HTTPConnection:
         """A connection for one request: one that was used a moment ago, or a new one."""
         stale = []
         with self._lock:
@@ -183,12 +193,13 @@ class Telegram:
                 raise ConnectionAbortedError(None, "the bot was ended")
             while self._idle:
                 used, connection = self._idle.pop()
-                if time.monotonic() - used < FRESH:
+                if time.monotonic() - used < FRESH and not _is_over(connection.sock):
                     break
                 stale.append(connection)
             else:
                 connection = self._connection()
-            self._busy.add(connection)
+            if waits:
+                self._waiting.add(connection)
         for old in stale:
             old.close()
         try:
@@ -207,7 +218,7 @@ class Telegram:
         if connection is None:
             return
         with self._lock:
-            self._busy.discard(connection)
+            self._waiting.discard(connection)
             if whole and not self._closed:
                 self._idle.append((time.monotonic(), connection))
                 return

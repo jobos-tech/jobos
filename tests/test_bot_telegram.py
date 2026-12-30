@@ -73,6 +73,25 @@ class Calls(Case):
         self.assertIsNot(first[1], second[1])
         self.assertIsNone(first[1].sock)
 
+    def test_a_connection_that_the_other_end_has_closed_is_not_used_again(self):
+        """A request on it would fail as one that may have done its work."""
+        self.telegram.call("getMe")
+        self.there.stop()
+        self.there.start()
+        self.assertEqual(self.telegram.call("sendMessage", chat_id=7)["message_id"], 101)
+
+    def test_a_late_answer_is_not_taken_for_that_of_the_next_request(self):
+        answer = StandIn._answer
+
+        def slow(there, token, method, fields):
+            if method == "getMe":
+                time.sleep(0.5)
+            return answer(there, token, method, fields)
+
+        with mock.patch.object(StandIn, "_answer", slow):
+            self.refused("getMe", seconds=0.1)
+            self.assertEqual(self.telegram.call("sendMessage", chat_id=7)["message_id"], 101)
+
     def test_a_file_is_fetched(self):
         self.there.files["photos/one two.jpg"] = b"\xff\xd8picture"
         with self.assertRaises(TelegramError):
@@ -132,7 +151,27 @@ class Updates(Case):
         self.assertEqual([error.status for error in failed], [0])
         with self.assertRaisesRegex(TelegramError, "the bot was ended"):
             self.telegram.call("getMe")
-        self.assertEqual((self.telegram._idle, self.telegram._busy), ([], set()))
+        self.assertEqual((self.telegram._idle, self.telegram._waiting), ([], set()))
+
+    def test_a_message_that_is_on_its_way_is_not_cut_off(self):
+        sent, go_on = [], threading.Event()
+
+        def answers(*_):
+            go_on.wait(20)
+            return {"ok": True, "result": {"message_id": 5}}
+
+        with mock.patch.object(StandIn, "_answer", side_effect=answers) as asked:
+            sends = threading.Thread(target=lambda: sent.append(
+                self.telegram.call("sendMessage", chat_id=7)))
+            sends.start()
+            until = time.monotonic() + 20
+            while not asked.called and time.monotonic() < until:
+                time.sleep(0.01)
+            self.telegram.close()
+            go_on.set()
+            sends.join(20)
+        self.assertEqual(sent, [{"message_id": 5}])
+        self.assertEqual(self.telegram._idle, [])
 
 
 class Away(Case):

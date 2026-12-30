@@ -15,7 +15,7 @@ takes. What a number in the data stands for is looked up by the part.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Callable, NamedTuple
+from typing import TYPE_CHECKING, Callable, Iterable, NamedTuple
 
 if TYPE_CHECKING:
     from jobos.server.bot.desk import Desk
@@ -97,6 +97,13 @@ MENU = Button("Menu", of="home")
 """The way back, for the last row of a screen."""
 
 
+def in_rows(buttons: Iterable[Button], width: int = 2) -> tuple[tuple[Button, ...], ...]:
+    """Buttons in rows of at most `width`, for `Screen.rows`. On a phone two fit beside each
+    other."""
+    buttons = list(buttons)
+    return tuple(tuple(buttons[at:at + width]) for at in range(0, len(buttons), width))
+
+
 class Screen(NamedTuple):
     """A message. One that is longer than a message can be is sent as several, cut between lines,
     and has its buttons under the last of them."""
@@ -152,6 +159,10 @@ class Feature:
 
     least = "subscriber"
     """The least role that sees it and that its buttons take."""
+
+    tells: tuple[str, ...] = ()
+    """The kinds of message that it sends with `desk.tell` (`desk.KINDS`). Settings has a switch for
+    each kind that a part of this server tells."""
 
     bots = None
     """Set by `Bots.add`."""

@@ -32,6 +32,7 @@ from jobos.server import reads
 from jobos.server import forgetting
 from jobos.server import looks
 from jobos.server import front
+from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -372,6 +373,9 @@ _STEPS = {
     # When somebody touched a computer and when nobody did, whose table is new. A JobOS that does
     # not know it would leave the times of a stretch that it deletes.
     18: [],
+    # The bots in Telegram, whose tables are new. A JobOS that does not know them would leave the
+    # words of the messages that wait there, which can be those of a stretch that it deletes.
+    19: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -577,6 +581,8 @@ class Store:
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
         self.front = front.Front(self)
+        self.people = people.People(self)
+        self.outbox = desk.Outbox(self)
         self.screen_text.kept["front"] = screen_text.Kept(front.TITLES, [math.inf, ""], 1000,
                                                           self.front.renewed)
 
@@ -641,6 +647,8 @@ class Store:
             forgetting.install(db)
             looks.install(db)
             front.install(db)
+            people.install(db)
+            desk.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

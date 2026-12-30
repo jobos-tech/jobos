@@ -47,6 +47,7 @@ class StandIn:
     def __init__(self):
         self.asked: list[tuple[str, dict]] = []     # each request but those for updates
         self.answers: dict[str, list] = {}          # what a method answers next, in order
+        self.shown: dict[int, dict] = {}            # each message as it was last sent or changed
         self.files: dict[str, bytes] = {}           # by the path that `getFile` gives
         self.given: list[int] = []                  # `offset` of each request for updates
         self.tokens: set[str] = set()               # what came in the place of the token
@@ -56,6 +57,7 @@ class StandIn:
         self._changed = threading.Condition()
         self._server = None
         self._open: set[socket.socket] = set()
+        self._busy = 0                              # requests that are not answered yet
         self._port = 0
         self._ended = False
 
@@ -75,12 +77,14 @@ class StandIn:
         return self
 
     def stop(self) -> None:
-        """Be gone, as when the network is away: a connection to the address is refused."""
+        """Be gone, as when the network is away: a connection to the address is refused. What was
+        asked before that is answered first."""
         if self._server is None:
             return
         with self._changed:
             self._ended = True
             self._changed.notify_all()
+            self._changed.wait_for(lambda: not self._busy, 5)
             left = list(self._open)
         self._server.shutdown()
         self._thread.join()
@@ -164,9 +168,12 @@ class StandIn:
                 return _well({"file_id": fields["file_id"], "file_path": fields["file_id"]})
             if method == "sendMessage":
                 self._message += 1
+                self.shown[self._message] = fields
                 return _well({"message_id": self._message, "date": int(time.time()),
                               "chat": {"id": fields.get("chat_id"), "type": "private"},
                               "text": fields.get("text", "")})
+            if method == "editMessageText":
+                self.shown[fields["message_id"]] = fields
             return _well(True)
 
     def _newer(self, first: int, wait: float) -> dict:
@@ -202,6 +209,16 @@ class _Handler(BaseHTTPRequestHandler):
             super().finish()
 
     def do_POST(self) -> None:
+        with self.stand_in._changed:
+            self.stand_in._busy += 1
+        try:
+            self._answer()
+        finally:
+            with self.stand_in._changed:
+                self.stand_in._busy -= 1
+                self.stand_in._changed.notify_all()
+
+    def _answer(self) -> None:
         said = self.rfile.read(int(self.headers["Content-Length"]))
         _, bot, method = self.path.split("/")
         answer = self.stand_in._answer(bot.removeprefix("bot"), method, json.loads(said))

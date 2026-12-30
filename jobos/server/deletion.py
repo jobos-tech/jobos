@@ -147,6 +147,8 @@ REMOVED = {
              "words it has nowhere else",
     "front": "which windows were in front in the time of the removed recordings goes with them",
     "touches": "when nobody touched the computer goes with the windows of that time",
+    "bot_words": "the words of every message that the job's bot is still to send go, but for those "
+                 "on whether it records: nobody can say what they were made of",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -174,6 +176,13 @@ KEPT = {
              "recording or of a chat",
     "reads": "which time an agent read, and when; that it was read stays true when it is gone, and "
              "no line holds anything of what was read",
+    "bots": "which bot in Telegram the job has",
+    "bot_people": "who may use the bot, and as what",
+    "bot_strangers": "who wrote to the bot and has no role in it",
+    "bot_messages": "that the bot had something to say, by its kind and a key, without the words",
+    "bot_sent": "who has got a message that others are still to get",
+    "bot_asked": "to whom the bot put a question, and about which thing, without the words",
+    "bot_switches": "which kinds of message the bot sends",
 }
 """The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to

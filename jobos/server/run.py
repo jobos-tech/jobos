@@ -23,6 +23,7 @@ from jobos.server import (asking, battery, deletion, downloads, engines, meeting
                           unattended, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
+from jobos.server.bot import bots
 from jobos.server.store import Store
 
 DEFAULT_LISTEN = "127.0.0.1:8760"
@@ -30,8 +31,9 @@ DEFAULT_LISTEN = "127.0.0.1:8760"
 ENDING = 30.0
 """Seconds that a server which ends waits for the deletion of old video, for the deletions that
 are not finished, for the reading of the screens, for the look into what the agent's models took,
-for the lines of what agents have read, for the questions to an agent and for the passes of
-packages, for all of them together. What starts the server at login gives it a minute."""
+for the lines of what agents have read, for the questions to an agent, for the bots in Telegram and
+for the passes of packages, for all of them together. What starts the server at login gives it a
+minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -453,6 +455,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         store, service.archive, service.ffmpeg,
         configured.get("downloads_gb", downloads.LIMIT_GB))
     service.asking = asking.Asking(store, dirs)
+    # The bots of the jobs in Telegram, for which a part of the server is taken in here.
+    service.bots = bots.Bots(store, dirs)
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of, and those of the
@@ -475,6 +479,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     building = downloads.start(service.downloads, stop)
     noting = reads.start(store.reads, stop)
     answering = asking.start(service.asking, stop)
+    talking = bots.start(service.bots, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -496,7 +501,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading, counting, noting, answering):
+        for other in (unfinished, reading, counting, noting, answering, talking):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.reads.look()      # what agents were given since that thread was told to end
