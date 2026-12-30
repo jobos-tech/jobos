@@ -4,7 +4,9 @@ left on the server, and only the answer of one that has deleted counts. And afte
 says what is so."""
 
 import dataclasses
+import errno
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -384,6 +386,18 @@ class TheAnswer(support.Computer):
                     closed = deletions.ask(self.dirs, entry, api)
                     self.assertEqual((closed.request, closed.reason),
                                      (deletions.CLOSED, "bad_stretch"))
+
+
+class AFullDisk(support.Computer):
+    def test_nothing_is_deleted_that_cannot_be_written_down_and_the_command_says_why(self):
+        """The status of a recorder that waits for room sends the person here."""
+        gone = self.recording("v", FIRST)
+        with mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left")):
+            status, _out, err = self.delete("--from", str(FIRST), "--to", str(LAST))
+        self.assertEqual((status, err), (1, (
+            f"jobos: {deletions.deletions_file(self.dirs)} cannot be used: No space left\n")))
+        self.assertEqual((self.in_the_ring(), self.server.requests, deletions.entries(self.dirs)),
+                         ([gone], [], []))
 
 
 class CtrlC(support.Computer):

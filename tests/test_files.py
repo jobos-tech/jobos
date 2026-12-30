@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import files
+from jobos import files, paths
 
 
 def another_volume(case, volume):
@@ -42,6 +42,30 @@ class AtomicFiles(unittest.TestCase):
         files.write_atomic(target, "two")
         self.assertEqual(target.read_text(encoding="utf-8"), "two")
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["value.txt"])
+
+    def test_an_error_of_the_write_names_the_file(self):
+        """The system names none where a disk has no room left for what is written. A command says
+        by the path and the words of the error what is in the way (`paths.refused`)."""
+        target = self.dir / "value.txt"
+        files.write_atomic(target, "one")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(os, "fsync", side_effect=full), \
+                self.assertRaises(OSError) as raised:
+            files.write_atomic(target, "two")
+        self.assertEqual(paths.refused(raised.exception),
+                         f"{target} cannot be used: No space left on device")
+        self.assertEqual(target.read_text(encoding="utf-8"), "one")
+        self.assertEqual(os.listdir(self.dir), ["value.txt"])
+
+    def test_every_other_error_of_it_stays_as_it_is(self):
+        named = PermissionError(errno.EACCES, "Permission denied", "/another/file")
+        for error in (named, KeyboardInterrupt()):
+            with self.subTest(error), mock.patch.object(os, "fsync", side_effect=error), \
+                    self.assertRaises(type(error)) as raised:
+                files.write_atomic(self.dir / "value.txt", "one")
+            self.assertIs(raised.exception, error)
+        self.assertEqual(named.filename, "/another/file")
+        self.assertEqual(os.listdir(self.dir), [])
 
     def test_a_file_that_is_no_longer_the_same_is_not_replaced(self):
         target = self.dir / "value.txt"

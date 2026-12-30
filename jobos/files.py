@@ -77,11 +77,15 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
             out.flush()
             os.fsync(out.fileno())
         return patiently(put)       # after the close: Windows renames no open file
-    except BaseException:
+    except BaseException as error:
         try:
             os.unlink(temporary)
         except OSError:
             pass
+        if isinstance(error, OSError) and error.filename is None:
+            # Such as that of a write on a full disk. A command says by the path and the words of
+            # the error what is in the way (`paths.refused`).
+            error.filename = str(path)
         raise
 
 
