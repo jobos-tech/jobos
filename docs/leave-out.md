@@ -175,9 +175,10 @@ counted](work.md#what-is-counted)). A window that is minimized, wholly behind ot
 another virtual desktop or on a monitor that is not recorded makes nothing gray.
 
 The picture is gray as well while Windows shows the open windows in small, because the application
-can be one of them, also while it is minimized. That is so with Alt+Tab, in the task view and over a
-button of the task bar. It is so for about four seconds after a change to another virtual desktop.
-None of this happens while the application has no window at all.
+can be one of them, also while it is minimized. That is so with Alt+Tab, also for a press of a tenth
+of a second, in the task view and over a button of the task bar. It is so for about four seconds
+after a change to another virtual desktop. None of this happens while the application has no window
+at all.
 
 Some password managers keep their window out of every picture of the screen by themselves. For such
 a window nothing turns gray. The recording shows what is behind it, or a black place. Where Windows
@@ -204,7 +205,10 @@ Some desktops show the open windows in small, and the application can be one of 
 is minimized:
 
 - **On Xfce, KDE and MATE** the picture is gray while the small pictures of Alt+Tab are there, and
-  on KDE also in its view of all windows. This happens only while the application has a window.
+  on KDE also in its view of all windows. On Xfce and MATE that holds for a press of a tenth of a
+  second too. On KDE nobody has tried so short a one. Another small window, such as a tooltip, can
+  make the picture gray for a moment as well, if it has gone before JobOS could ask what it is. All
+  this happens only while the application has a window.
 - **On GNOME and Cinnamon** it is gray while the view of all windows is open, and on Cinnamon also
   while the view of all desktops is. The other small pictures there, such as those of Alt+Tab, are
   recorded, because nobody can tell that they are open.
