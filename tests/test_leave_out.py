@@ -450,7 +450,7 @@ class Finding(Case):
                     ("keepassxc", windows, ["org.keepassxc.keepassxc"]),
                     ("SIGNAL", windows, [SIGNAL]), ("signal", [], ["org.example.signal"]),
                     ("Chat", windows, ["org.example.chat"]), ("Signl", windows, []),
-                    (SIGNAL, windows, [])):
+                    (SIGNAL, windows, [SIGNAL])):
                 with self.subTest(name):
                     self.assertEqual([one.app.lower() for one in leave_out.find(name, windows)],
                                      found)
@@ -464,6 +464,17 @@ class Finding(Case):
             self.assertEqual(leave_out.find("MacPass", []), [])
             self.assertEqual(leave_out.find("MacPass", self.windows(("macpass", "MacPass"))),
                              [Listed("macpass", "MacPass")])
+
+    def test_what_the_system_calls_an_application_is_understood_as_well(self):
+        """As its windows were named before JobOS knew what the menu calls it."""
+        for system, app, name, typed in (
+                ("linux", "firefox_firefox", "Firefox", ("firefox", "Firefox_Firefox")),
+                ("windows", "mspaint.exe", "Paint", ("paint", "MSPaint"))):
+            self.on(system)
+            with mock.patch.object(leave_out, "_installed", return_value=[]):
+                for word in typed:
+                    self.assertEqual(leave_out.find(word, self.windows((app, name))),
+                                     [Listed(app, name)], word)
 
     def test_two_applications_with_one_name_are_both_found(self):
         self.assertEqual(

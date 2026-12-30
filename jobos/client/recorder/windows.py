@@ -259,9 +259,10 @@ def monitors() -> list[Monitor]:
 
 def look(cfg: dict) -> tuple[list, list]:
     """The windows on the desktop, from front to back (`front.Window`), and the places of the
-    recorded screens there (`front.Box`). For a command that has to say what is open. A browser that
-    has yet to say what its windows are gets its second for that. Raises OSError with a sentence
-    where Windows does not tell it."""
+    recorded screens there (`front.Box`). For a command that has to say what is open. It waits for
+    the names that the Start menu has for the programs, and a browser that has yet to say what its
+    windows are gets its second for that. Raises OSError with a sentence where Windows does not tell
+    it."""
     from jobos.client.recorder import front_windows
 
     there = [one.box for one in screens.recorded(monitors(), screens.chosen(cfg))]
@@ -269,6 +270,8 @@ def look(cfg: dict) -> tuple[list, list]:
         raise OSError("Windows names no screen that could be recorded.")
     try:
         found = front_windows.look()
+        if front_windows.named():
+            found = front_windows.look()
         while any(one.new for one in found):
             time.sleep(0.05)
             found = front_windows.look()

@@ -60,6 +60,7 @@ class Desktop:
         self.apart = []
         self.programs = {10: "C:\\Apps\\Editor.exe", 20: "C:\\Apps\\Vault.exe"}
         self.descriptions = {"C:\\Apps\\Editor.exe": "Example Editor"}
+        self.packages = {}          # the identifier of the application, for a process of a package
         self.refused = set()        # the numbers of processes that nobody may open
         self.open, self.calls, self.kept = {}, [], []
         self.ticks, self.touched = 0, 0     # of its clock: now, and at the last key or mouse event
@@ -250,6 +251,14 @@ class Desktop:
         room.value, size._obj.value = path, len(path)
         return 1
 
+    def GetApplicationUserModelId(self, handle, size, room):
+        identity = self.packages.get(self.open[handle])
+        if identity is None:
+            return 15703            # APPMODEL_ERROR_NO_APPLICATION
+        assert size._obj.value > len(identity)
+        room.value = identity
+        return 0
+
     def GetFileVersionInfoSizeW(self, path, ignored):
         return 8 if self.descriptions.get(path) is not None else 0
 
@@ -285,6 +294,9 @@ class Case(unittest.TestCase):
     def look(self, *windows):
         self.desktop.windows = list(windows)
         return W.look()
+
+    def apps(self, *windows):
+        return [(one.app, one.name) for one in self.look(*windows)]
 
     def seen(self, *windows):
         """The titles of those that can be seen."""
@@ -670,9 +682,6 @@ class Front(Case):
 
 
 class Programs(Case):
-    def apps(self, *windows):
-        return [(one.app, one.name) for one in self.look(*windows)]
-
     def test_a_program_that_says_nothing_of_itself_is_named_by_its_file(self):
         for said in (None, "", "  "):
             self.desktop.descriptions["C:\\Apps\\Vault.exe"] = said
@@ -719,6 +728,84 @@ class Programs(Case):
         self.assertEqual(self.apps(Made(20), Made(10)),
                          [("", ""), ("Editor.exe", "Example Editor")])
         self.assertEqual(sorted(self.desktop.open.values()), [10])
+
+
+class Packages(Case):
+    """The programs that Windows has as packages, which a person knows by the Start menu. It answers
+    when the test says so."""
+
+    PAINT, CLOCK = "Example.Paint_1!App", "Example.Clock_1!App"
+
+    def setUp(self):
+        super().setUp()
+        self.desktop.programs |= {30: "C:\\Packages\\mspaint.exe", 40: "C:\\Packages\\Time.exe"}
+        self.desktop.descriptions["C:\\Packages\\Time.exe"] = "Time"
+        self.desktop.packages = {30: self.PAINT, 40: self.CLOCK}
+        self.menu = {self.PAINT: "Paint", self.CLOCK: "Clock"}
+        self.asked, self.answers = [], threading.Event()
+        self.addCleanup(self.answers.set)
+        self.enterContext(mock.patch.object(W, "in_the_menu", self.in_the_menu))
+
+    def in_the_menu(self, identity):
+        self.asked.append(identity)
+        self.answers.wait(20)
+        return self.menu.get(identity, "")
+
+    def told(self):
+        """Have the menu answer, and wait until each program has its answer."""
+        self.answers.set()
+        self.assertTrue(W.named())
+
+    def test_it_is_called_as_the_start_menu_calls_it_and_no_look_waits_for_that(self):
+        """Also where its file says something."""
+        there = Made(30), Made(40), Made(30), Made(10)
+        for _ in range(3):
+            self.assertEqual(self.apps(*there), [
+                ("mspaint.exe", "mspaint"), ("Time.exe", "Time"), ("mspaint.exe", "mspaint"),
+                ("Editor.exe", "Example Editor")])
+        self.told()
+        self.assertEqual(self.apps(*there), [
+            ("mspaint.exe", "Paint"), ("Time.exe", "Clock"), ("mspaint.exe", "Paint"),
+            ("Editor.exe", "Example Editor")])
+        self.assertEqual(sorted(self.asked), [self.CLOCK, self.PAINT], "each process once")
+
+    def test_one_that_the_start_menu_does_not_have_is_called_by_its_file(self):
+        self.menu = {}
+        self.look(Made(30), Made(40))
+        self.told()
+        self.assertEqual(self.apps(Made(30), Made(40)),
+                         [("mspaint.exe", "mspaint"), ("Time.exe", "Time")])
+
+    def test_what_is_left_out_goes_by_the_file_before_the_answer_and_after_it(self):
+        listed = {"apps": {"mspaint.exe"}, "titles": ()}
+        for name in ("mspaint", "Paint"):
+            [found] = front.left_out(self.look(Made(30)), [(0, 0, *SCREEN)], listed)
+            self.assertEqual(front.called(found, listed), name)
+            self.told()
+
+    def test_an_answer_that_comes_after_its_program_has_gone_names_no_other_one(self):
+        self.look(Made(30))
+        late = W.PROGRAMS[30].asks
+        self.look(Made(10))
+        self.desktop.programs[30], self.desktop.packages = "C:\\Apps\\Vault.exe", {}
+        self.look(Made(30))
+        self.answers.set()
+        late.join(20)
+        self.assertEqual(self.apps(Made(30)), [("Vault.exe", "Vault")])
+        self.assertFalse(W.named(), "nobody asks the menu for a program of no package")
+
+    def test_the_log_has_the_name_of_the_start_menu_alone_where_that_comes_in_a_moment(self):
+        """A window counts there once it has been in front for a second."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = front_log.Log(tmp)
+            for at in (0.0, 0.5, 1.0, 1.6):
+                [one] = self.look(Made(30, "Untitled"))
+                log.look(1773483300 + at, (one.app, one.name, one.title))
+                self.told()
+            log.write()
+            [file] = Path(tmp).glob("w-*.jsonl")
+            lines = [json.loads(line) for line in file.read_text("utf-8").splitlines()]
+        self.assertEqual([line["name"] for line in lines], ["Paint"])
 
 
 class Browsers(Case):
@@ -847,6 +934,23 @@ class ForACommand(Case):
                 mock.patch.object(W, "look", look):
             [found], _screen = windows.look({})
         self.assertEqual((found.mark, sleep.call_count), ("PRIVATE", 3))
+
+    def test_the_start_menu_gets_a_moment_to_say_what_the_programs_are_called(self):
+        """Whoever types the name that the log has is understood at once. A menu that hangs keeps
+        no command."""
+        self.desktop.programs[30] = "C:\\Packages\\mspaint.exe"
+        self.desktop.packages = {30: "Example.Paint_1!App"}
+        self.desktop.windows = [Made(30)]
+        hangs = threading.Event()
+        self.addCleanup(hangs.set)
+        for answer, seconds, name in ((lambda _: time.sleep(0.2) or "Paint", 20, "Paint"),
+                                      (lambda _: hangs.wait(20) and "Paint", 0.1, "mspaint")):
+            W.PROGRAMS.clear()
+            with self.on_a_screen(64, 48), mock.patch.object(W, "in_the_menu", answer), \
+                    mock.patch.object(W, "MENU_SECONDS", seconds):
+                began = time.monotonic()
+                self.assertEqual([one.name for one in windows.look({})[0]], [name])
+                self.assertLess(time.monotonic() - began, 10)
 
     def test_the_windows_and_the_screen_that_is_recorded(self):
         self.desktop.windows = [Made(20, "vault", (0, 0, 10, 10))]
@@ -1089,6 +1193,21 @@ class OnWindows(unittest.TestCase):
         self.tell(child, "flash 0")
         self.assertEqual(self.looks("JobOS lost test window"), [True, False])
 
+    def test_the_start_menu_says_what_an_application_is_called_and_leaves_no_handle_behind(self):
+        """The settings of Windows are a package on every computer, with a name in its language."""
+        settings = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows." \
+                   "immersivecontrolpanel"
+        name = W.in_the_menu(settings)
+        self.assertTrue(name)
+        self.assertEqual(W.in_the_menu("Example.Nothing_1!App"), "")
+        me, count, kernel32 = ctypes.c_void_p(-1), ctypes.c_uint32(), ctypes.WinDLL("kernel32")
+        kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+        before = count.value
+        for _ in range(30):
+            self.assertEqual(W.in_the_menu(settings), name)
+        kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+        self.assertLess(count.value, before + 20)
+
     def test_a_window_that_shows_what_is_behind_it_is_not_solid(self):
         self.open("JobOS layered test window", "80000")
         (one,) = self.find("JobOS layered test window")
@@ -1148,8 +1267,10 @@ class OnWindows(unittest.TestCase):
             self.assertEqual((mine.mark, mine.new), (None, True))
 
     def settle(self):
-        """Wait until each browser that is open has answered. The first question starts up COM in
-        this process, which keeps the handles that it opens for that."""
+        """Wait until each browser that is open has answered, and the Start menu for every program
+        of a package. The first question starts up COM in this process, which keeps the handles that
+        it opens for that."""
+        W.named()
         end = time.monotonic() + 10
         while any(one.said is None for one in list(W.ASKED.values())):
             self.assertLess(time.monotonic(), end, "a browser did not answer")

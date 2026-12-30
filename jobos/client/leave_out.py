@@ -303,11 +303,14 @@ def _said(value: object) -> bool:
 def find(name: str, windows: list[front.Window]) -> list[Listed]:
     """The applications of this name, which is compared without regard to case, from the first place
     that has it: JobOS's own list, also where the person has taken it off, then `windows`, those of
-    a look, and then what is installed. The person has to choose where there is more than one."""
+    a look, and then what is installed. What the system calls an application is its name too, on
+    Windows without the ending of the file. The person has to choose where there is more than
+    one."""
     for place in (lambda: [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one],
                   lambda: [Listed(one.app, one.name) for one in windows],
                   _installed):
-        found = {one.app.lower(): one for one in place() if one.name.lower() == name.lower()}
+        found = {one.app.lower(): one for one in place()
+                 if name.lower() in (one.name.lower(), one.app.lower().removesuffix(".exe"))}
         if found:
             return list(found.values())
     return []

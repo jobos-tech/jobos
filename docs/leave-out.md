@@ -323,6 +323,13 @@ neither its name nor its title, and of a private window that it knows the same. 
 Linux that is so for as long as the picture is gray, whichever window is in front. On a Mac, where
 the rest of the screen is recorded, it is so while such a window is in front.
 
+An application is noted by the name under which you know it. On Windows that is its name in the
+Start menu for what comes with Windows or from its Store, and what its file says for every other
+one. An earlier JobOS went by the file alone, and noted `mspaint` for Paint and `Time` for the
+Clock. What it noted stays as it is. So both names can stand there after an update, in the list of a
+day and where you look for an application, and for the time before the update you look for the old
+one.
+
 While JobOS cannot tell which windows are open, nothing is noted.
 
 With the windows JobOS notes from when to when nobody touched a key or the mouse, also while

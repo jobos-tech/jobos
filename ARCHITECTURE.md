@@ -1187,17 +1187,21 @@ same in every language. Chrome, Brave and Opera say only in the name of the wind
 readers that it is private, and Vivaldi does not say it there either. A thread for each window asks
 and waits, so a browser that hangs holds up no look, and the answer counts for as long as the window
 is there. In Chrome 159 the question switched nothing on for the pages: `chrome://accessibility` had
-the native interface on and nothing else after a minute of the recorder's looks. A window covers
-what is behind it only where that is known. While a desktop shows the windows in small, as with
-Alt+Tab, all of them count as seen, on Windows and where an X desktop has a window of its own for
-it, as Xfce, KDE and MATE do. That window has to lie on the display, because MATE keeps another of
-its class beside it all the time. GNOME and Cinnamon draw such views without a window. Of the view
-of all windows, and on Cinnamon also of that of the desktops, their shell tells on the session bus,
-so the look asks it with each picture, and no answer within a quarter of a second counts as a yes.
-Nothing tells of the small pictures that the two draw for Alt+Tab, so these are recorded. A window
-that its program keeps out of every picture on Windows has no place in the look, and nothing is held
-back for it but among the windows in small, where its title stands. On X11 the look goes through
-`libxcb`, because `libX11` ends the whole program when the X server goes away.
+the native interface on and nothing else after a minute of the recorder's looks. A program that
+Windows has as a package gets its name from the Start menu, because its file has none or another
+one. The first answer in a process takes about half a second on a slow computer. So a thread asks
+for it as well, once for each process, and until then the look has the name that the file gives.
+What is left out goes by the file alone. A window covers what is behind it only where that is known.
+While a desktop shows the windows in small, as with Alt+Tab, all of them count as seen, on Windows
+and where an X desktop has a window of its own for it, as Xfce, KDE and MATE do. That window has to
+lie on the display, because MATE keeps another of its class beside it all the time. GNOME and
+Cinnamon draw such views without a window. Of the view of all windows, and on Cinnamon also of that
+of the desktops, their shell tells on the session bus, so the look asks it with each picture, and no
+answer within a quarter of a second counts as a yes. Nothing tells of the small pictures that the
+two draw for Alt+Tab, so these are recorded. A window that its program keeps out of every picture on
+Windows has no place in the look, and nothing is held back for it but among the windows in small,
+where its title stands. On X11 the look goes through `libxcb`, because `libX11` ends the whole
+program when the X server goes away.
 
 Such a view can come and go between two looks, as with a short Alt+Tab, and a picture can have been
 taken meanwhile. So the system says which windows come up, and a view that came up since the last

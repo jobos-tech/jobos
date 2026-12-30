@@ -73,10 +73,11 @@ LONGEST = 32767
 """How many characters of a title are read, which is as many as a window has at the most. What tells
 a private window stands at the end of its title, however long the one of the page is."""
 
-PROGRAMS: dict[int, tuple[int, str, str]] = {}
-"""For each process that had a window in the last look: an open handle of it, the name of its file,
-and what a person calls the program. While the handle is open, Windows gives the number of the
-process to no other one."""
+PROGRAMS: dict[int, Program] = {}
+"""The program of each process that had a window in the last look, by the number of the process."""
+
+MENU_SECONDS = 5.0
+"""How long a command waits at the most for what the Start menu calls the programs (`named`)."""
 
 ASKED: dict[int, Asked] = {}
 """What each window of a browser has been asked, by its handle and for as long as it is there."""
@@ -147,7 +148,7 @@ def look() -> list[front.Window]:
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
             *says(handle, process, app, title)))
     for process in PROGRAMS.keys() - processes:
-        function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process)[0])
+        function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process).handle)
     return found
 
 
@@ -399,6 +400,8 @@ class Value(ctypes.Structure):
 PROPERTY_STORE = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"         # IPropertyStore
 GROUPED_BY = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"             # with 5, System.AppUserModel.ID
 ACCESSIBLE = "618736e0-3c3d-11cf-810c-00aa00389b71"             # IAccessible
+APPLICATIONS = "1e87508d-89c2-42f0-8a7e-645a0f50ca58"           # FOLDERID_AppsFolder
+SHELL_ITEM = "43826d1e-e718-42ee-bc55-a1e261c37bfe"             # IShellItem
 
 
 def affinity(handle: int) -> int | None:
@@ -474,6 +477,61 @@ def maker(handle: int, kind: str) -> int:
     return number.value
 
 
+class Program:
+    """What a process runs that has a window.
+
+    Paint, the Terminal and most of what comes with Windows 11 or from its Store are packages, and a
+    person knows them by the Start menu. Their files say nothing of that, or something else: the one
+    of the Clock says "Time". On a slow computer the menu took half a second for the first question
+    of a process and a tenth for the next. So a thread asks it, once, and no look waits. Until it
+    has answered, and where it has no such application, the file gives the name."""
+
+    def __init__(self, handle: int, path: str) -> None:
+        self.handle = handle        # Open, so that no other process gets the number of this one.
+        self.file = path.rpartition("\\")[2]
+        self.name = description(path) or self.file.rpartition(".")[0]
+        self.asks: threading.Thread | None = None
+        room, size = ctypes.create_unicode_buffer(130), c_uint32(130)   # No identifier is longer.
+        if function("kernel32", "GetApplicationUserModelId", c_int, c_void_p, c_void_p, c_wchar_p)(
+                handle, byref(size), room) == 0:
+            self.asks = threading.Thread(target=self.ask, args=(room.value,), daemon=True)
+            self.asks.start()
+
+    def ask(self, identity: str) -> None:
+        self.name = in_the_menu(identity) or self.name
+
+
+def in_the_menu(identity: str) -> str:
+    """What the Start menu calls the application with this identifier (`AppUserModelID`), in the
+    language of Windows, and "" for one that it does not have."""
+    item, name = c_void_p(), c_void_p()
+    function("ole32", "CoInitializeEx", c_int, c_void_p, c_uint32)(None, 0)
+    try:
+        if function("shell32", "SHCreateItemInKnownFolder", c_int, c_void_p, c_uint32, c_wchar_p,
+                    c_void_p, c_void_p)(byref(GUID(APPLICATIONS)), 0, identity,
+                                        byref(GUID(SHELL_ITEM)), byref(item)) != 0:
+            return ""
+        # IShellItem::GetDisplayName, with SIGDN_NORMALDISPLAY.
+        call(item, 5, 0, byref(name), types=(c_uint32, c_void_p))
+        return ctypes.wstring_at(name.value).strip()
+    except OSError:
+        return ""
+    finally:
+        function("ole32", "CoTaskMemFree", None, c_void_p)(name)
+        release(item)
+        function("ole32", "CoUninitialize", None)()
+
+
+def named() -> bool:
+    """Wait until the Start menu has said what the programs of the last look are called, for
+    `MENU_SECONDS` at the most. Returns whether it was asked: another look has the names then."""
+    asked = [one.asks for one in PROGRAMS.values() if one.asks]
+    until = time.monotonic() + MENU_SECONDS
+    for thread in asked:
+        thread.join(max(0, until - time.monotonic()))
+    return bool(asked)
+
+
 def program(process: int) -> tuple[str, str]:
     """The name of the file that a process runs, and what a person calls the program. Both are
     empty where Windows does not let it be opened."""
@@ -487,9 +545,8 @@ def program(process: int) -> tuple[str, str]:
         room, size = ctypes.create_unicode_buffer(1024), c_uint32(1024)
         function("kernel32", "QueryFullProcessImageNameW", c_int, c_void_p, c_uint32, c_wchar_p,
                  c_void_p)(handle, 0, room, byref(size))
-        file = room.value.rpartition("\\")[2]
-        PROGRAMS[process] = handle, file, description(room.value) or file.rpartition(".")[0]
-    return PROGRAMS[process][1:]
+        PROGRAMS[process] = Program(handle, room.value)
+    return PROGRAMS[process].file, PROGRAMS[process].name
 
 
 def description(path: str) -> str:
