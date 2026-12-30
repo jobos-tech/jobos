@@ -685,13 +685,13 @@ log names it once, and `jobos client status` as long as it is the oldest one tha
 
 When the server does not answer, or refuses with an error that does not end the pairing, the
 uploader notes it in `unanswered.json` in the client's state directory, for `jobos client status` to
-say: the time of the first such pass in a row, the server's words for a refusal, and the time of the
-next pass. The note is removed once the server has taken a recording or a report. After passes
-without an answer the uploader waits 15, 30 and then 60 seconds, because a look at a server that is
-away costs one connection. After refusals, and after errors with files of its own computer, the
-waits grow to five minutes. The first pass after a failure spends one second on sending, and the
-next one follows at once with the rest: what the server took is known only at the end of a pass, and
-the note stands until then.
+say: the time of the first such pass in a row, the server's words for a refusal, whether another
+program answered in the server's place, and the time of the next pass. The note is removed once the
+server has taken a recording or a report. After passes without an answer the uploader waits 15, 30
+and then 60 seconds, because a look at a server that is away costs one connection. After refusals,
+and after errors with files of its own computer, the waits grow to five minutes. The first pass
+after a failure spends one second on sending, and the next one follows at once with the rest: what
+the server took is known only at the end of a pass, and the note stands until then.
 
 A recording is to be delivered only under the pairing it was made under. So `jobos client leave` has
 the ring delivered before it ends the pairing, unless it is told to delete the recordings. A
@@ -1701,7 +1701,12 @@ the computer. So whatever of JobOS is about to send the owner token asks this ad
 `jobos server stop`, `jobos server page`, `jobos server delete`, `jobos setup`, the Hermes plugin
 and with it `jobos mcp`, and the method with which a pass of a package makes the owner's requests
 ([Extension points](#extension-points)). Such a pass is given the token too, and code of its own
-that sends it has to ask for itself. The asker sends a nonce of its own, 32 hexadecimal digits that
+that sends it has to ask for itself. A recorder whose server is the one of its own home asks as well
+(`jobos/client/api.py`), before it sends the token of its pairing or a recording, and `jobos client
+join` before it sends a pairing code that this home's server has made. The records of the home say
+whose server it is: a token file alone can be left over from a server that was once tried here,
+while the recordings go through a tunnel to another computer. Where the records cannot be read, the
+proof is asked for. The asker sends a nonce of its own, 32 hexadecimal digits that
 it makes anew for each question. The server answers `{"proof": P}`, where `P` is the HMAC-SHA256,
 with the owner token as its key, of four lines: the words `jobos proof`, the nonce, and the address
 and the port of the server's own end of the connection that the question came over. The asker works
@@ -1714,14 +1719,17 @@ port keep a program that listens elsewhere on the computer from passing the ques
 server and handing back the answer as its own: the server answered for the address and the port
 at which that program reached it, and those are not the ones at which the asker reached the
 program. The listener's socket is an IPv4 one, so nothing that is reached over IPv6 is taken for
-the server.
+the server. The question is answered to a program on the server's own computer, as every request of
+the owner is, and here that is also one whose connection has the same address at both of its ends:
+a recorder can have been paired with the server beside it by the address that other computers use.
 
 The proof shows that the listener holds the owner token, so that sending it the token tells it
 nothing new. It does not show that the listener is the server: a program of the owner's own
 account can read the token file and needs no pretending. It does not hide the token either. Once
 the listener has shown the proof, the token crosses loopback in plain text, in a request on a
-connection of its own. A server that cannot show the proof is sent nothing, whatever it is: one
-that was started before the token file was replaced, for one, or one of an earlier JobOS, which
+connection of its own. The recorder sends its own over the connection that the proof came over, and
+asks again on every new one. A server that cannot show the proof is sent nothing, whatever it is:
+one that was started before the token file was replaced, for one, or one of an earlier JobOS, which
 does not know the question. `jobos server stop` cannot end such a server, since that takes the
 token: it is ended where it runs and started again.
 
@@ -1729,7 +1737,8 @@ Two limits are left. A program that could listen on the very address and port of
 pass the question on to it there, and would get the answer that the asker expects; to refuse a
 second listener there is the system's part, which on Windows the server asks for by taking the
 address for itself alone. And a server that ends between the question and the request leaves a
-moment in which another program can take its place and be sent the token.
+moment in which another program can take its place and be sent the owner token. The recorder leaves
+no such moment.
 
 Pairing: the owner asks the server for a one-time code for a job and types the resulting line on
 the work computer (`jobos client join <server URL> <code>`). The line names the address in the

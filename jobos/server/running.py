@@ -21,16 +21,14 @@ here first: `stop`, `jobos server page` and `jobos setup`.
 from __future__ import annotations
 
 import argparse
-import hmac
 import http.client
 import json
 import os
-import secrets
 import sys
 import time
 from pathlib import Path
 
-from jobos import files, paths
+from jobos import files, paths, proof
 from jobos.server import run
 
 STOP_SECONDS = 15
@@ -157,48 +155,19 @@ def stop(dirs: paths.Dirs) -> bool | None:
 
 def holds_token(host: str, port: int, token: str) -> bool:
     """Whether what listens at `host` and `port` has shown that it holds `token`, the owner
-    token of this installation.
+    token of this installation (`proof.shown`). It has `ANSWER_SECONDS` for its answer, and no
+    answer is a no.
 
-    It is asked `GET /v1/owner/proof` with a nonce that is made here, and has
-    `ANSWER_SECONDS` to answer with the HMAC-SHA256, under the token, of the nonce and of
-    the address and the port of its end of the connection, as `Service.proof` in
-    `jobos.server.app` makes it. No answer, an answer that is no proof and a wrong proof are
-    all a no. The question carries no token.
-
-    Address and port are read from the connection once it is made, and are not `host` and
-    `port` as they were given: each side signs what it sees of the one connection. A program
-    that listens at another address of this computer and passes the question on to the
-    server hands back a proof that names the address the server was reached at, which is
-    not the one that was reached from here.
-
-    A yes says that the listener holds the token, and so that sending it the token tells it
-    nothing new. It does not say that the listener is the server: a program of the owner's
-    own account can read the token file, and needs no pretending.
+    A yes says that sending it the token tells it nothing new.
     """
-    nonce = secrets.token_hex(16)
     connection = http.client.HTTPConnection(host, port, timeout=ANSWER_SECONDS)
     try:
         connection.connect()
-        # The listener's end of this connection, as this end sees it. The server's socket is
-        # an IPv4 one, so the server names its end as a dotted address: over a connection of
-        # IPv6, where the end reads otherwise, no answer of the server's is the proof. That
-        # is intended.
-        end = connection.sock.getpeername()[:2]
-        connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
-        response = connection.getresponse()
-        answer = json.loads(response.read())
-    except (OSError, http.client.HTTPException, ValueError):
+        return proof.shown(connection, token)
+    except (OSError, http.client.HTTPException):
         return False
     finally:
         connection.close()
-    given = answer.get("proof") if isinstance(answer, dict) else None
-    if response.status != 200 or not isinstance(given, str):
-        return False
-    expected = hmac.new(token.encode("utf-8"),
-                        f"jobos proof\n{nonce}\n{end[0]}\n{end[1]}".encode("utf-8"),
-                        "sha256").hexdigest()
-    # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
-    return hmac.compare_digest(given.encode("utf-8", "replace"), expected.encode("utf-8"))
 
 
 def no_proof(host: str, port: int, system: str | None = None) -> str:

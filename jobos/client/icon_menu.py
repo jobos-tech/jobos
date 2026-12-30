@@ -178,8 +178,9 @@ class Menu:
             first.append(_item(NOT_PAIRED))
         elif (still := run.standstill(self.dirs, known)) is not None:
             since = _moment(still.since, now)
-            what = (f"not answered since {since}" if still.refusal is None else
-                    f"refused the recordings since {since} and says: {still.refusal}")
+            what = (f"refused the recordings since {since} and says: {still.refusal}"
+                    if still.refusal is not None else f"not answered since {since}"
+                    + ", and another program answers in its place" * bool(still.stranger))
             first.append(_item(f"The server has {what}. What is recorded waits on this computer."))
         does = [self._way_on(state, status, known, paused), _pause(),
                 *self._what_is_left_out(state, status, front), _delete()]

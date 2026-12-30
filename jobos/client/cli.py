@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from jobos import about, autostart, files, logfile, newer, paths, ring
+from jobos import about, autostart, files, logfile, newer, paths, proof, ring
 from jobos.client import (deletions, describe, icon, leave_out_cli, leaving, pairing, run,
                           screens_cli)
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
@@ -117,7 +117,7 @@ def _join(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     try:
-        api = Api(args.server)
+        api = Api(args.server, own=proof.of_code(dirs, args.code))
     except ValueError as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
@@ -143,8 +143,8 @@ def _join(args: argparse.Namespace) -> int:
         aside, where = run.set_aside(dirs, made)
     except OSError as error:
         return _not_paired(
-            made, "a recording that was made for an earlier pairing could not be moved out of "
-                  f"the ring ({error}), and it must not be sent for {_job(made)}",
+            dirs, made, "a recording that was made for an earlier pairing could not be moved out "
+                        f"of the ring ({error}), and it must not be sent for {_job(made)}",
             "make a new one, and try again once the recorder has closed its files")
     try:
         pairing.save(dirs, made)
@@ -159,7 +159,7 @@ def _join(args: argparse.Namespace) -> int:
         except OSError as kept:
             left = (f" What was written of the pairing could not be removed ({kept}); `jobos "
                     "client leave` removes it.")
-        return _not_paired(made, f"the pairing could not be saved ({error})",
+        return _not_paired(dirs, made, f"the pairing could not be saved ({error})",
                            "make a new one to try again", left)
     print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")
     if aside:
@@ -193,7 +193,8 @@ def _the_server(answer: str, client: str) -> str:
     return _SERVER[answer].format(shlex.quote(client))
 
 
-def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> int:
+def _not_paired(dirs: paths.Dirs, made: pairing.Pairing, why: str, again: str,
+                more: str = "") -> int:
     """End a pairing that the server has made and that this computer cannot take up, and
     say so in one line. Returns the status of the command.
 
@@ -202,7 +203,8 @@ def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> 
     computer from the pairing, `again` what the person does about the code, which is used
     up, and `more` a sentence to follow these.
     """
-    server = _the_server(Api.leave(made.server, made.token), made.client)
+    server = _the_server(Api.leave(made.server, made.token,
+                                   own=proof.of_pairing(dirs, made.client)), made.client)
     print(f"jobos: {why}. This computer was not paired. The code is used up: {again}.{more}"
           + (f" {server}" if server else ""), file=sys.stderr)
     return 1
@@ -333,7 +335,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
     asked = deletions.Beforehand()
     if known is not None:
         try:
-            asked = deletions.look(known, first, last or now)
+            asked = deletions.look(dirs, known, first, last or now)
         except KeyboardInterrupt:
             print("\nNothing was deleted.")
             return 1
@@ -346,7 +348,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         done = deletions.delete(dirs, entry)
         entry = done.entry
         if known is not None:
-            api = Api(known.server, known.token)
+            api = Api.of(dirs, known)
             try:
                 entry = deletions.ask(dirs, entry, api)
             except (Unreachable, Refused) as error:
@@ -944,7 +946,7 @@ def _upload(args: argparse.Namespace) -> int:
     if known is None:
         print("jobos: this computer is not paired", file=sys.stderr)
         return 1
-    api = Api(known.server, known.token)
+    api = Api.of(dirs, known)
     try:
         done = run.uploader_for(dirs, api).run_once()
         api.status(run.report(dirs, done))
@@ -962,7 +964,7 @@ def _upload(args: argparse.Namespace) -> int:
             print(f"jobos: {refused}", file=sys.stderr)
         return 1
     except Unreachable as error:
-        run.unanswered(dirs, known)
+        run.unanswered(dirs, known, error)
         print(f"jobos: {error}", file=sys.stderr)
         return 1
     finally:

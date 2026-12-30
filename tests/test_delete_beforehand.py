@@ -141,7 +141,7 @@ class TheQuestion(Case):
         self.assertEqual((self.error, deletions.entries(self.dirs)), ("", []))
 
     def test_the_server_is_not_waited_for_long(self):
-        with mock.patch.object(deletions, "Api", side_effect=api.Api) as made:
+        with mock.patch.object(api.Api, "of", side_effect=api.Api.of) as made:
             self.asked()
         self.assertEqual(made.call_args.kwargs, {"timeout": deletions.LOOK_SECONDS})
         self.assertLessEqual(deletions.LOOK_SECONDS, 5)

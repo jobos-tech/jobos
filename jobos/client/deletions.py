@@ -716,10 +716,10 @@ class Beforehand:
     """Why it has not said what it would delete."""
 
 
-def look(server: pairing.Pairing, first: int, last: int) -> Beforehand:
-    """Ask the server of this pairing what it would delete from `first` up to `last`. It deletes
-    nothing, and is not waited for longer than `LOOK_SECONDS`, because a person waits."""
-    api = Api(server.server, server.token, timeout=LOOK_SECONDS)
+def look(dirs: paths.Dirs, known: pairing.Pairing, first: int, last: int) -> Beforehand:
+    """Ask the server of the pairing `known` what it would delete from `first` up to `last`. It
+    deletes nothing, and is not waited for longer than `LOOK_SECONDS`, because a person waits."""
+    api = Api.of(dirs, known, timeout=LOOK_SECONDS)
     try:
         answer = api.would_delete(first, last)
     except Refused as refused:
@@ -805,7 +805,7 @@ def ask_before_leaving(dirs: paths.Dirs, current: pairing.Pairing | None) -> lis
     `current`, the pairing that is about to end. Returns those that are not done by then, and those
     that were made for another pairing: `give_up` then closes what still waits of them."""
     left, away = [], False
-    api = None if current is None else Api(current.server, current.token)
+    api = None if current is None else Api.of(dirs, current)
     try:
         for entry in waiting(dirs):
             if not away and entry.of(current):

@@ -18,8 +18,8 @@ from typing import Callable, Iterator
 import jobos
 from jobos import files, paths, programs, ring
 from jobos.client import front_log, leave_out, pairing
-from jobos.client.api import (FRONT_BYTES, FRONT_STRETCHES, Api, Elsewhere, Refused, Unreachable,
-                              encoded, system_name)
+from jobos.client.api import (FRONT_BYTES, FRONT_STRETCHES, Api, Elsewhere, Refused, Stranger,
+                              Unreachable, encoded, system_name)
 from jobos.client.uploader import Pass, Uploader, cannot_read, delivered, open_files
 
 INTERVAL = 15.0
@@ -84,10 +84,16 @@ class Standstill:
     wrote it, or a pass that no other follows by itself."""
     refusal: str | None = None
     """The server's own words for why it refuses, None for a server that does not answer."""
+    stranger: bool | None = None
+    """Whether another program answers in the place of a server that does not (`api.Stranger`).
+    None where nothing answers."""
 
     def why(self, server: str) -> str:
         """The sentence that says why nothing is delivered to `server`, and since when."""
         since = _moment(self.since)
+        if self.refusal is None and self.stranger:
+            return (f"Another program answers in the place of the server at {server} and is sent "
+                    f"nothing. The server has not answered since {since}.")
         if self.refusal is None:
             return f"The server at {server} has not answered since {since}."
         return (f"The server at {server} has refused the recordings since {since} and says: "
@@ -136,7 +142,8 @@ def standstill(dirs: paths.Dirs, current: pairing.Pairing) -> Standstill | None:
     since, again, refusal = note.get("since"), note.get("again"), note.get("refusal")
     if type(since) is not int or not isinstance(refusal, str | None):
         return None
-    return Standstill(since, again if type(again) is int else None, refusal)
+    return Standstill(since, again if type(again) is int else None, refusal,
+                      note.get("stranger") is True or None)
 
 
 def _keep(dirs: paths.Dirs, current: pairing.Pairing, still: Standstill) -> None:
@@ -150,13 +157,19 @@ def _keep(dirs: paths.Dirs, current: pairing.Pairing, still: Standstill) -> None
         pass
 
 
-def unanswered(dirs: paths.Dirs, current: pairing.Pairing) -> None:
+def unanswered(dirs: paths.Dirs, current: pairing.Pairing,
+               away: Unreachable | None = None) -> None:
     """Note that the server of the pairing `current` did not answer a pass over the ring
-    just now, for `jobos client status` to say. A note that says so already is left as it is:
-    it tells when the first of the passes in a row was not answered, and when the recorder
-    tries next. The note of a refusal is written over."""
-    if unanswered_since(dirs, current) is None:
-        _keep(dirs, current, Standstill(int(time.time())))
+    just now, which ended with `away`, for `jobos client status` to say. A note that says so
+    already is left as it is: it tells when the first of the passes in a row was not answered, and
+    when the recorder tries next. Only whether another program answers there is as it was the last
+    time. The note of a refusal is written over."""
+    still, stranger = standstill(dirs, current), isinstance(away, Stranger) or None
+    if still is None or still.refusal is not None:
+        still = Standstill(int(time.time()))
+    elif still.stranger == stranger:
+        return
+    _keep(dirs, current, replace(still, stranger=stranger))
 
 
 def note_refusal(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> None:
@@ -655,13 +668,13 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET,
     current = pairing.load(dirs)
     if current is None or ring_is_kept(dirs):
         return None
-    api = Api(current.server, current.token)
+    api = Api.of(dirs, current)
     try:
         uploader = uploader_for(dirs, api)
         try:
             last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0, done=done)
-        except Unreachable:
-            unanswered(dirs, current)
+        except Unreachable as away:
+            unanswered(dirs, current, away)
             raise
         except Refused as refused:
             note_refusal(dirs, current, refused)
@@ -874,7 +887,7 @@ class _Loop:
         current = pairing.load(dirs)
         if current != self.known:
             self.close()
-            self.api = Api(current.server, current.token) if current else None
+            self.api = Api.of(dirs, current) if current else None
             self.known, self.last = current, None
             self.reported = self.windows_at = float("-inf")
         closed = closed_for_a_pause(dirs)
@@ -917,8 +930,8 @@ class _Loop:
                     dirs, current, self.api, 0.0 if closed else front_log.QUIET_SECONDS,
                     up_to_now=asked):
                 self.windows_at = time.monotonic() + WINDOWS_AGAIN
-        except Unreachable:
-            unanswered(dirs, current)
+        except Unreachable as away:
+            unanswered(dirs, current, away)
             raise
         except Refused as refused:
             how = forget_ended(dirs, current, refused)

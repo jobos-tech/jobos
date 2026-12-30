@@ -10,6 +10,8 @@ from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
 import jobos
+from jobos import paths, proof
+from jobos.client import pairing
 
 
 class Unreachable(Exception):
@@ -19,6 +21,11 @@ class Unreachable(Exception):
 class Elsewhere(Unreachable):
     """Something answered that is no JobOS server, such as a proxy that stands in front of one and
     does not pass this request on."""
+
+
+class Stranger(Unreachable):
+    """What listens at the address of this computer's own server has not shown that it is that
+    server. It was sent nothing."""
 
 
 class Refused(Exception):
@@ -58,15 +65,24 @@ def encoded(body: dict) -> bytes:
 
 
 class Api:
-    """One server, reached over one connection that is opened when needed and reused."""
+    """One server, reached over one connection that is opened when needed and reused.
 
-    def __init__(self, server: str, token: str | None = None, timeout: float = 30.0):
+    Where that is the server of this home, `own` says its owner token (`proof.Own`). What listens at
+    an address of this computer then has to show that it holds the token, once over each connection
+    and before anything else goes there. While the server does not run, any account of the computer
+    can listen in its place, and would be given the token of the pairing and every recording. So
+    whoever sends the token of a pairing makes one of these with `of`.
+    """
+
+    def __init__(self, server: str, token: str | None = None, timeout: float = 30.0, *,
+                 own: proof.Own | None = None):
         url = urlsplit(server)
         if url.scheme not in ("http", "https") or not url.hostname:
             raise ValueError(f"a server's address is http://HOST:PORT or https://HOST, "
                              f"not {server!r}")
         self.server = server.rstrip("/")
         self.token = token
+        self.own = own
         self.timeout = timeout
         self._secure = url.scheme == "https"
         self._host = url.hostname
@@ -78,13 +94,19 @@ class Api:
         delivery takes that along, so that the server knows of the end of a call with its last
         words and not only with the next report."""
 
+    @classmethod
+    def of(cls, dirs: paths.Dirs, known: pairing.Pairing, timeout: float = 30.0) -> Api:
+        """The server of the pairing `known`."""
+        return cls(known.server, known.token, timeout, own=proof.of_pairing(dirs, known.client))
+
     def close(self) -> None:
         if self._connection is not None:
             self._connection.close()
             self._connection = None
 
     @classmethod
-    def leave(cls, server: str, token: str, timeout: float | None = None) -> str:
+    def leave(cls, server: str, token: str, timeout: float | None = None, *,
+              own: proof.Own | None = None) -> str:
         """Tell `server` that the computer with `token` ends its pairing. Returns what became
         of that:
 
@@ -98,7 +120,7 @@ class Api:
         Nothing is raised: a computer leaves whether or not its server can be told.
         """
         try:
-            api = cls(server, token, LEAVE_SECONDS if timeout is None else timeout)
+            api = cls(server, token, LEAVE_SECONDS if timeout is None else timeout, own=own)
         except ValueError:
             return NOT_TOLD
         try:
@@ -218,7 +240,12 @@ class Api:
               headers: dict[str, str]) -> tuple[int, bytes]:
         if self._connection is None:
             kind = http.client.HTTPSConnection if self._secure else http.client.HTTPConnection
-            self._connection = kind(self._host, self._port, timeout=self.timeout)
+            connection = kind(self._host, self._port, timeout=self.timeout)
+            # A certificate shows whose server it is.
+            token = None if self.own is None or self._secure else self.own()
+            if token is not None:
+                self._shows_itself(connection, token)
+            self._connection = connection
         connection = self._connection
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
@@ -226,6 +253,32 @@ class Api:
         if response.will_close:
             self.close()
         return response.status, data
+
+    def _shows_itself(self, connection: http.client.HTTPConnection, token: str) -> None:
+        """Open a connection and have the listener show that it is the server of this home, which
+        holds the owner token `token`. Raises `Stranger` where it answers and does not. A listener
+        on another computer is not asked.
+
+        The connection is not opened anew by itself after that, because somebody else could have
+        the address by then."""
+        try:
+            connection.connect()
+            connection.auto_open = 0
+            if proof.is_here(connection) and not self._is_shown(connection, token):
+                raise Stranger(f"what answers at {self.server} did not show that it is the JobOS "
+                               "server of this computer, so nothing was sent to it")
+        except BaseException:
+            connection.close()
+            raise
+
+    @staticmethod
+    def _is_shown(connection: http.client.HTTPConnection, token: str) -> bool:
+        try:
+            return proof.shown(connection, token)
+        except ConnectionError:
+            raise       # it closed the connection without a word, as a server does that ends
+        except http.client.HTTPException:
+            return False
 
 
 def _delivery(content_range: str, sha256: str, ended: int | None,

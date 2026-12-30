@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths
+from jobos import proof as jobos_proof
 from jobos.server import run, running
 from jobos.server.app import Service
 from tests.proof_stand_in import STRANGERS, StandIn, holder, passing_on, proof, shown
@@ -382,7 +383,7 @@ class HoldsTheToken(Case):
 
     def test_the_proof_is_compared_in_constant_time(self):
         stand_in = StandIn(self, holder(TOKEN))
-        with mock.patch.object(running.hmac, "compare_digest",
+        with mock.patch.object(jobos_proof.hmac, "compare_digest",
                                wraps=hmac.compare_digest) as compared:
             self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), True)
         [call] = compared.call_args_list

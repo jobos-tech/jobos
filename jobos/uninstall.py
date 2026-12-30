@@ -3402,7 +3402,7 @@ def _deliver(plan: Plan, delete: bool) -> Pass:
 def _send(dirs: paths.Dirs, known: pairing.Pairing, done: Pass) -> None:
     """Deliver the ring to the server of `known` and leave it as it is. What a deletion covers is
     not delivered. What the server does not have after that is said with what is kept."""
-    api = Api(known.server, known.token)
+    api = Api.of(dirs, known)
     try:
         with client_run.ring_kept(dirs):
             client_run.uploader_for(dirs, api).run_once(leaving.LEAVE_SECONDS, quiet=0.0, done=done)

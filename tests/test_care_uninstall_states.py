@@ -1285,7 +1285,7 @@ class Server:
     """In the place of the requests to the server that the computer is paired with: it takes
     whatever it is told, and of the recordings those of which the state says nothing else."""
 
-    CALLS = {"leave": lambda *_: api.TOLD, "status": lambda *_: {"time": time.time()},
+    CALLS = {"leave": lambda *_, **more: api.TOLD, "status": lambda *_: {"time": time.time()},
              "delete": lambda *_: {"number": 1, "recordings": 1, "bytes": 1000, "meetings": 0,
                                    "notes": 0, "unfinished": 0, "removed": None}}
 
@@ -1432,7 +1432,7 @@ class Promises(Computer):
                     runs(role, *words) if role == "client" and state.waits_at else
                     state.goes_on if role == "client" else state.serves_now)
 
-        def leave(*_):
+        def leave(*_, **more):
             state.heard |= state.serves_now
             return api.NOT_TOLD if state.is_off else api.TOLD
 

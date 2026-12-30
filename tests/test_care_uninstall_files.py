@@ -273,7 +273,8 @@ class Named(Files):
                         for name in ("mine.json", "client.json.bak", "client.json.tmp")]
         with mock.patch.object(api.Api, "leave", return_value=api.TOLD) as told:
             self.removed()
-        told.assert_called_once_with(known.server, known.token)
+        [call] = told.call_args_list
+        self.assertEqual(call.args, (known.server, known.token))
         self.assertEqual([path.exists() for path in unfinished], [False, False, True, True],
                          "what is left of a setting is asked about with the settings")
         self.assertEqual(self.removed("--delete-data").count("ettings are removed from "), 1)
@@ -2570,7 +2571,7 @@ class Covered(Files):
         self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
         self.enterContext(mock.patch.multiple(
             api.Api, health=lambda _: {}, status=lambda *_: {"time": time.time()},
-            leave=lambda *_: api.TOLD, upload_stands=lambda *_: {"complete": True},
+            leave=lambda *_, **more: api.TOLD, upload_stands=lambda *_: {"complete": True},
             delete=lambda *_: {"number": 1, "recordings": 0, "bytes": 0, "meetings": 0, "notes": 0,
                                "unfinished": 0, "removed": None},
             pair=lambda *_: {"client": "c_ba9876543210", "token": "x" * 40,

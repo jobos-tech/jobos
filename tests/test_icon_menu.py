@@ -379,6 +379,12 @@ class TheServer(Case):
         self.assertEqual(self.second(), "The server has not answered since 2026-03-13 14:15. What "
                                         "is recorded waits on this computer.")
 
+    def test_another_program_in_the_place_of_the_server_is_said(self):
+        self.server_is_away(NOW - 5 * 3600, stranger=True)
+        self.assertEqual(self.second(), "The server has not answered since 09:15, and another "
+                                        "program answers in its place. What is recorded waits on "
+                                        "this computer.")
+
     def test_nothing_is_said_of_a_server_that_answers(self):
         self.assertIsNone(self.second())
 

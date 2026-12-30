@@ -288,11 +288,20 @@ the passes of packages that its settings name, and the server takes it only from
 own computer.
 Another account on the same computer cannot read the file. It can run a program that listens where
 the server is expected, so before JobOS sends the token anywhere it asks the listener to show that
-it already holds the token, and sends nothing to one that cannot. What such a program can still do
-is stand in the server's way: no server can start on a port that it holds, and where a command or a
-tool finds it in the server's place, it says that what answers there did not show that it holds the
-owner token. A program that runs under your own account can read the file as JobOS does, and so can
+it already holds the token, and sends nothing to one that cannot. The recorder asks the same before
+it sends the server of its own computer anything: a recording, a report, the log of the windows or
+what it read in a chat. What such a program can still do is stand in the server's way: no server can
+start on a port that it holds, and where a command or a tool finds it in the server's place, it says
+that what answers there did not show that it holds the owner token. What is recorded waits on this
+computer meanwhile, and `jobos client status` says that another program answers in the server's
+place. A program that runs under your own account can read the file as JobOS does, and so can
 an administrator of the computer. Keep that in mind on a computer that you share.
+
+A recorder whose server is on another computer has no owner token to ask with, and sends its
+recordings to whatever answers at the address that it was paired with. An `https://` address
+protects them there, because the recorder checks the certificate. A tunnel such as `ssh -L` ends at
+a port of your own computer, which another account of that computer can take while the tunnel is
+down.
 
 Where the records cannot be used, a command of `jobos server` ends with one line that names the
 file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can

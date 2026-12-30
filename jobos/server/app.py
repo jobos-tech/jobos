@@ -414,8 +414,12 @@ class Service:
         is a dotted address.
         """
         # The owner's rule about where a request comes from, asked with the token that this
-        # server holds itself: the rule and its sentence stay in the one place they stand.
-        self.owner(f"Bearer {self.owner_token}", peer, forwarded)
+        # server holds itself: the rule and its sentence stay in the one place they stand. A
+        # connection that has one address at both of its ends does not leave this computer
+        # either. The recorder beside the server has such a one where it was paired by the
+        # address that other computers use.
+        self.owner(f"Bearer {self.owner_token}", "127.0.0.1" if peer == address else peer,
+                   forwarded)
         nonce = query.get("nonce", [""])[0]
         if not re.fullmatch(r"[0-9a-f]{32,64}", nonce):
             raise Refusal(400, "bad_nonce",

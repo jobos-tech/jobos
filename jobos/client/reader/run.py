@@ -611,7 +611,7 @@ class Worker:
     def _pass(self, current: pairing.Pairing, switched: Switch) -> None:
         """Make one pass, keep what it was, and tell the log what is new."""
         if self.browser is None:
-            self.api = Api(current.server, current.token)
+            self.api = Api.of(self.dirs, current)
             self.browser = self.browser_for(str(current.job.get("slug", "")))
         began = self.clock.monotonic()
         try:

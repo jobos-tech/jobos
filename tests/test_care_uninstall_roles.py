@@ -80,7 +80,8 @@ class Leaving(Steps):
             with self.subTest(answer=answer), self.answers(answer) as asked:
                 self.paired()
                 report = self.report()
-                asked.assert_called_once_with("http://192.0.2.10:8760", TOKEN)
+                [call] = asked.call_args_list
+                self.assertEqual(call.args, ("http://192.0.2.10:8760", TOKEN))
                 self.assertTrue(self.left)
                 self.assertIsNone(pairing.load(self.dirs))
                 self.assertFalse(pairing.paired_flag(self.dirs).exists())
@@ -580,8 +581,7 @@ class Keeping(Steps):
             self.assertEqual((client_run.deliver_the_rest(self.dirs), loop.step()), (None, 15.0))
             loop.close()
 
-        with mock.patch.object(api, "Api", side_effect=AssertionError("a server is asked")), \
-                mock.patch.object(client_run, "Api", side_effect=AssertionError("as well")):
+        with mock.patch.object(api.Api, "of", side_effect=AssertionError("a server is asked")):
             self.assertEqual(self.ends(ending=passes), set())
         self.assertEqual((self.kept, client_run.ring_is_kept(self.dirs)), ([True], False))
         self.assertEqual(self.there(), self.before)
@@ -649,7 +649,7 @@ class Keeping(Steps):
             self.assertIsNone(client_run.deliver_the_rest(self.dirs))
             return []
 
-        def leave(*_):
+        def leave(*_, **more):
             order.append("told")
             return api.TOLD
 

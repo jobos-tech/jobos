@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from jobos import autostart, files, paths, ring
+from jobos import autostart, files, paths, proof, ring
 from jobos.client import deletions, pairing, run
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.reader import run as reader_run
@@ -92,7 +92,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
         undeleted = [] if keep_list else deletions.ask_before_leaving(dirs, known)
         if before_it_ends is not None:
             before_it_ends()
-        server = None if known is None else Api.leave(known.server, known.token)
+        server = None if known is None else Api.leave(
+            known.server, known.token, own=proof.of_pairing(dirs, known.client))
         # Why recordings may stay behind is noted of this pairing, and is read before it goes.
         still = None if known is None else run.standstill(dirs, known)
         pairing.clear(dirs)

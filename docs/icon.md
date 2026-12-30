@@ -112,8 +112,9 @@ When no recorder runs, `Start recording` stands above `Pause`. It starts the rec
 every login, as `jobos client autostart on` does. Where macOS or a desktop on Wayland does not let
 JobOS record the screen, `Allow it now` has it ask you, as `jobos client allow` does.
 
-If the server does not answer, a second line says since when. JobOS goes on recording then, and
-sends what waits on this computer once the server is back. If the server refuses the recordings, the
+If the server does not answer, a second line says since when, and whether another program answers in
+the place of a server on this computer. JobOS goes on recording then, and sends what waits on this
+computer once the server is back. If the server refuses the recordings, the
 line gives its reason. A server on your own computer refuses them while fewer than 5 gigabytes are
 free there. That is the moment to make room, because with less than about 2 the recording stops as
 well.

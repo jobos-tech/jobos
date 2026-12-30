@@ -282,7 +282,10 @@ Each step of the setup is a command of its own. With the server and the recorder
    computer's clock, and when the recorder tries again: `The server at http://192.0.2.10:8760 has
    not answered since 2026-03-14 10:20. What is recorded waits in the ring until it does, and the
    recorder tries again at 2026-03-14 10:26.` It tries at least every minute, so a server that is
-   back is known to be there within one. Where the server answers and refuses, as one whose disk
+   back is known to be there within one. Where another program has the port of a server on this
+   computer, the line begins with `Another program answers in the place of the server at
+   http://127.0.0.1:8760 and is sent nothing.` End that program, or give the server another port and
+   pair the computer anew. Where the server answers and refuses, as one whose disk
    has too little room, the line gives the server's own words: `The server at
    http://192.0.2.10:8760 has refused the recordings since 2026-03-14 10:20 and says: the server
    takes this recording when there is more room: 3.1 GB are free on its disk, and it keeps 5 GB

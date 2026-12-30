@@ -87,22 +87,29 @@ class StandIn:
     method and the path, answers in the same way every request that is neither the question
     nor `GET /v1/health`. Without it such a request is answered `200 {"ok": true}`.
 
+    With `keeps` a connection stays open after an answer, as one of the server does.
+
     `asked` holds every request: the method, the path, and the headers by their names in
     lower case. `nonces` holds the nonce of every question.
     """
 
-    def __init__(self, test, answers, other=None, bound=("127.0.0.1", 0)):
+    def __init__(self, test, answers, other=None, bound=("127.0.0.1", 0), keeps=False):
         self.answers = answers
         self.other = other or (lambda method, path: (200, {"ok": True}))
         self.asked, self.nonces = [], []
         stand_in = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1" if keeps else "HTTP/1.0"
+
             def do_GET(self):
                 stand_in.reply(self, "GET")
 
             def do_POST(self):
                 stand_in.reply(self, "POST")
+
+            def do_PUT(self):
+                stand_in.reply(self, "PUT")
 
             def log_message(self, format, *args):
                 pass

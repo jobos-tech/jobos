@@ -410,7 +410,7 @@ class TwoComputers(unittest.TestCase):
     def test_a_server_that_cannot_be_told_of_it_is_said_to_list_the_computer_still(self):
         asked = []
 
-        def not_told(server, token):
+        def not_told(server, token, **more):
             asked.append((server, token))
             return client_api.NOT_TOLD
 
@@ -431,7 +431,7 @@ class TwoComputers(unittest.TestCase):
     def test_a_server_that_no_longer_knows_a_pairing_it_just_made_is_said_so(self):
         """Joining reads the server's answer as leaving does."""
         with mock.patch.object(client_cli.Api, "leave",
-                               lambda server, token: client_api.NOT_KNOWN):
+                               lambda server, token, **more: client_api.NOT_KNOWN):
             code, out, err, made = self.join_that_cannot_set_aside()
             self.assertEqual(code, 1)
             self.assertTrue(err.rstrip().endswith(
@@ -499,7 +499,7 @@ class TwoComputers(unittest.TestCase):
     def test_a_server_that_cannot_be_told_of_a_pairing_that_was_not_saved_is_said_so(self):
         asked = []
 
-        def not_told(server, token):
+        def not_told(server, token, **more):
             asked.append((server, token))
             return client_api.NOT_TOLD
 

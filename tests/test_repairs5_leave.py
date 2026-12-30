@@ -216,8 +216,8 @@ class BesideARecorder(Leaving):
             done.wait(30)
             return asks(*arguments)
 
-        def does_and_stands(*arguments):
-            answer = does(*arguments)
+        def does_and_stands(*arguments, **words):
+            answer = does(*arguments, **words)
             done.set()
             self.assertTrue(over.wait(30), "the pass does not end")
             return answer
