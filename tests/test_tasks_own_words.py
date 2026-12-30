@@ -54,7 +54,7 @@ class WritingCase(StatesCase):
 
 class InHisOwnWords(WritingCase):
     def test_his_own_words_set_aside_what_waited_in_a_chat_of_two(self):
-        for number, state in enumerate(("new", "working", "ready", "yours"), 1):
+        for number, state in enumerate(("new", "working", "yours", "ready"), 1):
             task = self.filed(number, COUNT)
             self.tasks.draft("acme", task, "The returns are counted apart from Monday on.")
             self.put(task, state)
@@ -68,6 +68,51 @@ class InHisOwnWords(WritingCase):
                              ({"sent": own(50)["sent"], "text": "sure, later today"}, None,
                               "nobody"))
         self.assertEqual(self.tasks.aside("acme"), {"own_words": 4})
+
+    def test_a_reply_that_is_ready_stays_where_something_else_was_asked_since(self):
+        """What he writes is taken for the answer to that, and the reply that JobOS told him of
+        would be off the list without a word."""
+        self.drafted(5, "The returns are counted apart from Monday on.")
+        self.deliver(read(said(60_000, INVOICE), own(60_001, "It was paid on Monday.")))
+        self.assertEqual(self.stands(5, 60_000), [("ready", None), ("aside", "own_words")])
+        self.deliver(read(own(60_002, "And one thing more: the plan is done.")))
+        self.assertEqual(self.stands(5), [("ready", None)])
+
+    def test_what_is_nothing_else_that_was_asked(self):
+        """What has a word or two, what its author deleted, and what came after his answer."""
+        reply = "The returns are counted apart from Monday on."
+        for number, since in enumerate((
+                [said(60_000, "Thanks!")],
+                [said(60_000, INVOICE), {**said(60_000, ""), "author": "", "gone": True}],
+                [said(60_002, INVOICE)]), 1):
+            with self.subTest(text=since[0]["text"], number=number):
+                chat = f"19:{number}@thread.v2"
+                self.deliver(read(said(5, COUNT), chat=chat))
+                self.tasks.draft("acme", self.task(5, chat)["id"], reply)
+                for message in since:
+                    self.deliver(read(message, chat=chat))
+                self.deliver(read(own(60_001, "It did not."), chat=chat))
+                self.assertEqual(self.task(5, chat)["why"], "own_words")
+
+    def test_nor_in_a_group_what_is_for_others_or_somebody_else_asked(self):
+        self.group(said(1, "Hello."))
+        for number, asked in ((5, "Ada Example, " + INVOICE), (7, "User Name, " + INVOICE)):
+            with self.subTest(asked=asked):
+                self.group(said(number, "User Name, " + COUNT))
+                self.tasks.draft("acme", self.task(number)["id"], "It is counted apart.")
+                self.group(said(60_000 + number, asked,
+                                author="Ben Sample" if number == 5 else "Ada Example"),
+                           own(60_001 + number, "It did not.", quote="Ben Sample\n14:03\nUser"))
+                self.assertEqual(self.stands(number), [("aside", "own_words")])
+
+    def test_what_the_same_reply_answers_is_nothing_else_that_was_asked(self):
+        first = self.drafted(5, "It is counted apart, and the invoice was paid.")
+        self.deliver(read(said(60_000, INVOICE)))
+        with self.tasks._write() as db:
+            self.tasks.join(db, first, [self.task(60_000)["id"]], self.clock.now)
+            self.tasks.put(db, first, "ready", self.clock.now)
+        self.deliver(read(own(60_001, "Yes to both.")))
+        self.assertEqual(self.stands(5), [("aside", "own_words")])
 
     def test_what_comes_after_his_message_waits(self):
         self.deliver(read(said(5, COUNT), own(6, "sure"), said(7, INVOICE)))
@@ -306,13 +351,14 @@ class WhatStays(WritingCase):
 class HisMessageIsGone(WritingCase):
     def test_what_it_had_set_aside_is_what_it_was(self):
         words = "The returns are counted apart from Monday on."
+        self.deliver(read(said(4, INVOICE)))
         ready = self.drafted(5, words)
-        self.deliver(read(said(6, INVOICE), own(60_000, "Wrong chat, sorry.")))
-        self.assertEqual(self.stands(5, 6), [("aside", "own_words")] * 2)
+        self.deliver(read(own(60_000, "Wrong chat, sorry.")))
+        self.assertEqual(self.stands(5, 4), [("aside", "own_words")] * 2)
         self.clock.now += 60
         answer = self.deliver(read({**own(60_000, ""), "author": "", "gone": True}))
         self.assertEqual(answer["closed"], 0)
-        self.assertEqual(self.stands(5, 6), [("ready", None), ("new", None)])
+        self.assertEqual(self.stands(5, 4), [("ready", None), ("new", None)])
         shown = self.tasks.task("acme", ready)
         self.assertEqual((shown["draft"], shown["own"]), (words, None))
         self.assertEqual((shown["drafts"][0]["state"], shown["drafts"][0]["replaced"]),

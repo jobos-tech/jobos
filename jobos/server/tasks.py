@@ -52,7 +52,8 @@ A message that is no draft closes the task whose message it quotes, whether that
 or not. Any other can still be an answer, and the tasks that it can answer are set aside as
 `own_words`. That is a guess, and is said as one: the task names the message, and the person brings
 it back with one word. A task with something left to do, one in which the person waits for somebody
-else and one that they brought back stay whatever they write.
+else and one that they brought back stay whatever they write. So does a reply that is ready where
+the same person asked something else since.
 
 A reader keeps nothing itself but its switch. Before each pass it asks for a plan: from which
 moment on a message is work, what the server knows of each conversation, and in which
@@ -818,9 +819,10 @@ class Tasks:
         whatever waits for a reply in a chat of two people, and in a group what somebody asked
         whom it quotes, or who wrote directly before it where it quotes nobody. Those are set
         aside, and name the message. None of it touches a task in which the person waits for
-        somebody else, or one that they brought back. A task that is part of another one goes
-        with that one, unless the message quotes it. With `only` it touches none but the tasks of
-        these numbers.
+        somebody else, or one that they brought back. A reply that is ready stays where who asked
+        for it asked something else since: the message is taken for the answer to that. A task that
+        is part of another one goes with that one, unless the message quotes it. With `only` it
+        touches none but the tasks of these numbers.
         """
         tasks = db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
                            "AND conversation = ? AND message < ? "
@@ -843,7 +845,8 @@ class Tasks:
             else:
                 to = before is not None and before["author"] == task["author"]
             if task["state"] == "aside" or task["part_of"] is not None \
-                    or not (to or addressing.two(chat, task["author"])):
+                    or not (to or addressing.two(chat, task["author"])) \
+                    or task["state"] == "ready" and self._asked_since(db, task, message["id"]):
                 continue
             if task["to_do"]:
                 self.put(db, task["id"], "yours", at)
@@ -851,6 +854,17 @@ class Tasks:
                 self.put(db, task["id"], "aside", at, why="own_words",
                          own_message=message["id"], was=task["state"])
         return 0
+
+    def _asked_since(self, db, task: sqlite3.Row, until: str) -> bool:
+        """Whether the author of a task's message asked something else in that conversation after it
+        and before the message `until`. What the reply to the task answers as well is nothing
+        else."""
+        return db.execute(
+            "SELECT 1 FROM tasks WHERE job = ? AND source = ? AND conversation = ? AND author = ? "
+            "AND message > ? AND message < ? AND part_of IS NOT ? AND (why IS NULL "
+            "OR why NOT IN ('short', 'not_named', 'gone')) LIMIT 1",
+            (task["job"], task["source"], task["conversation"], task["author"], task["message"],
+             until, task["id"])).fetchone() is not None
 
     def _heard(self, db, job: str, message: dict, at: float) -> None:
         """Give the person back what waits for the author of a message that is new, in whatever

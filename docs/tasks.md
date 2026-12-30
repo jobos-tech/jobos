@@ -259,7 +259,8 @@ JobOS sets a message aside for one of three reasons:
 - **You answered in your own words.** You wrote in the chat after the message: with one other person
   whatever it was, and in a group directly after the one who asked, or with a quote of them. This is
   a guess, because what you wrote can be about something else. So your words stand beside the
-  message.
+  message. A reply that is ready stays on the list where the same person asked something else after
+  it: what you wrote is taken for the answer to that.
 
 ```
 jobos server tasks acme --state aside

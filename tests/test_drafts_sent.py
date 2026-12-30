@@ -79,13 +79,15 @@ class Choices(SentCase):
         self.assertEqual(self.replies(task), [("Thursday", "superseded"), ("Friday", "superseded")])
 
     def test_two_replies_to_two_tasks_that_a_message_carries_alike_are_neither(self):
-        """Nobody can tell which of the two it was, so both only go aside."""
+        """Nobody can tell which of the two it was, so neither counts as sent. It is taken for the
+        answer to what was asked last, and the other reply stays."""
         first, second = self.filed(5), self.filed(6, SOUTH)
         for task in (first, second):
             self.settle(task)
         self.sends(REPLY)
-        self.assertEqual(self.stands(first, second), [("aside", "own_words")] * 2)
-        self.assertEqual(self.replies(first), [("", "superseded")])
+        self.assertEqual(self.stands(first, second), [("ready", None), ("aside", "own_words")])
+        self.assertEqual(self.replies(first) + self.replies(second),
+                         [("", "ready"), ("", "superseded")])
 
 
 class WhatIsLeft(SentCase):
@@ -135,7 +137,7 @@ class WhatIsLeft(SentCase):
             db.execute("UPDATE drafts SET text = '', gone_at = 1.0")
         for text in ("", "\U0001f44d", "I look into it."):
             self.sends(text)
-        self.assertEqual(self.replies(task), [("", "superseded")])
+        self.assertEqual(self.replies(task), [("", "ready")])
 
 
 class Waiting(SentCase):
