@@ -1,5 +1,6 @@
 /* The view of a job's settings: the time zone of its times, the job in one line, what the person is
-   called there, and what the agents may do. Under them stands what was changed of the job.
+   called there, how they write, and what the agents may do. Under them stands what was changed of
+   the job.
 
    What a setting may be, what is said of a wrong one and which of them are switches is the server's
    to know (`jobos.server.job_settings`). So what was typed is sent as it was typed, and this file
@@ -23,7 +24,10 @@ const TEXTS = [
   { name: "person", label: "Your name",
     about: "The agent reads it when a chat begins, and takes any other name for another person." },
   { name: "others", label: "Other names that colleagues use",
-    about: "What colleagues call you beside your name, so that the agent knows you by it." }
+    about: "What colleagues call you beside your name, so that the agent knows you by it." },
+  { name: "style", label: "How you write",
+    about: "In your words, on one line of 500 characters, such as: short, no greeting, English " +
+      "also to Germans. Your agent goes by it before anything else." }
 ];
 
 /* What was changed, in the words of `jobos server changes`, which has the name of the thing in the

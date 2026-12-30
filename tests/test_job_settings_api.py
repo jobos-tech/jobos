@@ -152,7 +152,7 @@ class Saving(SettingsCase):
                 ("others", ["Sam", "Sam"], "Sam is among the other names twice"),
                 ("others", "Sam", "the other names are a list of texts"),
                 ("color", "red", "there is no setting color; there are zone, description, person, "
-                                 "others, read_meetings, name_work, agent_pictures")):
+                                 "others, style, read_meetings, name_work, agent_pictures")):
             with self.subTest(name=name, value=value):
                 answer = self.unsaved((400, "bad_setting"), {"description": "A job", name: value})
                 self.assertEqual(answer, {"error": "bad_setting", "message": sentence})

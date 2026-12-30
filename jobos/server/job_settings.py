@@ -1,5 +1,5 @@
-"""What a person set for a job: the time zone of its times, the job in one line, and what the person
-is called there.
+"""What a person set for a job: the time zone of its times, the job in one line, what the person is
+called there and how they write.
 
 `KINDS` has an entry for each setting and is the one place that knows them. The command, the
 requests of the page and the record of changes take the words, the option and the rule of a setting
@@ -113,6 +113,9 @@ KINDS = {
                    "person."),
     "others": Kind("the other names", "--also", [], _others,
                    "What colleagues call you beside your name, so that the agent knows you by it."),
+    "style": Kind("how you write", "--style", "", partial(_line, "how you write", 500),
+                  "In your words, on one line of 500 characters, such as: short, no greeting, "
+                  "English also to Germans. Your agent goes by it before anything else."),
     "read_meetings": Kind(
         "the reading of meetings for statements", "--read-meetings", False, bool,
         "The daily pass then reads each new meeting of this job that lasts two hours at most for "

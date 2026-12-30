@@ -24,6 +24,8 @@ _TAKES = {
     "person": ("NAME", "the name of the person whose job it is"),
     "others": ("NAME", "another name that colleagues use for that person. It can be given more "
                        "than once, and the names that are given replace those that were there"),
+    "style": ("TEXT", "how you write, in your words on one line, such as: short, no greeting. The "
+                      "agent goes by it when it drafts a reply"),
 }
 """What the option of a setting takes, unless the setting is on or off, and what it is for."""
 

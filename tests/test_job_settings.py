@@ -16,7 +16,7 @@ from jobos.server.refused import Refused
 from jobos.server.store import SCHEMA, Store
 from tests.test_server_tasks import Clock
 
-NONE = {"zone": None, "description": "", "person": "", "others": []}
+NONE = {"zone": None, "description": "", "person": "", "others": [], "style": ""}
 SET = {"zone": "Nowhere/Town", "description": "A made-up job", "person": "Sam Example",
        "others": ["Sam", "S. Example"]}
 
@@ -194,7 +194,8 @@ class WhatIsRefused(SettingsCase):
                                      f"{whose} is one line without control characters")
         for name, most, whose in (("description", 200, "the description"),
                                   ("person", 60, "your name"),
-                                  ("others", 60, "one of the other names")):
+                                  ("others", 60, "one of the other names"),
+                                  ("style", 500, "how you write")):
             with self.subTest(name=name):
                 for count in (most + 1, most + 40):
                     text = "x" * count
@@ -226,7 +227,8 @@ class WhatIsRefused(SettingsCase):
         for name in ("name", "Zone", ""):
             self.refused({"person": "Sam", name: None}, f"there is no setting {name}; there are "
                                                         "zone, description, person, others, "
-                                                        "read_meetings, name_work, agent_pictures")
+                                                        "style, read_meetings, name_work, "
+                                                        "agent_pictures")
 
 
 class FromAnOlderRevision(SettingsCase):
@@ -403,8 +405,8 @@ class TheWordsOfASetting(unittest.TestCase):
             self.assertEqual(len(set(said)), len(KINDS), said)
         self.assertEqual({name: kind.option for name, kind in KINDS.items()}, {
             "zone": "--zone", "description": "--description", "person": "--person",
-            "others": "--also", "read_meetings": "--read-meetings", "name_work": "--name-work",
-            "agent_pictures": "--agent-pictures"})
+            "others": "--also", "style": "--style", "read_meetings": "--read-meetings",
+            "name_work": "--name-work", "agent_pictures": "--agent-pictures"})
         self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, UNSET)
         self.assertEqual([name for name, kind in KINDS.items() if kind.switch],
                          ["read_meetings", "name_work", "agent_pictures"])
@@ -424,6 +426,12 @@ class TheWordsOfASetting(unittest.TestCase):
             "The daily pass then says which pieces of work the day went to, and the view Work and "
             "your agent have their hours. It reads the words of your screens for that, as it does "
             "for the record of the day, and takes a little more of your agent's model."))
+
+    def test_the_sentence_about_how_the_person_writes_gives_an_example(self):
+        self.assertEqual((KINDS["style"].words, KINDS["style"].about), (
+            "how you write",
+            "In your words, on one line of 500 characters, such as: short, no greeting, English "
+            "also to Germans. Your agent goes by it before anything else."))
 
     def test_the_sentence_about_the_pictures_says_what_an_agent_still_gets(self):
         self.assertEqual((KINDS["agent_pictures"].words, KINDS["agent_pictures"].about), (

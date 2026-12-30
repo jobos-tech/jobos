@@ -358,12 +358,16 @@ class Files(unittest.TestCase):
                                                self.script.index("/* Asking the server */")])
 
     def test_the_script_puts_nothing_into_the_page_as_markup(self):
+        # One setting of a job is called so. Nowhere else may the script name that attribute.
+        setting = '{ name: "style", label: "How you write",'
+        self.assertEqual(self.script.count(setting), 1)
+        script = self.script.replace(setting, "")
         for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write",
                        "DOMParser", "createContextualFragment", "eval(", "Function(",
                        "srcdoc", "cssText", '"style"', ".style.", "setTimeout(\"",
                        "javascript:"):
             with self.subTest(markup=markup):
-                self.assertNotIn(markup, self.script)
+                self.assertNotIn(markup, script)
         self.assertIn("element.textContent = text;", self.script)
 
     def test_the_script_writes_what_a_button_names_to_the_clipboard_and_reads_nothing_from_it(

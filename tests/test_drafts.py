@@ -519,6 +519,12 @@ class ForAChat(RepliesCase):
         self.assertEqual([one["text"] for one in given["tasks"]], [ASKED])
         self.assertRegex(given["seen"], r"\A1798000000005\.[0-9a-f]{12}\Z")
 
+    def test_how_the_person_writes_is_given_in_their_own_words(self):
+        task = self.filed()
+        self.assertEqual(self.for_chat(task)["style"], "")
+        self.store.job_settings.change("acme", {"style": "short, no greeting"}, "command")
+        self.assertEqual(self.for_chat(task)["style"], "short, no greeting")
+
     def test_a_reply_that_does_not_await_the_person_is_not_given(self):
         task = self.filed()
         self.settle(task)

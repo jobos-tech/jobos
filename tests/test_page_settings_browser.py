@@ -697,6 +697,7 @@ class InSettings(Settled):
 
     ZONE, LINE, NAME, OTHERS = ("Time zone", "Description", "Your name",
                                 "Other names that colleagues use")
+    STYLE = "How you write"
 
 
 MARKUP = "<b>Stock</b> & <i>more</i>"
@@ -777,12 +778,13 @@ class SettingsShown(InSettings):
                          ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
         self.assertEqual(list(view["fields"].items()), [
             (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
-            (self.OTHERS, "Sam\nS. Example"), (BOX, False), (NAMES, False), (SHOWN, True)])
+            (self.OTHERS, "Sam\nS. Example"), (self.STYLE, ""), (BOX, False), (NAMES, False),
+            (SHOWN, True)])
         for name, (label, about, *_) in zip(KINDS, self.seen["about"], strict=True):
             with self.subTest(setting=name):
                 self.assertTrue(about.startswith(KINDS[name].about), about)
         self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
-                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 3)
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 4)
 
     def test_a_value_with_markup_in_it_is_shown_as_text(self):
         self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
@@ -820,8 +822,8 @@ class SettingsShown(InSettings):
         offer = "Use this browser's zone, UTC"
         self.assertEqual(self.seen["view"]["buttons"], ["Save"])
         self.assertEqual(self.seen["none"]["fields"], {
-            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS), ""), BOX: False,
-            NAMES: False, SHOWN: True})
+            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE), ""),
+            BOX: False, NAMES: False, SHOWN: True})
         self.assertEqual(self.seen["none"]["buttons"], [offer, "Save"])
         view, place = self.seen["offered"]
         self.assertEqual((view["fields"][self.ZONE], view["buttons"]), ("UTC", ["Save"]))
@@ -884,12 +886,13 @@ class SettingsSaved(InSettings):
             "others": ["Sam", "  S. Example "]}})
         self.assertEqual(self.seen["there"]["settings"], {
             "zone": NOBODYS_ZONE, "description": "Stock of the shelves", "person": "",
-            "others": ["Sam", "S. Example"]})
+            "others": ["Sam", "S. Example"], "style": ""})
 
     def test_the_fields_have_what_the_server_keeps(self):
         self.assertEqual(self.seen["more"]["fields"], {
             self.ZONE: NOBODYS_ZONE, self.LINE: "Stock of the shelves", self.NAME: "",
-            self.OTHERS: "Sam\nS. Example", BOX: False, NAMES: False, SHOWN: True})
+            self.OTHERS: "Sam\nS. Example", self.STYLE: "", BOX: False, NAMES: False,
+            SHOWN: True})
 
     def test_the_button_says_for_two_seconds_that_it_has_saved(self):
         self.assertEqual([(self.seen[name]["buttons"][-1], self.seen[name]["aloud"])
@@ -1028,7 +1031,8 @@ class SettingsRefused(InSettings):
         self.assertEqual([one["settings"] for one in self.seen["refused sent"]],
                          [{"others": list("ABCDEF")}, {"others": ["Sam"] * 2},
                           {"description": "x" * 240}])
-        self.assertEqual(self.seen["unchanged"]["settings"], {"zone": None, **self.SET})
+        self.assertEqual(self.seen["unchanged"]["settings"],
+                         {"zone": None, "style": "", **self.SET})
 
     def test_a_save_from_an_older_revision_changes_nothing_and_gives_what_is_there(self):
         """With two tabs. A field in which nothing was typed takes what the other tab saved, and the
@@ -1038,6 +1042,7 @@ class SettingsRefused(InSettings):
         self.assertEqual((self.seen["tab"], view["trouble"]), (200, [CHANGED_SINCE]))
         self.assertEqual(view["fields"], {self.ZONE: "UTC", self.LINE: "Typed here",
                                           self.NAME: "Sam Sample", self.OTHERS: "Sam",
+                                          self.STYLE: "",
                                           BOX: False, NAMES: False, SHOWN: True})
         self.assertEqual(self.seen["held"]["settings"]["description"], "From the other tab")
         self.assertEqual(view["clock"], "Times are acme's clock (UTC).")
@@ -1189,8 +1194,8 @@ class SettingsTyped(InSettings):
     def test_what_was_typed_for_one_job_is_not_there_for_another(self):
         """Nor for the first one when it is chosen again."""
         self.assertEqual(self.seen["other"]["fields"], {
-            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS), ""), BOX: False,
-            NAMES: False, SHOWN: True})
+            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE), ""),
+            BOX: False, NAMES: False, SHOWN: True})
         self.assertEqual((self.seen["first"]["fields"][self.LINE], self.seen["first"]["trouble"]),
                          ("Sent", []))
 
@@ -1265,11 +1270,13 @@ class SettingsOfAPageThatOnlyReads(InSettings):
     def test_the_settings_stand_there_as_text_and_there_is_no_control(self):
         """A setting that the job has not is said to be not set."""
         for slug, values in (
-                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "on", "off", "on"]),
-                ("anew", ["UTC", MARKUP, "not set", "not set", "on", "off", "on"]),
-                ("globex", ["not set"] * 4 + ["off", "off", "on"])):
+                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "not set", "on",
+                          "off", "on"]),
+                ("anew", ["UTC", MARKUP, "not set", "not set", "not set", "on", "off", "on"]),
+                ("globex", ["not set"] * 5 + ["off", "off", "on"])):
             seen = self.seen[slug]
-            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, BOX, NAMES, SHOWN)
+            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE, BOX, NAMES,
+                     SHOWN)
             with self.subTest(job=slug):
                 self.assertEqual([one[:2] for one in seen["settings"]],
                                  [list(one) for one in zip(names, values, strict=True)])
