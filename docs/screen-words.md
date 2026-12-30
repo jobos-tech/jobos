@@ -294,9 +294,10 @@ goes](privacy.md#what-is-recorded-and-where-it-goes)).
 The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of plain pages of text
 that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
 start, a deletion ended the reading of its recording, and the pictures of the places that a search
-found were those that had been read. `rapidocr` has read pictures on Debian 13 that were made for
-it, and nothing yet for a server. Not tried yet: a real screen and a whole day of it, macOS and
-Windows, the line that installs a recognizer beside an installed JobOS, and what the reading takes
-of the processor and of the disk over a day. [The words on the
+found were those that had been read. On Debian 13 with Xfce `rapidocr` was installed beside JobOS by
+the line above and read half an hour of a recorded desktop for a server in five minutes. The search
+led to a word on it at the right second, and found nothing of a time that had been deleted. Not
+tried yet: a whole day of a real screen, macOS and Windows, and what the reading takes of the
+processor and of the disk over a day. [The words on the
 screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.

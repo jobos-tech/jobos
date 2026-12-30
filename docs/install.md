@@ -121,7 +121,8 @@ uv tool install --python 3.13 ./jobos
 
 Neither way installs the programs the recorder works through. Those come from the system:
 
-- **Debian and Ubuntu, X11:** `sudo apt install ffmpeg pulseaudio-utils x11-utils`
+- **Debian and Ubuntu, X11:** `sudo apt install ffmpeg pulseaudio-utils x11-utils python3-gi`. The
+  last one is for JobOS's icon.
 - **Debian and Ubuntu, Wayland:** `sudo apt install ffmpeg pulseaudio-utils gstreamer1.0-tools
   gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`. A GNOME desktop has most of these already.

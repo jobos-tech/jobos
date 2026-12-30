@@ -95,7 +95,9 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
   some minutes before those that you chose can go with them. It cannot be undone.
 - **Open the page of today** opens the server's page in your browser, at the timeline of today. The
   server shows its page only to a browser on its own computer. If your recordings go to another
-  computer, the menu names that one in the place of this item.
+  computer, the menu names that one in the place of this item. On a computer that other people have
+  accounts on, run `jobos server page` instead and paste the address: a browser that is started with
+  an address shows it to the other accounts until the page has used it.
 
 Behind `What is left out`:
 

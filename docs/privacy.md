@@ -664,9 +664,9 @@ seconds before the command to one second after it, were kept, and the other thre
 went on by itself. The other forms of the command have not been tried there.
 
 The words of the screens in a deleted stretch, recordings of an earlier day and a server with
-several computers have not been tried, and neither has the command on Windows, where another
-program can have a recording open. With Xfce, on Debian 13, both commands were tried before their
-last changes and not since.
+several computers have not been tried. On Windows 11 only the last five minutes have been deleted,
+from [the icon's menu](icon.md), and never while another program had a recording open. With Xfce, on
+Debian 13, both commands were tried before their last changes and not since.
 
 ## What JobOS asks GitHub
 
