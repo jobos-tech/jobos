@@ -167,7 +167,7 @@ the last hours. The first of these that holds is the word:
 Where none of them holds, the computer has no word, and the page says that no recorder runs there.
 So a program that records by itself reports `{"capture": {"gate": "recording"}}` as its `recorder`
 while it does. The words that JobOS knows stand in `docs/capture.md`, under "The gate", `ring_away`
-among them.
+and `disk_full` among them.
 
 Beside that the view Computers shows when the report came, `client.version` as the version of JobOS
 and `waiting` as the number of recordings that wait there to be sent. For a word that the page does
