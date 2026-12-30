@@ -25,8 +25,9 @@ its own, a command of JobOS but for the page, for which this module is the progr
 
 Of how things stand two things alone are kept from one look to the next. One is what the running
 recorder can leave out, which its capture module says and which takes longer to ask for than a file
-to read. The other is how many tasks are the person's: it stays as it was when the menu was opened,
-because some panels draw an open menu anew where one of its items has changed.
+to read. The other is how many tasks are the person's, for as long as the menu can lie open: the
+panels of Linux draw an open menu anew where one of its items has changed, and the number can change
+each minute.
 """
 
 from __future__ import annotations
@@ -66,6 +67,13 @@ the name in it, because Windows signs a notification with the program that gives
 Python."""
 
 
+OPEN_SECONDS = 600
+"""For how long the menu can lie open once a face has said that it opens, where nothing is chosen in
+it. No face says that it was closed, because Xfce's panel does not tell. After that the menu follows
+the number of the tasks again, and does not wait for the next opening: Xfce shows a menu that gets
+an item at that moment in its size of before, with the item behind an arrow."""
+
+
 def _item(text: str, key: str = "", items: tuple | list = ()):
     from jobos.client.icon import Item      # which uses this module itself
 
@@ -81,7 +89,8 @@ class Menu:
                  clock: Callable[[], float] = time.time, system: str = sys.platform):
         self.dirs, self.say, self.clock, self.system = dirs, say, clock, system
         self._can: tuple[object, str, list[str]] | None = None
-        self._count: int | None = None      # of the tasks, when the menu was opened last
+        self._count = 0                     # of the person's tasks, as the menu has it
+        self._opened: float | None = None   # when, until something is chosen, which closes it
         self._names: dict[str, str] = {}
         self._at_work: dict[str, _Program] = {}
 
@@ -93,6 +102,7 @@ class Menu:
         from jobos.client import leave_out
 
         what, _, of = key.partition(" ")
+        self._opened = None
         flag, name = pairing.paused_flag(self.dirs), self._names.get(of, of)
         if what == "pause":
             until = self.clock() + int(of) if of else None
@@ -104,7 +114,8 @@ class Menu:
         elif what == "record":
             self._do(f"JobOS still leaves out {name}", self._record, of)
         elif what == "open":
-            self._count = self._yours(self.clock())
+            self._opened = self.clock()
+            self._count = self._yours(self._opened)
         elif what in FAILED:
             self._do(FAILED[what], self._begin, key)
 
@@ -279,9 +290,10 @@ class Menu:
         """
         if known is None:
             return []
-        count = self._yours(now) if self._count is None else self._count
-        yours = (f"1 task of {known.job.get('slug')} is yours" if count == 1 else
-                 f"{count} tasks of {known.job.get('slug')} are yours")
+        if self._opened is None or not 0 <= now - self._opened < OPEN_SECONDS:
+            self._count = self._yours(now)
+        yours = (f"1 task of {known.job.get('slug')} is yours" if self._count == 1 else
+                 f"{self._count} tasks of {known.job.get('slug')} are yours")
         if self.server(known) is not None:
             items = [_item(yours, "tasks"), _item("Open the page of today", "page")]
         else:
@@ -293,7 +305,7 @@ class Menu:
             items = [_item(f"{yours}. The page opens on {host} with `jobos server page`."),
                      _item(f"The recordings go to {host}. Its page opens there with "
                            "`jobos server page`.")]
-        return items if count else items[1:]
+        return items if self._count else items[1:]
 
     def _yours(self, now: float) -> int:
         """How many tasks are the person's, as the reader of the chats has kept it. No server is

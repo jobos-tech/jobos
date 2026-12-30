@@ -97,7 +97,8 @@ class TheNumber(Case):
 
 
 class WhileItLiesOpen(Case):
-    """A face sends `open` before the menu is seen, and nothing once it is closed."""
+    """A face sends `open` before the menu is seen. No face says that it was closed: Xfce's panel
+    tells it nobody."""
 
     CHANGES = {
         "one more": lambda test: test.plan_says(3),
@@ -122,13 +123,30 @@ class WhileItLiesOpen(Case):
         self.menu.choose("open")
         self.assertEqual(self.last(), f"4 tasks of acme are yours  [tasks]\n{PAGE}")
 
-    def test_a_menu_that_was_never_opened_has_the_number_of_each_moment(self):
-        """A panel that does not say that it opens the menu would else have the number of the
-        moment in which the icon started."""
+    def follows(self, front):
+        """Whether the menu has the number of a plan that says it now."""
+        self.plan_says(front)
+        return self.last() == f"{front} tasks of acme are yours  [tasks]\n{PAGE}"
+
+    def test_a_menu_that_is_closed_has_the_number_of_each_moment(self):
+        """Xfce shows a menu that gets an item in the moment of its opening in the size that it had
+        before, with that item behind an arrow. So the item has to be there before."""
         self.plan_says(0)
         self.assertEqual(self.last(), PAGE)
-        self.plan_says(3)
-        self.assertEqual(self.last(), f"3 tasks of acme are yours  [tasks]\n{PAGE}")
+        self.assertTrue(self.follows(3))
+        self.menu.choose("open")
+        self.assertFalse(self.follows(4))
+        self.menu.choose("pause 300")       # whatever is chosen closes the menu
+        self.assertTrue(self.follows(5))
+
+    def test_after_ten_minutes_it_does_not_lie_open_any_more(self):
+        for passes, follows in ((0, False), (599, False), (600, True), (-1, True)):
+            with self.subTest(passes=passes):
+                self.now = NOW
+                self.plan_says(2)
+                self.menu.choose("open")
+                self.now = NOW + passes
+                self.assertEqual(self.follows(7), follows)
 
     def test_the_face_is_told_nothing_while_the_menu_is_open(self):
         """The whole way through the process: on Linux a panel draws an open menu anew with each
