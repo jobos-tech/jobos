@@ -2633,9 +2633,10 @@ and the agent reads its sentences as they are.
 
 A call is read as a whole before the server is asked for anything of the work. Where something in it
 has the wrong form, or two entries have the same minutes, nothing is written, and the answer names
-the entries by their place. Every change after that is a request of its own, so one can fail when
-others went through: the answer then has under `done` what did. It has ten refusals at the most and
-says how many more there are, and one of them repeats at most 80 characters of an argument.
+the entries by their place. After that each correction and each entry that is taken out is a request
+of its own, and the names together are the last one. So one can fail when others went through: the
+answer then has under `done` what did. An answer has ten refusals at the most and says how many more
+there are, and one of them repeats at most 80 characters of an argument.
 
 In the daily pass the tool also sends what the pass was shown with its words and did not name, and
 no later pass is shown that time again. It does so with each call that has the list of names, and
