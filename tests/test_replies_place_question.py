@@ -216,17 +216,19 @@ class AtTheReader(commands.Case):
 
     def setUp(self):
         super().setUp()
-        self.agents({"home": "/home/you/.hermes/profiles/one", "profile": "one", "job": "acme"},
-                    {"home": "/home/you/.hermes/profiles/two", "profile": "two", "job": "acme"},
-                    {"home": "/home/you/.hermes/profiles/other", "profile": "other",
-                     "job": "globex"})
+        self.agents({"profile": "one", "job": "acme"}, {"profile": "two", "job": "acme"},
+                    {"profile": "other", "job": "globex"})
         self.installed, self.profiles = [], []
         self.enterContext(mock.patch.object(hermes, "_install", self.installed.append))
         self.enterContext(mock.patch.object(hermes, "program", lambda: ["hermes"]))
         self.enterContext(mock.patch.object(hermes, "Hermes", self.hermes))
 
     def agents(self, *agents):
-        files.write_json(hermes.agents_file(self.dirs), list(agents))
+        """The list of the agents. The home of one is a whole path of the system that this runs on,
+        since the list is read without any other."""
+        home = self.dirs.data / "hermes"
+        files.write_json(hermes.agents_file(self.dirs), [
+            {"home": str(home / (agent["profile"] or "default")), **agent} for agent in agents])
 
     def hermes(self, command, profile):
         self.profiles.append(profile)
@@ -251,7 +253,7 @@ class AtTheReader(commands.Case):
     def test_before_it_is_offered_it_prints_neither_the_question_nor_the_line(self):
         self.agents()
         without = self.on(offered=False)
-        self.agents({"home": "/home/you/.hermes", "profile": None, "job": "acme"})
+        self.agents({"profile": None, "job": "acme"})
         reader.switch_file(self.dirs).unlink()
         self.assertEqual(self.on(offered=False), without)
         self.agents()
@@ -288,7 +290,7 @@ class AtTheReader(commands.Case):
         self.assertEqual(self.installed, [])
 
     def test_on_another_computer_one_line_names_the_command(self):
-        self.agents({"home": "/home/you/.hermes", "profile": None, "job": "globex"})
+        self.agents({"profile": None, "job": "globex"})
         self.pairs_with("http://office-server:8760")
         for there in (True, False):
             with self.subTest(there=there):
