@@ -299,7 +299,7 @@ class AsTheCommandPrintsIt(Case):
         self.log_windows()
         self.forget("15:50", "16:20")
         self.assertNotIn("Counts whole", self.same())
-        self.assertNotIn("nobody can say", self.work()["note"])
+        self.assertNotIn("nobody can say", self.work()["note"] or "")
         self.forget("13:20", "15:05")
         self.assertIn("Counts whole, because not all of its words are read: ", self.same())
 

@@ -25,10 +25,11 @@ It goes by whole minutes, so that lengths add up. These are its rules:
 6. A meeting is a stretch of its own, from the minute of its first word to that of its last. Where
    its sound was not made into words, it goes by the times that the records have for it, without the
    minutes that they add on both sides.
-7. What is left is cut where the words on the screen become others (`_borders`), and where they end
-   or begin. So time that is not read yet stands by itself.
+7. What is left is cut where the words become others (`_borders`), and where they end or begin.
+   These are the words on the screen and those in the title of the window that was in front
+   (`_titled`). So time that is not read yet stands by itself where the log does not have it either.
 8. No stretch has more than `Numbers.long` minutes, as far as there are words by which to cut it
-   (`_shortened`).
+   (`_shortened`). There are none where the log alone has them and one window is all that it has.
 9. A day has no more than `Numbers.most` stretches, as far as there are neighbors to put together
    (`_fewer`). What has less than `Numbers.short` minutes and stands alone counts, and is not listed
    as a stretch.
@@ -61,6 +62,9 @@ place at which it is cut."""
 
 _WORD = re.compile(r"[^\W\d_]{3,}")
 """A word that can tell what a screen is about. One of two letters stands on every screen."""
+
+_ENDING = re.compile(r"(?<=\w)\.[a-z][a-z0-9]{1,4}(?!\w)")
+"""The ending of the name of a file, in a title as it is compared."""
 
 _NO_LETTER = re.compile(r"[\W\d_]+")
 
@@ -263,25 +267,53 @@ class _Computer:
         return {minute: picture for minute, (_, picture) in longest.items()}
 
     @cached_property
+    def titles(self) -> dict[int, frozenset[str]]:
+        """The words of the window that stands for each minute by the log. As with the pictures
+        (`shown`) it is the one that was there for the longest time, here in all of its parts,
+        because somebody goes to and fro in a minute. One that was left out has no word."""
+        lasted: dict[int, Counter] = {}
+        known: dict[tuple, frozenset[str]] = {}
+        for window in self.windows:
+            one = window["name"], window["title"]
+            if one not in known:
+                known[one] = _titled(window)
+            for minute, seconds in _touched(window["start"], window["until"]):
+                lasted.setdefault(minute, Counter())[one] += seconds
+        return {minute: known[there.most_common(1)[0][0]] for minute, there in lasted.items()}
+
+    @cached_property
     def words(self) -> dict[int, frozenset[str]]:
-        """The words of each minute, without those of the desktop's own lines, and without the marks
-        in the place of what was left out. Where no other word stands on the screen it has these: on
-        a computer that shows one window all day nothing tells the desktop's lines from those of the
-        window."""
+        """The words of each minute: those of its window by the log (`titles`), and those on the
+        screen, without those of the desktop's own lines, and without the marks in the place of what
+        was left out. Where no other word stands on the screen it has these: on a computer that
+        shows one window all day nothing tells the desktop's lines from those of the window."""
         is_own = digest.desktop(self.pictures)
         known: dict[str, list[str]] = {}    # by the text of a line, as most stand in many pictures
 
-        def of(lines: Iterable[dict]) -> frozenset[str]:
+        def of(lines: Iterable[dict]) -> set[str]:
             found: set[str] = set()
             for line in lines:
                 text = line["text"]
                 if text not in known:
                     known[text] = _WORD.findall(notes.compared(scrub.unmarked(text)))
                 found.update(known[text])
-            return frozenset(found)
+            return found
 
-        return {minute: of(line for line in picture["lines"] if not is_own(line))
-                or of(picture["lines"]) for minute, picture in self.shown.items()}
+        words = {minute: of(line for line in picture["lines"] if not is_own(line))
+                 or of(picture["lines"]) for minute, picture in self.shown.items()}
+        for minute, title in self.titles.items():
+            words.setdefault(minute, set()).update(title)
+        return {minute: frozenset(found) for minute, found in words.items()}
+
+
+def _titled(window: dict) -> frozenset[str]:
+    """The words of a window of the log. They are those of its title, without the name of the
+    application at its end and without the ending of a file: a title has few words, and what stands
+    in every window of a program would make one thing of all that is done there. For the same reason
+    the name of the application counts only where the title has no word, and then as one."""
+    title = notes.compared(scrub.unmarked(digest.bare_title(window)))
+    return frozenset(_WORD.findall(_ENDING.sub("", title))
+                     or filter(None, [notes.compared(window["name"] or "")]))
 
 
 def _touched(begins: float, ends: float) -> Iterator[tuple[int, float]]:
@@ -441,12 +473,12 @@ def _long(minutes: Iterable[int], least: int) -> set[int]:
 def _in_doubt(one: _Computer, computers: list[_Computer], still: int) -> set[int]:
     """The minutes of a computer of which nobody can say whether something happened. Their words are
     not all read, and the log of the windows does not say it either: it does not have half of the
-    minute, or the minute lies in `still` or more in which no computer has another window."""
+    minute, or the minute is one of `still` or more in which no computer has another window."""
     if not (one.windows and one.reading):
         return set(one.reading)
     used = set().union(*(other.used for other in computers))
-    calm = _long(sorted(one.client.keys() - used), still)
     noted = _held([window["start"], window["until"]] for window in one.windows)
+    calm = _long(sorted((one.client.keys() & noted) - used), still)
     return {minute for minute in one.reading if minute in calm or minute not in used | noted}
 
 
@@ -501,10 +533,19 @@ def _divided(run: list[int], speakers: dict[int, _Computer],
     place lies far enough from both ends."""
     if len(run) < 2 * numbers.short:
         return [run]
-    words = {minute: speakers[minute].words.get(minute, frozenset()) for minute in run}
+    nothing: frozenset[str] = frozenset()
+    words = {minute: speakers[minute].words.get(minute, nothing) for minute in run}
     alike = {place: share for place in range(1, len(run))
              if (share := _likeness(run, place, words, numbers.side)) is not None}
-    places = _shortened(_borders(alike, len(run), numbers), alike, len(run), numbers.long)
+
+    def too_long(begins: int, ends: int) -> bool:
+        """Whether a part is one, and has any other word than those of one title."""
+        part = run[begins:ends]
+        return len(part) > numbers.long and any(
+            not words[one] == words[part[0]] == speakers[one].titles.get(one, nothing)
+            for one in part)
+
+    places = _shortened(_borders(alike, len(run), numbers), alike, len(run), too_long)
     return [run[begins:ends] for begins, ends in pairwise([0, *places, len(run)])]
 
 
@@ -537,14 +578,15 @@ def _borders(alike: dict[int, float], length: int, numbers: Numbers) -> list[int
     return sorted(chosen)
 
 
-def _shortened(places: list[int], alike: dict[int, float], length: int, long: int) -> list[int]:
+def _shortened(places: list[int], alike: dict[int, float], length: int,
+               too_long: Callable[[int, int], bool]) -> list[int]:
     """These places in a run and more of them, so that no part of it is too long: such a part is cut
     where it is least alike, and of several such places at the one that is nearest to its middle. A
     part in which nothing is held to each other stays as it is."""
     begun, left = [], list(pairwise([0, *places, length]))
     while left:
         begins, ends = left.pop()
-        within = range(begins + EDGE, ends - EDGE + 1) if ends - begins > long else ()
+        within = range(begins + EDGE, ends - EDGE + 1) if too_long(begins, ends) else ()
         found = [(alike[place], abs(begins + ends - 2 * place), place)
                  for place in within if place in alike]
         if found:

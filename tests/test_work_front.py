@@ -11,7 +11,7 @@ from jobos.server import work_cut
 from jobos.server.work_cut import NUMBERS
 from tests import test_work_cut
 from tests.test_work_cut import (NOTHING, STANDS, T0, asked, by_chance, computer, line, meeting,
-                                 shot, spans)
+                                 shot, spans, words)
 
 
 def window(begins: float, ends: float, title: str | None, name: str = "Writer",
@@ -45,6 +45,12 @@ def unread(minutes: int, client: str = "c_1", **more) -> dict:
     """A computer that was recorded for so many minutes, and of whose screen nobody read a word."""
     return computer((STANDS, minutes), client=client,
                     **{"pictures": [], "unread": spans((0, minutes)), **more})
+
+
+def titled(*parts, **more) -> dict:
+    """A computer of which only the log of its windows is known, with these parts as `fronts` takes
+    them."""
+    return unread(round(sum(minutes for *_, minutes in parts)), windows=fronts(*parts), **more)
 
 
 class Case(test_work_cut.Case):
@@ -114,10 +120,9 @@ class AnotherWindow(Case):
         for picture in one["pictures"][20:40]:
             picture["lines"] = []
         self.assertEqual(self.still(one), [(20, 40)])
-        [found] = self.cut({**one, "windows": [window(0, 20, "rules.md"), left_out(20, 40),
-                                               window(40, 60, "rules.md")]},
-                           numbers=dataclasses.replace(NUMBERS, low=0.0))["stretches"]
-        self.assertEqual((found["minutes"], found["gaps"]), (60, []))
+        found = self.cut({**one, "windows": [window(0, 20, "rules.md"), left_out(20, 40),
+                                             window(40, 60, "rules.md")]})
+        self.assertEqual(sum(part["minutes"] for part in found["stretches"]), 60)
 
     def test_the_log_takes_nothing_away(self):
         """Somebody writes for an hour, and the window and its title stay as they are."""
@@ -201,8 +206,10 @@ class NotRead(Case):
         one = unread(120, meetings=[meeting(50, 70)], windows=self.every(4, 120, begins=60))
         self.assertEqual(self.checked(one), [(0, 55, False), (55, 65, False), (65, 120, True)])
         part = unread(60, windows=self.every(4, 60, begins=30))
-        self.assertEqual(self.checked(part, numbers=dataclasses.replace(NUMBERS, low=0.0)),
-                         [(0, 60, False)], "one of which the log has a part is not known whole")
+        self.assertEqual(self.checked(part), [(0, 30, False), (30, 60, True)])
+        part["windows"] = [one for one in self.every(4, 60) if one["start"] != T0 + 1200]
+        self.assertEqual(self.checked(part), [(0, 60, False)],
+                         "a stretch of which the log has a part is not known as a whole")
 
     def test_the_log_has_a_minute_of_which_it_has_half(self):
         """It says enough of one of which it has less, where another window came in it."""
@@ -221,9 +228,9 @@ class NotRead(Case):
                        pictures=[shot(0, 5, [line("one")]), shot(5, 8, [line("one")])],
                        windows=[window(-5, 0, "ledger"), window(0, 16, "a long page"),
                                 *self.every(4, 24, begins=16)])
-        self.assertFalse(self.checked(one)[-1][-1])
-        one["windows"][1:2] = [window(0, 8, "a long page"), window(8, 16, "ledger")]
-        self.assertTrue(self.checked(one)[-1][-1])
+        self.assertEqual(self.checked(one)[0], (0, 16, False))
+        one["windows"][1:2] = [window(0, 8, "a long page"), window(8, 16, "a long page, once more")]
+        self.assertEqual(self.checked(one)[0], (0, 16, True))
 
     def test_a_window_that_comes_on_another_computer_is_enough(self):
         """Somebody sits at one of the two."""
@@ -244,9 +251,8 @@ class NotRead(Case):
     def test_a_time_that_a_name_covers_in_part_is_in_doubt_as_a_whole(self):
         one = unread(60, windows=[*self.every(4, 20), window(20, 40, "a long page"),
                                   *self.every(4, 60, begins=40)])
-        found = self.cut(one, named=[(25, 40)])["stretches"]
-        self.assertEqual([(part["from"], part["to"], part.get("checked", False))
-                          for part in found], [(0, 25, False), (40, 60, True)])
+        self.assertEqual(self.checked(one, named=[(25, 40)]),
+                         [(0, 20, True), (20, 25, False), (40, 60, True)])
 
     def test_of_a_stretch_that_was_read_nothing_is_said(self):
         one = computer(("a", 40), windows=self.every(4, 40))
@@ -254,6 +260,165 @@ class NotRead(Case):
         call = unread(60, windows=self.every(4, 60), meetings=[meeting(5, 55, said=None)])
         self.assertTrue(all("checked" not in part for part in self.cut(call)["stretches"]
                             if part["meeting"]))
+
+
+RULES = "booking-rules.odt - LibreOffice Writer", "LibreOffice Writer"
+WIKI = "Booking of returns - Wiki \u2014 Mozilla Firefox", "Firefox"
+SHEET = "north-shelves.ods - LibreOffice Calc", "LibreOffice Calc"
+SERVER = "user@testserver: ~", "Terminal"
+NEWS = "Stock service 4.2: what is new \u2014 Mozilla Firefox", "Firefox"
+"""Windows of three things that somebody does: the title of each, and its application."""
+
+
+class TheWordsOfTheTitles(Case):
+    """Where a day is cut of which nobody has read a word."""
+
+    def test_an_editor_and_a_browser_for_one_thing_are_one_stretch(self):
+        for minutes in (0.3, 1, 4):
+            parts = [(*of, minutes * times) for _ in range(int(15 / minutes))
+                     for of, times in ((RULES, 3), (WIKI, 1))]
+            with self.subTest(minutes=minutes):
+                self.assertEqual(len(self.times(titled(*parts))), 1)
+
+    def test_three_things_one_after_the_other_are_three(self):
+        one = titled(*[(*RULES, 4), (*WIKI, 1)] * 5, (*SHEET, 30), *[(*SERVER, 3), (*NEWS, 2)] * 4)
+        self.assertEqual(self.times(one), [(0, 25, 25), (25, 55, 30), (55, 75, 20)])
+
+    def test_one_window_all_day_is_one_stretch(self):
+        """An hour of it would have nothing by which to tell it from the next one."""
+        self.assertEqual(self.times(titled((*RULES, 480))), [(0, 480, 480)])
+        counts = [("Page 7", "Viewer", 30), ("Page 8", "Viewer", 50)]
+        self.assertEqual(self.times(titled(*counts)), [(0, 80, 80)])
+
+    def test_a_day_between_two_windows_comes_in_pieces_of_an_hour_at_the_most(self):
+        for editor, browser in ((4, 2), (50, 3)):
+            parts = [(*RULES, editor), (*WIKI, browser)] * (480 // (editor + browser))
+            with self.subTest(editor=editor):
+                found = self.times(titled(*parts))
+                self.assertGreaterEqual(len(found), 8)
+                self.assertLessEqual(max(minutes for *_, minutes in found), 60)
+
+    def test_a_long_one_is_cut_where_its_titles_are_least_alike(self):
+        one = titled(("north wall paint", "Notes", 35), ("north wall tiles", "Notes", 45))
+        self.assertEqual(self.times(one), [(0, 35, 35), (35, 80, 45)])
+        self.assertEqual(len(self.times(titled(("north wall paint", "Notes", 30),
+                                               ("north wall tiles", "Notes", 30)))), 1)
+
+    def test_one_window_on_a_screen_that_was_read_is_cut_as_it_is_without_a_log(self):
+        """Its hours have words of their own."""
+        one = computer(("a", 90), windows=[window(0, 90, *RULES)])
+        self.assertEqual(self.times(one), self.times({**one, "windows": []}))
+        self.assertEqual(len(self.times(one)), 2)
+        half = {**one, "pictures": one["pictures"][:5], "unread": spans((5, 90))}
+        self.assertEqual(len(self.times(half)), 2, "also where a part of it was read")
+
+    def test_two_hundred_changes_of_a_window_in_an_hour(self):
+        rng = random.Random(7)
+        one = titled(*((*rng.choice([RULES, WIKI]), 0.3) for _ in range(200)))
+        self.assertEqual(self.times(one), [(0, 60, 60)])
+        subjects = [(" ".join(words(subject)[:3]), "Browser") for subject in "abcdefghijklmnopqrst"]
+        found = self.times(titled(*((*rng.choice(subjects), 0.3) for _ in range(200))))
+        self.assertLessEqual(len(found), 12, "none is shorter than five minutes")
+
+    def test_a_day_of_many_things_has_no_more_than_forty(self):
+        parts = [(" ".join(words(f"{first}{second}")[:3]), "Browser", 6)
+                 for first in "abcdefgh" for second in "abcdefg"]
+        self.assertEqual(len(self.times(titled(*parts))), 40)
+
+    def test_two_documents_in_one_program_are_two_things(self):
+        """A title has few words. The name of the program, which stands at the end of many, and the
+        ending of a file would make one thing of all that is done in it."""
+        for first, then, name in (
+                ("offer.docx - Word", "minutes.docx - Word", "Microsoft Word"),
+                ("offer.docx", "minutes.docx", "Microsoft Word"),
+                ("stock.py - warehouse - Visual Studio Code",
+                 "import.py - deliveries - Visual Studio Code", "Visual Studio Code"),
+                ("Trains to the fair \u2014 Mozilla Firefox",
+                 "Delivery times \u2014 Mozilla Firefox", "Firefox")):
+            with self.subTest(first=first):
+                self.assertEqual(self.times(titled((first, name, 20), (then, name, 20))),
+                                 [(0, 20, 20), (20, 40, 20)])
+
+    def test_two_files_of_one_project_are_one_thing(self):
+        one = titled(("stock.py - warehouse - Visual Studio Code", "Visual Studio Code", 15),
+                     ("test_stock.py - warehouse - Visual Studio Code", "Visual Studio Code", 15),
+                     ("ledger.py - warehouse - Visual Studio Code", "Visual Studio Code", 15))
+        self.assertEqual(self.times(one), [(0, 45, 45)])
+
+    def test_a_third_of_the_words_makes_it_one_thing_as_on_a_screen(self):
+        self.assertEqual(self.times(titled(("north wall paint", "Notes", 20),
+                                           ("north floor tiles", "Notes", 20))), [(0, 40, 40)])
+        self.assertEqual(self.times(titled(("north wall paint today", "Notes", 20),
+                                           ("north floor tiles soon", "Notes", 20))),
+                         [(0, 20, 20), (20, 40, 20)])
+
+    def test_the_application_counts_where_its_title_has_no_word(self):
+        """A computer can keep no titles at all, and some windows have only the name."""
+        for title in (None, "", "42", "Writer"):
+            for then, expected in (("Mail", [(0, 20, 20), (20, 40, 20)]),
+                                   ("Writer", [(0, 40, 40)])):
+                other = title and title.replace("Writer", then)
+                one = unread(40, windows=[window(0, 20, title, "Writer"),
+                                          window(20, 40, other, then)])
+                with self.subTest(title=title, then=then):
+                    self.assertEqual(self.times(one), expected)
+        two = [window(0, 20, None, "LibreOffice Writer"), window(20, 40, None, "LibreOffice Calc")]
+        self.assertEqual(self.times(unread(40, windows=two)), [(0, 20, 20), (20, 40, 20)],
+                         "a name is one word however many it has")
+
+    def test_the_ending_of_a_name_is_none_of_its_words(self):
+        for title, own in (("offer.docx", {"offer"}), (".env", {"env"}),
+                           ("user@example.com", {"user", "example"}),
+                           ("www.parcels.org: gates", {"www", "parcels", "gates"}),
+                           ("4.2: what is new", {"what", "new"})):
+            with self.subTest(title=title):
+                self.assertEqual(work_cut._titled(window(0, 1, title, "Browser")), own)
+
+    def test_digits_and_the_marks_of_what_was_left_out_tell_nothing(self):
+        one = titled(("Order 4711", "Shop", 20), ("Order 4712", "Shop", 20))
+        self.assertEqual(self.times(one), [(0, 40, 40)])
+        mark = "[password left out] [key left out]"
+        one = titled((f"Gate {mark}", "Shop", 20), (f"Yard {mark}", "Shop", 20))
+        self.assertEqual(self.times(one), [(0, 20, 20), (20, 40, 20)])
+
+    def test_a_minute_has_the_window_that_was_there_the_longest(self):
+        for second, at in ((29, 25), (31, 26)):
+            one = unread(50, windows=[window(0, 25 + second / 60, *RULES),
+                                      window(25 + second / 60, 50, *SHEET)])
+            with self.subTest(second=second):
+                self.assertEqual(self.times(one), [(0, at, at), (at, 50, 50 - at)])
+        both = [(*RULES, 0.3), (*SHEET, 0.4), (*RULES, 0.3)]
+        self.assertEqual(self.times(titled(*both * 30, (*SHEET, 30))),
+                         [(0, 30, 30), (30, 60, 30)], "in two parts, which count together")
+
+    def test_what_was_left_out_and_what_the_log_does_not_have_stand_by_themselves(self):
+        for title in (None, NOTHING):
+            with self.subTest(title=title):
+                self.assertEqual(self.times(titled((*RULES, 20), (title, "", 10), (*RULES, 20))),
+                                 [(0, 20, 20), (20, 30, 10), (30, 50, 20)])
+                self.assertEqual(self.times(titled((*RULES, 20), (title, "", 4), (*RULES, 20))),
+                                 [(0, 44, 44)])
+
+
+class BesideTheWordsOfTheScreen(Case):
+    def test_the_words_of_the_screen_count_as_they_do_without_a_log(self):
+        """One terminal has everything in it, and three pages are about one thing."""
+        same = [window(0, 60, "Terminal", "Terminal")]
+        self.assertEqual(self.times(computer(("a", 30), ("b", 30), windows=same)),
+                         [(0, 30, 30), (30, 60, 30)])
+        others = [window(20 * number, 20 * number + 20, " ".join(words(subject)[:3]), "Browser")
+                  for number, subject in enumerate("xyz")]
+        self.assertEqual(self.times(computer(("a", 60), windows=others)), [(0, 60, 60)])
+
+    def test_time_that_is_not_read_yet_goes_on_with_the_window_that_is_there(self):
+        read = computer(("a", 30))["pictures"]
+        for then, name, expected in (("offer.docx", "Word", [(0, 60, 60)]),
+                                     ("minutes.docx", "Word", [(0, 30, 30), (30, 60, 30)])):
+            one = computer((STANDS, 60), pictures=read, unread=spans((30, 60)), windows=[
+                window(0, 30, "offer.docx", "Word"), window(30, 60, then, name)])
+            with self.subTest(then=then):
+                self.assertEqual(self.times(one), expected)
+                self.assertEqual(self.times({**one, "windows": []}), [(0, 30, 30), (30, 60, 30)])
 
 
 def noted(rng: random.Random, day: dict) -> dict:

@@ -92,6 +92,9 @@ NO_WORDS = "(no words)"
 """The title of a scene of which nothing says what was in front, and whose first picture has no
 row."""
 
+_BESIDE = re.compile(r"\s+[-\u2013\u2014|]\s+")
+"""What stands between a title and the name of the application."""
+
 _DIGITS = re.compile(r"\d+")
 _TIME_OF_DAY = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\d)")
 
@@ -310,6 +313,20 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
     needs = [min(each, _length(first) + _length(row.told for row in rows)) for first, rows in told]
     return [{"head": head, "rows": _within(got, *one)}
             for head, one, got in zip(heads, told, _parts(needs, room))]
+
+
+def bare_title(window: dict) -> str:
+    """The title of a window of the log without the name of its application, which most programs
+    write behind it: `offer.docx - Word` by Microsoft Word is `offer.docx`, and a title that is that
+    name alone is empty. The name can have a word more there, as in `Mozilla Firefox`."""
+    title = window["title"] or ""
+    beside = [*_BESIDE.finditer(title)]
+    begins, ends = beside[-1].span() if beside else (0, 0)
+    name, last = (set(notes.compared(text).split())
+                  for text in (window["name"] or "", title[ends:]))
+    its = last == name or beside and last and (
+        last < name or name and name < last and len(last - name) == 1)
+    return title[:begins] if its else title
 
 
 def desktop(pictures: list[dict]) -> Callable[[dict], bool]:
