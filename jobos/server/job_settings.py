@@ -64,6 +64,8 @@ class Kind:
     read: Callable[[object], object]    # gives what was given as it is kept, or raises `ValueError`
     about: str                          # the sentence under it on the page
     switch: bool = False
+    since: str = ""                     # of a switch that holds for what comes after it was turned
+                                        # on: "for meetings from now on"
 
     def told(self, value: object) -> str:
         """The setting in a sentence about its change, and of a switch which way it went."""
@@ -139,7 +141,8 @@ KINDS = {
         "The daily pass then reads each new meeting of this job that lasts two hours at most for "
         "what was decided, promised and left open, and writes statements that wait for you to "
         "accept them. What you promised is on the list of your tasks from then on. It takes more "
-        "of your agent's model each day, which the view AI usage counts.", switch=True),
+        "of your agent's model each day, which the view AI usage counts.", switch=True,
+        since="for meetings from now on"),
     "name_work": Kind(
         "the naming of each day's work", "--name-work", False, bool,
         "The daily pass then says which pieces of work the day went to, and the view Work and your "

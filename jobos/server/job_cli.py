@@ -128,11 +128,17 @@ def _set(args: argparse.Namespace) -> int:
         store.close()
     cleared = [name for name in differ
                if asked[name] is None or not KINDS[name].switch and now[name] == KINDS[name].empty]
+
+    def said(name: str) -> str:
+        """A setting that differs now. Whoever turns a switch on for what was recorded before waits
+        in vain where it holds for what comes later alone."""
+        told, since = KINDS[name].told(now[name]), KINDS[name].since
+        return f"{told} {since}" if since and now[name] else told
+
     for what, names in (("Set", [name for name in differ if name not in cleared]),
                         ("Cleared", cleared)):
         if names:
-            print(f"{what} for {args.job}: "
-                  f"{', '.join(KINDS[name].told(now[name]) for name in names)}.")
+            print(f"{what} for {args.job}: {', '.join(map(said, names))}.")
     if not differ:
         print(f"Nothing to change for {args.job}: it is all set so.")
     if lacking:

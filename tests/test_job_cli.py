@@ -272,12 +272,13 @@ class WhereTheZoneIsNotKnown(CommandCase):
 class ASwitch(CommandCase):
     def test_a_switch_has_an_option_and_says_which_way_it_went(self):
         for words, said, on in (
-                (("--read-meetings", "on"), f"Set for acme: {READING}: on.\n", True),
+                (("--read-meetings", "on"),
+                 f"Set for acme: {READING}: on for meetings from now on.\n", True),
                 (("--read-meetings", "on"),
                  "Nothing to change for acme: it is all set so.\n", True),
                 (("--read-meetings", "off"), f"Set for acme: {READING}: off.\n", False),
                 (("--person", "Sam", "--read-meetings", "on"),
-                 f"Set for acme: your name, {READING}: on.\n", True),
+                 f"Set for acme: your name, {READING}: on for meetings from now on.\n", True),
                 (("--clear", "read-meetings"), f"Cleared for acme: {READING}: off.\n", False)):
             with self.subTest(words=words):
                 self.assertEqual(self.set(*words), said)
