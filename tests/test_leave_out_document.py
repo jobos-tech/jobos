@@ -44,6 +44,9 @@ class TheDocument(commands.Computer):
 
     def test_what_it_says_of_the_words_of_a_title_is_what_the_program_does(self):
         text = flat("docs/leave-out.md")
+        self.assertIn("## A website or a document JobOS leaves a website out by words in its "
+                      "title, so a site whose title does not have the words is recorded, and a "
+                      "page is recorded until its title is there. ", text, "the limits stand first")
         self.assertIn("a window stays left out for two seconds after the words have gone", text)
         self.assertEqual(front.TITLE_SECONDS, 2)
         self.assertIn("refuses words with fewer than three characters", text)

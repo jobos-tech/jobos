@@ -106,9 +106,10 @@ So these things are recorded although the application is on the list:
 
 ## A website or a document
 
-No system tells JobOS the address of a page. What every system tells is the title of a window, and
-in a browser that is the title of the page in front. So a website is left out by words that stand
-there, such as the name of your bank:
+JobOS leaves a website out by words in its title, so a site whose title does not have the words is
+recorded, and a page is recorded until its title is there. No system tells JobOS the address of a
+page. It tells the title of a window, and in a browser that is the title of the page in front. Take
+words that stand there on each page of the site, such as the name of your bank:
 
 ```
 jobos client leave-out add --title "Example Bank"
