@@ -168,6 +168,90 @@ class Rule(Case):
             self.assertIs(judge.allows(self.now), allowed, title)
 
 
+class AfterTheWords(Case):
+    """A window that was left out for its title, once the words have gone from there. A browser can
+    show the old page for as long as the next one of the site takes, with the address of that one in
+    the title."""
+
+    BANK = "Example Bank - Accounts - Browser"
+    NEXT = "127.0.0.1/payments - Browser"
+
+    def setUp(self):
+        super().setUp()
+        self.list("vault.exe", titles=["example bank"])
+
+    def after(self, seconds, *windows, judge):
+        """Whether a picture that is taken now may be written, so long after the last look."""
+        self.now += seconds
+        self.windows = [*windows]
+        return judge.allows(self.now)
+
+    def test_it_stays_left_out_for_two_seconds(self):
+        """In all, whatever a system draws of a window that has gone."""
+        for gone in (0.5, 1.2):
+            judge = self.judge(gone_seconds=gone)
+            page = window("browser.exe", title=self.NEXT)
+            self.assertFalse(self.after(60, window("browser.exe", title=self.BANK), judge=judge))
+            for seconds in (0.1, 0.7, 0.7, 0.45):
+                self.assertFalse(self.after(seconds, page, judge=judge), (gone, seconds))
+            self.assertTrue(self.after(0.05, page, judge=judge), gone)
+            self.assertEqual(judge.told()["left_out"], [])
+
+    def test_the_words_of_the_next_page_come_before_that_is_over(self):
+        judge, bank = self.judge(), window("browser.exe", title=self.BANK)
+        page = window("browser.exe", title=self.NEXT)
+        for seconds, there in ((60, bank), (1.9, page), (0.05, bank), (1.9, page), (0.05, bank)):
+            self.assertFalse(self.after(seconds, there, judge=judge))
+
+    def test_what_a_person_reads_and_the_log_do_not_change_meanwhile(self):
+        judge = self.judge()
+        judge.log = mock.Mock()
+        for title in (self.BANK, self.NEXT):
+            self.after(1, window("Browser.exe", name="Browser", title=title, ahead=True),
+                       judge=judge)
+            self.assertEqual(judge.told()["left_out"], ["Browser (by its title)"])
+            self.assertIs(judge.log.look.call_args[0][1], front.front_log.LEFT_OUT)
+
+    def test_a_window_that_has_gone_itself_is_waited_for_as_ever(self):
+        judge, editor = self.judge(), window("editor.exe", title=self.NEXT)
+        self.assertFalse(self.after(60, window("browser.exe", title=self.BANK), judge=judge))
+        self.assertFalse(self.after(0.4, editor, judge=judge))
+        self.assertTrue(self.after(0.1, editor, judge=judge))
+
+    def test_one_that_the_words_do_not_catch_in_sight_leaves_nothing_behind(self):
+        """Wholly covered it was in no picture, so the one before it is not left out for it."""
+        judge, page = self.judge(), window("browser.exe", title="News", box=(0, 0, *SCREEN))
+        covered = window("browser.exe", title=self.BANK)
+        for windows in ((page, covered), (page,)):
+            self.assertTrue(self.after(1, *windows, judge=judge))
+
+    def test_an_application_of_the_list_is_not_concerned(self):
+        judge = self.judge()
+        self.assertFalse(self.after(60, window("vault.exe", title="Notes"), judge=judge))
+        self.list("other.exe", titles=["example bank"])
+        judge.read_list()
+        self.assertTrue(self.after(0.5, window("vault.exe", title="Notes"), judge=judge))
+
+    def test_while_no_words_are_on_the_list_a_look_reads_the_clock_once(self):
+        """What the feeder counts by the same clock, as the sleep of the computer, goes on as it did
+        before there was this rule."""
+        self.list("vault.exe")
+        judge = self.judge()
+        judge.clock = mock.Mock(return_value=self.now)
+        for app in ("vault.exe", "browser.exe"):
+            self.windows = [window(app, title=self.BANK)]
+            judge.clock.reset_mock()
+            judge.see()
+            self.assertEqual(judge.clock.call_count, 1, app)
+
+    def test_words_that_are_taken_off_the_list_count_no_longer(self):
+        judge, page = self.judge(), window("browser.exe", title=self.BANK)
+        self.assertFalse(self.after(60, page, judge=judge))
+        self.list("vault.exe")
+        judge.read_list()
+        self.assertTrue(self.after(0.5, page, judge=judge))
+
+
 class Missed(Case):
     def test_a_time_without_a_look_is_told_until_a_picture_is_taken_after_it(self):
         judge, began = self.judge(), self.now

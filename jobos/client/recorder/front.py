@@ -185,7 +185,12 @@ def called(window: Window, listed: dict) -> str:
         return name
     if is_private(window, listed):
         return f"{name} (private)"
-    return f"{name} (by its title)" if caught_by(window, listed) else name
+    return by_title(window) if caught_by(window, listed) else name
+
+
+def by_title(window: Window) -> str:
+    """The same of one that is left out by its title."""
+    return f"{window.name or window.app} (by its title)"
 
 
 def _shows(window: Window, before: list[Window], screens: Sequence[Box]) -> bool:
@@ -255,6 +260,13 @@ HOLD_SECONDS = 1.0
 on X11 took a tenth of a second to write it into the title, and Chrome on a slow computer with
 Windows 0.4 seconds for its first answer."""
 
+TITLE_SECONDS = 2.0
+"""For how long a window stays left out in all once the words of the list have gone from its title.
+On the way to the next page of a site Chrome puts the address of that one into the title at once,
+and shows the old page until the new one is there. On X11 the film had the old page for 0.6 to 0.8
+seconds where the title of the new one came 1.5 seconds later. Whoever leaves the site loses two
+seconds of what they go to."""
+
 DOUBT_SECONDS = 10.0
 """For how long after its first question a window is left out at the most while its browser does not
 say what it is, because it hangs or the computer is busy. One that never answers would leave out
@@ -281,7 +293,8 @@ class Judge:
     no window of the list, and if it was taken at least `gone_seconds` after the last look that did.
     The first half is for a window that comes. The second is for one that goes: on a busy computer a
     picture arrives more than a second after it was taken, so when it arrives says nothing about
-    what it shows.
+    what it shows. A window that was left out for its title and is still there is left out for
+    `TITLE_SECONDS` in all once the words have gone from it (`after_the_words`).
 
     A look is made with each picture and, by a thread of the judge, ten times a second besides. The
     feeder can be waiting for a program or for the encoder while a window comes and goes, and that
@@ -326,6 +339,7 @@ class Judge:
         self.keep_titles = False            # until a list says so
         self.listed: dict | None = None     # None until a list could be read
         self.seen_at = float("-inf")        # when a look saw a window of the list last
+        self.words_at: dict[str, float] = {}    # when one of an application was so for its title
         self.plain = False                  # from then on until a picture may be written again
         self.unsure = False                 # whether that is because nobody could tell the windows
         self.held = False                   # whether the last look saw a window that is undecided
@@ -415,11 +429,13 @@ class Judge:
         """Look at the windows once."""
         with self.lock:
             names, front, error, windows, held = [], None, "", None, False
-            listed = self.listed or NOTHING
+            listed, out, after = self.listed or NOTHING, [], []
             try:
                 windows = self.look()
-                names = list(dict.fromkeys(called(one, listed) for one in left_out(
-                    windows, self.screens, listed)))
+                out = left_out(windows, self.screens, listed)
+                after = self.after_the_words(windows, out, listed)
+                names = list(dict.fromkeys([*(called(one, listed) for one in out),
+                                            *map(by_title, after)]))
                 held = undecided(windows, self.screens, listed)
                 front = next(({"app": one.app, "name": one.name} for one in windows if one.front),
                              None)
@@ -432,8 +448,13 @@ class Judge:
             now, before = self.clock(), (self.names, self.front, self.error)
             self.see_to_the_time(now)
             self.looked_at = now
+            if out or error:
+                self.seen_at = now
+            elif after:
+                last = max(self.words_at[one.app.lower()] for one in after)
+                self.seen_at = max(self.seen_at, last + TITLE_SECONDS - self.gone_seconds)
             if names or error:
-                self.seen_at, self.plain, self.unsure = now, True, not names
+                self.plain, self.unsure = True, not names
             self.since = None if not names else now if self.since is None else self.since
             self.failing = None if not error else now if self.failing is None else self.failing
             self.names, self.error, self.held = names, error, held  # `held` last, for `allows`
@@ -443,6 +464,20 @@ class Judge:
                 self.front = None
             if self.note(windows, now) or (self.names, self.front, self.error) != before:
                 self.changed.set()
+
+    def after_the_words(self, windows: list[Window], out: list[Window],
+                        listed: dict) -> list[Window]:
+        """Those of `windows` that are left out although no words of the list are in their title any
+        more, beside those in `out`. A look does not say which window is which. So it is every one
+        in sight of an application that had one left out for its title in the last
+        `TITLE_SECONDS`."""
+        if not listed["titles"]:
+            return []
+        now = self.clock()
+        self.words_at.update((one.app.lower(), now) for one in out if caught_by(one, listed))
+        self.words_at = {app: at for app, at in self.words_at.items() if now - at < TITLE_SECONDS}
+        return [one for one in left_out(windows, self.screens, {**NOTHING, "apps": self.words_at})
+                if one not in out] if self.words_at else []
 
     def note(self, windows: list[Window] | None, now: float) -> bool:
         """Hand the window in front to the log. `windows` are those of the look that was made at
