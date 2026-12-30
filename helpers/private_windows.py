@@ -1,12 +1,13 @@
 """Make `jobos/client/recorder/private_windows.json` anew, by which private windows are known.
 
-    python3 helpers/private_windows.py --firefox PACKS --edge LOCALES \\
-        > jobos/client/recorder/private_windows.json
+    python3 helpers/private_windows.py --firefox PACKS --edge LOCALES --chrome LOCALES \\
+        --brave LOCALES --opera LOCALES > jobos/client/recorder/private_windows.json
 
 PACKS is a directory with Firefox's language packs, one `.xpi` for each language, as Mozilla
 publishes them with a release (`releases/VERSION/linux-x86_64/xpi/` on its server). It can be given
 more than once, as for a release and an extended support release. LOCALES is the directory of an
-installed browser with its texts, one `.pak` for each language.
+installed browser with its texts, one `.pak` for each language: `locales`, or `localization` in
+Opera's.
 
 Every mark is the end of a text that the browser itself puts together, in each language that it has:
 
@@ -14,6 +15,9 @@ Every mark is the end of a text that the browser itself puts together, in each l
   On a Mac it does so only while the page has no title, and otherwise puts the message
   `browser-main-private-suffix-for-content` behind the page's, after a long dash.
 - Edge puts `[InPrivate]` between the title of the page and its own name.
+- Chrome, Brave and Opera say it only in the name that a window has for screen readers, behind
+  their own name. Windows tells that name. Vivaldi has the same text and does not use it, so it is
+  not here.
 
 The texts are found by what they are in English, because their numbers differ from one release to
 the next. The program needs nothing but Python and asks nothing of the network.
@@ -48,6 +52,11 @@ CHROMIUM = (
     # browser's own name, one for each kind of release, and whether that name comes last.
     ("Edge", {"windows": ["msedge.exe"], "linux": ["microsoft-edge"]}, "$1 - [InPrivate]",
      [f"$1 - {EDGE}{channel}" for channel in ("", " Beta", " Dev", " Canary")], True),
+    ("Chrome", {"windows": ["chrome.exe"]}, "$1 (Incognito)",
+     [f"$1 - Google Chrome{channel}" for channel in ("", " Beta", " Dev", " Canary")], False),
+    ("Brave", {"windows": ["brave.exe"]}, "$1 (Private)",
+     [f"$1 - Brave{channel}" for channel in ("", " Beta", " Dev", " Nightly")], False),
+    ("Opera", {"windows": ["opera.exe"]}, "$1 (Private)", ["$1 - Opera"], False),
 )
 
 

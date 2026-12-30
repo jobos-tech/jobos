@@ -57,8 +57,9 @@ class Window:
     front: bool
     """Whether it takes what is typed."""
     mark: str | None = ""
-    """What a browser says of its window beside the title, where the system has that, as Windows has
-    the identifier by which its task bar groups the window. None until there is an answer."""
+    """What a browser says of its window beside the title, where the system has that: Windows has
+    the identifier by which its task bar groups the window, and the name for screen readers. None
+    until there is an answer."""
     new: bool = field(default=False, compare=False)
     """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
     whether it is a private one."""
@@ -104,8 +105,8 @@ def is_private(window: Window, listed: dict) -> bool:
     known = _browser(window, listed)
     if known is None:
         return False
-    ends = tuple(known["ends"])
-    return window.title.translate(DIRECTION).endswith(ends) or (window.mark or "").endswith(ends)
+    return any(said.translate(DIRECTION).endswith(tuple(known["ends"]))
+               for said in (window.title, window.mark or ""))
 
 
 def undecided(windows: list[Window], screen: tuple[int, int], listed: dict) -> bool:
@@ -183,7 +184,8 @@ OLD_SECONDS = 30.0
 
 HOLD_SECONDS = 1.0
 """For how long the pictures wait at the most for a browser to say what its new window is. Firefox
-on X11 took a tenth of a second to write it into the title."""
+on X11 took a tenth of a second to write it into the title, and Chrome on a slow computer with
+Windows 0.4 seconds for its first answer."""
 
 
 NOTHING = {"apps": frozenset(), "titles": (), "private": {}}

@@ -503,7 +503,9 @@ class Browsers(Case):
         with mock.patch.object(leave_out, "SYSTEM", "windows"):
             known = leave_out.in_force(leave_out.List((), (), ()))["private"]
         self.assertLessEqual(set(QUESTIONS), set(known))
-        self.assertIs(QUESTIONS["firefox.exe"], W.identifier)
+        self.assertEqual(QUESTIONS, {
+            "firefox.exe": W.identifier, "chrome.exe": W.name_for_readers,
+            "brave.exe": W.name_for_readers, "opera.exe": W.name_for_readers})
 
 
 QUESTIONS = dict(W.QUESTIONS)
@@ -547,7 +549,7 @@ class ForACommand(Case):
 
 OPENS = textwrap.dedent('''
     """Opens a window for the test that started it and does with it what the test writes."""
-    import ctypes, sys, threading
+    import ctypes, sys, threading, time
     from ctypes import c_int, c_uint32, c_void_p, c_wchar_p
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     make = user32.CreateWindowExW
@@ -577,7 +579,33 @@ OPENS = textwrap.dedent('''
         ctypes.WINFUNCTYPE(c_int, c_void_p)(table[7])(store)
     region = ctypes.WinDLL("gdi32").CreateRectRgn
     region.restype = c_void_p
+    # The window says its name to screen readers as a browser does, after `waits` seconds.
+    oleacc, waits, kept = ctypes.WinDLL("oleacc"), [0], []
+    ctypes.windll.ole32.CoInitializeEx(None, 2)
+    ACCESSIBLE = (ctypes.c_ubyte * 16)()
+    ctypes.windll.ole32.CLSIDFromString("{618736E0-3C3D-11CF-810C-00AA00389B71}", ACCESSIBLE)
+    procedure = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, c_void_p, c_uint32, ctypes.c_size_t,
+                                   ctypes.c_ssize_t)
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    user32.DefWindowProcW.argtypes = c_void_p, c_uint32, ctypes.c_size_t, ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = c_void_p, c_int, procedure
+    oleacc.CreateStdAccessibleObject.argtypes = c_void_p, c_uint32, c_void_p, c_void_p
+    oleacc.LresultFromObject.argtypes = c_void_p, ctypes.c_size_t, c_void_p
+    oleacc.LresultFromObject.restype = ctypes.c_ssize_t
+    @procedure
+    def answers(window, message, first, second):
+        if message != 0x3D or second & 0xFFFFFFFF != 0xFFFFFFFC:
+            return user32.DefWindowProcW(window, message, first, second)
+        time.sleep(waits[0])
+        there = c_void_p()
+        oleacc.CreateStdAccessibleObject(window, 0xFFFFFFFC, ACCESSIBLE, ctypes.byref(there))
+        kept.append(there)
+        return oleacc.LresultFromObject(ACCESSIBLE, first, there)
+    def answer(window, seconds):
+        waits[0] = seconds
+        user32.SetWindowLongPtrW(window, -4, answers)      # GWLP_WNDPROC
     does = {"show": user32.ShowWindow, "keep": user32.SetWindowDisplayAffinity, "group": group,
+            "name": user32.SetWindowTextW, "answer": answer,
             "cut": lambda window, side: user32.SetWindowRgn(window, region(0, 0, side, side), 1)}
     # A visible window without a border, which takes the front from nobody (WS_EX_NOACTIVATE).
     window = make(0x08000000 | int(sys.argv[2], 16), "STATIC", sys.argv[1], 0x90000000,
@@ -586,7 +614,7 @@ OPENS = textwrap.dedent('''
     def obey():
         for line in sys.stdin:
             what, number = line.split()
-            does[what](window, int(number))
+            does[what](window, int(number) if what != "name" else None)
             print("done", flush=True)
     threading.Thread(target=obey, daemon=True).start()
     message = (ctypes.c_ubyte * 48)()
@@ -664,6 +692,37 @@ class OnWindows(unittest.TestCase):
         self.tell(child, "group 0")
         self.assertEqual(W.identifier(handle), "Example.Group;PrivateBrowsingAUMID")
         self.assertIsNone(W.identifier(0))
+
+    def test_a_window_says_its_name_to_a_screen_reader(self):
+        """The one that it gives itself, as a browser does, and nothing in the place of an answer:
+        Windows would say the title of a window that gives none."""
+        child = self.open("JobOS read test window")
+        self.find("JobOS read test window")
+        [handle] = [one for one in W.every() if self.title(one) == "JobOS read test window"]
+        ole32 = ctypes.WinDLL("ole32")
+        ole32.CoInitializeEx(None, 0)
+        self.addCleanup(ole32.CoUninitialize)
+        self.assertIsNone(W.name_for_readers(handle), "it does not answer by itself")
+        self.tell(child, "answer 0")
+        self.assertEqual(W.name_for_readers(handle), "JobOS read test window")
+        self.tell(child, "name 0")
+        self.assertIsNone(W.name_for_readers(handle), "it has no name yet")
+        self.assertIsNone(W.name_for_readers(0))
+
+    def test_a_window_that_hangs_costs_the_question_a_second_and_a_look_nothing(self):
+        child = self.open("JobOS slow test window")
+        [mine] = self.find("JobOS slow test window")
+        [handle] = [one for one in W.every() if self.title(one) == "JobOS slow test window"]
+        self.tell(child, "answer 4")
+        began = time.monotonic()
+        self.assertIsNone(W.name_for_readers(handle))
+        self.assertLess(time.monotonic() - began, 2)
+        self.addCleanup(W.ASKED.clear)
+        with mock.patch.dict(W.QUESTIONS, {mine.app.lower(): W.name_for_readers}):
+            began = time.monotonic()
+            [mine] = self.find("JobOS slow test window")
+            self.assertLess(time.monotonic() - began, 0.5)
+            self.assertEqual((mine.mark, mine.new), (None, True))
 
     def settle(self):
         """Wait until each browser that is open has answered. The first question starts up COM in

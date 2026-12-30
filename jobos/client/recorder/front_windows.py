@@ -14,7 +14,7 @@ from __future__ import annotations
 import ctypes
 import threading
 import time
-from ctypes import byref, c_int, c_uint32, c_ushort, c_void_p, c_wchar_p
+from ctypes import byref, c_int, c_size_t, c_ssize_t, c_uint32, c_ushort, c_void_p, c_wchar_p
 
 from jobos.client.recorder import front
 from jobos.client.recorder.windows import GUID, call, function, last_error, release
@@ -190,9 +190,43 @@ def identifier(handle: int) -> str | None:
         release(store)
 
 
-QUESTIONS = {"firefox.exe": identifier}
+def name_for_readers(handle: int) -> str | None:
+    """The name that a window has for screen readers, and None while it has none or does not say it.
+    The browsers that are made from Chromium say there what they do not say in the title, that a
+    window is a private one.
+
+    The window is asked as a screen reader asks it, for `ANSWER_SECONDS` at the most. Chrome
+    switches nothing on for its pages because of that. `AccessibleObjectFromWindow` would ask the
+    same, but it answers with the title for a window that does not answer, and a private window
+    would count as an ordinary one from then on."""
+    answer, there, name = c_size_t(), c_void_p(), c_void_p()
+    # WM_GETOBJECT for OBJID_CLIENT, with SMTO_ABORTIFHUNG.
+    if not function("user32", "SendMessageTimeoutW", c_ssize_t, c_void_p, c_uint32, c_size_t,
+                    c_ssize_t, c_uint32, c_uint32, c_void_p)(
+            handle, 0x3D, 0, 0xFFFFFFFC, 2, round(ANSWER_SECONDS * 1000), byref(answer)):
+        return None
+    if not answer.value or function("oleacc", "ObjectFromLresult", c_int, c_size_t, c_void_p,
+                                    c_size_t, c_void_p)(
+            answer.value, byref(GUID(ACCESSIBLE)), 0, byref(there)) != 0:
+        return None
+    try:
+        # IAccessible::get_accName of the object itself, which is number 0 (VT_I4).
+        call(there, 10, Value(kind=3), byref(name), types=(Value, c_void_p))
+        return (ctypes.wstring_at(name.value) if name.value else "") or None
+    except OSError:
+        return None
+    finally:
+        function("oleaut32", "SysFreeString", None, c_void_p)(name)
+        release(there)
+
+
+QUESTIONS = {"firefox.exe": identifier, "chrome.exe": name_for_readers,
+             "brave.exe": name_for_readers, "opera.exe": name_for_readers}
 """For the browsers whose private windows are known by more than the title, by the files of their
 programs in small letters: the function that asks a window of it."""
+
+ANSWER_SECONDS = 1.0
+"""How long a window has for one answer to `name_for_readers`, before it is asked again."""
 
 
 class Key(ctypes.Structure):
@@ -205,7 +239,8 @@ class Key(ctypes.Structure):
 
 
 class Value(ctypes.Structure):
-    """PROPVARIANT: the kind of a value and the value, which is an address for a text."""
+    """PROPVARIANT and VARIANT: the kind of a value and the value, which is an address for a
+    text."""
 
     _fields_ = [("kind", c_ushort), ("reserved", c_ushort * 3), ("content", c_void_p),
                 ("more", c_void_p)]
@@ -213,6 +248,7 @@ class Value(ctypes.Structure):
 
 PROPERTY_STORE = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"         # IPropertyStore
 GROUPED_BY = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"             # with 5, System.AppUserModel.ID
+ACCESSIBLE = "618736e0-3c3d-11cf-810c-00aa00389b71"             # IAccessible
 
 
 def affinity(handle: int) -> int | None:
