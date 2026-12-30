@@ -90,8 +90,55 @@ class NoProgramOfTheFolder(Folder):
                                          "ffmpeg" + self.program.suffix))
 
 
+class AsOnWindows(unittest.TestCase):
+    """What `programs.which` makes on Windows of an answer of `shutil.which`, on every system."""
+
+    class Os:
+        """The module `os` as `programs` sees it there."""
+
+        name = "nt"
+
+        def __getattr__(self, what):
+            return getattr(os, what)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bin = Path(directory.name).resolve()
+        (self.bin / "ffmpeg.EXE").write_bytes(b"")
+        self.enterContext(mock.patch.dict(os.environ, {
+            "PATH": str(self.bin), "PATHEXT": os.pathsep.join((".COM", ".EXE"))}))
+        self.enterContext(mock.patch.object(programs, "os", self.Os()))
+
+    def which(self, found: str | None, path: str | None = None) -> str | None:
+        """What is found where `shutil.which` gives this answer."""
+        with mock.patch.object(shutil, "which", return_value=found) as asked:
+            answer = programs.which("ffmpeg", path)
+        asked.assert_called_once_with("ffmpeg", path=path)
+        return answer
+
+    def test_its_answer_counts_also_where_a_test_gives_it(self):
+        """The computers that other tests make up say in this way which programs they have. The one
+        on the `PATH` here is that of the computer on which the tests run."""
+        for found in (None, "/there/ffmpeg"):
+            self.assertEqual(self.which(found), found)
+
+    def test_one_in_the_present_directory_is_passed_over_for_one_on_the_path(self):
+        for here in ("ffmpeg.EXE", os.path.join(os.curdir, "ffmpeg.EXE")):
+            with self.subTest(here=here):
+                self.assertEqual(self.which(here), str(self.bin / "ffmpeg.EXE"))
+                self.assertIsNone(self.which(here, str(self.bin / "elsewhere")))
+
+
 @unittest.skipUnless(os.name == "nt", "Windows alone looks into the present directory")
 class OnWindows(Folder):
+    def test_an_empty_place_on_the_path_is_none(self):
+        """The `PATH` of Windows often ends with a semicolon, and Python takes what is behind it for
+        the present directory."""
+        os.environ["PATH"] = f"{self.bin}{os.pathsep}"
+        for name in NAMES:
+            self.assertIsNone(programs.which(name), name)
+
     def test_it_would_be_started_by_its_bare_name_and_is_not_any_more(self):
         self.assertTrue(self.starts("ffmpeg"), "this is how Windows does it")
         programs.look_on_the_path_alone()

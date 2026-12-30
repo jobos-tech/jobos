@@ -117,10 +117,12 @@ def look_on_the_path_alone() -> None:
 
 def which(name: str, path: str | None = None) -> str | None:
     """`shutil.which` without the present directory, into which that one looks first on Windows:
-    before Python 3.12 whatever `PATH_ALONE` says. A name with a directory in it says itself where
-    the program is."""
-    if os.name != "nt" or os.path.dirname(name):
-        return shutil.which(name, path=path)
+    before Python 3.12 whatever `PATH_ALONE` says, and later still for an empty place on the `PATH`.
+    A name with a directory in it says itself where the program is."""
+    found = shutil.which(name, path=path)
+    if (os.name != "nt" or found is None or os.path.dirname(name)
+            or os.path.dirname(found) not in ("", os.curdir)):
+        return found
     return on_the_path(name, os.environ if path is None else {**os.environ, "PATH": path})
 
 
