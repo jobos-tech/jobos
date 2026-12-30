@@ -84,6 +84,9 @@ def _on(args: argparse.Namespace) -> int:
         print("It was on before, and counts from now: what was sent until now and is not read "
               "yet becomes no task.")
     print("It works while `jobos client run` runs, and looks once a minute.")
+    # It goes by the label of the entry in the menu of a chat (`teams_scripts.MARK_UNREAD`).
+    print("It opens a chat to read it, and marks one that was unread as unread again. It can do "
+          "that only where Teams is in English: in another language the chat stays marked as read.")
     print(f"Your own messages are known by the name {_names(switched)}. A colleague whose name "
           "is written the same would be taken for you.")
     for line in _shorter(switched.names):

@@ -87,6 +87,7 @@ class On(Case):
         self.assertIn("`jobos client run`", out)
         self.assertIn('"User Name" or "Name, User"', out)
         self.assertIn("colleague whose name is written the same", out)
+        self.assertIn("in another language the chat stays marked as read", out)
         self.assertNotIn("before", out)
         self.assertNotIn("cannot work", out)
 

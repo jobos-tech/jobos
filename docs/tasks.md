@@ -34,10 +34,12 @@ message with one of these names in it is for you. So a question that calls you b
 give is set aside, and a short name that is an everyday word too, such as Will, brings more to the
 list than is for you.
 
-Each message that somebody sends from that moment on becomes a task. What was said before that
-is kept as context and becomes none. The reader works while `jobos client run` runs, by hand or
-from the entry at login, and looks once a minute. An unread mark that it takes by opening a chat it
-gives back, and where it cannot, `jobos server reader` says so.
+Each message that somebody sends from that moment on becomes a task. What was said before that is
+kept as context and becomes none. The reader works while `jobos client run` runs, by hand or from
+the entry at login, and looks once a minute. An unread mark that it takes by opening a chat it gives
+back, and where it cannot, `jobos server reader` says so. It can give one back only where Teams is
+in English, because it looks for the entry `Mark as unread` in the menu of the chat. In another
+language every unread chat that it opens stays marked as read.
 
 ```
 jobos client reader status
