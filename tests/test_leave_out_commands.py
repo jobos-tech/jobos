@@ -46,9 +46,9 @@ in the Dock or the task bar, a notification, a page in the browser or a text tha
 is recorded, and what was recorded before stays.
 """
 NOTED = """\
-JobOS also notes which window is in front, with its title, and
-`jobos client leave-out titles off` has it note the application alone. Of an application on
-this list it notes only that something was left out.
+JobOS also notes which window is in front, with its title, and from when to when nobody touches
+the keys or the mouse. `jobos client leave-out titles off` has it note the application without
+the title. Of an application on this list it notes only that something was left out.
 """
 NOT_YET = """\
 This JobOS leaves nothing out on this system yet: your password manager is recorded like
@@ -700,11 +700,13 @@ class TheSetup(Computer):
     """What the setup says of the windows before the first recording. Several screens are in
     `tests/test_screens_command.py`: this computer does not tell its own."""
 
-    WITH_TITLES = ("JobOS also notes which window is in front, with its title, and `jobos client "
-                   "leave-out titles off` has it note the application alone.")
-    WITHOUT = ("JobOS also notes which application is in front, and not the title of its window, "
-               "because you switched the titles off. `jobos client leave-out titles on` has it "
-               "note the titles again.")
+    WITH_TITLES = ("JobOS also notes which window is in front, with its title, and from when to "
+                   "when nobody touches the keys or the mouse. `jobos client leave-out titles off` "
+                   "has it note the application without the title.")
+    WITHOUT = ("JobOS also notes which application is in front, and from when to when nobody "
+               "touches the keys or the mouse. It does not note the title of the window, because "
+               "you switched the titles off. `jobos client leave-out titles on` has it note the "
+               "titles again.")
     MANAGERS = ("Password managers are left out of the pictures from the start, and you can add "
                 "other applications: `jobos client leave-out`.")
 

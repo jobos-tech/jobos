@@ -39,8 +39,8 @@ it is missing. It starts nothing, so nothing is recorded yet. The file for a cod
 to ask you before anything is recorded. So far a Hermes agent has followed it, on virtual machines
 with Debian alone.
 
-JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says which of
-them your computer lacks, and [Installing JobOS](docs/install.md) has the lines for Debian, Ubuntu,
+JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what
+your computer lacks, and [Installing JobOS](docs/install.md) has the lines for Debian, Ubuntu,
 Windows and macOS. Without Homebrew or `winget`, the setup offers that first.
 
 ## The first hour
@@ -63,11 +63,11 @@ This says what will be recorded and how to stop it. Then it asks:
 - **May JobOS ask GitHub daily for a newer one?** The request says nothing about you
   ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
 
-On macOS, and on a Linux desktop with Wayland, the system asks you as well, and nothing is recorded
-before you allow it there.
+On macOS, and on Linux with Wayland, the system asks you as well, and nothing is recorded before you
+allow it.
 
 The setup makes a first recording of twenty seconds and offers to open your screen from it in your
-browser, so that you see that it works. Later JobOS's icon opens that page (*Open the page of
+browser, so that you see it works. Later JobOS's icon opens that page (*Open the page of
 today*), or this command, on the computer that keeps the recordings:
 
 ```
@@ -90,7 +90,7 @@ there. What is recorded now shows within about ten minutes.
   front](docs/screen-words.md#which-application-was-in-front) on a Mac, Windows, Linux with X11 and
   GNOME with Wayland.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
-- [Keep what was decided and promised](docs/memory.md), with the words that each sentence rests on.
+- [Keep what was decided and promised](docs/memory.md), with the words each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
   can also write a record of each meeting and each day, or one that you use already. For Claude
   Code, the Claude application, Codex, Cursor, VS Code and Gemini CLI one command does it.
@@ -113,11 +113,12 @@ real account yet.
 
 JobOS records the screen, the sound that the computer plays and the microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-other people say. JobOS also notes which window is in front, with its title.
+other people say. JobOS also notes which window is in front, with its title, and from when to when
+nobody touches the keys or the mouse.
 
-The recordings go to the computer that you chose, and to nowhere else: JobOS has no service of its
-own. The connection to another computer is not encrypted yet, so use one only in a network you
-trust. If you give an AI agent the recordings, what it reads goes to its provider.
+The recordings go to the computer you chose and nowhere else: JobOS has no service of its own. The
+connection to another computer is not encrypted yet, so use one only in a network you trust. If you
+give an AI agent the recordings, what it reads goes to its provider.
 
 Eight hours of a Linux desktop can take three gigabytes. Everything is kept until you delete it,
 unless you set after how many days the pictures go.
@@ -132,7 +133,7 @@ unless you set after how many days the pictures go.
 | Remove JobOS | `jobos uninstall` |
 
 `jobos uninstall` shows what it would remove and asks first. Your recordings stay unless you say yes
-to a second question as well ([Removing JobOS](docs/install.md#removing-jobos)).
+to a second question ([Removing JobOS](docs/install.md#removing-jobos)).
 
 ## Where it stands
 

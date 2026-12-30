@@ -11,8 +11,8 @@ jobos setup
 ```
 
 says what JobOS records on this computer, with several screens also which of them, that it notes
-which window is in front, how to stop it and what is left out, and asks where the recordings are
-kept:
+which window is in front and when nobody touches the computer, how to stop it and what is left out,
+and asks where the recordings are kept:
 
 - **On this computer, which is then the server too.** The setup asks what the job is called, or
   which of the server's jobs is meant, offers to start the server and the recorder, and pairs the

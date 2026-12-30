@@ -64,9 +64,9 @@ application.
 JobOS goes by the application's own window: what another program shows of it, such as its name
 in the Dock or the task bar, a notification, a page in the browser or a text that you copied,
 is recorded, and what was recorded before stays.
-JobOS also notes which window is in front, with its title, and
-`jobos client leave-out titles off` has it note the application alone. Of an application on
-this list it notes only that something was left out.
+JobOS also notes which window is in front, with its title, and from when to when nobody touches
+the keys or the mouse. `jobos client leave-out titles off` has it note the application without
+the title. Of an application on this list it notes only that something was left out.
 
 `jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes one off.
 ```

@@ -35,14 +35,15 @@ IDENTIFIERS = {"mac": "its bundle identifier, such as org.mozilla.firefox",
 """What each system calls an application."""
 
 NOTED = {
-    True: "JobOS also notes which window is in front, with its title, and `jobos client leave-out "
-          "titles off` has it note the application alone.",
-    False: "JobOS also notes which application is in front, and not the title of its window, "
-           "because you switched the titles off. `jobos client leave-out titles on` has it note "
-           "the titles again.",
+    True: "JobOS also notes which window is in front, with its title, and from when to when nobody "
+          "touches the keys or the mouse. `jobos client leave-out titles off` has it note the "
+          "application without the title.",
+    False: "JobOS also notes which application is in front, and from when to when nobody touches "
+           "the keys or the mouse. It does not note the title of the window, because you switched "
+           "the titles off. `jobos client leave-out titles on` has it note the titles again.",
 }
 """What a person is told of the log of the windows, by whether it keeps their titles. They read the
-same sentence before the first recording and beside the list."""
+same sentences before the first recording, after an update and beside the list."""
 
 NOTED_OF_THE_LISTED = "Of an application on this list it notes only that something was left out."
 """What stands behind it beside the list."""

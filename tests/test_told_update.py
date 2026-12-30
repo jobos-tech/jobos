@@ -19,8 +19,13 @@ from tests.test_screens_arrange import FULL_HD, ON_THE_RIGHT
 FIRST = ("This update says for the first time what JobOS records on this computer, and it can be "
          "more than before:")
 CHANGED = "What JobOS records on this computer has changed since you were last told:"
-WINDOWS = ("JobOS also notes which window is in front, with its title, and `jobos client leave-out "
-           "titles off` has it note the application alone.")
+WINDOWS = ("JobOS also notes which window is in front, with its title, and from when to when "
+           "nobody touches the keys or the mouse. `jobos client leave-out titles off` has it note "
+           "the application without the title.")
+WITHOUT_TITLES = ("JobOS also notes which application is in front, and from when to when nobody "
+                  "touches the keys or the mouse. It does not note the title of the window, "
+                  "because you switched the titles off. `jobos client leave-out titles on` has it "
+                  "note the titles again.")
 BOTH = ("Both of your screens are recorded, side by side in one picture. `jobos client screens "
         "main` records the main one alone.")
 MANAGERS = ("Password managers are left out of the pictures from the start, and you can add other "
@@ -179,14 +184,28 @@ class AtTheEndOfAnUpdate(Telling):
 
 
 class WhatIsKnownAlready(Telling):
-    def test_whoever_has_chosen_knows_it(self):
-        leave_out.keep_titles(self.dirs, False)
+    def test_whoever_has_chosen_between_the_screens_knows_it(self):
         self.there = [FULL_HD, ON_THE_RIGHT]
         files.write_json(self.dirs.config / "recorder.json", {"screens": "all"})
-        self.assertEqual(self.says(), [FIRST, MANAGERS])
+        self.assertEqual(self.says(), [FIRST, WINDOWS, MANAGERS])
         # And they know it as well when they have changed it back.
-        leave_out.keep_titles(self.dirs, True)
         files.write_json(self.dirs.config / "recorder.json", {})
+        self.assertEqual(self.says(), [])
+
+    def test_whoever_switched_the_titles_off_is_told_what_is_noted_all_the_same(self):
+        """That was their choice, and that nobody touches the computer is noted beside it."""
+        leave_out.keep_titles(self.dirs, False)
+        self.assertEqual(self.says(), [FIRST, WITHOUT_TITLES, MANAGERS])
+        for titles in (True, False):
+            leave_out.keep_titles(self.dirs, titles)
+            self.assertEqual(self.says(), [], "whoever switches them knows what that does")
+
+    def test_a_sentence_with_something_new_in_it_is_said_once_more(self):
+        """As to whoever was told of the window in front before the times without a touch were."""
+        before = "JobOS also notes which window is in front, with its title."
+        with mock.patch.dict(leave_out_cli.NOTED, {True: before}):
+            self.assertEqual(self.says(), [FIRST, before, MANAGERS])
+        self.assertEqual(self.says(), [CHANGED, WINDOWS])
         self.assertEqual(self.says(), [])
 
     def test_several_screens_that_a_recorder_had_noted_were_told(self):

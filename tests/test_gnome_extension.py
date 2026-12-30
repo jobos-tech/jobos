@@ -285,10 +285,15 @@ class WhatAPersonIsTold(Gnome, commands.Computer):
 
     def test_the_command_installs_it(self):
         """And says that the log of the windows comes with it, which begins without another word."""
-        log = ("With it JobOS also notes which window is in front, with its title, and `jobos "
-               "client leave-out titles off` has it note the application alone.")
+        log = ("With it JobOS also notes which window is in front, with its title, and from when "
+               "to when nobody touches the keys or the mouse. `jobos client leave-out titles off` "
+               "has it note the application without the title.")
         self.assertEqual(self.flat("extension", "on"), f"{SAID['waits']} {log}")
         self.assertEqual(gnome_extension.state(), "waits")
+        self.assertEqual(what_is_told.of_the_log(self.dirs)[0].text, log.removeprefix("With it "))
+        self.assertEqual(what_is_told._remembered(self.dirs),
+                         {what_is_told._digest(leave_out_cli.NOTED[True])},
+                         "an update does not say it once more")
         self.logs_in()
         self.ran()
         self.assertEqual(self.flat("extension", "on"), "GNOME tells JobOS the open windows. `jobos "

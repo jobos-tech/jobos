@@ -43,7 +43,8 @@ class Thing(NamedTuple):
     known_by: str
     """The sentence whose digest is remembered. It is another one than the text where that goes by
     the moment, as by where the second screen stands: whoever takes a laptop to its dock and back
-    would read at each update that something has changed."""
+    would read at each update that something has changed. So would whoever switches the titles off
+    and on, which they know."""
 
     chosen: bool = False
     """Whether it is so because the person wants it so. Then they know it, and no update says it."""
@@ -82,7 +83,7 @@ def of_the_log(dirs: paths.Dirs) -> list[Thing]:
         titles = leave_out.current(dirs).titles
     except leave_out.Unreadable:
         return []
-    return [Thing(leave_out_cli.NOTED[titles], leave_out_cli.NOTED[True], chosen=not titles)]
+    return [Thing(leave_out_cli.NOTED[titles], leave_out_cli.NOTED[True])]
 
 
 def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None]) -> None:

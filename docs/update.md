@@ -244,7 +244,7 @@ was set up before JobOS noted the windows it prints this, once:
 
 ```
 This update says for the first time what JobOS records on this computer, and it can be more than before:
-JobOS also notes which window is in front, with its title, and `jobos client leave-out titles off` has it note the application alone.
+JobOS also notes which window is in front, with its title, and from when to when nobody touches the keys or the mouse. `jobos client leave-out titles off` has it note the application without the title.
 Password managers are left out of the pictures from the start, and you can add other applications: `jobos client leave-out`.
 ```
 
