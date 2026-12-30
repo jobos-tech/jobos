@@ -940,10 +940,11 @@ on, and is tried again every five seconds. A click on Stop Sharing ends a single
 then stops the others and tells the recorder of the click.
 
 The picture of all screens has 4,096 by 2,304 pixels at most, which is what the H.264 encoder of
-macOS takes. Larger ones are made smaller together. In a virtual machine with four cores of an M4,
-with a window that changed all the time on each screen of 1,920 by 1,080 pixels, the helper took 3
-percent of a core for one screen and 7 to 8 for two. The feeder that reads it took 4 to 5 and 7 to
-8, and `ffmpeg` 2 to 3 and 4.
+macOS takes. Where the screens are larger together, the ones with more than one pixel per point are
+made smaller first, and all by one factor where that is not enough (`screens.arrange`). In a virtual
+machine with four cores of an M4, with a window that changed all the time on each screen of 1,920 by
+1,080 pixels, the helper took 3 percent of a core for one screen and 7 to 8 for two. The feeder that
+reads it took 4 to 5 and 7 to 8, and `ffmpeg` 2 to 3 and 4.
 
 A screen that comes or goes, or gets another size or place, ends the program that takes the
 pictures, and the recorder starts it with the new places in its next pass. While the screens sleep

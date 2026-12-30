@@ -78,11 +78,38 @@ class Beside(unittest.TestCase):
         for most, size, places in (
                 ((1920, 4000), (1920, 540), [(0, 0, 960, 540), (960, 0, 960, 540)]),
                 ((9999, 270), (960, 270), [(0, 0, 480, 270), (480, 0, 480, 270)]),
+                ((3839, 1080), (3836, 1078), [(0, 0, 1918, 1078), (1918, 0, 1918, 1078)]),
                 ((3840, 1080), (3840, 1080), [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)])):
             self.assertEqual(self.lie(FULL_HD, ON_THE_RIGHT, most=most), (size, places))
         # The smaller of the two shrinks as much as the larger one.
         self.assertEqual(self.lie(FULL_HD, screen(1920, 0, 960, 540), most=(1440, 9999)),
                          ((1440, 540), [(0, 0, 960, 540), (960, 0, 480, 270)]))
+
+    def test_the_finest_screen_is_made_smaller_first(self):
+        """A notebook of 1,512 by 982 points beside a monitor that has one pixel for each point."""
+        book = screen(0, 0, 1512, 982, size=(2560, 1662), main=True)
+        self.assertEqual(self.lie(book, screen(1512, 0, 2560, 1440), most=(4096, 2304)),
+                         ((4096, 1440), [(0, 0, 1536, 996), (1536, 0, 2560, 1440)]))
+        # As much as it has to, and no more.
+        self.assertEqual(self.lie(book, screen(1512, 0, 1920, 1080), most=(4096, 2304)),
+                         ((4096, 1412), [(0, 0, 2176, 1412), (2176, 0, 1920, 1080)]))
+        # Below the other one it is the height that counts.
+        self.assertEqual(self.lie(book, screen(0, -1080, 1920, 1080), most=(4096, 2304)),
+                         ((1920, 2304), [(0, 1080, 1884, 1224), (0, 0, 1920, 1080)]))
+
+    def test_where_that_is_not_enough_all_have_as_many_pixels_for_each_point(self):
+        book = screen(0, 0, 1500, 1000, size=(3000, 2000), main=True)
+        desk, wall = screen(1500, 0, 2000, 1200), screen(3500, 0, 2500, 1400, size=(3750, 2100))
+        self.assertEqual(self.lie(book, desk, wall, most=(3000, 9999)),
+                         ((3000, 700), [(0, 0, 750, 500), (750, 0, 1000, 600),
+                                        (1750, 0, 1250, 700)]))
+        # The two finer ones alone, while there is room enough for the third.
+        self.assertEqual(self.lie(book, desk, wall, most=(7000, 9999)),
+                         ((6998, 1750), [(0, 0, 1874, 1250), (1874, 0, 2000, 1200),
+                                         (3874, 0, 3124, 1750)]))
+        # One that is too high for the picture makes the others smaller too.
+        self.assertEqual(self.lie(desk, screen(3500, 0, 500, 2400), most=(9999, 1200)),
+                         ((1250, 1200), [(0, 0, 1000, 600), (1000, 0, 250, 1200)]))
 
     def test_what_holds_for_any_screens(self):
         chance = random.Random(20261230)

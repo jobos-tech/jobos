@@ -249,9 +249,11 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
 ## What does not work
 
 - The one picture of several screens has 4,096 by 2,304 pixels at most, because the H.264 encoder of
-  macOS takes no more. Larger ones are made smaller together: two monitors of 2,560 by 1,440 pixels
-  side by side to 2,048 by 1,152 each, in which small text is harder to read. `jobos client screens
-  main` records the main one alone, in its own size.
+  macOS takes no more. A screen with more than one pixel per point gives some up first: beside a
+  monitor of 2,560 by 1,440 pixels, which keeps all of them, a MacBook's screen of 1,512 by 982
+  points has 1,536 by 996 in the recording. Where that is not enough, all are made smaller together:
+  two such monitors side by side to 2,048 by 1,152 each, in which small text is harder to read.
+  `jobos client screens main` records the main one alone, in its own size.
 - The application is written for Macs with Apple silicon. `build.sh` builds for the processor of
   the Mac it runs on, but an Intel Mac has not been tried.
 - It does not run on macOS before 15.

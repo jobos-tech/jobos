@@ -181,7 +181,7 @@ class ThePicture(unittest.TestCase):
             display(4, (1512, 0, 2560, 1440))
         (width, height), words = macos.together([book, desk])
         self.assertEqual((width, height, words),
-                         (4096, 1328, ["1,0,0,2048,1328", "4,2048,0,2048,1152"]))
+                         (4096, 1440, ["1,0,0,1536,996", "4,1536,0,2560,1440"]))
 
     def test_there_is_no_word_for_one_that_is_recorded_alone(self):
         self.assertEqual(macos.together([FULL_HD]), ((1920, 1080), []))

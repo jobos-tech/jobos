@@ -55,15 +55,15 @@ def arrange(screens: Sequence[Screen], most: tuple[int, int]) -> Arranged:
     which is so where the two have a column of the desktop in common. No gap is between them. What
     they leave free of the picture is black, and whoever makes the picture sees to that.
 
-    Where the whole is larger than `most`, all of them are made smaller by one factor."""
+    Where the whole is larger than `most`, the screens that have the most pixels for each unit of
+    the desktop are made smaller first, until all have as many. From there on all are made smaller
+    by one factor. A notebook can spare half of its pixels and is read as well as a monitor. A
+    monitor that lost some of its own for it would be read worse."""
     if not screens:
         return Arranged((0, 0), ())
     along, across = (1, 0) if _in_a_column(screens) else (0, 1)
-    total = [0, 0]
-    total[along] = sum(one.size[along] for one in screens)
-    total[across] = max(one.size[across] for one in screens)
-    factor = min(Fraction(1), *(Fraction(limit, side) for limit, side in zip(most, total)))
-    sizes = [tuple(int(side * factor) & ~1 for side in one.size) for one in screens]
+    sizes = [tuple(int(side * factor) & ~1 for side in one.size)
+             for one, factor in zip(screens, _factors(screens, along, most))]
     places: dict[int, tuple[int, int, int, int]] = {}
     at = [0, 0]
     for number in sorted(range(len(screens)), key=lambda one: screens[one].box[along]):
@@ -71,6 +71,25 @@ def arrange(screens: Sequence[Screen], most: tuple[int, int]) -> Arranged:
         at[along] += sizes[number][along]
     at[across] = max(size[across] for size in sizes)
     return Arranged((at[0], at[1]), tuple(places[number] for number in range(len(screens))))
+
+
+def _factors(screens: Sequence[Screen], along: int, most: tuple[int, int]) -> list[Fraction]:
+    """By what each of the screens is made smaller for the picture. They lie behind each other in
+    the direction `along`: 0 is from left to right, and 1 from top to bottom."""
+    lengths = [max(1, one.box[2 + along]) for one in screens]
+    fine = [Fraction(one.size[along], length) for one, length in zip(screens, lengths)]
+    # The pixels for each unit that a screen may have. Its height beside the others, or its width
+    # below them, has to fit as well.
+    at_most = [density * Fraction(most[1 - along], one.size[1 - along])
+               for density, one in zip(fine, screens) if one.size[1 - along] > most[1 - along]]
+    room, units = Fraction(most[along]), sum(lengths)
+    for density, length in sorted(zip(fine, lengths)):
+        if density * units > room:      # for this one and for all that are finer
+            at_most.append(room / units)
+            break
+        room -= density * length
+        units -= length
+    return [min([Fraction(1), *(limit / density for limit in at_most)]) for density in fine]
 
 
 def _in_a_column(screens: Sequence[Screen]) -> bool:
