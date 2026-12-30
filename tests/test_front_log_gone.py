@@ -115,6 +115,15 @@ class AnotherPairing(Case):
             self.loop().step()
         self.assertEqual(self.there(), [kept])
 
+    def test_one_that_cannot_be_deleted_does_not_go_to_the_next_server(self):
+        """Another program can have it open on Windows, and it is about the earlier job."""
+        since = pairing.recorded_since(self.dirs, self.known)
+        earlier, _ = self.log(since - 1, MAIL), self.log(since, COUNT)
+        with self.in_use(earlier):
+            self.loop().step()
+        self.assertEqual([one["rows"][0][1] for one in self.server.stretches_kept], [COUNT["app"]])
+        self.assertEqual(self.there(), [earlier])
+
     def test_where_nobody_can_tell_since_when_it_records_nothing_is_deleted(self):
         name = self.log(T0, MAIL)
         with mock.patch.object(pairing, "recorded_since", side_effect=pairing.Undated(22, "no")):
