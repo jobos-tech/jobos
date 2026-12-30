@@ -808,6 +808,10 @@ is the network address that the request comes from and the time, and that a prog
 asks. Your computer compares the answer with the JobOS that is installed there, and tells nobody
 what came of it.
 
+Where a proxy is set for such an address, the request goes through it, encrypted like without one.
+The proxy is told that the connection is for `api.github.com`, and the name and the password for
+the proxy itself where its address has them. GitHub is sent the same five lines.
+
 `jobos update --look off` ends this, and `jobos update --look` says whether JobOS looks and when it
 last did ([Being told of a newer JobOS](update.md#being-told-of-a-newer-jobos)). The install line
 and `jobos update` fetch JobOS from GitHub as well, each time that you run one of them.

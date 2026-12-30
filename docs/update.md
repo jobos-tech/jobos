@@ -267,7 +267,13 @@ without an answer the status ends with
 JobOS has not been able to find out since 30 December whether there is a newer one: `jobos update` tries it in another way.
 ```
 
-The other way is uv, which goes through a proxy where one is set. The look does not, so it gets no
-answer in a network that has no other way out. On Windows there can be a second reason: Windows
-fetches the root certificate that it takes for GitHub's when one of its own programs first needs
-it, as `winget` does when it installs ffmpeg. Until then the look gets no answer.
+The other way is uv. In a network that has no way out but a proxy, both need to know it. The look
+goes through the one that `HTTPS_PROXY` or `ALL_PROXY` names, or else the settings of macOS or
+Windows, and `NO_PROXY` counts. The server or the recorder makes the look, and a variable that only
+your terminal has is known to uv and not to them. A proxy that speaks SOCKS, or whose address begins
+with `https://`, is not used: the look then asks GitHub without one. This was tried with a stand-in
+for a proxy and with no real one.
+
+On Windows there can be another reason: Windows fetches the root certificate that it takes for
+GitHub's when one of its own programs first needs it, as `winget` does when it installs ffmpeg.
+Until then the look gets no answer.

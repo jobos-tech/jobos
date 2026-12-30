@@ -282,7 +282,28 @@ def command(dirs: paths.Dirs, switch: str | bool) -> int:
 # -- GitHub ----------------------------------------------------------------------------------
 
 def _connection() -> http.client.HTTPSConnection:
-    return http.client.HTTPSConnection(HOST, timeout=SECONDS)
+    """The way to GitHub: through the proxy that is named for such an address, by the variables that
+    uv goes by or in the system's settings, and straight where there is none or where GitHub is an
+    exception from it.
+
+    The proxy is asked to pass the connection on. It is told the name of the host and, where its
+    address has them, the name and the password for itself. Behind it the connection is encrypted
+    as without one, so it can read nothing of the request, and GitHub is sent what it is always
+    sent. Python has no words for a proxy that speaks SOCKS or that wants to be spoken to over TLS
+    itself, so the way is straight where one of these is named."""
+    import base64
+    from urllib import parse, request
+
+    named = request.getproxies()
+    address = named.get("https") or named.get("all") or ""
+    proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
+    if not proxy.hostname or proxy.scheme != "http" or request.proxy_bypass(HOST):
+        return http.client.HTTPSConnection(HOST, timeout=SECONDS)
+    connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=SECONDS)
+    word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
+    connection.set_tunnel(HOST, headers={} if word == ":" else {
+        "Proxy-Authorization": f"Basic {base64.b64encode(word.encode()).decode()}"})
+    return connection
 
 
 def _newest() -> tuple[str, float] | None:
@@ -292,11 +313,11 @@ def _newest() -> tuple[str, float] | None:
 
     The request has a line that names what is asked for, the name of the host, `HEADERS`, and one
     that says that the answer is to come as it is, which Python adds to every request."""
-    connection = _connection()
     try:
-        connection.request("GET", NEWEST, headers=HEADERS)
-        response = connection.getresponse()
-        said = response.read(MOST_BYTES + 1)
+        with contextlib.closing(_connection()) as connection:
+            connection.request("GET", NEWEST, headers=HEADERS)
+            response = connection.getresponse()
+            said = response.read(MOST_BYTES + 1)
         if response.status != 200 or len(said) > MOST_BYTES:
             return None
         [newest] = json.loads(said)
@@ -304,7 +325,6 @@ def _newest() -> tuple[str, float] | None:
         return (newest["sha"], date) if re.fullmatch("[0-9a-f]{40}", newest["sha"]) else None
     except Exception:
         # No network, no answer in time, a certificate that the system does not know, or whatever
-        # else came in the place of the answer. It is another's, so no form of it is ruled out.
+        # else came in the place of the answer. It is another's, so no form of it is ruled out. Nor
+        # is an address of a proxy that is none. It can hold a password, so nothing is said of it.
         return None
-    finally:
-        connection.close()

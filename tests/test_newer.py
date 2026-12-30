@@ -200,9 +200,11 @@ class TheRequest(Looking):
         self.assertEqual(self.github.requests, [REQUEST, REQUEST])
 
     def test_it_goes_to_github_alone_and_encrypted(self):
-        """Without a connection being made. The context is the one that Python makes for a program
-        that names none, which takes no certificate that the system does not know."""
-        connection = CONNECTION()
+        """Without a connection being made, and where no proxy is set. The context is the one that
+        Python makes for a program that names none, which takes no certificate that the system does
+        not know."""
+        with mock.patch("urllib.request.getproxies", dict):
+            connection = CONNECTION()
         self.addCleanup(connection.close)
         self.assertIsInstance(connection, http.client.HTTPSConnection)
         self.assertEqual((connection.host, connection.port), ("api.github.com", 443))
