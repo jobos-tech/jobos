@@ -156,6 +156,11 @@ setup` offers to run the line that installs what is missing of them:
   names at its end. Where Homebrew is there and the tools are not, `xcode-select --install` brings
   them, and the dialog that it opens can lie behind the terminal's window.
 
+  For a Mac with an Intel processor Homebrew has had no ready-made packages since September 2026. It
+  builds ffmpeg and all that ffmpeg needs on the Mac itself, and on one of GitHub's machines that was
+  not done after 45 minutes. An ffmpeg from elsewhere with the same two encoders will do as well.
+  JobOS itself has not been tried on such a Mac.
+
 ## Removing JobOS
 
 ```
