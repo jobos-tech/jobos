@@ -336,7 +336,8 @@ Where such a writer has no feeder, `lasting` means that one ffmpeg reads the sou
 first file to the last. What the module named in `video_arguments` or `audio_inputs` then holds
 until the writer is started again, and no change of files asks for it anew. A module whose source
 can become another one, such as the default device of a sound server, looks for that in `signal` and
-sets `renew` of the writer. Where the input of one side of the sound has ended and the other goes
+sets `renew` of the writer. Where the source tells of that by itself, `changed` has the next pass
+come at once. Where the input of one side of the sound has ended and the other goes
 on, ffmpeg writes on without it. The recorder sees that when the next file begins, by ten seconds in
 which one side got nothing, and gives the writer new programs then.
 

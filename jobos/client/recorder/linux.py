@@ -81,8 +81,8 @@ from typing import NamedTuple
 
 from jobos import files, paths, ring
 from jobos.client import pairing
-from jobos.client.recorder import (calls_linux, front, front_gnome, front_x11, helper,
-                                   helper_environment, monitors, screens, shared)
+from jobos.client.recorder import (calls_linux, devices_linux, front, front_gnome, front_x11,
+                                   helper, helper_environment, monitors, screens, shared)
 from jobos.client.recorder.permissions import Permissions
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -625,6 +625,7 @@ class Capture:
         # then, until a pass has seen to that (`_after_a_sleep`).
         self.clocks = awake(), time.monotonic()
         self.slept_from = 0.0
+        self.hears = devices_linux.Devices(die_with_parent)
         self.status = state / "capture.json"
         self.token = state / "portal-token"
         self.request = state / "allow-screen.request"
@@ -1151,10 +1152,13 @@ class Capture:
 
     def changed(self) -> bool:
         """Whether the next pass is to come at once, which the supervisor asks four times a second
-        between two passes: the computer has slept, or the desktop has said how the opening of the
-        share went. Nothing here takes time."""
+        between two passes: the computer has slept, the sound server has other devices, or the
+        desktop has said how the opening of the share went. Nothing here takes time."""
         self._look_at_the_clocks()
-        return bool(self.slept_from) or (
+        others = self.hears.changed()
+        if others:
+            self.check_at = 0
+        return bool(self.slept_from) or others and self.audio.alive() or (
             self.holder is not None and self.portal == "closed"
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
 
@@ -1308,7 +1312,9 @@ class Capture:
 
     def _follow_devices(self) -> None:
         """Have the sound's writer replaced where a default device has changed. The writer reads
-        the devices that were the default ones when it was started."""
+        the devices that were the default ones when it was started. They are looked at as soon as
+        the sound server tells of others (`changed`), and every thirty seconds for one that cannot
+        be listened to."""
         if self.audio.alive() and time.monotonic() >= self.check_at:
             self._look_later()
             if defaults() != self.devices:

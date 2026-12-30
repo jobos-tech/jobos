@@ -18,7 +18,7 @@ from unittest import mock
 from jobos import paths, ring
 from jobos.client import deletions, uploader
 from jobos.client.api import Api
-from jobos.client.recorder import linux, listening
+from jobos.client.recorder import devices_linux, linux, listening
 from jobos.client.uploader import Uploader
 from jobos.server import timeline
 from jobos.server.app import Service, make_server
@@ -199,6 +199,7 @@ class Asleep(recorders.Recording):
         super().setUp()
         self.ran, self.slept, self.root = 1000.0, 0.0, Path(self.cfg["root"])
         self.enterContext(mock.patch.object(linux, "awake", lambda: self.ran + self.slept))
+        self.enterContext(mock.patch.object(devices_linux.Devices, "changed", return_value=False))
         self.enterContext(mock.patch.object(linux, "time", types.SimpleNamespace(**{
             **vars(time), "monotonic": lambda: self.ran, "time": self.now})))
         self.start_recorder()
