@@ -58,11 +58,12 @@ order.
    answers goes in one call. Say what is asked in one line, the reply or what is missing, and under
    `rests_on` each thing that you have it from, with a quote word for word as the tool gave it, also
    where a word was misheard. If the reply promises something, or something is to be done beside it,
-   say what under `to_do` and until when under `by`. If another number under `open` is the same
-   thing, name it under `same_as`. If it is refused, nothing was stored. Put right what the answer
-   names, and store it once more: a quote with the words as they stand there, or a reply without
-   what rests on it; and `missing` in the place of a reply that held a password or a key. If the
-   conversation went on meanwhile, read what is new under `said` and begin again at step 3.
+   say what under `to_do` and until when under `by`. A promise that was made before, and of which
+   the reply only tells, is no `to_do`. If another number under `open` is the same thing, name it
+   under `same_as`. If it is refused, nothing was stored. Put right what the answer names, and store
+   it once more: a quote with the words as they stand there, or a reply without what rests on it;
+   and `missing` in the place of a reply that held a password or a key. If the conversation went on
+   meanwhile, read what is new under `said` and begin again at step 3.
 
 8. **End a look with the one word Done,** when no number is `left`. What was stored needs no second
    look, and nobody reads the answer of such a run: the person gets what you stored, from JobOS

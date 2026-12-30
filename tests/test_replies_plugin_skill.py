@@ -149,6 +149,10 @@ class TheSkill(unittest.TestCase):
                       "goes into the reply, ask `jobos_said` for the matter by its one name, such "
                       "as \"pilot\", and read the newest place.", step("reply", 4))
 
+    def test_a_promise_that_a_reply_only_tells_of_is_nothing_to_do(self):
+        self.assertIn("A promise that was made before, and of which the reply only tells, is no "
+                      "`to_do`.", step("reply", 7))
+
     def test_a_word_of_a_meeting_can_have_been_misheard(self):
         self.assertIn("Any word of a meeting can have been misheard, so read also what stands "
                       "under `alone`: \"the ten ants of unit 4\" are its tenants, and the reply "
