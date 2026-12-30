@@ -180,8 +180,8 @@ computer.
 On a disk with less than about 2 gigabytes free JobOS records nothing, because your other programs
 need that room. It deletes none of its recordings for it, and goes on by itself once there is
 somewhat more. Where the recordings themselves take the room, as after weeks without the server, the
-server makes room by taking them, or you do by deleting some, a day of them with
-`jobos client delete --day 2026-03-14`.
+server makes room by taking them. You can make some yourself by deleting a day of them, as
+`jobos client delete --day 2026-03-14` does.
 
 While JobOS records the screen, macOS does not show notifications there, unless you have allowed
 that in System Settings. One that comes then, such as that JobOS records again, is said by the icon

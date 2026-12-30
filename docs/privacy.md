@@ -347,7 +347,7 @@ ffmpeg program where it is not on the `PATH`, and `holder_python`, on Wayland, t
 the D-Bus and GLib bindings. `max_bytes` is how many bytes the ring holds at most, 40 GiB
 (42949672960) without it. Past that the recorder deletes the oldest recordings of the ring, also
 those that the server does not have. `min_free_bytes` is how many bytes stay free on the ring's
-disk, 2 GiB (2147483648) without it. While there are less, the recorder records nothing and deletes
+disk, 2 GiB (2147483648) without it. While fewer are free, the recorder records nothing and deletes
 nothing. It goes on once 256 MiB more than that are free, so that it does not stop and begin with
 every file that another program writes there and removes.
 
