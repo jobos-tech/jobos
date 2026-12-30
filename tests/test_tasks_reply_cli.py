@@ -126,6 +126,10 @@ class Shows(Replied):
                          "3 messages came after this reply was written.")
         self.assertEqual(first({**one, "text": "", "author": "", "gone": True}),
                          "2 messages came after this reply was written.")
+        # Where nobody knows what the agent was given last, a message counts by its time.
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET read = ''")
+        self.assertEqual(first(), "1 message came after this reply was written.")
 
     def test_replies_to_choose_from_have_their_labels(self):
         """A label is what a model wrote, and stands behind words of the command."""
