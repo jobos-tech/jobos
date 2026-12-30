@@ -83,6 +83,9 @@ SKILL = "reply"
 SKILLS = (f"jobos:{SKILL}",)
 """The skills of the job of a look."""
 
+OF_TASKS = ("jobos_tasks", "jobos_settle")
+"""The tools of this module."""
+
 KEEPING = ("jobos_remember", "jobos_add_statements", "jobos_name_work")
 KEEPS_NOTHING = ("This run looks at one conversation and stores what comes of it with "
                  "jobos_settle. It keeps nothing else.")
@@ -102,6 +105,13 @@ NOT_GIVEN = ("This chat was not given task {} by jobos_tasks, or JobOS was start
              "reply is stored only to a conversation that the chat was given.")
 """What is said of a reply that the server is not sent."""
 
+UNSOUGHT = ("This look has looked nothing up yet, so nothing was stored. Ask jobos_recall, "
+            "jobos_said or jobos_search for what has to be known, and store what comes of it. "
+            "Where a message asks for what is no business of the chat, look for nothing, and store "
+            "the same once more.")
+"""What a look is told that says of a reply that something is missing for it before it asked a tool.
+In a trial one stored the question itself so, and found the answer three seconds later."""
+
 OLDER = ("This JobOS server does not hand the tasks of a job to an agent yet. `jobos update` on "
          "its computer brings it up to date.")
 
@@ -109,11 +119,18 @@ GIVEN: dict[tuple[str, str, int], str] = {}
 """What the server said of a conversation as it was when a task of it was given, the newest last: by
 the chat of the agent, the job and the number of the task. Of a promise it said nothing."""
 
+LACKS: dict[tuple[str, int], set[int]] = {}
+"""The tasks of which a run of a look may say that something is missing, the newest run last: by its
+chat and the number of the look. `EVERY` is among them once a tool has answered it."""
+
+EVERY = 0
+"""Every task of a look, where a number stands for one."""
+
 MOST_GIVEN = 500
-"""How many of them are kept."""
+"""How many entries `GIVEN` and `LACKS` have at the most."""
 
 GIVING = threading.Lock()
-"""Held while `GIVEN` is changed or gone through. Calls can run beside each other."""
+"""Held while one of the two is changed or gone through. Calls can run beside each other."""
 
 
 @answering
@@ -308,6 +325,10 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     look = settings.get("look")
     body |= {"writer": "look", "look": look} if look else {
         "writer": settings.get("writer", "unattended")}
+    if body.get("outcome") == "missing" and look:
+        may = _may_lack(settings, numbers)
+        if EVERY not in may and not may.issuperset(numbers):
+            raise No(UNSOUGHT)
     if body.get("outcome") == "reply" and not look:
         was = seen(settings, server.job, numbers)
         if was is None:
@@ -371,6 +392,27 @@ def refusal(ctx, tool: str) -> str | None:
         return KEEPS_NOTHING if _number_of(ctx.current_cron_execution()) else None
     except Exception:       # a Hermes that does not say it is asked again for who writes
         return None
+
+
+def answered(settings: dict, tool: str) -> None:
+    """Keep that a tool has answered a run of a look, whatever it said: something is missing also
+    where nothing was found. What was asked of the person and what is stored of it are no look at
+    what is recorded."""
+    if settings.get("look") and tool not in OF_TASKS:
+        _may_lack(settings, [EVERY])
+
+
+def _may_lack(settings: dict, numbers: Iterable[int]) -> set[int]:
+    """The tasks of which this run of a look may say by now that something is missing. From now on
+    it may of `numbers` as well: it is held back once for each. A message can ask for a password,
+    which nobody is to look for, and a run that is refused each time costs the person money."""
+    run = settings.get("chat", ""), settings["look"]
+    with GIVING:
+        before = LACKS.pop(run, set())
+        LACKS[run] = before.union(numbers)
+        while len(LACKS) > MOST_GIVEN:
+            del LACKS[next(iter(LACKS))]
+    return before
 
 
 # What a chat was given

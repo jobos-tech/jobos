@@ -101,6 +101,91 @@ class WhatTheRunMayDo(Case):
         self.assertEqual(kept(), before)
 
 
+class WhatIsMissing(Case):
+    """In a trial a model stored a question itself as what is missing, and found the answer in the
+    memory three seconds later, in the same look."""
+
+    SAYS = {"error": "This look has looked nothing up yet, so nothing was stored. Ask "
+                     "jobos_recall, jobos_said or jobos_search for what has to be known, and store "
+                     "what comes of it. Where a message asks for what is no business of the chat, "
+                     "look for nothing, and store the same once more."}
+
+    def setUp(self):
+        super().setUp()
+        self.other = self.filed("Which day is it?", 120)
+        given = self.tasks(run=self.run_of_it)
+        self.assertEqual([one["number"] for one in given["tasks"]], [self.task, self.other])
+        self.asked()
+
+    def lacks(self, *numbers, chat="s1"):
+        """What the look is answered that says of these tasks that something is missing: the
+        numbers that it has stored, or the refusal."""
+        answer = self.settle(*numbers, outcome="missing", run=self.run_of_it, chat=chat,
+                             text="whether the returns are in the count")
+        return answer.get("stored", answer)
+
+    def seeks(self, name="jobos_recall", chat="s1", **args):
+        self.context.run = self.run_of_it
+        return self.call(name, chat, **{"words": "returns", **args})
+
+    def test_a_look_that_has_looked_nothing_up_is_told_to(self):
+        self.assertEqual(self.lacks(self.task), self.SAYS)
+        self.assertEqual(self.asked(), [], "the server is not sent it")
+        self.assertEqual(self.of(self.task)["state"], "working")
+
+    def test_a_tool_that_was_asked_is_enough_also_where_it_found_nothing(self):
+        for name in ("jobos_recall", "jobos_said", "jobos_search"):
+            with self.subTest(tool=name):
+                self.assertFalse(self.seeks(name, chat=name, words="helicopter").get("places"))
+                self.asked()
+                self.lacks(self.task, chat=name)
+                self.assertEqual(self.sent()["outcome"], "missing")
+
+    def test_what_was_asked_is_no_look_at_what_is_recorded(self):
+        self.tasks(run=self.run_of_it)
+        self.settle(self.other, outcome="nothing", run=self.run_of_it)
+        self.assertEqual(self.lacks(self.task), self.SAYS)
+
+    def test_each_of_two_messages_is_held_back_and_one_look_up_is_for_both(self):
+        self.assertEqual(self.lacks(self.task), self.SAYS)
+        self.assertEqual(self.lacks(self.other), self.SAYS)
+        self.seeks()
+        self.assertEqual([self.lacks(self.task), self.lacks(self.other)],
+                         [[self.task], [self.other]])
+
+    def test_a_second_time_it_is_stored_as_it_is(self):
+        """What is no business of the chat is not looked for, and no model goes in a circle."""
+        self.assertEqual(self.lacks(self.task), self.SAYS)
+        self.assertEqual(self.lacks(self.task, self.other), self.SAYS)
+        self.assertEqual(self.lacks(self.task, self.other), [self.task, self.other])
+
+    def test_a_later_try_of_the_look_knows_nothing_of_the_one_before(self):
+        self.seeks()
+        self.assertEqual(self.lacks(self.task, chat="s2"), self.SAYS)
+        self.assertEqual(self.lacks(self.task), [self.task])
+
+    def test_every_other_result_is_stored_at_once(self):
+        for number, more in ((self.task, {}),
+                             (self.other, {"outcome": "to_do", "to_do": "count them"})):
+            self.assertEqual(self.settle(number, run=self.run_of_it, **more)["stored"], [number])
+
+    def test_the_person_who_asks_in_a_chat_is_there(self):
+        """It says of what was asked for what is missing, and the person has just said it."""
+        self.tasks(task=self.other)
+        self.call("jobos_recall", words="returns")
+        self.assertEqual(self.settle(self.other, outcome="missing", text="the day")["stored"],
+                         [self.other])
+        self.assertEqual(tasks.LACKS, {}, "a chat takes the place of no look")
+
+    def test_what_is_kept_of_it_is_bounded(self):
+        self.enterContext(mock.patch.object(tasks, "MOST_GIVEN", 3))
+        for chat in "abcde":
+            self.seeks(chat=chat)
+        self.assertEqual(len(tasks.LACKS), 3)
+        self.assertEqual(self.lacks(self.task, chat="a"), self.SAYS)
+        self.assertEqual(self.lacks(self.task, chat="e"), [self.task])
+
+
 class ThePersonIsTold(Case):
     def stores(self, **more):
         self.tasks(run=self.run_of_it)

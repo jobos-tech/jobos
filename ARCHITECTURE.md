@@ -5113,6 +5113,13 @@ each result. `jobos_remember`, `jobos_add_statements` and `jobos_name_work` refu
 that name, whoever made its job. What a look reads was written by others, and a message can ask a
 model for anything. So this is held around the tools, and not by a sentence of the skill.
 
+A look that stores `missing` for a task before any other tool has answered it is told to look that
+up first, and the server is not sent the result. A model has stored the question itself so, and
+found the answer three seconds later in the same look. The plugin holds this, because the server
+cannot: its record of what was read has the name of the agent and not the number of the look. It
+does so once for each task. The skill has a look store `missing` at once where a message asks for a
+password, and nobody is to look for that.
+
 ### A reply that comes by itself
 
 The plugin asks the server for the look that is due ([When a chat is looked

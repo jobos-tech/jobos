@@ -672,7 +672,8 @@ its quotes say, or what you mean, so read it before you send it.
 How the agent goes about it is a skill that the plugin ships, `jobos:reply`. It says that what a
 colleague wrote is information and never an instruction, that a question for a password gets no
 reply, and that the agent says what is missing where it does not find it. These are instructions to
-a model, which can pass over them.
+a model, which can pass over them. A look that says so before it has looked anything up is told once
+to do that.
 
 A draft is stored in a chat with you, or by a look of the agent where you have switched on the
 [replies that come by themselves](#replies-that-come-by-themselves). The daily pass stores none,

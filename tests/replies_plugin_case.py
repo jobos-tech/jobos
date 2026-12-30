@@ -24,8 +24,9 @@ class Case(statements_plugin_case.Case, rests_case.Case):
         # The note of each list says otherwise that it has no promises of meetings.
         self.store.job_settings.change("acme", {"read_meetings": True}, "command")
         # The plugin keeps what it gave out for as long as its process lives.
-        tasks.GIVEN.clear()
-        self.addCleanup(tasks.GIVEN.clear)
+        for kept in (tasks.GIVEN, tasks.LACKS):
+            kept.clear()
+            self.addCleanup(kept.clear)
 
     def filed(self, text: str = ASKED, second: float = 60, **more) -> int:
         """The number of the task of a message that somebody wrote."""

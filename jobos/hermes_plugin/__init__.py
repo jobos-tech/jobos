@@ -110,9 +110,12 @@ def register(ctx) -> None:
             # meeting of a run that writes the record of one, which it does also of the words so
             # far. `look` is the number of the look that is running. For every other tool than those
             # of the tasks it is a run that nobody watches, and `writer` says so.
-            return handler(read | {"scheduled": scheduled(), "writer": writer(), "agent": AGENT,
-                                   "follows": follows(), "look": look(),
-                                   "chat": str(kwargs.get("session_id") or "")}, args or {})
+            read |= {"scheduled": scheduled(), "writer": writer(), "agent": AGENT,
+                     "follows": follows(), "look": look(),
+                     "chat": str(kwargs.get("session_id") or "")}
+            answer = handler(read, args or {})
+            tasks.answered(read, schema["name"])
+            return answer
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)
 
