@@ -456,10 +456,11 @@ Each system tells which processes use the sound, and none asks the person for th
 |---|---|---|
 | Linux | the sound server, by `pactl` from its version 16 on (`calls_linux.py`) | the name of the program's file. A stream from the monitor of an output is no microphone |
 | Windows | the audio sessions of every device, not of the default ones alone, because a calling program can have a headset of its own (`calls_windows.py`) | the directory in which the program's file lies, and each file by itself in the directory of Windows |
-| macOS | the process objects of Core Audio, by the helper application (`macos_app/Calls.swift`) | the outermost application in which the program's file lies (`calls_macos.py`) |
+| macOS | the process objects of Core Audio, by the helper application (`macos_app/Calls.swift`) | the outermost application in which the program's file lies, and each process by itself where it lies in none, as that by which Safari plays (`calls_macos.py`) |
 
 So the helper processes of a browser are that browser, and a tab with a call and one with music are
-one program. The programs of JobOS never count.
+one program. The programs of JobOS never count, and on macOS neither do QuickTime Player and Voice
+Memos: macOS says of both that they play while they record a sound.
 
 No name of a program leaves the computer or is written down there. On Linux the recorder itself asks
 and forgets the names at once. On Windows and macOS the feeder of the sound asks, which is a process

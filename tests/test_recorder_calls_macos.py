@@ -24,9 +24,10 @@ CALLS = left_out.HELPER / "Calls.swift"
 
 
 def said(*rows):
-    """What the application says: rows of a path, whether it listens, and whether it plays."""
-    return json.dumps([{"path": path, "listens": listens, "plays": plays}
-                       for path, listens, plays in rows]).encode()
+    """What the application says: rows of a path, whether it listens, and whether it plays. Each
+    is a process of its own."""
+    return json.dumps([{"path": path, "process": number, "listens": listens, "plays": plays}
+                       for number, (path, listens, plays) in enumerate(rows, 1)]).encode()
 
 
 class WhatStandsForAProgram(unittest.TestCase):
@@ -38,35 +39,44 @@ class WhatStandsForAProgram(unittest.TestCase):
                  "plugin-container", "/Applications/Firefox.app"),
                 ("/Users/user/Applications/Talk.APP/Contents/MacOS/Talk",
                  "/Users/user/Applications/Talk.APP"),
-                ("/usr/libexec/avconferenced", "/usr/libexec/avconferenced"),
-                ("/Users/user/my.apps/talk", "/Users/user/my.apps/talk")):
+                ("/usr/libexec/avconferenced", "/usr/libexec/avconferenced 7"),
+                ("/Users/user/my.apps/talk", "/Users/user/my.apps/talk 7")):
             with self.subTest(path=path):
-                self.assertEqual(program, calls_macos.program(path))
+                self.assertEqual(program, calls_macos.program(path, 7))
 
     def test_who_listens_and_who_plays(self):
         listening, playing = calls_macos.users(said(
             (HELPER, True, True), (f"{CHROME}/Contents/MacOS/Google Chrome", False, True),
             ("/usr/bin/afplay", False, True), ("/usr/libexec/corespeechd", True, False)))
-        self.assertEqual({CHROME, "/usr/libexec/corespeechd"}, listening)
-        self.assertEqual({CHROME, "/usr/bin/afplay"}, playing)
+        self.assertEqual({CHROME, "/usr/libexec/corespeechd 4"}, listening)
+        self.assertEqual({CHROME, "/usr/bin/afplay 3"}, playing)
+
+    def test_two_programs_that_play_through_one_file_of_macos_are_two(self):
+        """So a call in one of them is over although the other plays on."""
+        webkit = "/System/Volumes/Preboot/Cryptexes/OS/WebKit.framework/com.apple.WebKit.GPU"
+        listening, playing = calls_macos.users(said((webkit, True, True), (webkit, False, True)))
+        self.assertEqual((listening, len(playing)), ({f"{webkit} 1"}, 2))
 
     def test_jobos_does_not_count_wherever_it_lies(self):
         for home in ("/Users/user/Library/Application Support/jobos/", "/tmp/another/"):
             path = f"{home}{macos.BUNDLE}/{macos.PROGRAM}"
             self.assertEqual((set(), set()), calls_macos.users(said((path, True, True))))
 
-    def test_a_program_of_macos_that_records_a_sound_is_in_no_call(self):
-        """macOS 27.2 says that both play while they record."""
+    def test_a_program_of_macos_that_records_is_in_no_call(self):
+        """macOS 27.2 says that the first two play while they record a sound."""
         apps = "/System/Applications"
         listening, playing = calls_macos.users(said(
             (f"{apps}/QuickTime Player.app/Contents/MacOS/QuickTime Player", True, True),
             (f"{apps}/VoiceMemos.app/Contents/MacOS/VoiceMemos", True, True),
+            ("/usr/libexec/replayd", True, False),
             (f"{CHROME}/Contents/MacOS/Google Chrome", True, True)))
         self.assertEqual(({CHROME}, {CHROME}), (listening, playing))
 
     def test_anything_else_is_no_answer(self):
         for text in (b"", b"{", b"5", b'{"path": 5}', b"[5]", b'[{"path": 5}]', b"[{}]",
-                     b'[{"path": "/usr/bin/afplay", "plays": true}]', b"\xff\xfe"):
+                     b'[{"path": "/usr/bin/afplay", "process": 7, "plays": true}]',
+                     b'[{"path": "/usr/bin/afplay", "listens": false, "plays": true}]',
+                     b"\xff\xfe"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 calls_macos.users(text)
 
@@ -138,7 +148,8 @@ class TheSwift(unittest.TestCase):
     def test_it_writes_the_packet_that_the_feeder_reads(self):
         source = CALLS.read_text(encoding="utf-8")
         self.assertIn(f"let usersTag: UInt8 = {macos.USERS}\n", source)
-        for word in ('"listens": listens != 0', '"plays": plays != 0', '"path": String('):
+        for word in ('"listens": listens != 0', '"plays": plays != 0', '"path": String(',
+                     '"process": Int(process)'):
             self.assertIn(word, source)
 
     def test_it_names_no_program_and_no_rule_for_one(self):
@@ -159,7 +170,7 @@ class TheHelperItself(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         calls_macos.users(done.stdout)
         for row in json.loads(done.stdout):
-            self.assertEqual({"listens", "path", "plays"}, set(row))
+            self.assertEqual({"listens", "path", "plays", "process"}, set(row))
 
 
 if __name__ == "__main__":

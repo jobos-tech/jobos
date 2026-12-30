@@ -20,8 +20,8 @@ private func number(_ object: AudioObjectID, _ selector: AudioObjectPropertySele
     return found
 }
 
-/// The processes that listen to a microphone or play at this moment, each with the path of its
-/// file. nil where macOS does not tell.
+/// The processes that listen to a microphone or play at this moment, each with its number and the
+/// path of its file. nil where macOS does not tell.
 func soundUsers() -> [[String: Any]]? {
     var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                              mScope: kAudioObjectPropertyScopeGlobal,
@@ -40,7 +40,7 @@ func soundUsers() -> [[String: Any]]? {
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid_t(bitPattern: process), &path, UInt32(path.count))
         guard length > 0 else { continue }
-        users.append(["listens": listens != 0, "plays": plays != 0,
+        users.append(["listens": listens != 0, "plays": plays != 0, "process": Int(process),
                       "path": String(decoding: path.prefix(Int(length)), as: UTF8.self)])
     }
     return users
