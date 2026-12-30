@@ -235,10 +235,11 @@ jobos server task acme 12 --back "shorter, and we said Thursday"
 With the first your agent looks at task 14 next, also where the looks of the day are used, and the
 task says `It is looked at next, as you asked.` With the second it reads your word with its reply
 and writes another one. The one from before stands among the drafts then, with what you said of it.
-Your word does not go into the chat. While no agent asks for work, both are kept until one does: the
-task says `You asked for a reply.`, and a reply that you sent back stays the one to send. `jobos
-server task` names the two options at each task where they can be used, and on the page they are a
-button and a field.
+Your word does not go into the chat. For two weeks your agent has it at hand for its other replies
+too, so a day or a name that you put right here holds there as well. While no agent asks for work,
+both are kept until one does: the task says `You asked for a reply.`, and a reply that you sent back
+stays the one to send. `jobos server task` names the two options at each task where they can be
+used, and on the page they are a button and a field.
 
 ### What is set aside, and the way back
 

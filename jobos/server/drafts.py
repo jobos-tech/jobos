@@ -460,9 +460,10 @@ def _day(text: str | None, today: date) -> str | None:
 
 def _told(store, job: str, task: int, rows: list[dict]) -> list[str]:
     """The texts in one of which each word of a reply has to stand that is not to be named as one
-    that stands nowhere: what it rests on, the conversation, what the person said of an earlier
-    reply, and what they told JobOS of themselves and of the job."""
+    that stands nowhere: what it rests on, the conversation, what the person said of earlier
+    replies, and what they told JobOS of themselves and of the job."""
     whole, settings = store.tasks.task(job, task), store.job_settings.all(job)
+    place = whole["source"], whole["conversation"]
     said = [*whole["earlier"], *filter(None, [whole["asked"]]), *whole["later"]]
     brief = store.notes.brief(job)
     return [text for text in (
@@ -470,6 +471,7 @@ def _told(store, job: str, task: int, rows: list[dict]) -> list[str]:
         *(one[key] for one in said for key in ("author", "text", "quote")),
         *(name for one in said for name in one["files"]), whole["title"], store.job(job)["name"],
         *(one["back"]["word"] for one in whole["drafts"] if one["back"]),
+        *(one["word"] for one in rests.said_of_replies(store, job, place)),
         *(settings[key] for key in ("description", "person")), *settings["others"],
         *((brief["title"], brief["text"]) if brief else ())) if text]
 

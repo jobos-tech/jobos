@@ -29,12 +29,13 @@ order.
 
 4. **Look up what the reply has to say.** Each fact of the job in a reply, such as a day, a number,
    a name, the state of something or a promise, has to stand in this conversation or in something
-   that you looked up in this run. Begin with `known`. Then ask `jobos_recall` for what was decided
-   and promised, `jobos_said` for what was said in meetings, and `jobos_search` for what stood on
-   the screens. Ask for several things at once, with one or two words for each. Any word of a
-   meeting can have been misheard, so read also what stands under `alone`: "the ten ants of unit 4"
-   are its tenants. Look three times at the most, with other words each time. What you have not
-   found by then is missing.
+   that you looked up in this run. Begin with `known`, and with each `word` under `changed`: that is
+   what the person said of an earlier reply, and a day or a name that they put right there holds
+   here as well. Then ask `jobos_recall` for what was decided and promised, `jobos_said` for what
+   was said in meetings, and `jobos_search` for what stood on the screens. Ask for several things at
+   once, with one or two words for each. Any word of a meeting can have been misheard, so read also
+   what stands under `alone`: "the ten ants of unit 4" are its tenants. Look three times at the
+   most, with other words each time. What you have not found by then is missing.
 
 5. **Where you do not know it, say so.** Never fill a gap with what is likely. If the reply hangs on
    something that you did not find, store `missing`: what has to be known, where you looked, and who

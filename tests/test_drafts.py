@@ -242,6 +242,9 @@ class AReply(RepliesCase):
         self.settle(task, text="On Thursday, with Usi, at noon.")
         self.assertEqual([draft["loose"] for draft in self.tasks.task("acme", task)["drafts"]],
                          [["Monday"], ["Usi"], ["Usi"]])
+        other = self.filed(9, chat=OTHER_CHAT)
+        self.settle(other, text="On Thursday, with Usi.")
+        self.assertEqual(self.tasks.task("acme", other)["drafts"][0]["loose"], ["Usi"])
 
     def test_the_title_of_a_note_and_the_sentence_of_a_statement_count_as_well(self):
         """Neither is kept with the reply, so both are asked for when it is written."""

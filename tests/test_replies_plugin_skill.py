@@ -137,6 +137,11 @@ class TheSkill(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(says.format(**drafts.MOST), SETTLE[key]["description"])
 
+    def test_what_the_person_put_right_holds_for_the_next_reply(self):
+        self.assertIn("each `word` under `changed`: that is what the person said of an earlier "
+                      "reply, and a day or a name that they put right there holds here as well.",
+                      step("reply", 4))
+
     def test_a_word_of_a_meeting_can_have_been_misheard(self):
         self.assertIn("Any word of a meeting can have been misheard, so read also what stands "
                       "under `alone`", step("reply", 4))

@@ -93,6 +93,10 @@ OPEN, KNOWN, CHANGED = 10, 8, 6
 """How many other tasks are given, how many statements and notes, and how many replies beside what
 was sent."""
 
+BACK, BACK_DAYS = 4, 14
+"""How many earlier replies are given that the person sent back with a word, and for how many days
+that word counts. It can be about the facts, and these change."""
+
 SIDE, STYLE, LINE, NAME = 300, 500, 120, 80
 """How many characters are given of a quote and of each side of such a pair, of what the person says
 about how they write, of what is asked in another task, and of a name or a title."""
@@ -509,7 +513,8 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
       them (`_telling`): where a reply can have it `from`, the `id`, the `text` or the title of a
       note, and a `quote`.
     - `style`: what the person says about how they write.
-    - `changed`: a `reply` that an agent wrote beside what the person `sent` in its place.
+    - `changed`: a `reply` that an agent wrote to another task, beside the `word` with which the
+      person sent it back and the time `at` which they did, or beside what they `sent` in its place.
     - `person`, `job`, `chat` with its `title` and its `kind`, and `clock`, by whose clock the times
       are and what it shows now.
     - `seen`: the `id` of the newest message of the conversation. What is written after that one the
@@ -552,7 +557,8 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
             ("said", talk[:latest]),
             ("open", _open(store, job, tasks, {one["author"] for one in asked}, known)),
             ("known", _known(store, job, " ".join(scrub.unmarked(one["text"]) for one in asked))),
-            ("changed", _changed(store, job, place, known)),
+            ("changed", _sent_back(store, job, place, tasks, known, by)
+             + _changed(store, job, place, known)),
             ("said", talk[latest:])):
         for one in ones:
             if _size(one) > room and key != "tasks":
@@ -728,6 +734,32 @@ def _known(store: Store, job: str, text: str) -> list[dict]:
             first = sorted(found, key=lambda one: (-times[one], -found[one][0]))
             return [found[one][1] for one in first[:KNOWN]]
     return []
+
+
+def said_of_replies(store: Store, job: str, place: Iterable[str],
+                    but: Collection[int] = ()) -> list[dict]:
+    """With which `word` the person sent earlier replies back, each with the `reply` and the moment
+    `at` which they did: those of the conversation at `place` first and then the newest first. The
+    replies to the tasks `but` are left out. What was said of several to choose from comes once."""
+    rows = store._all(
+        "SELECT MIN(id), task, text AS reply, back AS word, back_at AS at FROM drafts "
+        "WHERE job = ? AND back != '' AND back_at > ? GROUP BY task, round "
+        "ORDER BY (source, conversation) = (?, ?) DESC, back_at DESC",
+        (job, store.clock() - BACK_DAYS * 86400, *place))
+    return [{key: row[key] for key in ("reply", "word", "at")} for row in rows
+            if row["task"] not in but][:BACK]
+
+
+def _sent_back(store: Store, job: str, place: list[str], tasks: list[int],
+               known: Collection[str], by: Clock) -> list[dict]:
+    """`said_of_replies` as an agent is given it. What was said of the reply to one of `tasks` it is
+    given by itself."""
+    found = []
+    for one in said_of_replies(store, job, place, tasks):
+        reply, word = _cleaned([one["reply"], one["word"]], known)
+        found.append({"reply": _cut(reply, SIDE), "word": _cut(word, SIDE),
+                      "at": by.written(one["at"], _TIME)})
+    return found
 
 
 def _changed(store: Store, job: str, place: list[str], known: Collection[str]) -> list[dict]:

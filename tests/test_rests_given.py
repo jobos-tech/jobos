@@ -404,9 +404,54 @@ class HowThePersonWrites(Case):
         self.assertEqual([one["sent"] for one in self.changed()],
                          ["80!", "60!", "40!", "20!", "70!", "50!"])
 
+    def sent_back(self, second: float, reply: str, *words: str, chat: str = CHAT,
+                  days: float = 0) -> dict:
+        """Have the person be asked, have replies drafted to choose from, and have them sent back
+        with a word, so many days ago. -> the task"""
+        self.wrote(message(second, "Is it done?"), chat=chat)
+        task = self.task_of(second, chat)
+        self.store.tasks.draft("acme", task["id"], reply)
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET back = ?, back_at = ? WHERE task = ?",
+                       (*words, self.store.clock() - days * 86400, task["id"]))
+        return task
+
+    def test_what_the_person_said_of_an_earlier_reply_goes_first(self):
+        """A day that they put right there holds for the next reply as well."""
+        self.drafted(10, "The count is done.", "Done!")
+        self.sent_back(20, "I come on Friday.", "we said Thursday", chat=OTHER_CHAT)
+        at = self.by.written(self.store.clock(), rests._TIME)
+        self.assertEqual(self.changed(), [
+            {"reply": "I come on Friday.", "word": "we said Thursday", "at": at},
+            {"reply": "The count is done.", "sent": "Done!"}])
+
+    def test_four_of_their_words_from_two_weeks_those_of_this_chat_first(self):
+        for second, days in ((10, 13), (20, 3), (30, 15), (40, 2), (50, 1), (60, 12)):
+            self.sent_back(second, f"{second} is done.", f"not {second}", days=days,
+                           chat=OTHER_CHAT if second in (20, 40, 50) else CHAT)
+        self.assertEqual([one["word"] for one in self.changed()],
+                         ["not 60", "not 10", "not 50", "not 40"])
+
+    def test_what_they_said_of_several_to_choose_from_comes_once(self):
+        task = self.sent_back(10, "On Thursday.", "neither")
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO drafts (job, source, task, conversation, text, state, "
+                       "created_at, back, back_at) SELECT job, source, task, conversation, "
+                       "'On Friday.', state, created_at, back, back_at FROM drafts")
+        self.assertEqual([(one["reply"], one["word"]) for one in self.changed()],
+                         [("On Thursday.", "neither")])
+        self.assertEqual(self.given(task)["changed"], [], "the task itself has it as its `word`")
+
+    def test_a_reply_whose_words_went_has_no_word_of_theirs(self):
+        self.sent_back(10, "One is done.", "")
+        self.assertEqual(self.changed(), [])
+
     def test_three_hundred_characters_of_each_side(self):
         self.drafted(10, "a" * 400, "b" * 400)
-        self.assertEqual(self.changed(), [{"reply": "a" * 297 + "...", "sent": "b" * 297 + "..."}])
+        self.sent_back(20, "c" * 400, "d" * 400)
+        back, sent = self.changed()
+        self.assertEqual(sent, {"reply": "a" * 297 + "...", "sent": "b" * 297 + "..."})
+        self.assertEqual((back["reply"], back["word"]), ("c" * 297 + "...", "d" * 297 + "..."))
 
     def test_the_word_on_how_they_write_has_five_hundred_characters(self):
         task = self.asked()

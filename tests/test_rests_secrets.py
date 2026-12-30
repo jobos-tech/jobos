@@ -100,6 +100,11 @@ class WhatAnAgentIsGiven(Case):
                          {f"Here: {left}", f"whether {left} works"})
         self.assertEqual(given["changed"],
                          [{"reply": f"I use {left}", "sent": f"I use it, {left}"}])
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET back = ?, back_at = ?",
+                       (f"Not {said}", self.store.clock()))
+        [back, _] = self.given(self.task_of(60))["changed"]
+        self.assertEqual((back["reply"], back["word"]), (f"I use {left}", f"Not {left}"))
 
     def test_the_records_have_it_as_it_was_read(self):
         task = self.wrote(message(60, f"Try password: {PASSWORD}"))

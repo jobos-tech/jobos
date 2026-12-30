@@ -575,13 +575,13 @@ agent stores the new draft, or what you said of the task.
 
 For a draft the agent is given the message and the talk around it: up to 25 messages from before it
 and those that came since, each cut to its first 600 characters. Beside them stand what else is open
-with the same people, the notes and statements that have to do with the matter, how you write
-([What you set for a job](job.md#what-you-set-for-a-job)), and earlier drafts with what you sent in
-their place. That is at most 20,000 characters in all, and the agent can look for more in the
-meetings and on the screens. What JobOS takes for a password or a key is left out of the messages
-first, and so is the value of a variable of the job whose name ends in `PASSWORD`, `TOKEN`, `SECRET`
-or `KEY`. The rest goes to the provider of the agent's model ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)).
+with the same people, the notes and statements that have to do with the matter, how you write ([What
+you set for a job](job.md#what-you-set-for-a-job)), and earlier drafts with what you said of them or
+sent in their place. That is at most 20,000 characters in all, and the agent can look for more in
+the meetings and on the screens. What JobOS takes for a password or a key is left out of the
+messages first, and so is the value of a variable of the job whose name ends in `PASSWORD`, `TOKEN`,
+`SECRET` or `KEY`. The rest goes to the provider of the agent's model ([What is recorded, and where
+it goes](privacy.md#what-is-recorded-and-where-it-goes)).
 
 The agent is told to name what a draft rests on, with a quote of each thing. The server looks up
 every quote. It refuses a draft with a quote that does not stand where the agent says, one that
