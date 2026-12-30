@@ -96,17 +96,18 @@ class Parts(Joined):
     """
 
     def test_the_words_of_each_part_stand_in_the_task_that_leads(self):
-        """What a colleague wrote makes no element. The parts are on no list by themselves."""
+        """What a colleague wrote makes no element. The parts are on no list by themselves. No time
+        stands there: when a message came onto the list is not when it was written."""
         self.assertEqual(self.seen["listed"], [str(self.first)])
         first = self.seen["first"]
         self.assertEqual((first["heads"], first["bold"]), (["Also part of this task"], 0))
         [(second, asker, opens, words, takes), (third, other, leads, asks, _)] = first["parts"]
         self.assertEqual((second, opens, words, takes), (
             str(self.second), str(self.second), '"<b>and</b> the second one? It is new."', [MAKES]))
-        self.assertRegex(asker, r"^From Ben Sample at \d\d:\d\d [AP]M$")
+        self.assertEqual(asker, "From Ben Sample")
         self.assertEqual((third, leads, asks), (str(self.third), str(self.third),
                                                 '"How many shelves are there?"'))
-        self.assertRegex(other, r"^From Dee Sample in Halls at \d\d:\d\d [AP]M$")
+        self.assertEqual(other, "From Dee Sample in Halls")
         self.assertEqual(first["order"], ["beside", "said", "parts", "reply", "word", "drafts",
                                           "dismiss", "follows"])
 

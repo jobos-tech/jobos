@@ -1314,9 +1314,7 @@ function told(row, task) {
     view.messages = {};
     return saidOf(view, task);
   });
-  anew(row, view.parts, [task.part_of, task.parts, dayOf()], function () {
-    return partsOf(view, task);
-  });
+  anew(row, view.parts, [task.part_of, task.parts], function () { return partsOf(view, task); });
   const beside = besideOf(task);
   const things = beside.length ? task.rests_on : [];
   anew(row, view.beside, [beside, things, addressesOf(view, things), dayOf()], function () {
@@ -1357,7 +1355,8 @@ function saidOf(view, task) {
 
 /* The messages that go with a task, because one result is for them all or because they ask the
    same. They stand on no list, so the task that leads has their words, each with the way to its own
-   view, and the view of such a part has the way back. A button makes a part a task of its own. */
+   view, and the view of such a part has the way back. When a part came onto the list is not said,
+   because that is not when it was written. */
 function partsOf(view, task) {
   function apart(number) {
     return !page.changes() ? [] : [pressed("Make it a task of its own", function () {
@@ -1376,7 +1375,7 @@ function partsOf(view, task) {
   task.parts.forEach(function (part) {
     const title = line(part.title) === line(part.author) ? "" : line(part.title);
     const place = worded("a", "place", ["From ", { quoted: line(part.author) }].concat(
-      title ? [" in ", { quoted: title }] : [], " " + at(part.filed)));
+      title ? [" in ", { quoted: title }] : []));
     place.href = page.link("tasks", { task: part.id });
     list.appendChild(joined(make("li"), [make("span", "number", String(part.id)),
       joined(make("div"), [place, passage("words", begins(part.text, CUT))].concat(
