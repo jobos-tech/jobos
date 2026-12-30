@@ -1807,10 +1807,10 @@ class Ring:
         """Have the log say at the next start that recording was not allowed, with the word for the
         gate in `report`, the part `capture` of this pass's status (`Writer.ended`). It is the first
         such word: a screen that is locked can turn dark before somebody unlocks it."""
-        gate = report.get("gate") if isinstance(report, dict) else None
-        if gate:
+        word = report.get("gate") if isinstance(report, dict) else None
+        if word:
             for writer in self.writers:
-                writer.ended = writer.ended or f"recording was not allowed ({gate})"
+                writer.ended = writer.ended or f"recording was not allowed ({word})"
 
     def listen(self, listing: Listing) -> None:
         """Read what the sound's writer has added to its file, and have it begin a new one where a
