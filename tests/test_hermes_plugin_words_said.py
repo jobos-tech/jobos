@@ -30,10 +30,12 @@ def talk(**more):
             } | more
 
 
-def answered(*places, older=None, meetings=14, without=0, sentence=None):
-    """What the server answers to a search in the meetings."""
+def answered(*places, older=None, meetings=14, without=0, sentence=None, **more):
+    """What the server answers to a search in the meetings. `more` is what an older one does not
+    say."""
     return 200, {"places": list(places), "next": older,
-                 "missing": {"meetings": meetings, "without": without, "sentence": sentence}}
+                 "missing": {"meetings": meetings, "without": without, "sentence": sentence,
+                             **more}}
 
 
 def spoken(at, side, text):
@@ -165,6 +167,16 @@ class TheNote(Asked):
 
     def test_it_says_where_there_is_no_meeting(self):
         self.assertEqual(self.note(meetings=0), "There is no meeting in what was asked for.")
+
+    def test_a_meeting_that_may_still_be_going_on_is_not_said_to_be_none(self):
+        """An older server does not count these, and the note says of it what it said before."""
+        for open, said in ((1, "A meeting may still be going on, and is searched once it is over"),
+                           (2, "2 meetings may still be going on, and are searched once they are "
+                               "over")):
+            with self.subTest(open=open):
+                self.assertEqual(self.note(meetings=0, open=open),
+                                 f"{said}: jobos_meetings says how far the words are there.")
+        self.assertIsNone(self.note(meetings=1, open=1))
 
     def test_it_says_first_what_the_recognition_of_speech_lacks(self):
         off = engines.choose({"transcribe": {"engine": "off"}})[1]

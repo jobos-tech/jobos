@@ -64,7 +64,9 @@ sound they are. Near the end of a recording it can be a few seconds off, because
 that much longer or shorter than the five minutes. In the next recording it is right again.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
-([The words on the screens](screen-words.md#the-words-on-the-screens)).
+([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once
+that is over. Where there is no other one than a meeting that is still listed with `so far`, the
+search says so.
 
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
 when it has arrived, and its words are in the transcript from then on. The recorder closes a

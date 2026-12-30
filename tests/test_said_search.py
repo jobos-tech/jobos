@@ -29,7 +29,8 @@ class WhatIsFound(SaidCase):
                           turn(T0 + 30.5, "me", "Then the budget is done.", 2.25)],
                 "more_turns": 0}],
             "next": None,
-            "missing": {"meetings": 1, "without": 0, "sentence": engines.choose({})[1]}})
+            "missing": {"meetings": 1, "without": 0, "open": 0,
+                        "sentence": engines.choose({})[1]}})
 
     def test_a_turn_is_given_with_the_four_keys_that_it_has_today(self):
         meeting = self.meeting(T0)
@@ -431,6 +432,22 @@ class WhatIsMissing(SaidCase):
 
         with mock.patch.object(type(refused), "read_bytes", reading):
             self.assertEqual((self.said("one"), self.missing("one")), ([["One."]], (2, 1)))
+
+    def test_a_meeting_that_may_still_be_going_on_counts_by_itself(self):
+        """It is no meeting of the search, whose words are not searched before it is over. The end
+        that the records have for it lies ahead."""
+        self.meeting(T0, (0, "me", "One."))
+        laptop = self.paired("laptop")
+        self.store.set_meetings("acme", laptop.id, T0 + DAY, [
+            {"start": T0 + DAY, "end": T0 + DAY + HOUR, "sound": "0" * 64, "open": True}])
+        for more, missing in (
+                ({}, (1, 1)), ({"clients": [laptop.id]}, (0, 1)),
+                ({"clients": [self.studio.id]}, (1, 0)), ({"start": T0 + DAY + 60}, (0, 1)),
+                ({"start": T0 + DAY + HOUR}, (0, 0)), ({"end": T0 + DAY + 1}, (1, 1)),
+                ({"end": T0 + DAY}, (1, 0))):
+            with self.subTest(**more):
+                found = self.search("one", **more)["missing"]
+                self.assertEqual((found["meetings"], found["open"]), missing)
 
     def test_the_sentence_is_the_one_that_a_list_of_the_meetings_has(self):
         self.settings = {"transcribe": {"engine": "off"}}

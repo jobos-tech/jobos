@@ -103,7 +103,8 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     `without` a transcript to give, and in one `sentence` what the recognition of speech lacks by
     the `settings`, or else what it waits for (`hearing.Heard.held`), None where that is nothing.
     That a file is damaged is known when it is read, so one that the answer did not need is not
-    among them.
+    among them. `open` says how many others overlap the stretch that may still be going on. Such a
+    meeting is searched once it is over.
 
     A question without a word, one with too many of them and an `after` that is no such word are
     refused with `bad_query`.
@@ -111,11 +112,14 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     words, position = text_search.looked_for(question), _position(after)
     first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
 
-    def listed() -> dict[str, dict]:
-        """The meetings that were asked for, by their identifiers, as the records have them now."""
-        return {meeting["id"]: meeting for meeting in store.meetings(job, end=end)
+    def listed(open: bool = False) -> dict[str, dict]:
+        """The meetings that were asked for, by their identifiers, as the records have them now.
+        Those that may still be going on are among them with `open` alone."""
+        return {meeting["id"]: meeting for meeting in store.meetings(job, end=end, open=open)
                 if meeting["end"] > first and (clients is None or meeting["client"] in clients)}
 
+    # Before the others: a meeting that is over in between is then in both numbers and not in none.
+    going = sum(meeting["open"] for meeting in listed(open=True).values())
     while True:
         meetings = listed()
         without = {name for name, meeting in meetings.items() if meeting["state"] != "ready"}
@@ -131,7 +135,7 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
             break
     given = places[:limit]
     return {"places": given, "next": _word(given[-1]) if len(places) > limit else None,
-            "missing": {"meetings": len(meetings), "without": len(without),
+            "missing": {"meetings": len(meetings), "without": len(without), "open": going,
                         "sentence": engines.choose(settings)[1] or store.heard.held()}}
 
 

@@ -180,6 +180,32 @@ class WhatIsMissing(SaidCommand):
         self.assertIn("The sound could not be read.",
                       "\n".join(self.printed(*why.split()[3:])))
 
+    def test_a_meeting_that_may_still_be_going_on_is_not_said_to_be_none(self):
+        """It is in the list of the meetings, and is searched once it is over."""
+        def goes_on(client, going=True):
+            self.store.set_meetings("acme", client.id, T0, [
+                {"start": T0, "end": T0 + HOUR, "sound": "0" * 64, "open": going}])
+
+        see = "See how far its words are there: jobos server meetings acme"
+        ends = f"may still be going on, and is searched once it is over. {see}"
+        goes_on(self.studio)
+        self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".',
+                                              f"A meeting of acme {ends}"])
+        self.assertEqual(self.last("--client", "studio"), f"A meeting of studio {ends}")
+        self.assertEqual(self.last("--from", str(T0 + 60), "--to", str(T0 + 90)),
+                         f"A meeting of acme in that time {ends}")
+        self.assertEqual(self.last("--from", str(T0 - 60), "--to", str(T0)),
+                         "No meetings are found for acme in that time.")
+        goes_on(self.paired("laptop"))
+        self.assertEqual(self.last(), "2 meetings of acme may still be going on, and are searched "
+                                      "once they are over. See how far their words are there: "
+                                      "jobos server meetings acme")
+        self.assertEqual(sum(" so far " in one for one in self.printed(*see.split()[-2:])), 2)
+        # Of one that is over the search says what it says of every other one.
+        goes_on(self.studio, False)
+        self.assertEqual(self.last(), "1 of 1 meeting has no transcript. "
+                                      "Why: jobos server meetings acme")
+
     def test_it_stands_below_the_places(self):
         self.meeting(T0, (0, "me", "Found."))
         self.meeting(T0 - DAY, state="waiting")

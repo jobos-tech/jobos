@@ -352,7 +352,13 @@ def _without(missing: dict) -> str | None:
     if missing["sentence"]:
         remarks.append("New meetings get no transcript. Tell the person why: "
                        + _cut(missing["sentence"], SENTENCE))
-    if not meetings:
+    going = missing.get("open")         # which an older server does not tell
+    if not meetings and going:
+        many, are, they = (("A meeting", "is", "it is") if going == 1 else
+                           (f"{going} meetings", "are", "they are"))
+        remarks.append(f"{many} may still be going on, and {are} searched once {they} over: "
+                       "jobos_meetings says how far the words are there.")
+    elif not meetings:
         remarks.append("There is no meeting in what was asked for.")
     elif without:
         remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "

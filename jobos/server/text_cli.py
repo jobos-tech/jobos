@@ -220,9 +220,15 @@ def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], b
         tasks_cli._say()
     if said["next"]:
         tasks_cli._say(f"There are older ones: ask again with --said --next {said['next']}")
-    meetings, without = said["missing"]["meetings"], said["missing"]["without"]
+    meetings, without, going = (said["missing"][key] for key in ("meetings", "without", "open"))
     within = " in that time" if first is not None else ""
-    if not meetings:
+    if not meetings and going:
+        many, are, they, their = (("A meeting", "is", "it is", "its") if going == 1 else
+                                  (f"{going} meetings", "are", "they are", "their"))
+        tasks_cli._say(f"{many} of {_whose(args)}{within} may still be going on, and {are} "
+                       f"searched once {they} over. See how far {their} words are there: "
+                       f"jobos server meetings {args.job}")
+    elif not meetings:
         tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
     elif without:
         tasks_cli._say(f"{without} of {_cli()._counted(meetings, 'meeting')}{within} "

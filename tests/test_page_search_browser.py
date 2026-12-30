@@ -81,7 +81,7 @@ def saying(places, missing):
     return owner
 
 
-NO_MEETINGS = {"meetings": 0, "without": 0, "sentence": None}
+NO_MEETINGS = {"meetings": 0, "without": 0, "open": 0, "sentence": None}
 
 
 class Searched(Settled):
@@ -1858,9 +1858,12 @@ class Said(Several):
     MISSING = {"budget": {"meetings": 14, "without": 2, "sentence": SPEECH},
                "one": {"meetings": 14, "without": 1, "sentence": None},
                "monday": {"meetings": 1, "without": 1, "sentence": None},
-               "nowhere": {"meetings": 3, "without": 0, "sentence": None}}
+               "nowhere": {"meetings": 3, "without": 0, "sentence": None},
+               "today": {**NO_MEETINGS, "open": 1}, "now": {**NO_MEETINGS, "open": 2}}
 
     STEPS = """
+    seen.today = await asks("today");
+    seen.now = await asks("now");
     seen.found = await asks("Budget");
     seen.lacks = await asks("budget");
     seen.both = await asks("budget friday");
@@ -1967,7 +1970,11 @@ class Said(Several):
                 ("one", ["1 of 14 meetings has no transcript." + why]),
                 ("once", ["1 of 1 meeting has no transcript." + why]),
                 ("none", ["Every meeting has a transcript."]),
-                ("both", ["No meetings are found for acme yet."])):
+                ("both", ["No meetings are found for acme yet."]),
+                ("today", ["A meeting of acme may still be going on, and is searched once it "
+                           "is over."]),
+                ("now", ["2 meetings of acme may still be going on, and are searched once they "
+                         "are over."])):
             with self.subTest(step=step):
                 self.assertEqual(self.heard(step)["read"], sentences)
 

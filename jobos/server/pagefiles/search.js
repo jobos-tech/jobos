@@ -877,11 +877,16 @@ function counted(list) {
     : number === 1 ? "." : ", the newest first."];
 }
 
-/* How many meetings have no transcript, and what the server lacks to make one. */
+/* How many meetings have no transcript, and what the server lacks to make one. Where there is none
+   but a call that may still be going on, that is not searched before it is over (`far.open`). */
 function unheard(far) {
   const job = page.job().slug;
+  const going = (far.open === 1 ? "A meeting" : far.open + " meetings") + " of " + job +
+    thatTime() + " may still be going on, and " +
+    (far.open === 1 ? "is searched once it is over." : "are searched once they are over.");
   return (far.sentence ? [[far.sentence]] : []).concat([[
-    !far.meetings ? "No meetings are found for " + job + (thatTime() || " yet") + "."
+    !far.meetings ? far.open ? going
+      : "No meetings are found for " + job + (thatTime() || " yet") + "."
       : !far.without ? "Every meeting" + thatTime() + " has a transcript."
         : far.without + " of " + far.meetings + (far.meetings === 1 ? " meeting" : " meetings") +
           thatTime() + (far.without === 1 ? " has" : " have") +
