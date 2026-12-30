@@ -175,6 +175,16 @@ class AReply(RepliesCase):
         self.assertEqual([one["back"] for one in self.tasks.task("acme", task)["drafts"]],
                          [None, None])
 
+    def test_a_word_on_a_reply_whose_words_were_taken_out_is_kept_nowhere(self):
+        """It would repeat what the deletion took."""
+        task = self.filed()
+        self.settle(task)
+        forgetting.forget_words(self.store, "acme", task, self.clock.now, "page")
+        self.settle(task, word="not the returns of the north shelves")
+        gone, after = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual((gone["text"], gone["back"], after["back"]), ("", None, None))
+        self.assertIsNone(self.for_chat(task)["word"])
+
     def test_choices_are_one_round_and_each_has_its_label(self):
         task = self.filed()
         self.settle(task)

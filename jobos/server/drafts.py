@@ -442,7 +442,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     - `waits_for`, whose answer the person waits for once a reply that asks is sent;
     - `same_as`, the number of another open task, of whatever chat, that is the same thing. It
       becomes a part of the first of `tasks`;
-    - `word`, what the person said of the reply that was there;
+    - `word`, what the person said of the reply that was there. It is kept with that one, unless
+      they sent it or its words were taken out;
     - `seen`, which `for_chat` gave, or the id of the newest message that the writer had read. A
       reply has to have it. With the id alone only what was written since is noticed.
 
@@ -492,7 +493,9 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     again."""
     kept, outcome, first = store.tasks, asked["outcome"], found[0]
     if asked["word"]:
+        # A word on a reply whose words were taken out would say again what went with them.
         db.execute("UPDATE drafts SET back = ?, back_at = ? WHERE task = ? AND state != 'sent' "
+                   "AND gone_at IS NULL "
                    "AND round = (SELECT MAX(round) FROM drafts WHERE task = ?)",
                    (asked["word"], now, first["id"], first["id"]))
     if outcome not in _JOINED:
@@ -584,8 +587,9 @@ def wait(store, job: str, task: int | str, whom: str, now: float, way: str) -> d
 def wrong(store, job: str, task: int | str, now: float, way: str) -> dict:
     """Keep that the person called the reply to a task wrong. -> the task, as the list gives it.
 
-    That is the reply that was written last: of several to choose from the one that they sent, and
-    all of them where they sent none. A task that is part of another one has the reply of that one.
+    That is the reply that they sent, whichever call wrote it, and of two that they sent the later
+    one. Where they sent none it is the one that was written last, with all that there is to choose
+    from. A task that is part of another one has the reply of that one.
     Nothing else changes with it, and a second time changes nothing. Refused are 404 `no_task`, and
     409 `not_allowed` where the task never had a reply.
     """
@@ -593,7 +597,8 @@ def wrong(store, job: str, task: int | str, now: float, way: str) -> dict:
         row = _found(store, job, task)
         leads = row["part_of"] or row["id"]
         last = db.execute("SELECT id, state, wrong_at FROM drafts WHERE task = ?1 AND round = "
-                          "(SELECT MAX(round) FROM drafts WHERE task = ?1)", (leads,)).fetchall()
+                          "(SELECT round FROM drafts WHERE task = ?1 "
+                          "ORDER BY state = 'sent' DESC, round DESC LIMIT 1)", (leads,)).fetchall()
         if not last:
             raise Refused(409, "not_allowed",
                           f"Task {row['id']} never had a reply that could be wrong.")

@@ -9,6 +9,7 @@ from jobos.server import changes, drafts, forgetting
 from tests import test_page_changes as signed_in
 from tests import test_server_tasks_api as served
 from tests.replies_case import ASKED, REPLY, RepliesCase, with_the_others
+from tests.test_server_tasks import SINCE, own
 
 FORGET = "/v1/owner/jobs/acme/drafts/forget"
 STATES = ("new", "working", "ready", "yours", "aside", "closed")
@@ -107,6 +108,24 @@ class Wrong(OwnWord):
         self.assertEqual(self.lines(), [("page", "draft_wrong", str(task))])
         self.assertEqual(changes.WHAT["draft_wrong"].format(task),
                          f"called the reply to the task {task} wrong")
+
+    def test_it_is_the_one_that_was_sent_whichever_call_wrote_it(self):
+        """The person had sent one that was read only after a newer one was written. Of two that
+        they sent it is the later one, and the newest where they sent none."""
+        texts = (REPLY, "No, not since Monday.", "Ask Ben Sample, please.")
+        for sent, marked in ((1, 0), (2, 1), (0, 2)):
+            with self.subTest(sent=sent):
+                chat, messages = f"19:{sent}@thread.v2", []
+                task = self.filed(sent + 1, chat=chat)
+                for text in texts:
+                    self.clock.now += 60
+                    self.settle(task, text=text)
+                    messages.append(own(int(self.clock.now * 1000) + 30_000 - SINCE, text))
+                for message in messages[:sent]:
+                    self.deliver(message, chat=chat)
+                self.wrong(task)
+                self.assertEqual([text for _, text, _, wrong in self.replies(task) if wrong],
+                                 [texts[marked]])
 
     def test_a_second_time_changes_nothing(self):
         task = self.filed()
