@@ -1145,7 +1145,7 @@ class Tasks:
         message of their own takes it off again. One that they took from the list is not. What
         they write in its chat can be the answer to it, as to any other. It leaves a line in the
         record of what was changed, as in `close`. A task that is `yours` already stays as it is
-        and leaves none.
+        and leaves none, unless a look at it was asked for: that is taken back with this.
         """
         with self._write() as db:
             self.take(db, self._found(job, identifier), self.clock(), way)
@@ -1154,16 +1154,18 @@ class Tasks:
     def take(self, db, task: sqlite3.Row, at: float, way: str, keep: bool = True) -> None:
         """`mine` within the transaction of the caller. Without `keep` it is not the person who
         brings a task back, and what they write in its chat can take it off the list again."""
-        if task["state"] != "yours" or task["part_of"] is not None:
+        if (task["state"] != "yours" or task["part_of"] is not None
+                or self._moved(db, task["id"], at)):
             self.put(db, task["id"], "yours", at, **brought_back(task, keep))
             changes.made(db, at, way, "task_taken", task["job"], str(task["id"]))
 
     def wait(self, db, task: sqlite3.Row, whom: str, at: float, way: str) -> None:
         """Have the person wait for the answer of `whom` in a task, from whatever state, within the
         transaction of the caller. One that was off the list is `kept`, and it leaves a line in the
-        record of what was changed, both as in `mine`. A task that waits for the same one already
-        stays as it is and leaves none."""
-        if (task["state"], task["whom"]) != ("waiting", whom) or task["part_of"] is not None:
+        record of what was changed, both as in `mine`, and it takes back a look that was asked for.
+        A task that waits for the same one already stays as it is and leaves none."""
+        if ((task["state"], task["whom"]) != ("waiting", whom) or task["part_of"] is not None
+                or self._moved(db, task["id"], at)):
             self.put(db, task["id"], "waiting", at, whom=whom, **brought_back(task))
             changes.made(db, at, way, "task_waiting", task["job"], str(task["id"]))
 

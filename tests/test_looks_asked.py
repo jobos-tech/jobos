@@ -164,6 +164,29 @@ class Asks(AskedCase):
         self.ask_for(task)
         self.assertEqual(self.about(self.next()), [task])
 
+    def test_so_does_what_they_do_where_the_task_stays_what_it_is(self):
+        """No agent asks for work, so the task has not become `working`."""
+        self.later(HOUR)
+        waits = self.one(chat=OTHER_CHAT)
+        with self.store.transaction() as db:
+            self.tasks.put(db, waits, "waiting", self.clock.now, whom="Ada Example")
+        for task, back, line in (
+                (self.one(), lambda task: self.tasks.mine("acme", task, "page"), "task_taken"),
+                (waits, lambda task: drafts.wait(self.store, "acme", task, "Ada Example",
+                                                 self.clock.now, "page"), "task_waiting")):
+            with self.subTest(line=line):
+                stands = self.states(task)
+                self.ask_for(task)
+                self.assertEqual(self.states(task), stands)
+                back(task)
+                self.assertEqual((self.states(task), self.rows("how")[-1]),
+                                 (stands, ("overtaken",)))
+                self.assertEqual(self.lines()[-1], ("page", line, str(task)))
+                before = self.lines()
+                back(task)
+                self.assertEqual(self.lines(), before, "there was nothing more to take back")
+        self.assertIsNone(self.next())
+
     def test_while_another_task_of_that_chat_is_looked_at_it_waits(self):
         look, first = self.at_work()
         second = self.one()
