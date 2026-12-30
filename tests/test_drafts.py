@@ -447,11 +447,19 @@ class WithoutAReply(RepliesCase):
         self.assertEqual((*self.stands(task), self.tasks.task("acme", task)["note"]),
                          ("closed", "no_reply", "Ben has answered."))
         self.tasks.card("acme", other, "card-1", "blocked", "It hangs on a file.")
+        self.assertEqual(self.tasks.task("acme", task)["rests_on"], [])
         self.settle(other, outcome="nothing")
         self.assertEqual((*self.stands(other), self.tasks.task("acme", other)["note"]),
                          ("closed", "no_reply", "It hangs on a file."))
         self.assertEqual(self.lines(), [("program", "task_closed", str(task)),
                                         ("program", "task_closed", str(other))])
+
+    def test_what_the_reason_rests_on_is_given_with_it(self):
+        task = self.filed()
+        self.settle(task, outcome="nothing", text="Ben has answered.", rests_on=[IN_THE_CHAT])
+        self.assertEqual([(one["number"], one["quote"])
+                          for one in self.tasks.task("acme", task)["rests_on"]],
+                         [(1, "the count of the north shelves")])
 
     def test_a_task_waits_for_somebody_is_done_or_is_with_the_agent(self):
         waits, done, taken = (self.filed(number) for number in (5, 6, 7))

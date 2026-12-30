@@ -86,6 +86,11 @@ const SENT = {
   quoted: "not sent: the message was answered in other words"
 };
 
+/* What the page says of a reply that the person called wrong, and of a task in which they wait for
+   somebody. */
+const WRONG = "You said that this reply was wrong.";
+const WAITS = "The task is yours again when they write, in any chat that JobOS reads.";
+
 /* What stands in the place of the words of a message that its author has deleted. */
 const DELETED = "deleted by its author";
 
@@ -93,8 +98,8 @@ const DELETED = "deleted by its author";
 const SIDES = { me: "you", them: "the others" };
 
 /* What stands under the reply: what becomes of what is typed there, and in the same place that
-   something came meanwhile. And what is said of words that the person typed into a reply that
-   awaits them no longer, or in whose place there is a newer one. */
+   something came meanwhile (`noted`). And what is said of words that the person typed into a reply
+   that awaits them no longer, or in whose place there is a newer one. */
 const KEPT = "What you change here is kept nowhere. JobOS reads in the chat what you sent.";
 const NEWS = "Something new has come for this task. It is shown when you leave the field.";
 const STAYS = " What you typed stays here until you put it away.";
@@ -243,7 +248,7 @@ function missed(trouble) {
 /* The open tasks and the computers have come. Ask for what the readers reported and for the task
    that is open, and show all of it. While the person types, nothing of it is shown, because it
    would move the field under their hands. The view says then that something is new of the open
-   task, in a place that is kept for that, and asks again when they leave the field (`replyOf`). */
+   task, in a place that is kept for that, and asks again when they leave the field (`viewOf`). */
 async function heard(found) {
   const mine = ++turn;
   const asked = opened;
@@ -281,7 +286,7 @@ async function heard(found) {
   behind = page.typing();
   if (behind) {
     if (answers[1] && JSON.stringify(answers[1].task) !== listed[asked].whole.task) {
-      listed[asked].whole.reply.notes.classList.add("news");
+      listed[asked].whole.block.classList.add("news");
       page.aloud(NEWS);
     }
     return;
@@ -516,9 +521,10 @@ function taken(row, part) {
   row.item.removeChild(part);
 }
 
-/* What became of a draft, in the words of `jobos server task`. `newest` says whether it
-   is the task's last, and `closed` when the task was closed. */
-function became(draft, newest, closed) {
+/* What became of a draft of a task, in the words of `jobos server task`. The drafts of one round
+   were written together, and the person sends one of them. */
+function became(draft, task) {
+  const round = task.drafts.filter(function (one) { return one.round === draft.round; });
   if (draft.state === "ready") {
     return "waits for you to send it";
   }
@@ -529,9 +535,13 @@ function became(draft, newest, closed) {
     }
     return SENT[draft.sent.how] || "sent (" + draft.sent.how + ")";
   }
+  if (round.some(function (one) { return one.sent !== null; })) {
+    return "not taken";
+  }
   /* A draft stops waiting when a newer one takes its place, when its task is closed, or when that
      goes elsewhere, as it does when the person takes it. */
-  if (newest && draft.replaced !== closed) {
+  const newest = round.indexOf(task.drafts[task.drafts.length - 1]) >= 0;
+  if (newest && draft.replaced !== task.closed) {
     return "no longer offered since " + when(draft.replaced);
   }
   return (newest ? "set aside when the task was closed" : "replaced by a newer draft") +
@@ -596,22 +606,27 @@ function chatOf(task) {
 /* The view of an open task: what the server says of it, which `told` writes, and under that what
    the person can say of it. These are buttons where this sign-in may change something, in the
    lighter style because they take the task away, and commands where it may not. `messages` has the
-   block of each message by its identifier, and `task` what the server said last. */
+   block of each message by its identifier, and `task` what the server said last. Once the person
+   leaves a field, what came meanwhile is asked for again. That waits a moment, because they can
+   have left it for a button, which has to stay where it is until it is pressed. */
 function viewOf(number) {
-  const view = { block: make("div", "whole"), task: "", said: make("div", "said"), messages: {},
-                 reply: replyOf(number), chats: make("p", "chat"),
-                 link: make("a", "button", "Open the chat"), drafts: make("div", "drafts"),
+  const view = { block: make("div", "whole"), task: "", beside: make("div", "beside"),
+                 said: make("div", "said"), messages: {}, reply: replyOf(number),
+                 chats: make("p", "chat"), link: make("a", "button", "Open the chat"),
+                 drafts: make("div", "drafts"), word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
                  open: null, own: null, again: null };
   view.link.target = "_blank";
   view.link.rel = "noopener noreferrer";
-  view.block.append(view.said, view.reply.block, view.chats, view.drafts, view.dismiss);
+  view.block.append(view.beside, view.said, view.reply.block, view.chats, view.drafts,
+    view.word.block, view.dismiss);
   if (page.changes()) {
-    view.open = make("p", "controls");
+    const waits = waiterOf(view, number);
     view.own = pressed("I do it myself", function () { return mine(view, number); });
-    view.dismiss.appendChild(joined(view.open, [
+    view.open = joined(make("div"), [joined(make("p", "controls"), [
       closer(view, number, "No reply needed", "dismissed"), closer(view, number, "Done", "done"),
-      view.own]));
+      view.own, waits.button]), waits.form]);
+    view.dismiss.appendChild(view.open);
   } else {
     const named = page.job().slug + " " + number;
     view.open = commandOf(SAYS.only_reads, "dismiss " + named, view.denied);
@@ -621,7 +636,33 @@ function viewOf(number) {
   view.dismiss.appendChild(view.denied);
   view.chat = followed(number);
   view.block.appendChild(view.chat.block);
+  view.block.addEventListener("focusout", function () {
+    setTimeout(function () {
+      if (behind) {
+        look();
+      }
+    }, PAUSE);
+  });
   return view;
+}
+
+/* What stands under a field: a sentence, and in the same place that something came meanwhile. */
+function noted(text) {
+  return joined(make("div", "notes"), [make("p", "hint", text), make("p", "hint", NEWS)]);
+}
+
+/* What is said of a task beside its replies, each as `worded` takes it: what is missing for one,
+   what there is to do, and for whom the person waits, or will wait once the reply is sent. Of a
+   task that is off the list only its note counts, such as why it needed no reply. */
+function besideOf(task) {
+  const whom = task.state === "waiting" ? "You wait for "
+    : task.state === "ready" ? "Once you have sent your reply, you wait for " : null;
+  const parts = task.state === "aside" || task.state === "closed" ? [["Note: ", task.note]] : [
+    ["Something is missing: ", task.missing], ["To do" + due(task) + ": ", task.to_do],
+    [whom, whom && task.whom, "."]];
+  return parts.filter(function (part) { return part[1]; }).map(function (part) {
+    return [part[0], { quoted: line(part[1]) }].concat(part.slice(2));
+  });
 }
 
 /* What a reply rests on */
@@ -667,6 +708,10 @@ function placeOf(thing) {
    are shown. */
 function addressOf(view, thing) {
   return view.messages[thing.message] ? page.link("tasks", { task: opened }) : leads(thing);
+}
+
+function addressesOf(view, things) {
+  return things.map(function (thing) { return addressOf(view, thing); });
 }
 
 /* The things on which a reply rests, each with its number, its place and its words. The place is a
@@ -727,27 +772,18 @@ function sinceOf(came) {
 }
 
 /* The part of the view with the replies that await the person: what they rest on, what came since,
-   a field for each, and what stands under them all. `which` names those that are shown. Once the
-   person leaves a field, what came meanwhile is asked for again. That waits a moment, because they
-   can have left it for a button, which has to stay where it is until it is pressed. */
+   a field for each, and what stands under them all. `which` names those that are shown. */
 function replyOf(number) {
   const part = { block: make("div", "reply"), which: "", rests: make("div"),
                  since: make("div", "since"), list: make("div"), fields: [],
-                 over: make("div", "over"), notes: make("div", "notes") };
+                 over: make("div", "over") };
   part.over.append(make("p"), pressed("Put it away", function () {
     part.fields = [];
     told(listed[number], whole);
     page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
   }));
-  part.notes.append(make("p", "hint", KEPT), make("p", "hint", NEWS));
-  part.block.append(part.rests, part.since, part.list, part.over, part.notes);
-  part.block.addEventListener("focusout", function () {
-    setTimeout(function () {
-      if (behind) {
-        look();
-      }
-    }, PAUSE);
-  });
+  part.block.append(part.rests, part.since, part.list, part.over, noted(KEPT));
+  part.block.hidden = true;
   return part;
 }
 
@@ -763,7 +799,7 @@ function replied(row, task) {
   put(part.over.firstChild, ready.length ? NEWER : OVER);
   if (part.over.hidden) {
     const things = ready.length ? ready[0].rests_on : [];
-    const addresses = things.map(function (thing) { return addressOf(row.whole, thing); });
+    const addresses = addressesOf(row.whole, things);
     anew(row, part.rests, [which, things, addresses, dayOf()], function () {
       return ready.length ? [make("h3", "", "What your reply rests on"), things.length
         ? restsOf(row.whole, things) : make("p", "none", "It rests on nothing that is recorded.")]
@@ -775,13 +811,14 @@ function replied(row, task) {
       part.which = which;
       part.fields = ready.map(fieldOf);
       anew(row, part.list, which, function () {
-        return part.fields.map(function (one) { return one.block; });
+        return (ready.length < 2 ? [] : [make("p", "hint several",
+          ready.length + " replies to choose from. You send one of them.")]).concat(
+          part.fields.map(function (one) { return one.block; }));
       });
     }
   }
   part.fields.forEach(dated);
   part.block.hidden = !part.fields.length;
-  part.notes.classList.remove("news");
 }
 
 /* Whether something stands in a field that is neither what the agent wrote nor what was copied. */
@@ -839,7 +876,8 @@ function fieldOf(draft) {
   const one = { draft: draft, block: make("div"), field: make("textarea"), safe: "",
                 behind: make("div", "behind"), written: make("p", "hint"),
                 controls: make("p", "controls"), denied: troubled() };
-  const label = make("label", "", "Your reply");
+  const label = worded("label", "", draft.label
+    ? ["Your reply: ", { quoted: line(draft.label) }] : ["Your reply"]);
   const button = make("button", "button");
   const word = button.appendChild(make("span"));
   let told = null;
@@ -906,6 +944,146 @@ function fieldOf(draft) {
   return one;
 }
 
+/* What the person says of a reply. That it was wrong changes nothing else. Once the task is closed
+   its words can be forgotten, and the page asks before that: `question` has the question while it
+   stands there. `went` says how much was forgotten. */
+function wordOf(number) {
+  const part = { block: make("div", "word"), was: make("p", "hint", WRONG),
+                 controls: make("p", "controls"), wrong: null, forget: null,
+                 question: make("div", "question"), went: make("p", "hint"), denied: troubled(),
+                 sent: null };
+  part.question.setAttribute("role", "alert");
+  part.block.append(part.was, part.controls, part.question, part.went, part.denied);
+  if (page.changes()) {
+    part.wrong = surely(part, "This was wrong", async function () {
+      if (await answered(part,
+        page.change("wrong", { job: page.job().slug, task: number }, {}))) {
+        page.aloud(WRONG);
+      }
+    });
+    part.forget = pressed("Forget this", function () {
+      const rounds = new Set(whole.drafts.filter(worth).map(function (one) { return one.round; }));
+      part.question.replaceChildren(make("p", "", "This takes the words of " +
+        (rounds.size === 1 ? "the reply" : "all its replies") + " out of JobOS, with what " +
+        (rounds.size === 1 ? "it" : "they") + " rested on and what was said of the task. " +
+        "Nothing changes in Teams. It cannot be undone."),
+      joined(make("p", "controls"), [pressed("Forget them", async function () {
+        settled(part);
+        const found = part.sent !== left && await answered(part,
+          page.change("forget", { job: page.job().slug }, { task: Number(number) }));
+        if (found) {
+          part.went.textContent = forgotten(found);
+          page.aloud(part.went.textContent);
+        }
+      }), pressed("Keep them", function () { settled(part); })]));
+    });
+    /* Until the server has said what the task has. */
+    part.wrong.hidden = part.forget.hidden = true;
+    joined(part.controls, [part.wrong, part.forget]);
+  }
+  return part;
+}
+
+/* Whether a draft has words. */
+function worth(draft) {
+  return draft.gone === null;
+}
+
+/* Take the question away. The keyboard's place goes back to the button that led to it. */
+function settled(part) {
+  const within = part.question.contains(document.activeElement);
+  empty(part.question);
+  if (within) {
+    page.focus(part.forget);
+  }
+}
+
+/* How much was forgotten. A reply can lead those to other messages, and what was said of these goes
+   with it. A server of an older version does not count them. */
+function forgotten(found) {
+  const others = found.tasks || 0;
+  return [found.forgotten ? "The words of " + (found.forgotten === 1 ? "1 reply"
+    : found.forgotten + " replies") + " are forgotten." : "",
+  others ? "What was said of " + (others === 1 ? "1 other task" : others + " other tasks") +
+    " is forgotten as well." : ""].filter(Boolean).join(" ");
+}
+
+/* Show what the person can say of the last reply of a task, and that they have called it wrong. It
+   stands under the reply that awaits them, behind the way to the chat, and else under what became
+   of the last one. Several to choose from are one reply here: the server knows which of them was
+   sent and is meant (`drafts.wrong`). */
+function judged(row, task) {
+  const view = row.whole;
+  const part = view.word;
+  const last = task.drafts.filter(function (draft) {
+    return draft.round === task.drafts[task.drafts.length - 1].round;
+  });
+  const wrong = last.some(function (draft) { return draft.wrong; });
+  const words = task.drafts.some(worth);
+  const goes = task.state === "closed" && words;
+  const before = view.reply.block.hidden ? view.dismiss : view.drafts;
+  if (part.block.nextSibling !== before) {
+    if (part.block.contains(document.activeElement)) {
+      row.line.focus();
+    }
+    view.block.insertBefore(part.block, before);
+  }
+  part.was.hidden = !wrong;
+  offers(row, part.wrong, !wrong && last.some(worth));
+  offers(row, part.forget, goes);
+  if (!goes) {
+    settled(part);
+  }
+  if (words) {
+    part.went.textContent = "";
+  }
+}
+
+/* The button with which the person says that they wait for somebody, and the form that it opens, in
+   which they say for whom. The one for whom they wait already is proposed, or who asked them. */
+function waiterOf(view, number) {
+  const form = make("form", "field waits");
+  const name = make("input");
+  const label = make("label", "", "Whom do you wait for?");
+  const button = pressed("I wait for somebody", function () { shows(form.hidden); });
+
+  function shows(whether) {
+    form.hidden = !whether;
+    button.setAttribute("aria-expanded", String(whether));
+    view.denied.textContent = "";
+    page.focus(whether ? name : button);
+    if (whether) {
+      name.value = whole ? line(whole.whom || whole.author) : "";
+      name.select();
+    }
+  }
+
+  form.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+  name.type = "text";
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  name.dir = "auto";
+  name.setAttribute("spellcheck", "false");
+  label.htmlFor = name.id = "waits-" + number;
+  form.append(label, name, noted(WAITS), joined(make("p", "controls"), [
+    make("button", "quiet", "Wait for them"),
+    pressed("Cancel", function () { shows(false); })]));
+  form.addEventListener("submit", async function (event) {
+    const whom = line(name.value);
+    event.preventDefault();
+    if (!whom) {
+      view.denied.textContent = "There is no name in the field.";
+      page.focus(name);
+    } else if (view.sent !== left && await answered(view,
+      page.change("wait", { job: page.job().slug, task: number }, { whom: whom }))) {
+      shows(false);
+      page.aloud("Task " + number + " waits for " + whom + ".");
+    }
+  });
+  return { button: button, form: form };
+}
+
 /* What counts in the chat of a task, which holds for every task of that chat: a button for each of
    the three, or on a page that only reads the sentence alone. */
 function followed(number) {
@@ -956,13 +1134,15 @@ function commandOf(says, does, denied) {
 /* Wait for the answer to a change that was pressed in `part`, and ask for the list again. After a
    trouble as well: the server can have made the change before its answer was lost. `part` says what
    went wrong, and that an answer is on its way: `sent` is the number of times that the view had
-   been left by then, because no answer comes to what was sent before it is left again. */
+   been left by then, because no answer comes to what was sent before it is left again. -> the
+   answer, or null. */
 async function answered(part, request) {
   let trouble = null;
+  let answer = null;
   part.sent = left;
   part.denied.textContent = "";
   try {
-    await request;
+    answer = await request;
   } catch (found) {
     trouble = found;
   }
@@ -971,7 +1151,7 @@ async function answered(part, request) {
   if (trouble) {
     part.denied.textContent = sentence(trouble);
   }
-  return !trouble;
+  return answer;
 }
 
 /* Make the task of that number the person's, from wherever it is. */
@@ -982,11 +1162,11 @@ async function mine(part, number) {
   }
 }
 
-/* A button that closes the task of that number, with the word `why`. A click makes it ask, and a
-   second one while it asks sends the change. The second half of a double click comes too early to
-   be meant, and does nothing. Neither does a click while the answer is on its way. What goes wrong
-   is said in the view, and the task stays open. */
-function closer(view, number, says, why) {
+/* A button for something that nobody is to do by mistake (`act`). A click makes it ask, and a
+   second one while it asks does it. The second half of a double click comes too early to be meant,
+   and does nothing. Neither does a click while the answer to what was sent in this `part` is on its
+   way. What goes wrong is said there. */
+function surely(part, says, act) {
   const button = make("button", "quiet");
   let asking = null;
   let early = false;
@@ -1006,10 +1186,10 @@ function closer(view, number, says, why) {
     }
   });
   button.addEventListener("click", async function () {
-    if (early || view.sent === left) {
+    if (early || part.sent === left) {
       return;
     }
-    view.denied.textContent = "";
+    part.denied.textContent = "";
     if (asking === null) {
       button.textContent = says + "?";
       asking = setTimeout(rest, ASKS);
@@ -1019,14 +1199,21 @@ function closer(view, number, says, why) {
       }, PAUSE);
       return;
     }
-    const closed = await answered(view,
-      page.change("close", { job: page.job().slug, task: number }, { why: why }));
+    await act();
     rest();
-    if (closed && opened === number) {
+  });
+  return button;
+}
+
+/* A button that closes the task of that number, with the word `why`. Where that goes wrong, the
+   task stays open. */
+function closer(view, number, says, why) {
+  return surely(view, says, async function () {
+    if (await answered(view, page.change("close", { job: page.job().slug, task: number },
+      { why: why })) && opened === number) {
       open(null);
     }
   });
-  return button;
 }
 
 /* Show a part of the view of a task, or hide it. The keyboard's place goes from what is hidden to
@@ -1056,9 +1243,9 @@ function anew(row, part, now, write) {
   part.replaceChildren(...write());
 }
 
-/* Write what the server said of the open task into its view: the message and what was said around
-   it, the replies that await the person, and the other drafts. A task that is set aside or closed
-   can only be opened again. */
+/* Write what the server said of the open task into its view: what is said of it, the message and
+   what was said around it, the replies that await the person, and the other drafts. A task that is
+   set aside or closed can only be opened again, and the words of its replies be forgotten. */
 function told(row, task) {
   const view = row.whole;
   const gone = task.state === "aside" || task.state === "closed";
@@ -1077,15 +1264,19 @@ function told(row, task) {
       put(view.chat.means, one.means);
     }
   });
-  const needs = gone ? [] : [["Something is missing: ", task.missing],
-    ["To do" + due(task) + ": ", task.to_do]].filter(function (part) { return part[1]; });
-  anew(row, view.said, [needs, task.asked, task.earlier, task.later], function () {
+  anew(row, view.said, [task.asked, task.earlier, task.later], function () {
     view.messages = {};
-    return needs.map(function (part) {
-      return worded("p", "needs", [part[0], { quoted: line(part[1]) }]);
-    }).concat(saidOf(view, task));
+    return saidOf(view, task);
+  });
+  const beside = besideOf(task);
+  const things = beside.length ? task.rests_on : [];
+  anew(row, view.beside, [beside, things, addressesOf(view, things), dayOf()], function () {
+    return beside.map(function (parts) { return worded("p", "needs", parts); }).concat(
+      things.length ? [make("h3", "", "What this rests on"), restsOf(view, things)] : []);
   });
   replied(row, task);
+  judged(row, task);
+  view.block.classList.remove("news");
   /* Beside the button that copies, where there is one reply. */
   const place = view.reply.fields.length === 1 ? view.reply.fields[0].controls : view.chats;
   view.chats.hidden = !chat || place !== view.chats;
@@ -1122,10 +1313,30 @@ function shownOf(view, said) {
   return view.messages[said.id];
 }
 
-/* The drafts of a task that await nobody, each with what became of it. Of one whose words were
-   taken out it says when, and so it does of a reply that a deletion took. */
+/* The message of the person's own that a draft became, where the server gives it with the task. It
+   does so for one that they sent in the chat of the task. */
+function sentOf(task, draft) {
+  return draft.sent && draft.sent.conversation === task.conversation &&
+    task.later.filter(function (said) { return said.id === draft.sent.message; })[0] || null;
+}
+
+/* A draft that awaits nobody: when it was written, which choice it was, what became of it, and its
+   words. Of one whose words were taken out it says when. */
+function draftOf(task, draft) {
+  const block = make("div", "message");
+  block.append(worded("p", "by", [when(draft.created) + ", "].concat(
+    draft.label ? [{ quoted: line(draft.label) }, ": "] : [], became(draft, task))),
+  worth(draft) ? passage("words", draft.text)
+    : make("p", "none", "Its words were taken out " + at(draft.gone) + "."));
+  return block;
+}
+
+/* The drafts of a task that await nobody. One that the person sent stands above what they made of
+   it, and the others follow. Of a reply that a deletion took the page says so. */
 function draftsOf(task) {
   const ready = awaiting(task);
+  const others = task.drafts.filter(function (draft) { return ready.indexOf(draft) < 0; });
+  const rest = others.filter(function (draft) { return !sentOf(task, draft); });
   const parts = [];
   if (task.lost !== null) {
     parts.push(make("p", "none", "A deletion took its reply " + at(task.lost) +
@@ -1133,18 +1344,16 @@ function draftsOf(task) {
   }
   if (!task.drafts.length) {
     parts.push(make("p", "none", "It has no draft yet."));
-  } else if (ready.length < task.drafts.length) {
-    parts.push(make("h3", "", "Drafts"));
   }
-  return parts.concat(task.drafts.filter(function (draft) {
-    return ready.indexOf(draft) < 0;
-  }).map(function (draft) {
-    const block = make("div", "message");
-    block.append(make("p", "by", when(draft.created) + ", " +
-      became(draft, draft === task.drafts[task.drafts.length - 1], task.closed)),
-    draft.gone === null ? passage("words", draft.text)
-      : make("p", "none", "Its words were taken out " + at(draft.gone) + "."));
-    return block;
+  others.forEach(function (draft) {
+    const said = sentOf(task, draft);
+    if (said) {
+      parts.push(make("h3", "", "What your agent wrote"), draftOf(task, draft),
+        make("h3", "", "What you sent"), messageOf(said));
+    }
+  });
+  return parts.concat(rest.length ? make("h3", "", "Drafts") : [], rest.map(function (draft) {
+    return draftOf(task, draft);
   }));
 }
 

@@ -431,9 +431,8 @@ class Walked(Conversations):
         self.assertEqual((view["open"], view["reply"], view["dismiss"]),
                          ("true", False, f"jobos server task acme {number} --mine"),
                          "a closed task has no reply to copy, and can be opened again")
-        by = [line for line in view["said"] if line.startswith("p.by: ")][-1]
         start = f"p.by: {self.at(name + ' drafted')}, "
-        self.assertTrue(by.startswith(start), by)
+        [by] = [line for line in view["said"] if line.startswith(start)]
         return view["stands"], by[len(start):], view["said"]
 
     def test_a_closed_task_that_the_address_names_is_shown_with_what_became_of_its_draft(self):
@@ -453,7 +452,7 @@ class Walked(Conversations):
 
     def test_the_persons_answer_stands_after_the_message_as_their_own(self):
         said = self.ended("quoted")[2]
-        self.assertEqual(said[said.index("h3: After it"):said.index("h3: Drafts")], [
+        self.assertEqual(said[said.index("h3: After it"):said.index("h3: What your agent wrote")], [
             "h3: After it", f"p.by: {self.at('quoted answered')}, your own, as User Name",
             "p.words: I will call you about it.", "p.label: it quotes:",
             "p.quote: Ben Sample: " + THURSDAY])

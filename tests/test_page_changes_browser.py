@@ -21,7 +21,7 @@ from tests.test_page_views_browser import SIGNED_OUT, Viewed
 from tests.test_server_tasks import Clock
 
 # What the buttons of an open task say, and what they say while the first of them asks.
-BUTTONS = ["No reply needed", "Done", "I do it myself"]
+BUTTONS = ["No reply needed", "Done", "I do it myself", "I wait for somebody"]
 ASKS = ["No reply needed?", *BUTTONS[1:]]
 
 LIST = """
@@ -437,7 +437,7 @@ class BothKinds(Dismissing):
 
     COMMAND = {"says": ["Copy the command"], "looks": ["button"], "command": 1,
                "head": "JobOS reads only", "reads": ["reads only", "only reads"]}
-    BUTTON = {"says": BUTTONS, "looks": ["quiet"] * 3, "command": 0, "head": "JobOS", "reads": []}
+    BUTTON = {"says": BUTTONS, "looks": ["quiet"] * 4, "command": 0, "head": "JobOS", "reads": []}
 
     def test_a_read_only_ticket_after_one_that_changes_takes_every_control_away(self):
         """The command stands in the place of the button, and the head says why. A page that may
@@ -453,7 +453,7 @@ class BothKinds(Dismissing):
         """It has the lighter style of Look again. The dark one is for what the person is meant to
         press, as the button that copies the command is."""
         self.assertEqual([self.seen[step]["looks"] for step in ("changes", "reads")],
-                         [["quiet"] * 3, ["button"]])
+                         [["quiet"] * 4, ["button"]])
 
     def test_a_page_that_is_signed_out_does_not_say_that_it_reads(self):
         self.assertEqual(self.seen["out"], {"head": "JobOS", "said": SIGNED_OUT})

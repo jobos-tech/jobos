@@ -1377,8 +1377,9 @@ class Tasks:
         holds them, the rest as the message is stored), `earlier` (up to 25 messages of the
         conversation before it), `later` (every message after it), both in the order they
         were sent, `drafts` (its drafts as `drafts.of` gives them, oldest first), `rests_on` (what
-        is `missing` and `to_do` rests on, as `drafts.rests_on` gives it) and `parts` (the tasks
-        that are part of it, as the list gives a task). A draft the person sent says so in `sent`:
+        is `missing`, `to_do` or in its `note` rests on, as `drafts.rests_on` gives it) and `parts`
+        (the tasks that are part of it, as the list gives a task). A draft the person sent says so
+        in `sent`:
         `{"conversation", "message", "share", "how"}`, the message of the person's own that it was,
         how much of the draft that message carries, and how it was sent.
 
@@ -1400,9 +1401,9 @@ class Tasks:
             parts = self._all(_TASK + " AND t.part_of = ? ORDER BY t.message, t.id",
                               (job, row["id"]))
             written = drafts.of(self._connection, row["id"])
-            # Without one of the two nothing was ever said to rest on something.
+            # Without one of the three nothing was ever said to rest on something.
             rests = (drafts.rests_on(self._connection, row["id"], 0)
-                     if row["missing"] or row["to_do"] else [])
+                     if row["missing"] or row["to_do"] or row["note"] else [])
         return {**_task(row), "asked": _asked(asked[0], row) if asked else None,
                 "earlier": [_said(message) for message in reversed(earlier)],
                 "later": [_said(message) for message in later],

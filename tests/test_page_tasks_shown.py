@@ -465,7 +465,8 @@ class SetAside(Aside):
         front, place, whole, buttons = self.seen["follows"]
         self.assertEqual(front[-1], ["Yours · 3", *self.named("group", "settled", "moves")])
         self.assertEqual((place, whole), (["open", str(self.settled), "line"], True))
-        self.assertEqual(buttons, ["No reply needed", "Done"], "it is the person's already")
+        self.assertEqual(buttons, ["No reply needed", "Done", "I wait for somebody"],
+                         "it is the person's already")
 
     def test_one_that_is_open_there_has_the_button_and_no_other(self):
         self.assertEqual(self.seen["opened"], ["true", ["Open again"], True])
@@ -563,26 +564,30 @@ class Settled(Shown):
         cls.tasks.draft("acme", cls.ready, "It is attached.")
         put(cls.tasks, cls.done, "new", to_do="Count shelf 9.")
 
-    def test_a_task_that_is_not_the_persons_has_three_buttons(self):
+    def test_a_task_that_is_not_the_persons_has_four_buttons(self):
         for state in ("ready", "new"):
-            self.assertEqual(self.seen[state][-3:], ["No reply needed", "Done", "I do it myself"])
+            self.assertEqual(self.seen[state][-4:], ["No reply needed", "Done", "I do it myself",
+                                                     "I wait for somebody"])
 
     def test_i_do_it_myself_makes_a_task_the_persons_and_its_draft_waits_no_longer(self):
         mine = self.seen["mine"]
         self.assertEqual(mine["sent"], [[f"{self.ready}/mine", {}]])
         self.assertEqual(mine["heads"], [["New · 2", *self.named("done", "needless")],
                                          ["Yours · 1", *self.named("ready")]])
-        self.assertEqual((mine["buttons"], mine["draft"]), (["No reply needed", "Done"], 0))
+        self.assertEqual((mine["buttons"], mine["draft"]), (
+            ["This was wrong", "No reply needed", "Done", "I wait for somebody"], 0))
         self.assertEqual(mine["place"], ["open", str(self.ready), "line"],
                          "the button that had the keyboard's place is gone")
         self.assertRegex(mine["became"], "^.+, no longer offered since .+$")
 
     def test_no_reply_needed_and_done_ask_before_they_close_a_task(self):
-        self.assertEqual(self.seen["asks"], [["No reply needed?", "Done", "I do it myself"], 0])
+        self.assertEqual(self.seen["asks"], [["No reply needed?", "Done", "I do it myself",
+                                              "I wait for somebody"], 0])
         self.assertEqual(self.seen["needless"], {
             "sent": [[f"{self.needless}/close", {"why": "dismissed"}]],
             "heads": [["New · 1", *self.named("done")], ["Yours · 1", *self.named("ready")]]})
-        self.assertEqual(self.seen["asks too"], [["No reply needed", "Done?", "I do it myself"], 0])
+        self.assertEqual(self.seen["asks too"], [["No reply needed", "Done?", "I do it myself",
+                                                  "I wait for somebody"], 0])
         self.assertEqual(self.seen["done"], {
             "sent": [[f"{self.done}/close", {"why": "done"}]], "open": 0,
             "heads": [["Yours · 1", *self.named("ready")]]})
@@ -592,7 +597,8 @@ class Settled(Shown):
         self.assertEqual(self.seen["closed"], [["Closed", str(self.done)], "closed: it is done",
                                                ["Open again"], 0], "nothing is to do any more")
         self.assertEqual(self.seen["reopened"], {
-            "sent": [[f"{self.done}/mine", {}]], "buttons": ["No reply needed", "Done"],
+            "sent": [[f"{self.done}/mine", {}]],
+            "buttons": ["No reply needed", "Done", "I wait for somebody"],
             "heads": [["Yours · 2", *self.named("ready", "done")]]})
 
 

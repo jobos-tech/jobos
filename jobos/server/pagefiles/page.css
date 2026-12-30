@@ -1020,7 +1020,7 @@ h3 {
 
 .whole .needs {
   max-width: 46rem;
-  margin-top: 0.75rem;
+  margin-top: 1rem;
   overflow-wrap: anywhere;
 }
 
@@ -1044,6 +1044,11 @@ h3 {
 
 .message.own {
   margin-left: 1.5rem;
+}
+
+/* What the person sent stands under what their agent wrote, with its lines below those. */
+.drafts .message.own {
+  margin-left: 0;
 }
 
 /* The one to which what a reply rests on has just led. */
@@ -1083,6 +1088,7 @@ h3 {
    make the lines shorter than those behind it. */
 .reply h3 {
   margin-top: 1.25rem;
+  overflow-wrap: anywhere;
 }
 
 .paper {
@@ -1148,6 +1154,10 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.reply .several {
+  margin-top: 1.25rem;
+}
+
 /* What came after the reply was written. */
 .since:not(:empty) {
   max-width: 46rem;
@@ -1176,9 +1186,19 @@ h3 {
   grid-area: 1 / 1;
 }
 
-.notes:not(.news) > :last-child,
-.notes.news > :first-child {
+.whole:not(.news) .notes > :last-child,
+.whole.news .notes > :first-child {
   visibility: hidden;
+}
+
+/* What the person says of a reply, and the form in which they name somebody for whom they wait. */
+.word {
+  margin-top: 1rem;
+}
+
+.word .controls,
+.waits .controls {
+  padding-bottom: 0;
 }
 
 .message .by,

@@ -59,7 +59,9 @@ const VIEWS = [
 /* Every address this script asks the server for, and the one of a file, which the browser asks for
    by a link (`file`). At the first a ticket is exchanged for a key. At
    `close` a key that may change something closes a task, at `mine` it makes one the person's, at
-   `chat` it says what counts in the chat of one, and at `save` it saves settings of a job.
+   `wait` it says for whom they wait in one, at `chat` what counts in the chat of one, at `wrong`
+   that its reply was wrong, and at `forget` that the words of its replies go. At `save` it saves
+   settings of a job.
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
@@ -84,6 +86,9 @@ const ADDRESSES = {
   reader: "/v1/owner/jobs/{job}/reader",
   close: "/v1/owner/jobs/{job}/tasks/{task}/close",
   mine: "/v1/owner/jobs/{job}/tasks/{task}/mine",
+  wait: "/v1/owner/jobs/{job}/tasks/{task}/wait",
+  wrong: "/v1/owner/jobs/{job}/tasks/{task}/wrong",
+  forget: "/v1/owner/jobs/{job}/drafts/forget",
   chat: "/v1/owner/jobs/{job}/tasks/{task}/chat",
   settings: "/v1/owner/jobs/{job}/settings",
   save: "/v1/owner/jobs/{job}/settings",
@@ -649,8 +654,8 @@ function given(view) {
       };
     },
 
-    /* Whether the person is typing in a field of several lines. What comes by itself is not shown
-       then, so that nothing moves under their hands. */
+    /* Whether the person is typing something for a task. What comes by itself is not shown then, so
+       that nothing moves under their hands. */
     typing: typing,
 
     /* Call `pressed(event)` with every key that is pressed while this view is shown and no field
@@ -795,11 +800,11 @@ function lacking(room) {
     "by itself when there is more room." : "";
 }
 
-/* Whether the keyboard's place is in a field of several lines, in a window that the person has in
-   front. A field of one line can keep the place for hours, as the one for the words of a search
-   does. */
+/* Whether the keyboard's place is in a field of several lines, or in the one for a name in the form
+   of a task, in a window that the person has in front. Another field of one line can keep the place
+   for hours, as the one for the words of a search does. */
 function typing() {
-  return document.hasFocus() && document.activeElement.matches("textarea");
+  return document.hasFocus() && document.activeElement.matches("textarea, .waits input");
 }
 
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,

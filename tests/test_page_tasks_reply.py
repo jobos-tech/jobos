@@ -63,7 +63,7 @@ class Opened(Replied):
                    behind: visible(own.previousElementSibling),
                    checked: own.getAttribute("spellcheck"), kept: own.autocomplete,
                    written: texts(reply(<count>).querySelectorAll("h3 + .hint")) };
-    seen.controls = texts(reply(<count>).querySelectorAll(".controls > *"));
+    seen.controls = texts(reply(<count>).querySelectorAll(".paper + .controls > *"));
     seen.chats = [visible(item(<count>).querySelector(".chat"))];
     seen.made = all("#view-tasks img, #view-tasks script, #view-tasks b").length;
     seen.asked = asked.filter(function (address) {
