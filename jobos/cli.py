@@ -12,7 +12,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from jobos import about, paths
+from jobos import about, paths, rows
 
 
 class _Version(argparse.Action):
@@ -144,7 +144,8 @@ class _Unread(BrokenPipeError):
 def _watched(stream):
     """Have a write to `stream`, the standard output or the standard error, raise `_Unread` where
     its reader has ended. At the end what is still held back is written out, and where nobody
-    reads that, nothing is raised any more: the command has done its work.
+    reads that, nothing is raised any more: the command has done its work. What is written to a
+    terminal is broken between words (`rows.between_words`).
 
     The system has one error for every pipe without a reader, that of a connection and of another
     program's input among them, and it does not say which it was. The stream cannot be asked for
@@ -175,7 +176,8 @@ def _watched(stream):
 
     file.write = named
     try:
-        yield
+        with rows.between_words(stream):
+            yield
     finally:
         with contextlib.suppress(OSError):      # any other error is raised again at Python's end
             stream.flush()
@@ -215,6 +217,8 @@ def _run(argv: list[str] | None) -> int:
         # Through the environment, so that the programs this run starts use the same files.
         # Absolute, because they need not start in this directory.
         os.environ["JOBOS_HOME"] = str(Path(args.home).expanduser().absolute())
+    if getattr(args, "json", False):
+        rows.as_printed(sys.stdout)     # a line that is broken within a text is no JSON any more
     run = getattr(args, "run", None)
     if run is None:
         parser.print_help()

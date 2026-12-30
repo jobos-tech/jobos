@@ -1410,7 +1410,7 @@ class InATerminal(Signing):
         started = self.open("sign-in", "chatgpt", first="accounts.SIGN_IN_SECONDS = 2",
                             outlives=True)
         self.until("jobos: The sign-in was not approved in time and has ended. Nothing was "
-                   "changed. To start anew: jobos hermes sign-in chatgpt")
+                   "changed.\nTo start anew: jobos hermes sign-in chatgpt")
         self.assertEqual(started.wait(WAIT), 1)
         self.left.append(int(self.world_program()))
         self.is_gone(self.left[-1])
@@ -1431,9 +1431,9 @@ class InATerminal(Signing):
     def test_a_sign_in_that_does_not_work_leaves_the_programs_words_where_they_are(self):
         self.world.approve("refused")
         started = self.open("sign-in", "grok")
-        self.until("To start anew: jobos hermes sign-in grok\n")
+        self.until("To start anew:\njobos hermes sign-in grok\n")
         self.assertIn("Login failed: The sign-in was refused on the provider's page.\n"
-                      "jobos: The sign-in did not work. Nothing was changed. To start anew: ",
+                      "jobos: The sign-in did not work. Nothing was changed. To start anew:\n",
                       self.shown)
         self.assertEqual(started.wait(WAIT), 1)
 
@@ -1463,7 +1463,7 @@ class InATerminal(Signing):
                 "from then on, and it updates Claude's program by itself. Hermes asks nothing "
                 "more before it installs it. Install it?")
         for answer, status, ends in (
-                ("\n", 1, "pays. Nothing was changed."), ("1\n", 0, "signs it out.")):
+                ("\n", 1, "pays.\nNothing was changed."), ("1\n", 0, "signs it out.")):
             with self.subTest(answer=answer):
                 started = self.open("sign-in", "claude")
                 self.until("Your choice [2]: ")

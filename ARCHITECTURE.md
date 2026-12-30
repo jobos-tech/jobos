@@ -385,6 +385,14 @@ that is done ends with its own status and says nothing. One that is still printi
 status 1 and says so, because it can have been in the middle of a change. The system's error is the
 same for every pipe, so it is named under the two streams, where it arises.
 
+A terminal goes on in a new row wherever a line reaches its edge, in the middle of a word too, and
+most sentences of JobOS are longer than a terminal is wide. So what goes to one is broken between
+words, behind the same two streams (`jobos/rows.py`), and no command has to do it. Any other stream
+gets every byte as it was printed, and so does a terminal with `--json`. A line that begins with two
+blanks belongs to a table and stays as it is. What a person copies from a line stays in one row: a
+command, a path, and what stands between backticks. The setup makes its rows itself, by the same
+rules, because the answer to a question stands behind the last of them.
+
 ### The icon
 
 A recorder that has ended says nothing. So a third role beside the server and the recorder watches

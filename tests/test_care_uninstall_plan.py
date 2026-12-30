@@ -1801,17 +1801,22 @@ class Questions(Plan):
 
     def test_what_is_said_of_a_list_that_cannot_be_used_is_broken_between_words(self):
         """A terminal does not break a path behind a colon at the end of a sentence, because a
-        person copies it. The file is named once."""
-        file = deletions.deletions_file(self.dirs)
-        for unused in (f"{file} is a link to {self.tmp / 'away'}, and nothing is found there",
-                       "it does not hold a list of deletions"):
-            said = uninstall._not_used(self.dirs, unused)
-            self.assertEqual(said.count(str(file)), 1, said)
-            with mock.patch.object(sys, "stdout", mock.Mock(isatty=lambda: True)), \
+        person copies it, also where a directory has a blank in its name, as on every Mac. The file
+        is named once."""
+        far = paths.dirs({"JOBOS_HOME": str(self.tmp / "Application Support" / ("deep" * 12))})
+        for dirs, link in itertools.product((self.dirs, far), (True, False)):
+            file = deletions.deletions_file(dirs)
+            said = uninstall._not_used(dirs, (
+                f"{file} is a link to {self.tmp / 'away'}, and nothing is found there" if link else
+                "it does not hold a list of deletions"))
+            with self.subTest(said), \
+                    mock.patch.object(sys, "stdout", mock.Mock(isatty=lambda: True)), \
                     mock.patch.object(shutil, "get_terminal_size",
                                       lambda: os.terminal_size((80, 24))):
                 rows = Terminal()._rows(said)
-            self.assertEqual([row for row in rows if len(row) > 79 and " " in row], [])
+                self.assertEqual([str(file) in row for row in rows].count(True), 1)
+                self.assertEqual([row for row in rows if len(row) > 79
+                                  and " " in row.replace(str(file), "")], [])
 
     def test_the_plan_in_three_groups_and_the_first_question(self):
         self.both()

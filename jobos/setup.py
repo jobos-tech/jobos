@@ -23,14 +23,13 @@ import re
 import shlex
 import shutil
 import sys
-import textwrap
 import time
 import unicodedata
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import about, connect, files, hermes, newer, paths, ring, words
+from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, pairing, screens_cli
 from jobos.client.api import Api, Refused, Unreachable
@@ -93,13 +92,6 @@ _HERMES = "hermes"
 """The word for Hermes Agent beside those of the agents that `jobos connect` knows."""
 
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
-
-_WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:sudo apt|brew|winget) install) [^),]*"
-                    r"|(?<=: )(?:/|[A-Z]:\\).*")
-"""What a person copies from a sentence, and what is therefore printed in one row: what stands
-between backticks, a command that JobOS names without them after a colon or that installs a
-program, and a path after a colon at the end of the sentence."""
-
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
@@ -250,23 +242,11 @@ class Terminal:
         return sys.stdin is not None and sys.stdin.isatty()
 
     def _rows(self, text: str) -> list[str]:
-        """`text` as it is printed, row by row. A terminal goes on in a new row wherever a
-        line reaches its edge, in the middle of a word too. So a line is broken here, at
-        blanks, into rows that end before the terminal's last column. What is to be copied
-        (`_WHOLE`) is not broken, and neither is a word, however long. A line that begins
-        with two blanks belongs to a table and stays as it is. Where the output is no
-        terminal, nothing is broken."""
+        """`text` as it is printed, row by row: in a terminal it is broken between words
+        (`rows.broken`)."""
         if not sys.stdout.isatty():
             return [text]
-        room = max(1, shutil.get_terminal_size().columns - 1)
-        rows = []
-        for line in text.split("\n"):
-            # A blank at which no row may end is a character that no text here holds.
-            whole = _WHOLE.sub(lambda found: found[0].replace(" ", "\0"), line)
-            broken = [] if line.startswith("  ") else textwrap.wrap(
-                whole, room, break_long_words=False, break_on_hyphens=False)
-            rows += [row.replace("\0", " ") for row in broken] or [line]
-        return rows
+        return rows.broken(text, shutil.get_terminal_size().columns - 1).split("\n")
 
     def say(self, text: str = "") -> None:
         """Print `text`, in a terminal broken between words (`_rows`). A progress line told of
