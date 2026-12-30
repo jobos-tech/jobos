@@ -29,6 +29,7 @@ from jobos.server import statements
 from jobos.server import records
 from jobos.server import reads
 from jobos.server import forgetting
+from jobos.server import looks
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -571,6 +572,7 @@ class Store:
             _work().install(db)
             reads.install(db)
             forgetting.install(db)
+            looks.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

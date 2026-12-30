@@ -151,6 +151,7 @@ KEPT = {
     "readers": "how the readers of the chats are doing",
     "reader_events": "as `readers`",
     "reader_since": "as `readers`",
+    "looks": "when an agent looked at a chat and what came of it, in numbers and times",
     "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "
                "recording",
     "deletions": "what was deleted, when and at whose word",
