@@ -70,6 +70,11 @@ settings and the status file state it as `profile`."""
 PASS_SECONDS = 5
 """Seconds between two passes while recording runs."""
 
+WRITE_OUT_SECONDS = 5
+"""Seconds from one time that what is recorded is written to the disk to the next
+(`Ring.write_out`). A loss of power takes what was recorded since, which is to be less than ten
+seconds. More often would only keep the disk of a laptop awake."""
+
 STOP_SECONDS, STOP_LOOK = 5, 0.1
 """How long an encoder and its feeder have in all to end once they were told to, and the seconds
 from one look at them to the next (`Writer._stop_pair`)."""
@@ -1718,6 +1723,11 @@ class Ring:
         self.requested: tuple[str, str | None, float] = ("", None, 0.0)
         self.request_done = ""              # the word of the last one that waits no longer
         self.closed_early: str | None = None        # its film, which nobody has sent yet (`ask`)
+        # The files that are open, by the last pass, and those that were since the last `write_out`,
+        # with the moment of that.
+        self.open_files: set[str] = set()
+        self.unwritten: set[str] = set()
+        self.written_out_at = 0.0
 
     def place(self) -> str:
         """The directory for the lock and the status at this moment, which is where
@@ -1838,6 +1848,16 @@ class Ring:
             self.deleted += 1
             self.deleted_bytes += size
             listing.remove(path)
+
+    def write_out(self) -> None:
+        """Have what was recorded since the last time written to the disk (`files.write_out`), so
+        that a loss of power takes some seconds of the recording and not the last minute of it.
+        That is done for every file that was open since then, because the end of one that is closed
+        by now is not on the disk either."""
+        for name in self.unwritten:
+            with contextlib.suppress(OSError):      # it is gone, or its disk fails
+                files.write_out(os.path.join(self.cfg["root"], name))
+        self.unwritten, self.written_out_at = set(self.open_files), now()
 
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
@@ -2201,7 +2221,10 @@ class Ring:
         request, whose end comes in time as well (`close_on_request`). And the next pass comes as
         soon as the person has paused what is recorded or has written the settings anew: the menu
         and the commands tell them at once what is recorded. It also does where the share of the
-        screen is over, as behind a lock (`share_is_over`)."""
+        screen is over, as behind a lock (`share_is_over`).
+
+        What is recorded is written to the disk here, every `WRITE_OUT_SECONDS`, however often a
+        pass comes."""
         film, sound = self.writers
         known = (film, self.closed_early), (sound, self.sound or "")
         awaited = [writer for writer, named in known if named is not None
@@ -2212,6 +2235,8 @@ class Ring:
                     or self.look()):
                 return
             time.sleep(0.25)
+            if not 0 <= now() - self.written_out_at < WRITE_OUT_SECONDS:    # or the clock was set
+                self.write_out()
             if self.signal_text and (
                     self.stopped_since() or self.close_on_request() or self.share_is_over()
                     or self.settings and _written(self.settings) != self.settings_met):
@@ -2256,6 +2281,8 @@ class Ring:
                     per = self.turns(sig, listing)
                 self.prune(listing)
                 status = self.status(per, listing)
+                self.open_files = set(filter(None, status["writing"].values()))
+                self.unwritten |= self.open_files
                 if not sig:
                     self.tell_writers_the_gate(status["capture"])
                 self.write_status(status)
@@ -2264,6 +2291,7 @@ class Ring:
         finally:
             for writer in self.writers:
                 writer.stop()
+            self.write_out()
             self.calls.stop()
             if self.capture:
                 self.capture.close()

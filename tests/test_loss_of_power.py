@@ -48,6 +48,91 @@ class Disk:
                 path.write_bytes(self.has.get(path.name, b""))
 
 
+class WhileItIsRecorded(recordings.Recording):
+    """The recorder's passes over files that stand-ins for its encoders write."""
+
+    def setUp(self):
+        super().setUp()
+        self.disk = Disk(self, self.root)
+
+    def on_the_disk(self, encoders=None):
+        """Of each of these encoders, whether the disk has all that it has written so far."""
+        return [self.disk.has.get(one.path.name) == one.path.read_bytes()
+                for one in encoders or self.encoders]
+
+    def goes_on(self, seconds):
+        """The recording goes on for so long, and each encoder writes something at its end."""
+        self.moment += seconds
+        for encoder in self.encoders:
+            if encoder.code is None:
+                encoder.write(b"more")
+
+    def next_files(self):
+        """Steps from the end of a period to the moment at which both older encoders have ended."""
+        def period_ends():
+            self.moment = recordings.T0 + 301.0
+
+        def they_end():
+            for encoder in self.encoders[:2]:
+                encoder.finish()
+
+        return period_ends, they_end
+
+    def test_what_is_recorded_is_written_out_every_five_seconds(self):
+        """Passes come more often than that where something happens, and wake no disk for it."""
+        found = []
+
+        def step(seconds):
+            def looks():
+                found.append((self.on_the_disk(), len(self.disk.written)))
+                self.goes_on(seconds)
+            return looks
+
+        self.record(*map(step, (5, 4, 0.75, 0.25, 0)))
+        self.assertEqual(found, [([False] * 2, 0), ([True] * 2, 2), ([False] * 2, 2),
+                                 ([False] * 2, 2), ([True] * 2, 4)])
+
+    def test_a_clock_that_was_set_back_holds_it_up_no_longer(self):
+        found = []
+        self.record(lambda: self.goes_on(5), lambda: self.goes_on(-8),
+                    lambda: found.extend(self.on_the_disk()))
+        self.assertEqual(found, [True] * 2)
+
+    def test_the_end_of_a_file_that_was_closed_is_written_out_as_well(self):
+        """The next file is open by the time of the next pass, and nobody names the one before it
+        any more."""
+        found = []
+        self.record(*self.next_files(), lambda: found.extend(self.on_the_disk()),
+                    lambda: self.goes_on(5), lambda: found.extend(self.on_the_disk()),
+                    self.disk.written.clear, lambda: self.goes_on(5), lambda: None)
+        self.assertEqual(len(self.encoders), 4)
+        self.assertEqual(found[4:], [True] * 4)
+        self.assertEqual(set(self.disk.written), {one.path.name for one in self.encoders[2:]},
+                         "a closed file is written out once more, and not for ever")
+
+    def test_so_is_that_of_one_that_was_closed_right_after_it_was_written_out(self):
+        """The encoder has ended by itself before the next pass, which finds no file of it open."""
+        found = []
+        self.record(lambda: self.goes_on(5), lambda: self.encoders[0].finish(), lambda: None,
+                    lambda: self.goes_on(5), lambda: found.extend(self.on_the_disk(
+                        self.encoders[:1])))
+        self.assertEqual(found, [True])
+
+    def test_nothing_is_missing_once_the_recorder_has_ended(self):
+        self.record(lambda: self.goes_on(5), lambda: self.goes_on(1))
+        self.assertEqual([encoder.code for encoder in self.encoders], [255] * 2)
+        self.assertEqual(self.on_the_disk(), [True] * 2)
+
+    def test_a_disk_that_does_not_take_it_ends_no_recorder(self):
+        """The encoder meets the same disk, and what becomes of that is seen where it is."""
+        self.disk.refuses = OSError(errno.EIO, "Input/output error")
+        states = []
+        self.record(lambda: self.goes_on(5), lambda: states.extend(
+            files.read_json(self.cfg["status_path"])[track]["state"]
+            for track in ("video", "audio")))
+        self.assertEqual(states, ["running"] * 2)
+
+
 class OnceTheServerHasIt(unittest.TestCase):
     """The server's word that it has a recording lets the ring drop its file. Until that has
     happened both have one, and the recorder sends a file again that has changed since."""
