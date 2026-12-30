@@ -13,7 +13,7 @@ one can tell is held here, in this order:
    or deleted (`seen`);
 3. each quote stands where it is said to stand (`jobos.server.rests`);
 4. the texts are no longer than they may be (`MOST`);
-5. the reply holds nothing that looks like a password or a key;
+5. no text that the writer wrote holds what looks like a password or a key;
 6. the day by which something is to be done is one that can be meant.
 
 The first check that fails refuses the result, and a result that is refused leaves nothing behind.
@@ -375,6 +375,14 @@ def _measured(asked: dict) -> None:
                                            f"{MOST[limit]:,}.")
 
 
+def _written(asked: dict) -> list[str]:
+    """Every text of a result in the words of its writer. The quotes are none of them: they are
+    looked up, and what is secret is left out of them there."""
+    return [text for text in (
+        *(text for one in asked["replies"] for text in one),
+        *(asked[key] for key in ("say", "what", "to_do", "whom", "word"))) if text]
+
+
 def _day(text: str | None, today: date) -> str | None:
     """The sixth check: the day by which something is to be done is one from yesterday, which it
     can still be for the person, to a year ahead."""
@@ -468,8 +476,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
             if asked["rests_on"] else []
         _measured(asked)
         known = rests.secrets(store, job)
-        if any(rests.holds_a_secret(text, known) for one in asked["replies"] for text in one):
-            raise Refused(400, "secret", "The reply holds what looks like a password or a key.")
+        if any(rests.holds_a_secret(text, known) for text in _written(asked)):
+            raise Refused(400, "secret", "The result holds what looks like a password or a key.")
         day = _day(asked["by"], by.date(now))
         texts = _told(store, job, first["id"], rows) if asked["replies"] else []
         loose = [rests.loose(text, texts) for _, text in asked["replies"]]

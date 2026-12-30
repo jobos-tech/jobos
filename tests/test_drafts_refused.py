@@ -400,8 +400,34 @@ class WhatIsStored(RepliesCase):
                      {"choices": [{"label": "Yes", "text": "Yes."},
                                   {"label": "AKIAIOSFODNN7EXAMPLE", "text": "No."}]}):
             refused = self.refused(400, "secret", self.settle, task, **more)
-            self.assertEqual(str(refused), "The reply holds what looks like a password or a key.")
+            self.assertEqual(str(refused), "The result holds what looks like a password or a key.")
             self.assertNotIn("AKIA", str(refused))
+
+    def test_so_is_every_text_that_an_agent_stores_with_one_sentence_for_all(self):
+        """They stand on the page and go to the next agent as a reply does."""
+        task, two = self.filed(), [{"label": "Yes", "text": "Yes."}, {"label": "No", "text": "No."}]
+        for more in ({"what": KEY}, {"to_do": KEY}, {"waits_for": KEY}, {"word": KEY},
+                     {"choices": two, "word": KEY}, {"outcome": "missing", "text": KEY},
+                     {"outcome": "missing", "text": "The date.", "what": KEY},
+                     {"outcome": "nothing", "text": KEY}, {"outcome": "to_do", "to_do": KEY},
+                     {"outcome": "waiting", "waits_for": KEY}, {"outcome": "done", "word": KEY}):
+            with self.subTest(more=sorted(more)):
+                refused = self.refused(400, "secret", self.settle, task, **more)
+                self.assertEqual(str(refused),
+                                 "The result holds what looks like a password or a key.")
+
+    def test_each_text_is_looked_at_by_itself(self):
+        """What is asked can be about a password, and the text beside it is none for that."""
+        self.settle(self.filed(), what="Which sheet has the new password:", text="Ask Ben Sample.",
+                    to_do="NorthHall2027")
+
+    def test_a_quote_with_a_key_is_no_text_of_the_agent(self):
+        """It is looked up, and kept as the place has it without what is secret."""
+        task = self.filed(text="Is this one right? " + KEY)
+        self.settle(task, rests_on=[{"from": "chat", "quote": "Is this one right? " + KEY}])
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertNotIn("AKIA", draft["rests_on"][0]["quote"])
+        self.assertIn("Is this one right?", draft["rests_on"][0]["quote"])
 
     def test_so_is_one_that_holds_the_value_of_a_secret_variable_of_the_job(self):
         """Which looks like nothing that is secret, so only the job can tell."""
@@ -411,6 +437,8 @@ class WhatIsStored(RepliesCase):
             self.store.variables.set(job, "default", "SHOP_PASSWORD", "page", 0, value)
         refused = self.refused(400, "secret", self.settle, task, text="It is north-shelves-2.")
         self.assertNotIn("north", str(refused))
+        self.refused(400, "secret", self.settle, task, outcome="missing", text="Is it "
+                                                                               "north-shelves-2?")
         self.settle(task, text="It is south-shelves-3.")
 
     def test_the_day_by_which_is_one_from_yesterday_to_a_year_ahead(self):

@@ -214,7 +214,7 @@ class Refusals(replies_plugin_case.Case):
             "too_long": ({"text": "w" * 1612},
                          "The reply has 1,612 characters and may have 1,500."),
             "secret": ({"text": f"It is password: {PASSWORD}"},
-                       "The reply holds what looks like a password or a key."),
+                       "The result holds what looks like a password or a key."),
             "bad_day": ({"by": "2025-03-13"},
                         "`by` is 2025-03-13, which is over. A day is written YYYY-MM-DD.")}
         for code, (args, sentence) in rows.items():
