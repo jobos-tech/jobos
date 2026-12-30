@@ -31,6 +31,11 @@ RING_AWAY = ("The directory that `root` in recorder.json names is not there: /a/
              "volume that it is on, or correct the setting.")
 
 
+NO_ROOM = {"capture": {"gate": "disk_full"}, "disk_free_bytes": 1_900_000_000,
+           "disk_full": {"least": 2 * 1024 ** 3, "again": 9 * 1024 ** 3 // 4}}
+"""What the status has while the recorder waits for room on its disk."""
+
+
 def clock(at):
     """A moment as a person at this computer reads it."""
     return time.strftime("%H:%M", time.localtime(at))
@@ -396,6 +401,12 @@ class TheReason(Desk):
         self.assertEqual(self.said_after(), ("JobOS is not recording", (
             f"{on_a_mac(T0 + 60)}{first} `jobos client status` says more.")))
 
+    def test_the_disk_has_too_little_room(self):
+        self.status(**NO_ROOM)
+        self.assertEqual(self.said_after(), ("JobOS is not recording", since(T0 + 60) + (
+            "The disk has less than 2.1 GB free. Make more room on it, and JobOS goes on by "
+            "itself.")))
+
     def test_ffmpeg_does_not_start(self):
         said = self.running(video={"state": "waiting"}, audio={"state": "idle"}, capture={
             "gate": "recording", "error": "macOS gave no picture of the screen."})
@@ -597,6 +608,69 @@ class OneOfTheTwo(Desk):
         self.passes(300, sound=False)
         self.assertEqual([(at, found.title) for at, found in self.said], [
             (360, "JobOS is not recording"), (720, "JobOS is not recording the sound")])
+
+
+class ADiskWithoutRoom(Desk):
+    """The recorder waits for room on its disk and goes on by itself."""
+
+    AGAIN = ("JobOS records again", "The disk has room again.")
+
+    def test_it_is_said_once_and_so_is_that_it_records_again(self):
+        self.passes(60)
+        self.status(**NO_ROOM)
+        self.assertEqual([found.title for found in self.nothing(HOUR)], ["JobOS is not recording"])
+        self.status()
+        self.assertEqual(self.passes(HOUR), [self.AGAIN])
+
+    def test_who_was_not_told_of_it_is_not_told_that_it_is_over(self):
+        self.passes(60)
+        self.status(**NO_ROOM)
+        self.assertEqual(self.nothing(285), [])
+        self.status()
+        self.assertEqual(self.passes(HOUR), [])
+
+    def test_the_end_of_another_fault_is_not_said(self):
+        self.passes(60)
+        for later in ({"capture": {"gate": "consent_needed"}}, NO_ROOM):
+            self.status(**later)
+            self.assertEqual(len(self.nothing(300)), 1)
+            self.nothing(HOUR - 300)
+        self.status(capture={"gate": "consent_needed"})
+        self.assertEqual(len(self.nothing(300)), 1, "the last word was of the permission")
+        self.status()
+        self.assertEqual(self.passes(HOUR), [])
+
+    def test_room_that_comes_and_goes_brings_no_word_every_minute(self):
+        """Another program writes much on that disk and removes it, all day long. Of the two writers
+        now the one and now the other is the first to begin again."""
+        for minutes, words in ((1, 0), (4, 0), (10, 2)):
+            with self.subTest(minutes=minutes):
+                self.watch, self.said = watch.Watch(self.dirs, self.SYSTEM), []
+                self.passes(60)
+                first = 0
+                for _ in range(8 * 60 // (2 * minutes)):
+                    self.status(**NO_ROOM)
+                    self.nothing(60 * minutes)
+                    self.status()
+                    self.look(picture=bool(first), sound=not first)
+                    self.passes(60 * minutes - 15)
+                    first = not first
+                self.assertLessEqual(len(self.said), 8 * words, self.said)
+                self.assertEqual({found.title for _at, found in self.said},
+                                 {"JobOS is not recording", "JobOS records again"} if words
+                                 else set())
+                told = [at for at, found in self.said if found.title == "JobOS is not recording"]
+                self.assertTrue(all(b - a >= HOUR for a, b in zip(told, told[1:])), told)
+                self.assertEqual(len(self.said), 2 * len(told))
+
+    def test_a_pairing_that_ends_meanwhile_ends_it_as_well(self):
+        self.passes(60)
+        self.status(**NO_ROOM)
+        self.assertEqual(len(self.nothing(300)), 1)
+        files.remove(pairing.paired_flag(self.dirs))
+        self.nothing(60)
+        files.write_atomic(pairing.paired_flag(self.dirs), "acme\n")
+        self.assertEqual(self.passes(HOUR), [])
 
 
 class Pauses(Desk):
@@ -905,6 +979,22 @@ class NotShown(Desk):
                 files.remove(self.flag)
             self.assertEqual(len(self.passes(60)), said)
 
+    def test_that_the_disk_has_room_again(self):
+        self.passes(60)
+        self.status(**NO_ROOM)
+        self.nothing(300)
+        self.status()
+        self.assertEqual(self.refused(60), [ADiskWithoutRoom.AGAIN] * 4)
+        self.assertEqual(self.passes(HOUR), [ADiskWithoutRoom.AGAIN])
+
+    def test_a_disk_without_room_of_which_nobody_was_told(self):
+        """The word of it was never shown, so its end is no news either."""
+        self.passes(60)
+        self.status(**NO_ROOM)
+        self.assertEqual(len(self.refused(600, **self.NOT)), 21)
+        self.status()
+        self.assertEqual(self.passes(HOUR), [])
+
     def test_a_forgotten_pause_on_each_day(self):
         self.passes(60)
         files.write_atomic(self.flag, "")
@@ -957,6 +1047,10 @@ class ItsSize(Desk):
                  "jobos client allow"),
                 ("darwin", None, {}, None, "starts it again."),
                 ("darwin", None, {"ring_away": self.AWAY}, None, "status` says more."),
+                *((system, None, {"disk_free_bytes": 0, "disk_full": {
+                    "least": 2 * 10 ** 12, "again": 2 * 10 ** 12 + 1}}, None,
+                   "less than 2000.0 GB free. Make more room on it, and JobOS goes on by itself.")
+                  for system in self.ROOM),
                 ("darwin", None, {"capture": {"gate": "locked"}}, None, "nothing is recorded."),
                 ("win32", None, {"video": {"state": "idle"}, "audio": {"state": "idle"},
                                  "capture": {"gate": "recording", "error": self.NAME}}, None,

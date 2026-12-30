@@ -14,7 +14,7 @@ import errno
 import sys
 import time
 from calendar import timegm
-from typing import Iterable
+from typing import Iterable, NamedTuple
 
 from jobos.client import pairing
 from jobos.client.deletions import WAITING, Deletion, Unreadable, pauses
@@ -327,6 +327,28 @@ def _not_taken_up(change: str) -> str:
 RING_AWAY = "The recorder runs and records nothing, because its ring is not found."
 
 
+class LackOfRoom(NamedTuple):
+    """What the status says of a recorder that waits for room on the disk of its ring
+    (`Ring.see_to_the_room`), in bytes: how much is to stay free there, with how much it goes on,
+    how much is free now and what the recordings in the ring take. It goes on with somewhat more
+    than is to stay free, so there can be as much as that by now."""
+
+    least: int
+    again: int
+    free: int
+    ring: int
+
+
+def lack_of_room(status: dict) -> LackOfRoom | None:
+    """The same out of `status`, None where its recorder does not wait for room."""
+    lack, held = status.get("disk_full"), status.get("segments") or {}
+    if not isinstance(lack, dict):
+        return None
+    return LackOfRoom(lack.get("least") or 0, lack.get("again") or 0,
+                      status.get("disk_free_bytes") or 0,
+                      (held.get("video_bytes") or 0) + (held.get("audio_bytes") or 0))
+
+
 def word(status: object, front: dict, now: float, held: bool | None, paused: str | None,
          system: str = sys.platform) -> tuple[str, str]:
     """The state of the recording as the icon shows it, and a sentence for it. The first that
@@ -335,8 +357,9 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
     stopped      no recorder runs, or this computer is not paired
     paused       recording is paused, or nothing is recorded for a reason that is no fault, as while
                  the screen is locked
-    cannot       the screen is not allowed, the ring is not found, a writer has written nothing for
-                 `SILENT_SECONDS`, or nobody can tell which windows are open
+    cannot       the screen is not allowed, the ring is not found, its disk has too little room, a
+                 writer has written nothing for `SILENT_SECONDS`, or nobody can tell which windows
+                 are open
     left_out     a window of an application that is left out can be seen
     recording    everything else
 
@@ -350,6 +373,11 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
         return "paused", f"JobOS is paused {_how_long(paused, now)}. Nothing is recorded."
     if status.get("ring_away"):
         return "cannot", f"{RING_AWAY} {status['ring_away']}"
+    if (lack := lack_of_room(status)) is not None:
+        return "cannot", (
+            f"The disk has less than {size(lack.least)} free, so nothing is recorded."
+            if lack.free < lack.least else
+            f"Nothing is recorded until the disk has {size(lack.again)} free.")
     if gate == "consent_needed":
         missing = ("macOS does not let JobOS record the screen" if system == "darwin"
                    else "The desktop has not been allowed to share the screen")
@@ -421,6 +449,15 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     if isinstance(away, str) and away:
         said = [f"{RING_AWAY} {away} It looks for the ring every few seconds, and takes a "
                 "corrected setting at its next start."]
+    elif (lack := lack_of_room(status)) is not None:
+        said = ["The recorder runs and records nothing, because the disk of its ring "
+                f"{'has' if lack.free < lack.least else 'had'} less than {size(lack.least)} free. "
+                "Make more room on it, and the recorder goes on by itself once "
+                f"{size(lack.again)} are free. What it has recorded stays until the server has it."]
+        if lack.ring >= lack.again - lack.free:
+            said.append(f"Its recordings take {size(lack.ring)} of that disk. They make room once "
+                        "the server has taken them, or once you delete some of them with `jobos "
+                        "client delete`.")
     elif paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
         said = [_not_taken_up("pause" if paused else "end of the pause")]
     elif gate == "recording":
@@ -454,8 +491,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     deleted = status.get("pruned") or {}
     if deleted.get("files"):
         said.append(f"It has deleted {deleted['files']} recordings "
-                    f"({size(deleted.get('bytes') or 0)}) to keep room on the disk, which has "
-                    f"{size(status.get('disk_free_bytes') or 0)} free.")
+                    f"({size(deleted.get('bytes') or 0)}), the oldest each time, because its ring "
+                    f"holds {size(status.get('max_bytes') or 0)} at the most.")
     if from_another(status, installed):
         was = status.get("jobos")
         said.append("The recorder was started from "

@@ -29,6 +29,8 @@ const DOES = {
   unbound: "Its recorder waits for the pairing.",
   ring_away: "Its recorder does not find the directory of its ring, so nothing is recorded. " +
     "The command jobos client status there says where it looks.",
+  disk_full: "Its disk has too little room, so nothing is recorded until there is more. The " +
+    "command jobos client status there says how much it needs.",
   stopped: "Its recorder was stopped."
 };
 

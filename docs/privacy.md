@@ -263,13 +263,22 @@ The server takes no recordings now: 3.1 GB are free on its disk, and it keeps 5 
 The server deletes nothing to make room. Delete something else on that disk, or have
 `keep_video_days` delete older video. Once there is room, each recorder begins within five minutes
 to deliver what it kept. A ring has limits of its own, `max_bytes` and `min_free_bytes` in the
-`recorder.json` of its computer: with about 40 gigabytes in it, or with less than about two left on
-its disk, a recorder deletes its oldest recordings, also those that the server does not have.
+`recorder.json` of its computer. With about 40 gigabytes in it, a recorder deletes its oldest
+recordings, also those that the server does not have. With less than about two gigabytes left on its
+disk it deletes none and records nothing. The [icon](icon.md) and `jobos client status` say so, and
+it goes on by itself once there is somewhat more room.
+
+So a full disk costs no recording that is there, but it can cost those that would have been made.
+That is so even where the ring itself holds the room, because its server was away for long: the
+recording stops, and what waits in the ring stays. Then the server makes room by taking the
+recordings, or you do by deleting some of them with `jobos client delete`
+([Deleting a stretch](#deleting-a-stretch)). `jobos client status` says how much they take.
 
 Where one computer is both the server and a recorder, the reserve does not stay free. The server
 stops taking recordings at its 5 gigabytes, and the recorder goes on writing to the same disk, down
-to its own two. From there on it deletes its oldest recordings, whether the server has them or not.
-A server that keeps every recording comes to that point one day, and `keep_video_days` puts it off.
+to its own two. There it stops as well, and what the server has not taken waits in the ring until
+there is room. A server that keeps every recording comes to that point one day, and
+`keep_video_days` puts it off.
 
 Only recordings are held back. The server writes its records, transcripts and notes whatever room
 there is, but reads no more screens while there is less than 0.2 gigabytes beside the reserve, and
@@ -336,9 +345,11 @@ stands still. The recorder reads the file when it starts.
 Four more settings of that file are for a computer that the defaults do not fit. `ffmpeg` names the
 ffmpeg program where it is not on the `PATH`, and `holder_python`, on Wayland, the Python that has
 the D-Bus and GLib bindings. `max_bytes` is how many bytes the ring holds at most, 40 GiB
-(42949672960) without it, and `min_free_bytes` how many stay free on the ring's disk, 2 GiB
-(2147483648) without it. Past either limit the recorder deletes the oldest recordings of the ring,
-also those that the server does not have.
+(42949672960) without it. Past that the recorder deletes the oldest recordings of the ring, also
+those that the server does not have. `min_free_bytes` is how many bytes stay free on the ring's
+disk, 2 GiB (2147483648) without it. While there are less, the recorder records nothing and deletes
+nothing. It goes on once 256 MiB more than that are free, so that it does not stop and begin with
+every file that another program writes there and removes.
 
 A Python package can add a capture module, with which the recorder records another source than the
 screen and the sound of this computer: a camera, a second screen behind a capture card, or a made-up

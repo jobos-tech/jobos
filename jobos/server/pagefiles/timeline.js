@@ -70,6 +70,7 @@ const NOW = {
   share_ended: "sharing ended",
   unbound: "not paired yet",
   ring_away: "ring not found",
+  disk_full: "disk full",
   stopped: "stopped"
 };
 

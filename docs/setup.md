@@ -187,6 +187,9 @@ Each step of the setup is a command of its own. With the server and the recorder
    free.` The recorder then waits longer after each refusal, up to five minutes. The line is gone
    once the server has taken a recording or this computer's report again.
 
+   Where the disk of this computer has less than about 2 gigabytes free, nothing is recorded. The
+   line about the recorder says so, and with how much room it goes on by itself.
+
 4. A recording is closed every five minutes on the clock and delivered shortly after. After the
    first one, the server can say when the job was recorded and show its screen at a moment:
 

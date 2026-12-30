@@ -98,6 +98,7 @@ class Watch:
         self.picture_at: float | None = None        # the last look at which there was a picture
         self.pause: tuple[int, int] | None = None   # the one in force: its end and its length
         self.over: int | None = None                # the length of one whose end is not said yet
+        self.full = False       # whether the last word of a gap was that the disk lacks room
         self.gone: tuple[str, ...] = ()             # what was missing at the last look
         self.before: tuple | None = None            # what the last word has changed, as it was
 
@@ -113,15 +114,16 @@ class Watch:
             for stretch in (*self.missing.values(), self.hidden, self.still):
                 stretch.ends()
             self.pause = self.over = None
+            self.full = False
             return None
         return (self._gap(seen) or self._window(seen) or self._forgotten(seen)
-                or self._end_of_a_pause(seen))
+                or self._end_of_a_pause(seen) or self._room_again(seen))
 
     def take_back(self) -> None:
         """The last word was not shown to the person. What it is about is said at a later look, if
         it is still so then."""
         if self.before is not None:
-            self.told, self.still_told_on, self.over, stretches = self.before
+            self.told, self.still_told_on, self.over, self.full, stretches = self.before
             for stretch, told in stretches:
                 stretch.told = told
 
@@ -161,6 +163,7 @@ class Watch:
             began = f"{what} has been recorded since {_moment(last, seen.now)}"
             there = ", while you were at the computer"
         self._say(title, *stretches)
+        self.full = describe.lack_of_room(seen.status) is not None
         return Word(title, _within(self.text_most, began, there, seen.why(plain, self.system)))
 
     def _window(self, seen: _Seen) -> Word | None:
@@ -228,6 +231,16 @@ class Watch:
         length, self.over = self.over, None
         return Word("JobOS records again", f"The pause of {_length(length)} is over.")
 
+    def _room_again(self, seen: _Seen) -> Word | None:
+        """The person was told that the disk has too little room, and something is recorded again:
+        what they have deleted there was enough. Whoever was not told of the one hears nothing of
+        the other, so that room which comes and goes brings no more words than any other fault."""
+        if not self.full or not any(seen.written.values()):
+            return None
+        self._say("again")
+        self.full = False
+        return Word("JobOS records again", "The disk has room again.")
+
     def _is_due(self, stretch: _Stretch, kind: str) -> bool:
         """Whether a stretch has lasted long enough to be told, and an hour has passed since it was
         told last. For one that was not told yet it is the hour since the same kind of word was
@@ -237,7 +250,7 @@ class Watch:
 
     def _say(self, kind: str, *stretches: _Stretch) -> None:
         """Note that these stretches are told now, by a word of this kind."""
-        self.before = (dict(self.told), self.still_told_on, self.over,
+        self.before = (dict(self.told), self.still_told_on, self.over, self.full,
                        [(stretch, stretch.told) for stretch in stretches])
         self.told[kind] = self.there
         for stretch in stretches:
@@ -318,6 +331,10 @@ class _Seen:
         if plain:
             return describe.word(self.status, self.front, self.now, self.held, self.whose,
                                  system)[1]
+        if (lack := describe.lack_of_room(self.status)) is not None:
+            return (f"The disk {'has' if lack.free < lack.least else 'had'} less than "
+                    f"{describe.size(lack.least)} free. Make more room on it, and JobOS goes on by "
+                    "itself.")
         capture = self.status.get("capture")
         if (system == "darwin" and isinstance(capture, dict)
                 and capture.get("gate") == "consent_needed"):

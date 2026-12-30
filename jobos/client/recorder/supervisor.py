@@ -15,7 +15,8 @@ itself. Every few seconds the supervisor makes a pass, in which it
   tracks are cut at the same moments and a file's name says what it covers;
 - restarts a writer whose newest file has stopped growing. Growth is the sign of life, not the
   process: one that waits on a source which sends nothing looks healthy from outside;
-- deletes the oldest segments once the ring is over its size limit or the disk runs low;
+- deletes the oldest segments once the ring is over its size limit;
+- writes nothing while the disk runs low, and goes on once there is room again;
 - writes `status.json`, which says what the recorder is doing and why.
 
 Where pictures and samples come from, and whether recording is allowed now, is what the
@@ -35,6 +36,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import ctypes
+import errno
 import importlib
 import json
 import os
@@ -68,6 +70,11 @@ PASS_SECONDS = 5
 STOP_SECONDS, STOP_LOOK = 5, 0.1
 """How long an encoder and its feeder have in all to end once they were told to, and the seconds
 from one look at them to the next (`Writer._stop_pair`)."""
+
+MORE_ROOM = 256 * 1024 ** 2
+"""How many bytes more than `min_free_bytes` have to be free before a recorder that has stopped for
+want of room begins again (`Ring.see_to_the_room`). At the limit itself it would stop and begin with
+every file that another program writes and removes on that disk."""
 
 WINDOWS = os.name == "nt"
 
@@ -190,11 +197,11 @@ def defaults() -> dict:
         "python": sys.executable,
         "ffmpeg": "ffmpeg",
         "segment_seconds": ring.PERIOD,
-        # The ring's size limit, and the room that stays free on its disk whatever the limit
-        # says. The ring holds what the server has not taken yet, so it is small unless the
-        # server cannot be reached. While the disk has less than the free room, every finished
-        # segment is deleted, sent or not: that room is what a disk in trouble has left, and
-        # no more, or a computer with a full disk would record and deliver nothing.
+        # The ring's size limit, past which the oldest segments go, and the room that stays free
+        # on its disk. The ring holds what the server has not taken yet, so it is small unless the
+        # server cannot be reached. While the disk has less than the free room, nothing is
+        # recorded: that room is what the person's other programs have left. No segment is deleted
+        # for it, because what fills a disk is seldom the ring, and would take that room as well.
         "max_bytes": 40 * 1024 ** 3,
         "min_free_bytes": 2 * 1024 ** 3,
         # Pictures a second. Ten show a day of work well enough: a recording is played as it
@@ -648,12 +655,12 @@ def _make_private(directory: str) -> None:
     os.makedirs(directory, exist_ok=True, **({} if WINDOWS else {"mode": 0o700}))
 
 
-def disk_free(path: str) -> int:
-    """Bytes free on the disk that holds `path`, or 0 when that cannot be read."""
+def disk_free(path: str) -> int | None:
+    """Bytes free on the disk that holds `path`, None where the system does not say it."""
     try:
         return shutil.disk_usage(path).free
     except OSError:
-        return 0
+        return None
 
 
 # -- bytes per side of the sound -------------------------------------------------------------
@@ -1374,6 +1381,8 @@ class Ring:
         # The word for the gate where the last pass recorded nothing although the capture
         # module allowed it (`allowed`), "" where the module's own word stands.
         self.overruled = ""
+        # Whether the disk of the ring has too little room for recording (`see_to_the_room`).
+        self.disk_full = False
         # Why the list of what is left out is not what it should be, as the log has it, and what
         # a person is told where there is none in force either.
         self.list_trouble = self.no_list = ""
@@ -1461,9 +1470,28 @@ class Ring:
     def listing(self) -> Listing:
         return Listing(self.cfg["root"], [writer.prefix for writer in self.writers])
 
+    def see_to_the_room(self) -> None:
+        """Look whether the disk of the ring has the room that is to stay free on it. While it has
+        not, nothing is recorded (`allowed`), because a recording would take what the person's
+        other programs need. It goes on once `MORE_ROOM` is free beside that.
+
+        No segment is deleted for it, sent or not. Where something else fills the disk, each one
+        that goes would bring the room back for a moment, until none is left. What the server takes
+        leaves the ring all the same.
+
+        Where the system does not say how much is free, the last answer stands."""
+        least, free = self.cfg["min_free_bytes"], disk_free(self.cfg["root"])
+        if free is None:
+            return
+        full = free < least + (MORE_ROOM if self.disk_full else 0)
+        if full != self.disk_full:
+            log(self.logfh, f"the disk of the ring has less than {least} bytes free, so nothing is "
+                            f"recorded until it has {least + MORE_ROOM}" if full
+                            else "the disk of the ring has room again")
+        self.disk_full = full
+
     def prune(self, listing: Listing | None = None) -> None:
-        """Delete the oldest segments until the ring is within its size limit and the disk has
-        its free room.
+        """Delete the oldest segments until the ring is within its size limit.
 
         The oldest goes first whichever track it belongs to, so that picture and sound cover
         the same stretch of time: deleting only the large video files would leave sound for
@@ -1479,9 +1507,7 @@ class Ring:
             found = [entry for prefix in prefixes for entry in listing.segments(prefix)]
             found.sort(key=lambda entry: entry[2])
             total = sum(size for _path, size, _mtime in found)
-            if total <= cfg["max_bytes"] and disk_free(cfg["root"]) >= cfg["min_free_bytes"]:
-                return
-            if len(found) <= len(self.writers):
+            if total <= cfg["max_bytes"] or len(found) <= len(self.writers):
                 return
             path, size, _mtime = found[0]
             try:
@@ -1498,13 +1524,16 @@ class Ring:
         part `capture`, the capture module's own report, in which the word for the gate is the
         recorder's where it has overruled the module. Where the module has sentences for words
         of its own, they are in it for `jobos client status`, which loads no module. `ring_away`
-        is there while the recorder waits for its ring, and says why. `call` is the last call that
-        this recorder knows of (`Calls.report`). `version` is the number of the file's form.
+        is there while the recorder waits for its ring, and says why. `disk_full` is there while it
+        waits for room on the disk, and says how many bytes are the `least` that stay free there and
+        with how many it goes on `again`. `call` is the last call that this recorder knows of
+        (`Calls.report`). `version` is the number of the file's form.
 
         Without a capture module the part `capture` holds the word for the gate alone:
-        `ring_away` while the recorder waits for its ring, `recording` while it has a signal and
-        `no_session` while it has none. The server makes its word for a computer from that part,
-        and takes a report without it for one of a computer on which no recorder runs."""
+        `ring_away` and `disk_full` while the recorder waits for the one or the other, `recording`
+        while it has a signal and `no_session` while it has none. The server makes its word for a
+        computer from that part, and takes a report without it for one of a computer on which no
+        recorder runs."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1543,8 +1572,9 @@ class Ring:
         else:
             # The signal is the display's name, and empty also while recording is paused or this
             # computer is not paired (`desktop_signal`). The client reports a pause by itself.
-            gate = "ring_away" if self.away() else "recording" if self.signal_text else "no_session"
-            status["capture"] = {"gate": gate}
+            status["capture"] = {"gate": "ring_away" if self.away() else
+                                         "disk_full" if self.disk_full else
+                                         "recording" if self.signal_text else "no_session"}
         call = self.calls.report(now())
         if call:
             status["call"] = call
@@ -1556,6 +1586,9 @@ class Ring:
             status["sentences"] = sentences
         if self.away():
             status["ring_away"] = pairing.not_found(cfg["root"], cfg["settings_path"])
+        if self.disk_full:
+            least = cfg["min_free_bytes"]
+            status["disk_full"] = {"least": least, "again": least + MORE_ROOM}
         return status
 
     def left_out(self) -> dict | None:
@@ -1575,7 +1608,12 @@ class Ring:
     def write_status(self, status: dict) -> None:
         """Replace the status file in one step. A status that cannot be written is skipped:
         the next pass writes a newer one. So is one for a ring that has gone since this pass began:
-        the write would make its directory anew."""
+        the write would make its directory anew.
+
+        On a disk without any room there is none for a second file, and the first would go on saying
+        that the recorder records. The new status is then written over it, on one line, in which it
+        is shorter and needs no more room than the file has. A reader that comes in that moment
+        finds no status that it understands, and finds this one at its next look."""
         if self.capture:
             self.capture.write_status(status["capture"])
         if self.place() != self.at:
@@ -1583,8 +1621,11 @@ class Ring:
         path = os.path.join(self.at, "status.json") if self.away() else self.cfg["status_path"]
         try:
             files.write_json(path, status)
-        except OSError:
-            pass
+        except OSError as error:
+            if error.errno == errno.ENOSPC:
+                with contextlib.suppress(OSError), open(path, "r+", encoding="utf-8") as out:
+                    out.write(json.dumps(status))
+                    out.truncate()
 
     def let_go_of_the_pause(self) -> None:
         """End a pause whose time is over, before this pass looks whether there is one. A flag that
@@ -1618,23 +1659,25 @@ class Ring:
 
     def allowed(self, answer: str) -> str:
         """The signal of this pass: what the capture module has answered, or "" while this
-        computer is not paired or recording is paused.
+        computer is not paired, recording is paused or the disk has too little room.
 
-        That nothing is recorded in either state is promised to the person, so it does not rest
+        That nothing is recorded in the first two is promised to the person, so it does not rest
         on the module's `signal`. This is for a module that is written wrong, and no guard
         against one that means harm, which records with the rights of the account whatever is
         answered here.
 
         Both writers are ended here, because `tick` takes a writer that has lost one of its two
         processes for one that has ended. Where the module has allowed recording, the word for
-        the gate in the status becomes `unbound` or `paused`. Where it has not, its own word
-        stays.
+        the gate in the status becomes `unbound`, `paused` or `disk_full`. Where it has not, its own
+        word stays.
         """
         bound, pause = self.cfg.get("bound_path"), self.cfg.get("pause_path")
         if bound and not os.path.exists(bound):
             against = "unbound"
         elif pause and os.path.exists(pause):
             against = "paused"
+        elif self.disk_full:
+            against = "disk_full"
         else:
             against = ""
         self.overruled = against if answer else ""
@@ -1745,6 +1788,7 @@ class Ring:
                 self.note()
                 self.let_go_of_the_pause()
                 self.see_to_the_list()
+                self.see_to_the_room()
                 if self.away():
                     # The module is not asked. It could open the screen, and nothing would be
                     # recorded.
@@ -1754,9 +1798,9 @@ class Ring:
                     # current.
                     sig = self.allowed(self.capture.signal(desktop_signal))
                 else:
-                    sig = desktop_signal(self.cfg)
+                    sig = "" if self.disk_full else desktop_signal(self.cfg)
                 # One read of the directory serves the whole pass. Pruning is part of every
-                # pass, because the limits are a promise about the disk.
+                # pass, because the limit is a promise about the disk.
                 listing = self.listing()
                 if sig:
                     self.listen(listing)

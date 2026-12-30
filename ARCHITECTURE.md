@@ -357,8 +357,10 @@ cut it after four lines, so the watch holds each text to the room that its syste
 least useful words go first.
 
 Two words of one kind are at least an hour at the computer apart, however often the recording ends
-and begins in it. The two writers of a recorder do not begin in one moment, so a look at which one
-of them has just begun again says nothing of the other.
+and begins in it. That something is recorded again is said after a pause with an end, and after the
+person was told that the disk has too little room: they have to know that what they deleted was
+enough. The two writers of a recorder do not begin in one moment, so a look at which one of them has
+just begun again says nothing of the other.
 
 While the screen is recorded macOS shows no notification, unless the person has allowed that, and
 tells the program nothing of it. So on a Mac the icon says the words itself, in a bubble and at the
@@ -479,13 +481,18 @@ of a meeting is due](#when-a-meetings-record-is-due).
 The uploader sends each segment of its pairing once the recorder has closed it, verifies that the
 server has the same bytes (SHA-256), and only then removes it from the ring. A computer that cannot
 reach its server keeps recording into the ring and catches up when the server is reachable again.
-The ring has two limits: 40 GiB of its own (`max_bytes`), and 2 GiB that are to stay free on its
-disk (`min_free_bytes`). Beyond either of them the recorder deletes the oldest segments, delivered
-or not. The client always dials out; the server never opens a connection to a client, so a client
-needs no open port, no tunnel and no inbound firewall rule. The server says that it has a segment
-only while the file lies in its archive with the size that its index holds and no upload of the same
-bytes waits to be moved there. An upload whose last piece arrived in a request that did not finish
-is completed when the client next asks where it stands. A segment is sent again when its file grew
+The ring has two limits. Past 40 GiB of its own (`max_bytes`) the recorder deletes the oldest
+segments, delivered or not. While less than 2 GiB are free on its disk (`min_free_bytes`), it writes
+nothing and deletes nothing: what fills a disk is seldom the ring, so each segment that went would
+bring the room back for some seconds, until none was left. The recorder goes on by itself once
+256 MiB more are free, and says until then why nothing is recorded. On a disk without any room its
+status is written over the one before, because there is none for a second file.
+
+The client always dials out; the server never opens a connection to a client, so a client needs no
+open port, no tunnel and no inbound firewall rule. The server says that it has a segment only while
+the file lies in its archive with the size that its index holds and no upload of the same bytes
+waits to be moved there. An upload whose last piece arrived in a request that did not finish is
+completed when the client next asks where it stands. A segment is sent again when its file grew
 after the first delivery. The server checks the new bytes, takes them into its index, and only then
 moves the file over the earlier one, so a delivery that the index refuses leaves the earlier file as
 it was. The moved file is written to the disk before the client is told, because the client then
@@ -1353,9 +1360,8 @@ before, and other programs write on the disk too, so it can still fill, and a pi
 written then is refused with `storage`.
 
 A recorder on the same disk has a limit of its own, which is smaller ([Store and
-forward](#store-and-forward)): it writes on until 2 GiB are free, and from there it deletes the
-oldest segments of its ring, delivered or not. So on a computer that is both, the reserve does not
-stay free.
+forward](#store-and-forward)): it writes on until 2 GiB are free. So on a computer that is both, the
+reserve does not stay free, and what the server refuses from there on waits in the ring.
 
 `jobos server clients` and the page say when the server takes no segments for this reason. Each
 works it out when it is asked, from the free room and the setting, and nothing is stored for it.

@@ -397,9 +397,9 @@ class Files(unittest.TestCase):
         # number, the one that starts a program with the variables of the job, the one after which
         # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
         # computer they have the identifier of its pairing, which the server made, and nothing that
-        # it said of itself. The first three of that view stand in sentences and have no button. The
+        # it said of itself. The first four of that view stand in sentences and have no button. The
         # last ones are the hours of several days, as a table and as lines for a report.
-        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[3:], [
+        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[4:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])

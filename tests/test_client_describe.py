@@ -17,6 +17,12 @@ def status(gate="recording", written=NOW - 3, video="running", audio="running", 
     }
 
 
+def short_of_room(gate="disk_full", free=1_900_000_000, **more):
+    """The same of a recorder that waits for room on the disk."""
+    return dict(status(gate, video="no_signal", audio="no_signal"), disk_free_bytes=free,
+                disk_full={"least": 2 * 1024 ** 3, "again": 9 * 1024 ** 3 // 4}, **more)
+
+
 class Runs(unittest.TestCase):
     def test_a_recorder_that_reported_a_moment_ago_runs(self):
         self.assertTrue(describe.runs(status(), NOW))
@@ -150,17 +156,49 @@ class Lines(unittest.TestCase):
         self.assertIn("records nothing", said)
         self.assertIn("eclipse", said)
 
+    def test_a_disk_with_too_little_room_is_said_with_what_brings_the_recording_back(self):
+        """Also while the screen is locked or recording is paused: only the person can make room,
+        and whoever asks from another computer would wait for the unlocking alone."""
+        for gate, paused in (("disk_full", False), ("locked", False), ("consent_needed", False),
+                             ("paused", True), ("recording", True), ("paused", False)):
+            with self.subTest(gate, paused=paused):
+                self.assertEqual(describe.lines(short_of_room(gate), NOW, paused=paused), [
+                    "The recorder runs and records nothing, because the disk of its ring has less "
+                    "than 2.1 GB free. Make more room on it, and the recorder goes on by itself "
+                    "once 2.4 GB are free. What it has recorded stays until the server has it."])
+        self.assertIn("because the disk of its ring had less than 2.1 GB free. Make more",
+                      self.said(short_of_room(free=2_200_000_000)), "it waits for the rest")
+        for odd in (True, "yes", 7, [1]):       # and one without a number is not read further
+            self.assertEqual(self.said(dict(status(), disk_full=odd)),
+                             "The recorder is recording the screen and the sound.", odd)
+        away = dict(short_of_room("ring_away"), ring_away="/disk/ring is not there.")
+        self.assertIn("because its ring is not found", self.said(away))
+        self.assertNotIn("room", self.said(away))
+
+    def test_a_ring_that_holds_the_room_itself_is_said_with_who_can_empty_it(self):
+        """As after weeks without the server. Whoever looks for something to delete finds nothing
+        else."""
+        def said(video, audio, free):
+            return describe.lines(short_of_room(free=free, segments={
+                "video_bytes": video, "audio_bytes": audio}), NOW)[1:]
+
+        self.assertEqual(said(16_000_000_000, 2_200_000_000, 1_900_000_000), [
+            "Its recordings take 18.2 GB of that disk. They make room once the server has taken "
+            "them, or once you delete some of them with `jobos client delete`."])
+        missing = 9 * 1024 ** 3 // 4 - 1_900_000_000
+        self.assertEqual(len(said(missing - 7, 7, 1_900_000_000)), 1)
+        self.assertEqual(said(missing - 8, 7, 1_900_000_000), [],
+                         "all of them together would not bring the recording back")
+
     def test_what_the_recorder_reports_is_passed_on(self):
         said = describe.lines(status(error="Windows gave no picture of the screen."), NOW)
         self.assertEqual(said[1], "It reports: Windows gave no picture of the screen.")
 
-    def test_recordings_deleted_for_want_of_room_are_counted(self):
-        found = status()
-        found["pruned"] = {"files": 8, "bytes": 3_486_839}
-        found["disk_free_bytes"] = 3_108_192_256
+    def test_recordings_that_a_full_ring_has_deleted_are_counted(self):
+        found = dict(status(), max_bytes=40 * 1024 ** 3, pruned={"files": 8, "bytes": 3_486_839})
         said = describe.lines(found, NOW)
-        self.assertEqual(said[1], "It has deleted 8 recordings (3.5 MB) to keep room on the disk, "
-                                  "which has 3.1 GB free.")
+        self.assertEqual(said[1], "It has deleted 8 recordings (3.5 MB), the oldest each time, "
+                                  "because its ring holds 42.9 GB at the most.")
         self.assertEqual(len(describe.lines(status(), NOW)), 1, "nothing is said of none")
 
     def test_a_recorder_without_a_capture_module_goes_by_its_signal(self):
@@ -215,7 +253,8 @@ class TheWord(unittest.TestCase):
                 (f"until {half_an_hour} since {int(NOW)}", f"until {clock(half_an_hour)}"),
                 (f"until {days} since {int(NOW)}", f"until {clock(days, '%Y-%m-%d %H:%M')}")):
             for found in (status(), status("paused"), status("locked"), status("consent_needed"),
-                          dict(status("ring_away"), ring_away=self.AWAY), self.silent("video")):
+                          dict(status("ring_away"), ring_away=self.AWAY), short_of_room(),
+                          self.silent("video")):
                 with self.subTest(paused=paused, gate=found["capture"]["gate"]):
                     self.assertEqual(self.word(found, self.KEEPASS, paused), (
                         "paused", f"JobOS is paused {how_long}. Nothing is recorded."))
@@ -248,6 +287,16 @@ class TheWord(unittest.TestCase):
         self.assertEqual(self.word(found, self.KEEPASS), (
             "cannot", "The recorder runs and records nothing, because its ring is not found. "
                       + self.AWAY))
+
+    def test_a_disk_with_too_little_room(self):
+        for gate in ("disk_full", "locked", "consent_needed", "paused"):
+            self.assertEqual(self.word(short_of_room(gate), self.KEEPASS), (
+                "cannot", "The disk has less than 2.1 GB free, so nothing is recorded."))
+        for free, said in (
+                (2 * 1024 ** 3 - 1, "The disk has less than 2.1 GB free, so nothing is recorded."),
+                (2 * 1024 ** 3, "Nothing is recorded until the disk has 2.4 GB free.")):
+            self.assertEqual(self.word(short_of_room(free=free)), ("cannot", said))
+        self.assertIn("ring is not found", self.word(short_of_room(ring_away=self.AWAY))[1])
 
     def test_what_has_not_been_written_for_a_minute(self):
         for writers, what in ((["video"], "picture is"), (["audio"], "sound is"),

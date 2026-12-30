@@ -332,14 +332,18 @@ class Prune(Case):
         self.assertEqual(segment_files(self.root),
                          [ring.segment_name("a", T0), ring.segment_name("v", T0)])
 
-    def test_free_room_counts_even_within_the_size_limit(self):
+    def test_a_disk_with_little_room_is_no_reason_to_delete(self):
         for index in range(4):
             put(self.root, "v", T0 + 300 * index, 10)
-        # More free room than any disk has: the ring is always "too full".
-        made = self.new_ring(max_bytes=10 ** 9, min_free_bytes=10 ** 18)
+        made = self.new_ring(max_bytes=40, min_free_bytes=1)
+        with mock.patch.object(S, "disk_free", return_value=0):
+            made.see_to_the_room()
+        self.assertTrue(made.disk_full)
         made.prune()
-        # Down to one file per writer, then it stops instead of going round for ever.
-        self.assertEqual(len(segment_files(self.root)), 2)
+        self.assertEqual((len(segment_files(self.root)), made.deleted), (4, 0))
+        self.cfg["max_bytes"] = 1
+        made.prune()
+        self.assertEqual(len(segment_files(self.root)), 2, "the ring's own limit goes on")
 
     def test_a_segment_that_cannot_be_deleted_ends_the_pruning_of_this_pass(self):
         for index in range(4):

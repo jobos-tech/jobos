@@ -25,7 +25,7 @@ with a notification when nothing is recorded although you are at the computer.
 | a filled disc, on a Mac in a ring | JobOS records the screen and the sound. |
 | a ring with a bar across it, on a Mac a crossed-out eye | An application that is left out can be seen now. The first line of the menu says what becomes of the picture meanwhile. |
 | two bars, on a Mac in a ring | Recording is paused, by you or for the seconds that a deletion takes. |
-| an exclamation mark in a triangle | The recorder runs, and something keeps it from recording, such as a permission of macOS that is missing. |
+| an exclamation mark in a triangle | The recorder runs, and something keeps it from recording, such as a permission of macOS that is missing, or a disk with too little room. |
 | an empty ring | No recorder runs, or this computer is not paired with a server. |
 
 Their shape tells the pictures apart. On a Mac they all have the color of the menu bar, and on
@@ -160,11 +160,11 @@ screen is not locked.
 
 | What JobOS says | When |
 |---|---|
-| JobOS is not recording | Nothing was recorded for five minutes. The recorder has ended by itself, macOS does not let JobOS record the screen, or the disk that your settings name for the recordings is not attached, for example |
+| JobOS is not recording | Nothing was recorded for five minutes. The recorder has ended by itself, macOS does not let JobOS record the screen, the disk has too little room, or the one that your settings name for the recordings is not attached, for example |
 | JobOS is not recording the picture | For five minutes there was sound and no picture |
 | JobOS is not recording the sound | For five minutes there was a picture and no sound |
 | JobOS has recorded no picture for 15 minutes | On Windows and on Linux, where no picture is recorded while a window of an application that is left out can be seen: one could be seen all that time |
-| JobOS records again | A pause for a time that you chose is over |
+| JobOS records again | A pause for a time that you chose is over, or the disk has room again after you were told that it has too little |
 | JobOS is still paused | You have paused without an end, and were at the computer for an hour since |
 | JobOS is still stopped | You have ended the recorder with `jobos client stop`, and were at the computer for an hour since |
 
@@ -173,6 +173,12 @@ last two once more on each later day. The one about a window comes once for as l
 seen. A computer that is not paired with a server is told nothing. A server that does not answer is
 no reason for a notification either: JobOS goes on recording, and what it records waits on this
 computer.
+
+On a disk with less than about 2 gigabytes free JobOS records nothing, because your other programs
+need that room. It deletes none of its recordings for it, and goes on by itself once there is
+somewhat more. Where the recordings themselves take the room, as after weeks without the server, the
+server makes room by taking them, or you do by deleting some, a day of them with
+`jobos client delete --day 2026-03-14`.
 
 While JobOS records the screen, macOS does not show notifications there, unless you have allowed
 that in System Settings. One that comes then, such as that JobOS records again, is said by the icon

@@ -393,12 +393,15 @@ leaves the rest to this method. One that has a `signal` of its own need not look
 or the pause. That nothing is recorded without the one and during the other is what JobOS
 promises to the person, and it keeps both itself, whatever `signal` answers: the recorder looks
 at them after each answer, and ends both writers where one of them stands against recording. If
-the answer had allowed it, the word in the status is then `unbound` or `paused`.
+the answer had allowed it, the word in the status is then `unbound` or `paused`. It does the same
+while the disk of the ring has less free than the setting `min_free_bytes` says, and the word is
+then `disk_full`.
 
 With `capture` at `none` there is no module to keep a word. The recorder then writes the part
 `capture` of its status itself, with `gate` alone: `ring_away` while it waits for its ring,
-`recording` while it has a signal, and `no_session` while it has none. It has none while the
-display does not answer, and also while the recording is paused or the computer is not paired.
+`disk_full` while it waits for room on the disk, `recording` while it has a signal, and `no_session`
+while it has none. It has none while the display does not answer, and also while the recording is
+paused or the computer is not paired.
 
 JobOS knows these words, and `jobos client status` has a sentence for each:
 
@@ -429,11 +432,11 @@ sentences = {
 The recorder writes the sentences into its status file, and `jobos client status` says them from
 there. A word without a sentence is said as `The recorder runs and records nothing (no_signal).`
 A sentence for a word that JobOS knows is not used. The status reaches the server with every report
-of the computer. For a word that JobOS knows, and for `ring_away`, the server's page has a sentence
-of its own. For another one the view Computers says the module's sentence too, or `It records
-nothing (no_signal).` where there is none, and behind the computer's name on the bars of the last
-hours the page has the word itself. An agent that asks for the computers of its job is given the
-word as it is.
+of the computer. For a word that JobOS knows, and for `ring_away` and `disk_full`, the server's page
+has a sentence of its own. For another one the view Computers says the module's sentence too, or
+`It records nothing (no_signal).` where there is none, and behind the computer's name on the bars of
+the last hours the page has the word itself. An agent that asks for the computers of its job is
+given the word as it is.
 
 ## The kind of source
 
