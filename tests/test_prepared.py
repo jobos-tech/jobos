@@ -369,9 +369,10 @@ class Requests(unittest.TestCase):
         "The sentence says what was done of it on this day and where it stood at the end": (
             "What was done of it on this day, and where it stood at the end, without a time or a "
             "length", "jobos_name_work"),
-        "Leave out what was private, what has no words, and what its words do not explain": (
-            "Leave out what was private, what has no words, and what its words do not explain",
-            "jobos_name_work"),
+        "Leave out what was private, what has neither words nor the title of a window, and what "
+        "these do not explain": (
+            "Leave out what was private, what has neither words nor the title of a window, and "
+            "what these do not explain", "jobos_name_work"),
         "ask for fewer": (
             "Where the list has no room for all of them, ask for fewer", "jobos_work"),
         "Ask for one by its number": (

@@ -30,8 +30,8 @@ DESIGNED = (
     "that are there. Put short things of one kind into one piece, such as mail and small requests. "
     "The sentence says what was done of it on this day and where it stood at the end, from what "
     "stood on the screens and nothing else, without a time or a length. Leave out what was "
-    "private, what has no words, and what its words do not explain: it stays without a name, and "
-    "that is right.")
+    "private, what has neither words nor the title of a window, and what these do not explain: it "
+    "stays without a name, and that is right.")
 
 BARE = """\
 Tuesday 2026-03-10, acme: 6 h 19 min without a name.

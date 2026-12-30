@@ -97,8 +97,8 @@ HOW = (
     "that are there. Put short things of one kind into one piece, such as mail and small requests. "
     "The sentence says what was done of it on this day and where it stood at the end, from what "
     "stood on the screens and nothing else, without a time or a length. Leave out what was "
-    "private, what has no words, and what its words do not explain: it stays without a name, and "
-    "that is right.")
+    "private, what has neither words nor the title of a window, and what these do not explain: it "
+    "stays without a name, and that is right.")
 """How an agent names the stretches of a day. It stands beside them in full, so that a chat that
 names nothing does not carry it. What it asks for stands in the description of `jobos_name_work` in
 short as well: a model does that more often than what an answer asks for."""
