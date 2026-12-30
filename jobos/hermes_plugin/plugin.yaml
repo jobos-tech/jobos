@@ -63,7 +63,7 @@ config_schema:
     type: str
     default: ""
     label: Replies by themselves
-    description: Whether the agent writes the replies that the person owes in his work chats, a few minutes after somebody asked. JobOS sends none of them to anybody. Each is a run of the agent's model. Only `on`, true and `here` turn it on.
+    description: Whether the agent writes the replies that the person owes in his work chats, a few minutes after somebody asked. JobOS sends none of them to a colleague. A look at a chat is one run of the agent's model and can answer several questions of that chat, and one that fails is tried a second time. The number of a day counts looks, so 20 looks are at most 40 runs. Only `on`, true and `here` turn it on.
   replies_to:
     type: str
     default: ""

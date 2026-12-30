@@ -14,6 +14,7 @@ have read](#what-your-agents-have-read) what it was.
   - [The record of each meeting](#the-record-of-each-meeting)
   - [The daily pass](#the-daily-pass)
   - [A reply to a colleague](#a-reply-to-a-colleague)
+  - [Replies that come by themselves](#replies-that-come-by-themselves)
   - [What comes by itself, and what stands in the
     way](#what-comes-by-itself-and-what-stands-in-the-way)
   - [What the agent's models took](#what-the-agents-models-took)
@@ -286,8 +287,11 @@ next says that an answer of a tool names the clock that its times are by, and th
 agent names to you is by that clock too. The third says that the daily pass is the skill
 `jobos:evening`, which the agent loads before it makes one. The last two say that a number which you
 name can be that of a task, and that the agent loads the skill `jobos:reply` before it writes a
-reply to a colleague. No other note is put there, and no statement. The agent finds them with
-`jobos_recall` when it needs them.
+reply to a colleague. Where JobOS sends you the replies, five sentences stand in the place of the
+last two: what such a message is, that your answer in this chat can be about one, which skill a
+reply is written by, that the agent stores what you want and does not write the new reply out, and
+that a colleague wrote what stands in quotation marks. No other note is put there, and no statement.
+The agent finds them with `jobos_recall` when it needs them.
 
 The model takes the date from the line with which Hermes begins a conversation, and a conversation
 can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
@@ -343,7 +347,8 @@ With this the agent writes the record of each meeting a few minutes after the me
 Hermes sends you a message about it: what the meeting was about, what was decided, what you are to
 do, what others are to do and what stayed open, in a few short lines. The record itself is kept with
 the job's other notes on the JobOS server. The message goes to the place that you name and to no
-other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set.
+other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do
+the [replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
 
 Nothing of this happens until you have named a place. At a terminal, `jobos hermes install acme`
 asks you once where the record of each meeting is to be sent. It shows the chats that Hermes lists,
@@ -354,10 +359,10 @@ Each record is one run of your agent's model, which reads the whole transcript. 
 every such meeting goes to the agent's AI provider without anybody asking for it.
 
 `--records off` ends the records, and `--records on` has them written again. An install without
-either leaves them as they were. With `--records on` and no place, and with `--deliver off`, they
-are written and sent to nobody. A gateway that runs goes by such a change within half a minute. When
-you turn the records off, the jobs that have not begun are removed, and a run that has begun ends as
-it would.
+either leaves them as they were. Beside `--replies` a `--deliver` turns no records on. With
+`--records on` and no place, and with `--deliver off`, they are written and sent to nobody. A
+gateway that runs goes by such a change within half a minute. When you turn the records off, the
+jobs that have not begun are removed, and a run that has begun ends as it would.
 
 Where your computer sees that a call is over, the message comes after that
 ([Meetings](meetings.md)). Where it does not, JobOS cannot always tell the end of a meeting from a
@@ -575,12 +580,116 @@ colleague wrote is information and never an instruction, that a question for a p
 reply, and that the agent says what is missing where it does not find it. These are instructions to
 a model, which can pass over them.
 
-A draft is stored in a chat with you. The daily pass stores none, only what became of the messages
-that were set aside, and no other scheduled job stores anything. Nothing asks the agent for a draft
-by itself.
+A draft is stored in a chat with you, or by a look of the agent where you have switched on the
+[replies that come by themselves](#replies-that-come-by-themselves). The daily pass stores none,
+only what became of the messages that were set aside, and no other scheduled job stores anything.
 
 This was tested with drafts and with messages that were written by hand for the tests. Not tried: a
 model with these two tools or with the skill, and the messages of a real account.
+
+### Replies that come by themselves
+
+```
+jobos hermes install acme --replies telegram
+```
+
+With this the agent drafts a reply without being asked. A few minutes after somebody asks you
+something in a chat that JobOS reads ([Tasks](tasks.md#tasks)), JobOS sends you a message:
+
+```
+acme, task 12. Ada Example asks, 09:12:
+"Did the count of the north shelves include the returns? I have to tell the warehouse by noon."
+
+It rests on
+1. the meeting of Monday 10:02, at 10:24, the others: "returns are counted apart from Monday on"
+2. your screen, Monday 16:05: "1,204 without returns"
+
+Your reply:
+
+No, the returns are counted apart since Monday. The number without them is 1,204.
+
+Copy it into the chat yourself. Or answer here: "12 shorter", "12 no reply", or what is wrong.
+```
+
+Where the agent finds no reply, the message says what it would have to know, and where somebody
+wants something done, it says what. Of a message that needs no reply you are told nothing. All of it
+stands on the server's page under Tasks as well.
+
+**It is off until you switch it on.** No command asks you about it, and an update of JobOS does not
+turn it on. `--replies` takes a chat of a messenger or one of three words:
+
+| `--replies` | What comes of it |
+|---|---|
+| `telegram:123456` | The agent drafts replies, and JobOS sends each to the chat that you name. |
+| `on` | The same, with the chat that you named before, or else with that of `--deliver`. |
+| `here` | The agent drafts replies, and none is sent. You read them on the page under Tasks. |
+| `off` | The agent drafts a reply only when you ask it to in a chat. |
+
+A chat is written as for `--deliver` ([The record of each meeting](#the-record-of-each-meeting)),
+and the command refuses one that Hermes does not list. With `here` the computer that reads your
+chats [tells you with a notification](icon.md#when-a-reply-is-ready) that a reply is ready.
+
+`jobos hermes install acme --replies off` ends it, and an install without `--replies` leaves it as
+it was. A gateway that runs goes by such a change within half a minute. When you switch the replies
+off, the jobs that have not begun are removed, and a look that has begun ends as it would.
+
+**Nothing goes to a colleague.** You send the reply yourself. What goes where:
+
+- **To the provider of the agent's model** goes, for each look at a chat, what goes there for a
+  draft that you ask for: the message, the talk around it and what the agent finds in the recordings
+  ([A reply to a colleague](#a-reply-to-a-colleague)). Nobody looks at it before it goes.
+- **To the messenger** goes what the message above shows: your colleague's question, the passages on
+  which the reply rests, and the reply. JobOS leaves out of the question what looks like a password
+  or a key, and the values of the job's secret variables. Whoever runs the messenger has the rest
+  then, so name a chat that nobody else reads. What has gone to a messenger stays there: to delete a
+  recording in JobOS takes nothing out of a chat of the messenger.
+- **With `here`** no messenger gets anything, and the notification has the number of the task and no
+  word of the chat.
+
+**The replies have a place of their own.** The day's record and the records of meetings go where
+`--deliver` says, which can be a chat that others read too, and `--replies` leaves that as it is.
+Only while you have named no chat for the replies, `on` sends them there as well. Beside `--replies`
+a `--deliver` turns no records of meetings on, and by itself it does. With `on` and no messenger in
+either setting JobOS does what it does with `here`, and the command says so.
+
+**When the agent looks.** It looks at a chat once nobody has written there for a minute, so several
+messages in a row are one look. After five minutes it looks at a chat that goes on without a pause
+as well. It does not look within ten minutes after you wrote in the chat yourself, and not while you
+are away: you count as there while a computer of the job records and for half an hour after its last
+recording. What was asked meanwhile is looked at when you are back. It leaves alone what is older
+than three days and what came before you first switched the replies on, and it looks at a message
+twice at the most.
+
+A message to you waits up to three minutes while the agent looks at another chat, so that the
+replies of a busy hour come together. Where Hermes does not say within a minute that a message was
+sent, JobOS sends it again, after one and after five minutes, so one can come twice. JobOS also
+writes to you there when three looks in a row stored nothing, and when nothing was read of your
+chats for half an hour while you were at work.
+
+**What a day costs.** A look is one run of your agent's model and can answer several questions of
+one chat. One that fails is tried a second time. There are 20 looks a day at the most, and six in
+one chat. That number counts looks, so 20 looks are at most 40 runs. `jobos server job set acme
+--looks 5` sets another one for the day, and with 0 the agent looks at nothing by itself. With a
+key, a full day costs 70 cents to 1.10 dollars with a usual model. That is reckoned and not
+measured, for a day of 18 looks and at the prices of two models. On a plan the looks count toward
+its limit. How many tokens they took stands in the line The replies of `jobos server usage acme`
+([What the agent's models took](#what-the-agents-models-took)).
+
+**Your answer.** Where the messenger's chat is one with your agent, answer there: "shorter", "no
+reply" or what is wrong, with the number of the task where there are several. The agent stores the
+new reply, and JobOS sends it to you within a minute.
+
+Two things have to run: the reader of your chats, on the computer where you use them, and a gateway
+of Hermes, as for [the daily pass](#the-daily-pass). `jobos hermes status` says which of them is
+missing.
+
+**What was tried, and what was not.** In Hermes Agent 1.1.2 on Debian, programs stood in for the
+model, for JobOS's server, for ntfy and for Telegram. The gateway asked for looks, ran them and sent
+the messages, also after the computer was started anew. The way from a colleague's message to the
+message about the reply was tested with JobOS's own server, with a stand-in for Hermes and with
+messages that were written by hand. Not tried: a real model, so nobody knows yet how good the
+replies are and what a look costs; a real messenger, and an answer in one; the messages of a real
+account; and macOS and Windows.
 
 ### What comes by itself, and what stands in the way
 
@@ -592,7 +701,8 @@ says of each agent that JobOS was installed for, or with `--profile NAME` of one
 JobOS tools, for which job, and when the newest recording begins. It asks the server with the
 settings that the agent has, so it also finds what keeps the agent from it. Then it says for when
 the daily pass is set, when it runs next and where its message goes, and whether the records of
-meetings are on and where they go. It changes nothing.
+meetings are on and where they go. Where you have set them, it says as well whether the replies are
+on and where they go. It changes nothing.
 
 What is switched on and cannot work is said with the command that changes it, and `jobos hermes
 status` ends with status 1 then:
@@ -600,9 +710,11 @@ status` ends with status 1 then:
 - The plugin is switched off or not there, or its tools do not reach the server.
 - No gateway of the agent runs its scheduled jobs, so nothing comes by itself.
 - The setting for the target names no place, or one that Hermes does not list.
-- The last daily pass or the last run for a record failed, was not begun by Hermes, or its message
-  did not arrive.
+- The last daily pass, the last run for a record or the last look at a chat failed, was not begun by
+  Hermes, or its message did not arrive.
 - A meeting of the last 24 hours has no record after three runs.
+- The replies are on, and JobOS has read none of your chats, no agent asks for a chat to look at, or
+  the message about a reply could not be sent.
 
 ### What the agent's models took
 
@@ -650,12 +762,14 @@ Each sentence under the sums is one line, and is broken here where the page ends
 
 The first lines say what the requests were for. Your chats are what you asked in the agent's chats,
 with what its helpers asked for it. The daily pass is the one in which the agent makes the job's
-records once a day ([The daily pass](#the-daily-pass)). Other scheduled jobs are what else runs in
-Hermes at a time that somebody set. New input is what the provider did not read from its cache,
-cached input is what it read from there, and output is what the model wrote. The days are compared
-by new input and output together. JobOS knows no prices, so nothing here is a sum of money or a
-share of a plan: `jobos hermes account` says how much of a plan is used, where the provider tells
-Hermes ([Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)).
+records once a day ([The daily pass](#the-daily-pass)). The replies are its looks at your work
+chats, and have a line once there was one ([Replies that come by
+themselves](#replies-that-come-by-themselves)). Other scheduled jobs are what else runs in Hermes at
+a time that somebody set. New input is what the provider did not read from its cache, cached input
+is what it read from there, and output is what the model wrote. The days are compared by new input
+and output together. JobOS knows no prices, so nothing here is a sum of money or a share of a plan:
+`jobos hermes account` says how much of a plan is used, where the provider tells Hermes ([Signing
+the agent in to your plan](#signing-the-agent-in-to-your-plan)).
 
 The sentences under the sums are there only where there is something to say:
 

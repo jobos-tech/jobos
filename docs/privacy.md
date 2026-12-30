@@ -31,13 +31,25 @@ two files: `reader.json` with the switch and the names that you gave, and `reade
 the numbers of the last pass, how many tasks are yours and what kept it from working. Neither holds
 a word of a chat, nor does the client's log. `jobos client leave` removes both.
 
-An agent can draft the reply to what a colleague wrote to you. For that it reads the message, what
-was said around it and what it finds in the recordings and the records of the job, and all of it
-goes to the provider of the agent's model. Your colleagues have not been asked, so look whether your
-employer allows it. A reply lies in the records on your server with the words that it rests on, and
-JobOS sends it to nobody. A deletion takes the words of every reply that rests on the time you
-delete, and leaves the task ([Deleting a stretch](#deleting-a-stretch)). 90 days after a task was
-closed, the words of its replies go by themselves.
+An agent can draft the reply to what a colleague wrote to you: when you ask it to, and by itself
+where you have [switched that on](agents.md#replies-that-come-by-themselves). For that it reads the
+message, what was said around it and what it finds in the recordings and the records of the job, and
+all of it goes to the provider of the agent's model. Your colleagues have not been asked, so look
+whether your employer allows it. A reply lies in the records on your server with the words that it
+rests on, and JobOS sends it to none of your colleagues.
+
+JobOS can send the reply to you. With `jobos hermes install acme --replies TARGET` a message about
+each reply goes to the messenger that you named: your colleague's question, the passages of your
+meetings, your screens and your notes on which the reply rests, and the reply itself. The service
+behind that messenger has all of this then, and so has everybody who reads that chat. What looks
+like a password or a key is left out of the question, and so are the values of the job's secret
+variables. With `--replies here` no messenger gets anything. The computer that reads your chats
+shows a notification with the number of the task and without a word of the chat.
+
+A deletion takes the words of every reply that rests on the time you delete, and leaves the task
+([Deleting a stretch](#deleting-a-stretch)). 90 days after a task was closed, the words of its
+replies go by themselves. What has gone to a messenger stays there: neither takes anything out of
+its chats.
 
 On Wayland the desktop shows a sign while the screen is shared, and it can end the share. GNOME does
 so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
@@ -113,9 +125,12 @@ reader of your work chats is on, the first 200 characters of each message that w
 last day, and of what you wrote after it, go there with the daily pass as well, unless you keep it
 from the screens. With the records of meetings switched on, the transcript of a meeting goes there a
 few minutes after its end, without anybody asking for it ([The record of each
-meeting](agents.md#the-record-of-each-meeting)).
-With `--deliver TARGET` the day's record and a message about each meeting also go through the
-service that you named, as every message of your agent does there.
+meeting](agents.md#the-record-of-each-meeting)). With the replies switched on, what somebody asks
+you in a work chat goes there a few minutes later, with what was said around it and what the agent
+finds for a reply, without anybody asking for that either ([Replies that come by
+themselves](agents.md#replies-that-come-by-themselves)). With `--deliver TARGET` the day's record
+and a message about each meeting also go through the service that you named, as every message of
+your agent does there, and with `--replies TARGET` so does a message about each reply.
 
 `jobos server reads acme` lists what the agents of a job were given and when, and so does the view
 Read by agents of the server's page. That is a record and no fence: an agent that can use a terminal
@@ -590,8 +605,8 @@ to the owner of the server:
 A deletion does not reach everything. These can stay:
 
 - **What has left JobOS:** what an agent or an AI provider has kept of an answer, a message about a
-  meeting that was sent to you, a picture, a video file or a copy that a person saved, and what a
-  package keeps for itself, such as a recognizer or a pass.
+  meeting or a reply that was sent to you, a picture, a video file or a copy that a person saved,
+  and what a package keeps for itself, such as a recognizer or a pass.
   Before `jobos server delete` asks, it names the agents that have read some of that time and says
   how often. A recorded computer is told numbers alone, and only once its server has deleted the
   time. `jobos client delete` then says how many agents have read some of it, and how many titles of

@@ -24,8 +24,9 @@ YOURSELF = "and send it yourself: JobOS sends nothing to a colleague."
 HERE = ("The computer that reads your chats says that it is ready, without its words. You read it "
         f"on the page of JobOS under Tasks, {YOURSELF}")
 ENDS = f" `{AGAIN} --replies off` ends it."
-COSTS = (" Each look at a chat is one run of this agent's model, 20 a day at the most. With a key, "
-         "a full day costs 70 cents to 1.10 dollars with a usual model.")
+COSTS = (" A look at a chat is one run of this agent's model, and one that fails is tried a second "
+         "time. There are 20 looks a day at the most. With a key, a full day costs 70 cents to "
+         "1.10 dollars with a usual model.")
 OFF = (f"No reply to a colleague is drafted, {SINCE}. `{AGAIN} --replies TARGET` has each sent to "
        "you.")
 NOBODY = ("No reply is drafted: no gateway of this agent runs its scheduled jobs. `hermes -p "
@@ -125,8 +126,7 @@ class Table(Direct):
                 self.assertEqual(rest[-1:], [WHILE])
 
     def test_the_price_is_that_of_a_day_with_the_looks_of_a_new_job(self):
-        self.assertIn(" one run of this agent's model, 5 a day at the most.",
-                      self.said("here", looks=5)[0])
+        self.assertIn(" There are 5 looks a day at the most.", self.said("here", looks=5)[0])
         self.assertNotIn("cents", self.said("here", looks=5)[0])
 
     def test_who_has_not_switched_them_on_is_told_nothing(self):
@@ -297,7 +297,7 @@ class Options(records.Records):
             client = store.pair(store.invite("acme"), "laptop", "linux")[0]
             store.tasks.file("acme", client.id, delivery())
         first, second = self.install("--replies", "here")[-2:]
-        self.assertTrue(first.endswith(" 3 a day at the most."), first)
+        self.assertTrue(first.endswith(" There are 3 looks a day at the most."), first)
         self.assertEqual(second, NOBODY)
 
     def test_a_missing_gateway_is_named_once_for_the_records_and_the_replies(self):

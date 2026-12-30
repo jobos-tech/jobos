@@ -175,5 +175,5 @@ class Replies:
         if self.was_asked:
             return ""
         price = f" {replies_place.COSTS}" if self.looks == replies_place.LOOKS else ""
-        return (f" Each look at a chat is one run of this agent's model, {self.looks} a day at the "
-                f"most.{price}")
+        return (" A look at a chat is one run of this agent's model, and one that fails is tried a "
+                f"second time. There are {self.looks} looks a day at the most.{price}")
