@@ -370,6 +370,7 @@ class Capture(shared.Capture):
         super().__init__(cfg, writers, die_with_parent)
         # What is recorded now, the main screen first, and what the last feeder was started with.
         self.screens = self.given = [Monitor("", (0, 0, 0, 0), True, 0)]
+        self.there: list[Monitor] = []      # every screen of the computer
         self.encoder, self.tested = "", (0, 0)      # the size for which it was chosen
         self.gave_up = False        # whether an encoder of the graphics chip failed in the film
         # How the main screen is read alone, and how several are.
@@ -455,7 +456,8 @@ class Capture(shared.Capture):
         self.error = "" if microphone_allowed() else (
             "Windows does not let desktop apps use the microphone (Settings, Privacy & "
             "security, Microphone). Your own voice is not recorded.")
-        self.screens = screens.recorded(monitors(), screens.chosen(self.cfg))
+        self.there = monitors()
+        self.screens = screens.recorded(self.there, screens.chosen(self.cfg))
         if self.refused and (self.screens != self.refused or time.time() >= self.again_at):
             self.tried, self.refused = ([], ""), []
         if len(self.screens) > 1 and self.screens != self.tried[0]:
@@ -607,7 +609,9 @@ class Capture(shared.Capture):
             self.encoder, self.failures, self.gave_up = "libx264", 0, True
 
     def report(self, segments):
-        return dict(super().report(segments), grabber=self.way())
+        # Of screens that cannot be read together `error` says what is recorded.
+        told = {} if self.refused else screens.told(self.there, screens.chosen(self.cfg))
+        return dict(super().report(segments), grabber=self.way(), **told)
 
 
 # The screen feeder.

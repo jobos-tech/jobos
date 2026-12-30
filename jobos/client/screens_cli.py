@@ -12,8 +12,9 @@ import json
 from pathlib import Path
 
 from jobos import files, paths
+from jobos.client import leave_out
 from jobos.client.leave_out_cli import _answers, _print, _refused
-from jobos.client.recorder import screens
+from jobos.client.recorder import screens, shared
 
 CHANGED_BY = {screens.ALL: "`jobos client screens main` records the main one alone.",
               screens.MAIN: "`jobos client screens all` records every one."}
@@ -29,6 +30,43 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
                         help="what is recorded from now on (default: change nothing, and say what "
                              "is recorded)")
     parser.set_defaults(run=_answers(_screens))
+
+
+ASKED_SECONDS = 7 * 86400
+"""For how long after the first recording of several screens `jobos client status` says how a person
+changes that."""
+
+
+def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
+    """What `jobos client status` says of several screens while the recorder records, by the
+    recorder's `status`; nothing of one. Whoever has updated JobOS was not asked about the second
+    one, so the command that changes it stands there as well for a week. Whoever has chosen knows
+    it."""
+    capture = status.get("capture") if isinstance(status, dict) else None
+    told = capture.get("screens") if isinstance(capture, dict) else None
+    if not isinstance(told, dict) or capture.get("gate") != "recording":
+        return []
+    said = str(told.get("says"))
+    try:
+        since = shared.read(leave_out.kept_in(dirs) / screens.SINCE).get("at")
+        if told.get("recorded") != 1 and "screens" not in _read(dirs.config / "recorder.json") \
+                and isinstance(since, (int, float)) and now - since < ASKED_SECONDS:
+            said += f" {CHANGED_BY[screens.ALL]}"
+    except ValueError:          # `jobos client check` says what is wrong with the settings
+        pass
+    return [said]
+
+
+def at_the_setup(dirs: paths.Dirs) -> list[str]:
+    """What the setup says of several screens, before one of them is recorded. Nothing of one, and
+    nothing where this computer does not tell."""
+    try:
+        settings = _read(dirs.config / "recorder.json")
+        there = every_screen(settings)
+    except (OSError, ValueError, screens.Unknown):
+        return []
+    wanted = screens.chosen(settings)
+    return [f"{screens.sentence(there, wanted)} {CHANGED_BY[wanted]}"] if len(there) > 1 else []
 
 
 def _screens(args: argparse.Namespace, dirs: paths.Dirs) -> int:

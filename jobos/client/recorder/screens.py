@@ -111,3 +111,15 @@ def sentence(there: Sequence[Screen], wanted: str) -> str:
                 "picture.")
     return ("Your main screen is recorded, and the other "
             f"{'one is' if count == 2 else f'{count - 1} are'} in no picture.")
+
+
+SINCE = "several-screens.json"
+"""The file in the recorder's state directory that says when several screens were recorded for the
+first time."""
+
+
+def told(there: Sequence[Screen], wanted: str) -> dict:
+    """The part of a capture module's report about several screens `there`, and nothing of one: how
+    many are recorded, and what `jobos client status` says of it."""
+    return {"screens": {"recorded": len(recorded(there, wanted)),
+                        "says": sentence(there, wanted)}} if len(there) > 1 else {}

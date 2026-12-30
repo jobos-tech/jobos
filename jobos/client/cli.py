@@ -704,7 +704,9 @@ def _status(args: argparse.Namespace) -> int:
     unheard = autostart.unheard("client") if entry and not found["recorder"] else ""
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
                                installed=installed, paused=whose is not None,
-                               left_out=leave_out_cli.in_the_status(dirs, found["recorder"], now),
+                               left_out=(
+                                   *screens_cli.in_the_status(dirs, found["recorder"], now),
+                                   *leave_out_cli.in_the_status(dirs, found["recorder"], now)),
                                unheard=unheard):
         print(line)
     # Of one that goes on as it is it is said where the next login does not start it.

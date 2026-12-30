@@ -426,8 +426,9 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     of the installed JobOS, as `from_another` takes it. `paused` is whether recording is
     paused at this moment. The recorder writes its status once in a pass, so for some seconds
     after a pause was made or ended the status tells of the state before; it is not repeated
-    then. With None the caller does not know. `left_out` is what is to be said of the applications
-    that are left out while the recorder records (`leave_out_cli.in_the_status`). `unheard` is what
+    then. With None the caller does not know. `left_out` is what is to be said of several screens
+    and of the applications that are left out while the recorder records
+    (`screens_cli.in_the_status`, `leave_out_cli.in_the_status`). `unheard` is what
     the system tells of a recorder that its entry has started and that has written no status
     (`autostart.unheard`). It is said in the place of the command that starts one, which has been
     given already. The caller says all six, and nothing is asked here.

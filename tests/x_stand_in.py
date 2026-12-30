@@ -21,6 +21,8 @@ ROOT = 0x100
 WM_CLASS = 67
 SHAPES = 129
 """The number of the requests about shapes."""
+SCREENS = 140
+"""The number of the requests about the screens that show the display (RandR)."""
 
 
 def there() -> bool:
@@ -67,13 +69,14 @@ class Server:
     the windows by their numbers, from back to front. The number of each question that came is in
     `asked`. With `events` it says something that nobody asked for before each answer. `before` has
     the root windows of the screens before this one, where it has several. Without `shapes` it has
-    no such extension."""
+    no such extension. `monitors` has for each screen the part of the display that it shows and
+    whether it is the main one. While it is None the server has not heard of them."""
 
     def __init__(self, width=640, height=480):
         self.size, self.asked, self.lock = (width, height), [], threading.Lock()
         self.windows, self.holds, self.numbers = {}, {}, itertools.count(0x200000)
         self.atoms, self.events, self.before = {"WM_CLASS": WM_CLASS}, False, ()
-        self.shapes = True
+        self.shapes, self.monitors = True, None
         self.listening = socket.socket()
         for number in itertools.count(100):
             try:
@@ -188,8 +191,17 @@ class Server:
             [length] = struct.unpack_from("<H", body)
             return 0, struct.pack("<I", self.atom(body[4:4 + length].decode())), b""
         if kind == 98:                                                          # QueryExtension
-            there = self.shapes and body[4:9] == b"SHAPE"
-            return 0, struct.pack("<BB", there, SHAPES if there else 0), b""
+            there = {b"SHAPE": self.shapes and SHAPES,
+                     b"RANDR": self.monitors is not None and SCREENS}.get(body[4:9]) or 0
+            return 0, struct.pack("<BB", there > 0, there), b""
+        if kind == SCREENS and self.monitors is not None:
+            if detail != 42 or body != struct.pack("<II", ROOT, 1):
+                return 1
+            # Each with its name, its outputs and its size in millimeters. The first has two.
+            return 0, struct.pack("<III", 0, len(self.monitors), 1 + len(self.monitors)), b"".join(
+                struct.pack("<IBBHhhHHII", 0x141, main, 1, 1 + (not at), *box, 300, 200)
+                + struct.pack("<II", 0x42, 0x43)[at > 0 and 4:]
+                for at, (box, main) in enumerate(self.monitors))
         if kind not in (3, 14, 15, 20, 40, SHAPES if self.shapes else 3):
             return 1                                                                # BadRequest
         [number] = struct.unpack_from("<I", body)

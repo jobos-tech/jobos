@@ -10,11 +10,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import cli, files
+from jobos import about, cli, files, setup
 from jobos.client import cli as client_cli
+from jobos.client import leave_out_cli, screens_cli
 from jobos.client.recorder import AlreadyRunning, linux, modules, screens, shared
 from jobos.client.recorder import supervisor as S
 from tests import care_client_support as support
+from tests import test_client_describe as described
 from tests import test_recorder_supervisor as recorders
 from tests.test_screens_arrange import FULL_HD, ON_THE_RIGHT
 
@@ -26,7 +28,7 @@ STAYS = ("What was recorded of the other one before stays. `jobos client delete`
          "of\ntime.\n")
 
 
-class TheCommand(support.Computer):
+class Computer(support.Computer):
     def setUp(self):
         super().setUp()
         self.there, self.asked = [FULL_HD, ON_THE_RIGHT], []
@@ -50,6 +52,8 @@ class TheCommand(support.Computer):
         self.assertEqual((code, out), (1, ""))
         return " ".join(err.split())
 
+
+class TheCommand(Computer):
     def test_it_says_what_is_recorded_and_how_that_is_changed(self):
         self.assertEqual(self.says(), BOTH + TO_MAIN)
         self.assertFalse(self.file.exists(), "whoever asks has chosen nothing")
@@ -127,6 +131,85 @@ class TheCommand(support.Computer):
     def test_a_recorder_without_a_module_records_what_its_settings_name(self):
         files.write_json(self.file, {"capture": "none", "display": ":7"})
         self.assertIn("X display that the settings name", self.says())
+
+
+class TheStatus(Computer):
+    """What `jobos client status` and the setup say of several screens."""
+
+    RECORDS = "The recorder is recording the screen and the sound."
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
+        self.enterContext(mock.patch.object(leave_out_cli, "in_the_status", return_value=[]))
+        self.told = screens.told(self.there, "all")
+
+    def status(self, gate="recording"):
+        """The rows about the recorder."""
+        files.write_json(self.root / "status.json", dict(
+            described.status(gate, written=self.clock.now, **self.told), jobos=about.version()))
+        code, out, err = self.command("status")
+        self.assertEqual((code, err), (0, ""))
+        rows = out.splitlines()
+        return rows[1:next(at for at, row in enumerate(rows) if " in the ring at " in row)]
+
+    def since(self, days):
+        files.write_json(self.dirs.state / "several-screens.json",
+                         {"at": self.clock.now - days * 86400})
+
+    def test_for_a_week_it_says_how_the_second_screen_is_left_out(self):
+        self.since(0)
+        self.assertEqual(self.status(), [self.RECORDS, (BOTH + TO_MAIN).replace("\n", " ").strip()])
+        self.since(6.9)
+        self.assertEqual(self.status(), [self.RECORDS, (BOTH + TO_MAIN).replace("\n", " ").strip()])
+        self.since(7)
+        self.assertEqual(self.status(), [self.RECORDS, BOTH.strip()])
+
+    def test_whoever_has_chosen_is_not_told_how(self):
+        self.since(0)
+        files.write_json(self.file, {"screens": "all"})
+        self.assertEqual(self.status(), [self.RECORDS, BOTH.strip()])
+        files.write_json(self.file, {"screens": "main"})
+        self.told = screens.told(self.there, "main")
+        self.assertEqual(self.status(), [self.RECORDS, MAIN_ALONE.strip()])
+
+    def test_of_one_screen_and_of_no_recording_nothing_is_said(self):
+        self.since(0)
+        self.assertEqual(len(self.status("locked")), 1)
+        self.told = screens.told([FULL_HD], "all")
+        self.assertEqual(self.status(), [self.RECORDS])
+
+    def test_what_is_damaged_keeps_nothing_from_being_said(self):
+        (self.dirs.state / "several-screens.json").write_text('{"at": "soon"}', "utf-8")
+        self.assertEqual(self.status(), [self.RECORDS, BOTH.strip()])
+        self.since(0)
+        self.file.write_text("[", "utf-8")
+        self.assertEqual(screens_cli.in_the_status(
+            self.dirs, described.status(**self.told), self.clock.now), [BOTH.strip()])
+        for status in (None, {}, {"capture": None}, described.status(screens="two")):
+            self.assertEqual(screens_cli.in_the_status(self.dirs, status, self.clock.now), [])
+
+    def explained(self):
+        said = []
+        made = setup.Setup(SimpleNamespace(say=lambda text="": said.append(text),
+                                           interactive=lambda: False), None)
+        made.dirs = self.dirs
+        with mock.patch.object(setup.leave_out, "asked", side_effect=ValueError):
+            made.explain()
+        return said[1:-3]
+
+    def test_the_setup_says_it_before_anything_is_recorded(self):
+        self.assertEqual(self.explained(), [(BOTH + TO_MAIN).replace("\n", " ").strip()])
+        files.write_json(self.file, {"screens": "main"})
+        self.assertEqual(self.explained(), [(MAIN_ALONE + TO_ALL).replace("\n", " ").strip()])
+        self.there = [FULL_HD]
+        self.assertEqual(self.explained(), [])
+        for silent in (screens.Unknown("Nobody knows."), OSError("no answer")):
+            self.there = silent
+            self.assertEqual(self.explained(), [])
+        self.there = [FULL_HD, ON_THE_RIGHT]
+        self.file.write_text("[", "utf-8")
+        self.assertEqual(self.explained(), [])
 
 
 class OnLinux(unittest.TestCase):
@@ -216,6 +299,26 @@ class InTheRecorder(recorders.Case):
         self.assertEqual(self.rests(), 20, "the change is in force by now")
         self.made.signal_text = ""
         self.assertEqual(self.rests(changes_at=3), 20, "nothing is recorded")
+
+    def test_the_first_recording_of_several_screens_is_noted_once(self):
+        noted, both = Path(self.made.cfg["state_dir"], "several-screens.json"), [FULL_HD] * 2
+        for at, report in enumerate((None, {}, screens.told([FULL_HD], "all"),
+                                     screens.told(both, "main"))):
+            self.made.note_the_screens(report)
+            self.assertFalse(noted.exists(), at)
+        with mock.patch.object(S, "now", return_value=1000.0):
+            with mock.patch.object(files, "write_json", side_effect=OSError(28, "no room")):
+                self.made.note_the_screens(screens.told(both, "all"))
+            self.made.note_the_screens(screens.told(both, "all"))
+        self.assertEqual(files.read_json(noted), {"at": 1000.0}, "tried again after a failure")
+        self.made.several_noted = False
+        self.made.note_the_screens(screens.told(both, "all"))
+        self.assertEqual(files.read_json(noted), {"at": 1000.0}, "another run changes nothing")
+
+    def test_each_status_goes_by_it(self):
+        with mock.patch.object(self.made, "note_the_screens") as note:
+            self.made.write_status(self.made.status([{}, {}]))
+        note.assert_called_once_with(self.made.capture.reports and mock.ANY)
 
     def test_whoever_starts_the_recorder_tells_it_the_file(self):
         """Both programs that make a `Ring`: the recorder by itself and `jobos client run`."""

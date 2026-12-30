@@ -1,5 +1,5 @@
 """The look at the windows of an X display (`jobos.client.recorder.front` says what a look is for),
-and how large that display is.
+how large that display is, and which part of it each screen shows.
 
 The window manager keeps a list of the windows that it manages, from back to front. The X server
 says of each what it is, where it is, and whether something behind it shows through. Nobody has to
@@ -188,6 +188,20 @@ class Display:
     def size(self) -> tuple[int, int]:
         """The width and the height of the display at this moment, in pixels."""
         return extent(self.ask([question(14, self.root)])[0])
+
+    def monitors(self) -> list[tuple[front.Box, bool]]:
+        """The part of the display that each screen shows, and whether that screen is the main one.
+        Empty where the server does not tell it, as one from before 2015."""
+        # The number of the requests about screens. It is 0 on a server that has none, which then
+        # refuses the question: RRGetMonitors, for those alone that show something.
+        number = self.ask([number_of("RANDR", 98)])[0][9]
+        said = self.ask([question(number, self.root, 1, detail=42)])[0]
+        found, at = [], 32
+        for _ in range(struct.unpack_from("=I", said, 12)[0] if said else 0):
+            main, outputs, *box = struct.unpack_from("=4xBxHhhHH", said, at)
+            found.append((tuple(box), bool(main)))
+            at += 24 + 4 * outputs
+        return found
 
     def look(self) -> list[front.Window]:
         """The windows that are on the display at this moment, from front to back (`rows`). Raises
@@ -388,7 +402,8 @@ def question(request: int, *numbers: int, detail: int = 0) -> bytes:
     """A request of the X protocol by its number: 3 for the attributes of a window, 14 for its
     geometry, 15 for the windows inside it, 20 for what it holds under a name, and 40 for the place
     of a point of it in another window. An extension has one number for all of its requests, and
-    `detail` says which of them it is: 8 of those about shapes for the shape of a window."""
+    `detail` says which of them it is: 8 of those about shapes for the shape of a window, and 42 of
+    those about screens for all of them."""
     return struct.pack(f"=BBH{len(numbers)}I", request, detail, 1 + len(numbers), *numbers)
 
 

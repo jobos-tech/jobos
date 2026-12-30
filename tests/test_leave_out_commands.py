@@ -16,7 +16,7 @@ from jobos import about, files, setup, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli
 from jobos.client import run as client_run
-from jobos.client.recorder import front, linux
+from jobos.client.recorder import front, linux, shared
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import care_client_support as support
@@ -86,7 +86,8 @@ class Computer(support.Computer):
 
     def module(self):
         """The capture module of this computer, which can tell the windows where there are some."""
-        said = SimpleNamespace(Capture=SimpleNamespace(leaves_out=self.leaves_out))
+        said = SimpleNamespace(Capture=SimpleNamespace(
+            leaves_out=self.leaves_out, every_screen=shared.Capture.every_screen))
         if self.windows is not None:
             said.look = self.look
         return said

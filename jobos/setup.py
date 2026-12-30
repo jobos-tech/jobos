@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, files, hermes, newer, paths, ring, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, pairing
+from jobos.client import describe, leave_out, pairing, screens_cli
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import run, running, timeline
 from jobos.server.archive import Archive
@@ -487,6 +487,8 @@ class Setup:
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
                           "sound, while somebody is logged in and the screen is not locked. In a "
                           "call, that includes what the other people say.")
+        for said in screens_cli.at_the_setup(self.dirs):
+            self.terminal.say(said)
         self.terminal.say("The recordings are kept on a computer that you choose, and are sent "
                           "nowhere else.")
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "

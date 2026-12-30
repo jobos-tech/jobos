@@ -57,6 +57,7 @@ The state directory holds three files of this module:
 from __future__ import annotations
 
 import ast
+import contextlib
 import ctypes
 import json
 import os
@@ -79,6 +80,10 @@ from jobos.client.recorder import (calls_linux, front, front_x11, helper, helper
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
 `hyprctl` needs."""
+
+SCREENS = "screens.json"
+"""The file in the directory `front` in which the feeder of an X display notes for the recorder what
+there is to say of the screens (`screens.told`)."""
 
 X11_SOCKETS = Path("/tmp/.X11-unix")
 """Where a local X server listens: display `:N` on the socket `X<N>`."""
@@ -351,7 +356,8 @@ def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
     try:
         display = front_x11.Display()
         try:
-            there, screens_ = display.windows(), [(0, 0, *display.size())]
+            there = display.windows()
+            screens_ = [recorded_part(display, screens.chosen(cfg))]
         finally:
             display.close()
     except OSError as error:
@@ -364,6 +370,22 @@ def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
     return [replace(one.window, app=one.first if one.first.lower() in listed else one.window.app,
                     box=one.window.box if any(one.window is each for each in seen) else NOWHERE)
             for one in there], screens_
+
+
+def every_monitor(display: front_x11.Display) -> list[screens.Screen]:
+    """The screens that show an X display, as its server has them. Two that show the same part of
+    it are one."""
+    found: dict[front.Box, bool] = {}
+    for box, main in display.monitors():
+        found[box] = main or found.get(box, False)
+    return [screens.Screen(box, box[2:], main) for box, main in found.items()]
+
+
+def recorded_part(display: front_x11.Display, wanted: str) -> front.Box:
+    """The part of an X display that is recorded, by what `screens.chosen` says: all of it, or what
+    the main screen shows."""
+    there = every_monitor(display) if wanted == screens.MAIN else []
+    return screens.recorded(there, wanted)[0].box if there else (0, 0, *display.size())
 
 
 def defaults() -> tuple[tuple[str, str], tuple[str, str]]:
@@ -411,11 +433,24 @@ class Capture:
 
     @classmethod
     def every_screen(cls, cfg: dict) -> list[screens.Screen]:
-        """As `shared.Capture` has it."""
-        raise screens.Unknown(
-            "On Wayland your desktop asks you which screen JobOS may see, and that one is recorded."
-            if local_session()[1] == "wayland" else
-            "The whole X display is recorded, with every screen on it.")
+        """As `shared.Capture` has it. An X display is recorded as it is, with its screens where the
+        person has put them, and not as `screens.arrange` would put them."""
+        if local_session()[1] == "wayland":
+            raise screens.Unknown("On Wayland your desktop asks you which screen JobOS may see, "
+                                  "and that one is recorded.")
+        # The display that the recorder records. The command can have been typed over ssh.
+        os.environ.update(display_environment())
+        try:
+            display = front_x11.Display()
+            try:
+                there = every_monitor(display)
+            finally:
+                display.close()
+        except OSError as error:
+            raise OSError(f"The X server did not tell its screens: {error}") from error
+        if not there:
+            raise screens.Unknown("The whole X display is recorded, with every screen on it.")
+        return there
 
     def __init__(self, cfg, writers, die_with_parent):
         self.cfg = cfg
@@ -427,6 +462,7 @@ class Capture:
         self.token = state / "portal-token"
         self.request = state / "allow-screen.request"
         self.front = state / "front"    # with the list of what is left out of the picture
+        self.given = screens.ALL        # what the last feeder of an X display was to record
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
         self.session = None     # (id, type) of the session being recorded
@@ -598,8 +634,9 @@ class Capture:
             return None
         cfg = self.cfg
         if not self.wayland:
+            self.given = screens.chosen(cfg)
             return self._program("screen", self.front, cfg["ffmpeg"], self.video.video_encoder(),
-                                 cfg["fps"])
+                                 cfg["fps"], *([self.given] if self.given == screens.MAIN else []))
         return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
                              cfg["video_crf"], cfg["video_preset"])
 
@@ -871,6 +908,8 @@ class Capture:
                     writer.stop()
             return ""
         self._follow_devices()
+        if not self.wayland and self.video.feeder and self.given != screens.chosen(self.cfg):
+            self.video.stop()       # the next feeder begins in this pass
         return display
 
     def _look_later(self) -> None:
@@ -908,6 +947,7 @@ class Capture:
                               yet whether the person did it, which pauses the recording. `gate`
                               says so as well, unless recording is paused by then
             error             the last fault, "" without one
+            screens           on X11, what `screens.told` has of several screens
             updated_at        when this report was made
         """
         if segments:
@@ -924,6 +964,7 @@ class Capture:
                 "consent_request": self.answered, "portal": self.portal,
                 "last_picture_at": self.last_picture, "gate": self.gate,
                 "share_ended": bool(self.closed_at),
+                **(shared.read(self.front / SCREENS) if kind == "x11" else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
@@ -1484,9 +1525,9 @@ def feed(address, fps, gop, crf, preset) -> int:
 
 # -- the feeder on X11 ----------------------------------------------------------------------
 
-def grab_command(ffmpeg, encoder, width, height, fps) -> list[str]:
+def grab_command(ffmpeg, encoder, width, height, fps, corner=(0, 0)) -> list[str]:
     """The ffmpeg command that writes the pictures of the X display raw, `fps` a second, in the form
-    that `encoder` takes.
+    that `encoder` takes; or those of a part of it, of which `corner` is the left upper one.
 
     Raw pictures carry no size, so the program is told how large the display is. It ends where the
     display has become smaller. ffmpeg also takes a raw stream for one of a fixed rate: it writes a
@@ -1497,6 +1538,7 @@ def grab_command(ffmpeg, encoder, width, height, fps) -> list[str]:
     filters = ENCODERS[encoder][0]
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
+            *(("-grab_x", str(corner[0]), "-grab_y", str(corner[1])) if any(corner) else ()),
             "-video_size", f"{width}x{height}", "-i", os.environ.get("DISPLAY", ""),
             "-vf", f"{filters},setpts=N/({fps}*TB)", "-r", str(fps), "-f", "rawvideo", "-"]
 
@@ -1508,30 +1550,32 @@ def awake() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
-def screen(directory, ffmpeg, encoder, fps) -> int:
+def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
     """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
-    output, each new one, and the last one again once a second. In the place of those in which a
-    window can be seen that is left out, a plain one is written; `directory` has the list. Returns
-    the exit code."""
+    output, each new one, and the last one again once a second; or those of its main screen alone,
+    where `main` is `wanted`. In the place of those in which a window can be seen that is left out,
+    a plain one is written; `directory` has the list. Returns the exit code."""
     try:
         display = front_x11.Display()
-        shape = display.size()
+        part, there = recorded_part(display, wanted), every_monitor(display)
     except OSError as exc:
         print(f"X11 feeder: {exc}", file=sys.stderr)
         return NO_PICTURE
+    with contextlib.suppress(OSError):
+        files.write_json(Path(directory, SCREENS), screens.told(there, wanted))
 
     def same_screen():
         try:
-            return display.size() == shape
+            return recorded_part(display, wanted) == part
         except OSError:
             return False        # the X server is gone, and the screen with it
-    width, height = (side & ~1 for side in shape)
+    width, height = (side & ~1 for side in part[2:])
     out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
-    judge = front.Judge(display.look, [(0, 0, *shape)], Path(directory), awake,
+    judge = front.Judge(display.look, [part], Path(directory), awake,
                         gone_seconds=front_x11.GONE_SECONDS)
     try:
         return shared.feed_screen(
-            grab_command(ffmpeg, encoder, *shape, fps), width * height * 3 // 2, out,
+            grab_command(ffmpeg, encoder, *part[2:], fps, part[:2]), width * height * 3 // 2, out,
             same_screen=same_screen, clock=awake, judge=judge, plain=front.plain(width, height),
             steady=True)
     finally:

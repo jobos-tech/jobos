@@ -28,7 +28,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon, pairing, uploader
+from jobos.client import describe, icon, pairing, screens_cli, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -227,6 +227,9 @@ class Computer(unittest.TestCase):
                 mock.patch.object(needs, "check", self.check),
                 # What the setup says of an icon is in `tests/test_icon_setup.py`.
                 mock.patch.dict(icon._FACES, clear=True),
+                # And of several screens in `tests/test_screens_command.py`. Those of the computer
+                # on which the tests run are not asked for.
+                mock.patch.object(screens_cli, "at_the_setup", lambda _dirs: []),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)

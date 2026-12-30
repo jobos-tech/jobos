@@ -539,10 +539,11 @@ first and then moves into the file's place."""
 
 
 def remove_leftovers(cfg: dict) -> None:
-    """Remove the temporary files that an earlier run has left of five files which are
+    """Remove the temporary files that an earlier run has left of files which are
     replaced in one step: the recorder's status and the kept sizes of the sound tracks in the
     ring, and in the state directory the capture module's status, the note of the ring
-    (`Ring.note`) and what the judge of the pictures says (`front.Judge`).
+    (`Ring.note`), what the judge of the pictures says (`front.Judge`), who uses the sound, and
+    what there is to say of the screens.
 
     A run that ends between the writing and the move, as at a loss of power, leaves such a
     file, and so can a feeder, which Windows ends without a warning. Nothing uses it again. The
@@ -557,7 +558,9 @@ def remove_leftovers(cfg: dict) -> None:
     for written in (cfg["status_path"], os.path.join(cfg["root"], TRACKS_CACHE),
                     os.path.join(cfg["state_dir"], "capture.json"),
                     os.path.join(cfg["state_dir"], "front", "now.json"),
-                    os.path.join(cfg["state_dir"], "front", "sound.json"), *note):
+                    os.path.join(cfg["state_dir"], "front", "sound.json"),
+                    os.path.join(cfg["state_dir"], "front", "screens.json"),
+                    os.path.join(cfg["state_dir"], screens.SINCE), *note):
         directory, name = os.path.split(os.path.abspath(written))
         try:
             found = os.listdir(directory)
@@ -1361,6 +1364,7 @@ class Ring:
         # and that file as the last pass has met it. Whoever starts the recorder names it.
         self.settings: str | os.PathLike | None = None
         self.settings_met: tuple[int, int, int] | None = None
+        self.several_noted = False      # whether it is noted that several screens are recorded
         self.at = self.place()
         if self.away() and Path(os.path.abspath(cfg["log_path"])).is_relative_to(
                 os.path.abspath(cfg["root"])):
@@ -1632,6 +1636,7 @@ class Ring:
         is shorter and needs no more room than the file has. A reader that comes in that moment
         finds no status that it understands, and finds this one at its next look."""
         if self.capture:
+            self.note_the_screens(status["capture"])
             self.capture.write_status(status["capture"])
         if self.place() != self.at:
             return
@@ -1643,6 +1648,19 @@ class Ring:
                 with contextlib.suppress(OSError), open(path, "r+", encoding="utf-8") as out:
                     out.write(json.dumps(status))
                     out.truncate()
+
+    def note_the_screens(self, report: object) -> None:
+        """Note when several screens were recorded for the first time, by the capture module's
+        `report` (`screens.told`). `jobos client status` says for a week from then on how that is
+        changed, because whoever has updated JobOS was not asked."""
+        told = report.get("screens") if isinstance(report, dict) else None
+        if self.several_noted or not told or told["recorded"] < 2:
+            return
+        path = Path(self.cfg["state_dir"], screens.SINCE)
+        with contextlib.suppress(OSError):
+            if not path.exists():
+                files.write_json(path, {"at": now()}, private=True)
+            self.several_noted = True
 
     def let_go_of_the_pause(self) -> None:
         """End a pause whose time is over, before this pass looks whether there is one. A flag that

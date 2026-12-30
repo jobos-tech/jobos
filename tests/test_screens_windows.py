@@ -191,6 +191,15 @@ class Recording(recorders.WithCapture):
         self.assertEqual(self.capture.signal(None), "3840x1080")
         self.assertEqual(self.audio.command[-1], "sound")
 
+    def test_the_status_says_what_there_is_to_say_of_them(self):
+        self.assertEqual(self.tick()["screens"]["recorded"], 2)
+        self.cfg["screens"] = "main"
+        self.assertEqual(self.tick()["screens"], {
+            "recorded": 1,
+            "says": "Your main screen is recorded, and the other one is in no picture."})
+        self.there = [FULL_HD]
+        self.assertNotIn("screens", self.tick(), "of one screen nothing is said")
+
     def test_the_main_one_alone_is_read_as_on_a_computer_with_one(self):
         self.cfg["screens"] = "main"
         self.assertEqual(self.tick()["grabber"], "ddagrab")
@@ -260,6 +269,7 @@ class Recording(recorders.WithCapture):
         report = self.tick()
         self.assertEqual((report["gate"], report["error"], report["grabber"]),
                          ("recording", W.ALONE, "ddagrab"))
+        self.assertNotIn("screens", report, "the error says what is recorded")
         self.there = [FULL_HD, ON_THE_LEFT]
         report = self.tick()
         self.assertEqual((report["error"], report["grabber"]), ("", "ddagrab"))

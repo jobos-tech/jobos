@@ -175,10 +175,10 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"deliver-now\.request", Class.WORKING),
         _replaced(r"reader-status\.json", Class.WORKING),
         _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
-        _replaced(r"capture\.json", Class.WORKING),
+        _replaced(r"(?:capture|several-screens)\.json", Class.WORKING),
         # The log of the windows says what a person did, as a recording does.
         _directory("front", Class.WORKING,
-                   _replaced(r"(?:list|now|sound|icon|replies)\.json", Class.WORKING),
+                   _replaced(r"(?:list|now|sound|screens|icon|replies)\.json", Class.WORKING),
                    Row(rf"w-{_SECOND}\.jsonl", Class.RECORDINGS),
                    Row(r"icon\.lock", Class.WORKING), _replaced(r"icon\.png", Class.WORKING)),
         _replaced(r"allow-screen\.request", Class.WORKING),

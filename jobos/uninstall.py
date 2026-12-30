@@ -109,13 +109,15 @@ RING_FILES = ("status.json", "tracks.json", "recorder.lock")
 """What the recorder keeps beside the recordings: how it does, how much sound each side of a
 recording has, and the file of its lock."""
 
-CAPTURE_FILES = ("capture.json", "portal-token", "allow-screen.request")
-"""What the recorder's capture module keeps in the directory that the setting `state_dir` names:
-its last report, the desktop's permission to go on without asking, and a request to ask."""
+CAPTURE_FILES = ("capture.json", "portal-token", "allow-screen.request", "several-screens.json")
+"""What the recorder and its capture module keep in the directory that the setting `state_dir`
+names: the module's last report, the desktop's permission to go on without asking, a request to ask,
+and since when several screens are recorded."""
 
-FRONT_FILES = ("list.json", "now.json", "sound.json")
+FRONT_FILES = ("list.json", "now.json", "sound.json", "screens.json")
 """What the recorder and its feeders keep in the directory `front` there: what is left out, what the
-last look at the windows has found, and what the last one at who uses the sound."""
+last look at the windows has found, what the last one at who uses the sound, and what there is to
+say of the screens."""
 
 _UNFINISHED = re.compile(own_files.UNFINISHED)
 
