@@ -422,8 +422,9 @@ The server of an older JobOS does not know this request and answers it with `not
 
 ## `POST /v1/delete`
 
-Has the server delete what this client delivered of a stretch of time. The body is a JSON object
-with these three fields and no others:
+Has the server delete what this client delivered of a stretch of time, or say beforehand [what that
+would delete](#asking-before-a-deletion). The body of a deletion is a JSON object with these three
+fields and no others:
 
 | Field | Value |
 |---|---|
@@ -475,6 +476,10 @@ tells of the meeting may still arrive. The first answer has `being_written` then
 and `to` of each such record: when its first word was said and when its last one ended, in whole
 seconds since 1970. Every other answer leaves the field out.
 
+Two more numbers are in the first answer where they are not 0, and say what the deletion does not
+reach: `titles_left` counts the pieces of work that keep a title which was given for time that is
+gone, and `read_by` the agents that have read some of that time.
+
 A client that got no answer sends the request again with the same `id`, `from` and `to`. So does one
 that was told of something unfinished, until nothing is. Where the server has carried the deletion
 out, it answers with it, says how much of it is unfinished now, and deletes nothing more.
@@ -490,6 +495,21 @@ out, it answers with it, says how much of it is unfinished now, and deletes noth
 | 400 | `bad_stretch` | `from` or `to` is missing or is no whole number from 0 on, `from` is not before `to`, or `to` is more than 300 seconds ahead of the server's clock |
 | 403 | `not_allowed` | the server's owner lets no client delete anything |
 | 403 | `too_old` | the stretch begins further back than the owner lets a client delete, which is 24 hours unless the owner has set another number. The server counts them by its own clock from the moment at which the request arrives, and takes a stretch that begins up to 600 seconds further back: the client reckoned it before the request was on its way, and by a clock that can be behind. |
+
+### Asking before a deletion
+
+With `dry`, which is `true`, in the place of `id` nothing is deleted. The body has these three
+fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
+
+The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
+`null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
+answer to a deletion. A field of its own is `earlier`, where it is not 0: how many recordings of the
+stretch the server has that this computer delivered under an earlier pairing. They stay when this
+client deletes the stretch, and the server's owner can delete them.
+
+The server refuses the question with the same errors as the deletion. Every JobOS that knows `POST
+/v1/delete` refuses a field that it does not know, so an older one answers `bad_request` and deletes
+nothing.
 
 ## `POST /v1/reader/pass`
 

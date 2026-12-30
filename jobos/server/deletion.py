@@ -504,13 +504,18 @@ class Deletions:
         one is of the whole job.
 
         `id` is the request's own. One that this pairing has used gets the answer of that
-        deletion and deletes nothing: the first answer can have been lost on its way.
+        deletion and deletes nothing: the first answer can have been lost on its way. With `dry`
+        in its place nothing is deleted, and the answer says what would be (`_beforehand`).
         """
-        _takes(body, ("id", "from", "to"))
-        request = body.get("id")
-        if not isinstance(request, str) or not _REQUEST.fullmatch(request):
-            raise _bad("id is 32 hexadecimal digits in lower case, new ones for each deletion")
-        made = self._asked_before(client, request)
+        dry, made = "dry" in body, None
+        _takes(body, ("from", "to", "dry") if dry else ("id", "from", "to"))
+        if dry and body["dry"] is not True:
+            raise _bad("dry is true, and a request to delete leaves it out")
+        if not dry:
+            request = body.get("id")
+            if not isinstance(request, str) or not _REQUEST.fullmatch(request):
+                raise _bad("id is 32 hexadecimal digits in lower case, new ones for each deletion")
+            made = self._asked_before(client, request)
         if made is None:
             if not self.hours:
                 raise DeletionError("not_allowed", "on this server only the owner deletes "
@@ -521,10 +526,23 @@ class Deletions:
                     "too_old", f"this stretch begins more than {self.hours} "
                     f"hour{'' if self.hours == 1 else 's'} ago by the server's clock, and what "
                     "is older is deleted by the server's owner, with `jobos server delete`", 403)
+            if dry:
+                return self._beforehand(client, first, last)
             made, plan = self._delete(client.job, first, last, [client.id], asked_by=client,
                                       request=request)
             return {**_answer(made), **_out_of_reach(plan), **_being_written(plan)}
         return _answer(made)
+
+    def _beforehand(self, client: Client, first: int, last: int) -> dict:
+        """What this computer would delete of the stretch, and what would stay, in numbers alone.
+        `earlier` counts the recordings of it that the computer delivered under earlier pairings:
+        only the owner deletes those."""
+        plan = self._delete(client.job, first, last, [client.id], dry=True)[1]
+        stands = timeline.computers(self.store.clients())
+        others = [one for one, computer in stands.items()
+                  if computer == stands[client.id] and one != client.id]
+        left = self._delete(client.job, first, last, others, dry=True)[1].rows if others else []
+        return {**_looked(plan), **_out_of_reach(plan), **({"earlier": len(left)} if left else {})}
 
     def by_owner(self, job: str, body: dict) -> dict:
         """`POST /v1/owner/jobs/<job>/deletions`: the owner has a stretch of the job deleted, or
@@ -1082,9 +1100,14 @@ _AFTER_IT = {"reading": Deletions._reading, "download": Deletions._download,
 
 
 def _planned(plan: _Plan) -> dict:
+    """The answer to an owner's request that only looks, with the plan itself."""
+    return {**_looked(plan), "plan": plan.shown()}
+
+
+def _looked(plan: _Plan) -> dict:
     """The answer to a request that only looks: that of a deletion, with no number."""
     return {"number": None, "removed": _whole(plan.removed), **plan.counted(), "unfinished": 0,
-            **_being_written(plan), "plan": plan.shown()}
+            **_being_written(plan)}
 
 
 def _out_of_reach(plan: _Plan | None) -> dict:

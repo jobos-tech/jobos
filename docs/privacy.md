@@ -606,11 +606,17 @@ the recorder has closed it, and then goes on. A pause of your own stays. Recordi
 aside because the computer was paired anew go too, and the question names their job where it is
 known.
 
-The question names the time that you asked for, and then how far the recordings reach that hold
-some of it, because each of those is deleted as a whole. A computer does not know which recordings
-its server has. So for the server the question says how far one can reach, which can be some
-minutes more on each side. A recording that holds nothing of the time you asked for stays, even
-where it lies within those other times, such as one from before a pause.
+The question names the time that you asked for, and then how far the recordings reach that hold some
+of it, because each of those is deleted as a whole. A recording that holds nothing of the time you
+asked for stays, even where it lies within those other times, such as one from before a pause.
+
+The command asks the server before it asks you, and deletes nothing with that. So the question says
+how many recordings of that time the server has and how far they reach, also where this computer has
+none any more. It names what stays there: everything, where the server leaves the deletion to its
+owner, and what this computer delivered under an earlier pairing, which only the owner deletes. The
+server is given five seconds. Where it does not answer in that time, or has an older JobOS that does
+not say it beforehand, the question tells you so. It then says how far a recording on the server can
+reach, which can be some minutes more on each side.
 
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 
@@ -689,8 +695,9 @@ must not be sent. `jobos client status` says so, and how to go on.
 
 The server takes a computer's word only for what that computer delivered under its present pairing,
 and only for a stretch that begins within the last 24 hours. So a day that is over goes from the
-computer, and on the server it is the owner's to delete. The command says so, and `jobos client
-status` does for seven days. The computer sends nothing of that time, also after them.
+computer, and on the server it is the owner's to delete. The question says so, the command says it
+again at its end, and `jobos client status` does for seven days. The computer sends nothing of that
+time, also after them.
 `client_delete_hours` in `server.json` sets another number of hours, and `0` leaves every deletion
 to the owner of the server:
 
@@ -704,11 +711,10 @@ A deletion does not reach everything. These can stay:
   meeting or a reply that was sent to you, a picture, a video file or a copy that a person saved,
   and what a package keeps for itself, such as a recognizer or a pass.
   Before `jobos server delete` asks, it names the agents that have read some of that time and says
-  how often. A recorded computer is told numbers alone, and only once its server has deleted the
-  time. `jobos client delete` then says how many agents have read some of it, and how many titles of
-  pieces of work were given for that time and stay. On the server's computer `jobos server reads
-  acme --of DAY` lists what was read of a day, and `jobos server work acme --week DAY` the pieces
-  of a week.
+  how often. A recorded computer is told numbers alone: `jobos client delete` says in its question
+  and at its end how many agents have read some of that time, and how many titles of pieces of work
+  were given for it and stay. On the server's computer `jobos server reads acme --of DAY` lists what
+  was read of a day, and `jobos server work acme --week DAY` the pieces of a week.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
   server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is

@@ -75,6 +75,9 @@ CLOSE_SECONDS = 20
 """How long the recorder is given to close its files for a deletion. It looks for a pause every
 few seconds, and then ends its writers."""
 
+LOOK_SECONDS = 5.0
+"""How long a server is waited for that is asked what it would delete."""
+
 LOCK_SECONDS = 5.0
 """How long a program waits for another one that writes the entries, which takes it a moment."""
 
@@ -154,17 +157,8 @@ class Deletion:
         return not (self.unfinished() or self.is_said(now))
 
     def refusal(self) -> str:
-        """Why the server has refused it for good, as the end of a sentence that says that it
-        does not delete the stretch, and what that means for its recordings."""
-        if self.reason == NOT_SERVED:
-            why = ": its JobOS is an older one, which cannot delete a stretch"
-        elif self.reason == UNPAIRED:
-            why = ": this computer is no longer paired with it"
-        elif self.reason in run.ENDED:
-            why = f": {run.ENDED[self.reason]}"
-        else:
-            why = f" and says: {self.words}"
-        return f"{why}. What it has of that time {OWNERS}."
+        """Why the server has refused it for good (`_refusal`)."""
+        return _refusal(self.reason, self.words)
 
     def of(self, current: pairing.Pairing | None) -> bool:
         """Whether it was made for the pairing `current`."""
@@ -179,6 +173,20 @@ _KINDS = {name: get_args(kind) or (kind,) for name, kind in get_type_hints(Delet
 
 
 # -- the entries ---------------------------------------------------------------------------
+
+def _refusal(reason: str | None, words: str | None) -> str:
+    """Why a server refuses a deletion for good, as the end of a sentence that says that it does not
+    delete the stretch, and what that means for its recordings."""
+    if reason == NOT_SERVED:
+        why = ": its JobOS is an older one, which cannot delete a stretch"
+    elif reason == UNPAIRED:
+        why = ": this computer is no longer paired with it"
+    elif reason in run.ENDED:
+        why = f": {run.ENDED[reason]}"
+    else:
+        why = f" and says: {words}"
+    return f"{why}. What it has of that time {OWNERS}."
+
 
 def entries(dirs: paths.Dirs) -> list[Deletion]:
     """The deletions that are kept, in the order in which they were asked for. Without a file there
@@ -687,10 +695,50 @@ def ask(dirs: paths.Dirs, entry: Deletion, api: Api) -> Deletion:
         if (refused.error not in FOR_GOOD
                 or refused.error == "bad_stretch" and not _is_over_there(dirs, api, entry.last)):
             raise
-        return _close(dirs, entry, refused.error, " ".join(str(refused).split()).rstrip("."))
+        return _close(dirs, entry, refused.error, words_of(refused))
     if not _has_deleted(answer):
         raise Unreachable(f"{api.server} did not answer as a JobOS server")
     return note(dirs, entry, request=WAITING if answer["unfinished"] else DONE, answer=answer)
+
+
+@dataclass(frozen=True)
+class Beforehand:
+    """What a server says of a stretch before it is asked to delete it (`look`)."""
+
+    answer: dict | None = None
+    """What it would delete, counted as in the answer to a deletion, and what it would leave. None
+    where it would delete nothing or has not said it."""
+    refusal: str = ""
+    """Why it would delete nothing (`_refusal`), empty where it would."""
+    silent: Unreachable | Refused | None = None
+    """Why it has not said what it would delete."""
+
+
+def look(server: pairing.Pairing, first: int, last: int) -> Beforehand:
+    """Ask the server of this pairing what it would delete from `first` up to `last`. It deletes
+    nothing, and is not waited for longer than `LOOK_SECONDS`, because a person waits."""
+    api = Api(server.server, server.token, timeout=LOOK_SECONDS)
+    try:
+        answer = api.would_delete(first, last)
+    except Refused as refused:
+        if refused.status == 404:
+            return Beforehand(refusal=_refusal(NOT_SERVED, None))
+        # A stretch that has not ended by the server's clock has once the deletion is asked for.
+        if refused.error in FOR_GOOD and refused.error != "bad_stretch":
+            return Beforehand(refusal=_refusal(refused.error, words_of(refused)))
+        return Beforehand(silent=refused)
+    except Unreachable as error:
+        return Beforehand(silent=error)
+    finally:
+        api.close()
+    if not _has_deleted({**answer, "number": 0}):       # it has none before
+        return Beforehand(silent=Unreachable(f"{api.server} did not answer as a JobOS server"))
+    return Beforehand(answer)
+
+
+def words_of(error: Exception) -> str:
+    """The words of an answer that is none, for the middle of a sentence."""
+    return " ".join(str(error).split()).rstrip(".")
 
 
 def _has_deleted(answer: dict) -> bool:

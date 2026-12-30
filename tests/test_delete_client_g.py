@@ -441,7 +441,7 @@ class CtrlC(support.Computer):
         self.assertEqual(self.in_the_ring(), [self.gone, self.newest])
 
     def test_while_the_recordings_are_removed_and_while_the_server_is_asked(self):
-        for name, place in (("remove", files), ("_send", Api)):
+        for name, place in (("remove", files), ("delete", Api)):
             with self.subTest(name), mock.patch.object(place, name, self.ctrl_c):
                 self.recording("v", FIRST)
                 self.assertEqual(self.deletes()[0], self.WRITTEN)

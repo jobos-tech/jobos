@@ -78,6 +78,10 @@ class EarlierSettings(support.Computer):
 
 
 class TheCommand(EarlierSettings):
+    def setUp(self):
+        super().setUp()
+        self.server.older = True        # so the question is about this computer
+
     def test_it_names_the_directory_and_says_what_to_do(self):
         for place in (self.earlier, self.root):         # the second is the default ring
             finished, _written = self.two_of_the_last_minutes(place)

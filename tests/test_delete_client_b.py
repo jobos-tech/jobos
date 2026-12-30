@@ -277,10 +277,11 @@ class ACommandThatIsGone(Pauses):
 
 class TheTwoMomentsOfTheQuestion(support.Computer):
     """The first and the last that a recording can reach which holds a moment of the stretch, on a
-    computer whose recordings are all with the server."""
+    computer whose recordings are all with a server that does not say what it has."""
 
     def setUp(self):
         super().setUp()
+        self.server.older = True
         self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
 
     def names(self, begins, ends, stretch):

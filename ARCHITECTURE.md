@@ -686,6 +686,10 @@ which computer made it: where two of them record into one directory, each takes 
 other records there after it was paired itself.
 
 A person can take back a stretch of time at the computer that recorded it (`jobos client delete`).
+Before the command asks them, it asks the server what the deletion would remove there and what would
+stay (`deletions.look`), and says it in the question. It waits five seconds for that at most, and
+asks the person all the same where no answer comes.
+
 The deletion is written to `deletions.json` in the client's state directory before anything is
 removed, and leaves it only when no recording of the stretch is found here any more and the server
 has removed everything. For as long as it is in the list,
@@ -1623,7 +1627,10 @@ asleep takes them with that recording. Whole recordings go, so more is removed t
 The owner is shown it first, and where more would go by the time the deletion is confirmed, nothing
 is deleted and the answer is the new plan. A computer is taken at its word only for a stretch that
 began within the last 24 hours, or as many as `client_delete_hours` says. Ten minutes more are let
-pass, because a request takes time to arrive. With `0` only the owner deletes.
+pass, because a request takes time to arrive. With `0` only the owner deletes. The same request with
+`dry` in the place of its identifier deletes nothing and says in numbers what would go and what
+would stay (`Deletions._beforehand`). It is refused where the deletion would be. A server from
+before that refuses a field it does not know, before it looks at the rest.
 
 The rows of the recordings are deleted and no mark is left on them: when and how much a computer
 recorded is part of what the person deletes, and a reader of the records needs no condition that one

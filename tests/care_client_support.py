@@ -67,10 +67,12 @@ class Server:
 
     def __init__(self, clock):
         self.clock = clock
-        self.requests = []          # the method and the address of each
+        self.requests = []          # the method and the address of each, but for a look
         self.kept = {}              # the recordings: the start and the end of each by its name
         self.parts = {}             # what has arrived of a delivery that is not finished
         self.asked = []             # the body of each request for a deletion
+        self.looked = []            # and of each that asks what one would delete, a look
+        self.older = False          # it does not know a look, as an older JobOS
         self.stretches = []         # what was deleted, each from its first moment to its last
         self.answers = {}           # the answer to each deletion by its identifier
         self.counts = {"meetings": 0, "notes": 0, "unfinished": 0}
@@ -85,8 +87,10 @@ class Server:
         """In the place of `Api._send`."""
         if self.away:
             raise ConnectionRefusedError(111, "Connection refused")
-        self.requests.append((method, path))
-        self.sees(path)
+        looks = path == "/v1/delete" and b'"dry"' in body
+        if not looks:
+            self.requests.append((method, path))
+            self.sees(path)
         status, answer = self.answer(method, path, body, headers)
         if self.loses:
             raise ConnectionResetError(104, "Connection reset by peer")
@@ -109,25 +113,31 @@ class Server:
         return 404, {"error": "not_found", "message": "nothing is served at this address"}
 
     def delete(self, body):
-        self.asked.append(body)
+        dry = body.get("dry") is True
+        (self.looked if dry else self.asked).append(body)
+        if dry and self.older:
+            return 400, {"error": "bad_request", "message": "a request to delete has no key dry"}
         if self.refuses:
             status, error, message = self.refuses
             return status, {"error": error, "message": message}
-        if body["id"] not in self.answers:
+        if dry or body["id"] not in self.answers:
             first, last = body["from"], body["to"]
             if not first < last <= self.clock.time():
                 return 400, {"error": "bad_stretch", "message": "the stretch has not ended"}
-            self.stretches.append((first, last))
             gone = {name: held for name, held in self.kept.items()
                     if ring.may_hold(*held, first, last)}
-            for name in gone:
-                del self.kept[name]
-            self.answers[body["id"]] = {
-                "number": len(self.answers) + 1, "recordings": len(gone),
+            answer = {
+                "number": None if dry else len(self.answers) + 1, "recordings": len(gone),
                 "bytes": 2000 * len(gone), **self.counts,
                 "removed": {"from": min(start for start, _ended in gone.values()),
                             "to": max(ended for _start, ended in gone.values())}
                 if gone else None}
+            if dry:
+                return 200, answer
+            self.stretches.append((first, last))
+            for name in gone:
+                del self.kept[name]
+            self.answers[body["id"]] = answer
         return 200, self.answers[body["id"]]
 
     def delivery(self, name, data, headers):

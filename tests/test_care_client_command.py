@@ -133,6 +133,7 @@ class BesideARecorder(Deletes):
 
     def test_a_stretch_in_the_past_that_touches_the_file_being_written(self):
         """That file is deleted up to now, and the question says so behind what was asked for."""
+        self.server.older = True
         self.a_recorder_runs()
         first, last = T0 + 960, T0 + 1000
         status, out, err = self.delete("--from", str(first), "--to", str(last))
@@ -511,7 +512,8 @@ class WithoutARecorder(Deletes):
         for name in self.within:
             files.remove(self.root / name)
         status, out, _err = self.delete("--from", str(T0 + 400), "--to", str(T0 + 700))
-        self.assertIn(": no recordings here, and on its server (Acme Ltd) the ", self.question)
+        self.assertIn(": no recordings here, and on its server (Acme Ltd) 4 recordings (8.0 KB) "
+                      "of that time, the ", self.question)
         self.assertEqual((status, out), (0, "\nNothing of that time was on this computer.\n"
                                          + self.there() + LOGS))
 
@@ -606,28 +608,33 @@ class TheServer(Deletes):
 
 
 class TheQuestion(Deletes):
+    """What it says by this computer alone, where its server does not say what it has."""
+
     def setUp(self):
         super().setUp()
+        self.server.older = True
         self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
 
     def unchanged(self):
-        """Hold that nothing was deleted, written down or asked of the server."""
+        """Hold that nothing was deleted, written down or asked of the server but what it has."""
         self.assertEqual(self.in_the_ring(), [*self.before, *self.within, *self.newest])
         self.assertEqual((deletions.entries(self.dirs), self.server.requests), ([], []))
 
     def test_it_says_what_goes_here_and_on_the_server(self):
+        self.server.older = False
         self.delete("--last", "10m")
         self.assertEqual(self.question, (
             f"This deletes what this computer recorded from {self.at(FIRST)} to now: 6 "
-            "recordings here (12.0 KB), and on its server (Acme Ltd) the recordings of that time, "
-            "the words read from them, the transcripts of the meetings in it, what the agent wrote "
-            "about those meetings, and the hours of that time in the pieces of work. Where enough "
-            "of a meeting is left, it has a new transcript with the words of the recordings that "
-            "are left. A reply to a colleague that names something of that time as what it rests "
+            "recordings here (12.0 KB), and on its server (Acme Ltd) 4 recordings (8.0 KB) of "
+            "that time, the words read from them, the transcripts of the meetings in it, what the "
+            "agent wrote about those meetings, and the hours of that time in the pieces of work. "
+            "Where enough of a meeting is left, it has a new transcript with the words of the "
+            "recordings that are left. A reply to a colleague that names something of that time as "
+            "what it rests "
             f"on loses its words there. {WHOLE}"
             f"What is deleted here reaches from {self.at(T0 + 300)} to {self.at(NOW - 1)}, and "
-            f"what is deleted on the server can reach from {self.at(T0 + 300)} to now. "
-            "It cannot be undone. Go on? [y/N] "))
+            f"what is deleted on the server reaches from {self.at(T0 + 300)} to "
+            f"{self.at(T0 + 899)}. It cannot be undone. Go on? [y/N] "))
 
     def nothing_anywhere(self):
         """Take the recordings of the fixture away, for a test that makes its own."""
@@ -814,6 +821,7 @@ class TheStretch(Deletes):
                 self.assertEqual(self.reads("--last", words), (NOW - seconds, None))
 
     def test_a_duration_from_before_the_clock_began_is_taken_from_its_beginning(self):
+        self.server.older = True
         self.assertEqual(self.reads("--last", "9999999h"), (0, None))
         self.assertIn(f"can reach from {self.at(0)} to now", self.question,
                       "Windows prints none before it")

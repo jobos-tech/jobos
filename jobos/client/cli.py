@@ -330,7 +330,14 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         print("This computer has no recording of that time, and it is not paired with a server "
               "that could have one. Nothing is to be deleted.")
         return 0
-    if not _agreed(_what_goes(found, first, last, known, now, lost, beyond), yes):
+    asked = deletions.Beforehand()
+    if known is not None:
+        try:
+            asked = deletions.look(known, first, last or now)
+        except KeyboardInterrupt:
+            print("\nNothing was deleted.")
+            return 1
+    if not _agreed(_what_goes(found, first, last, known, now, lost, beyond, asked), yes):
         return 1
     entry, refused, before = None, None, pairing.whose_pause(dirs)
     try:
@@ -404,11 +411,12 @@ def _duration(words: str) -> int:
 
 def _what_goes(found: list[deletions.Held], first: int, last: int | None,
                known: pairing.Pairing | None, now: int, lost: bool = False,
-               beyond: list[deletions.Held] | None = None) -> str:
+               beyond: list[deletions.Held] | None = None,
+               asked: deletions.Beforehand = deletions.Beforehand()) -> str:
     """What `jobos client delete` is about to delete of the stretch from `first` to `last`, and
     where. `found` is what this computer holds of it, and `lost` says that its ring is not found,
     so that nobody can count what that holds. `beyond` is what the recorder holds of it in another
-    directory (`deletions.out_of_reach`), which stays.
+    directory (`deletions.out_of_reach`), which stays. `asked` is what the server says of it.
 
     The stretch is named as it was asked for. More than that goes, because a recording goes as a
     whole, and how far those reach stands behind it (`_how_far`).
@@ -420,14 +428,7 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
         there = "the recordings in its ring, which is not found now"
         here = f"{here} and {there}" if found else there
     said = [f"This deletes what this computer recorded {_from_to(first, last or now, now)}: "
-            f"{here}" + (
-                ". This computer is not paired, so no server is asked." if known is None else
-                f", and on its server ({_job(known)}) the recordings of that time, the words "
-                "read from them, the transcripts of the meetings in it, what the agent wrote "
-                "about those meetings, and the hours of that time in the pieces of work. Where "
-                "enough of a meeting is left, it has a new transcript with the words of the "
-                "recordings that are left. A reply to a colleague that names something of that "
-                "time as what it rests on loses its words there.")]
+            f"{here}{_what_goes_there(known, asked)}"]
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
@@ -437,15 +438,62 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
         said.append(f"Of the recordings here, {whose}: "
                     f"{'it was' if aside.total() == 1 else 'they were'} set aside when this "
                     "computer was paired anew.")
-    how_far = _how_far(found, first, last or now, known, now, lost)
+    how_far = _how_far(found, first, last or now, known, now, lost, asked)
     if how_far:
         said.append("A recording that holds some of that time is deleted as a whole, and any other "
                     f"stays. {how_far}")
+    said += _what_stays_there(known, asked)
     if beyond:
         said.append(f"It does not delete {_number(beyond)} of that time "
                     f"({_size(sum(one.size for one in beyond))}) in {beyond[0].path.parent}, "
                     "where the recorder records.")
     return " ".join([*said, "It cannot be undone."])
+
+
+def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand) -> str:
+    """What the server deletes, as the end of the sentence that has begun with what goes here."""
+    if known is None:
+        return ". This computer is not paired, so no server is asked."
+    if asked.refusal:
+        return f". Its server ({_job(known)}) does not delete it{asked.refusal}"
+    what = "the recordings of that time"
+    if asked.answer is not None:
+        count, size = asked.answer["recordings"], asked.answer["bytes"]
+        if not count:
+            whose = " from the present pairing" if asked.answer.get("earlier") else ""
+            return (f". Its server ({_job(known)}) has no recording of that time{whose}, and takes "
+                    "none later.")
+        what = f"{_counted(count, size)} of that time"
+    return (f", and on its server ({_job(known)}) {what}, the words read from them, the "
+            "transcripts of the meetings in it, what the agent wrote about those meetings, and "
+            "the hours of that time in the pieces of work. Where enough of a meeting is left, it "
+            "has a new transcript with the words of the recordings that are left. A reply to a "
+            "colleague that names something of that time as what it rests on loses its words "
+            "there.")
+
+
+def _what_stays_there(known: pairing.Pairing | None, asked: deletions.Beforehand) -> list[str]:
+    """What the server keeps of a stretch that it deletes, a sentence for each kind, or why nobody
+    knows it."""
+    if asked.silent is not None:
+        words = deletions.words_of(asked.silent)
+        if isinstance(asked.silent, Unreachable):
+            return [f"{words}, so what it has of that time is not known now. While the recorder "
+                    "runs, it asks the server again by itself until that is deleted."]
+        return ["The server's JobOS is an older one, which does not say beforehand what it has of "
+                "that time." if asked.silent.error == "bad_request" else
+                f"The server does not say now what it has of that time: {words}."]
+    if asked.answer is None:
+        return []
+    said = (_out_of_reach(asked.answer, known.job.get("slug", "JOB"))
+            if asked.answer["removed"] else [])
+    earlier = asked.answer.get("earlier")
+    if isinstance(earlier, int) and earlier:
+        one = earlier == 1
+        said.append(f"{_counted_only(earlier)} of that time, which this computer delivered under "
+                    f"an earlier pairing, {'stays' if one else 'stay'} there until the server's "
+                    f"owner deletes {'it' if one else 'them'}.")
+    return said
 
 
 def _from_to(begins: int, ends: int, now: int) -> str:
@@ -455,13 +503,14 @@ def _from_to(begins: int, ends: int, now: int) -> str:
 
 
 def _how_far(found: list[deletions.Held], first: int, last: int,
-             known: pairing.Pairing | None, now: int, lost: bool) -> str:
+             known: pairing.Pairing | None, now: int, lost: bool,
+             asked: deletions.Beforehand) -> str:
     """How far the recordings reach that a deletion of the stretch from `first` to `last` removes,
     as a sentence. Empty where nothing goes that was not asked for.
 
-    What is here tells it. What a server has this computer does not know, nor what a ring holds
-    that is not found (`lost`). There it is how far a recording of the stretch can reach
-    (`_reach`), or further where one that is here does.
+    What is here tells it, and a server that has answered. What another server has this computer
+    does not know, nor what a ring holds that is not found (`lost`). There it is how far a recording
+    of the stretch can reach (`_reach`), or further where one that is here does.
     """
     said = []
     if found and not lost:
@@ -470,12 +519,17 @@ def _how_far(found: list[deletions.Held], first: int, last: int,
             ends = max(ends, now)
         if begins < first or ends > last:
             said.append(f"what is deleted here reaches {_from_to(begins, ends, now)}")
-    if known is not None or lost:
-        where = " and ".join(["here"] * lost + ["on the server"] * (known is not None))
+    unsaid = known is not None and asked.answer is None and not asked.refusal
+    if unsaid or lost:
+        where = " and ".join(["here"] * lost + ["on the server"] * unsaid)
         begins, ends = _reach(first, last)
         begins = min([begins, *(one.start for one in found)])
         ends = max([ends, *(one.until for one in found)])
         said.append(f"what is deleted {where} can reach {_from_to(begins, ends, now)}")
+    if asked.answer is not None and (span := asked.answer["removed"]) and (
+            span["from"] < first or span["to"] > last):
+        said.append("what is deleted on the server reaches "
+                    f"{_from_to(span['from'], span['to'], now)}")
     sentence = ", and ".join(said)
     return sentence and f"{sentence[0].upper()}{sentence[1:]}."
 

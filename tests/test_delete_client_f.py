@@ -175,6 +175,7 @@ class ADeletionWithoutTheRing(Settings):
         self.settings.write_text(self.whole, encoding="utf-8")
         self.gone = self.recording("v", FIRST, where=self.volume)
         self.newest = self.recording("v", T0 + 900, where=self.volume)
+        self.server.older = True        # so the question goes by what can be
 
     def cases(self):
         """What hides the ring, and what brings it back."""

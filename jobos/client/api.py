@@ -153,6 +153,12 @@ class Api:
         """
         return self._ask("POST", "/v1/delete", {"id": identifier, "from": first, "to": last})
 
+    def would_delete(self, first: int, last: int) -> dict:
+        """What `delete` would remove of that stretch, and what the server would keep of it. Nothing
+        is deleted. The server of an older JobOS does not know `dry` and refuses it as a
+        `bad_request`. The request has no identifier, without which no server deletes."""
+        return self._ask("POST", "/v1/delete", {"from": first, "to": last, "dry": True})
+
     def front(self, stretches: list[dict]) -> list[int]:
         """Deliver stretches of the log of the windows (`jobos.client.front_log.entry`). Returns the
         places, counted from 0, of those that the server cannot read. It has taken all others."""
