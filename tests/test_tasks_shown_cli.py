@@ -9,7 +9,7 @@ from unittest import mock
 
 from jobos.server import addressing, clock, tasks_cli
 from tests.test_server_tasks import OTHER_CHAT, SINCE, own, read, said
-from tests.test_server_tasks_cli import QUOTED, CommandCase, sent, when
+from tests.test_server_tasks_cli import QUOTED, SHOWS, CommandCase, sent, when
 
 ADA = "19:ada@thread.v2"
 LONG_AGO, FAR = "2020-01-02", "2999-01-02"
@@ -64,13 +64,12 @@ class Headed(Shown):
             "Yours\n"
             f"   {count}  ready  Ada Example  Ada Example   whether the count includes the returns"
             "  a reply is ready\n"
-            f"{QUOTED}No, they are counted apart.\n"
             f"   {release}  yours  Ben Sample   Ben Sample    which release is on the test server  "
             "   something is missing\n"
             f"   {report}  yours  Ben Sample   Budget round  the report on the returns            "
             f"   to do by {FAR}\n"
             "New\n"
-            f"   {second}  new    Ada Example  Ada Example   and the second one?\n"))
+            f"   {second}  new    Ada Example  Ada Example   and the second one?\n{SHOWS}"))
 
     def test_each_heading_has_its_tasks_in_their_order(self):
         """What is the person's stands first: what is overdue, then what waits for an answer and
@@ -157,11 +156,12 @@ class ADay(Shown):
         self.assertEqual(self.printed("tasks", "acme"), """\
 Yours
   12  ready  Ada Example  Ada Example   whether the count includes the returns  a reply is ready
-        No, the returns are counted apart since Monday.
   14  yours  Ben Sample   Ben Sample    which release is on the test server     something is missing
   16  yours  Ben Sample   Budget round  the report on the returns               to do by 2026-03-13
 New
   18  new    Ada Example  Ada Example   and the second one?
+
+`jobos server task acme ID` shows a reply with what it rests on.
 
 Set aside in the last two days: 3 you answered in your own words, 4 need no reply, 5 are only a \
 word or two, 64 do not name you. `jobos server tasks acme --state aside` lists them.
@@ -326,8 +326,9 @@ class Settled(Shown):
                                  ["", says])
         self.put(task, "new")
         self.kept.draft("acme", task, "It is attached.")
-        self.assertEqual(self.printed("task", "acme", str(task)).splitlines()[-4:-2],
-                         [f"To do by {FAR}: Send the report.", "Drafts:"])
+        self.assertEqual(self.printed("task", "acme", str(task)).splitlines()[-6:-2], [
+            "", f"To do by {FAR}: Send the report.", "",
+            f"Your reply, written {when(self.clock.now)} by your agent, is yours to send:"])
         self.put(task, "closed", why="done", missing="Which one he means.")
         closed = self.printed("task", "acme", str(task))
         self.assertNotIn("To do", closed, "nothing is to do any more")

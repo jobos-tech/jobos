@@ -1,11 +1,13 @@
 """`jobos server tasks`, `task`, `dismiss` and `reader`: whose each message of a job's chats is,
-what was set aside and why, and how the reading of those chats goes, read from the server's
-records.
+what was set aside and why, the reply that an agent wrote with what it rests on, and how the
+reading of those chats goes, read from the server's records.
 
 Like the other managing commands they work on the records directly and do not need the
 server to be running. A reader on a work computer delivers the messages, the job's agent
 stores the drafts through the owner's addresses, and these commands show both, close what
-needs no reply and bring back what was set aside. `jobos.server.tasks` has the rules.
+needs no reply and bring back what was set aside. `jobos.server.tasks` and
+`jobos.server.drafts` have the rules. The list says that a reply is ready and no more, as the
+page does: whoever takes one has it before them with what it rests on.
 
 The words of a message and of a draft come from other people and from a model, and so do
 the name of a conversation, of a file and of a computer. They are printed as text and
@@ -26,7 +28,7 @@ import unicodedata
 from collections.abc import Iterable
 
 from jobos import paths
-from jobos.server import clock, run, tasks
+from jobos.server import clock, drafts, run, tasks
 from jobos.server.store import Store
 
 QUOTED = " " * 8
@@ -70,6 +72,8 @@ WHY = {"sent": "its draft was sent", "answered": "you answered it in your own wo
 _CHAT = {"all": "every message is yours.", "named": "only messages that name you are yours.",
          "none": "no message becomes a task."}
 
+_SIDES = {"me": "you", "them": "the others"}
+
 _SENT = {"same": "sent as it was written",
          "respaced": "sent with other spaces, line breaks or capitals",
          "quoted": "not sent: the message was answered in other words"}
@@ -84,7 +88,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     line on the terminal, as it does for the other commands."""
     listing = actions.add_parser(
         "tasks", help="list the messages of a job's chats under headings that say whose they "
-                      "are, each with the draft that is ready to be sent")
+                      "are, and to which of them a reply is ready")
     listing.add_argument("job")
     listing.add_argument("--state", choices=("open", *tasks.STATES),
                          help="only the tasks of this state (default: open, which is all "
@@ -92,13 +96,21 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=guarded(_refused(_tasks)))
 
-    one = actions.add_parser("task", help="show a task: its message, what was said before "
-                                          "and after it, and its drafts; or change whose it is")
+    one = actions.add_parser(
+        "task", help="show a task: its message, what was said before and after it, and the reply "
+                     "that your agent wrote with what it rests on; or change whose it is")
     one.add_argument("job")
     one.add_argument("task", metavar="ID", help="its number, as `jobos server tasks` shows it")
     change = one.add_mutually_exclusive_group()
     change.add_argument("--mine", action="store_true",
                         help="make the task yours, also one that was set aside or closed")
+    change.add_argument("--wait", metavar="WHOM",
+                        help="wait for somebody, whom you name as the chats do: the task is yours "
+                             "again when they write, in any chat that is read")
+    change.add_argument("--done", action="store_true", help="close the task, because it is done")
+    change.add_argument("--wrong", action="store_true",
+                        help="note that the reply that your agent wrote says something wrong. "
+                             "Nothing else changes with it")
     change.add_argument("--chat", choices=tasks.FOLLOWS,
                         help="which messages of its chat are for you from then on: all of them, "
                              "only those that name you, or none")
@@ -160,12 +172,13 @@ def _tasks(args: argparse.Namespace) -> int:
         _say(heading)
         for task in under:
             _say(lines[task["id"]])
-            # A task has the words of a draft exactly while it is ready.
-            _quote(task["draft"] or "")
             if state == "aside" and task["own"]:
                 _say(f"    You wrote here on {_when(task['own']['sent'] / 1000, by)}, after the "
                      "question:")
                 _quote(task["own"]["text"])
+    if any(task["state"] == "ready" for task in found):
+        _say()
+        _say(f"`jobos server task {args.job} ID` shows a reply with what it rests on.")
     if state == "open" and aside:
         _say()
         _say(f"Set aside in the last two days: {_reasons_of(aside)}. "
@@ -215,7 +228,7 @@ def _reasons_of(aside: dict[str, int]) -> str:
 
 
 def _task(args: argparse.Namespace) -> int:
-    if args.mine or args.chat:
+    if args.mine or args.chat or args.wait is not None or args.done or args.wrong:
         return _change(args)
     with _records(args.job) as store:
         by = clock.of(store, args.job)
@@ -247,32 +260,142 @@ def _task(args: argparse.Namespace) -> int:
         for part in task["parts"]:
             _say(_summary(part))
         _say(f"`jobos server task {args.job} ID --mine` makes one of them a task of its own.")
-    _say()
     if task["part_of"] is not None:
+        _say()
         _say(f"This is part of task {task['part_of']} and goes where that one goes. "
              f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
-    needs = [] if gone else [f"{says}: {_line(text)}" for says, text in (
-        ("Something is missing", task["missing"]), (f"To do{_due(task)}", task["to_do"])) if text]
-    for line in needs:
-        _say(line)
-    if task["drafts"]:
-        _say("Drafts:")
-    elif not needs and task["part_of"] is None:
-        _say("It has no draft yet.")
-    for draft in task["drafts"]:
-        _say(f"  {_when(draft['created'], by)}  "
-             f"{_became(draft, draft is task['drafts'][-1], by)}")
-        _quote(draft["text"])
+    _say_drafts(task, by)
     _say_whose(by)
     return 0
 
 
+def _say_drafts(task: dict, by: clock.Clock) -> None:
+    """Print what is said of a task beside its message, each part under an empty line: what is
+    missing or to be done, the drafts that await nobody, and last the reply that awaits the
+    person, with what it rests on. A draft whose words were taken out awaits nobody."""
+    needs = _needs(task)
+    ready = [draft for draft in task["drafts"]
+             if draft["state"] == "ready" and draft["gone"] is None]
+    if needs:
+        _say()
+        for line in needs:
+            _say(line)
+        if task["rests_on"]:
+            _say("This rests on:")
+            _rests(task["rests_on"], by)
+    if task["lost"] is not None:
+        _say()
+        _say(f"A deletion took its reply, {_when(task['lost'], by)}, with what it rested on.")
+    if len(task["drafts"]) > len(ready):
+        _say()
+        _say("Drafts:")
+    for draft in task["drafts"]:
+        if draft not in ready:
+            label = f"{_line(draft['label'])}: " if draft["label"] else ""
+            _say(f"  {_when(draft['created'], by)}  {label}{_became(draft, task, by)}")
+            _words(draft, by)
+    if ready:
+        _say()
+        _reply(task, ready, by)
+    elif not needs and not task["drafts"] and task["part_of"] is None:
+        _say()
+        _say("It has no draft yet.")
+
+
+def _needs(task: dict) -> list[str]:
+    """What is said of a task beside its replies, in the words of the page: what is missing for
+    one, what there is to do, and for whom the person waits, or will wait once the reply is sent.
+    Of a task that is off the list only its note counts, such as why it needed no reply."""
+    whom = {"waiting": "You wait for ", "ready": "Once you have sent your reply, you wait for "}
+    if task["state"] in ("aside", "closed"):
+        said = [("Note: ", task["note"], "")]
+    else:
+        said = [("Something is missing: ", task["missing"], ""),
+                (f"To do{_due(task)}: ", task["to_do"], ""),
+                (whom.get(task["state"]), task["whom"], ".")]
+    return [f"{before}{_line(text)}{after}" for before, text, after in said if before and text]
+
+
+def _reply(task: dict, ready: list[dict], by: clock.Clock) -> None:
+    """Print the replies that await the person, which were written together, and what they rest on.
+    Above them stands how many messages came since, because those can make them old."""
+    [first, *others] = ready
+    came = sum(not said["own"] and not said.get("gone")
+               and (said["id"] > first["read"] if first.get("read") else
+                    said["sent"] / 1000 > first["created"]) for said in task["later"])
+    written = f"written {_when(first['created'], by)} by your agent"
+    if came:
+        _say(f"{came} {'message' if came == 1 else 'messages'} came after this reply was written.")
+    _say(f"{len(ready)} replies to choose from, {written}. You send one of them." if others else
+         f"Your reply, {written}, is yours to send:")
+    for draft in ready:
+        if draft["label"]:
+            _say(f"Your reply: {_line(draft['label'])}")
+        _words(draft, by)
+        if draft["loose"]:
+            words = ", ".join(f'"{_line(word)}"' for word in draft["loose"])
+            _say(f"    in none of its sources: {words}")
+    if not first["rests_on"]:
+        _say("It rests on nothing that is recorded.")
+    else:
+        _say("They rest on:" if others else "It rests on:")
+        _rests(first["rests_on"], by)
+
+
+def _words(draft: dict, by: clock.Clock) -> None:
+    """Print the words of a draft, and that the person called it wrong."""
+    _quote(draft["text"])
+    if draft["gone"] is not None:
+        _say(f"    its words were taken out, {_when(draft['gone'], by)}")
+    if draft["wrong"]:
+        _say("    you said that it was wrong")
+
+
+def _rests(things: list[dict], by: clock.Clock) -> None:
+    """Print the things on which something rests, each with its number, its place and its words."""
+    for thing in things:
+        _say(f"  {thing['number']}  {_place(thing, by)}:")
+        if thing.get("gone"):
+            _say("    deleted by its author")
+        _quote(thing["quote"])
+
+
+def _place(thing: dict, by: clock.Clock) -> str:
+    """Where a thing stands, in the words of the page. What was said or shown has its second, as
+    the transcript of a meeting and the words on a screen are printed with it."""
+    kind, at, side = thing["kind"], thing["at"], _SIDES.get(thing["side"])
+    title = f", {_line(thing['title'])}" if thing["title"] else ""
+    if kind == "meeting":
+        return f"in a meeting, {by.written(at)}, {side}"
+    if kind == "statement":
+        return (f"in a statement from the meeting, {by.written(at)}, {side}" if side else
+                "in a statement of the memory")
+    if kind == "screen":
+        return f"on your screen, {by.written(at)}{title}"
+    if kind == "chat":
+        return f"in this chat, {_when(at, by)}"
+    record = "in a note" if at is None else (
+        f"in the record of the meeting, {_when(at, by)}" if thing["client"] else
+        f"in the record of {by.date(at)}")
+    return record + (", which is gone" if thing["title"] is None else title)
+
+
 def _change(args: argparse.Namespace) -> int:
-    """Make a task the person's, or keep the person's word on its chat."""
+    """Change a task by the person's word: whose it is, what counts in its chat, or what they say
+    of its reply."""
     with _records(args.job) as store:
         if args.mine:
             task = store.tasks.mine(args.job, args.task, "command")
             said = f"Task {task['id']} is yours."
+        elif args.wait is not None:
+            task = drafts.wait(store, args.job, args.task, args.wait, time.time(), "command")
+            said = f"Task {task['id']} waits for {_line(task['whom'])}."
+        elif args.wrong:
+            task = drafts.wrong(store, args.job, args.task, time.time(), "command")
+            said = f"Noted: the reply to task {task['id']} was wrong."
+        elif args.done:
+            task, before = _closed(store, args, "done")
+            said = before or f"Task {task['id']} is done."
         else:
             task = store.tasks.follow(args.job, args.task, args.chat, "command")
             title = _line(task["title"]) or f"of task {task['id']}"
@@ -281,17 +404,24 @@ def _change(args: argparse.Namespace) -> int:
     return 0
 
 
+def _closed(store: Store, args: argparse.Namespace, why: str, note: str = "") -> tuple[dict, str]:
+    """Close a task. -> the task, and the sentence for one that was closed already, or "".
+
+    Closing a closed task changes nothing and answers what it is, which does not say whether this
+    request closed it. So the task is looked at first."""
+    was = store.tasks.task(args.job, args.task)["state"]
+    task = store.tasks.close(args.job, args.task, why, note, "command")
+    return task, "" if was != "closed" else (
+        f"Task {task['id']} of {args.job} is closed already: {WHY.get(task['why'], task['why'])}.")
+
+
 def _dismiss(args: argparse.Namespace) -> int:
     with _records(args.job) as store:
-        # Closing a closed task changes nothing and answers what it is, which does not say
-        # whether this request closed it. So the task is looked at first.
-        was = store.tasks.task(args.job, args.task)["state"]
-        task = store.tasks.close(args.job, args.task, "dismissed", args.note, "command")
+        task, before = _closed(store, args, "dismissed", args.note)
     if args.json:
         print(json.dumps(task, indent=2))
-    elif was == "closed":
-        _say(f"Task {task['id']} of {args.job} is closed already: "
-             f"{WHY.get(task['why'], task['why'])}.")
+    elif before:
+        _say(before)
     else:
         _say(f"Dismissed this task of {args.job}:")
         _say(_summary(task))
@@ -429,8 +559,9 @@ def _message(message: dict, by: clock.Clock) -> None:
         _say(f"    pictures: {message['images']}")
 
 
-def _became(draft: dict, newest: bool, by: clock.Clock) -> str:
-    """What became of a draft, in words. `newest` says whether it is the task's last."""
+def _became(draft: dict, task: dict, by: clock.Clock) -> str:
+    """What became of a draft of a task, in words. The drafts of one round were written together,
+    and the person sends one of them."""
     if draft["state"] == "ready":
         return "waits for you to send it"
     if draft["sent"] is not None:
@@ -439,7 +570,13 @@ def _became(draft: dict, newest: bool, by: clock.Clock) -> str:
             return (f"sent with changes ({draft['sent']['share']:.0%} of its words are in the "
                     "message)")
         return _SENT.get(how, f"sent ({how})")
-    # A draft stops waiting when a newer one takes its place or when its task is closed.
+    if any(one["sent"] for one in task["drafts"] if one["round"] == draft["round"]):
+        return "not taken"
+    # A draft stops waiting when a newer one takes its place, when its task is closed, or when
+    # that goes elsewhere, as it does when the person takes it.
+    newest = draft["round"] == task["drafts"][-1]["round"]
+    if newest and draft["replaced"] != task["closed"]:
+        return f"no longer offered since {_when(draft['replaced'], by)}"
     how = "set aside when the task was closed" if newest else "replaced by a newer draft"
     return f"{how}, {_when(draft['replaced'], by)}"
 

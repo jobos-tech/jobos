@@ -73,9 +73,10 @@ $ jobos server transcript acme 20260714T1030-ab12
 $ jobos server tasks acme
 Yours
    1  ready  Ben Sample  Ben Sample  Can you send the count?  a reply is ready
-        It is attached.
 New
    2  new    Ben Sample  Ben Sample  By Friday, please.
+
+`jobos server task acme ID` shows a reply with what it rests on.
 $ jobos server task acme 1
    1  ready    Ben Sample  Ben Sample  Can you send the count?
 
@@ -94,8 +95,10 @@ After it:
 Drafts:
   2026-07-14 11:40  replaced by a newer draft, 2026-07-14 11:56
         Tomorrow.
-  2026-07-14 11:56  waits for you to send it
+
+Your reply, written 2026-07-14 11:56 by your agent, is yours to send:
         It is attached.
+It rests on nothing that is recorded.
 $ jobos server task acme 2
    2  new      Ben Sample  Ben Sample  By Friday, please.
 

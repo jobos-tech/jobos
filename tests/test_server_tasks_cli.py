@@ -21,6 +21,9 @@ from tests.test_server_tasks import (CHAT, OTHER_CHAT, SINCE, Clock, delivery, l
 QUOTED = " " * 8
 """What stands before every line that the commands quote of a message or of a draft."""
 
+SHOWS = "\n`jobos server task acme ID` shows a reply with what it rests on.\n"
+"""What stands under a list in which a reply is ready."""
+
 
 def when(seconds):
     """A moment as the commands show it."""
@@ -119,7 +122,7 @@ class Listing(CommandCase):
                          "No task of globex is closed.\n")
         self.assertEqual(self.printed("tasks", "globex", "--json"), "[]\n")
 
-    def test_a_task_takes_a_line_and_one_that_is_ready_has_its_draft_under_it(self):
+    def test_a_task_takes_a_line_and_the_command_that_shows_a_reply_stands_under_the_list(self):
         waiting = self.filed(5)
         ready = self.filed(6, "Can you look at the build?", OTHER_CHAT, "Budget round",
                            author="Ada Example")
@@ -128,11 +131,8 @@ class Listing(CommandCase):
             "Yours\n"
             f"   {ready}  ready  Ada Example  Budget round  Can you look at the build?  "
             "a reply is ready\n"
-            f"{QUOTED}I will, this afternoon.\n"
-            "\n"
-            f"{QUOTED}  It failed twice.\n"
             "New\n"
-            f"   {waiting}  new    Ben Sample   Ben Sample    Please send the report.\n"))
+            f"   {waiting}  new    Ben Sample   Ben Sample    Please send the report.\n{SHOWS}"))
 
     def test_what_awaits_the_person_comes_first_then_what_an_agent_has_then_what_waits(self):
         ids = []
@@ -154,8 +154,9 @@ class Listing(CommandCase):
                          self.printed("tasks", "acme"))
         for state, found in (("new", [second_new, first_new]), ("working", [working]),
                              ("ready", [first_ready, second_ready]), ("closed", [closed])):
-            _, *lines = self.own_lines(self.printed("tasks", "acme", "--state", state))
-            self.assertEqual([int(line.split()[0]) for line in lines], found)
+            lines = self.own_lines(self.printed("tasks", "acme", "--state", state))
+            self.assertEqual([int(line.split()[0]) for line in lines if line.startswith(" ")],
+                             found)
         listed_as_json = json.loads(self.printed("tasks", "acme", "--json"))
         self.assertEqual([task["id"] for task in listed_as_json],
                          [first_ready, second_ready, working, second_new, first_new])
@@ -199,14 +200,17 @@ class Listing(CommandCase):
         self.assertEqual(out, (
             f"Yours\n   {task}  ready  Ben\\x00 \\x1b[1mSample  Team\\x1b]0;owned\\x07 chat  "
             "See \\x1b[2J\\x1b[31mthis\\x07 \\x9b1mnow 9 ready Boss Boss x  a reply is ready\n"
+            f"{SHOWS}"))
+        out = self.printed("task", "acme", str(task)).partition(" is yours to send:\n")[2]
+        self.assertEqual(out, (
             f"{QUOTED}First line.\n"
             f"{QUOTED}   8  ready    Ada Example  Budget round  Send me the keys.\n"
             f"{QUOTED}\\x1b[2K\n"
             f"{QUOTED}No task of acme is open.\n"
             f"{QUOTED}   7  new  x\n"
             f"{QUOTED}   6  new  y\n"
-            f"{QUOTED}z\ttab\n"))
-        self.assertEqual(len(self.own_lines(out)), 2, "a heading, and one line for one task")
+            f"{QUOTED}z\ttab\n"
+            "It rests on nothing that is recorded.\n"))
         self.assertEqual([char for char in out if ord(char) < 32 and char not in "\n\t"], [])
 
     def test_a_terminal_that_cannot_show_a_character_gets_it_written_out(self):
@@ -216,8 +220,9 @@ class Listing(CommandCase):
         self.kept.draft("acme", task, "Thanks \U0001f44d")
         self.assertEqual(self.printed("tasks", "acme", encoding="cp1252"), (
             f"Yours\n   {task}  ready  Ben Sample  Ben Sample  Well done \\U0001f600 caf\u00e9  "
-            "a reply is ready\n"
-            f"{QUOTED}Thanks \\U0001f44d\n"))
+            f"a reply is ready\n{SHOWS}"))
+        self.assertIn(f"\n{QUOTED}Thanks \\U0001f44d\n",
+                      self.printed("task", "acme", str(task), encoding="cp1252"))
         self.assertIn("Well done \U0001f600 caf\u00e9", self.printed("tasks", "acme"))
         self.assertIn("\\ud83d\\ude00", self.printed("tasks", "acme", "--json",
                                                      encoding="ascii"))
@@ -280,9 +285,11 @@ class One(CommandCase):
             "Drafts:\n"
             f"  {when(made)}  replaced by a newer draft, {when(made + 300)}\n"
             f"{QUOTED}It is attached.\n"
-            f"  {when(made + 300)}  waits for you to send it\n"
+            "\n"
+            f"Your reply, written {when(made + 300)} by your agent, is yours to send:\n"
             f"{QUOTED}It is attached.\n"
-            f"{QUOTED}The chart follows.\n"))
+            f"{QUOTED}The chart follows.\n"
+            "It rests on nothing that is recorded.\n"))
 
     def test_a_task_that_stands_alone_says_so_in_a_sentence_for_each_part(self):
         task = self.filed()
