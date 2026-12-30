@@ -9,7 +9,7 @@ from unittest import mock
 
 from jobos import mcp, paths, ring
 from jobos.hermes_plugin import evening, tools, work
-from jobos.server import text_engines, work_cut
+from jobos.server import digest, text_engines, work_cut
 from jobos.server import work as server_work
 from tests import work_plugin_case
 from tests.test_work_cli import CommandCase
@@ -303,6 +303,11 @@ class AsTheCommandPrintsIt(Case):
         self.forget("13:20", "15:05")
         self.assertIn("Counts whole, because not all of its words are read: ", self.same())
 
+    def test_what_the_recorder_left_out_is_named_so(self):
+        self.log_windows(left_out=("order",))
+        self.forget("09:00", "16:30")
+        self.assertIn("something that is not recorded was in front\n", self.same())
+
     def test_what_is_too_short(self):
         with self.store.transaction() as db:
             db.execute("DELETE FROM segments WHERE start >= ?", (at("11:40"),))
@@ -368,6 +373,7 @@ class AsTheCommandPrintsIt(Case):
                          (work_cut.NUMBERS.still, work_cut.NUMBERS.short, server_work.MOST_DAYS))
         for minutes in range(200):
             self.assertEqual(work._length(minutes), server_work.length(minutes))
+        self.assertEqual(work.LEFT_OUT, digest.LEFT_OUT)
 
 
 class AsTheCommandPrintsItForTwo(AsTheCommandPrintsIt):

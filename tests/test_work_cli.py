@@ -37,6 +37,21 @@ Not recorded: 09:48 to 09:56, 11:40 to 12:25
 Times are acme's clock, Region/City.
 """
 
+BY_THE_WINDOWS = """\
+  09:02 to 10:09 (59 min)  booking-rules.md, Editor, 29 min
+  10:09 to 10:25           Pull request 118: Exception for damaged goods, Browser, 8 min
+  10:25 to 11:00           a meeting: Weekly planning
+  11:00 to 11:40           booking-rules.md, Editor, 20 min
+  12:25 to 13:20           north-shelves.csv, Table, 37 min
+  13:20 to 13:45           Photographs of the shelves, Files, 13 min
+  13:45 to 13:54           Mail - user@example.com, Mail, 9 min
+  14:10 to 15:05           booking-rules.md, Editor, 20 min
+  15:05 to 15:48           user@testserver: ~, Terminal, 22 min
+  15:48 to 16:12           nightly-import.log, Terminal, 12 min
+  16:12 to 16:30           Re: Delivery note of Tuesday, Mail, 6 min
+""".splitlines()
+"""The stretches of the Tuesday where the log of the windows was kept."""
+
 
 class CommandCase(work_case.Case):
     """The command beside a server that has the records open."""
@@ -158,6 +173,30 @@ class ADay(CommandCase):
             "12:25 to 16:30",
             "Not recorded: 09:48 to 09:56, 11:40 to 12:25",
             *text_engines.standing({}, None, self.by).splitlines(), CLOCK])
+
+    def test_with_the_log_of_the_windows_each_says_what_was_in_front(self):
+        self.log_windows()
+        self.assertEqual(self.rows()[2:13], BY_THE_WINDOWS)
+
+    def test_where_nothing_reads_the_words_the_windows_make_the_day(self):
+        """It has the same parts as with every word, but for the break after the mail: nobody can
+        say whether somebody sat before that window until 14:10."""
+        self.forget("v", "09:00", "16:30")
+        self.there = False
+        self.log_windows()
+        mail = "Mail - user@example.com, Mail, 25 min"
+        self.assertEqual(self.rows(), [
+            "Tuesday 2026-03-10, acme: 6 h 35 min without a name.", "",
+            *BY_THE_WINDOWS[:6], f"  13:45 to 14:10           {mail}", *BY_THE_WINDOWS[7:], "",
+            "Nobody has named this day yet.",
+            "Counts whole, because not all of its words are read: 13:45 to 14:10",
+            "Not recorded: 09:48 to 09:56, 11:40 to 12:25",
+            *text_engines.standing({}, None, self.by).splitlines(), CLOCK])
+        self.log_windows(left_out=("order",))
+        [row] = [row for row in self.rows() if row.startswith("  13:45")]
+        self.assertEqual(row, "  13:45 to 14:10           something that is not recorded was in "
+                              "front")
+        self.assertFalse([row for row in self.rows() if "example.com" in row])
 
     def test_that_nothing_reads_is_said_where_something_is_not_read(self):
         """The recognizer can be gone since the words of this day were read. A meeting that waits

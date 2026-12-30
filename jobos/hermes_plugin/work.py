@@ -81,6 +81,10 @@ GAPS = {"still": "nothing changed on the screen", "not_recorded": "not recorded"
 SUMS = {"work": "Work", "no_work": "No work", "unnamed": "Without a name", "out": "In no piece"}
 """What the time of a day can be, by the server's word for it."""
 
+LEFT_OUT = "something that is not recorded was in front"
+"""What stands for time in which the recorder left something out at the person's word, as the server
+says it (`jobos.server.digest`)."""
+
 NOT_SAID = "(the daily pass did not say what this was)"
 
 HOW = (
@@ -280,6 +284,8 @@ class _Say:
                     f"a meeting, {one['meeting']}")
         elif one["head"]:
             what = _line(one["head"])
+        elif one.get("left_out"):
+            what = LEFT_OUT
         else:
             yet = " yet" if self.waits.intersection(one["clients"]) else ""
             what = {"unread": f"recorded, not read{yet}",

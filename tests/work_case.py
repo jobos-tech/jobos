@@ -536,7 +536,9 @@ def windows(client: str, first: str = "00:00", last: str = "24:00",
     named as in `WINDOWS`, it says no more than that something was left out."""
     def told(window: str) -> tuple:
         title = WINDOWS[window][0]
-        name = title.rpartition(" - ")[2]
+        before, _, name = title.rpartition(" - ")
+        if "@" in name:         # an address stands behind the name of the mail program
+            name = before
         return (None, None, None) if window in left_out else (name.lower(), name, title)
 
     changes, found = _changes(client), []

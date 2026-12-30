@@ -630,6 +630,10 @@ class States(Answered):
             loose("08:00-09:00", "booking-rules.md - Editor", words="in_part", checked=True),
             loose("09:00-10:00", words="failed", checked=True),
             loose("10:00-11:00", words="failed")]),
+        "2026-03-14": answer(unnamed=[
+            loose("08:00-09:00", "booking-rules.md, Editor, 48 min", words="unread", checked=True),
+            loose("09:00-09:20", words="unread", left_out=True),
+            loose("09:20-10:00", words="unread")], sentence=MISSING, unread=[[0, 1]]),
         "2026-03-12": answer([titled(LONG, span("08:00-18:05"))],
                              unnamed=[loose(f"{hour:02}:{minute:02}-{hour:02}:{minute + 10:02}",
                                             f"Window {hour}{minute}")
@@ -696,6 +700,21 @@ once you turn that on under Settings.""")
         self.assertEqual([one for one in self.seen["2026-03-13"]["all"] if "whole" in one],
                          [self.written("10:00-11:00 counts whole, because its words were not "
                                        "read.")])
+
+    def test_where_nothing_reads_the_words_the_log_of_the_windows_says_what_was_there(self):
+        self.day_is("2026-03-14", f"""
+            2 h 00 min without a name.
+            Each time opens its place in the Timeline.
+            The words of the screens are not read: {self.MISSING}
+            Without a name
+            2 h 00 min
+            08:00-09:00
+            booking-rules.md, Editor, 48 min
+            09:00-09:20
+            something that is not recorded was in front
+            09:20-10:00
+            Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
+once you turn that on under Settings.""")
 
     def test_where_nothing_reads_the_words_the_view_says_so_once(self):
         self.day_is("2026-03-02", f"""

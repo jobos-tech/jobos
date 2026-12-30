@@ -172,6 +172,19 @@ class ADay(Tuesday):
         self.assertEqual([call.args[2] for call in told.call_args_list], [12000, 0])
         self.assertTrue(all(one["rows"] for one in shown["unnamed"] if not one["meeting"]))
 
+    def test_by_the_log_a_stretch_is_told_by_the_windows_that_were_in_front(self):
+        self.log_windows("09:00", "10:20")
+        first, second, *_ = self.day(words=12000)["unnamed"]
+        self.assertEqual(first["head"], "booking-rules.md, Editor, 29 min")
+        self.assertEqual(first["rows"][:3], [
+            "  29 min  booking-rules.md, Editor", "  18 min  Stock booking rules, Wiki",
+            "  12 min  Re: Returns from last week, Mail"])
+        self.assertTrue(first["rows"][3].startswith("  + "), "what came on the screens")
+        self.assertEqual(second["head"], "Pull request 118: Exception for damaged goods, Browser, "
+                                         "6 min", "of sixteen minutes the log has eleven")
+        self.assertEqual([one["head"] for one in self.day()["unnamed"][3:]],
+                         work_case.heads()[3:], "the log has nothing of the rest")
+
     def test_the_last_moment_of_which_the_day_can_know(self):
         for now, until in ((at("11:00") + 0.7, at("11:00")), (at("24:00") + 5, at("24:00")),
                            (at("00:00") - 5, at("00:00"))):
@@ -557,6 +570,11 @@ class APiece(Tuesday):
     def test_the_last_stretch_of_a_meeting_has_the_title_of_its_record(self):
         planning = self.piece("Weekly round", "10:25 11:00")
         self.assertEqual(self.one(planning)["stopped"]["head"], "Weekly planning")
+
+    def test_by_the_log_it_is_the_window_that_was_there(self):
+        rules = self.piece(RULES, "14:10 15:05")
+        self.log_windows()
+        self.assertEqual(self.one(rules)["stopped"]["head"], "booking-rules.md, Editor, 20 min")
 
     def test_the_film_that_is_no_longer_kept(self):
         rules = self.piece(RULES, "14:10 15:05")

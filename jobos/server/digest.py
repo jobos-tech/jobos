@@ -56,7 +56,7 @@ import itertools
 import re
 import time
 from dataclasses import dataclass, field, replace
-from typing import Callable, Iterable, Iterator
+from typing import Callable, Iterable, Iterator, NamedTuple
 
 from jobos import ring
 from jobos.server import front, notes
@@ -92,10 +92,14 @@ NO_WORDS = "(no words)"
 """The title of a scene of which nothing says what was in front, and whose first picture has no
 row."""
 
+LEFT_OUT = "something that is not recorded was in front"
+"""What is said of time in which the recorder left something out at the person's word."""
+
 _BESIDE = re.compile(r"\s+[-\u2013\u2014|]\s+")
 """What stands between a title and the name of the application."""
 
 _DIGITS = re.compile(r"\d+")
+_NO_LETTER = re.compile(r"[\W\d_]+")
 _TIME_OF_DAY = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\d)")
 
 _TRANSCRIPTS = {"ready": "its transcript is ready",
@@ -150,11 +154,45 @@ class _Entry:
     told: dict[str, int] = field(default_factory=dict)
 
 
+class _Title(NamedTuple):
+    """What stood over a time in a stretch of work: the title of a scene, or that of a window by the
+    log, which has the `name` of its application beside it and not at its end."""
+
+    text: str
+    name: str | None = None
+
+    @property
+    def known(self) -> tuple[str, str | None]:
+        """By what it is known again."""
+        return _known(notes.compared(self.text)), self.name
+
+    @property
+    def window(self) -> tuple[str, str | None]:
+        """By what its window is known again, whose title can count the letters that are not read,
+        or the pages: digits and marks are nothing then. A scene has no more than its title."""
+        letters = "" if self.name is None else _NO_LETTER.sub("", notes.compared(self.text))
+        return (letters, self.name) if letters else self.known
+
+    def told(self, most: int) -> str:
+        """The title and the application in so many characters at most. The application stays whole
+        and the title gives way."""
+        room = most - len(self.name or "") - 2
+        if not (self.text and self.name) or room < 4:
+            return _cut(self.name or self.text or front.NAMELESS, most)
+        return f"{_cut(self.text, room)}, {self.name}"
+
+
+_NOTHING = (_Title(NO_WORDS), _Title(LEFT_OUT), _Title("", ""))
+"""What stands over a time by which nobody knows it again."""
+
+
 class _View:
-    """The pictures of one computer for `stretches`: `titled` has each with the title of its scene,
-    also those from the time around what was asked, because a scene can go on from there."""
+    """The pictures of one computer for `stretches`, and the windows of its log. `titled` has each
+    picture with the title of its scene, also those from the time around what was asked, because a
+    scene can go on from there."""
 
     def __init__(self, computer: dict):
+        self._windows = computer.get("windows") or []
         scenes = _scenes(sorted([*computer.get("around", ()), *computer["pictures"]],
                                 key=lambda picture: picture["from"]))
         self._desktop = _desktop(scenes)
@@ -171,13 +209,26 @@ class _View:
         return [row for row in rows if not _TIME_OF_DAY.search(row.text)] or rows
 
     def between(self, begins: float, ends: float) -> Iterator[tuple[dict, str, float]]:
-        """The pictures that stood there between two moments, each with its title and its seconds.
-        What reaches only some seconds into that time stood there before it began, and is left
-        out."""
+        """The pictures that stood there between two moments, each with its title and with the
+        seconds that go by it, because the log does not say what was in front (`_unnoted`). What
+        reaches only some seconds into that time stood there before it began, and is left out."""
         for picture, title in self.titled:
-            seconds = min(ends, picture["to"]) - max(begins, picture["from"])
-            if seconds > 0 and 2 * seconds >= min(60, picture["to"] - picture["from"]):
-                yield picture, title, seconds
+            first, last = max(begins, picture["from"]), min(ends, picture["to"])
+            if last > first and 2 * (last - first) >= min(60, picture["to"] - picture["from"]):
+                yield picture, title, self._unnoted(first, last)
+
+    def _unnoted(self, first: float, last: float) -> float:
+        """How many of these seconds the log does not have. The moments between two of its files are
+        not among them."""
+        noted = [(window["start"], window["until"])
+                 for window in front.during(self._windows, first, last)]
+        return sum(until - since for since, until in front.without(first, last, noted)
+                   if not noted or until - since > ring.LATE_SECONDS)
+
+    def in_front(self, begins: float, ends: float) -> Iterator[tuple[dict, float]]:
+        """The windows that were in front between two moments by the log, each with its seconds."""
+        for window in front.cut(front.during(self._windows, begins, ends), begins, ends):
+            yield window, window["until"] - window["start"]
 
 
 @dataclass
@@ -274,9 +325,14 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
     place the `head`, by which a person knows it again, and the `rows`, from which a reader can tell
     what was done.
 
-    The head is the title that stood there for the longest time, in `TITLE` characters at most. It
-    is None where no word stood on the screen, and of a meeting, whose record has a title that
-    somebody gave it.
+    The head is the title that stood there for the longest time, in `TITLE` characters at most. By
+    the log that is the window that was in front the longest, with its application and its minutes
+    (`offer.docx, Word, 48 min`), and where the log has nothing it is the title of a scene. It is
+    None where nothing is known, and of a meeting, whose record has a title that somebody gave it.
+
+    Where something was left out for half of the time or more, `left_out` is there and True, and
+    there is no head: a window from before or after would stand for that time. Of what was open
+    nothing is told.
 
     The rows begin with the titles and their minutes, the longest first. Then comes what stood on
     the screens, as `tell` has it: a row is told once in the whole day, in the stretch in which it
@@ -296,23 +352,64 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
             views.update(dict.fromkeys(own, _View(computer)))
     seen = [[(views[client], *one) for client, begins, ends in span["times"] if client in views
              for one in views[client].between(begins, ends)] for span in spans]
-    titles = [_lasting((title, seconds) for *_, title, seconds in those) for those in seen]
-    heads = [None if span["meeting"] else next(
-        (_cut(title, TITLE) for title, _ in own.values() if title != NO_WORDS), None)
-        for span, own in zip(spans, titles)]
+    windows = [[one for client, begins, ends in span["times"] if client in views
+                for one in views[client].in_front(begins, ends)] for span in spans]
+    titles = [_lasting([*((_Title(title), seconds) for *_, title, seconds in those if seconds),
+                        *((_titled(window), seconds) for window, seconds in its)])
+              for those, its in zip(seen, windows)]
+    stand = [_stands(span, own, its) for span, own, its in zip(spans, titles, windows)]
     if not (room and each):
-        return [{"head": head, "rows": []} for head in heads]
+        return [{**one, "rows": []} for one in stand]
     entries = [_Entry("", None, (False, 0), 0, 0,
                       [(picture, view.rows(picture)) for view, picture, *_ in those])
                for those in seen]
     _share([entries])
-    told = [([f"  {int(seconds + 30) // 60} min  {_cut(title, TITLE)}"
+    told = [([f"  {int(seconds + 30) // 60} min  {title.told(TITLE)}"
               for title, seconds in own.values() if seconds >= 30],
-             [row for row in entry.rows if _known(notes.compared(row.text)) not in own])
-            for entry, own in zip(entries, titles)]
+             _news(entry.rows, own, its)) for entry, own, its in zip(entries, titles, windows)]
     needs = [min(each, _length(first) + _length(row.told for row in rows)) for first, rows in told]
-    return [{"head": head, "rows": _within(got, *one)}
-            for head, one, got in zip(heads, told, _parts(needs, room))]
+    return [{**head, "rows": _within(got, *one)}
+            for head, one, got in zip(stand, told, _parts(needs, room))]
+
+
+def _titled(window: dict) -> _Title:
+    """What a window of the log stands for."""
+    if window["left_out"]:
+        return _Title(LEFT_OUT)
+    return _Title(_on_one_row(bare_title(window)), _on_one_row(window["name"] or ""))
+
+
+def _stands(span: dict, titles: dict[object, tuple[_Title, float]],
+            windows: list[tuple[dict, float]]) -> dict:
+    """The `head` of a stretch by what stood over it, the longest first, and `left_out`."""
+    if span["meeting"]:
+        return {"head": None}
+    left_out = sum(seconds for window, seconds in windows if window["left_out"])
+    if 2 * left_out >= sum(ends - begins for _, begins, ends in span["times"]):
+        return {"head": None, "left_out": True}
+    sums: dict[object, tuple[_Title, float]] = {}
+    for title, seconds in titles.values():
+        if title not in _NOTHING:
+            window = title.window
+            longest, before = sums.get(window, (title, 0.0))
+            sums[window] = longest, before + seconds
+    title, seconds = max(sums.values(), key=lambda one: one[1], default=(None, 0))
+    if title is None or title.name is None:
+        return {"head": title and _cut(title.text, TITLE)}
+    # That module imports this one, so it is looked up when it is needed.
+    from jobos.server.work import length
+
+    lasted = length(max(1, int(seconds + 30) // 60))
+    return {"head": f"{title.told(TITLE - len(lasted) - 2)}, {lasted}"}
+
+
+def _news(rows: list[_Row], titles: Iterable[tuple[str, str | None]],
+          windows: list[tuple[dict, float]]) -> list[_Row]:
+    """The rows that say more than the titles of a stretch, which are given as they are known
+    again. That of a window stands in its bar, with the name of the application behind it."""
+    said = {text for text, _ in titles}
+    said.update(_known(notes.compared(window["title"] or "")) for window, _ in windows)
+    return [row for row in rows if _known(notes.compared(row.text)) not in said]
 
 
 def bare_title(window: dict) -> str:
@@ -726,12 +823,13 @@ def _fitting(rows: list[str], room: int) -> int:
     return len(rows)
 
 
-def _lasting(titles: Iterable[tuple[str, float]]) -> dict[str, tuple[str, float]]:
-    """These titles by the text by which they are known again, each as it was first seen and with
-    all of its seconds, the longest first."""
-    found: dict[str, tuple[str, float]] = {}
+def _lasting(titles: Iterable[tuple[_Title, float]]
+             ) -> dict[tuple[str, str | None], tuple[_Title, float]]:
+    """These titles by what they are known again by, each as it was first seen and with all of its
+    seconds, the longest first."""
+    found: dict[tuple[str, str | None], tuple[_Title, float]] = {}
     for title, seconds in titles:
-        known = _known(notes.compared(title))
+        known = title.known
         first, before = found.get(known, (title, 0.0))
         found[known] = first, before + seconds
     return dict(sorted(found.items(), key=lambda one: -one[1][1]))

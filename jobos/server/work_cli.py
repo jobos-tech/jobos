@@ -24,7 +24,7 @@ import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import (clock, run, tasks_cli, text_cli, text_engines, text_search, work,
+from jobos.server import (clock, digest, run, tasks_cli, text_cli, text_engines, text_search, work,
                           work_cut, work_names)
 from jobos.server.refused import Refused
 from jobos.server.store import Store
@@ -295,6 +295,8 @@ def _what(stretch: dict, waits: bool) -> str:
                 f"a meeting, {stretch['meeting']}")
     elif stretch["head"]:
         what = tasks_cli._line(stretch["head"])
+    elif stretch.get("left_out"):
+        what = digest.LEFT_OUT
     else:
         what = {"unread": "recorded, not read yet" if waits else "recorded, not read",
                 "failed": "could not be read"}.get(stretch["words"], "no words on the screen")

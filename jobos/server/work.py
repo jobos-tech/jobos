@@ -484,7 +484,9 @@ class Work:
           whose it is, `text`, `writer` and `at`;
         - `unnamed`, the stretches that have no name. Each also has `meeting`, `words` (both as
           `work_cut.cut` has them), `left`, whether the daily pass was shown it and left it out,
-          `head`, one line that says what it was, and `rows` of its screens;
+          `head`, one line that says what it was, and `rows` of its screens. Where something was
+          left out of the recording for half of it or more, it has no head and `left_out`, which is
+          True (`digest.stretches`);
         - `small`, what the cut found too short for a stretch;
         - `out`, what somebody took out of every piece, as in `unnamed` but for `left`.
 
