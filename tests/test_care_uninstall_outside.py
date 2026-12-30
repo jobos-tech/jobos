@@ -345,7 +345,8 @@ class Application(Shared):
 
     RESETS = [["tccutil", "reset", "ScreenCapture", "tech.jobos.recorder"],
               ["tccutil", "reset", "Microphone", "tech.jobos.recorder"],
-              ["tccutil", "reset", "Accessibility", "tech.jobos.recorder"]]
+              ["tccutil", "reset", "Accessibility", "tech.jobos.recorder"],
+              ["tccutil", "reset", "AppleEvents", "tech.jobos.recorder"]]
     NOTES = ["defaults", "delete", "tech.jobos.recorder"]
 
     def setUp(self):
@@ -360,6 +361,11 @@ class Application(Shared):
                                   lambda: (self.home / "Applications", self.macs)),
                 mock.patch.object(macos, "allowed", self.opened.append)):
             self.enterContext(change)
+        self.runs_macos("27.2")
+
+    def runs_macos(self, release):
+        self.enterContext(mock.patch.object(uninstall.private_mac.platform, "mac_ver",
+                                            lambda: (release, ("", "", ""), "arm64")))
 
     def app(self, place=None, **more):
         return super().app(place or self.place, **more)
@@ -385,11 +391,18 @@ class Application(Shared):
             f"{self.place} is removed, and macOS was told to forget what it allowed it.",
             f"What was left of a build of the application is removed from {self.place.parent}."]))
 
+    def test_macos_27_3_forgets_the_permission_for_single_applications_too(self):
+        """`Accessibility` leaves that one in force there, and an older `tccutil` ends with an error
+        where it does not know the word."""
+        self.runs_macos("27.3.1")
+        self.app()
+        self.step()
+        one = ["tccutil", "reset", "AccessibilityPerTarget", "tech.jobos.recorder"]
+        self.assertEqual(self.made(), [[*words, True] for words in (*self.RESETS, one, self.NOTES)])
+
     def test_where_macos_does_not_forget_the_application_stays(self):
-        self.enterContext(mock.patch.object(uninstall.private_mac.platform, "mac_ver",
-                                            lambda: ("27.2", ("", "", ""), "arm64")))
         for refused in ("tccutil reset ScreenCapture", "tccutil reset Microphone",
-                        "tccutil reset Accessibility"):
+                        "tccutil reset Accessibility", "tccutil reset AppleEvents"):
             with self.subTest(refused=refused), mock.patch.dict(os.environ, {
                     "FAKE_REFUSES": refused, "FAKE_REFUSAL": "tccutil: Failed to reset."}):
                 self.app()
@@ -401,7 +414,7 @@ class Application(Shared):
                     f"`{refused} tech.jobos.recorder` failed: tccutil: Failed to reset. In System "
                     "Settings, under Privacy & Security, select JobOS in the lists of Screen & "
                     "System Audio Recording, of Microphone and of Device Control and Data Access "
-                    "and press the minus sign, then "
+                    "and press the minus sign, and turn its switches under Automation off. Then "
                     f"`{uninstall._by_hand(self.place, whole=True)}` removes it."])
         self.assertEqual(self.calls("defaults"), [])
         self.programs -= {"tccutil"}
@@ -576,8 +589,9 @@ class Application(Shared):
         said = (f"What macOS allows JobOS's application, and what that has noted, stays, because "
                 f"{other} has the same identifier. `tccutil reset ScreenCapture "
                 "tech.jobos.recorder`, `tccutil reset Microphone tech.jobos.recorder`, `tccutil "
-                "reset Accessibility tech.jobos.recorder` and `defaults delete "
-                "tech.jobos.recorder` take it back from each of them.")
+                "reset Accessibility tech.jobos.recorder`, `tccutil reset AppleEvents "
+                "tech.jobos.recorder` and `defaults delete tech.jobos.recorder` take it back from "
+                "each of them.")
         plan = uninstall.look(self.dirs)
         self.assertIn(said, plan.notes)
         self.assertEqual([thing.what for thing in plan.removed], ["the application JobOS.app"])
@@ -590,7 +604,7 @@ class Application(Shared):
         self.app(other, identifier="com.example.another")
         self.assertNotIn("What macOS allows", str(uninstall.look(self.dirs).notes))
         self.step()
-        self.assertEqual(len(self.made()), 4)
+        self.assertEqual(len(self.made()), len(self.RESETS) + 1)
 
     @unittest.skipUnless(os.name == "posix", "makes links")
     def test_what_a_link_in_the_application_leads_to_tells_nothing(self):

@@ -2324,12 +2324,20 @@ IDENTIFIER = "tech.jobos.recorder"
 """By which macOS knows the helper application."""
 
 
-FORGET = (("tccutil", "reset", "ScreenCapture", IDENTIFIER),
-          ("tccutil", "reset", "Microphone", IDENTIFIER),
-          ("tccutil", "reset", "Accessibility", IDENTIFIER))
-"""What has macOS forget which permissions it gave the helper application. Without the identifier,
-or with an empty one in its place, `tccutil` takes the permission from every application of the
-account."""
+
+def _forget() -> list[tuple[str, ...]]:
+    """What has macOS forget which permissions it gave the helper application. Without the
+    identifier, or with an empty one in its place, `tccutil` takes the permission from every
+    application of the account.
+
+    From 27.3 on macOS has a word of its own for a permission that counts for single applications,
+    as JobOS asks for Safari's (`private_mac.OVERRIDE`). `Accessibility` leaves that one in force, and
+    an older `tccutil` does not know the new word."""
+    services = ["ScreenCapture", "Microphone", "Accessibility", "AppleEvents"]
+    if private_mac.permission() is private_mac.OVERRIDE:
+        services.append("AccessibilityPerTarget")
+    return [("tccutil", "reset", service, IDENTIFIER) for service in services]
+
 
 FORGET_NOTES = ("defaults", "delete", IDENTIFIER)
 """What removes the application's own preferences, in which it notes that it has asked before."""
@@ -2471,7 +2479,7 @@ def _allowed_still(settings: dict | None) -> list[str]:
     others = _of_jobos(settings) if _application() else []
     if not others:
         return []
-    lines = _and(f"`{' '.join(words)}`" for words in (*FORGET, FORGET_NOTES))
+    lines = _and(f"`{' '.join(words)}`" for words in (*_forget(), FORGET_NOTES))
     return [f"What macOS allows JobOS's application, and what that has noted, stays, because "
             f"{_and(map(str, others))} {'has' if len(others) == 1 else 'have'} the same "
             f"identifier. {lines} take it back from each of them."]
@@ -3793,15 +3801,16 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
     if application is not None and not kept:
         # macOS knows the identifier of an application only once it has opened the application.
         macos.allowed(str(application / macos.PROGRAM))
-        refused = _refusals(*FORGET)
+        refused = _refusals(*_forget())
         if refused:
             report.left.append(
                 _sentence(f"{application} stays, because macOS did not forget what it allowed it: "
                           f"{refused}")
                 + " In System Settings, under Privacy & Security, select JobOS in the lists of "
                   "Screen & System Audio Recording, of Microphone and of "
-                f"{private_mac.permission().name} and press the minus sign, "
-                f"then `{_by_hand(application, whole=True)}` removes it.")
+                f"{private_mac.permission().name} and press the minus sign, and turn its switches "
+                "under Automation off. "
+                f"Then `{_by_hand(application, whole=True)}` removes it.")
             application = None
     if application is not None:
         notes = "" if kept else _refusals(FORGET_NOTES)

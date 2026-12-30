@@ -307,17 +307,22 @@ permissions and has removed the note that the application has asked before. It t
 `~/Applications`, where `jobos client helper build` puts it, and names any other. The application
 stays as long as another copy of JobOS on the account starts at login or runs. Where another
 application has JobOS's identifier, macOS is not asked to forget, because it would take the
-permissions from both. The command then gives the four lines below. The certificate with which
-JobOS signs the application goes with JobOS's working files, also where the application stays.
+permissions from both. The command then gives the lines below. The certificate with which JobOS
+signs the application goes with JobOS's working files, also where the application stays.
 
-By hand, run these four while the application is still there, because macOS looks it up:
+By hand, run these while the application is still there, because macOS looks it up:
 
 ```
 tccutil reset ScreenCapture tech.jobos.recorder
 tccutil reset Microphone tech.jobos.recorder
 tccutil reset Accessibility tech.jobos.recorder
+tccutil reset AppleEvents tech.jobos.recorder
+tccutil reset AccessibilityPerTarget tech.jobos.recorder
 defaults delete tech.jobos.recorder
 ```
+
+The fifth is for macOS 27.3 and later, which keeps the permission for single applications apart: the
+third leaves that one in force. An older macOS does not know the word.
 
 Write the identifier into each of them: without it `tccutil` takes the permission from every
 application of the account. Then delete the application, `~/Applications/JobOS.app`, if it is

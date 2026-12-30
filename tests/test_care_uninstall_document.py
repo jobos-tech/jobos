@@ -5,6 +5,7 @@ import re
 import shlex
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import cli, uninstall
 from jobos.client import deletions, leaving
@@ -51,8 +52,9 @@ class Document(unittest.TestCase):
 
     def test_the_lines_that_have_a_mac_forget_are_those_of_the_command(self):
         lines = re.findall(r"(?ms)^```\n(.*?)^```$", self.of_the_helper)[0].splitlines()
-        self.assertEqual([tuple(shlex.split(line)) for line in lines],
-                         [*uninstall.FORGET, uninstall.FORGET_NOTES])
+        with mock.patch.object(uninstall.private_mac.platform, "mac_ver", lambda: ("27.3",)):
+            self.assertEqual([tuple(shlex.split(line)) for line in lines],
+                             [*uninstall._forget(), uninstall.FORGET_NOTES])
 
     def test_what_was_seen_of_the_application_and_the_certificate_on_a_mac(self):
         text = flat(self.of_the_helper)
