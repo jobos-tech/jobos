@@ -26,7 +26,8 @@ from jobos.client.recorder.front_x11 import Bus
 
 LIST = "org.gnome.Shell", "/tech/jobos/Windows", "tech.jobos.Windows1", "List"
 """Whom the question goes to, the object, its interface and the method, as the extension has them.
-Its answer is a text: a list of the windows in JSON, from front to back."""
+Its answer is a text in JSON: under `windows` a list of them from front to back, and under `idle`
+for how many seconds nobody has touched a key or the mouse, where the desktop knows that."""
 
 ABSENT = "the extension of GNOME that JobOS brings gives no answer"
 """How the reason begins with which a look fails."""
@@ -63,6 +64,9 @@ class Desktop:
     def __init__(self) -> None:
         self.bus = Bus(ANSWER_SECONDS)
         self.known: dict[int, float] = {}       # since when a look knows each window, seen or not
+        self.idle: float | None = None
+        """For how many seconds nobody had touched a key or the mouse at the last look. None where
+        the desktop did not tell it."""
 
     def close(self) -> None:
         self.bus.close()
@@ -77,16 +81,21 @@ class Desktop:
     def windows(self) -> list[Shown]:
         """What is known of each window, once each."""
         with self.bus.lock:
+            self.idle = None
             said = self.ask()
             now = time.monotonic()
             try:
-                self.known = {one["id"]: self.known.get(one["id"], now) for one in said}
-                return [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS)
-                        for one in said]
+                there = said["windows"]
+                self.known = {one["id"]: self.known.get(one["id"], now) for one in there}
+                found = [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS)
+                         for one in there]
+                idle = said.get("idle")
             except (LookupError, TypeError, ValueError, AttributeError) as error:
                 raise OSError(f"{ABSENT} that can be read") from error
+            self.idle = idle if isinstance(idle, (int, float)) else None
+            return found
 
-    def ask(self) -> list:
+    def ask(self) -> dict:
         """The answer of the extension."""
         try:
             if self.bus.socket is None:

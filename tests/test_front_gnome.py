@@ -26,6 +26,11 @@ def window(*apps, number=1, name="", title="a title", box=PLACE, shows=True, cop
             "box": list(box), "shows": shows, "copied": copied, "front": front}
 
 
+def told(*windows, **more):
+    """The whole answer of the extension."""
+    return json.dumps({"windows": windows, **more})
+
+
 @unittest.skipUnless(sys.platform == "linux", "GNOME is a desktop of Linux")
 class Case(unittest.TestCase):
     def setUp(self):
@@ -43,8 +48,8 @@ class Case(unittest.TestCase):
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.address
         return bus
 
-    def look(self, *windows):
-        self.bus.windows = json.dumps(windows)
+    def look(self, *windows, **more):
+        self.bus.windows = told(*windows, **more)
         return self.desktop.look()
 
     def left_out(self, listed, *windows, screens=SCREEN):
@@ -121,7 +126,7 @@ class Names(Case):
         self.assertEqual(self.apps("window:12"), [("", "", False)])
 
     def test_a_window_of_which_nothing_is_said_is_there_without_a_name(self):
-        self.bus.windows = json.dumps([{**window(), "title": None}])
+        self.bus.windows = told({**window(), "title": None})
         self.assertEqual(self.desktop.look(),
                          [front.Window("", "", "", tuple(PLACE), False, False)])
 
@@ -135,6 +140,31 @@ class Names(Case):
             self.assertEqual(len(self.left_out(listed, window(*apps))), 1, apps)
 
 
+class Idle(Case):
+    """How long nobody has touched a key or the mouse comes with each look."""
+
+    def test_it_is_that_of_the_last_look(self):
+        self.assertIsNone(self.desktop.idle)
+        for seconds in (0, 12.5, 7200):
+            self.look(window("editor"), idle=seconds)
+            self.assertEqual(self.desktop.idle, seconds)
+
+    def test_without_it_nobody_knows(self):
+        for more in ({}, {"idle": None}, {"idle": "long"}, {"idle": [3]}):
+            with self.subTest(more):
+                self.look(idle=3)
+                self.look(window("editor"), **more)
+                self.assertIsNone(self.desktop.idle)
+
+    def test_a_look_that_fails_does_not_leave_the_one_before_it(self):
+        self.look(idle=3)
+        for said in (OSError("it broke"), told("x", idle=4)):
+            self.bus.windows = said
+            self.assertRaises(OSError, self.desktop.look)
+            self.assertIsNone(self.desktop.idle)
+            self.look(idle=3)
+
+
 class NoAnswer(Case):
     def fails(self):
         with self.assertRaises(OSError) as caught:
@@ -143,29 +173,29 @@ class NoAnswer(Case):
         return str(caught.exception)
 
     def test_an_extension_that_answers_is_there(self):
-        self.bus.windows = "[]"
+        self.bus.windows = told()
         self.assertTrue(front_gnome.there())
 
     def test_without_the_extension_the_look_says_so(self):
         self.assertEqual(self.fails(), front_gnome.ABSENT + ": No such object")
-        self.bus.windows = "[]"         # it can come later, with the next login
+        self.bus.windows = told()       # it can come later, with the next login
         self.assertEqual(self.desktop.look(), [])
 
     def test_without_a_session_bus_the_look_says_so(self):
         self.bus.close()
         self.assertIn(front_gnome.ABSENT, self.fails())
-        self.new_bus().windows = "[]"
+        self.new_bus().windows = told()
         self.assertEqual(self.desktop.look(), [])
 
     def test_an_answer_that_cannot_be_read_is_none(self):
-        for said in ("", "{", "7", "null", '["x"]', "[{}]", json.dumps([{**window(), "box": [1]}]),
-                     json.dumps([{**window(), "box": None}])):
+        for said in ("", "{", "7", "null", "[]", "{}", '{"windows": 7}', told("x"), told({}),
+                     told({**window(), "box": [1]}), told({**window(), "box": None})):
             with self.subTest(said):
                 self.bus.windows = said
                 self.assertIn(front_gnome.ABSENT, self.fails())
 
     def test_a_shell_that_is_busy_gets_a_second_and_the_next_look_asks_anew(self):
-        self.bus.windows, self.bus.silent = "[]", True
+        self.bus.windows, self.bus.silent = told(), True
         began = time.monotonic()
         self.assertRaises(OSError, self.desktop.look)
         self.assertTrue(0.9 < time.monotonic() - began < 5)
@@ -174,7 +204,7 @@ class NoAnswer(Case):
         self.assertEqual(len(self.bus.clients), 2)
 
     def test_two_threads_look_at_once(self):
-        self.bus.windows = json.dumps([window("editor")])
+        self.bus.windows = told(window("editor"))
         found = []
         threads = [threading.Thread(target=lambda: found.extend(
             self.desktop.look()[0].app for _ in range(60))) for _ in range(3)]
@@ -201,15 +231,15 @@ class WithTheJudge(Case):
         files.write_json(self.directory / "list.json", {"apps": ["vault"], "titles": []})
 
     def test_a_listed_window_and_an_extension_that_fails_both_hold_a_picture_back(self):
-        self.bus.windows = json.dumps([window("editor")])
+        self.bus.windows = told(window("editor"))
         judge = front.Judge(self.desktop.look, SCREEN, self.directory,
                             gone_seconds=front_gnome.GONE_SECONDS)
         self.addCleanup(judge.close)
         self.assertTrue(judge.allows(time.monotonic()))
-        for said in (json.dumps([window("editor"), window("vault")]), OSError("it broke")):
+        for said in (told(window("editor"), window("vault")), OSError("it broke")):
             self.bus.windows = said
             self.assertFalse(judge.allows(time.monotonic()))
-            self.bus.windows = json.dumps([window("editor")])
+            self.bus.windows = told(window("editor"))
             deadline = time.monotonic() + 10
             while not judge.allows(time.monotonic()) and time.monotonic() < deadline:
                 time.sleep(0.02)

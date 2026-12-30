@@ -49,7 +49,8 @@ const Meta = {WindowType: {NORMAL: 0, DESKTOP: 1, DOCK: 2, DIALOG: 3}};
 const Shell = {WindowTracker: {get_default: () => ({get_window_app: window => window.app})}};
 class Extension {}
 const display = {focus_window: null};
-const global = {display, get_window_actors: () => [...windows].reverse()};
+const backend = {get_core_idle_monitor: () => ({get_idletime: () => 12500})};
+const global = {display, backend, get_window_actors: () => [...windows].reverse()};
 
 function surface(known = {}) {
     return {is_mapped: () => known.mapped ?? true, get_children: () => known.parts ?? [],
@@ -74,7 +75,7 @@ function ask(sender) {
     const got = {};
     exported.object.ListAsync([], {
         get_sender: () => sender,
-        return_value: given => { got.type = given.type; got.windows = JSON.parse(given.value[0]); },
+        return_value: ({type, value}) => Object.assign(got, {type}, JSON.parse(value[0])),
         return_dbus_error: (name, text) => { got.name = name; got.error = text; },
     });
     return got;
@@ -122,6 +123,15 @@ display.focus_window = desk.meta_window;
 said.desktop = ask(jobos).windows.map(one => one.front);
 display.focus_window = null;
 said.nothing = ask(jobos).windows.map(one => one.front);
+
+windows = [main];
+said.idle = [];
+for (const say of [() => ({get_idletime: () => 12500}), () => ({get_idletime: () => 0}), () => ({}),
+    () => null, undefined, () => { throw new Error('no monitor'); }]) {
+    backend.get_core_idle_monitor = say;
+    const {windows: found, idle} = ask(jobos);
+    said.idle.push([found.length, idle ?? null]);
+}
 
 windows = [main, {}];
 said.broken = ask(jobos);
@@ -238,6 +248,11 @@ class Answers(unittest.TestCase):
     def test_the_desktop_itself_is_not_in_front(self):
         self.assertEqual(self.said["desktop"], [False] * 3)
         self.assertEqual(self.said["nothing"], [False] * 3)
+
+    def test_it_says_for_how_many_seconds_nobody_has_touched_a_key_or_the_mouse(self):
+        """Where the compositor does not tell that, the windows are told all the same."""
+        self.assertEqual(self.said["windows"]["idle"], 12.5)
+        self.assertEqual(self.said["idle"], [[1, 12.5], [1, 0], *[[1, None]] * 4])
 
     def test_a_window_of_which_it_cannot_tell_makes_the_whole_answer_an_error(self):
         """Without it a password manager could be missing from the list and nobody would know."""

@@ -43,6 +43,16 @@ function tell(actor) {
     };
 }
 
+// For how many seconds nobody has touched a key or the mouse. Where the compositor does not say it,
+// the answer has nothing of it, and has the windows all the same.
+function idle() {
+    try {
+        return global.backend.get_core_idle_monitor().get_idletime() / 1000;
+    } catch {
+        return undefined;
+    }
+}
+
 export default class JobOS extends Extension {
     enable() {
         this._programs = new Map();     // by its name on the bus, whether a program is JobOS
@@ -93,7 +103,8 @@ export default class JobOS extends Extension {
             if (!isJobOS)
                 throw new Error('this list is for JobOS alone');
             const windows = global.get_window_actors().reverse().map(tell);
-            call.return_value(new GLib.Variant('(s)', [JSON.stringify(windows)]));
+            const told = JSON.stringify({windows, idle: idle()});
+            call.return_value(new GLib.Variant('(s)', [told]));
         } catch (error) {
             call.return_dbus_error('tech.jobos.Error', error.message);
         }
