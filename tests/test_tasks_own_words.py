@@ -189,6 +189,57 @@ class WithAQuote(WritingCase):
         self.assertIsNone(matching.quoted({"text": "Yes", "quote": COUNT}, asked))
 
 
+class ReadBeforeTheQuestion(WritingCase):
+    """A pass reached the end of a chat alone, and a later one brings what stood before it."""
+
+    def test_an_answer_that_quotes_it_settles_it(self):
+        self.deliver(read(own(9, "No, it did not.", quote=QUOTE), complete=False))
+        answer = self.deliver(read(said(5, COUNT), said(6, INVOICE)))
+        self.assertEqual((answer["filed"], answer["closed"]), (2, 1))
+        self.assertEqual(self.stands(5, 6), [("closed", "answered"), ("new", None)],
+                         "to what he does not quote he said nothing")
+
+    def test_his_own_words_set_it_aside_in_a_chat_of_two(self):
+        self.deliver(read(own(9, "sure, later today")))
+        self.assertEqual(self.deliver(read(said(5, COUNT)))["closed"], 0)
+        self.assertEqual(self.stands(5), [("aside", "own_words")])
+        self.assertEqual(self.task(5)["own"]["text"], "sure, later today")
+
+    def test_in_a_group_it_is_for_whom_he_wrote_to(self):
+        ada = {"author": "Ada Example"}
+        self.group(said(8, "Is the plan ready, User Name?", **ada), own(9, "sure"))
+        self.group(said(5, f"User Name, {COUNT}"), said(6, f"User Name, {INVOICE}", **ada))
+        self.assertEqual(self.stands(8, 5, 6), [("aside", "own_words"), ("new", None),
+                                                ("aside", "own_words")])
+
+    def test_what_he_wrote_before_it_is_no_answer(self):
+        self.deliver(read(own(4, "sure")))
+        self.deliver(read(said(5, COUNT)))
+        self.assertEqual(self.stands(5), [("new", None)])
+
+    def test_a_draft_that_he_sent_answered_its_own_task(self):
+        words = "The returns are counted apart from Monday on."
+        self.drafted(7, words)
+        self.deliver(read(own(60_000, words)))
+        self.deliver(read(said(5, INVOICE)))
+        self.assertEqual(self.stands(7, 5), [("closed", "sent"), ("new", None)])
+
+    def test_one_that_is_gone_answers_nothing(self):
+        self.deliver(read(own(9, "sure")))
+        self.deliver(read({**own(9, ""), "author": "", "gone": True}))
+        self.deliver(read(said(5, COUNT)))
+        self.assertEqual(self.stands(5), [("new", None)])
+
+    def test_no_other_task_is_judged_again(self):
+        """The person's agent found that an answer was none, which is no word of the person's."""
+        self.deliver(read(said(5, COUNT), own(9, "sure")))
+        with self.tasks._write() as db:
+            self.tasks.take(db, db.execute("SELECT * FROM tasks").fetchone(), self.clock.now,
+                            "program", keep=False)
+        self.deliver(read(said(6, INVOICE)))
+        self.assertEqual(self.stands(5, 6), [("yours", None), ("aside", "own_words")])
+
+
 class WhatStays(WritingCase):
     def test_what_he_brought_back_no_later_message_takes_away(self):
         self.deliver(read(said(5, COUNT), own(6, "sure")))
@@ -556,8 +607,8 @@ class ByAnIndex(WritingCase):
             listening = Listening(self.connection)
             self.tasks = Tasks(listening, threading.RLock(), self.clock, matching.answered)
             self.deliver(read(said(5 + times, INVOICE, quote=quote), kind="group"))
-            self.assertEqual(sum("AND own = 1" in statement for statement, _ in listening.asked),
-                             times)
+            self.assertEqual(sum(statement.startswith("SELECT text FROM messages")
+                                 for statement, _ in listening.asked), times)
 
 
 class ThePlan(WritingCase):

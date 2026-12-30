@@ -691,7 +691,7 @@ class Tasks:
                      "named": addressing.mentions(message["mentions"], chat["names"])
                      if message["mentions"] else None} for message in read["messages"]]
         told = [(message, self._store(db, key, message, at)) for message in messages]
-        filed = closed = 0
+        filed, closed, made = 0, 0, {}
         for message, was in sorted(told, key=lambda pair: pair[0]["id"]):
             if was == "gone":
                 closed += self._gone(db, key, message["id"], at)
@@ -700,10 +700,14 @@ class Tasks:
                     closed += self._offer(db, key, chat, message, at)
             elif was == "new":
                 self._heard(db, job, message, at)
-                filed += self._version(db, key, chat, message, 1, at) is not None
+                number = self._version(db, key, chat, message, 1, at)
+                if number is not None:
+                    made[number] = message["id"]
             elif was == "edited":
                 counts = self._edited(db, key, chat, message, at)
                 filed, closed = filed + counts[0], closed + counts[1]
+        if made:
+            closed += self._answered_before(db, key, chat, made, at)
         # The reader is told both with its next plan: how long ago a conversation had its
         # turn decides whose turn it is, and its newest stored message is how far the server
         # knows it. A conversation had its turn when the pass that read it began, which is
@@ -713,7 +717,7 @@ class Tasks:
                    "SELECT MAX(id) FROM messages WHERE job = ? AND source = ? "
                    "AND conversation = ?), '') WHERE job = ? AND source = ? AND id = ?",
                    (at - delivery["seconds"], *key, *key))
-        return filed, closed
+        return filed + len(made), closed
 
     def _lost(self, db, reader: tuple, read: dict, at: float) -> None:
         """Keep it as an event where the person had marked a conversation unread, a read took
@@ -744,11 +748,7 @@ class Tasks:
         title = db.execute("SELECT title FROM conversations WHERE job = ? AND source = ? "
                            "AND id = ?", key).fetchone()
         drafts = db.execute(_DRAFTS, (job, source)).fetchall()
-        others = db.execute("SELECT id, text FROM messages WHERE job = ? AND source = ? "
-                            "AND waiting = 0 "
-                            "AND conversation = ? AND id != ? ORDER BY id DESC LIMIT ?",
-                            (*key, message["id"], OTHERS)).fetchall()
-        others = [{"id": other["id"], "text": other["text"]} for other in reversed(others)]
+        others = self._beside(db, key, message)
         answer = self._answered(
             {"conversation": conversation, "title": title["title"], "id": message["id"],
              "sent": message["sent"], "text": message["text"], "quote": message["quote"]},
@@ -767,6 +767,31 @@ class Tasks:
         task = db.execute("SELECT * FROM tasks WHERE id = ?", (named[0]["task"],)).fetchone()
         return self._settle(db, task, "answered" if answer["how"] == "quoted" else "sent", at)
 
+    def _beside(self, db, key: tuple, message: Any) -> list[dict]:
+        """The newest messages of a conversation but this one, the oldest first. A quote is held
+        against them, because it can show the beginning of several."""
+        others = db.execute("SELECT id, text FROM messages WHERE job = ? AND source = ? "
+                            "AND waiting = 0 "
+                            "AND conversation = ? AND id != ? ORDER BY id DESC LIMIT ?",
+                            (*key, message["id"], OTHERS)).fetchall()
+        return [{"id": other["id"], "text": other["text"]} for other in reversed(others)]
+
+    def _answered_before(self, db, key: tuple, chat: dict, made: dict[int, str],
+                         at: float) -> int:
+        """Take what the person wrote to the tasks that were filed just now for messages from before
+        it. A conversation is read from its end, and a later pass can bring what one did not reach:
+        an answer is known then before what it answers. `made` has the message of each of these
+        tasks. A message that carried a draft was the answer to the task of that. -> how many tasks
+        that closed."""
+        wrote = db.execute("SELECT * FROM messages m WHERE job = ? AND source = ? "
+                           "AND conversation = ? AND id > ? AND own = 1 AND waiting = 0 "
+                           "AND gone_at IS NULL AND NOT EXISTS (SELECT 1 FROM drafts "
+                           "WHERE job = m.job AND source = m.source AND sent_in = m.conversation "
+                           "AND sent_message = m.id) ORDER BY id",
+                           (*key, min(made.values()))).fetchall()
+        return sum(self._own_words(db, key, chat, message, self._beside(db, key, message), at, made)
+                   for message in wrote)
+
     def _settle(self, db, task: sqlite3.Row, why: str, at: float) -> int:
         """End what the person had to answer in a task. -> 1 if that closed it, else 0.
 
@@ -783,8 +808,8 @@ class Tasks:
             return 1
         return 0
 
-    def _own_words(self, db, key: tuple, chat: dict, message: dict, others: list,
-                   at: float) -> int:
+    def _own_words(self, db, key: tuple, chat: dict, message: Any, others: list, at: float,
+                   only: Collection[int] | None = None) -> int:
         """Take a message of the person's own that is no draft to the tasks that it can be the
         answer to: those of messages before it in its conversation. -> how many tasks that
         closed.
@@ -794,7 +819,8 @@ class Tasks:
         whom it quotes, or who wrote directly before it where it quotes nobody. Those are set
         aside, and name the message. None of it touches a task in which the person waits for
         somebody else, or one that they brought back. A task that is part of another one goes
-        with that one, unless the message quotes it.
+        with that one, unless the message quotes it. With `only` it touches none but the tasks of
+        these numbers.
         """
         tasks = db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
                            "AND conversation = ? AND message < ? "
@@ -802,6 +828,8 @@ class Tasks:
                            (*key, message["id"])).fetchall()
         asked = [{"id": task["message"], "text": task["text"]} for task in tasks]
         quoted = matching.quoted(message, asked, others)
+        if only is not None:
+            tasks = [task for task in tasks if task["id"] in only]
         if quoted is not None:
             return sum(self._settle(db, task, "answered", at) for task in tasks
                        if task["message"] == quoted)
