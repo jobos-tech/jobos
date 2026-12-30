@@ -904,8 +904,8 @@ class Writer:
         # although the present one is not over: the capture module asks for it here.
         self.renew = False
         # The same for a new file alone. The recorder asks for it where the others in a call have
-        # fallen silent (`Ring.listen`) and for the first film (`Ring.first_film`), and a feeder
-        # that can go on does.
+        # fallen silent (`Ring.listen`) and where somebody waits for the film
+        # (`Ring.close_on_request`), and a feeder that can go on does.
         self.cut = False
         # The programs of the next file while they have no picture for it and the present file goes
         # on, until when it does (`_next_file`), and what `started_at` and `segment_started_at`

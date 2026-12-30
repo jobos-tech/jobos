@@ -86,11 +86,12 @@ and it does not ask the system for them. JobOS says nowhere how much somebody ty
 somebody was.
 
 The log goes to your server with the report that the recorder makes each minute, after the
-recordings, and is deleted on this computer then. Until the server has taken it, it lies in files
-with names like `w-20260314T101500.jsonl` in the directory `front` of JobOS's state directory, which
-is closed to the other accounts of the computer. A server that is older than the log does not take
-it, and `jobos client status` says so. What no server has taken within 30 days is deleted, and so is
-what is left when the computer leaves the job or is paired for another one.
+recordings, or at once where an agent is asked about the last minutes. What is complete is deleted
+on this computer then. Until the server has taken it, it lies in files with names like
+`w-20260314T101500.jsonl` in the directory `front` of JobOS's state directory, which is closed to
+the other accounts of the computer. A server that is older than the log does not take it, and `jobos
+client status` says so. What no server has taken within 30 days is deleted, and so is what is left
+when the computer leaves the job or is paired for another one.
 
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps

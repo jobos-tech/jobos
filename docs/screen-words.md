@@ -85,10 +85,11 @@ The server reads one recording at a time, the newest first, in a process of its 
 priority. Of each it first reads five pictures at most, and the others once no recording waits for
 that. After each picture it rests, so that the reading takes a quarter of one processor, or what
 `share` says. That is an aim and no bound: while a picture is read, one processor is busy. So the
-words can come some minutes after their recording, and later on a busy computer. What began longer
-ago than `back_days` says is not read any more. Reading also needs room on the disk of the `state`
-directory, 0.2 gigabytes beside those that `min_free_gb` keeps free, and waits while that is
-missing.
+words can come some minutes after their recording, and later on a busy computer. A recording for
+which an agent waits, because it is asked about the last minutes, goes before all others and is read
+without the rests, which are taken afterward. What began longer ago than `back_days` says is not
+read any more. Reading also needs room on the disk of the `state` directory, 0.2 gigabytes beside
+those that `min_free_gb` keeps free, and waits while that is missing.
 
 Not every moment is read. The server looks at one picture for every five seconds of a recording and
 reads those that show something new, up to 20 of a recording. A screen that never stands still, as

@@ -65,7 +65,8 @@ class TheGuide(Case):
 
     def test_with_how_many_sentences_a_chat_begins(self):
         """The guide counts them, and says what each of them is about."""
-        always = " ".join((section.INFORMATION, section.CLOCK, section.PASS, section.REPLY))
+        always = " ".join((section.INFORMATION, section.CLOCK, section.NOW, section.PASS,
+                           section.REPLY))
         many = len(re.findall(r"\.(?= |$)", always))
         self.says(part("docs/agents.md", "### What the agent knows and remembers"),
                   f"Either way it begins with {NUMBERS[many]} more sentences.",
