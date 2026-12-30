@@ -368,9 +368,14 @@ The address signs one browser in, once, within two minutes. The sign-in lasts tw
 when the server starts again; `jobos server page` then prints a new address. Opened in a tab that
 shows the page already, an address begins a clean page there, and one that was used before signs
 that tab out. The page loads nothing from another computer, and the server shows it to a browser on
-its own computer only. On a computer that other people have accounts on, paste the address and leave
-`--open` out, and answer no where `jobos setup` offers to open the page: a browser that is started
-with an address shows it to the other accounts until the page has used it.
+its own computer only.
+
+A browser that is started with an address can show it to the other accounts of the computer, as
+every program does on Linux. There the server signs in a browser of its own account alone. One of
+another account is told so, and the address stays good for yours. The administrator's account is not
+kept out, because it can read the owner token as well. On a Mac and on Windows the server does not know
+whose browser it is. If other people have accounts on such a computer, paste the address and leave
+`--open` out, and answer no where `jobos setup` offers to open the page.
 
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
@@ -412,6 +417,9 @@ on yours:
 ```
 ssh -L 8760:127.0.0.1:8760 SERVER
 ```
+
+Log in there with the account that the server runs under. On Linux your browser counts as one of the
+account that you logged in with.
 
 The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME, in
 Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a

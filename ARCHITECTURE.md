@@ -4358,6 +4358,14 @@ last keeps out a page of another site whose name was made to resolve to this com
 answer to the page forbids keeping a copy, and its content security policy lets the page load its
 own files alone and forbids showing it inside another page.
 
+A browser can be started with the address, and Linux shows every account with what a program was
+started. A program of another account that found the ticket there exchanged it before the browser
+did, and had the page for twelve hours. So the server looks for the other end of the connection in
+`/proc/net/tcp` and `/proc/net/tcp6`, where Linux names the account of every socket, and refuses an
+account that is neither its own nor the administrator's with `another_account`, before it looks at
+the ticket. The administrator can read the owner token, and a tunnel can end in a program of that
+account. Where no such file names the connection, as on macOS and Windows, the ticket alone decides.
+
 Browsers play neither of the two files that the archive keeps of a recording. For a moment, the
 server makes one MP4 file of the picture segment that holds it: the picture is copied as it was
 recorded, and every sound segment of the same computer that overlaps it is laid under it, with

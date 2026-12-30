@@ -39,6 +39,10 @@ come from the server's own page besides, which the browser says in `Origin`. The
 bearer token and never a cookie: a cookie belongs to a host and not to a port, so a browser
 would send it to any other program that listens on this computer.
 
+A browser can be started with the page's address, and Linux shows every account with what a
+program was started. So a ticket is exchanged only for the account that the server runs under,
+where the system says whose program is at the other end of the connection (`_account_of`).
+
 A file of a download is saved by the browser itself, which cannot send the key with a link. So
 the script asks for a **pass** (`POST .../downloads/<number>/pass`, one of the changes): 32 random
 bytes that are good once, for a minute and for this one file. It stands in the address of a link
@@ -64,6 +68,7 @@ import secrets
 import select
 import shutil
 import socket
+import struct
 import threading
 import time
 from dataclasses import dataclass
@@ -401,6 +406,46 @@ def _app():
     return app
 
 
+def _account_of(connection: socket.socket) -> int | None:
+    """The number of the account whose program has the other end of a connection on this computer,
+    None where that is not known. Linux has it for every socket, in two files that every account
+    can read. macOS and Windows have no such file.
+
+    It is -1 where the program has closed its end already. Linux names the administrator there, and
+    no number of the socket (the tenth column). Raises `ConnectionAbortedError` for a connection
+    that is no more, so that the request ends as any other whose peer went away."""
+    try:
+        ends = connection.getpeername()[:2], connection.getsockname()[:2]
+    except OSError as error:
+        raise ConnectionAbortedError(*error.args) from None
+    # A browser can reach an address of IPv4 through a socket of IPv6, which is in the second file.
+    for path, before in (("/proc/net/tcp", b""), ("/proc/net/tcp6", bytes(10) + b"\xff\xff")):
+        written = [_written(before + socket.inet_aton(address), port) for address, port in ends]
+        with contextlib.suppress(OSError), open(path, encoding="ascii") as sockets:
+            for row in map(str.split, sockets):
+                if row[1:3] == written:
+                    return int(row[7]) if row[9] != "0" else -1
+    return None
+
+
+def _written(address: bytes, port: int) -> str:
+    """An end of a connection as Linux writes it into those files: four bytes at a time as a number
+    of its processor."""
+    numbers = struct.iter_unpack("=I", address)
+    return "".join(f"{number:08X}" for number, in numbers) + f":{port:04X}"
+
+
+def _of_the_owner(handler) -> None:
+    """Refuse a request that a program of another account makes. The administrator's is let through:
+    that account can read the owner token, and a tunnel can end in a program of it."""
+    account = _account_of(handler.connection)
+    if account is not None and account not in (0, os.geteuid()):
+        raise Refused(403, "another_account", "this browser runs under another account of this "
+                                              "computer than the JobOS server, which opens its "
+                                              "page for its own account alone. The address is "
+                                              "still good there")
+
+
 def _local(handler, forwarded: bool | None = None) -> None:
     if forwarded is None:
         forwarded = any(handler.headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))
@@ -501,6 +546,7 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
     if (method, path) == ("POST", "/v1/page/session"):
         handler.of_page = True
         _local(handler)
+        _of_the_owner(handler)
         key = handler.service.page.exchange(str(handler._json().get("ticket", "")))
         if key is None:
             raise _app().Refusal(403, "bad_ticket", "this ticket is unknown, used or older "
