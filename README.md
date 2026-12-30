@@ -57,8 +57,9 @@ This says what will be recorded and how to stop it. Then it asks:
   ([More computers](docs/setup.md#more-computers)).
 - **What is the job called?** A job is a customer, an employer or a project that should not mix
   with the others.
-- **Should JobOS start now, and at every login?** It asks this twice: for the program that keeps
-  the recordings, and for the one that records.
+- **Should JobOS start now, and at every login?** It asks this twice: for what keeps the
+  recordings, and for what records.
+- **May AI agents look into the recordings?** Without one, it offers Hermes Agent.
 - **May JobOS ask GitHub daily for a newer one?** The request says nothing about you
   ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
 

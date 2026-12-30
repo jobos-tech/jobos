@@ -67,14 +67,39 @@ is waited for, and the line of that wait says how far it is where the terminal h
 its end the setup waits until it is installed. Ctrl-C there ends the install and nothing else. Where
 the server is another computer, the setup says that the words are read there.
 
-After the first recording the setup sums up whether this computer records now, and why where it does
-not, what starts at login, and the commands you may need afterward, among them `jobos server
-timeline` and `jobos server page` for the server's computer.
+Where this computer is the server, the setup then offers the recordings to an AI agent, which is
+what answers your questions about them ([Giving an agent the recordings](agents.md)):
+
+- **Where it finds one or more** of Hermes Agent, Claude Code, the Claude application, Codex,
+  Cursor, VS Code and Gemini CLI, it names them and asks whether they may look into the recordings
+  of the job: all of them, those that you choose, or none. Enter is none, because what an agent
+  reads goes to its AI provider. An agent whose settings JobOS cannot change on this system is not
+  named.
+- **Where it finds none,** it offers to install
+  [Hermes Agent](https://github.com/NousResearch/hermes-agent). You see the line with which its
+  makers install it, and after a yes the setup runs that line in your terminal. Then it asks whether
+  to sign the agent in to your ChatGPT, Claude or Grok plan, and whether the agent may look into the
+  recordings. Enter is no at each of the three. The line needs `git` and `curl`. On Debian 13 it
+  took three minutes and 3.5 GB of the disk. The setup does not offer it where less than 5 GB would
+  stay free after that, because JobOS needs them for the recordings.
+
+What you leave out, and what fails, is named with its command, and the setup goes on. This computer
+records by then, and nothing of this ends that. Where the server is another computer, none of it is
+asked, because the agent belongs beside the server. The install was tried on Debian 13 with Xfce,
+and not yet on macOS and Windows.
+
+At its end the setup sums up whether this computer records now, and why where it does not, what
+starts at login, and the commands you may need afterward, among them `jobos server timeline` and
+`jobos server page` for the server's computer.
 
 One question comes last: whether JobOS may ask GitHub once a day for a newer one ([Being told of a
 newer JobOS](update.md#being-told-of-a-newer-jobos)). Enter is a yes. The computer is set up by
 then, also where you leave the question with Ctrl-C. With `--yes`, or where nobody can answer,
 JobOS does not ask GitHub, and the setup names the command that has it do so.
+
+Where an agent has the recordings, the last lines are three questions that you can ask it, and where
+you ask them: what you did in the last hour, what was said in your last call, and what stood on your
+screen at a time that the first recording has.
 
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start
@@ -102,15 +127,16 @@ jobos setup --join "http://192.0.2.10:8760 K5K7-A72W-8KGN"
 
 `--join` takes the line that `jobos server invite` printed, or its address and its code alone.
 `--words` has both kinds of words read, also on a computer that was set up before. `--yes` asks
-nothing and takes every offer as its default, but fetches nothing for the words without `--words`
-and names the command that does it later. `--no-autostart` installs nothing that starts at login,
-and `--no-wait` does not wait for the first recording. A job has a name and a short name, which is
-made from the name and is what the other commands take: `Acme` gives `acme`, and `Acme Ltd` gives
-`acme-ltd`. A short name cannot be one of the names that Windows keeps for its devices: `con`,
-`prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's recordings are kept in a
-directory of its short name, and Windows makes no directory of such a name, so the server refuses
-these names on every system and says why. The setup refuses a name that gives such a short name and
-asks for another; with `--yes` it ends there and names `--job`.
+nothing and takes every offer as its default. It fetches nothing for the words without `--words`,
+gives no agent the recordings and installs none, and names the commands that do it later.
+`--no-autostart` installs nothing that starts at login, and `--no-wait` does not wait for the first
+recording. A job has a name and a short name, which is made from the name and is what the other
+commands take: `Acme` gives `acme`, and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of
+the names that Windows keeps for its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and
+`lpt1` to `lpt9`. A job's recordings are kept in a directory of its short name, and Windows makes no
+directory of such a name, so the server refuses these names on every system and says why. The setup
+refuses a name that gives such a short name and asks for another; with `--yes` it ends there and
+names `--job`.
 
 ## The same by hand
 

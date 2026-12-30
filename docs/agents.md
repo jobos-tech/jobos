@@ -8,6 +8,9 @@ record of each meeting and of each day. What an agent reads goes to its AI provi
 recorded, and where it goes](privacy.md) says what that can be, and [the list of what your agents
 have read](#what-your-agents-have-read) what it was.
 
+`jobos setup` offers this at its end to the agents that it finds, and offers to install Hermes Agent
+where it finds none ([Setting a computer up](setup.md)). This page has the commands for it.
+
 - [Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)
   - [Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)
   - [What the agent knows and remembers](#what-the-agent-knows-and-remembers)

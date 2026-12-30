@@ -154,7 +154,7 @@ Tell the person this, and that they type it in a terminal and how they open one.
   keeps their data: tell them where that lies, which `jobos paths` names, and delete none of it.
 - `jobos update` brings JobOS up to date. JobOS can ask GitHub once a day whether there is a newer
   one. The setup has left that off: run `jobos update --look on` if the person agrees to it.
-- No agent uses the recordings yet. What such an agent reads goes to the provider of its model. If
-  the person asks for one, the guide says how for
+- No agent uses the recordings yet: `--yes` gives them to none and installs none. What an agent
+  reads goes to the provider of its model. If the person asks for one, the guide says how for
   [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for
   [others](agents.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.
