@@ -97,6 +97,11 @@ _JOINED = ("reply", "missing", "to_do")
 _RESTING = (*_JOINED, "nothing")
 """The outcomes with a text that can rest on something."""
 
+_WORDS = ("what", "text", "to_do", "by", "waits_for")
+_STORES = {"to_do": ("what", "to_do", "by", "waits_for"), "nothing": ("text",),
+           "waiting": ("waits_for",), "done": (), "taken": (), "open": ()}
+"""Which of these words each outcome stores. A reply and what is missing store them all."""
+
 _TEXTS = ("what", "missing", "to_do", "note")
 """The columns of a task that hold words of an agent."""
 
@@ -211,6 +216,11 @@ def _request(body: dict) -> dict:
     if "rests_on" in given:
         things = _several(given, "rests_on", "things", 0, RESTS)
         asked["rests_on"] = things if outcome in _RESTING else []
+    # Without this an agent would tell the person of a day that nobody has written down.
+    lost = [key for key in _WORDS if given.get(key) and key not in _STORES.get(outcome, _WORDS)]
+    if lost:
+        raise _bad(f"`{outcome}` stores no {' and no '.join(f'`{key}`' for key in lost)}. Leave "
+                   "it out, and tell the person that it is not kept with the task")
     if "choices" in given and (outcome != "reply" or "text" in given):
         raise _bad("`choices` stand in the place of the `text` of a reply")
     if outcome == "reply":

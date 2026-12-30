@@ -79,6 +79,27 @@ class TheRequest(RepliesCase):
                 self.assertTrue(str(refused).startswith(says), str(refused))
                 self.assertTrue(str(refused).endswith("."), str(refused))
 
+    def test_what_an_outcome_does_not_store_is_refused_and_not_dropped(self):
+        """An agent would tell the person of a day that is written down nowhere."""
+        task, full = self.filed(), {"what": "The count", "text": "It is done.", "to_do": "call Ben",
+                                    "by": "2026-12-24", "waits_for": "Ben"}
+        for outcome, stores in (("to_do", {"what", "to_do", "by", "waits_for"}),
+                                ("nothing", {"text"}), ("waiting", {"waits_for"}),
+                                ("done", set()), ("taken", set()), ("open", set())):
+            body = {"tasks": [task], "outcome": outcome, "writer": "chat",
+                    **{key: full[key] for key in stores}}
+            for key in full.keys() - stores:
+                with self.subTest(outcome=outcome, key=key):
+                    refused = self.refused(400, "bad_request", self.sent, {**body, key: full[key]})
+                    self.assertEqual(str(refused), f"`{outcome}` stores no `{key}`. Leave it out, "
+                                     "and tell the person that it is not kept with the task.")
+            self.sent({**body, **dict.fromkeys(full.keys() - stores, "")})
+            self.tasks.mine("acme", task)
+        refused = self.refused(400, "bad_request", self.sent, {
+            "tasks": [task], "outcome": "waiting", "writer": "chat", **full})
+        self.assertIn("`waiting` stores no `what` and no `text` and no `to_do` and no `by`. ",
+                      str(refused))
+
     def test_a_key_that_is_null_is_one_that_is_left_out(self):
         task = self.filed()
         self.sent({**dict.fromkeys(drafts._KEYS), "tasks": [task], "outcome": "reply",
