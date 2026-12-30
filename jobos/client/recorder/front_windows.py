@@ -12,6 +12,7 @@ on every system.
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 import time
 from ctypes import byref, c_int, c_size_t, c_ssize_t, c_uint32, c_ushort, c_void_p, c_wchar_p
@@ -36,6 +37,16 @@ PREVIEWS = frozenset({
 """The classes of the windows in which Windows shows the others in small: Alt+Tab, the task view
 and the pictures over the task bar. Windows 11 also shows the layouts for a window and the name of a
 virtual desktop in one, for a moment."""
+
+COMES_UP = 0x8002, 0x8018
+"""EVENT_OBJECT_SHOW and EVENT_OBJECT_UNCLOAKED: what Windows says of a window that is shown, and of
+one that was there and drawn nowhere until then."""
+
+QUESTION = 0x8000
+"""WM_APP, the message by which a look asks the thread of `Views`."""
+
+AGAIN_SECONDS = 10.0
+"""How often that thread is started at the most, where it has ended."""
 
 SURFACES = PREVIEWS | {
     "Shell_TrayWnd", "Shell_SecondaryTrayWnd",      # the task bar, on the first and other screens
@@ -76,7 +87,8 @@ def look() -> list[front.Window]:
 
     While Windows shows small pictures of the windows (`PREVIEWS`), one that is minimized, covered
     or on another virtual desktop can be seen in such a picture. Every window is in the look then,
-    with no place of its own, and none covers another.
+    with no place of its own, and none covers another. So it is once more where Windows did that
+    since the last look (`Views`): a picture can have been taken meanwhile.
 
     A window that its program keeps out of pictures (`WITHHELD`) is in the look without a place. So
     nothing is left out for it, and it is still known which program has it and that it is in front.
@@ -105,7 +117,11 @@ def look() -> list[front.Window]:
         value = c_uint32()
         ask(handle, 14, byref(value), 4)        # DWMWA_CLOAKED
         return value.value != 0
+    # In this order, so that no view falls between the two. One that has gone before the search was
+    # told of before it went. The other way round, Windows would have to tell of a view before it
+    # can be seen.
     in_small = any(visible(handle) and not cloaked(handle) for handle in previews())
+    in_small = VIEWS.been() or in_small
     ahead = function("user32", "GetForegroundWindow", c_void_p)()
     found, processes, there = [], set(), every()
     for handle in ASKED.keys() - set(there):
@@ -153,6 +169,117 @@ class LastInput(ctypes.Structure):
     """LASTINPUTINFO."""
 
     _fields_ = [("size", c_uint32), ("time", c_uint32)]
+
+
+class Views:
+    """Whether Windows has shown the windows in small (`PREVIEWS`), also for less than the time
+    between two looks, as with a short Alt+Tab.
+
+    Windows says of every window that comes up that it does (`SetWinEventHook`). It says so to the
+    thread that has asked for it, and only while that one takes its messages, so a thread does
+    nothing else. It asks each such window for its class at once, and counts those in which Windows
+    shows the others. One that has gone by then cannot be asked what it was, and is counted too.
+
+    Where Windows does not say it, or the thread has ended, a look knows of a view that is there at
+    that moment and of no other. The log says so once, and the thread is started again."""
+
+    def __init__(self) -> None:
+        self.thread: threading.Thread | None = None
+        self.number = 0                     # by which Windows knows it, 0 while it hears nothing
+        self.tried = float("-inf")          # when it was started last
+        self.why = ""                       # why it hears nothing
+        self.said = False                   # and whether the log says so
+        self.count = self.known = 0         # the views until now, and those that a look has had
+        self.asked = self.answered = 0      # the last question to the thread, and its last answer
+        self.answers = threading.Condition()
+
+    def been(self) -> bool:
+        """Whether such a view came up since this was asked last. No two threads may ask at once.
+
+        The word of it can still be on its way. So the thread is asked as well, and it answers once
+        it has taken everything that Windows had sent it by then. Where no answer comes in time,
+        nobody can tell, and that is a yes."""
+        if not self.hears():
+            return False
+        self.asked += 1
+        function("user32", "PostThreadMessageW", c_int, c_uint32, c_uint32, c_size_t, c_ssize_t)(
+            self.number, QUESTION, self.asked, 0)
+        with self.answers:
+            told = self.answers.wait_for(lambda: self.answered == self.asked, ANSWER_SECONDS)
+        count = self.count          # read once, because the thread goes on counting
+        been, self.known = count != self.known, count
+        return been or not told
+
+    def hears(self) -> bool:
+        """Whether the thread is there. It is started where it is not."""
+        if self.number:
+            self.said = False
+            return True
+        if self.thread is not None and not self.said:
+            self.said = True
+            print(f"Windows does not say which windows come up ({self.why}). Until it does, a view "
+                  "of all windows that is there for a moment alone can be in a picture.",
+                  file=sys.stderr, flush=True)
+        if time.monotonic() - self.tried < AGAIN_SECONDS:
+            return False
+        self.tried, ready = time.monotonic(), threading.Event()
+        self.thread = threading.Thread(target=self.listen, args=(ready,), daemon=True)
+        self.thread.start()
+        ready.wait(ANSWER_SECONDS)
+        return self.number != 0
+
+    def listen(self, ready: threading.Event) -> None:
+        """What the thread does. `ready` is set once it hears, or cannot."""
+        take = function("user32", "GetMessageW", c_int, c_void_p, c_void_p, c_uint32, c_uint32)
+        more = function("user32", "PeekMessageW", c_int, c_void_p, c_void_p, c_uint32, c_uint32,
+                        c_uint32)
+        call = ctypes.WINFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_int, c_int, c_uint32,
+                                  c_uint32)(self.comes_up)
+        hook = function("user32", "SetWinEventHook", c_void_p, c_uint32, c_uint32, c_void_p,
+                        c_void_p, c_uint32, c_uint32, c_uint32)
+        message, question = Message(), 0
+        self.why = "its thread has ended"
+        try:
+            for event in COMES_UP:
+                # The last 0 is WINEVENT_OUTOFCONTEXT. Windows takes the hooks away with the thread.
+                if not hook(event, event, None, call, 0, 0, 0):
+                    self.why = ctypes.WinError(last_error()).strerror
+                    return
+            more(byref(message), None, 0, 0, 0)     # From here on others can post a message to it.
+            self.number = function("kernel32", "GetCurrentThreadId", c_uint32)()
+            ready.set()
+            while take(byref(message), None, 0, 0) > 0:
+                if message.number == QUESTION:
+                    question = message.first
+                # A message that was posted comes before the word of a window, however old that is.
+                # Windows calls `comes_up` with all of them before it says that nothing is left.
+                if question and not more(byref(message), None, 0, 0, 0):
+                    with self.answers:
+                        self.answered = question
+                        self.answers.notify()
+        finally:
+            self.number = 0
+            ready.set()
+
+    def comes_up(self, _hook, _event, handle, thing, part, _thread, _at) -> None:
+        """Windows calls this in the thread for each window that comes up, and with a number in
+        `thing` or `part` for something inside of one."""
+        if not handle or thing or part:
+            return
+        room = ctypes.create_unicode_buffer(257)        # No class has a longer name.
+        if not function("user32", "GetClassNameW", c_int, c_void_p, c_wchar_p, c_int)(
+                handle, room, len(room)) or room.value in PREVIEWS:
+            self.count += 1
+
+
+VIEWS = Views()
+
+
+class Message(ctypes.Structure):
+    """MSG."""
+
+    _fields_ = [("window", c_void_p), ("number", c_uint32), ("first", c_size_t),
+                ("second", c_ssize_t), ("time", c_uint32), ("x", c_int), ("y", c_int)]
 
 
 class Asked:

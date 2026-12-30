@@ -4,14 +4,21 @@
 `OnWindows` at the end opens windows of its own on a real one and reads no other.
 """
 
+import collections
+import contextlib
 import ctypes
 import dataclasses
+import io
 import itertools
+import json
 import subprocess
 import sys
+import tempfile
 import textwrap
+import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos.client import front_log, leave_out
@@ -56,6 +63,11 @@ class Desktop:
         self.refused = set()        # the numbers of processes that nobody may open
         self.open, self.calls, self.kept = {}, [], []
         self.ticks, self.touched = 0, 0     # of its clock: now, and at the last key or mouse event
+        self.deaf = False           # whether it refuses to say which windows come up
+        self.busy = False           # whether a thread that waits for a message gets no word of them
+        self.silent = False         # and none of what another thread has posted
+        self.hooks, self.moved = [], threading.Condition()
+        self.queues = collections.defaultdict(lambda: ([], []))     # by the number of the thread
 
     def __call__(self, library, name, result, *kinds):
         method = getattr(self, name)
@@ -119,8 +131,9 @@ class Desktop:
         return self.window(handle).region
 
     def GetClassNameW(self, handle, room, size):
+        one = self.window(handle)
         size = 2 * size % 65536 // 2        # Windows counts the bytes of the room in 16 bits.
-        room.value = self.window(handle).kind[:max(0, size - 1)]
+        room.value = one.kind[:max(0, size - 1)] if one else ""
         return len(room.value)
 
     def GetWindowTextW(self, handle, room, size):
@@ -154,6 +167,59 @@ class Desktop:
             left, top, width, height = one.box
             value._obj[:] = [left, top, left + width, top + height]
         return 0
+
+    # The windows that come up, and the messages of a thread. As on Windows, a thread gets what was
+    # posted to it before the word of a window that came up earlier.
+
+    def comes(self, window, event=0x8002, thing=0, part=0):
+        """Say to whoever asked for it that a window has come up: EVENT_OBJECT_SHOW is 0x8002, and
+        EVENT_OBJECT_UNCLOAKED 0x8018."""
+        with self.moved:
+            for events, call, words in self.hooks:
+                if event in events:
+                    words.append((call, event, window.handle, thing, part))
+            self.moved.notify_all()
+
+    def SetWinEventHook(self, first, last, module, call, process, thread, how):
+        assert (module, process, thread, how) == (None, 0, 0, 0), "of all programs, out of context"
+        if self.deaf:
+            return None
+        self.hooks.append((range(first, last + 1), call,
+                           self.queues[threading.get_native_id()][1]))
+        return next(HANDLES)
+
+    def GetCurrentThreadId(self):
+        assert self.called("PeekMessageW"), "nobody can post a message to it yet"
+        return threading.get_native_id()
+
+    def PostThreadMessageW(self, thread, number, first, second):
+        with self.moved:
+            self.queues[thread][0].append((number, first))
+            self.moved.notify_all()
+        return 1
+
+    def GetMessageW(self, message, window, first, last):
+        posted, words = self.queues[threading.get_native_id()]
+        while True:
+            with self.moved:
+                self.moved.wait_for(lambda: posted and not self.silent or words and not self.busy)
+                call = None if posted and not self.silent else words.pop(0)
+                if call is None:
+                    message._obj.number, message._obj.first = posted.pop(0)
+                    self.moved.notify_all()
+                    return int(message._obj.number != 0x12)      # WM_QUIT
+            self.tell(call)
+
+    def PeekMessageW(self, message, window, first, last, how):
+        assert how == 0, "PM_NOREMOVE"
+        posted, words = self.queues[threading.get_native_id()]
+        while words and not posted:
+            self.tell(words.pop(0))
+        return int(bool(posted))
+
+    def tell(self, word):
+        call, *said = word
+        call(None, *said, 0, 0)
 
     # What a thread needs that asks a browser.
 
@@ -211,6 +277,7 @@ class Case(unittest.TestCase):
         self.desktop = Desktop()
         self.enterContext(mock.patch.object(W, "function", self.desktop))
         self.enterContext(mock.patch.dict(W.PROGRAMS, clear=True))
+        self.enterContext(mock.patch.object(W, "VIEWS", mock.Mock(been=lambda: False)))
         if not hasattr(ctypes, "WINFUNCTYPE"):
             self.enterContext(mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE,
                                                 create=True))
@@ -356,6 +423,230 @@ class SmallPictures(Case):
         self.assertEqual(self.titles(), ["over it"])
         self.desktop.apart = [*hidden, Made(30, kind=kind)]
         self.assertEqual(len(self.titles()), 4)
+
+
+class ForAMoment(Case):
+    """A view that is there for less than the time between two looks, as with a short Alt+Tab. The
+    look after it counts as one that was made while it was there, and the next one does not."""
+
+    def setUp(self):
+        super().setUp()
+        self.views = W.Views()
+        self.enterContext(mock.patch.object(W, "VIEWS", self.views))
+        self.addCleanup(self.end)
+        self.log = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.vault = Made(20, "vault", minimized=True)
+        self.desktop.windows = [self.vault, Made(10, "over it")]
+        self.assertEqual(self.found(), ["over it"])
+
+    def end(self):
+        """End the thread, as the end of the program does."""
+        self.desktop.silent = False
+        if self.views.number:
+            self.desktop.PostThreadMessageW(self.views.number, 0x12, 0, 0)
+        self.views.thread.join(20)
+        self.assertFalse(self.views.thread.is_alive())
+
+    def found(self):
+        return [one.title for one in W.look()]
+
+    def flash(self, kind, event=0x8002, **where):
+        """A window comes up and is hidden again before the next look."""
+        view = Made(30, kind=kind)
+        self.desktop.apart.append(view)
+        self.desktop.comes(view, event, **where)
+        view.visible = False
+
+    def test_a_view_that_came_and_went_since_the_last_look_counts_once(self):
+        for kind in sorted(IN_SMALL):
+            for event in (0x8002, 0x8018):      # It was shown, or it was there and drawn nowhere.
+                self.flash(kind, event)
+                self.assertEqual(self.found(), ["vault", "over it"], (kind, event))
+                self.assertEqual(self.found(), ["over it"], (kind, event))
+
+    def test_a_view_of_which_the_word_is_still_on_its_way_counts(self):
+        """On a computer that is busy the thread that hears of it gets no time until the look."""
+        self.desktop.busy = True
+        for _ in range(3):
+            self.flash("MultitaskingViewFrame")
+            self.assertEqual(self.found(), ["vault", "over it"])
+            self.assertEqual(self.found(), ["over it"])
+
+    def test_a_view_that_goes_during_the_look_counts_although_windows_said_nothing_yet(self):
+        """Nobody promises that Windows tells of a window before it can be seen. So the look has to
+        search for a view before it asks what was said."""
+        view, asked = Made(30, kind="MultitaskingViewFrame"), self.views.been
+        self.desktop.apart.append(view)
+
+        def been():
+            said = asked()
+            if view.visible:
+                self.desktop.comes(view)
+                view.visible = False
+            return said
+        with mock.patch.object(self.views, "been", been):
+            self.assertEqual(self.found(), ["vault", "over it"])
+
+    def test_a_view_that_a_look_has_seen_does_not_count_again(self):
+        view = Made(30, kind="MultitaskingViewFrame")
+        self.desktop.apart.append(view)
+        self.desktop.comes(view)
+        self.assertEqual(self.found(), ["vault", "over it"])
+        view.visible = False
+        self.assertEqual(self.found(), ["over it"])
+
+    def test_a_view_that_comes_while_the_look_counts_is_left_to_the_next(self):
+        counts = iter((1, 2, 2))        # one more each time that somebody reads it, and no more
+
+        class Counting(W.Views):
+            count = property(lambda self: next(counts), lambda self, value: None)
+        self.views.__class__ = Counting
+        self.assertEqual([self.found(), self.found()], [["vault", "over it"]] * 2)
+        self.assertEqual(self.found(), ["over it"])
+
+    def test_a_message_that_is_no_question_is_answered_by_nothing(self):
+        """Whoever knows the number of a thread can post one to it."""
+        self.desktop.PostThreadMessageW(self.views.number, 0x401, self.views.asked + 1, 0)
+        self.desktop.PostThreadMessageW(self.views.number, 0x402, 0, 0)
+        posted = self.desktop.queues[self.views.number][0]
+        with self.desktop.moved:
+            self.assertTrue(self.desktop.moved.wait_for(lambda: not posted, 20))
+        self.desktop.busy = True
+        self.flash("MultitaskingViewFrame")
+        self.assertEqual(self.found(), ["vault", "over it"])
+
+    def test_the_first_look_waits_until_the_thread_hears(self):
+        hook = self.desktop.SetWinEventHook
+
+        def late(*given):
+            time.sleep(0.05)
+            return hook(*given)
+        self.end()
+        self.views = W.Views()
+        self.enterContext(mock.patch.object(W, "VIEWS", self.views))
+        with mock.patch.object(self.desktop, "SetWinEventHook", late):
+            self.assertEqual(self.found(), ["over it"])
+        self.flash("MultitaskingViewFrame")
+        self.assertEqual(self.found(), ["vault", "over it"])
+
+    def test_two_views_since_the_last_look_count_once(self):
+        for _ in range(2):
+            self.flash("XamlExplorerHostIslandWindow")
+        self.assertEqual(self.found(), ["vault", "over it"])
+        self.assertEqual(self.found(), ["over it"])
+
+    def test_a_window_that_has_gone_before_it_could_be_asked_counts(self):
+        """Nobody can tell any more what it was."""
+        self.desktop.comes(Made(10))
+        self.assertEqual(self.found(), ["vault", "over it"])
+        self.assertEqual(self.found(), ["over it"])
+
+    def test_another_window_that_comes_up_is_none(self):
+        """A tip, or a window that somebody opens; and what comes up inside of a window, which
+        Windows tells as well."""
+        tip = Made(10, "tip", kind="tooltips_class32")
+        self.desktop.windows.append(tip)
+        self.desktop.comes(tip)
+        self.desktop.comes(tip, 0x8018)
+        for place in ({"thing": -8}, {"thing": 1}, {"part": 1}):
+            self.flash("MultitaskingViewFrame", **place)
+        self.desktop.comes(mock.Mock(handle=0), thing=0)
+        self.assertEqual(self.found(), ["over it", "tip"])
+
+    def test_the_picture_that_was_taken_meanwhile_is_not_written(self):
+        """The judge has the picture after the view has gone."""
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "list.json").write_text(json.dumps(
+                {"apps": ["vault.exe"], "titles": [], "private": {}}), "utf-8")
+            judge = front.Judge(W.look, [(0, 0, *SCREEN)], directory, gone_seconds=1.2)
+            try:
+                self.assertTrue(judge.allows(time.monotonic()))
+                self.flash("XamlExplorerHostIslandWindow")
+                taken = time.monotonic()
+                self.assertFalse(judge.allows(taken))
+                self.assertFalse(judge.gone())
+            finally:
+                judge.close()
+
+    def test_where_the_thread_does_not_answer_nobody_can_tell(self):
+        """That counts as a view. An answer that comes late is none to the next question."""
+        self.enterContext(mock.patch.object(W, "ANSWER_SECONDS", 0.05))
+        self.desktop.silent = True
+        for _ in range(2):
+            self.assertEqual(self.found(), ["vault", "over it"])
+        self.desktop.silent, self.desktop.busy, began = False, True, time.monotonic()
+        self.enterContext(mock.patch.object(W, "ANSWER_SECONDS", 40))
+        self.assertEqual(self.found(), ["over it"])
+        self.flash("MultitaskingViewFrame")
+        self.assertEqual(self.found(), ["vault", "over it"])
+        self.assertLess(time.monotonic() - began, 20, "a look goes on once it has its answer")
+        self.assertEqual(self.log.getvalue(), "")
+
+    def test_one_thread_hears_for_all_looks(self):
+        thread = self.views.thread
+        for _ in range(5):
+            self.found()
+        self.assertIs(self.views.thread, thread)
+        self.assertTrue(thread.daemon, "it keeps no program")
+        self.assertEqual(self.desktop.called("SetWinEventHook"), 2)
+
+    def test_after_the_end_of_the_thread_the_looks_go_on_and_it_is_started_again(self):
+        first = self.views.thread
+        self.end()
+        self.flash("MultitaskingViewFrame")
+        for _ in range(3):
+            self.assertEqual(self.found(), ["over it"])
+        self.view_is_seen_while_it_is_there()
+        self.assertRegex(self.log.getvalue(), r"\AWindows does not say .* \(its thread has ended\)"
+                                              r".*\n\Z", "one line")
+        with mock.patch.object(W, "AGAIN_SECONDS", 0):
+            self.assertEqual(self.found(), ["over it"])
+        self.assertIsNot(self.views.thread, first)
+        self.flash("MultitaskingViewFrame")
+        self.assertEqual(self.found(), ["vault", "over it"])
+        self.end()
+        self.found()
+        self.assertEqual(self.log.getvalue().count("\n"), 2, "it ended once more")
+
+    def view_is_seen_while_it_is_there(self):
+        view = Made(30, kind="MultitaskingViewFrame")
+        self.desktop.apart.append(view)
+        self.assertEqual(self.found(), ["vault", "over it"])
+        self.desktop.apart.remove(view)
+        self.assertEqual(self.found(), ["over it"])
+
+
+class Unheard(Case):
+    def test_where_windows_does_not_say_what_comes_up_the_looks_go_on_and_it_is_tried_again(self):
+        views, vault = W.Views(), Made(20, "vault", minimized=True)
+        self.enterContext(mock.patch.object(W, "VIEWS", views))
+        self.enterContext(mock.patch.object(ctypes, "WinError", create=True,
+                                            side_effect=lambda code: OSError(code, "No room.")))
+        self.enterContext(mock.patch.object(W, "last_error", return_value=8))
+        log = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.enterContext(mock.patch.object(W, "ANSWER_SECONDS", 40))
+        self.desktop.deaf, now, began = True, [500.0], time.monotonic()
+        self.enterContext(mock.patch.object(W, "time", mock.Mock(monotonic=lambda: now[0])))
+        for later, tries in ((0, 1), (0.1, 1), (9.9, 1), (10, 2), (19.9, 2), (20, 3)):
+            now[0] = 500.0 + later
+            self.assertEqual(self.look(vault), [])
+            views.thread.join(20)
+            self.assertEqual(self.desktop.called("SetWinEventHook"), tries, later)
+        self.assertRegex(log.getvalue(), r"\AWindows does not say .* \(No room\.\).*\n\Z",
+                         "one line")
+        view = Made(30, kind="MultitaskingViewFrame")
+        self.desktop.apart = [view]
+        self.assertEqual(len(self.look(vault)), 1, "it is there at the moment of the look")
+        self.desktop.apart, self.desktop.deaf, now[0] = [], False, 530.0
+        self.assertEqual(self.look(vault), [])
+        self.assertLess(time.monotonic() - began, 20, "a look waits for no thread that has ended")
+        self.desktop.comes(view)
+        self.assertEqual(len(self.look(vault)), 1)
+        self.assertEqual(log.getvalue().count("\n"), 1)
+        self.desktop.PostThreadMessageW(views.number, 0x12, 0, 0)
+        views.thread.join(20)
+        self.look(vault)
+        self.assertIn("(its thread has ended)", log.getvalue().splitlines()[1])
 
 
 class Front(Case):
@@ -634,8 +925,22 @@ OPENS = textwrap.dedent('''
     def answer(window, seconds):
         waits[0] = seconds
         user32.SetWindowLongPtrW(window, -4, answers)      # GWLP_WNDPROC
+    class Kind(ctypes.Structure):       # WNDCLASSW
+        _fields_ = [("style", c_uint32), ("procedure", c_void_p), ("extra", c_int),
+                    ("window_extra", c_int), ("instance", c_void_p), ("icon", c_void_p),
+                    ("cursor", c_void_p), ("brush", c_void_p), ("menu", c_wchar_p),
+                    ("name", c_wchar_p)]
+    user32.DestroyWindow.argtypes = (c_void_p,)
+    view = "XamlExplorerHostIslandWindow"
+    user32.RegisterClassW(ctypes.byref(Kind(
+        procedure=ctypes.cast(user32.DefWindowProcW, c_void_p), name=view)))
+    def flash(_window, milliseconds):
+        """Show a window of the class in which Windows shows the others in small, for so long."""
+        shown = make(0x08000000, view, None, 0x90000000, 40, 30, 20, 10, None, None, None, None)
+        time.sleep(milliseconds / 1000)
+        user32.DestroyWindow(shown)
     does = {"show": user32.ShowWindow, "keep": user32.SetWindowDisplayAffinity, "group": group,
-            "name": user32.SetWindowTextW, "answer": answer,
+            "name": user32.SetWindowTextW, "answer": answer, "flash": flash,
             "cut": lambda window, side: user32.SetWindowRgn(window, region(0, 0, side, side), 1)}
     # A visible window without a border, which takes the front from nobody (WS_EX_NOACTIVATE).
     window = make(0x08000000 | int(sys.argv[2], 16), "STATIC", sys.argv[1], 0x90000000,
@@ -673,6 +978,22 @@ class TheLastTouch(Case):
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows")
 class OnWindows(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(W, "VIEWS", W.Views()))
+        self.addCleanup(self.end)
+
+    def post(self, number, first=0):
+        """A message to the thread that hears of the views."""
+        W.function("user32", "PostThreadMessageW", ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32,
+                   ctypes.c_size_t, ctypes.c_ssize_t)(W.VIEWS.number, number, first, 0)
+
+    def end(self):
+        if W.VIEWS.number:
+            self.post(0x12)         # WM_QUIT
+        if W.VIEWS.thread:
+            W.VIEWS.thread.join(20)
+            self.assertFalse(W.VIEWS.thread.is_alive())
+
     def open(self, title, style="0"):
         child = subprocess.Popen([sys.executable, "-B", "-c", OPENS, title, style],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -728,6 +1049,45 @@ class OnWindows(unittest.TestCase):
         self.find("JobOS class test window")
         [handle] = [one for one in W.every() if self.title(one) == "JobOS class test window"]
         self.assertEqual(W.class_of(handle), "Static")
+
+    def minimized(self, title):
+        """A window that no look has but one that counts every window."""
+        child = self.open(title)
+        self.assertEqual(len(self.find(title)), 1)
+        self.tell(child, "show 7")      # SW_SHOWMINNOACTIVE
+        self.assertEqual(self.find(title, there=False), [])
+        return child
+
+    def looks(self, title):
+        """Whether the next look has the window, and whether the one after it does."""
+        return [any(one.title == title for one in W.look()) for _ in range(2)]
+
+    def test_a_view_that_was_there_for_a_moment_is_in_the_next_look_alone(self):
+        child = self.minimized("JobOS small test window")
+        for milliseconds in (0, 1, 20) * 10:
+            self.tell(child, f"flash {milliseconds}")
+            self.assertEqual(self.looks("JobOS small test window"), [True, False], milliseconds)
+
+    def test_a_view_is_known_although_the_thread_that_hears_of_it_is_held_up(self):
+        """It has an old question to answer and waits for the lock, while the view comes up and the
+        look asks. Windows gives it the new question first, and the word of the view after that."""
+        child = self.minimized("JobOS held test window")
+        for _ in range(5):
+            with W.VIEWS.answers:
+                self.post(W.QUESTION, W.VIEWS.asked)
+                time.sleep(0.1)
+                self.tell(child, "flash 0")
+                self.assertEqual(self.looks("JobOS held test window"), [True, False])
+
+    def test_the_thread_that_hears_of_the_views_is_started_again(self):
+        child = self.minimized("JobOS lost test window")
+        self.end()
+        with contextlib.redirect_stderr(io.StringIO()) as log, \
+                mock.patch.object(W, "AGAIN_SECONDS", 0):
+            self.assertEqual(self.looks("JobOS lost test window"), [False, False])
+        self.assertEqual(log.getvalue().count("\n"), 1)
+        self.tell(child, "flash 0")
+        self.assertEqual(self.looks("JobOS lost test window"), [True, False])
 
     def test_a_window_that_shows_what_is_behind_it_is_not_solid(self):
         self.open("JobOS layered test window", "80000")
