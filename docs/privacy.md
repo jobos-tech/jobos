@@ -53,7 +53,9 @@ of screens that you have allowed, so a laptop is recorded by itself as well as a
 have allowed both. Of screens that you have not allowed together the largest set is recorded that
 you have, and `jobos client status` says how many that is. Where you have allowed none of them,
 nothing is recorded, and the status says so until `jobos client allow` has your desktop ask. When a
-screen comes or goes, about twenty seconds are missing from the recording.
+screen comes or goes, about twenty seconds are missing from the recording. On KDE Plasma you choose
+one monitor or all of them together, and that permission too is kept for the monitors that are there
+([KDE Plasma](setup.md#kde-plasma)).
 
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. On GNOME with Wayland that begins with the
@@ -130,16 +132,17 @@ On Wayland the desktop shows a sign while the screen is shared, and it can end t
 so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
 The recorder then opens the share again without asking: after a change within about twenty seconds,
 which are missing from the recording, and after a dark or a locked screen once it is back. On a busy
-computer that can take longer. If the desktop asks you anew which screen to share, its dialog stays
-for two minutes, and it comes again later and after an unlock until you have answered it. After
-Cancel nothing is recorded until `jobos client allow`. A share that you end yourself, at the
-desktop's sign, is a pause: nothing is recorded until `jobos client resume`, which opens the share
-again without the dialog. Where you end it within two seconds after the arrangement of the screens
-changed, as when a monitor is plugged in, the recorder takes the change for the reason and opens the
-share once more; end it again, or run `jobos client pause`. Where another desktop ends a share and
-does not say why, the recorder takes it for your stop, and `jobos client status` says that recording
-is paused. A stop a few seconds before `jobos client delete`, or while it is at work, is kept as
-well ([Deleting a stretch](#deleting-a-stretch)).
+computer that can take longer. KDE Plasma ends the share when the recorded monitor is unplugged or
+switched off, and the recorder waits until it is there again. If the desktop asks you anew which
+screen to share, its dialog stays for two minutes, and it comes again later and after an unlock
+until you have answered it. After Cancel nothing is recorded until `jobos client allow`. A share
+that you end yourself, at the desktop's sign, is a pause: nothing is recorded until `jobos client
+resume`, which opens the share again without the dialog. Where you end it within two seconds after
+the arrangement of the screens changed, as when a monitor is plugged in, the recorder takes the
+change for the reason and opens the share once more; end it again, or run `jobos client pause`.
+Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
+`jobos client status` says that recording is paused. A stop a few seconds before `jobos client
+delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
 On macOS the menu bar shows a purple sign while the screen and the sound are recorded. Its menu
 names JobOS, or the terminal in which you started the recorder, and has a page for the sound and one

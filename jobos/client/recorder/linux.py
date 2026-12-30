@@ -82,7 +82,7 @@ from typing import NamedTuple
 from jobos import files, paths, ring
 from jobos.client import pairing
 from jobos.client.recorder import (calls_linux, front, front_gnome, front_x11, helper,
-                                   helper_environment, screens, shared)
+                                   helper_environment, monitors, screens, shared)
 from jobos.client.recorder.permissions import Permissions
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -1368,12 +1368,16 @@ class Portal:
     later as that object's `Response` signal. `_call` makes one call of the pair.
     """
 
+    looks = False
+    """Whether the desktop says nothing when its screens change, so that they are looked at."""
+
     def __init__(self, dbus, glib, unix=None, several=False, anew=False):
         """`several` is whether the person may choose more than one screen. There, and with `anew`,
         one who asks for the dialog gets it also where a permission is saved (`asks_anew`)."""
         self.dbus = dbus
         self.glib = glib
         self.several, self.anew = several, several or anew
+        self.lists = several    # whether there is a permission for each set of screens
         # What has the main loop call back on a Unix signal. `unix` is the binding's
         # `GLibUnix`. PyGObject 3.56 has the source there as `signal_add` and warns on every
         # use of the older name in `GLib`; earlier bindings do not have the new name.
@@ -1605,6 +1609,21 @@ class Portal:
         except (self.dbus.DBusException, LookupError, TypeError, ValueError):
             return []
 
+    def recorded(self, streams) -> tuple[list[str] | None, list[str] | None, dict]:
+        """For which screens the permission of a session with these `streams` is: their names, None
+        where one of them is not known. Then those for which it is good without the others, None
+        where that is not known, and what the supervisor is told of the screens."""
+        places = dict(self.screens())
+        names = [places.get(one.box and one.box[:2]) for one in streams]
+        return (None if None in names else names, None,
+                {"streams": len(streams), "screens": len(places)})
+
+    def in_place(self, streams, opened, there) -> bool:
+        """Whether each screen of `streams` is where it was. `opened` has the screens by their
+        places from when the session was opened, and `there` those of now."""
+        return all(one.box is None or there.get(one.box[:2], "") == opened.get(one.box[:2])
+                   for one in streams)
+
     def serve(self, server, streams, more=lambda _names: False) -> str:
         """Give every feeder that connects to `server` a connection of its own to the `streams`,
         until something ends the session.
@@ -1631,10 +1650,22 @@ class Portal:
         loop = self.glib.MainLoop()
         outcome = None
         ended = changed = None  # when the session ended, and when the screens last changed
-        opened = dict(self.screens())   # which screen is where, by the place
+        seen = self.screens()
+        opened = dict(seen)     # which screen is where, by the place
         in_place = False        # whether each recorded one is known to be in its place since then
         rearranged = False
         dark = []
+
+        def look():
+            nonlocal seen
+            if (now := self.screens()) != seen:
+                seen = now
+                displays()
+
+        def look_on():
+            if outcome is None:
+                look()
+                glib.timeout_add(1000, look_on)
 
         def displays(*_):
             nonlocal changed, in_place
@@ -1652,8 +1683,7 @@ class Portal:
             elif more([name for _, name in there]):
                 closed()
             else:
-                in_place = all(one.box is None or dict(there).get(one.box[:2], "")
-                               == opened.get(one.box[:2]) for one in streams)
+                in_place = self.in_place(streams, opened, dict(there))
 
         def closed(*_):
             nonlocal outcome, ended
@@ -1668,6 +1698,8 @@ class Portal:
 
         def look_again():
             nonlocal rearranged
+            if self.looks:
+                look()
             rearranged = changed is not None and changed >= ended - (
                 DISPLAYS_SECONDS if in_place else MOVED_SECONDS)
             self._ask_whether_dark(told)
@@ -1716,6 +1748,8 @@ class Portal:
         sources = [glib.io_add_watch(server.fileno(), glib.PRIORITY_DEFAULT, glib.IO_IN, connect),
                    self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
                    self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)]
+        if self.looks:
+            glib.timeout_add(1000, look_on)
         try:
             self._run(loop)
         finally:
@@ -1731,6 +1765,42 @@ class Portal:
         if self.session:
             self._close(self.session, SESSION)
             self.session = None
+
+
+class OnKde(Portal):
+    """The same on KDE Plasma, which tells no program of its screens. The kernel tells which
+    monitors are on, and PipeWire which of them a stream shows (`monitors`).
+
+    Plasma ends a share when its monitor goes, and that of all screens together when one of them
+    does. It shows its dialog too for a permission whose monitor is not there, and the permission is
+    used up by that.
+    """
+
+    looks = True
+
+    def __init__(self, *arguments, **options):
+        super().__init__(*arguments, **options)
+        self.lists = True
+        self.monitor = None     # the name of the shared monitor, None for a part of the desktop
+
+    def screens(self) -> list[tuple[str, str]]:
+        """The monitors that are on: the connector of each, and its name in a permission."""
+        return list(monitors.on().items())
+
+    def recorded(self, streams):
+        there, shown = monitors.on(), monitors.shown(streams[0].node)
+        self.monitor = there.get(shown)
+        # All screens together need every one of them: Plasma offers that for more than one alone.
+        return (sorted(there.values()) or None if shown else None,
+                [self.monitor] if self.monitor else None, {})
+
+    def in_place(self, streams, opened, there) -> bool:
+        return self.monitor is None or self.monitor in there.values()
+
+    def _ask_whether_dark(self, told) -> None:
+        """The kernel is one more witness. While all monitors are dark none is on, and a permission
+        would seem to lack its own. Plasma's screen saver tells of the lock alone."""
+        super()._ask_whether_dark(lambda said: told(said or monitors.dark()))
 
 
 def wait_for_screens(portal, token) -> str:
@@ -1800,7 +1870,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
     The permission for a screen that is not the person's is not kept, also one that an earlier JobOS
     has saved: with it the desktop would show no dialog to whoever asks for one.
     """
-    kept = Permissions(token_path, portal.several)
+    kept = Permissions(token_path, portal.lists)
 
     def there() -> list[str]:
         return [name for _, name in portal.screens()] if kept.several else []
@@ -1833,12 +1903,12 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                     raise
                 continue
             answer = {"consent": "granted"}
+            names = alone = None
             if kept.several:
-                places = dict(portal.screens())
-                names = [places.get(one.box and one.box[:2]) for one in streams]
-                answer |= {"streams": len(streams), "screens": len(places)}
+                names, alone, told = portal.recorded(streams)
+                answer |= told
             if replacement:
-                kept.save(replacement, names if kept.several and None not in names else None, token)
+                kept.save(replacement, names, token, alone)
                 token = replacement
             if portal.let_go():
                 return
@@ -1924,7 +1994,8 @@ def run_holder(address, token, pause, mode, wanted=screens.ALL) -> int:
             address.chmod(0o600)
             server.listen()
             several = records_several(wanted)
-            hold(Portal(dbus, GLib, glib_unix(), several, asks_anew(several)), server, Path(token),
+            kind = OnKde if "kde" in desktops() else Portal
+            hold(kind(dbus, GLib, glib_unix(), several, asks_anew(several)), server, Path(token),
                  mode == "ask")
     except Exception as exc:
         print(json.dumps({"error": str(exc)}), flush=True)

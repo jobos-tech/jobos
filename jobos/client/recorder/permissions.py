@@ -4,7 +4,9 @@ session again without a question (`jobos.client.recorder.linux`).
 A permission is for the screens that the person chose. GNOME opens it where all of them are there.
 It uses a token up that it gets while one of them is missing, and shows its dialog. So where several
 screens can be chosen there is a permission for each set of them that was allowed, as for a laptop
-by itself and for the same one at its dock, and none is asked for without its screens.
+by itself and for the same one at its dock, and none is asked for without its screens. KDE does the
+same with a token. One screen is chosen there, so a permission is for the monitors that were on at
+the choice, and for the chosen one without the others.
 """
 
 from __future__ import annotations
@@ -54,13 +56,16 @@ class Permissions:
         Empty where there is none."""
         return _best(self.kept(), there)
 
-    def save(self, token: str, names: list[str] | None, used: str) -> None:
+    def save(self, token: str, names: list[str] | None, used: str,
+             alone: list[str] | None = None) -> None:
         """Keep `token`, which came with a session of the screens `names`, in the place of the one
         that was `used` for it and of an earlier one for the same screens. A token is good for one
-        use."""
-        self._write([(names, token), *(
+        use. Where it is good for some of the screens without the others, those are `alone`."""
+        new = [names] if alone is None or sorted(alone) == sorted(names or ()) else [names, alone]
+        taken = [sorted(one or ()) for one in new]
+        self._write([*((one, token) for one in new), *(
             (one, old) for one, old in self.kept()
-            if old not in (used, token) and sorted(one or ()) != sorted(names or ()))])
+            if old not in (used, token) and sorted(one or ()) not in taken)])
 
     def give_way(self, token: str, there: list[str]) -> bool:
         """Take the one off the list with which the desktop has opened nothing while the screens

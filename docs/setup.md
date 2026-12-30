@@ -358,6 +358,12 @@ you again, and until then nothing is recorded.
 To choose another entry, run `jobos client allow`, also while JobOS records. The dialog comes up
 again, and after you close it without an answer nothing is recorded until you have given one.
 
+Your answer is for the monitors that are on at that moment. When you unplug the one that is
+recorded, as with a laptop that leaves its dock, the recording ends, and it goes on by itself once
+that monitor is back. Until then the status and [a notification](icon.md#when-nothing-is-recorded)
+say that the desktop has to be asked. Run `jobos client allow` and click on the monitor that is
+left. From then on JobOS changes between the two by itself whenever you come and go.
+
 While a program shares the screen, Plasma switches "Do Not Disturb" on, and shows critical
 notifications alone. JobOS shares the screen for as long as it records, so you would see none of
 your mail, your chats and your calendar. No program can tell Plasma that nobody looks at its share.
