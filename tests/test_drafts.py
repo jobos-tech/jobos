@@ -244,6 +244,38 @@ class AReply(RepliesCase):
         whole = self.tasks.task("acme", task)
         self.assertEqual((whole["draft"], whole["what"]), ("Yes \ufffd", "so \ufffd"))
 
+    def test_no_text_has_a_sign_that_turns_its_direction(self):
+        """In the field of the page `1204` could stand as `4021`, and the copy would have it
+        right. The marks that people type who write from right to left stay."""
+        turns = "".join(map(chr, (*range(0x202a, 0x202f), *range(0x2066, 0x206a))))
+        marks = "\u200e\u200f\u061c"
+        self.assertEqual(len(turns), 9)
+
+        def turned(text):
+            return f"{turns[:5]}{text[:3]}{marks}{turns}{text[3:]}{turns[5:]}"
+
+        def clean(text):
+            return f"{text[:3]}{marks}{text[3:]}"
+
+        task = self.filed()
+        self.settle(task, text=turned("There are 1204."), what=turned("how many"),
+                    to_do=turned("count them"), waits_for=turned("Ben Sample"))
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["draft"], whole["what"], whole["to_do"], whole["whom"]),
+                         tuple(map(clean, ("There are 1204.", "how many", "count them",
+                                           "Ben Sample"))))
+        self.settle(task, word=turned("shorter"), choices=[
+            {"label": turned(label), "text": turned(text)}
+            for label, text in (("Yes", "Yes, 1204."), ("No, 7", "No, 7."))])
+        whole = self.tasks.task("acme", task)
+        self.assertEqual([(one["label"], one["text"]) for one in whole["drafts"][1:]],
+                         [(clean("Yes"), clean("Yes, 1204.")), (clean("No, 7"), clean("No, 7."))])
+        self.assertEqual(whole["drafts"][0]["back"]["word"], clean("shorter"))
+        self.settle(task, outcome="missing", text=turned("the count"))
+        self.assertEqual(self.tasks.task("acme", task)["missing"], clean("the count"))
+        self.settle(task, outcome="nothing", text=turned("settled"))
+        self.assertEqual(self.tasks.task("acme", task)["note"], clean("settled"))
+
     def test_only_a_reply_that_was_written_in_a_chat_says_how_it_comes(self):
         for writer, outcome, comes in (("chat", "reply", "page"), ("mcp", "reply", "page"),
                                        ("package", "reply", None), ("chat", "missing", None)):

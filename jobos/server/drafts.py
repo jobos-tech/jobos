@@ -106,6 +106,11 @@ _STORES = {"to_do": ("what", "to_do", "by", "waits_for"), "nothing": ("text",),
 _TEXTS = ("what", "missing", "to_do", "note")
 """The columns of a task that hold words of an agent."""
 
+_TURNS = ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
+"""The signs that turn the direction of the text behind them, by `unicodedata.bidirectional`. With
+one of them a field of the page can show digits in another order than a copy of it has them. The
+marks LRM, RLM and ALM are none of them: people who write from right to left type those."""
+
 _SEEN = re.compile(r"([1-9][0-9]{12})(?:\.([0-9a-f]{12}))?")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -148,13 +153,15 @@ def _bad(sentence: str) -> Refused:
 
 
 def _text(given: dict, key: str, what: str = "") -> str | None:
-    """A text of the request without the blanks at its ends, or None where it has none."""
+    """A text of the request without the blanks at its ends and without the signs that turn its
+    direction, or None where it has none."""
     value = given.get(key)
     if value is None:
         return None
     if not isinstance(value, str):
         raise _bad(f"{what or f'`{key}`'} is a text")
-    return tasks.storable(value).strip()
+    return "".join(sign for sign in tasks.storable(value)
+                   if unicodedata.bidirectional(sign) not in _TURNS).strip()
 
 
 def _line(given: dict, key: str, what: str = "") -> str | None:
