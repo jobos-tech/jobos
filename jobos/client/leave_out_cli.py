@@ -295,10 +295,12 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         # The last sentence says why none is left out.
         _print(f"Private windows are {'on' if out else 'off'} the list.", said[-1])
     elif out:
-        _print(f"Private windows of {front.named(names)} are left out from now on. Those of every "
-               "other browser are recorded, because JobOS cannot tell them from ordinary ones "
-               "here. `jobos client leave-out private off` undoes this.")
-        private_mac.at_the_command(dirs, leave_out.unheard(hears))
+        lacks = leave_out.unheard(hears)
+        below = f" For {front.named(lacks)} see below." if lacks else ""
+        _print(f"Private windows of {front.named(names)} are left out from now on.{below} Those of "
+               "every other browser are recorded, because JobOS cannot tell them from ordinary "
+               "ones here. `jobos client leave-out private off` undoes this.")
+        _print(*private_mac.at_the_command(dirs, lacks))
     else:
         _print("Private windows are recorded from now on, like every other window. `jobos client "
                "leave-out private on` undoes this.")

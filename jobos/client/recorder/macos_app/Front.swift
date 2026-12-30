@@ -130,9 +130,13 @@ struct List: Equatable {
 
     /// The list as it counts by whether macOS lets this program hear what windows say to a screen
     /// reader. Without that the windows of the browsers under `asked` are like all others.
-    func hearing(_ allowed: Bool) -> List {
+    ///
+    /// Where the list has no such browser nobody looks whether it does. macOS 27.2 puts a program
+    /// that looks on the page of this permission in System Settings, and JobOS is to stand there
+    /// only once the person has said yes. The list has these browsers from then on.
+    func hearing(_ allowed: @autoclosure () -> Bool) -> List {
         var list = self
-        if !allowed { list.asked = [:] }
+        if !asked.isEmpty && !allowed() { list.asked = [:] }
         return list
     }
 
@@ -1036,7 +1040,8 @@ func screens(_ one: [String: Any]) -> [Box]? {
 /// a fiftieth without that word. With null it gives none, which is known after `answerSeconds`, and
 /// with "refused" it answers that macOS does not let the program ask it. The story's answer has
 /// each question as `asked`: its moment, the application and the windows. `hears` in it has the
-/// browsers that can be asked in the end.
+/// browsers that can be asked in the end, and `looked` how often it was looked up whether macOS
+/// lets the program hear them.
 ///
 /// Where the case has several `screens`, a step with `of` is for the screen with that number alone:
 /// its picture, or the filter of its stream. In the film the number then stands behind the moment,
@@ -1048,7 +1053,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     var now = 0.0, windows: [Window]? = [], count = 0, beats = 0, film: [[Any]] = []
     var singles: [(at: Double, here: () -> Void)] = [], takes: Double? = 0.05
     var answers: [(at: Double, here: () -> Void)] = [], ways: [String: Any] = [:]
-    var numbers: [String: pid_t] = [:], list: Any?, hears = false
+    var numbers: [String: pid_t] = [:], list: Any?, hears = false, looked = 0
     var says: [CGWindowID: String] = [:], asked: [[Any]] = []
     func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
     func number(_ app: String) -> pid_t {
@@ -1090,7 +1095,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
             if let word = step["hears"] { hears = word as? Bool ?? false }
             if let word = step["list"] { list = word }
             if step["list"] != nil || step["hears"] != nil {
-                let list = List(list)?.hearing(hears)
+                func allowed() -> Bool { looked += 1; return hears }
+                let list = List(list)?.hearing(allowed())
                 if let list { heard.take(list.asked) }
                 looks.judges.forEach { $0.take(list) }
             }
@@ -1136,7 +1142,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let told = looks.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
     let wants = looks.judges.map(\.needsCut), cut = looks.judges.map(\.leavesOut.count)
     return ["film": film, "looks": count, "wants": several ? wants : wants[0],
-            "cut": several ? cut : cut[0], "now": told, "asked": asked, "hears": heard.hears]
+            "cut": several ? cut : cut[0], "now": told, "asked": asked, "hears": heard.hears,
+            "looked": looked]
 }
 
 /// The windows of a case that can be seen on one of its screens, and those of them that its list

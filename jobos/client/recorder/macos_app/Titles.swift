@@ -9,7 +9,8 @@
 // asks the browsers that the list has under `asked` for their windows, and each of those for its
 // number and once for its title. It calls no other function of that kind, asks for no other
 // attribute and asks no other program (tests/test_titles_mac.py reads the sources for that).
-// macOS asks the person only where a command has this program do it (`JobOS titles`).
+// macOS asks the person only where a command has this program do it (`JobOS titles`), and nobody
+// looks whether it is allowed before they have said yes to the question that comes before that.
 //
 // Asking for more would cost the person something as well. Chrome gets every page ready for a
 // screen reader, which makes the pages slower, once a program asks for the role of the application
@@ -190,8 +191,15 @@ private let windowNumber = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUI
     .map { unsafeBitCast($0, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>)
                                   -> AXError).self) }
 
+/// Whether this macOS has what it takes to hear them, with the permission or without.
+var canHearTitles: Bool { windowNumber != nil }
+
 /// Whether macOS lets this program hear what windows say to a screen reader. One that has the
 /// permission for some applications alone, as macOS 27.3 can give it, is refused by the others.
+///
+/// macOS 27.2 puts a program that looks here on the page of the permission in System Settings,
+/// switched off, and a program that a terminal has started puts the terminal there. So nobody looks
+/// before the person has said yes to JobOS's own question (`List.hearing`, `JobOS titles allowed`).
 func hearsTitles() -> Bool { windowNumber != nil && AXIsProcessTrusted() }
 
 /// Have macOS ask the person for that. The question stays when this program has ended.

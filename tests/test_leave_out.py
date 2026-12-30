@@ -234,6 +234,7 @@ class ADamagedList(Case):
         '{"titles": 0}': "`titles` is neither true nor false",
         '{"private": "off"}': "`private` is neither true nor false",
         '{"private": null}': "`private` is neither true nor false",
+        '{"ask_browsers": 1}': "`ask_browsers` is neither true nor false",
     }
 
     def test_it_is_not_taken_for_an_empty_one(self):
@@ -328,14 +329,17 @@ class InForce(Case):
 
     def test_on_a_mac_the_browsers_that_have_to_be_asked_stand_by_themselves(self):
         """The helper application reads lists of texts there and nothing else. One that was built
-        before does not look at `asked`, and goes on with `private` as it is."""
+        before does not look at `asked`, and goes on with `private` as it is. They stand there once
+        the person has said yes, and until then the application has nobody to ask."""
         for system, there in (("mac", True), ("windows", False), ("linux", False)):
             with self.subTest(system):
                 self.on(system)
                 self.put()
-                self.assertIs("asked" in self.in_force(), there)
+                self.assertEqual(self.in_force().get("asked"), {} if there else None)
         self.on("mac")
-        self.put()
+        self.assertIs(leave_out.current(self.dirs).ask_browsers, False)
+        leave_out.ask_browsers(self.dirs)
+        self.assertIs(leave_out.current(self.dirs).ask_browsers, True)
         found = self.in_force()
         self.assertEqual(list(found["private"]), ["org.mozilla.firefox"])
         self.assertEqual(sorted(found["asked"]), [
@@ -348,6 +352,8 @@ class InForce(Case):
                 self.assertEqual({list, str}, {type(texts), *map(type, texts)})
         leave_out.leave_private_out(self.dirs, False)
         self.assertEqual((self.in_force()["private"], self.in_force()["asked"]), ({}, {}))
+        leave_out.leave_private_out(self.dirs, True)
+        self.assertEqual(self.in_force(), found, "the yes is kept")
 
     def test_one_of_an_older_jobos_learns_of_private_windows_also_beside_a_damaged_list(self):
         """The one in force stays then. That it says nothing of them is no word of the person's."""

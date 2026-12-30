@@ -460,7 +460,11 @@ STORIES += [
                "how": "cut", "since": 1.05, "seen": None, "error": ""}),
     story("without the permission nobody is asked and it is a window like all others",
           [hears(NOTES, allowed=False), *stream(0.05, 1.95), (1.0, {"windows": [SECRET, NOTES]})],
-          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[]),
+          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=1),
+    story("until the person has said yes nobody looks whether the permission is there",
+          [begin({**HEARD, "asked": {}}, [OWL], [NOTES]), (0.0, {"hears": True}),
+           *stream(0.05, 1.95), (1.0, {"windows": [SECRET, NOTES]})],
+          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=0, hears=[]),
     story("the permission counts from the moment at which it is there",
           [hears(SECRET, NOTES, allowed=False), *stream(0.05, 2.55), (1.02, {"hears": True})],
           written(0.05, 1.05) + [[1.1, "plain"]], 2.59, wants=True, asked=[[1.05, OWL, [1, 2]]]),
@@ -918,7 +922,7 @@ class TheHelperItself(unittest.TestCase):
         for one, answer in zip(STORIES, self.judged(STORIES)):
             answer["asked"].sort()
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "cut", "now", "asked", "hears"):
+                for name in ("film", "looks", "wants", "cut", "now", "asked", "hears", "looked"):
                     if one.get(name) is not None:
                         self.assertEqual(answer[name], one[name], name)
 
@@ -1002,12 +1006,15 @@ class TheHelperItself(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout), (1, ""))
                 self.assertEqual(done.stderr, f"{file} holds no cases\n")
 
-    def test_its_state_says_that_it_knows_the_list_and_several_screens(self):
+    def test_its_state_says_that_it_knows_the_list_several_screens_and_titles(self):
+        """Whether macOS lets it hear the titles it does not say, and no test asks it that: macOS
+        would put the terminal of whoever runs the tests on the page of that permission
+        (`tests/test_titles_mac.py`)."""
         done = subprocess.run([self.program, "state"], capture_output=True, check=True,
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(json.loads(done.stdout)["leaves_out"], 2)
         self.assertIs(json.loads(done.stdout)["every_screen"], True)
-        self.assertIsInstance(json.loads(done.stdout)["hears_titles"], bool)
+        self.assertIs(json.loads(done.stdout)["hears_titles"], True)
 
     def test_the_windows_of_this_mac_are_told_with_the_fields_of_a_window(self):
         done = subprocess.run([self.program, "windows"], capture_output=True,

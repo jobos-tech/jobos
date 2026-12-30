@@ -73,6 +73,27 @@ class TheSources(unittest.TestCase):
                       "        if case .titles(let titles) = titles(of: process,", whole)
         self.assertEqual(whole.count(" = Titles("), 2)      # the one of the stories asks nobody
 
+    def test_nobody_looks_whether_it_is_allowed_before_the_person_has_said_yes(self):
+        """macOS puts a program on the page of this permission in System Settings as soon as the
+        program looks, switched off. So the recorder looks only where the list in force names a
+        browser under `asked`, which it does once the person has said yes, and a command by one
+        word that it says then. `JobOS state` is no such word: a terminal runs it too, and would
+        stand on that page as well."""
+        whole = "\n".join(self.sources.values())
+        self.assertEqual(whole.count("AXIsProcessTrusted()"), 1)
+        self.assertEqual([row.strip() for row in whole.splitlines() if "hearsTitles()" in row], [
+            "let list = files.list()?.hearing(pictures && hearsTitles())",
+            "func hearsTitles() -> Bool { windowNumber != nil && AXIsProcessTrusted() }",
+            'printJSON(["allowed": hearsTitles()])',
+            "let list = words.count == 3 ? "
+            "FrontFiles(words[2]).list()?.hearing(hearsTitles()) : nil"])
+        self.assertIn('case "titles" where words == ["titles", "allowed"]:\n'
+                      '    printJSON(["allowed": hearsTitles()])\n', whole)
+        self.assertIn("    func hearing(_ allowed: @autoclosure () -> Bool) -> List {\n"
+                      "        var list = self\n"
+                      "        if !asked.isEmpty && !allowed() { list.asked = [:] }\n"
+                      "        return list\n    }\n", whole)
+
     def test_macos_asks_the_person_by_one_word_alone(self):
         """No start, no recording and no other question of JobOS brings macOS's window up."""
         whole = "\n".join(self.sources.values())

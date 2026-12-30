@@ -21,18 +21,21 @@
 //   JobOS users                         the processes that listen to a microphone or play now, as
 //                                       one line of JSON (Calls.swift)
 //   JobOS state                         what macOS allows this application, as one line of JSON:
-//                                       {"every_screen":true,"hears_titles":false,"leaves_out":2,
+//                                       {"every_screen":true,"hears_titles":true,"leaves_out":2,
 //                                       "microphone":"granted","screen":true}. The microphone is
 //                                       "granted", "denied" or "unknown". `every_screen` and
 //                                       `leaves_out` say that this program can record several
 //                                       screens and that it knows the list of what is left out,
-//                                       and `hears_titles` whether it may hear what windows say to
-//                                       a screen reader (Titles.swift)
+//                                       and `hears_titles` that it can hear what windows say to a
+//                                       screen reader where macOS lets it (Titles.swift)
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
 //   JobOS titles                        have macOS ask the person whether this application may
 //                                       hear what windows say to a screen reader (Titles.swift).
-//                                       Nothing else has it ask that
+//                                       Nothing else has it ask that. With `allowed` behind it
+//                                       whether it may, as {"allowed":false}. macOS puts whoever
+//                                       looks on the page of that permission, so this is for a
+//                                       person who has said yes to it
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
 //                                       at login: "on", "off" when the person switched it off
 //                                       under Login Items in System Settings, or "unknown"
@@ -612,7 +615,7 @@ func microphoneState() -> String {
 func state() -> [String: Any] {
     // 1 stands for the applications of the list alone, 2 for the private windows of browsers too.
     ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2,
-     "every_screen": true, "hears_titles": hearsTitles()]
+     "every_screen": true, "hears_titles": canHearTitles]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the
@@ -735,7 +738,7 @@ func start(_ command: [String], _ files: UnsafePointer<posix_spawn_file_actions_
 let usage = "usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | "
     + "run PROGRAM ARGUMENT... | "
     + "screen WIDTH HEIGHT FPS [DISPLAY,LEFT,TOP,WIDTH,HEIGHT]... [front DIRECTORY] | "
-    + "sound [front DIRECTORY] | state | titles | users | windows [front DIRECTORY]]"
+    + "sound [front DIRECTORY] | state | titles [allowed] | users | windows [front DIRECTORY]]"
 let words = Array(CommandLine.arguments.dropFirst())
 switch words.first {
 case "run" where words.count > 1:
@@ -764,6 +767,8 @@ case "state":
     printJSON(state())
 case "titles" where words.count == 1:
     askForTitles()
+case "titles" where words == ["titles", "allowed"]:
+    printJSON(["allowed": hearsTitles()])
 case "windows" where words.count == 1 || (words.count == 3 && words[1] == "front"):
     guard let windows = look(Screen.main(), Applications())
     else { fail("macOS gives no list of the windows") }

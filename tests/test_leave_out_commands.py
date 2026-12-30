@@ -15,7 +15,7 @@ from unittest import mock
 
 from jobos import about, files, setup, uninstall
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, leave_out_cli
+from jobos.client import describe, leave_out, leave_out_cli, private_mac
 from jobos.client import run as client_run
 from jobos.client.recorder import front, front_gnome, linux, shared
 from jobos.client.recorder import supervisor as S
@@ -114,6 +114,9 @@ class Computer(support.Computer):
         """With the real list, as the document shows it."""
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
         self.enterContext(mock.patch.multiple(leave_out, **THE_REAL_ONES))
+        # Whose words are quoted, also where the tests run on a Mac with another release.
+        self.enterContext(mock.patch.object(private_mac.platform, "mac_ver",
+                                            lambda: ("27.2", ("", "", ""), "arm64")))
 
     def seen(self, *names, how="plain", error="", ago=3):
         """What the last look at the windows has found."""
@@ -459,8 +462,9 @@ class PrivateWindows(Computer):
         self.how = "cut"
         self.assertIn("\n  private windows         of Firefox, and of no other browser\n",
                       self.says())
-        self.assertIn("Private windows of Firefox are left out from now on. Those of every other "
-                      "browser are recorded,", " ".join(self.says("private", "on").split()))
+        self.assertIn("Private windows of Firefox are left out from now on. For Safari, Chrome, "
+                      "Edge and Brave see below. Those of every other browser are recorded,",
+                      " ".join(self.says("private", "on").split()))
 
     def test_an_older_helper_application_promises_none_and_says_what_to_do(self):
         self.on_a_mac()

@@ -3,7 +3,8 @@
 These browsers tell a screen reader alone which of their windows are private, and macOS lets a
 program hear that with a permission that reaches much further. So macOS asks for it only once the
 person has read what it says of that permission and what JobOS does with it, and has said yes: in
-the setup, or with `jobos client leave-out private on`. Enter is a no. Nothing else has it ask.
+the setup, or with `jobos client leave-out private on`. Enter is a no. Nothing else has it ask, and
+until that yes nothing looks whether the permission is there (`leave_out.ask_browsers`).
 
 Without the permission these windows are recorded like all others. The commands say that as a fact
 and not as a fault.
@@ -114,24 +115,24 @@ def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
         terminal.say(recorded(names))
 
 
-def at_the_command(dirs: paths.Dirs, names: list[str]) -> None:
-    """The same for `jobos client leave-out private on`. Nobody is asked without a terminal, and
-    then it is said where. A Ctrl-C is a no."""
+def at_the_command(dirs: paths.Dirs, names: list[str]) -> list[str]:
+    """The same for `jobos client leave-out private on`. A Ctrl-C is a no. Nobody is asked without a
+    terminal, and the answer is what is said then: where the command asks."""
     from jobos.setup import Terminal        # which uses the module of the list itself
 
     if not names:
-        return
+        return []
     terminal = Terminal()
     if not terminal.interactive():
-        terminal.say(f"For {front.named(names)}, run this command in a terminal of the Mac: it "
-                     f"shows what macOS says of the permission \"{permission().name}\", which this "
-                     "takes, and asks you.")
-        return
+        return [f"For {front.named(names)}, run this command in a terminal of the Mac: it shows "
+                f"what macOS says of the permission \"{permission().name}\", which this takes, and "
+                "asks you."]
     try:
         ask(dirs, terminal, names)
     except (KeyboardInterrupt, EOFError):
         print()     # below the question
         terminal.say(f"{COMMAND} asks this again.")
+    return []
 
 
 def ask(dirs: paths.Dirs, terminal, names: list[str]) -> None:
@@ -149,6 +150,7 @@ def ask(dirs: paths.Dirs, terminal, names: list[str]) -> None:
                        [NOT_NOW, YES]) == 0:
         terminal.say(f"{COMMAND} asks this again.")
         return
+    leave_out.ask_browsers(dirs)
     if _macos_asks(terminal):
         terminal.say(f"macOS shows a window now that says that JobOS would like to {this.asks}. "
                      "Choose Open System Settings there, turn JobOS on in the list and give the "

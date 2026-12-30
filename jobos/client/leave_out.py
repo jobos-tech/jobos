@@ -69,6 +69,10 @@ class List:
     """Whether the log of the windows (`front_log`) keeps their titles."""
     private: bool = True
     """Whether the private windows of the browsers that JobOS knows are left out (`browsers`)."""
+    ask_browsers: bool = False
+    """Whether the person has said yes to JobOS's question about the browsers of `ASKED`. Until then
+    JobOS does not even look whether macOS lets it hear them: macOS 27.2 puts a program that looks
+    on the page of that permission in System Settings."""
 
 
 ASKED = ("Safari", "Chrome", "Edge", "Brave")
@@ -150,7 +154,7 @@ def _merged(person: dict) -> List:
               for one in person["add"]),
         tuple(one for one in own if one.name.lower() not in taken_off),
         tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True),
-        person.get("private", True))
+        person.get("private", True), person.get("ask_browsers", False))
 
 
 def current(dirs: paths.Dirs) -> List:
@@ -203,6 +207,14 @@ def leave_private_out(dirs: paths.Dirs, out: bool) -> None:
     _write(dirs, {**_read(settings_file(dirs)), "private": out})
 
 
+def ask_browsers(dirs: paths.Dirs) -> None:
+    """Have the recorder ask the browsers of `ASKED` from now on which of their windows are private,
+    where macOS lets it: the person has said yes to that.
+
+    Raises `Unreadable`, and `OSError` where the list cannot be written."""
+    _write(dirs, {**_read(settings_file(dirs)), "ask_browsers": True})
+
+
 def _write(dirs: paths.Dirs, person: dict) -> None:
     files.write_json(settings_file(dirs), person, private=True)
     put_in_force(settings_file(dirs), kept_in(dirs))
@@ -214,7 +226,8 @@ def put_in_force(person: Path, state: Path) -> None:
     applications, in small letters. `titles`, for words of titles by which a window is left out, is
     empty, and `keep_titles` says whether the log of the windows keeps their titles. `private` has
     by what the private windows of each browser are known, and nothing where they are recorded. So
-    has `asked` on a Mac, for the browsers whose windows say it to a screen reader alone.
+    has `asked` on a Mac, for the browsers whose windows say it to a screen reader alone, once the
+    person has said yes to that.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and `OSError` where the file cannot be written. Where the person's list
@@ -250,7 +263,8 @@ def list_file(state: Path) -> Path:
 
 def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
-    asked = {"asked": asked_windows() if found.private else {}} if SYSTEM == "mac" else {}
+    asked = {"asked": asked_windows() if found.private and found.ask_browsers else {}
+             } if SYSTEM == "mac" else {}
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
             "titles": [], "keep_titles": found.titles,
             "private": private_windows() if found.private else {}, **asked}
@@ -316,7 +330,7 @@ def _read(path: Path) -> dict:
             raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
     if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
         raise Unreadable(path, "`remove` is no list of names")
-    for key in ("titles", "private"):
+    for key in ("titles", "private", "ask_browsers"):
         if not isinstance(person.get(key, True), bool):
             raise Unreadable(path, f"`{key}` is neither true nor false")
     return person
@@ -448,12 +462,12 @@ def lacks_extension(dirs: paths.Dirs) -> bool:
 def hears(dirs: paths.Dirs, now: float) -> list[str] | None:
     """The browsers on a Mac whose windows macOS lets JobOS ask whether they are private, by what
     macOS calls them (`asked_windows`): as the recorder has found it at its last look, and where it
-    does not look now, as the helper application is told. None where that is no question: on another
-    system, where the person has private windows recorded, and with a recorder or an application
-    that does not know it.
+    does not look now, as the helper application is told. There are none before the person has said
+    yes, and nobody looks then. None where that is no question: on another system, where the person
+    has private windows recorded, and with a recorder or an application that does not know it.
 
     Raises what `how` and `current` do."""
-    if SYSTEM != "mac" or not current(dirs).private:
+    if SYSTEM != "mac" or not (found := current(dirs)).private:
         return None
     seen = seen_now(kept_in(dirs), now).get("hears")
     if isinstance(seen, list):
@@ -464,8 +478,12 @@ def hears(dirs: paths.Dirs, now: float) -> list[str] | None:
     if not _built_in(cfg):
         return None
     app = macos.app_program(cfg)
-    allowed = macos.allowed(app).get("hears_titles") if os.path.exists(app) else False
-    return None if allowed is None else list(asked_windows()) if allowed else []
+    if os.path.exists(app):
+        if not macos.state(app).get("hears_titles"):
+            return None
+        if found.ask_browsers and macos.may_hear_titles(app):
+            return list(asked_windows())
+    return []
 
 
 def unheard(hears: Collection[str] | None) -> list[str]:

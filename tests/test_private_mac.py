@@ -42,8 +42,8 @@ class OnAMac:
     assertInOrder = test_setup.Computer.assertInOrder
 
     def a_mac(self):
-        self.lets = {"screen": True, "microphone": "granted", "hears_titles": False}
-        self.turns_it_on, self.asks, self.waited = True, [], []
+        self.knows, self.allowed, self.turns_it_on = {"hears_titles": True}, False, True
+        self.asks, self.looks, self.waited = [], [], []
         place = self.enterContext(tempfile.TemporaryDirectory())
         self.app = Path(place, "JobOS.app", "Contents", "MacOS", "JobOS")
         self.app.parent.mkdir(parents=True)
@@ -51,15 +51,26 @@ class OnAMac:
         for target, name, put in (
                 (leave_out, "SYSTEM", "mac"),
                 (macos, "app_program", lambda _cfg: str(self.app)),
-                (macos, "allowed", lambda app: self.lets if app == str(self.app) else {}),
+                (macos, "state", lambda app: self.knows if app == str(self.app) else {}),
+                (macos, "may_hear_titles", self.looks_it_up),
                 (macos, "ask_for_titles", self.macos_asks),
                 (private_mac.time, "sleep", self.waited.append),
                 (private_mac.platform, "mac_ver", lambda: (self.release, ("", "", ""), "arm64"))):
             self.enterContext(mock.patch.object(target, name, put))
 
+    def looks_it_up(self, app):
+        """macOS has the application on the page of the permission from now on."""
+        self.looks.append(app)
+        return self.allowed
+
     def macos_asks(self, app):
         self.asks.append(app)
-        self.lets = {**self.lets, "hears_titles": self.turns_it_on}
+        self.allowed = self.turns_it_on
+
+    def allow(self):
+        """The person has said yes, and has turned JobOS on in System Settings."""
+        leave_out.ask_browsers(self.dirs)
+        self.allowed = True
 
 
 class TheCommands(OnAMac, Commands):
@@ -98,7 +109,9 @@ class TheCommands(OnAMac, Commands):
         said = self.at_a_terminal("")
         self.assertEqual((self.asks, self.prompts), ([], ["Your choice [1]: "]))
         self.assertInOrder(one_row(said), [
-            "Private windows of Firefox are left out from now on.",
+            f"Private windows of Firefox are left out from now on. For {FOUR} see below. Those of "
+            "every other browser are recorded, because JobOS cannot tell them from ordinary ones "
+            "here.",
             f"{FOUR} tell only a screen reader which of their windows are private.",
             f'a permission that it calls "Device Control and Data Access". It says of it: "{SAYS}"',
             "JobOS would do one thing with it: read the titles of the windows of these browsers.",
@@ -154,9 +167,9 @@ class TheCommands(OnAMac, Commands):
         for self.release, words in (("15.7.2", old), ("26.6", old), ("27.0", new), ("27.2.1", new),
                                     ("", new)):
             with self.subTest(self.release):
-                self.lets["hears_titles"] = False
+                self.allowed = False
                 self.assertInOrder(one_row(self.at_a_terminal("2", "")), words)
-                self.lets["hears_titles"] = False
+                self.allowed = False
                 self.assertIn(words[0].split('"')[1], self.says())
 
     def test_without_a_terminal_nobody_is_asked(self):
@@ -169,23 +182,41 @@ class TheCommands(OnAMac, Commands):
         self.assertEqual(self.asks, [])
 
     def test_nobody_is_asked_where_nothing_would_change(self):
-        for case, lets, how in (("it is allowed", {"hears_titles": True}, "cut"),
-                                ("an application that was built before", {}, "cut"),
-                                ("one that knows no private windows", {"hears_titles": False},
-                                 "apps")):
+        knows = {"hears_titles": True}
+        for case, self.knows, self.how in (("it was built before", {}, "cut"),
+                                           ("it does not know private windows", knows, "apps"),
+                                           ("it is allowed", knows, "cut")):
             with self.subTest(case):
-                self.lets, self.how = lets, how
+                if case == "it is allowed":
+                    self.allow()
                 said = one_row(self.at_a_terminal())
                 self.assertNotIn("screen reader", said)
+                self.assertNotIn("below", said)
                 self.assertEqual(private_mac.lacking(self.dirs), [])
-        self.lets, self.how = {"hears_titles": False}, "cut"
+        self.allowed = False
         self.assertEqual(self.at_a_terminal(word="off").count("`"), 2)
         self.assertEqual(self.asks, [])
         with mock.patch.object(leave_out, "SYSTEM", "windows"):
             self.assertEqual(private_mac.lacking(self.dirs), [])
 
+    def test_nobody_looks_for_the_permission_before_the_person_has_said_yes(self):
+        """macOS puts JobOS on the page of the permission as soon as it looks."""
+        self.recorder_hears(ago=40)
+        for words in ((), ("--json",), ("private", "on"), ("private", "off"), ("private", "on")):
+            self.says(*words)
+        self.in_the_status()
+        self.at_a_terminal("")
+        self.at_a_terminal(KeyboardInterrupt)
+        self.allowed = True         # as for a program of the same name that was there before
+        self.assertEqual(private_mac.lacking(self.dirs), list(leave_out.ASKED))
+        listed = leave_out.list_file(self.dirs.state)
+        self.assertEqual((self.looks, json.loads(listed.read_text())["asked"]), ([], {}))
+        self.at_a_terminal("2", "")
+        self.assertEqual(json.loads(listed.read_text())["asked"], leave_out.asked_windows())
+        self.assertEqual(self.looks, [str(self.app)])
+
     def test_with_the_permission_the_command_names_all_of_them(self):
-        self.lets["hears_titles"] = True
+        self.allow()
         self.assertIn("Private windows of Brave, Chrome, Edge, Firefox and Safari are left out "
                       "from now on. Those of every other browser are recorded,",
                       one_row(self.says("private", "on")))
@@ -203,7 +234,7 @@ class TheCommands(OnAMac, Commands):
         self.assertNotIn("has the permission", said)
         self.assertEqual(json.loads(self.says("--json"))["browsers"], ["Firefox"])
 
-        self.lets["hears_titles"] = True
+        self.allow()
         said = self.says()
         self.assertIn("\n  private windows         of Brave, Chrome, Edge, Firefox and Safari, and "
                       "of no other browser\n", said)
@@ -225,7 +256,7 @@ class TheCommands(OnAMac, Commands):
 
     def test_the_recorder_that_looks_knows_it_better_than_the_application(self):
         """One that somebody has started in a terminal has the terminal's permissions."""
-        self.lets["hears_titles"] = True
+        self.allow()
         self.recorder_hears()
         self.assertEqual(private_mac.lacking(self.dirs), list(leave_out.ASKED))
         self.recorder_hears(ago=40)
@@ -272,8 +303,8 @@ class TheCommands(OnAMac, Commands):
             heard_windows=lambda app, directory: self.assertEqual(
                 directory, self.dirs.state / "front") or there)
         with mock.patch("jobos.client.recorder.supervisor.capture_module", lambda: module):
-            for lets, private in ((True, ", private"), (False, "")):
-                self.lets["hears_titles"] = lets
+            leave_out.ask_browsers(self.dirs)
+            for self.allowed, private in ((True, ", private"), (False, "")):
                 self.assertEqual(self.says("windows").splitlines()[1:], [
                     f"  Safari (com.apple.Safari{private}): can be seen"
                     + " and is left out" * bool(private),
@@ -322,7 +353,7 @@ class TheSetup(OnAMac, test_setup.Computer):
     def test_with_yes_macos_is_not_asked_and_the_command_is_named(self):
         self.gate = "recording"
         out, asked = self.asked_once(job="Acme Ltd", yes=True, wait=False)
-        self.assertEqual((asked, self.asks), ([False], []))
+        self.assertEqual((asked, self.asks, self.looks), ([False], [], []))
         self.assertInOrder(one_row(out), [
             "The recorder is recording the screen and the sound.", RECORDED,
             "`jobos client leave-out private on` shows what macOS says of it, and asks you.",
@@ -342,16 +373,16 @@ class TheSetup(OnAMac, test_setup.Computer):
 
     def test_enter_is_a_no_and_the_setup_goes_on(self):
         self.assertIn(AGAIN, self.a_person_answers(None))
-        self.assertEqual(self.asks, [])
+        self.assertEqual((self.asks, self.looks), ([], []))
 
     def test_yes_has_macos_ask_and_the_setup_goes_on(self):
         self.assertIn(f"{LEFT_OUT}\nThe icon.\n", self.a_person_answers("macOS asks next", ""))
         self.assertEqual(self.asks, [str(self.app)])
 
     def test_nothing_is_said_where_nothing_is_lacking(self):
-        for case, lets in (("it is allowed", {"hears_titles": True}), ("an older one", {})):
+        self.allow()
+        for case, self.knows in (("it is allowed", self.knows), ("an older one", {})):
             with self.subTest(case):
-                self.lets = lets
                 said = []
                 private_mac.at_the_setup(self.dirs, types.SimpleNamespace(say=said.append), True)
                 self.assertEqual(said, [])
@@ -404,6 +435,16 @@ class WhatTheApplicationIsTold(unittest.TestCase):
         with mock.patch.object(macos.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired("open", 20)):
             macos.ask_for_titles(PROGRAM)
+
+    def test_macos_opens_it_to_look_whether_it_is_allowed(self):
+        """So that it asks in its own name, and not in that of the terminal."""
+        for self.prints, allowed in (('{"allowed":true}', True), ('{"allowed":false}', False),
+                                     ("[]", False), ("", False), (None, False)):
+            with self.subTest(self.prints):
+                self.assertIs(macos.may_hear_titles(PROGRAM), allowed)
+                [*command, _, app, args, one, two] = self.ran[-1]
+                self.assertEqual((command, app, args, one, two), (
+                    ["open", "-n", "-W", "-g", "-o"], BUNDLE, "--args", "titles", "allowed"))
 
     def test_macos_opens_it_for_the_windows_that_it_hears(self):
         self.prints, directory = '[{"app": "com.apple.Safari", "mark": "Notes"}]', Path("front")

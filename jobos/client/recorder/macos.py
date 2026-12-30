@@ -145,11 +145,18 @@ def ask_for_titles(app: str) -> None:
 
 def allowed(app: str) -> dict:
     """What macOS allows the application whose program is `app`, as the application itself is told:
-    `screen` is true or false, and `microphone` is "granted", "denied" or "unknown". `hears_titles`
-    is whether it may hear what windows say to a screen reader, and is not there where it was built
-    before it knew that. Nothing where it gave no answer."""
+    `screen` is true or false, and `microphone` is "granted", "denied" or "unknown". Nothing where
+    it gave no answer."""
     found = _answered(app, ["state"])
     return found if isinstance(found, dict) else {}
+
+
+def may_hear_titles(app: str) -> bool:
+    """Whether macOS lets the application whose program is `app` hear what windows say to a screen
+    reader. macOS puts it on the page of that permission by this, so it is asked only once the
+    person has said yes to it (`leave_out.ask_browsers`). False where it gave no answer."""
+    found = _answered(app, ["titles", "allowed"])
+    return isinstance(found, dict) and found.get("allowed") is True
 
 
 def _answered(app: str, words: list[str]):
@@ -167,8 +174,9 @@ def _answered(app: str, words: list[str]):
 def state(app: str) -> dict:
     """What the application whose program is `app` says to `state`, from a new process of it: what
     macOS allows the program that asks (`allowed` has what it allows the application), with
-    `leaves_out` that it knows the list of what is left out, and with `every_screen` that it can
-    record several screens in one picture. Nothing where it gave no answer."""
+    `leaves_out` that it knows the list of what is left out, with `every_screen` that it can record
+    several screens in one picture, and with `hears_titles` that it can hear what windows say to a
+    screen reader where macOS lets it. Nothing where it gave no answer."""
     try:
         answer = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
                                            capture_output=True, timeout=20).stdout)
