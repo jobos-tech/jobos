@@ -102,30 +102,30 @@ class Shows(Replied):
             '    in none of its sources: "Friday", "17"', NOTHING])
 
     def test_a_reply_says_how_many_messages_came_after_it_was_written(self):
-        """Neither one that was there before, nor one of the person's own, nor one that its author
-        has deleted since."""
-        def comes(*messages):
-            self.clock.now += 60
-            self.deliver(read(*messages, chat=OTHER_CHAT, title="Budget round", kind="group"))
-
+        """Neither one that the agent was given, nor one of the person's own, nor one that its
+        author has deleted since. The agent was not given what was read after that, whenever it was
+        sent."""
         def first(*messages):
             """The line above the reply, once these were read in the chat of the task as well."""
-            if messages:
-                comes(*messages)
+            self.clock.now += 60
+            self.deliver(read(*messages, chat=OTHER_CHAT, title="Budget round", kind="group"))
             out = self.printed("task", "acme", str(task))
             return out[:out.index("Your reply, ")].splitlines()[-1]
 
         task = self.filed(5, "User, when does it move?", OTHER_CHAT, "Budget round", "group")
-        comes(said(6, "I ask as well."))
+        self.deliver(read(said(6, "I ask as well."), chat=OTHER_CHAT, title="Budget round",
+                          kind="group"))
         self.settle(task, text="It moves soon.")
         self.assertEqual(first(), "")
+        self.assertEqual(first(said(7, "Is it in April?")),
+                         "1 message came after this reply was written.")
         at = int(self.clock.now * 1000) - SINCE
         one = said(at, "Is it on Monday?")
         self.assertEqual(first(one, said(at + 1, "Or on Tuesday?", "Dee Sample"),
                                own(at + 2, "One moment, please.")),
-                         "2 messages came after this reply was written.")
+                         "3 messages came after this reply was written.")
         self.assertEqual(first({**one, "text": "", "author": "", "gone": True}),
-                         "1 message came after this reply was written.")
+                         "2 messages came after this reply was written.")
 
     def test_replies_to_choose_from_have_their_labels(self):
         """A label is what a model wrote, and stands behind words of the command."""

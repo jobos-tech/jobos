@@ -1,11 +1,10 @@
 """What comes to JobOS's icon with the plan of a reader (`telling.for_the_icon`): how many tasks are
 the person's to do, and of which a notice tells them that a reply is ready."""
 
-import json
 import unittest
 
 from jobos.server import telling
-from tests.telling_case import LOOKS, REPLY, Looks, LooksCase
+from tests.telling_case import REPLY, Looks, LooksCase
 from tests.test_server_tasks import CHAT, SINCE, read, said
 from tests.test_server_tasks_api import AddressCase
 
@@ -51,9 +50,9 @@ class Front(IconCase):
     def test_without_an_agent_the_new_ones_are_the_persons_too(self):
         self.settled(self.new(1), text=REPLY)
         self.new(2)
-        for asked, front in ((None, 2), (121, 2), (120, 1), (0, 1)):
-            with self.subTest(asked=asked):
-                self.store.looks.asked = asked
+        for ago, front in ((None, 2), (121, 2), (120, 1), (0, 1)):
+            with self.subTest(ago=ago):
+                self.store.looks.ago = ago
                 self.assertEqual(self.icon()["front"], front)
 
 
@@ -97,8 +96,7 @@ class Say(IconCase):
         self.looked(14)
         self.assertEqual(self.say(), [])
         self.clock.now += 100
-        self.settled(12, text=REPLY)
-        self.ends(look)
+        self.settled(12, text=REPLY, look=look)
         self.assertEqual(self.say(), [12, 14])
         self.look(self.new(15))
         self.looked(16)
@@ -107,7 +105,7 @@ class Say(IconCase):
 
     def test_what_an_agent_could_not_send_is_said_here_once_it_asks_no_more(self):
         self.looked(12)
-        self.reported(self.told(), "failed")
+        self.reported(self.told(), "2")
         self.clock.now += 60
         self.assertEqual((self.say(), self.say()), ([12], []))
 
@@ -117,17 +115,14 @@ class WithThePlan(AddressCase):
 
     def setUp(self):
         super().setUp()
-        with self.store.transaction() as db:
-            db.execute(LOOKS)
-        self.store.looks = Looks()
+        self.store.looks = Looks(self.store)
         self.store.looks.tells = False
         self.deliver(read(said(5, "The count of the north shelves?")))
         [self.task] = [task["id"] for task in self.tasks.tasks("acme")]
-        self.tasks.draft("acme", self.task, "It is 1,204.")
-        with self.store.transaction() as db:
-            db.execute("INSERT INTO looks (job, source, conversation, tasks, why, asked_at, ended, "
-                       "how) VALUES ('acme', 'teams', ?, ?, 'rule', ?, ?, 'stored')",
-                       (CHAT, json.dumps([self.task]), self.clock.now, self.clock.now))
+        status, answer = self.ask("POST", "/v1/owner/jobs/acme/tasks/settle", {
+            "tasks": [self.task], "outcome": "reply", "text": "It is 1,204.", "writer": "chat",
+            "seen": str(SINCE + 5)})
+        self.assertEqual(status, 200, answer)
 
     def test_the_plan_has_both_as_numbers_and_the_second_one_names_no_task(self):
         first, second = self.plan(), self.plan()

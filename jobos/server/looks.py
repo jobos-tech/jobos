@@ -256,12 +256,14 @@ def _within(moment: float | None, now: float, seconds: float) -> bool:
 
 
 def _to_tell(store, job: str, now: float) -> dict | None:
-    """What an agent is to send to the person now: `text`, and in `looks` the numbers of the looks
-    that it is about, with whatever else whoever sends it has to know. None where there is nothing.
-    A text about no look has under `fault` a whole number that stands for what it is about. It is
-    kept (`looks_fault:<job>` in `meta`), so that the same thing is not told again. This writes
-    nothing. No part of this server has a text for the person yet."""
-    return None
+    """What an agent is to send to the person now, as `telling.due` gives it: `text`, and in `looks`
+    the numbers of the looks that it is about, with whatever else whoever sends it has to know. None
+    where there is nothing. A text about no look has under `fault` a whole number that stands for
+    what it is about. It is kept (`looks_fault:<job>` in `meta`), so that the same thing is not told
+    again. This writes nothing."""
+    # It reads the chats and the screens. Their modules import the records, which import this one.
+    from jobos.server import telling
+    return telling.due(store, job, now)
 
 
 def _place(row) -> tuple[str, str, str]:

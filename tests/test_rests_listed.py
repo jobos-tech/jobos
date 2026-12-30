@@ -175,6 +175,11 @@ class TheRequest(Case):
         self.wrote(message(50, f"Is it {SECRET}?"), own(55, f"No, {SECRET}"))
         self.wrote(message(60, f"Try {SECRET}"), chat=OTHER_CHAT)
 
+    def standing(self, listed):
+        """These tasks as an answer has them: with how things stand with a look at each."""
+        stands = self.store.looks.standings("acme", self.store.clock())
+        return [{**task, "standing": stands.get(task["id"])} for task in listed]
+
     def test_an_agent_is_given_the_list_without_what_is_secret(self):
         for state in ("", "open", "answered", "aside"):
             with self.subTest(state=state):
@@ -182,18 +187,18 @@ class TheRequest(Case):
                 status, given = self.ask("GET", f"{LIST}?as=chat{asked}", OWNER)
                 self.assertEqual(status, 200)
                 self.assertNone(given)
-                self.assertEqual(given["tasks"], self.listed(state or None))
+                self.assertEqual(given["tasks"], self.standing(self.listed(state or None)))
                 self.assertTrue(given["tasks"])
                 _, whole = self.ask("GET", f"{LIST}?{asked}", OWNER)
                 # An older server passes over the word, and an agent has to see that.
-                self.assertEqual({key: given[key] for key in given if key != "tasks"},
-                                 {"as": "chat", **{key: whole[key] for key in ("aside", "last")}})
-                self.assertEqual(set(whole), {"tasks", "aside", "last"})
+                self.assertEqual({**given, "tasks": whole["tasks"]}, {**whole, "as": "chat"})
+                self.assertEqual(set(whole), {"tasks", "aside", "looks", "not_sent", "last"})
 
     def test_the_page_and_the_commands_have_it_as_it_was_read(self):
         for query in ("", "?state=open"):
             status, given = self.ask("GET", LIST + query, OWNER)
-            self.assertEqual((status, given["tasks"]), (200, self.raw(query[7:] or None)))
+            self.assertEqual((status, given["tasks"]),
+                             (200, self.standing(self.raw(query[7:] or None))))
             self.assertIn(PASSWORD, json.dumps(given))
 
     def test_it_is_given_in_one_other_way_and_no_third(self):

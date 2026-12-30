@@ -8,7 +8,7 @@ from unittest import mock
 
 from jobos import mcp
 from jobos.hermes_plugin import schemas, tasks
-from jobos.server import app, drafts
+from jobos.server import app, drafts, looks
 from jobos.server.refused import Refused
 from tests import replies_plugin_case
 from tests.replies_plugin_case import (ASKED, OTHER, OTHER_CHAT, PASS, QUOTE, REPLY, message, own)
@@ -240,7 +240,8 @@ class Refusals(replies_plugin_case.Case):
                 self.assertNotIn("failed", given)
                 self.assertNotIn("seen", given)
             met.append(code)
-        source = Path(drafts.__file__).read_text(encoding="utf-8")
+        source = "".join(Path(module.__file__).read_text(encoding="utf-8")
+                         for module in (drafts, looks))
         named = set(re.findall(r'Refused\(4\d\d, "(\w+)"', source))
         self.assertEqual(named - set(met) - {"not_allowed"}, {"no_look"})
 

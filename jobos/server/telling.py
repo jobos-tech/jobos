@@ -530,9 +530,8 @@ def for_the_icon(store, job: str, now: float) -> dict:
     Where no agent asks for work, nobody but the person is at the new tasks, and they count too.
     `say` is empty where an agent sends messages for the job. Like `due` it names a task once, and
     it notes that itself."""
-    looks = getattr(store, "looks", None)
-    today = looks.today(job, now) if looks else {"asked_at": None, "tells": True}
-    alone = today["asked_at"] is None or now - today["asked_at"] > looks.numbers.asked
+    today = store.looks.today(job, now)
+    alone = today["asked_at"] is None or now - today["asked_at"] > store.looks.numbers.asked
     front = sum(task["who"] == "you" or alone and task["who"] == "nobody"
                 for task in store.tasks.tasks(job, "open"))
     if today["tells"]:

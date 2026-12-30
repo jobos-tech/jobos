@@ -7,7 +7,7 @@ from unittest import mock
 
 from jobos import hermes_plugin, mcp
 from jobos.hermes_plugin import following, tasks
-from jobos.server import app
+from jobos.server import app, looks_api
 from tests import replies_plugin_case
 from tests.replies_plugin_case import ASKED, OTHER, PASS, REPLY, message, own
 from tests.test_hermes_plugin import EVERY_TOOL
@@ -117,13 +117,17 @@ class ALook(Case):
                 self.assertEqual((self.told[-1]["writer"], self.told[-1]["look"],
                                   "seen" in self.told[-1]), ("look", 57, False))
 
-    def test_this_server_has_no_look_yet(self):
+    def test_a_look_that_the_server_does_not_have(self):
         task = self.filed()
-        given = self.settle(task, run=LOOK)
-        self.assertEqual((given["error"], given["code"], "failed" in given),
-                         ("This job has no look of that number.", "no_look", False))
-        self.assertEqual(self.tasks(run=LOOK)["error"], tasks.OLDER)
+        for given in (self.tasks(run=LOOK), self.settle(task, run=LOOK)):
+            self.assertEqual((given["error"], given["code"], "failed" in given),
+                             ("This job has no look of that number.", "no_look", False))
         self.assertEqual(self.of(task)["drafts"], [])
+
+    def test_a_server_from_before_the_looks(self):
+        before = tuple(answers for answers in app.OWNERS if answers is not looks_api.owner)
+        with mock.patch.object(app, "OWNERS", before):
+            self.assertEqual(self.tasks(run=LOOK)["error"], tasks.OLDER)
 
     def test_it_writes_nothing_into_the_memory(self):
         keeping = {name: args for name, args in EVERY_TOOL if name in tasks.KEEPING}

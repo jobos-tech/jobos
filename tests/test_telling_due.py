@@ -3,7 +3,7 @@ for what needs nothing of the person, and none twice."""
 
 import unittest
 
-from jobos.server import telling
+from jobos.server import drafts
 from tests.telling_case import (COUNT, MEETING, OTHER_CHAT, REPLY, SCREEN, LooksCase, at, thing)
 from tests.test_telling_text import LAST, ONE, WORK
 
@@ -28,8 +28,7 @@ class OneMessage(DueCase):
         second = self.look(self.asked(14, "09:14", **BEN))
         self.assertIsNone(self.told())
         self.now("09:17")
-        self.settled(14, text="On Thursday.")
-        self.ends(second)
+        self.settled(14, text="On Thursday.", look=second)
         self.assertEqual(self.told(), {"looks": [first, second], "exact": [], "text": "\n".join((
             "acme: 2 tasks are yours.",
             "12  Ada Example: whether the count includes the returns. A reply is ready.",
@@ -47,8 +46,7 @@ class OneMessage(DueCase):
         self.assertIsNone(self.told())
         self.now("09:18")
         self.assertEqual(self.told()["looks"], [first, second])
-        self.settled(14, text="On Thursday.")
-        self.ends(slow)
+        self.settled(14, text="On Thursday.", look=slow)
         self.assertEqual(self.told()["looks"], [slow])
 
     def test_a_look_without_a_message_does_not_end_the_waiting(self):
@@ -63,19 +61,17 @@ class OneMessage(DueCase):
 
     def test_a_look_of_another_job_is_neither_told_nor_waited_for(self):
         self.asked(5, "09:12", job="globex")
-        self.look(5, job="globex")
+        theirs = self.look(5, job="globex")
         look = self.looked(12, "09:12")
         self.assertEqual(self.told()["looks"], [look])
-        self.settled(5, text=REPLY, job="globex")
+        self.settled(5, text=REPLY, job="globex", look=theirs)
         self.assertIsNone(self.told())
 
     def test_the_tasks_of_a_list_stand_in_the_order_of_their_numbers(self):
         for number in (12, 14):
             self.asked(number, "09:12", chat=f"19:{number}@x")
         for number in (14, 12):
-            look = self.look(number)
-            self.settled(number, text=REPLY)
-            self.ends(look)
+            self.settled(number, text=REPLY, look=self.look(number))
         self.assertEqual([line[:2] for line in self.told()["text"].splitlines()[1:3]],
                          ["12", "14"])
 
@@ -92,24 +88,24 @@ class NotTwice(DueCase):
         self.looked(12, "09:12")
         tell = self.told()
         for seconds in (60, 300):
-            self.reported(tell, "failed")
+            self.reported(tell, "2")
             self.clock.now += seconds - 1
             self.assertIsNone(self.told())
             self.clock.now += 1
             self.assertEqual(self.told(), tell)
-        self.reported(tell, "failed")
+        self.reported(tell, "2")
         self.clock.now += 24 * 3600
         self.assertIsNone(self.told())
 
     def test_one_that_was_sent_is_over(self):
         self.looked(12, "09:12")
-        self.reported(self.told(), "sent")
+        self.reported(self.told())
         self.clock.now += 3600
         self.assertIsNone(self.told())
 
     def test_what_comes_again_goes_with_what_is_ready_by_then(self):
         first = self.looked(12, "09:12")
-        self.reported(self.told(), "failed")
+        self.reported(self.told(), "2")
         self.clock.now += 30
         second = self.looked(14, "09:14", asked=BEN)
         self.assertEqual(self.told()["looks"], [second])
@@ -119,10 +115,10 @@ class NotTwice(DueCase):
 
     def test_the_last_look_at_a_task_tells_of_it_and_no_other(self):
         first = self.looked(12, "09:12")
-        self.reported(self.told(), "failed")
-        second = self.look(12, why="asked")
-        self.settled(12, text="No, they are apart.", word="shorter")
-        self.ends(second)
+        self.reported(self.told(), "2")
+        drafts.ask(self.store, "acme", 12, "shorter", self.clock.now, "page")
+        second = self.begun(self.newest())
+        self.settled(12, text="No, they are apart.", look=second)
         self.now("09:20")
         tell = self.told()
         self.assertEqual((tell["looks"], self.head(tell)),
@@ -132,10 +128,11 @@ class NotTwice(DueCase):
         self.assertLess(first, second)
 
     def test_a_task_that_became_a_part_of_another_one_is_told_with_that(self):
+        """The person says so in a chat with the agent. A look joins what one colleague asked."""
         self.looked(12, "09:12")
-        self.reported(self.told(), "failed")
+        self.reported(self.told(), "2")
         self.now("09:20")
-        look = self.looked(14, "09:14", same_as=12, asked=BEN)
+        look = self.looked(14, "09:14", why="chat", same_as=12, asked=BEN)
         tell = self.told()
         self.assertEqual((tell["looks"], self.head(tell)),
                          ([look], "acme, tasks 14 and 12. Ben Sample asks, 09:14:"))
@@ -173,15 +170,13 @@ class NothingToTell(DueCase):
     def test_of_two_the_one_that_is_left_is_told_whole(self):
         look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
         for number in (12, 13):
-            self.settled(number, text=REPLY)
-        self.ends(look)
+            self.settled(number, text=REPLY, look=look)
         self.tasks.close("acme", 12, "dismissed")
         self.assertEqual(self.head(self.told()), "acme, task 13. Ada Example asks, 09:13:")
 
     def test_one_reply_to_two_messages_is_one_message(self):
         look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
-        self.settled(12, 13, text=REPLY)
-        self.ends(look)
+        self.settled(12, 13, text=REPLY, look=look)
         tell = self.told()
         self.assertEqual((tell["looks"], tell["exact"], self.head(tell)),
                          ([look], [REPLY], "acme, tasks 12 and 13. Ada Example asks, 09:12:"))
@@ -190,21 +185,24 @@ class NothingToTell(DueCase):
         self.settled(self.asked(12, "09:12"), outcome="missing", text="the number")
         look = self.look(12, why="asked")
         self.tasks.mine("acme", 12)
-        self.ends(look, "overtaken")
+        self.assertEqual(self.store.looks.of("acme", look)["how"], "overtaken")
         self.assertIsNone(self.told())
 
     def test_of_a_look_that_was_given_up_the_replies_that_it_wrote_are_told(self):
-        """And no reply that was there before: the person sent that one back."""
-        first = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
-        self.settled(12, text=REPLY)
-        self.wrote(first, 12)
+        """And nothing that was there before: what was missing already, and a reply that the person
+        sent back."""
+        both = self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?")
         self.settled(13, outcome="missing", text="the number of the south ones")
-        self.ends(first, "given_up")
+        first = self.look(*both)
+        self.settled(12, text=REPLY, look=first)
+        self.given_up(first)
+        self.assertEqual(self.tasks.task("acme", 13)["missing"], "the number of the south ones")
         tell = self.told()
         self.assertEqual((tell["looks"], self.head(tell)),
                          ([first], "acme, task 12. Ada Example asks, 09:12:"))
         self.now("09:40")
-        self.ends(self.look(12, why="asked"), "given_up")
+        self.given_up(self.look(12, why="asked"))
+        self.assertEqual(self.tasks.task("acme", 12)["state"], "ready")
         self.assertIsNone(self.told())
 
 
@@ -224,8 +222,7 @@ class TheLastOfTheDay(DueCase):
         self.store.looks.used = self.store.looks.most = 20
         first = self.look(self.asked(12, "09:12"))
         last = self.looked(14, "09:14", asked=BEN, outcome="nothing")
-        self.settled(12, text=REPLY)
-        self.ends(first)
+        self.settled(12, text=REPLY, look=first)
         tell = self.told()
         self.assertEqual((tell["looks"], tell["text"].endswith(LAST)), ([first, last], True))
         self.looked(15, "09:15", why="chat")
@@ -242,7 +239,7 @@ class TheLastOfTheDay(DueCase):
     def test_one_that_was_given_up_says_nothing_of_it(self):
         self.store.looks.used = self.store.looks.most = 20
         first = self.looked(12, "09:12")
-        self.ends(self.look(self.asked(14, "09:14", **BEN)), "given_up")
+        self.given_up(self.look(self.asked(14, "09:14", **BEN)))
         tell = self.told()
         self.assertEqual((tell["looks"], LAST in tell["text"]), ([first], False))
 

@@ -13,6 +13,8 @@ import argparse
 from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlsplit
 
+from jobos.server import job_settings
+
 if TYPE_CHECKING:
     from jobos import hermes, paths
     from jobos.client.pairing import Pairing
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
 OFFERED = False
 """Whether the question is asked. Until then neither command prints a word about replies."""
 
-LOOKS = 20
+LOOKS = job_settings.LOOKS
 """How often a day an agent looks at the messages of a job, unless its settings say otherwise."""
 
 COSTS = "With a key, a full day costs 70 cents to 1.10 dollars with a usual model."

@@ -146,8 +146,7 @@ class Agent(LooksCase):
             self.asked(number, began, chat=f"19:{number}@x")
         look = self.look(number, *others, why=why)
         self.now(ended)
-        self.tasks.mine("acme", number)
-        return self.ends(look, "given_up")
+        return self.given_up(look)
 
     def three(self):
         return [self.gives_up(12, "10:40", "11:00"), self.gives_up(13, "10:50", "11:10"),
@@ -171,9 +170,9 @@ class Agent(LooksCase):
     def test_a_look_that_the_person_was_faster_than_is_none_of_three(self):
         self.gives_up(12, "10:40", "11:00")
         self.gives_up(13, "10:50", "11:10")
-        look = self.look(self.asked(14, "11:11", chat=OTHER_CHAT))
+        self.look(self.asked(14, "11:11", chat=OTHER_CHAT))
         self.now("11:20")
-        self.ends(look, "overtaken")
+        self.tasks.mine("acme", 14)
         self.assertIsNone(self.told())
 
     def test_only_while_he_is_there(self):
@@ -190,7 +189,7 @@ class Agent(LooksCase):
     def test_one_that_could_not_be_sent_comes_again(self):
         self.three()
         tell = self.told()
-        self.reported(tell, "failed")
+        self.reported(tell, "2")
         self.clock.now += 59
         self.assertIsNone(self.told())
         self.clock.now += 1
@@ -208,14 +207,19 @@ class Agent(LooksCase):
                 for number in (first, first + 1):
                     self.gives_up(number, "10:40", "11:00")
                 self.now("11:05")
-                self.asked(first + 2, "11:04", chat=f"19:{first + 2}@x")
-                look = self.look(first + 2, why="chat" if between == "chat" else "rule")
+                chat = f"19:{first + 2}@x"
+                its = [self.asked(first + 2, "11:04", chat=chat)]
+                if between == "given_up":
+                    its.append(self.asked(first + 3, "11:05", chat=chat))
+                look = None if between == "chat" else self.look(*its)
                 if between != "overtaken":
-                    self.settled(first + 2, text="Yes.")
-                    self.wrote(look, first + 2)
-                self.ends(look, "stored" if between == "chat" else between)
+                    self.settled(first + 2, text="Yes.", look=look)
+                if between == "given_up":
+                    self.given_up(look)
                 self.tasks.close("acme", first + 2, "dismissed")
-                self.gives_up(first + 3, "11:10", "11:20")
+                self.assertEqual(self.store.looks.of("acme", self.newest())["how"],
+                                 "stored" if between == "chat" else between)
+                self.gives_up(first + 4, "11:10", "11:20")
                 self.assertEqual(self.told() is None, breaks)
 
     def test_it_counts_the_messages_and_not_the_looks(self):
