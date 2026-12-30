@@ -41,6 +41,10 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   `jobos client icon on`. While macOS still asks whether JobOS may give notifications, the icon is
   left alone, because that question would end with it. The command says so, and
   `jobos update --finish` starts the icon again later.
+- An older JobOS recorded the main screen alone on a Mac and on Windows. Where the newer one records
+  several and you have not chosen between them, the command says so once the recorder runs again, and
+  names the one that goes back, `jobos client screens main` ([What is
+  recorded](privacy.md#what-is-recorded-and-where-it-goes)).
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
   yourself, and macOS can then show a notice that JobOS or its Python can run in the background,
   which wants no answer. One that you have switched off stays off, and where its server or recorder

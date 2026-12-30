@@ -66,7 +66,7 @@ from typing import Callable, Collection, Iterator, NamedTuple
 
 from jobos import about, autostart, connect, files, hermes, newer, paths, uninstall
 from jobos.client import cli as client_cli
-from jobos.client import deletions, describe, pairing
+from jobos.client import deletions, describe, pairing, screens_cli
 from jobos.client.icon import NOT_THERE
 from jobos.server import cli as server_cli
 from jobos.server import deletion, run, store
@@ -96,6 +96,10 @@ on a slow computer that looks at every program first."""
 LEFT_SECONDS = 60
 """How long the window waits for what still runs from the directory of the tool. A role that was
 told to end has a minute for it."""
+
+SCREENS_SECONDS = 15
+"""For how long the recorder that was started again is waited for to say which of several screens it
+records."""
 
 VERSION = ("-P", "-m", "jobos", "--version")
 """What the Python of the tool is given to say which JobOS is installed."""
@@ -810,6 +814,8 @@ class _Finish:
         leaves them (`macos_build.build`): the roles run again before that is done."""
         self.same: list[str] = []
         """What was found to be of the installed JobOS already."""
+        self.several = screens_cli.were_recorded(dirs)
+        """Whether a recorder from before this step recorded several screens."""
         self.helper = None if self.found.roles["client"].other else _helper()
         self.helper_note = dirs.state / "helper.json"
         self.helper_is_older = self.helper is not None and (
@@ -890,6 +896,8 @@ class _Finish:
             print(_stays_at(fixed))
         if self.whole:
             self.tell_of_the_icon()
+        if gaps["client"] is not None and not refused and not self.questions:
+            self.tell_of_the_screens()
         # Of a role that was ended and has not come up, `start` has said what is to be done.
         spoken = [role for role in ended if gaps[role] is None] + ["server"] * bool(self.newer)
         for line in _idle(self.dirs, spoken):
@@ -1162,6 +1170,22 @@ class _Finish:
         recorder = self.found.roles["client"]
         if recorder.entry and not recorder.other:
             print(f"JobOS has an icon now. It {NOT_THERE}")
+
+    def tell_of_the_screens(self) -> None:
+        """An older JobOS recorded the main screen alone, and nobody asked the person whether the
+        others are to be recorded as well. So whoever has several is told it once the recorder of
+        this one records them, with the command that goes back. Of a person who has chosen it is
+        known. A recorder that does not come to record in this time says it itself, in `jobos client
+        status`."""
+        if self.several or pairing.whose_pause(self.dirs) is not None \
+                or not screens_cli.are_new(self.dirs):
+            return
+        deadline = time.monotonic() + SCREENS_SECONDS
+        while (said := screens_cli.told_by_an_update(autostart.told("client"))) is None \
+                and time.monotonic() < deadline:
+            time.sleep(autostart.POLL_SECONDS)
+        for line in said or ():
+            print(line)
 
     def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
         """Say which roles were started again, and which of those the next login does not start. Of

@@ -28,9 +28,10 @@ Both of your screens are recorded, side by side in one picture.
 After `jobos client screens main` the other screens are in no picture, and `jobos client screens
 all` has them recorded again. The recorder takes up either within some seconds, without a new start,
 and what was recorded before stays. The main screen is the one that your system's settings call the
-main or the primary one. An earlier JobOS recorded that one alone on a Mac and on Windows. So for a
-week after several screens were first recorded, `jobos client status` names the command that changes
-it, unless you have chosen by then.
+main or the primary one. An earlier JobOS recorded that one alone on a Mac and on Windows. So
+`jobos update` says at its end how many are recorded since, and names the command that goes back to
+the main one. `jobos client status` names it for a week after several screens were first recorded.
+Neither does once you have chosen.
 
 Where the picture gets another size because a screen is plugged in or taken away, the recorder
 begins a new file. Some seconds are missing before it, in trials about seven at the most on Windows

@@ -37,14 +37,48 @@ ASKED_SECONDS = 7 * 86400
 changes that."""
 
 
+def _several(status: object) -> dict | None:
+    """What a recorder that records says of several screens in its `status`, and None of one."""
+    capture = status.get("capture") if isinstance(status, dict) else None
+    told = capture.get("screens") if isinstance(capture, dict) else None
+    return told if isinstance(told, dict) and capture.get("gate") == "recording" else None
+
+
+def were_recorded(dirs: paths.Dirs) -> bool:
+    """Whether a recorder has noted that it recorded several screens (`screens.SINCE`)."""
+    return (leave_out.kept_in(dirs) / screens.SINCE).exists()
+
+
+def are_new(dirs: paths.Dirs) -> bool:
+    """Whether this computer has several screens now of which nobody has chosen what is recorded.
+    Not where it does not tell its screens."""
+    try:
+        settings = _read(dirs.config / "recorder.json")
+        return "screens" not in settings and len(every_screen(settings)) > 1
+    except (OSError, ValueError, screens.Unknown):
+        return False
+
+
+def told_by_an_update(status: object) -> list[str] | None:
+    """What `jobos update` says of several screens, by the `status` of the recorder that it has
+    started again, where none before that one recorded more than the main one: how many are recorded
+    now, and how a person goes back. None where the status says nothing of several screens yet."""
+    told = _several(status)
+    if told is None:
+        return None
+    if told.get("recorded") == 1 or told.get("always"):
+        return []
+    return [f"Until this update JobOS recorded your main screen alone. {told.get('says')} "
+            f"{CHANGED_BY[screens.ALL]}"]
+
+
 def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
     """What `jobos client status` says of several screens while the recorder records, by the
     recorder's `status`; nothing of one. Whoever has updated JobOS was not asked about the second
     one, so the command that changes it stands there as well for a week. Whoever has chosen knows
     it."""
-    capture = status.get("capture") if isinstance(status, dict) else None
-    told = capture.get("screens") if isinstance(capture, dict) else None
-    if not isinstance(told, dict) or capture.get("gate") != "recording":
+    told = _several(status)
+    if told is None:
         return []
     said = str(told.get("says"))
     try:
