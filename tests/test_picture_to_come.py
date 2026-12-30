@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -19,6 +20,8 @@ from tests.test_page_browser import chrome
 from tests.test_server_timeline import T0, TimelineCase
 
 COMES = "the picture of that moment is on its way and has not arrived yet"
+HELD = ("the picture of that moment is still on the computer that recorded it, and comes once that "
+        "computer is on again and reaches the server")
 STOPPED = "the recording had stopped by that moment"
 NOTHING = "nothing was recorded for this job at that moment"
 MOMENT = T0 + 100
@@ -40,7 +43,7 @@ class ToCome(TimelineCase):
 
     def said(self, at=MOMENT, clients=None):
         """What each of the functions that give a picture says of the moment, which is the same:
-        whether it is on its way, and the sentence."""
+        whether it is still to come, whether from a computer that is silent, and the sentence."""
         found = set()
         for ask in (lambda: timeline.holding(self.store, "acme", at, clients),
                     lambda: timeline.frame(self.store, self.archive, "acme", at, clients),
@@ -48,9 +51,10 @@ class ToCome(TimelineCase):
             with self.assertRaises(timeline.TimelineError) as caught:
                 ask()
             self.assertEqual(caught.exception.code, "no_picture")
-            found.add((caught.exception.more.get("coming", False), str(caught.exception)))
-        [(coming, sentence)] = found
-        self.assertEqual(coming, sentence == COMES)
+            more = caught.exception.more
+            found.add((more.get("coming", False), more.get("held", False), str(caught.exception)))
+        [(coming, held, sentence)] = found
+        self.assertEqual((coming, held), (sentence in (COMES, HELD), sentence == HELD))
         return sentence
 
     def reports(self, *said, at=None, client=None, **more):
@@ -63,9 +67,13 @@ class ToCome(TimelineCase):
         self.assertEqual(self.said(), NOTHING)
         self.reports()
         self.assertEqual(self.said(), COMES)
-        for self.now in (T0 + 299, T0 + 3600, T0 + 30 * 86400):
-            self.assertEqual(self.said(), COMES, "a computer can be off before it has sent it")
+        for self.now, found in ((T0 + 299, COMES), (T0 + 120 + timeline.SILENT_SECONDS, COMES),
+                                (T0 + 121 + timeline.SILENT_SECONDS, HELD), (T0 + 86400, HELD)):
+            self.assertEqual(self.said(), found, "a computer can be off before it has sent it")
+        self.reports()
+        self.assertEqual(self.said(), COMES, "it is on again")
         self.index(self.one, "v", T0, ended=T0 + 60)
+        self.reports(open_=None)
         self.assertEqual(self.said(), STOPPED)
 
     def test_the_file_is_one_that_can_hold_the_moment(self):
@@ -98,6 +106,30 @@ class ToCome(TimelineCase):
         self.assertEqual([self.said(at) for at in (T0 + 299 + late, T0 + 300 + late)],
                          [COMES, NOTHING])
 
+    def test_of_a_computer_that_has_been_silent_for_a_month_nothing_is_to_come(self):
+        """Nobody knows whether it is there at all by then, or has been set up anew."""
+        self.index(self.one, "a", T0, ended=T0 + 303)
+        month = timeline.KEPT_DAYS * 86400
+        for open_, waiting in ((T0, 0), (None, 7)):
+            with self.subTest(open_=open_, waiting=waiting):
+                self.now = since = T0 + 500
+                self.reports(open_=open_, waiting=waiting)
+                self.now = since + month
+                self.assertEqual(self.said(), HELD)
+                self.now += 1
+                self.assertEqual(self.said(), NOTHING)
+                self.reports(open_=open_, waiting=waiting)
+                self.assertEqual(self.said(), COMES, "it has only been away")
+
+    def test_a_computer_that_sends_is_not_taken_for_silent(self):
+        """The sound of a night can arrive before its first report of the day."""
+        self.reports(open_=None, waiting=7)
+        self.now += 8 * 3600
+        self.index(self.one, "a", T0, ended=T0 + 303)
+        self.assertEqual(self.said(), COMES)
+        self.now += timeline.COMES_SECONDS
+        self.assertEqual(self.said(), HELD)
+
     def test_as_long_as_the_computer_says_that_something_waits(self):
         """After a day without the server a computer sends all of its sound first."""
         self.index(self.one, "a", T0, ended=T0 + 303)
@@ -107,19 +139,22 @@ class ToCome(TimelineCase):
             self.assertEqual(self.said(), found, waiting)
         self.assertEqual(self.said(T0 + 900), NOTHING, "of this moment there is no sound either")
 
-    def test_a_picture_that_ended_before_its_sound_is_here(self):
+    def test_a_film_speaks_for_the_moments_that_it_can_hold_and_for_no_other(self):
+        """A question about the last minutes closes the film in the middle of a period, and on
+        Wayland the sound goes on. The next film is still to come then."""
+        late, self.now = timeline.LATE_SECONDS, T0 + 500
         self.reports(open_=None, waiting=3)
-        self.index(self.one, "a", T0, ended=T0 + 110)
-        self.index(self.one, "v", T0 - timeline.LATE_SECONDS - 1, ended=T0)
-        self.assertEqual(self.said(), COMES, "that one is of the period before")
-        self.index(self.one, "v", T0 + timeline.LATE_SECONDS, ended=T0 + 60)
-        self.assertEqual(self.said(), STOPPED)
-
-    def test_a_picture_that_began_before_its_sound_is_here(self):
-        self.reports(open_=None, waiting=3)
-        self.index(self.one, "a", T0, ended=T0 + 110)
-        self.index(self.one, "v", T0 - timeline.LATE_SECONDS, ended=T0 + 60)
-        self.assertEqual(self.said(), STOPPED)
+        self.index(self.one, "a", T0, ended=T0 + 290)
+        self.index(self.one, "v", T0, ended=T0 + 60)
+        self.index(self.one, "v", T0 + 100, ended=T0 + 120)
+        for at, found in ((0, None), (59, None), (60, "coming"), (99 - late, "coming"),
+                          (100 - late, None), (119, None), (120, "coming"), (290, "coming"),
+                          (291, None)):
+            self.assertEqual(timeline.still_to_come(self.store, "acme", T0 + at), found, at)
+        self.assertEqual(self.said(T0 + 200), COMES)
+        self.reports(open_=None, waiting=0)
+        self.now += timeline.COMES_SECONDS
+        self.assertEqual(self.said(T0 + 200), STOPPED)
 
     def test_a_report_from_before_the_moment_says_nothing_of_it(self):
         """The recorder has begun another file since. Two minutes are more than a report and the
@@ -170,6 +205,16 @@ class ToCome(TimelineCase):
         self.assertEqual(self.said(clients=[self.one.id]), NOTHING)
         self.index(self.one, "a", T0)
         self.assertEqual(self.said(clients=[self.one.id]), COMES)
+
+    def test_of_two_computers_the_one_that_reports_is_waited_for(self):
+        other, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
+        self.now = T0 + 86400
+        for client, when in ((self.one, T0 + 120), (other, self.now)):
+            self.reports(client=client, at=when)
+        self.assertEqual(self.said(), COMES)
+        self.assertEqual(self.said(clients=[self.one.id]), HELD)
+        self.reports(open_=None, client=other)
+        self.assertEqual(self.said(), HELD)
 
     def test_the_sound_of_one_computer_does_not_speak_for_another(self):
         other, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
@@ -226,6 +271,15 @@ class AtTheCommand(unittest.TestCase):
         self.assertEqual(sorted(first), ["audio_bytes", "client", "end", "start", "video_bytes",
                                          "video_deleted"], "a program reads what it did")
 
+    def test_the_timeline_says_that_the_computer_still_has_the_picture(self):
+        with mock.patch.object(self.store, "clock", lambda: time.time() - 3600):
+            self.index("a", T0, 600_000)
+            self.store.report(self.client.id, report(open_=None, waiting=1))
+        self.assertTrue(self.run_command("timeline", "acme")[1].endswith(
+            "  picture still on the computer, 0.6 MB sound\n"))
+        self.assertEqual(self.run_command("frame", "acme", "--at", str(MOMENT)),
+                         (1, "", f"jobos: {HELD}\n"))
+
     def test_a_picture_that_does_not_come_is_none_after_two_minutes(self):
         self.index("a", T0, 600_000)
         with mock.patch.object(timeline, "COMES_SECONDS", 0):
@@ -240,21 +294,25 @@ class AtTheCommand(unittest.TestCase):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class OnThePage(Driven):
-    """A day long past, whose computer says that something waits to be sent. Of the five minutes
-    from 8:05 on the server has the sound alone, and of the time from 8:10 on nothing."""
+    """A day long past, of which two computers have said that something waits to be sent: `laptop`
+    has just done so, and `tower` some time ago. Of the five minutes from 8:05 on the server has the
+    sound alone, and of the time from 8:10 on nothing."""
 
     @classmethod
     def records(cls):
-        cls.paired("laptop", "laptop", "e00000")
-        cls.recorded("laptop", "08:00", "08:05")
         begins = DAY + clock("08:05")
-        name, client = ring.segment_name("a", begins), cls.who["laptop"]
-        cls.store.record_segment(client, "acme", name, "a", begins, 1000, "0" * 64,
-                                 ended=begins + 299)
-        cls.store.note_sound(client, "acme", name, begins, "0" * 64,
-                             {"far": 0, "near": 0, "seconds": 299})
-        cls.store.report(client, {"waiting": 1})
+        name = ring.segment_name("a", begins)
+        for computer, digits in (("tower", "e00001"), ("laptop", "e00000")):
+            cls.paired(computer, computer, digits)
+            cls.recorded(computer, "08:00", "08:05")
+            client = cls.who[computer]
+            cls.store.record_segment(client, "acme", name, "a", begins, 1000, "0" * 64,
+                                     ended=begins + 299)
+            cls.store.note_sound(client, "acme", name, begins, "0" * 64,
+                                 {"far": 0, "near": 0, "seconds": 299})
+            cls.store.report(client, {"waiting": 1})
         cls.store.clock = lambda: 2_000_000     # long after the sound has arrived
+        cls.store.report(client, {"waiting": 1})
 
     @classmethod
     def load(cls):
@@ -276,6 +334,9 @@ class OnThePage(Driven):
       const looked = await after(function () { location.hash = address; });
       seen[text] = [looked.trouble, (await played(function () { one("#play").click(); })).trouble];
     }
+    const held = link("acme", 0, WHO.tower, "08:07");
+    seen.held = [(await after(function () { location.hash = held; })).trouble,
+      (await played(function () { one("#play").click(); })).trouble];
     await from(link("acme", 0, WHO.laptop, "08:04:45"));
     seen.follows = (await played(ended)).trouble;
     location.hash = "job=acme&view=timeline&day=2026-03-14&clients=" + WHO.laptop +
@@ -289,6 +350,11 @@ class OnThePage(Driven):
 
     COMES = ("The picture of this moment is on its way to the server. Choose the moment again in a "
              "minute or two.")
+
+    def test_a_picture_that_a_silent_computer_has_is_not_promised_for_the_next_minutes(self):
+        self.assertEqual(self.seen["held"], [
+            "The picture of this moment is still on the computer that recorded it. It comes once "
+            "that computer is on again and reaches the server."] * 2)
 
     def test_a_moment_whose_picture_is_on_its_way_is_not_called_unrecorded(self):
         """Neither where it is looked at nor where it is played."""

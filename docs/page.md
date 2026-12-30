@@ -139,8 +139,10 @@ lie in the stretch or reach into it, and a click on one shows its transcript. Si
 stretch, one from the middle of each sixth of it, and a click on one shows that moment large. Where
 there is no picture its place says why, such as `no recording` or `no longer kept`. It says `not
 here yet` for the last ten minutes, because what was recorded then can still be on its way to the
-server, and for an earlier moment where the server knows that it is. The link Search this stretch
-leads to the view Search, which then looks for your words in that time and on that computer alone.
+server, and for an earlier moment where the server knows that the picture is still to come. A click
+says then whether it is on its way or still on the computer that recorded it, because that one is
+off. The link Search this stretch leads to the view Search, which then looks for your words in that
+time and on that computer alone.
 
 Where the server has a log of the windows, the panel ends with the applications that were in front
 in the stretch: for how long, and how often each came there, the longest first and what was left out

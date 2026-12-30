@@ -32,7 +32,7 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # line has room in advance.
 SIZES = {
     "clock.js": 17_000,
-    "common.js": 12_000,
+    "common.js": 13_000,
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 12_000,

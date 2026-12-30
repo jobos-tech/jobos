@@ -291,6 +291,10 @@ def _revoke(args: argparse.Namespace) -> int:
     return 0
 
 
+TO_COME = {timeline.COMING: "picture on its way",
+           timeline.HELD: "picture still on the computer"}
+
+
 @_guarded
 def _timeline(args: argparse.Namespace) -> int:
     store = _store()
@@ -299,8 +303,8 @@ def _timeline(args: argparse.Namespace) -> int:
         by = clock.of(store, args.job)
         stretches = timeline.stretches(store, args.job)
         names = {client.id: client.name for client in store.clients()}
-        coming = [not (stretch["video_bytes"] or stretch["video_deleted"])
-                  and timeline.is_on_its_way(store, args.job, stretch["start"], [stretch["client"]])
+        coming = [None if stretch["video_bytes"] or stretch["video_deleted"] else
+                  timeline.still_to_come(store, args.job, stretch["start"], [stretch["client"]])
                   for stretch in stretches]
     finally:
         store.close()
@@ -313,7 +317,7 @@ def _timeline(args: argparse.Namespace) -> int:
     for stretch, comes in zip(stretches, coming):
         print(f"{by.span(stretch['start'], stretch['end'])}"
               f"  {names.get(stretch['client'], stretch['client']):24}"
-              f" {'picture on its way' if comes else _pictures(stretch)},"
+              f" {TO_COME[comes] if comes else _pictures(stretch)},"
               f" {_megabytes(stretch['audio_bytes'])} sound")
     if said := by.said():
         print(said)

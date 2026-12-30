@@ -36,6 +36,8 @@ export const SAYS = {
   no_picture: "Nothing was recorded at this moment.",
   coming: "The picture of this moment is on its way to the server. Choose the moment again in a " +
     "minute or two.",
+  held: "The picture of this moment is still on the computer that recorded it. It comes once " +
+    "that computer is on again and reaches the server.",
   no_ffmpeg: "The server found no ffmpeg, which it needs to show a picture and to " +
     "play a recording.",
   timeout: "The server took too long over this. Try it once more.",
@@ -311,7 +313,8 @@ export function sentence(found) {
   if (!(found instanceof Trouble)) {
     throw found;
   }
-  const word = found.answer && found.answer.coming ? "coming" : found.error;
+  const answer = found.answer || {};
+  const word = answer.held ? "held" : answer.coming ? "coming" : found.error;
   if (SAYS[word]) {
     return SAYS[word];
   }

@@ -47,6 +47,11 @@ SILENT_SECONDS = 180
 """A client reports once a minute. What it said longer ago than this is no longer known to be so:
 it is off, asleep or offline, or JobOS does not run there."""
 
+KEPT_DAYS = 30
+"""For how many days after the last report of a computer a picture is said to be on it still. A
+recorder keeps what the server has not taken until its room is full and not by days, so this is how
+long somebody is told to wait for a computer of which nothing is heard."""
+
 COMES_SECONDS = 120
 """For how long a picture is said to be on its way where the computer does not say whether it is.
 The reports of a computer are a minute apart, and what a recorder closes is sent within about
@@ -265,16 +270,22 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
     sentence `said`. The sentence stands alone wherever it is shown, so it names the clock of its
     time: that of the job's time zone, and UTC where there is no such clock.
 
-    Where the picture is still to come (`is_on_its_way`), `no_picture` says that, and has `coming`
-    beside its sentence."""
+    Where the picture is still to come (`still_to_come`), `no_picture` says that, and has `coming`
+    beside its sentence, and also `held` where the computer that has it is silent."""
     stands = computers(store.clients())
     asked = None if clients is None else {stands.get(client) for client in clients}
     deleted = [when for computer, when in _deleted(store, job, at, stands).items()
                if asked is None or computer in asked]
     if not deleted:
-        if is_on_its_way(store, job, at, clients):
+        found = still_to_come(store, job, at, clients)
+        if found == COMING:
             return TimelineError("no_picture", "the picture of that moment is on its way and has "
                                                "not arrived yet", coming=True)
+        if found == HELD:
+            return TimelineError("no_picture", "the picture of that moment is still on the "
+                                               "computer that recorded it, and comes once that "
+                                               "computer is on again and reaches the server",
+                                 coming=True, held=True)
         return TimelineError("no_picture", said)
     by = clock.of(store, job)
     when = (f"{by.written(max(deleted), '%Y-%m-%d at %H:%M')} ({by.job}'s clock, {by.name})"
@@ -284,20 +295,29 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
                                      f"word on {when}")
 
 
-def is_on_its_way(store: Store, job: str, at: int, clients: Collection[str] | None = None) -> bool:
+COMING, HELD = "coming", "held"
+
+
+def still_to_come(store: Store, job: str, at: int,
+                  clients: Collection[str] | None = None) -> str | None:
     """Whether the picture of the moment `at`, of which the server has none, is still to come from
-    one of the pairings `clients`, or without them from any computer of the job.
+    one of the pairings `clients`, or without them from any computer of the job: `COMING` where it
+    is on its way, `HELD` where it is on a computer that has been silent for `SILENT_SECONDS`, and
+    None where nobody knows of one.
 
     A computer says in its reports which file its recorder has open and how many files wait to be
     sent, and it sends the sound of a period before the picture. So the picture is to come
 
     - where the last report names a file as open that can hold the moment, and that file is not
-      here. This stays so while the computer is off;
-    - where the sound of the moment is here and no picture beside it, for as long as the computer
-      says that something waits, and otherwise for `COMES_SECONDS` after the sound has arrived;
+      here;
+    - where the sound of the moment is here and no picture that can hold it, for as long as the
+      computer says that something waits, and otherwise for `COMES_SECONDS` after the sound has
+      arrived;
     - where the last report is from before the moment and the computer was recording by it, for
-      `COMES_SECONDS` after the moment."""
-    now = store.clock()
+      `COMES_SECONDS` after the moment.
+
+    What the last report says stays so while the computer is off, for `KEPT_DAYS` at the most."""
+    now, held = store.clock(), None
     near = store.segments(job, at - ring.PERIOD - LATE_SECONDS, at + LATE_SECONDS + 1)
 
     def may_hold(start: int, ended: int | None = None) -> bool:
@@ -309,22 +329,27 @@ def is_on_its_way(store: Store, job: str, at: int, clients: Collection[str] | No
                 or clients is not None and client.id not in clients):
             continue
         said = client.status if isinstance(client.status, dict) else {}
-        name = _part(_part(said, "recorder"), "writing").get(ring.VIDEO)
-        opened = ring.parse_name(name) if isinstance(name, str) else None
-        if opened and may_hold(opened[1]) and store.segment(client.id, name) is None:
-            return True
         if (client.seen_at is not None and client.seen_at < at <= now < at + COMES_SECONDS
                 and state(said, now - client.seen_at) == "recording"):
-            return True
-        waits = type(said.get("waiting")) is int and said["waiting"] > 0
-        own = [segment for segment in near if segment["client"] == client.id]
-        pictures = [segment["start"] for segment in own if segment["track"] == ring.VIDEO]
-        if any(segment["track"] == ring.AUDIO and may_hold(segment["start"], segment["ended"])
-               and (waits or now < segment["received_at"] + COMES_SECONDS)
-               and not any(abs(start - segment["start"]) <= LATE_SECONDS for start in pictures)
-               for segment in own):
-            return True
-    return False
+            return COMING
+        name = _part(_part(said, "recorder"), "writing").get(ring.VIDEO)
+        opened = ring.parse_name(name) if isinstance(name, str) else None
+        has = opened and may_hold(opened[1]) and store.segment(client.id, name) is None
+        own = [segment for segment in near if segment["client"] == client.id
+               and may_hold(segment["start"], segment["ended"])]
+        # Where a film ends with the moment, the next one can begin with it.
+        if not any(segment["track"] == ring.VIDEO and segment["ended"] != at for segment in own):
+            sound = [segment for segment in own if segment["track"] == ring.AUDIO]
+            if any(now < segment["received_at"] + COMES_SECONDS for segment in sound):
+                return COMING
+            has = has or sound and type(said.get("waiting")) is int and said["waiting"] > 0
+        if has:
+            age = now - client.seen_at      # that says so
+            if age <= SILENT_SECONDS:
+                return COMING
+            if age <= KEPT_DAYS * 24 * 3600:
+                held = HELD
+    return held
 
 
 def holding(store: Store, job: str, at: int,
