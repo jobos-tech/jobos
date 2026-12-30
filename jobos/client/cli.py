@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from jobos import about, autostart, files, logfile, newer, paths, proof, ring
+from jobos import about, autostart, files, logfile, newer, own_files, paths, proof, ring
 from jobos.client import (deletions, describe, icon, leave_out_cli, leaving, pairing, run,
                           screens_cli)
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
@@ -1012,6 +1012,7 @@ def _run(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
     logfile.replace_missing(dirs.state / "client.log")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    own_files.close_to_others(dirs)
     settings = supervisor.settings_path()
     try:
         cfg = supervisor.load_config(settings)

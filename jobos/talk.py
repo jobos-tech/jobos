@@ -82,7 +82,7 @@ class Program:
         try:
             self._child = subprocess.Popen(
                 command, env=env, stdin=typed, stdout=subprocess.PIPE if its is None else its,
-                stderr=subprocess.STDOUT, **own_group())
+                stderr=subprocess.STDOUT, **own_group(), **programs.of_the_person())
         except BaseException:
             for end in (ours, its) if terminal else ():
                 os.close(end)

@@ -299,7 +299,7 @@ def in_terminal(command: list[str]) -> int:
     what is typed is between it and the person. A Ctrl-C is meant for the program, which has it from
     the terminal itself and can have something to take back. A second one ends it."""
     try:
-        child = subprocess.Popen(command)
+        child = subprocess.Popen(command, **programs.of_the_person())
     except OSError as error:
         # On Windows the error says that a file was not found, and not which one.
         print(f"jobos: {command[0]} cannot be started: {error.strerror or error}", file=sys.stderr)
@@ -329,7 +329,8 @@ class Hermes:
             # page, which has not every letter that the name of a home can have.
             done = subprocess.run(self.command + list(words), capture_output=True,
                                   encoding="utf-8", errors="replace",
-                                  stdin=subprocess.DEVNULL, timeout=seconds)
+                                  stdin=subprocess.DEVNULL, timeout=seconds,
+                                  **programs.of_the_person())
         except (OSError, subprocess.TimeoutExpired) as error:
             raise HermesFailed(words, str(error)) from None
         if done.returncode != 0:

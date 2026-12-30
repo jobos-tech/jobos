@@ -65,7 +65,7 @@ import time
 from pathlib import Path
 from typing import Callable, Collection, Iterator, NamedTuple
 
-from jobos import about, autostart, connect, files, hermes, newer, paths, uninstall
+from jobos import about, autostart, connect, files, hermes, newer, paths, programs, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
@@ -1300,7 +1300,8 @@ def _ask_uv(words: list[str]) -> int:
     Where this command is ended meanwhile, uv comes to its own end: it takes the installed JobOS
     away before the newer one is in its place, and ended in between it would leave no `jobos`
     command. A Ctrl-C reaches it by itself."""
-    return subprocess.Popen(words, env={**os.environ, **about.tool_places()}).wait()
+    return subprocess.Popen(words, env={**os.environ, **about.tool_places()},
+                            **programs.of_the_person()).wait()
 
 
 def _become(words: list[str]) -> None:

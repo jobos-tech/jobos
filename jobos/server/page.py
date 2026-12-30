@@ -76,7 +76,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable
 from urllib.parse import urlencode
 
-from jobos import paths
+from jobos import paths, programs
 from jobos.server import play
 from jobos.server.refused import Refused
 
@@ -667,7 +667,7 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
         there += f"&{urlencode(words)}"
     if not browser:
         return there, False
-    with _no_terminal():
+    with _no_terminal(), programs.as_the_person():
         return there, webbrowser.open(there)
 
 

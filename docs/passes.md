@@ -368,6 +368,10 @@ a model that reads the screen, belongs in a child process. On Windows a server t
 started at login has no console window, and a program that it starts opens one of its own
 unless it is started with `creationflags=subprocess.CREATE_NO_WINDOW`.
 
+**With files for this account alone.** On Linux and macOS the server runs with a umask of 077, and
+so does what a pass starts. A pass that writes a file for another account gives it the rights for
+that itself.
+
 **On its own account.** The threads and the child processes that a pass starts are its own to
 end before `run` returns. A thread that goes on can keep the server's process from ending.
 

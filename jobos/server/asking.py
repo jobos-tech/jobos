@@ -531,7 +531,8 @@ def _run(command: list[str], said: str, env: dict[str, str], where: Path, until:
     # It leads a group of its own, which is what `talk.end_with_all` ends.
     child = subprocess.Popen(command, env=env, cwd=where, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, **programs.quiet())
+                             start_new_session=True, **programs.quiet(),
+                             **programs.of_the_person())
     how, killed = "", False
     try:
         out, notes = _Output(child.stdout), _Output(child.stderr)

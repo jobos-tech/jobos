@@ -4734,6 +4734,32 @@ The amounts that the command names were measured for each system and are written
 names of the packages (`words.MEGABYTES`). They are said as they are and not looked up, because uv
 tells what it fetches only while it does.
 
+### Rights of files
+
+On Linux and macOS a program of JobOS sets its umask to 077 before it makes a file
+(`programs.close_files`, which `jobos.cli.main` calls). So its files are closed to the other
+accounts of the computer also in a directory that is open to them. A person can have made one of the
+three directories beforehand, or have put a link to another disk in its place, and the usual umask
+of 022 then left the records and the recordings readable by everybody.
+
+What JobOS starts takes the umask over, which is meant for ffmpeg, the recognizers and the passes.
+Hermes, uv, the command of another agent, a browser, the line that installs what is missing and a
+program that is started with `jobos server env run` get the umask of the person back
+(`programs.of_the_person`), because their files are not JobOS's. For that line it matters the most:
+`sudo` adds the umask that it finds to its own, so what a package makes while it is installed would
+be closed to every other account. The umask of the person is the one that the first program of JobOS
+has found. It goes on to the next in the variable `JOBOS_UMASK`. The plugin runs in Hermes's process
+and leaves the umask of that alone: it gives its files, or the directory that it makes for them, the
+rights itself.
+
+When the server or the recorder starts, it looks at the three directories
+(`own_files.close_to_others`). In one that is open to others it closes what stands at the top under
+a name from the table of `jobos/own_files.py` and belongs to this account, and its log says how many
+files and directories that were. An earlier JobOS has made them. Nothing has to be done below a
+directory that is closed. The three directories themselves stay as they are, and so do a link, the
+settings that a person writes, what the passes keep and what the table does not know. An access list
+beside the mode of a file is not looked at.
+
 ### Removing
 
 `jobos uninstall` (`jobos/uninstall.py`) looks first and changes nothing. What it finds is one

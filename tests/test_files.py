@@ -93,10 +93,18 @@ class AtomicFiles(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
     @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
-    def test_ordinary_file_is_readable(self):
+    def test_an_ordinary_file_has_the_rights_that_the_umask_gives(self):
         target = self.dir / "status.json"
-        files.write_atomic(target, "{}")
-        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+        self.addCleanup(os.umask, os.umask(0))
+        for umask, rights in ((0o022, 0o644), (0o077, 0o600), (0o002, 0o664)):
+            os.umask(umask)
+            files.write_atomic(target, "{}")
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), rights)
+            files.write_atomic(target, "{}", private=True)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            files.write_atomic(target, "{}", mode=0o640)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+            self.assertEqual(os.umask(umask), umask, "it is as it was")
 
     @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
     def test_a_private_directory_is_made_for_its_owner_alone(self):

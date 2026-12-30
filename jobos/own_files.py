@@ -12,12 +12,14 @@ them.
 class. What the table does not know is somebody else's (`Class.UNKNOWN`), and `jobos uninstall`
 leaves it where it is. So whatever JobOS writes there has to be in the table.
 
-Nothing here changes a file.
+Nothing here changes a file, but for `close_to_others`, which changes the rights of some.
 """
 
 from __future__ import annotations
 
+import contextlib
 import enum
+import logging
 import os
 import re
 import stat
@@ -26,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jobos import paths, ring
+
+log = logging.getLogger(__name__)
 
 
 class Class(enum.Enum):
@@ -80,6 +84,8 @@ class Row:
     replaced: bool = False
     """Whether `files.write_atomic` writes the file, so that one can be left beside it which was not
     written to its end."""
+    theirs: bool = False
+    """Whether a person writes the file and JobOS reads it."""
     inside: tuple[Row, ...] | None = ()
     """What JobOS makes in the directory. None where another program fills it, and everything in it
     is of the class of the directory."""
@@ -122,7 +128,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"look\.json", Class.SETTINGS),
         _replaced(r"leave-out\.json", Class.SETTINGS),
         # A person writes these two. JobOS only reads them.
-        Row(r"(?:server|recorder)\.json", Class.SETTINGS),
+        Row(r"(?:server|recorder)\.json", Class.SETTINGS, theirs=True),
     ),
     "data": (
         # The recordings themselves are known by their names wherever they are (`_Walk`), so they
@@ -259,6 +265,41 @@ def walk(dirs: paths.Dirs, theirs: Iterable[Path] = ()) -> list[Entry]:
     read is an entry that says so.
     """
     return _Walk(dirs, theirs).found
+
+
+def close_to_others(dirs: paths.Dirs) -> int:
+    """Take from the other accounts of this computer what they may do with what an earlier JobOS has
+    made in a directory that is open to them. A later one makes it closed (`programs.close_files`).
+    Returns how many files and directories were closed.
+
+    Those at the top of the three directories are, and with a directory all that is below it. The
+    three themselves are the person's to arrange and stay as they are. So does what JobOS has not
+    made: what the table does not know, a link and what it leads to, the settings that a person
+    writes and what the passes keep. On Windows a mode says nothing, and nothing is changed there.
+
+    What cannot be closed stays as it is. There are disks that keep no rights of files."""
+    closed = 0
+    for name, rows in TABLE.items() if os.name == "posix" else ():
+        top = getattr(dirs, name)
+        with contextlib.suppress(OSError):
+            for entry in os.scandir(top) if os.stat(top).st_mode & _OTHERS else ():
+                directory = entry.is_dir(follow_symlinks=False)
+                row = _row(rows, entry.name, directory)
+                if (row is None or row.theirs or row.what is Class.PASSES or not of_this_account(
+                        Path(entry.path), stat.S_ISDIR if directory else stat.S_ISREG)):
+                    continue
+                mode = stat.S_IMODE(entry.stat(follow_symlinks=False).st_mode)
+                if mode & _OTHERS:
+                    with contextlib.suppress(OSError):
+                        os.chmod(entry.path, mode & ~_OTHERS)
+                        closed += 1
+    if closed:
+        log.info("files and directories that an earlier JobOS left open to other accounts of this "
+                 "computer, and that are closed now: %d", closed)
+    return closed
+
+
+_OTHERS = stat.S_IRWXG | stat.S_IRWXO
 
 
 class _Walk:

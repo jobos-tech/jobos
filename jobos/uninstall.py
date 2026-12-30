@@ -825,7 +825,8 @@ def _do(*words: str, start: Iterable[str] | None = None) -> str:
     try:
         done = subprocess.run([*start, *words[1:]], stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=ASK_SECONDS,
-                              env=_for_uv() if words[0] == "uv" else None, **programs.quiet())
+                              env=_for_uv() if words[0] == "uv" else None, **programs.quiet(),
+                              **programs.of_the_person())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refused(f"`{' '.join(words)}` failed: {_why(error)}") from None
     if done.returncode != 0:
@@ -3092,7 +3093,8 @@ def _become(command: list[str], gone: str = GONE) -> None:
     sys.stderr.flush()
     if os.access(SHELL, os.X_OK) and os.access(command[0], os.X_OK):
         command = [SHELL, "-c", f'"$@" && echo "{gone}"', TOOL, *command]
-    os.execve(command[0], command, _for_uv())
+    with programs.as_the_person():
+        os.execve(command[0], command, _for_uv())
 
 
 def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list[str]:

@@ -279,6 +279,16 @@ Copy `server.db` while no server runs (`jobos server stop`): a running server ke
 entries in two more files beside it. `jobos update --copy-records` makes such a copy before an
 update ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)).
 
+On Linux and macOS only your account can read what JobOS keeps there, also where the directory
+around it is open to the other accounts of the computer, as one on another disk often is: JobOS
+makes its files and directories closed to them. What an earlier JobOS has left open is closed when
+the server or the recorder starts, and the log says of how many files that was so. The three
+directories themselves, the settings files that you write and whatever is not JobOS's keep the
+rights that they have. A program of others that JobOS starts for you, such as Hermes, `uv` or your
+browser, makes its files as it does without JobOS. On Windows a file has the rights of the directory
+in which it is made, and what is below `%LOCALAPPDATA%` is for you, the system and the
+administrators.
+
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes, the
 statements, the chats and the variables of every job, with their values. JobOS makes it the first

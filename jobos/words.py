@@ -476,7 +476,7 @@ class Install:
                     words, stdin=subprocess.PIPE if trial else subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=log if trial else subprocess.STDOUT,
                     cwd=self.dirs.state, env=environment or {**os.environ, **about.tool_places()},
-                    **_alone())
+                    **_alone(), **({} if trial else programs.of_the_person()))
                 self._child = child if ends else None
             with child.stdout:
                 if trial:

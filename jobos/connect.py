@@ -212,7 +212,7 @@ class _ByCommand(Agent):
                 [*start, *words], cwd=Path.home(), stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, encoding="utf-8", errors="replace", timeout=SECONDS,
                 env={name: value for name, value in changed.items() if value is not None},
-                **programs.quiet())
+                **programs.quiet(), **programs.of_the_person())
         except subprocess.TimeoutExpired:
             return f"{said} did not end within {SECONDS} seconds"
         except OSError as error:

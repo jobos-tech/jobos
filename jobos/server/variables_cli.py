@@ -27,7 +27,7 @@ import subprocess
 import sys
 import warnings
 
-from jobos import files, paths
+from jobos import files, paths, programs
 from jobos.server import run, variables
 from jobos.server.refused import Refused
 from jobos.server.store import Store
@@ -407,11 +407,13 @@ def _become(program: list[str], values: dict[str, str]) -> int:
     Signals and the exit status are the program's own then. Returns only where it does not start."""
     environment = {**os.environb, **{name.encode("ascii"): value.encode("utf-8")
                                      for name, value in values.items()}}
+    environment.pop(programs.UMASK.encode("ascii"), None)       # which is between JobOS's programs
     # Python ignores these two, and a program takes over what is ignored.
     for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
         signal.signal(ignored, signal.SIG_DFL)
     try:
-        os.execvpe(program[0], program, environment)
+        with programs.as_the_person():
+            os.execvpe(program[0], program, environment)
     except OSError as error:
         # The system also says so of a script whose interpreter is gone, or of a directory on the
         # PATH that nobody may look into.

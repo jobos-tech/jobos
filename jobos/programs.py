@@ -27,10 +27,16 @@ Windows also gives a console program a window of its own when the process that s
 has no console, as a server or a recorder that was started at login has none. The window
 stands on the screen for as long as the program runs. `quiet` is what a start is given so
 that none opens.
+
+On Linux and on a Mac a program of JobOS makes its files closed to the other accounts of the
+computer (`close_files`), and what it starts takes that over: an ffmpeg writes the recordings. The
+files of Hermes, of uv and of a browser are not JobOS's. `of_the_person` is what their start is
+given, so that they make them as they would without JobOS.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -45,6 +51,51 @@ as `ffmpeg-9.1-full_build`."""
 HOMEBREW = ("/opt/homebrew/bin", "/usr/local/bin")
 """Where Homebrew links the programs that it installs, and itself: on a Mac with Apple silicon, and
 on one with an Intel processor, for which its installer is no longer made."""
+
+
+CLOSED = 0o077
+"""The umask with which a program of JobOS makes files: other accounts can do nothing with them."""
+
+UMASK = "JOBOS_UMASK"
+"""The variable in which one program of JobOS hands the umask of the person on to the next."""
+
+
+def close_files() -> None:
+    """Have every file that this process makes from now on, and every program that it starts, be
+    closed to the other accounts of this computer. The directory is the person's to choose, and one
+    on another disk is often open to everybody.
+
+    A program of JobOS does this before it makes a file. The umask that it finds is the person's,
+    unless another program of JobOS has started it: then that one has handed theirs on. On Windows
+    a mode says nothing, and a file takes its rights from the directory in which it is made."""
+    if os.name == "posix":
+        found = os.umask(CLOSED)
+        if found != CLOSED or _handed_on() is None:
+            os.environ[UMASK] = f"{found:03o}"
+
+
+def _handed_on() -> int | None:
+    handed = os.environ.get(UMASK, "")
+    return int(handed, 8) if re.fullmatch("[0-7]{3}", handed) else None
+
+
+def of_the_person() -> dict:
+    """What `subprocess` is given for the start of a program whose files are not JobOS's: the umask
+    of the person. Nothing where this process is no program of JobOS."""
+    theirs = _handed_on() if os.name == "posix" else None
+    return {} if theirs is None else {"umask": theirs}
+
+
+@contextlib.contextmanager
+def as_the_person():
+    """The same for this process itself, while it goes on as such a program or has Python start
+    one."""
+    before = os.umask(CLOSED)
+    os.umask(of_the_person().get("umask", before))
+    try:
+        yield
+    finally:
+        os.umask(before)
 
 
 def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:

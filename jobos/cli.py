@@ -12,7 +12,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from jobos import about, paths, rows
+from jobos import about, paths, programs, rows
 
 
 class _Version(argparse.Action):
@@ -190,6 +190,8 @@ def _watched(stream):
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command that `argv` or the command line names. Returns its exit status."""
+    if argv is None:        # this process is the command, and not one that calls it
+        programs.close_files()
     _write_utf8_where_windows_would_not()
     _escape_what_the_output_lacks()
     with _watched(sys.stderr), _watched(sys.stdout):

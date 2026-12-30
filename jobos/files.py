@@ -46,9 +46,11 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
                  mode: int | None = None, still: Callable[[], bool] | None = None) -> bool:
     """Replace `path` with `data` in one step, creating its directory if needed.
 
-    With `private`, the file is created readable by its owner alone. `mode` gives it other rights,
-    for a file that is not JobOS's own and keeps those it has. On Windows the mode bits mean
-    nothing; there the per-user directories JobOS writes to are already closed to other accounts.
+    The file has the rights that the umask leaves to a new one. A program of JobOS makes its files
+    for their owner alone (`programs.close_files`), and with `private` this one is so in any
+    process. `mode` gives it other rights, for a file that is not JobOS's own and keeps those it
+    has. On Windows the mode bits mean nothing; there the per-user directories JobOS writes to are
+    already closed to other accounts.
 
     `still` is for a file that another program writes too. It is asked at the last moment whether
     the file is still the one that `data` was made from. Where it says no, nothing is replaced and
@@ -71,7 +73,7 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
         with os.fdopen(handle, "wb") as out:
             if os.name == "posix":
                 if mode is None:
-                    mode = 0o600 if private else 0o644
+                    mode = 0o600 if private else 0o666 & ~_umask()
                 os.fchmod(out.fileno(), mode)
             out.write(data)
             out.flush()
@@ -87,6 +89,14 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
             # the error what is in the way (`paths.refused`).
             error.filename = str(path)
         raise
+
+
+def _umask() -> int:
+    """The umask of this process. It can be read only by setting it, and for that moment it is the
+    one that a program of JobOS has, so that no other thread makes a file that is open to others."""
+    umask = os.umask(0o077)
+    os.umask(umask)
+    return umask
 
 
 def move(source: Path | str, target: Path | str, keep_free: int = 0) -> None:

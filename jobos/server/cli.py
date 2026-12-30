@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from jobos import autostart, files, logfile, paths, ring
+from jobos import autostart, files, logfile, own_files, paths, ring
 from jobos.server import clock, deletion, engines, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
@@ -185,6 +185,7 @@ def _run(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
     logfile.replace_missing(dirs.state / "server.log")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    own_files.close_to_others(dirs)
     return run.serve(dirs, listen=args.listen)
 
 

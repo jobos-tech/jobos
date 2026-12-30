@@ -44,7 +44,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from jobos import about, files, hermes, paths, setup, talk
+from jobos import about, files, hermes, paths, programs, setup, talk
 from jobos.hermes import HermesFailed
 
 WINDOWS = files.WINDOWS
@@ -302,7 +302,7 @@ def _run(command: list[str], env: dict[str, str], seconds: float,
     until = time.monotonic() + seconds
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                          **talk.own_group()) as child:
+                          **talk.own_group(), **programs.of_the_person()) as child:
         try:
             while True:
                 with contextlib.suppress(subprocess.TimeoutExpired):
@@ -1154,7 +1154,8 @@ class _SignIn:
         end of its threads, and `talk.Program`, which has one, is not used before Hermes has
         signed in."""
         hears = WINDOWS or self.plan is CLAUDE
-        child = subprocess.Popen(command, env=env, preexec_fn=None if hears else _ignore_ctrl_c)
+        child = subprocess.Popen(command, env=env, preexec_fn=None if hears else _ignore_ctrl_c,
+                                 **programs.of_the_person())
         try:
             while True:
                 try:
