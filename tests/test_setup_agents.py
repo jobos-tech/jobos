@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, hermes, setup, talk
+from jobos import cli, connect, hermes, setup, talk, words
 from tests import connect_support, test_setup
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
@@ -249,12 +249,13 @@ class WhereThereIsNone(Case):
 
     def setUp(self):
         super().setUp()
-        self.root = self.tmp / "hermes"
+        self.root, self.room = self.tmp / "hermes", 90_000
         program = self.tmp / "stand_in_hermes.py"
         program.write_text(test_setup.HERMES, encoding="utf-8")
         for patch in (mock.patch.dict(os.environ, {"STAND_IN_HERMES": str(self.root)}),
                       mock.patch.object(hermes, "program", lambda: [
                           sys.executable, str(program)] if self.is_there else None),
+                      mock.patch.object(words, "_free", lambda place: self.room),
                       mock.patch.object(hermes, "in_terminal", self.runs)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -287,7 +288,8 @@ class WhereThereIsNone(Case):
             SHOWN, "JobOS answers questions through an AI agent, and it found none on this "
             "computer. Hermes Agent is one that is free and open source; it takes a ChatGPT, "
             "Claude or Grok plan, or a key of a provider. This line of its makers installs it "
-            f"({PAGE}):\n\n    {LINE}\n", INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at "])
+            f"({PAGE}), in some minutes and with about 3.5 GB of the disk:\n\n    {LINE}\n",
+            INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at "])
         self.assertNotIn("recordings later", out)
         self.assertNotIn(SIGN_IN_LATER, out)
 
@@ -305,6 +307,20 @@ class WhereThereIsNone(Case):
                 self.assertNotIn(LINE, out)
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(cli.main(["client", "leave"]), 0)
+
+    def test_it_is_not_offered_where_the_recordings_would_lack_the_room(self):
+        """A computer whose disk is full after that records no longer."""
+        self.room = 8499
+        out = self.at_the_step()
+        self.assertEqual(out, (
+            "JobOS answers questions through an AI agent, and it found none on this computer. "
+            "There is too little room to install Hermes Agent here: it takes about 3.5 GB, 8.5 GB "
+            f"are free on the disk of {self.account}, and 5.0 GB are to stay free for the "
+            f"recordings.\n{WAYS}"))
+        for self.room in (8500, None):
+            with self.subTest(room=self.room):
+                self.at_the_step(None)
+                self.assertEqual(self.person.questions, [INSTALL])
 
     def test_a_yes_to_one_step_is_none_to_the_next(self):
         out, _ = self.setup("Yes.", None, None)

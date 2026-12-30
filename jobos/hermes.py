@@ -69,6 +69,10 @@ December 30, 2026, with the option by which that page has the installer leave ou
 something. Without it the installer goes on to Hermes's own setup, which asks for a provider before
 `jobos hermes sign-in` can, and for a gateway that starts at login."""
 
+TAKES = 3500
+"""What Hermes Agent takes on the disk, in millions of bytes: version 1.1.2 on Debian 13, with the
+browser and the programs that its installer brings."""
+
 PLUGIN = "jobos"
 """The plugin's name in Hermes, as its manifest gives it, and the name of its tools' toolset."""
 

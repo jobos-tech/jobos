@@ -25,6 +25,7 @@ import sys
 import textwrap
 import time
 import unicodedata
+from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -1111,14 +1112,23 @@ class Setup:
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
-        the person reads before they answer. Whether it is there after that."""
+        the person reads before they answer. Whether it is there after that. It is not offered where
+        the disk would have too little room for the recordings then, which end where it is full."""
         if not self.asks:
             return False
+        none = "JobOS answers questions through an AI agent, and it found none on this computer."
+        takes, free = words.size(hermes.TAKES), words._free(Path.home())
+        if free is not None and free < hermes.TAKES + words.KEEP_FREE:
+            self.terminal.say(f"{none} There is too little room to install Hermes Agent here: it "
+                              f"takes about {takes}, {words.size(free)} are free on the disk of "
+                              f"{Path.home()}, and {words.size(words.KEEP_FREE)} are to stay free "
+                              "for the recordings.")
+            return False
         line, command = hermes.installer(self.system)
-        self.terminal.say("JobOS answers questions through an AI agent, and it found none on this "
-                          "computer. Hermes Agent is one that is free and open source; it takes a "
+        self.terminal.say(f"{none} Hermes Agent is one that is free and open source; it takes a "
                           "ChatGPT, Claude or Grok plan, or a key of a provider. This line of its "
-                          f"makers installs it ({hermes.GUIDE}):")
+                          f"makers installs it ({hermes.GUIDE}), in some minutes and with about "
+                          f"{takes} of the disk:")
         self.terminal.say()
         self.terminal.say(f"    {line}")
         if self.terminal.choose("Install it now?", ["Yes.", "No."], 1) != 0:
