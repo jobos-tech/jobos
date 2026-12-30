@@ -15,7 +15,9 @@ of this module's or the browser's, and never in a page's.
 `Worker` makes a pass every minute while the reader is switched on and the computer is paired
 and not paused. `jobos client run` runs it in a thread of its own (`start`). What the last pass
 was is kept in one file of the state directory (`last_pass`), in numbers and in the words for
-what went wrong. The switch and that file belong to the pairing and are removed with it.
+what went wrong. The same file has what the server said with the last plan of the tasks that are
+the person's (`yours`), because JobOS's icon asks no server. The switch and that file belong to
+the pairing and are removed with it.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import traceback
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Iterable, Iterator
+from typing import Callable, Iterable, Iterator, NamedTuple
 
 import jobos
 from jobos import files, paths
@@ -95,6 +97,10 @@ takes effect within ten seconds, in which the chat at hand is brought to its end
 END_SECONDS = 10.0
 """How long the end of the browser's session may take, and how long a client that ends waits
 for the reader."""
+
+COUNT_SECONDS = 600
+"""For how long it counts what the server has said of the person's tasks with a plan. A reader that
+works asks for a plan each minute."""
 
 log = logging.getLogger("jobos.client")
 
@@ -418,7 +424,8 @@ def lease(directory: Path, clock=time, seconds: float = LEASE_SECONDS) -> Iterat
 
 
 def make_pass(browser: ChromeUse, api: Api, switched: Switch, clock=time,
-              goes_on: Callable[[], bool] = lambda: True) -> tuple[dict, dict]:
+              goes_on: Callable[[], bool] = lambda: True,
+              planned: Callable[[dict], object] = lambda plan: None) -> tuple[dict, dict]:
     """Make one pass of the reader: read what is new in the person's chats and deliver it.
 
     Returns the delivery, as `Api.reader_pass` takes it, and what the server answered to it. A
@@ -431,7 +438,8 @@ def make_pass(browser: ChromeUse, api: Api, switched: Switch, clock=time,
     Raises `Ended` where `goes_on` says at some time that the reader is not to go on: the chat
     at hand is brought to its end then, and nothing is delivered.
 
-    `clock` is the `time` module, or anything else with its `monotonic` and `sleep`.
+    `clock` is the `time` module, or anything else with its `monotonic` and `sleep`. `planned` is
+    given the server's plan as soon as it has come, before anything is read.
     """
     clock = _Left(clock, goes_on)
     began = clock.monotonic()
@@ -441,6 +449,7 @@ def make_pass(browser: ChromeUse, api: Api, switched: Switch, clock=time,
             held.enter_context(lease(browser.directory, clock))
             began = clock.monotonic()
             plan = api.reader_plan(switched.source)
+            planned(plan)
             found = _read(browser, plan, switched, clock)
             error, detail = _outcome(found)
         except BrowserError as fault:
@@ -607,7 +616,7 @@ class Worker:
         began = self.clock.monotonic()
         try:
             delivery, answer = make_pass(self.browser, self.api, switched, self.clock,
-                                         lambda: self._wanted() == self.state)
+                                         lambda: self._wanted() == self.state, self._planned)
         except Ended:
             return
         except Unreachable as away:
@@ -659,23 +668,37 @@ class Worker:
         self._keep(*self._nothing("failed", "The pass ended with an error that nobody expected: "
                                             f"{said}.", self.clock.monotonic()))
 
+    def _planned(self, plan: dict) -> None:
+        """Keep what the server says with a plan of the tasks that are the person's, for JobOS's
+        icon. It is kept before a chat is read: the server names each reply once, and the pass can
+        be left."""
+        said = _numbers(plan)
+        self._write(KEPT, {**said, "front_at": int(time.time())} if said else {})
+
     def _keep(self, delivery: dict, answer: dict) -> None:
         """Keep what a pass was for `jobos client reader status`: numbers, and the word and the
-        sentence of its error. What cannot be written is done without."""
+        sentence of its error."""
         reads = delivery["reads"]
         marks = Counter(read.get("mark") for read in reads)
+        self._write(OF_THE_PLAN, {
+            "at": int(time.time()), "ok": delivery["ok"], "error": delivery["error"],
+            "detail": delivery["detail"], "seconds": delivery["seconds"],
+            "rows": len(delivery["list"]),
+            "read": sum(read.get("ok") is True for read in reads),
+            "failed": sum(read.get("ok") is False for read in reads),
+            "skipped": sum(read.get("skipped") is True for read in reads),
+            "messages": sum(len(read.get("messages", ())) for read in reads),
+            "restored": marks["restored"], "lost": marks["lost"],
+            "filed": answer["filed"], "closed": answer["closed"],
+            "frames": delivery["frames"]})
+
+    def _write(self, stays: Iterable[str], new: dict) -> None:
+        """Put `new` into the file of the last pass, beside what that has under the names `stays`.
+        What cannot be written is done without."""
+        found = _status(self.dirs)
         with contextlib.suppress(OSError):
-            files.write_json(status_file(self.dirs), {
-                "at": int(time.time()), "ok": delivery["ok"], "error": delivery["error"],
-                "detail": delivery["detail"], "seconds": delivery["seconds"],
-                "rows": len(delivery["list"]),
-                "read": sum(read.get("ok") is True for read in reads),
-                "failed": sum(read.get("ok") is False for read in reads),
-                "skipped": sum(read.get("skipped") is True for read in reads),
-                "messages": sum(len(read.get("messages", ())) for read in reads),
-                "restored": marks["restored"], "lost": marks["lost"],
-                "filed": answer["filed"], "closed": answer["closed"],
-                "frames": delivery["frames"]})
+            files.write_json(status_file(self.dirs),
+                             {**{name: found[name] for name in stays if name in found}, **new})
 
 
 def _place(error: Exception) -> str:
@@ -691,19 +714,63 @@ KEPT = {"at", "ok", "error", "detail", "seconds", "rows", "read", "failed", "ski
         "restored", "lost", "filed", "closed", "frames"}
 """What is kept of a pass (`Worker._keep`)."""
 
+OF_THE_PLAN = ("front", "say", "front_at")
+"""What is kept of the last plan (`Worker._planned`), where the server says it: how many tasks are
+the person's, the numbers of those of whose ready reply this computer is to tell them, and when the
+plan came."""
+
 
 def status_file(dirs: paths.Dirs) -> Path:
     return dirs.state / "reader-status.json"
 
 
-def last_pass(dirs: paths.Dirs) -> dict | None:
-    """What the last pass of the reader was: `KEPT`. None where there was none, and where that
-    cannot be read or is not whole."""
+def _status(dirs: paths.Dirs) -> dict:
+    """What the file has, nothing where it cannot be read."""
     try:
         found = files.read_json(status_file(dirs))
     except OSError:
-        return None
-    return found if isinstance(found, dict) and found.keys() >= KEPT else None
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def last_pass(dirs: paths.Dirs) -> dict | None:
+    """What the last pass of the reader was: `KEPT`. None where there was none, and where that
+    cannot be read or is not whole."""
+    found = _status(dirs)
+    return found if found.keys() >= KEPT else None
+
+
+class Yours(NamedTuple):
+    """The tasks that are the person's: how many there are, and the numbers of those of whose ready
+    reply this computer is to tell them."""
+
+    count: int = 0
+    say: tuple[int, ...] = ()
+
+
+def yours(dirs: paths.Dirs, now: float) -> Yours:
+    """What the last plan has said of the person's tasks. Nothing where the reader is switched off,
+    where that plan is older than `COUNT_SECONDS`, and where the server does not say it. The server
+    is not asked.
+
+    It counts the tasks of the job, whichever application its reader reads. So the number of the
+    last plan is the whole number, and those of two readers are not to be added up."""
+    found = _status(dirs)
+    said, at = _numbers(found), found.get("front_at")
+    if (not said or not isinstance(at, int) or abs(now - at) > COUNT_SECONDS
+            or not switch(dirs).on):
+        return Yours()
+    return Yours(said["front"], tuple(said["say"]))
+
+
+def _numbers(said: dict) -> dict:
+    """`front` and `say` of a plan or of the file, which are numbers and nothing else. Empty where
+    it has not both, as the plan of an older server."""
+    front, say = said.get("front"), said.get("say")
+    if (type(front) is int and front >= 0 and isinstance(say, list)
+            and all(type(one) is int for one in say)):
+        return {"front": front, "say": say}
+    return {}
 
 
 def forget(dirs: paths.Dirs) -> None:
