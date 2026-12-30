@@ -2717,6 +2717,26 @@ stands for without a setting, and ten minutes at the most. `share` is a whole nu
 own count. Where other programs want the processor a picture takes longer, and the rest grows with
 it. The share is therefore what the reading aims at, and nothing that the system holds it to.
 
+The rests are for whoever works at the computer. While nobody is at the server's own computer none
+is taken and none is owed, so a slow computer catches up over lunch and in the evening. The reading
+has one whole processor then and no more, because a recognizer is given one thread. With each look
+the server asks whether nobody is there (`jobos/server/unattended.py`), and tells the process by the
+file `alone` beside its task. The rest that the process is in ends with the next second. When
+somebody comes back the file goes: the picture that is being read is finished, and the rest after it
+is taken.
+
+That nobody is there is told by the recorder of the server's own home, in files that it writes for
+others anyway. Its `status.json` has the word for its gate, and `locked` and `dark` say that the
+screen shows nothing to anybody. Otherwise the log of the windows says since when nobody has touched
+a key or the mouse. After five minutes nobody is there, unless the recorder knows of a call that goes
+on or the computer plays something, because whoever listens touches nothing. A file of that log
+covers a period and goes back no further than a minute before its beginning. So the server follows
+the times back over the files that are still on the computer and over its own records, which have a
+file once it was delivered, and stops at the first gap. Somebody is taken to be there where nobody
+can know it: without a recorder beside the server, with a status that is 30 seconds old or a log of
+which the last look is ten seconds old, while the recorder is paused, and on a desktop that does not
+tell when a key was touched.
+
 A recording is read in two goes at the most. The first reads five of the chosen pictures, the last
 one and the four that stood the longest, and the second the others. The newest recording that waits
 for its first go comes first, and a second go is made only while none does: where one arrives
@@ -2789,6 +2809,30 @@ waiting, because the recordings are in the archive.
 
 Windows and macOS make their swap larger by themselves when the memory runs short. They have none of
 the files that are read here, and JobOS does none of this there.
+
+### The battery of the computer
+
+While the server's computer runs on its battery with less than 30 percent left, no process is
+started that reads a screen or writes a call down (`jobos/server/battery.py`). Both go on when the
+power is plugged in, or when more than 30 percent is left again. The two limits differ, so that a
+number which goes up and down by one does not start and stop them. The process that reads the
+screens ends after the picture that it is at, and the recording is taken up again there. One that
+writes a call down is left to its end: it hears one file, and the next try would begin that file
+anew.
+
+A question about the last minutes goes before the battery. The first go at the recordings that it
+waits for is made at once, and `Present` does not take the battery for a reason why nothing is read.
+
+What waits says so where it would say that memory is missing, with one sentence that names the
+battery (`battery.WAITS`). For the screens it goes once a recording is read, or where none waits any
+more, and for the calls with the server that ends.
+
+The system is asked once a minute at the most, for both passes together, and only while a recording
+waits or a process reads. Linux has files for it below `/sys/class/power_supply`. The computer runs
+on its battery where no supply of the type `Mains` or `USB` is online and a battery is
+`Discharging`. A battery whose `scope` is `Device` belongs to a mouse or a headset, and two batteries
+of a laptop count by what each can hold. Windows has `GetSystemPowerStatus`, and macOS the program
+`pmset`. A computer without a battery, and one whose answer is not understood, counts as plugged in.
 
 ### The text of a stretch
 
@@ -3092,8 +3136,8 @@ recordings.
 While somebody waits for words, the thread that reads looks four times a second. The recording that
 is waited for goes before all others, and its process takes no rest as long as the file `hurry` lies
 beside its task. What it leaves out is owed and taken afterward, ten minutes at the most, so that
-the share of the processor stays what the settings say. A go at another recording ends after the
-picture that it reads.
+the share of the processor stays what the settings say. While nobody is at the computer nothing is
+owed. A go at another recording ends after the picture that it reads.
 
 The log of the windows ends a file with each film too. A pass of the upload loop that was asked for,
 as the recorder does once a film is closed on request, sends also the files that somebody can still
