@@ -200,8 +200,9 @@ in a bubble under it. It also stands in the Notification Center, which a click o
 Windows shows none of these while a program fills the whole screen, as with a film or a
 presentation, and keeps none for later. JobOS waits until that is over, and then tells you what is
 still so. While "Do not disturb" is on, Windows shows none either, and JobOS does not learn of it.
-The same is so where you have switched JobOS off in Settings, under System, Notifications. The icon
-shows how things stand all the same.
+The same is so where you have switched JobOS off in Settings, under System, Notifications. There and
+in the notification Windows 10 names Python as the sender, beside JobOS's picture. The icon shows
+how things stand all the same.
 
 ### How a Linux desktop shows it
 
