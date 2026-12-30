@@ -48,6 +48,7 @@ class Shown(NamedTuple):
 
 class BotCase(unittest.TestCase):
     job = "acme"
+    has_bot = True                              # whether the job has one when a test begins
 
     def features(self) -> tuple[Feature, ...]:
         """The parts of the bot beside the menu."""
@@ -72,7 +73,8 @@ class BotCase(unittest.TestCase):
         self.bots = Bots(self.store, self.dirs, self.there.address)
         self.addCleanup(self.bots.end)
         self.bots.add(*self.features())
-        self.connect(self.job)
+        if self.has_bot:
+            self.connect(self.job)
 
     def patched(self, where, name: str, value) -> None:
         patch = mock.patch.object(where, name, value)

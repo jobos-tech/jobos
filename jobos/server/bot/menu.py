@@ -3,8 +3,9 @@ and who somebody is."""
 
 from __future__ import annotations
 
-from jobos.server.bot.feature import (MENU, TITLES, Bold, Button, Feature, Person, Press, Screen,
-                                      in_rows)
+from jobos.server.bot.desk import PEOPLE
+from jobos.server.bot.feature import (MENU, ROLES, TITLES, Bold, Button, Feature, Person, Press,
+                                      Screen, in_rows)
 
 COMMANDS = {"menu": "home:", "start": "home:", "help": "home:help", "whoami": "home:me"}
 """What somebody can type in the place of a button, each with the data of that button. Every other
@@ -20,6 +21,16 @@ MAY = {
                    "Nothing of what was recorded is shown to you.",
 }
 """What each role is told of itself."""
+
+
+def told_role(store, job: str, person: Person) -> None:
+    """Have the bot tell somebody what they are on it now, and what they will see. It waits for a
+    server that is not running for a day."""
+    now = store.clock()
+    store.outbox.add(job, PEOPLE, f"role:{person.number}:{person.role}:{now}", MENU.of,
+                     ROLES[0], False, now + 86400.0,
+                     Screen(("Your role on this bot of JobOS is ", Bold(TITLES[person.role]),
+                             " now. ", MAY[person.role]), ((MENU,),)), only=person.number)
 
 
 class Home(Feature):

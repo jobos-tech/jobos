@@ -77,6 +77,7 @@ def _show(args: argparse.Namespace) -> int:
         found = job_settings.answer(store, args.job)
         by = clock.of(store, args.job)
         looks = store.looks.today(args.job, time.time())["asked_at"] is not None
+        bot = store.people.bot(args.job)
     finally:
         store.close()
     if args.json:
@@ -100,6 +101,8 @@ def _show(args: argparse.Namespace) -> int:
         print(f"{labels[name]:{wide}}  {value}")
     for switch in found["switches"]:
         print(KINDS[switch["name"]].told(switch["on"]))
+    if bot:
+        print(f"the bot in Telegram: @{bot.name} (jobos server bot status {args.job})")
     if by.name and not by.known:
         print(found["lacking"] or by.said())
     return 0

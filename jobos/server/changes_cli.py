@@ -24,8 +24,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         "changes", help="list what was changed on the page, by a command or by a program",
         description="List what was changed, the newest first: when, by which way, and what. The "
                     "way is page for the page, command for a command in a terminal, program for a "
-                    "program that holds the owner token, as the agent's tools do, and server for "
-                    "the end of something that was asked for.")
+                    "program that holds the owner token, as the agent's tools do, bot for a button "
+                    "of the job's bot in Telegram, and server for the end of something that was "
+                    "asked for.")
     changes.add_argument("job", nargs="?",
                          help="only what was changed of this job (default: of every job)")
     changes.add_argument("--limit", type=int, default=GIVEN, metavar="N",

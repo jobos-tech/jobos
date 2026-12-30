@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, paths
+from jobos.server import changes
 from jobos.server.bot.feature import ROLES, TITLES, Person
 from jobos.server.refused import Refused
 
@@ -117,6 +118,15 @@ def may_change(by: str | None, had: str | None, to: str | None) -> bool:
     return by == "owner" or by == "admin" and "admin" not in (had, to)
 
 
+def sender(account: dict) -> tuple[int, str, str]:
+    """An account as Telegram describes it: its number, what it calls itself, and the name behind
+    its @. The name is somebody's own choice and stands in a terminal, a log and a message, so it is
+    one line here, of the signs that are printed."""
+    name = " ".join(filter(None, (account.get("first_name"), account.get("last_name"))))
+    name = "".join(sign if sign.isprintable() else " " for sign in name)
+    return account["id"], " ".join(name.split()), account.get("username") or ""
+
+
 def called(name: str, at: str = "") -> str:
     """How somebody is named in a sentence. The name is theirs to choose, so it stands in quotation
     marks and on one line, and it cannot end them."""
@@ -140,9 +150,11 @@ class People:
         row = self._store._one(f"SELECT {', '.join(Bot._fields)} FROM bots WHERE job = ?", (job,))
         return Bot(*row) if row else None
 
-    def connect(self, job: str, number: int, name: str, owner: Person, first: int = 0) -> None:
+    def connect(self, job: str, number: int, name: str, owner: Person, first: int = 0,
+                way: str = "command") -> None:
         """A job has a bot from now on, and `owner` is its owner. `first` is the number of the first
-        update that is to be handled. Raises `Refused` where the job has a bot."""
+        update that is to be handled, and `way` the one of the line in the record of changes, here
+        and below. Raises `Refused` where the job has a bot."""
         with self._store.transaction() as db:
             if self.bot(job):
                 raise Refused(409, "has_bot", f"{job} has a bot already")
@@ -153,12 +165,17 @@ class People:
             db.execute("INSERT INTO bot_people (job, person, name, at, role, since) "
                        "VALUES (?, ?, ?, ?, 'owner', ?)",
                        (job, owner.number, owner.name, owner.at, now))
+            changes.made(db, now, way, "bot_connected", job, name)
 
-    def disconnect(self, job: str) -> bool:
+    def disconnect(self, job: str, way: str = "command") -> bool:
         """Forget the bot of a job with its people and with what it was still to say. Returns
         whether there was one."""
         with self._store.transaction() as db:
-            return bool(db.execute("DELETE FROM bots WHERE job = ?", (job,)).rowcount)
+            there = self.bot(job)
+            if there:
+                db.execute("DELETE FROM bots WHERE job = ?", (job,))
+                changes.made(db, self._store.clock(), way, "bot_disconnected", job, there.name)
+        return there is not None
 
     def well(self, job: str) -> None:
         """Telegram answered just now."""
@@ -221,7 +238,8 @@ class People:
                                (job, number))
         return row[0] if row else float("inf")
 
-    def give(self, job: str, by: str | None, number: int, role: str | None) -> Person | None:
+    def give(self, job: str, by: str | None, number: int, role: str | None,
+             way: str = "command") -> Person | None:
         """Give somebody a role, or with None take them out. `by` is the role of whoever does it.
         The person is one of the bot's or one who wrote to it. Returns them as they are now.
 
@@ -237,20 +255,25 @@ class People:
             had = there.role if there else None
             if not may_change(by, had, role):
                 raise Refused(403, "not_yours", _not_yours(by, had, role))
+            now = self._store.clock()
             if role is None:
                 db.execute("DELETE FROM bot_people WHERE job = ? AND person = ?", (job, number))
+                changes.made(db, now, way, "bot_person_removed", job, str(number))
                 return None
+            if role == had:
+                return there
             if there:
                 db.execute("UPDATE bot_people SET role = ? WHERE job = ? AND person = ?",
                            (role, job, number))
             else:
                 db.execute("INSERT INTO bot_people (job, person, name, at, role, since) "
                            "VALUES (?, ?, ?, ?, ?, ?)",
-                           (job, number, stranger.name, stranger.at, role, self._store.clock()))
+                           (job, number, stranger.name, stranger.at, role, now))
                 db.execute("DELETE FROM bot_strangers WHERE job = ? AND person = ?", (job, number))
+            changes.made(db, now, way, "bot_role", job, f"{number}: {role}")
         return self.person(job, number)
 
-    def hand_over(self, job: str, by: str | None, number: int) -> Person:
+    def hand_over(self, job: str, by: str | None, number: int, way: str = "command") -> Person:
         """Make somebody of the bot its owner. Who was the owner is an admin then. Raises
         `Refused` for whoever is not the owner, and for somebody who is not on the bot."""
         with self._store.transaction() as db:
@@ -259,10 +282,13 @@ class People:
             there = self.person(job, number)
             if there is None:
                 raise Refused(404, "no_person", "nobody of that number is on this bot")
+            if there.role == "owner":
+                return there
             db.execute("UPDATE bot_people SET role = 'admin' WHERE job = ? AND role = 'owner'",
                        (job,))
             db.execute("UPDATE bot_people SET role = 'owner' WHERE job = ? AND person = ?",
                        (job, number))
+            changes.made(db, self._store.clock(), way, "bot_role", job, f"{number}: owner")
         return self.person(job, number)
 
     def seen(self, job: str, number: int, name: str, at: str) -> None:

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS bot_messages (
     key     TEXT NOT NULL,                   -- what makes it one message of its kind
     part    TEXT NOT NULL,                   -- whose buttons it has
     least   TEXT NOT NULL,                   -- the least role that gets it
+    only    INTEGER,                         -- whom alone it is for, NULL for everybody of the role
     quiet   INTEGER NOT NULL,
     made_at REAL NOT NULL,
     until   REAL NOT NULL,                   -- when it is too late for it
@@ -161,16 +162,17 @@ class Outbox:
         self._store = store
 
     def add(self, job: str, kind: str, key: str, part: str, least: str, quiet: bool,
-            until: float | None, screen: Screen) -> bool:
+            until: float | None, screen: Screen, only: int | None = None) -> bool:
         """Have a message wait. False where one with this key was there before. The words of one
         whose kind is switched off are not kept, so nothing old comes when it is switched on."""
         now = self._store.clock()
         with self._store.transaction() as db:
             is_on = self.is_on(job, kind)
             made = db.execute(
-                "INSERT OR IGNORE INTO bot_messages (job, kind, key, part, least, quiet, made_at, "
-                "until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (job, kind, key, part, least, quiet, now, now + LASTS if until is None else until))
+                "INSERT OR IGNORE INTO bot_messages (job, kind, key, part, least, only, quiet, "
+                "made_at, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (job, kind, key, part, least, only, quiet, now,
+                 now + LASTS if until is None else until))
             if made.rowcount and is_on:
                 db.execute("INSERT INTO bot_words (message, screen) VALUES (?, ?)",
                            (made.lastrowid, _kept(screen)))
@@ -182,8 +184,9 @@ class Outbox:
         rows = self._store._all(
             "SELECT number, kind, part, least, quiet, made_at, screen FROM bot_messages "
             "JOIN bot_words ON message = number WHERE job = ? AND done_at IS NULL AND until > ? "
-            "AND made_at >= ? AND NOT EXISTS (SELECT 1 FROM bot_sent WHERE message = number "
-            "AND person = ?) ORDER BY number", (job, self._store.clock(), since, person))
+            "AND made_at >= ? AND COALESCE(only, ?) = ? AND NOT EXISTS (SELECT 1 FROM bot_sent "
+            "WHERE message = number AND person = ?) ORDER BY number",
+            (job, self._store.clock(), since, person, person, person))
         return [Told(*row[:4], bool(row[4]), row[5], _read(row[6])) for row in rows]
 
     def begin(self, message: int, person: int) -> None:
@@ -201,13 +204,14 @@ class Outbox:
         words away. `people` is who gets something now, each with the time since when."""
         now = self._store.clock()
         with self._store.transaction() as db:
-            for number, least, made_at, until in db.execute(
-                    "SELECT number, least, made_at, until FROM bot_messages WHERE job = ? "
+            for number, least, only, made_at, until in db.execute(
+                    "SELECT number, least, only, made_at, until FROM bot_messages WHERE job = ? "
                     "AND done_at IS NULL", (job,)).fetchall():
                 has = {person for person, in db.execute(
                     "SELECT person FROM bot_sent WHERE message = ?", (number,))}
-                if until > now and any(person.may(least) and since <= made_at
-                                       and person.number not in has for person, since in people):
+                if until > now and any(person.may(least) and only in (None, person.number)
+                                       and since <= made_at and person.number not in has
+                                       for person, since in people):
                     continue
                 self._done(db, number, now)
 

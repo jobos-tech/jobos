@@ -255,8 +255,9 @@ class Reception:
 
     def _who(self, sender: dict) -> Person | None:
         """The person of the bot who sent something, None for somebody without a role."""
-        self.people.seen(self.job, sender["id"], *_named(sender))
-        return self.people.person(self.job, sender["id"])
+        number, name, at = people.sender(sender)
+        self.people.seen(self.job, number, name, at)
+        return self.people.person(self.job, number)
 
     def _leave(self, chat: dict) -> None:
         """Go out of a group. Nobody there is answered."""
@@ -307,7 +308,7 @@ class Reception:
             return self._leave(message["chat"])
         who = self._who(message["from"])
         if who is None:
-            self.people.wrote(self.job, message["from"]["id"], *_named(message["from"]))
+            self.people.wrote(self.job, *people.sender(message["from"]))
             return None
         text = message.get("text") or message.get("caption") or ""
         picture = _picture(message)
@@ -375,12 +376,6 @@ def start(bots: Bots, stop: threading.Event) -> threading.Thread:
     thread = threading.Thread(target=bots.run, args=(stop,), name="jobos-bots", daemon=True)
     thread.start()
     return thread
-
-
-def _named(sender: dict) -> tuple[str, str]:
-    """What an account calls itself: its name, and the one behind its @."""
-    return (" ".join(filter(None, (sender.get("first_name"), sender.get("last_name")))),
-            sender.get("username") or "")
 
 
 def _picture(message: dict) -> str | None:

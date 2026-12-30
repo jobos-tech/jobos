@@ -6,6 +6,7 @@ The change itself leaves the line, whichever way it was made:
 - `page`: a browser that is signed in to the page (`jobos.server.page.CHANGES`);
 - `command`: a `jobos server` command, which opens the records itself;
 - `program`: a request with the owner token, as the tools of a job's agent make them;
+- `bot`: a button of the job's bot in Telegram (`jobos.server.bot`);
 - `server`: the server, at the end of something that was asked for. Nothing leaves such a line yet.
 
 What only a command can do leaves none. Neither does what the records do by themselves, as they
@@ -40,7 +41,7 @@ TABLES = """
 CREATE TABLE IF NOT EXISTS changes (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     at     REAL NOT NULL,      -- seconds since 1970, the server's clock
-    way    TEXT NOT NULL,      -- page, command, program, server
+    way    TEXT NOT NULL,      -- page, command, program, bot, server
     job    TEXT NOT NULL REFERENCES jobs(slug),
     what   TEXT NOT NULL,      -- a word of `changes.WHAT`
     name   TEXT NOT NULL       -- the thing, as a task's number
@@ -83,6 +84,10 @@ WHAT = {
     "work_counted": "said that the piece of work {} is work",
     "said_forgotten": "forgot what was said of {} tasks",
     "reads_cleared": "cleared the list of what agents have read, lines in it: {}",
+    "bot_connected": "connected the bot @{} in Telegram",
+    "bot_disconnected": "disconnected the bot @{} in Telegram",
+    "bot_role": "gave somebody a role on the bot, by their number in Telegram: {}",
+    "bot_person_removed": "took somebody off the bot, by their number in Telegram: {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
 the name of the thing, for the numbers of two tasks, for the number of the statements that were

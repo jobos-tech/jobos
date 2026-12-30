@@ -56,6 +56,8 @@ STATE = {
     "one for each set of screens": "portal-tokens.json",
     "a token that was not written to its end": "portal-token.ab_9xy01.tmp",
     "the journal of an update": "update.json",
+    "the token of a job's bot": "bots/acme.token",
+    "one that was not written to its end": "bots/acme.token.ab_9xy01.tmp",
 }
 """What the state directory holds, each by its place in it."""
 

@@ -164,6 +164,8 @@ class StandIn:
             if method == "getMe":
                 return _well({"id": int(token.partition(":")[0]), "is_bot": True,
                               "first_name": "Acme", "username": NAME})
+            if method == "getWebhookInfo":
+                return _well({"url": "", "pending_update_count": 0})
             if method == "getFile":
                 return _well({"file_id": fields["file_id"], "file_path": fields["file_id"]})
             if method == "sendMessage":
