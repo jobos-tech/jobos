@@ -102,6 +102,8 @@ class Judged(Case):
                               judge.gone_seconds),
                              (front_x11.Display.look, [(0, 0, 1367, 769)], self.front, linux.awake,
                               front_x11.GONE_SECONDS))
+            self.assertEqual((judge.idle.__func__, judge.idle.__self__),
+                             (front_x11.Display.idle, judge.look.__self__))
             # As large as the pictures that are read from the grabbing program.
             self.assertEqual(given.kwargs["plain"], front.plain(1366, 768))
             self.assertEqual(len(given.kwargs["plain"]), given.args[1])

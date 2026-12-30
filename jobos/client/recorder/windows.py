@@ -1015,7 +1015,7 @@ def main(argv=None) -> int:
         # Before Python 3.13 `time.monotonic` counts in steps of 16 milliseconds here.
         out = shared.Dated(out, width, height, b"NV12", fps, time.perf_counter)
         judge = front.Judge(front_windows.look, [one.box for one in there], Path(asked.front),
-                            gone_seconds=front_windows.GONE_SECONDS)
+                            gone_seconds=front_windows.GONE_SECONDS, idle=front_windows.idle)
         try:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
                                strict=first, judge=judge, plain=front.plain(width, height))

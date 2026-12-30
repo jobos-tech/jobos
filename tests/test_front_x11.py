@@ -125,6 +125,42 @@ class TheDisplay(Case):
         self.assertEqual(self.apps(), ["Vault"])
 
 
+class TheLastTouch(Case):
+    """For how long nobody has touched a key or the mouse, which the server counts."""
+
+    def test_the_server_says_it_in_thousandths_of_a_second(self):
+        """Also for longer than a number of 32 bits holds, which is 49.7 days."""
+        self.server.counters = {"SERVERTIME": 7, "DEVICEIDLETIME 11": 1, "IDLETIME": 0, "X": 2}
+        display = self.display()
+        for value in (0, 40, 2500, 60000, 50 * 24 * 3600 * 1000):
+            self.server.counters["IDLETIME"] = value
+            self.assertEqual(display.idle(), value / 1000)
+
+    def test_the_counter_is_looked_for_once(self):
+        self.server.counters = {"SERVERTIME": 7, "IDLETIME": 40}
+        display = self.display()
+        display.idle()
+        before = len(self.server.asked)
+        self.assertEqual([display.idle() for _ in range(3)], [0.04] * 3)
+        self.assertEqual(self.server.asked[before:], [x_stand_in.COUNTERS] * 3)
+
+    def test_a_server_that_does_not_count_it_says_nothing(self):
+        for counters in (None, {}, {"SERVERTIME": 7, "DEVICEIDLETIME 2": 40}):
+            with self.subTest(counters=counters):
+                self.server.counters = counters
+                display = self.display()
+                self.assertEqual([display.idle(), display.idle()], [None, None])
+        self.server.counters = {"IDLETIME": 40}
+        self.assertIsNone(display.idle(), "it is not asked for its list with every look")
+
+    def test_a_counter_that_has_gone_says_nothing(self):
+        self.server.counters = {"IDLETIME": 40}
+        display = self.display()
+        display.idle()
+        self.server.counters = {}
+        self.assertIsNone(display.idle())
+
+
 class Windows(Case):
     def test_they_come_from_front_to_back_with_what_is_known_of_each(self):
         editor = self.server.add("mousepad", "Mousepad", box=(100, 200, 640, 480),

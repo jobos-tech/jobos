@@ -55,6 +55,7 @@ class Desktop:
         self.descriptions = {"C:\\Apps\\Editor.exe": "Example Editor"}
         self.refused = set()        # the numbers of processes that nobody may open
         self.open, self.calls, self.kept = {}, [], []
+        self.ticks, self.touched = 0, 0     # of its clock: now, and at the last key or mouse event
 
     def __call__(self, library, name, result, *kinds):
         method = getattr(self, name)
@@ -75,6 +76,16 @@ class Desktop:
         behind = [one.behind for one in self.windows if one.behind]
         return next((one for one in [*self.windows, *self.apart, *inside, *behind]
                      if one.handle == handle and not one.gone), None)
+
+    # The last touch.
+
+    def GetLastInputInfo(self, info):
+        assert info._obj.size == 8, "cbSize"
+        info._obj.time = (self.touched or 0) % 2 ** 32
+        return int(self.touched is not None)
+
+    def GetTickCount(self):
+        return self.ticks % 2 ** 32
 
     # The windows.
 
@@ -194,6 +205,8 @@ class Desktop:
 
 
 class Case(unittest.TestCase):
+    """The look, asked of a stand-in."""
+
     def setUp(self):
         self.desktop = Desktop()
         self.enterContext(mock.patch.object(W, "function", self.desktop))
@@ -640,6 +653,24 @@ OPENS = textwrap.dedent('''
 ''')
 
 
+class TheLastTouch(Case):
+    def test_it_is_for_how_many_seconds_nobody_has_touched_a_key_or_the_mouse(self):
+        """The clock of Windows begins again after 49.7 days, and the last touch can lie before
+        that. A program that moves the mouse can say that it did so in a moment to come."""
+        again, day = 2 ** 32, 24 * 3600 * 1000
+        for touched, now, seconds in (
+                (1000, 1000, 0), (1000, 61016, 60.016), (0, 30 * day, 2592000),
+                (again - 30000, again + 31000, 61), (again - 1, again, 0.001),
+                (1016, 1000, 0), (again + 5, again - 5, 0), (59999, 0, 0)):
+            self.desktop.touched, self.desktop.ticks = touched, now
+            with self.subTest(touched=touched, now=now):
+                self.assertEqual(W.idle(), seconds)
+
+    def test_where_windows_does_not_say_it_nobody_knows(self):
+        self.desktop.touched = None
+        self.assertIsNone(W.idle())
+
+
 @unittest.skipUnless(sys.platform == "win32", "needs Windows")
 class OnWindows(unittest.TestCase):
     def open(self, title, style="0"):
@@ -668,6 +699,15 @@ class OnWindows(unittest.TestCase):
             if bool(found) == there or time.monotonic() > until:
                 return found
             time.sleep(0.05)
+
+    def test_windows_says_for_how_long_nobody_has_touched_the_computer(self):
+        """Its clock counts in steps of 16 milliseconds. Whoever runs the tests can touch a key
+        meanwhile, and the time begins again then."""
+        before = W.idle()
+        time.sleep(0.5)
+        after = W.idle()
+        self.assertGreaterEqual(before, 0)
+        self.assertTrue(before + 0.4 <= after <= before + 30 or 0 <= after < 0.6, (before, after))
 
     def test_a_window_is_in_the_look_while_it_is_on_the_screen(self):
         child = self.open("JobOS test window")

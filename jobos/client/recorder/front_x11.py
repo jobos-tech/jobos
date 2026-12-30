@@ -137,6 +137,7 @@ class Display:
         self.shapes = self.ask([number_of("SHAPE", 98)])[0][9]
         self.shell = Shell()
         self.known: dict[int, float] = {}   # since when a look knows each window, shown or not
+        self.counter: bytes | None = None   # the question of `idle`, None until it is known
 
     def library(self, name, result, *arguments):
         """Call a function of `libxcb`. Each argument is given with its kind."""
@@ -202,6 +203,38 @@ class Display:
             found.append((tuple(box), bool(main)))
             at += 24 + 4 * outputs
         return found
+
+    def idle(self) -> float | None:
+        """For how many seconds nobody has touched a key or the mouse of this display, and None
+        where the X server does not count that. Raises OSError once the server is gone.
+
+        The server has it as a counter of its extension SYNC. It is asked over this connection, as
+        everything else here, so no library for the extension has to be there. The extension for
+        screen savers has the same number. The programs with which GNOME and KDE switch off a screen
+        that nobody uses go by the counter, so it is there where they run."""
+        if self.counter is None:
+            self.counter = self._idle_counter()
+        said = self.ask([self.counter])[0] if self.counter else None
+        if said is None:
+            return None
+        high, low = struct.unpack_from("=iI", said, 8)
+        return (high * 2 ** 32 + low) / 1000
+
+    def _idle_counter(self) -> bytes:
+        """The question for the counter of the thousandths of a second since the last touch, empty
+        where the server has none."""
+        # The number of the requests about counters. It is 0 on a server that has none, which then
+        # refuses both questions. The first one says that version 3.1 is spoken here.
+        number = self.ask([number_of("SYNC", 98)])[0][9]
+        _, said = self.ask([question(number, *struct.unpack("=I", b"\3\1\0\0")),
+                            question(number, detail=1)])
+        at = 32
+        for _ in range(struct.unpack_from("=I", said, 8)[0] if said else 0):
+            counter, length = struct.unpack_from("=I8xH", said, at)
+            if said[at + 14:at + 14 + length] == b"IDLETIME":
+                return question(number, counter, detail=5)
+            at += (14 + length + 3) // 4 * 4
+        return b""
 
     def look(self) -> list[front.Window]:
         """The windows that are on the display at this moment, from front to back (`rows`). Raises
@@ -402,8 +435,9 @@ def question(request: int, *numbers: int, detail: int = 0) -> bytes:
     """A request of the X protocol by its number: 3 for the attributes of a window, 14 for its
     geometry, 15 for the windows inside it, 20 for what it holds under a name, and 40 for the place
     of a point of it in another window. An extension has one number for all of its requests, and
-    `detail` says which of them it is: 8 of those about shapes for the shape of a window, and 42 of
-    those about screens for all of them."""
+    `detail` says which of them it is: 8 of those about shapes for the shape of a window, 42 of
+    those about screens for all of them, and of those about counters 1 for their names and 5 for
+    the value of one."""
     return struct.pack(f"=BBH{len(numbers)}I", request, detail, 1 + len(numbers), *numbers)
 
 

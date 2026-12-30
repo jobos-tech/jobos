@@ -23,6 +23,8 @@ SHAPES = 129
 """The number of the requests about shapes."""
 SCREENS = 140
 """The number of the requests about the screens that show the display (RandR)."""
+COUNTERS = 134
+"""The number of the requests about counters (SYNC)."""
 
 
 def there() -> bool:
@@ -70,13 +72,15 @@ class Server:
     `asked`. With `events` it says something that nobody asked for before each answer. `before` has
     the root windows of the screens before this one, where it has several. Without `shapes` it has
     no such extension. `monitors` has for each screen the part of the display that it shows and
-    whether it is the main one. While it is None the server has not heard of them."""
+    whether it is the main one. While it is None the server has not heard of them. `counters` has
+    the values of its counters by their names, and is None on a server that has none. It names them
+    to nobody who has not said before which version of those requests they speak."""
 
     def __init__(self, width=640, height=480):
         self.size, self.asked, self.lock = (width, height), [], threading.Lock()
         self.windows, self.holds, self.numbers = {}, {}, itertools.count(0x200000)
         self.atoms, self.events, self.before = {"WM_CLASS": WM_CLASS}, False, ()
-        self.shapes, self.monitors = True, None
+        self.shapes, self.monitors, self.counters, self.version = True, None, None, None
         self.listening = socket.socket()
         for number in itertools.count(100):
             try:
@@ -192,7 +196,8 @@ class Server:
             return 0, struct.pack("<I", self.atom(body[4:4 + length].decode())), b""
         if kind == 98:                                                          # QueryExtension
             there = {b"SHAPE": self.shapes and SHAPES,
-                     b"RANDR": self.monitors is not None and SCREENS}.get(body[4:9]) or 0
+                     b"RANDR": self.monitors is not None and SCREENS,
+                     b"SYNC": self.counters is not None and COUNTERS}.get(body[4:9]) or 0
             return 0, struct.pack("<BB", there > 0, there), b""
         if kind == SCREENS and self.monitors is not None:
             if detail != 42 or body != struct.pack("<II", ROOT, 1):
@@ -202,6 +207,21 @@ class Server:
                 struct.pack("<IBBHhhHHII", 0x141, main, 1, 1 + (not at), *box, 300, 200)
                 + struct.pack("<II", 0x42, 0x43)[at > 0 and 4:]
                 for at, (box, main) in enumerate(self.monitors))
+        if kind == COUNTERS and self.counters is not None:
+            named = dict(enumerate(self.counters, 0x51))
+            if detail == 0 and len(body) == 4:                                          # Initialize
+                self.version = tuple(body[:2])
+                return 0, bytes([3, 1]), b""
+            if self.version != (3, 1):
+                return 1
+            if detail == 1 and not body:                                        # ListSystemCounters
+                return 0, struct.pack("<I", len(named)), b"".join(
+                    padded(struct.pack("<IiIH", number, 0, 4, len(name)) + name.encode())
+                    for number, name in named.items())
+            if detail == 5 and struct.unpack("<I", body)[0] in named:                 # QueryCounter
+                value = self.counters[named[struct.unpack("<I", body)[0]]]
+                return 0, struct.pack("<iI", value >> 32, value & 0xFFFFFFFF), b""
+            return 2                                                                      # BadValue
         if kind not in (3, 14, 15, 20, 40, SHAPES if self.shapes else 3):
             return 1                                                                # BadRequest
         [number] = struct.unpack_from("<I", body)

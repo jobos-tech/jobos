@@ -135,6 +135,26 @@ def look() -> list[front.Window]:
     return found
 
 
+def idle() -> float | None:
+    """For how many seconds nobody has touched a key or the mouse in this session, and None where
+    Windows does not say it.
+
+    Windows gives the moment of the last touch by a clock that counts thousandths of a second and
+    begins again after 49.7 days. A program that moves the mouse can give that moment itself, also
+    one that is still to come. Up to a minute of that is taken for this moment."""
+    last = LastInput(ctypes.sizeof(LastInput))
+    if not function("user32", "GetLastInputInfo", c_int, c_void_p)(byref(last)):
+        return None
+    passed = (function("kernel32", "GetTickCount", c_uint32)() - last.time) % 2 ** 32
+    return 0.0 if passed > 2 ** 32 - 60_000 else passed / 1000
+
+
+class LastInput(ctypes.Structure):
+    """LASTINPUTINFO."""
+
+    _fields_ = [("size", c_uint32), ("time", c_uint32)]
+
+
 class Asked:
     """The question that a window of a browser is asked, and its answer.
 

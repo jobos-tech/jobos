@@ -1680,7 +1680,7 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
     width, height = (side & ~1 for side in part[2:])
     out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
     judge = front.Judge(display.look, [part], Path(directory), awake,
-                        gone_seconds=front_x11.GONE_SECONDS)
+                        gone_seconds=front_x11.GONE_SECONDS, idle=display.idle)
     try:
         return shared.feed_screen(
             grab_command(ffmpeg, encoder, *part[2:], fps, part[:2]), width * height * 3 // 2, out,
