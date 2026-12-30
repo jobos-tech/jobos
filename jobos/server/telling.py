@@ -30,12 +30,9 @@ usual message then stays below the 4,096 characters that a messenger sends in on
 FIRST = 80
 """How many characters of a message a list has, where nobody said what is asked in it."""
 
-NAME = 60
-"""How many characters the name of somebody has."""
-
 LINE = 80
-"""How many characters are given of the title of a window or of a note, and of the word with which
-the person sent a reply back."""
+"""How many characters are given of a name, of the title of a chat, a window or a note, and of the
+word with which the person sent a reply back."""
 
 LISTED = 12
 """How many tasks a list has. What is over is one line with their number."""
@@ -153,8 +150,17 @@ def _asked(task: dict, by: Clock, now: float) -> list[tuple[int, str, str, str]]
         here = one["conversation"] == task["conversation"]
         said = task["asked"] if one is task else there.get(one["message"]) if here else None
         when = _when(said["sent"] / 1000, by, now) if said else "" if here else "in another chat"
-        found.append((one["id"], _line(one["author"], NAME), when, (said or one)["text"]))
+        found.append((one["id"], _line(one["author"], LINE), when, (said or one)["text"]))
     return found
+
+
+def _chat(task: dict) -> str:
+    """In which chat it was asked, where that is not one of two people. The reply goes into that
+    chat, and whoever asks can write in several."""
+    title = _line(task["title"])
+    if task["kind"] == "two" or title in ("", _line(task["author"])):
+        return ""
+    return f" in {_quoted(title, LINE)}"
 
 
 def _head(job: dict, task: dict, by: Clock, now: float, again: str) -> list[str]:
@@ -165,7 +171,7 @@ def _head(job: dict, task: dict, by: Clock, now: float, again: str) -> list[str]
         f"{job['slug']}, tasks {', '.join(numbers[:-1])} and {numbers[-1]}"
     said = []
     for (_, name, when, _), words in zip(asked, _shared([one[-1] for one in asked], ASKED)):
-        said += [f"{name}{'' if said else ' asks'}{when and f', {when}'}:", words]
+        said += [f"{name}{'' if said else f' asks{_chat(task)}'}{when and f', {when}'}:", words]
     if again:
         return [f"{which} again, after your '{_line(again, LINE)}'.", *said]
     if task["replaces"]:
@@ -181,7 +187,7 @@ def _sources(task: dict, things: list[dict], by: Clock, now: float) -> list[str]
     if not things or task["to_do"] and all(thing.get("promised") for thing in things):
         return []
     said = [*task["earlier"], *filter(None, [task["asked"]]), *task["later"]]
-    authors = {one["id"]: "you" if one["own"] else _line(one["author"], NAME) for one in said}
+    authors = {one["id"]: "you" if one["own"] else _line(one["author"], LINE) for one in said}
     return ["It rests on", *(
         f"{thing['number']}. {_place(thing, authors, by, now)}: "
         f"{'deleted by its author' if thing.get('gone') else words}"
@@ -244,7 +250,7 @@ def _listed(job: dict, tasks: list[dict], by: Clock, now: float) -> list[str]:
     for task in tasks[:LISTED]:
         ready, says = _ready(task), task["what"] or task["to_do"]
         lines.append(" ".join(filter(None, (
-            f"{task['id']}  {_line(task['author'], NAME)}:",
+            f"{task['id']}  {_line(task['author'], LINE)}:",
             _sentence(says) if says else f"{_quoted(task['text'], FIRST)}.",
             "Something is missing." if task["missing"] and not ready else "",
             f"To do{_by(task, by, now)}." if task["to_do"] else "",

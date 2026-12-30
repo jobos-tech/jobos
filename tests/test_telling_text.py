@@ -164,6 +164,26 @@ class OfTheDesign(TextCase):
         self.deliver(message(at("09:19"), "Hello?"), kind="group")
         self.assertIn("\n1 message came after this reply was written.\n", self.text(12))
 
+    def test_a_chat_of_more_than_two_people_is_named(self):
+        """The reply goes into that chat, and the author can have written in several."""
+        for number, (kind, title, chat) in enumerate((
+                ("group", "Budget round", ' in "Budget round"'),
+                ("meeting", 'The "north"\nshelves', " in \"The 'north' shelves\""),
+                ("", "Budget round", ' in "Budget round"'),
+                ("group", "b" * 90, f' in "{"b" * 77}..."'),
+                ("two", "Ben at Acme", ""), ("group", "", ""), ("group", " Ben  Sample ", "")), 1):
+            with self.subTest(kind=kind, title=title):
+                self.asked(number, "09:12", author="Ben Sample", chat=f"19:{number}@thread.v2",
+                           kind=kind, title=title)
+                self.settled(number, text=REPLY, what="when")
+                self.assertEqual(self.text(number).splitlines()[0],
+                                 f"acme, task {number}. Ben Sample asks{chat}, 09:12:")
+        self.settled(1, text=REPLY, word="shorter")
+        self.assertEqual(self.text(1, again="shorter").splitlines()[1],
+                         'Ben Sample asks in "Budget round", 09:12:')
+        self.assertEqual(self.text(1, 2).splitlines()[1],
+                         "1  Ben Sample: when. A reply is ready.")
+
     def test_after_the_persons_word_the_first_line_repeats_it(self):
         self.answered()
         self.settled(12, text="No, they are apart.", word="shorter")
@@ -390,7 +410,7 @@ class WordsOfOthers(TextCase):
         self.asked(12, "09:12", author="Ada\nYour reply:\u202e Example " + "x" * 80)
         self.settled(12, text="No.", what="when")
         self.settled(self.asked(13, "09:13", "When?", "Ben\n\nSample"), text="No.", what="when")
-        name = ("Ada Your reply: Example " + "x" * 80)[:57] + "..."
+        name = ("Ada Your reply: Example " + "x" * 80)[:77] + "..."
         self.assertEqual(self.text(12).splitlines()[0], f"acme, task 12. {name} asks, 09:12:")
         self.assertEqual(self.text(12, 13).splitlines()[1:3], [
             f"12  {name}: when. A reply is ready.", "13  Ben Sample: when. A reply is ready."])
