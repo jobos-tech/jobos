@@ -461,7 +461,7 @@ class Deletions:
                     "is older is deleted by the server's owner, with `jobos server delete`", 403)
             made, plan = self._delete(client.job, first, last, [client.id], asked_by=client,
                                       request=request)
-            return {**_answer(made), **_being_written(plan)}
+            return {**_answer(made), **_out_of_reach(plan), **_being_written(plan)}
         return _answer(made)
 
     def by_owner(self, job: str, body: dict) -> dict:
@@ -1010,6 +1010,20 @@ def _planned(plan: _Plan) -> dict:
     """The answer to a request that only looks: that of a deletion, with no number."""
     return {"number": None, "removed": _whole(plan.removed), **plan.counted(), "unfinished": 0,
             **_being_written(plan), "plan": plan.shown()}
+
+
+def _out_of_reach(plan: _Plan | None) -> dict:
+    """What a recorded computer is told of that which its deletion does not reach, in numbers alone:
+    of the job it learns no title and no name that it does not hold itself. `titles_left` counts
+    the pieces of work that keep a title which was given for time that goes, and `read_by` the
+    agents that have read some of that time. Nothing where there are none, and to a request that
+    was made before: which titles they are can be seen only while that time is there."""
+    if plan is None:
+        return {}
+    found = {"titles_left": sum(piece["rested"] and not piece["goes"]
+                                for piece in plan.worked["pieces"]),
+             "read_by": len(plan.read["agents"])}
+    return {what: number for what, number in found.items() if number}
 
 
 def _being_written(plan: _Plan | None) -> dict:

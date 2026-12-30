@@ -1,10 +1,14 @@
 """What a person is told, before a stretch of a job is deleted, of what agents have read of it. The
 deletion does not reach that any more (`Reads.of`, `reads_cli.out_of_reach`)."""
 
+import json
+import time
 import unittest
 from unittest import mock
 
 from jobos import ring
+from jobos.client import cli as client_cli
+from jobos.client import describe
 from jobos.server import reads_api, reads_cli
 from jobos.server.deletion import DeletionError
 from tests.care_records_case import P, T0, Case
@@ -71,6 +75,83 @@ class ThePlan(Lines, Case):
         self.delete(T0, T0 + 60)
         self.assertEqual(self.names(self.laptop), [ring.segment_name(ring.VIDEO, T0 + P)])
         self.assertEqual(self.read(T0, T0 + 60)["reads"], 1)
+
+
+class WhatAComputerIsAnswered(Lines, Case):
+    """A recorded computer that has some of its own time deleted is told in a number how many agents
+    have read some of it, and never which."""
+
+    def setUp(self):
+        super().setUp()
+        self.recorded()
+
+    def test_it_counts_the_agents_and_not_what_they_read(self):
+        """A search is over days, and read nothing of this time."""
+        self.left("Claude Code", "picture", T0 + 3, T0 + 3)
+        self.left("Claude Code", "words", T0 + 60, T0 + 90)
+        self.left("Hermes", "words", T0 + 120, T0 + 180)
+        self.left("Cursor", "words", T0 + P, T0 + P + 60)
+        self.left("Codex", "search")
+        answer = self.asks(self.laptop, T0 + 60, T0 + 90, "0" * 32)
+        self.assertEqual(answer["read_by"], 2)
+        for name in ("Claude", "Hermes", "agents"):
+            self.assertNotIn(name, json.dumps(answer))
+        self.assertEqual({**self.asks(self.laptop, T0 + 60, T0 + 90, "0" * 32), "read_by": 2},
+                         answer, "a request that is made again is not told it")
+
+    def test_one_that_came_twice_at_the_same_moment_is_answered_without_it(self):
+        """The second one finds that the deletion is made only once it may begin."""
+        self.left("Hermes", "words", T0, T0 + 60)
+        first = self.asks(self.laptop, T0, T0 + 10, "0" * 32)
+        made = self.deletions._asked_before(self.laptop, "0" * 32)
+        with mock.patch.object(self.deletions, "_asked_before", side_effect=[None, made]):
+            again = self.asks(self.laptop, T0, T0 + 10, "0" * 32)
+        self.assertEqual({**again, "read_by": 1}, first)
+
+    def test_where_nobody_read_it_nothing_is_said_of_them(self):
+        self.left("Hermes", "words", T0 + P, T0 + P + 60)
+        self.left("Codex", "search")
+        self.assertNotIn("read_by", self.asks(self.laptop, T0 + 60, T0 + 90))
+
+
+class AtARecordedComputer(unittest.TestCase):
+    """What `jobos client delete` prints of the server's answer."""
+
+    def said(self, first, last, **counts):
+        """What stands behind the times that were deleted."""
+        said = client_cli._what_went_there({"removed": {"from": first, "to": last},
+                                            "recordings": 1, **counts}, last, "acme")
+        return said.partition(f"to {describe.moment(last, last)}")[2]
+
+    def test_it_says_how_many_agents_read_it_and_where_that_is_listed(self):
+        day = time.strftime("%Y-%m-%d", time.localtime(T0))
+        lists = (f"on the server's computer `jobos server reads acme --of {day}` lists what was "
+                 "read of that day.")
+        for count, said in (
+                (1, ". 1 agent has read some of that time, and no deletion reaches what it has "
+                    f"kept of it: {lists}"),
+                (3, ". 3 agents have read some of that time, and no deletion reaches what they "
+                    f"have kept of it: {lists}"), (0, "."), (None, ".")):
+            with self.subTest(count=count):
+                self.assertEqual(self.said(T0, T0 + 299, read_by=count), said)
+        self.assertEqual(self.said(T0, T0 + 299), ".", "an older server does not say it")
+
+    def test_a_stretch_over_midnight_has_the_list_of_both_days(self):
+        midnight = int(time.mktime((2026, 3, 15, 0, 0, 0, 0, 0, -1)))
+        self.assertTrue(self.said(midnight - 300, midnight + 299, read_by=1).endswith(
+            ": on the server's computer `jobos server reads acme --of 2026-03-14` and `jobos "
+            "server reads acme --of 2026-03-15` list what was read of these days."))
+        self.assertIn("--week 2026-03-14` lists",
+                      self.said(midnight - 300, midnight + 299, titles_left=1))
+        self.assertIn("--of 2026-03-14` lists", self.said(midnight - 300, midnight - 1, read_by=1))
+        self.assertIn("--of 2026-03-15` lists", self.said(midnight, midnight + 299, read_by=1))
+
+    def test_both_are_said_behind_what_went(self):
+        said = self.said(T0, T0 + 299, work=1, titles_left=1, read_by=1, being_written=[
+            {"from": T0, "to": T0 + 60}])
+        places = [said.index(words) for words in (
+            "; 1 piece of work loses the time", ". 1 title of", " 1 agent has", " A record of the")]
+        self.assertEqual(places, sorted(places))
 
 
 class TheSentence(unittest.TestCase):

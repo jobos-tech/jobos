@@ -590,9 +590,11 @@ A deletion does not reach everything. These can stay:
   meeting that was sent to you, a picture, a video file or a copy that a person saved, and what a
   package keeps for itself, such as a recognizer or a pass.
   Before `jobos server delete` asks, it names the agents that have read some of that time and says
-  how often. `jobos client delete` says neither that nor whether the title of a piece of work was
-  given for that time. `jobos server reads acme --of DAY` and `jobos server work acme --day DAY`
-  show both.
+  how often. A recorded computer is told numbers alone, and only once its server has deleted the
+  time. `jobos client delete` then says how many agents have read some of it, and how many titles of
+  pieces of work were given for that time and stay. On the server's computer `jobos server reads
+  acme --of DAY` lists what was read of a day, and `jobos server work acme --week DAY` the pieces
+  of a week.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
   server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is

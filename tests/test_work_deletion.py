@@ -3,6 +3,7 @@
 
 import json
 import sqlite3
+import time
 import unittest
 from unittest import mock
 
@@ -274,7 +275,7 @@ class WhatIsTold(DeletionCase):
         answer = self.asks(self.client, at(50), at(60))
         self.assertEqual((sorted(answer), answer["work"]),
                          (sorted(("number", "removed", "recordings", "bytes", "meetings", "notes",
-                                  "statements", "downloads", "work", "replies",
+                                  "statements", "downloads", "work", "replies", "titles_left",
                                   "unfinished")), 1))
         self.assertEqual([one["work"] for one in deletion.listed(self.store, "acme")], [1, 2])
 
@@ -468,7 +469,61 @@ class TheCommands(CommandCase, DeletionCase):
                          (0, [["1 piece of work"], [], ["2 pieces of work"]]))
 
 
+class WhatAComputerIsAnswered(DeletionCase):
+    """A recorded computer that has some of its own time deleted is told in a number how many titles
+    stay that were given for it, and never one of them."""
+
+    def answer(self, first: float, last: float, request: str = "0" * 32) -> dict:
+        return self.asks(self.client, at(first), at(last), request)
+
+    def test_it_counts_the_titles_that_stay_and_were_given_for_time_that_goes(self):
+        self.recorded("0 60")
+        for title, spans, rests in ((RULES, ("0 5", "30 40"), None),
+                                    (COUNT, ("5 10",), None),                   # goes whole
+                                    (PHOTOGRAPHS, ("10 15", "40 50"), ["40 50"]),
+                                    ("Letter to a supplier", ("50 60",), ["15 20", "50 60"])):
+            self.piece(title, *spans, rests=rests)
+        answer = self.answer(0, 20)
+        self.assertEqual((answer["work"], answer["titles_left"]), (3, 2))
+        self.assertEqual({type(value) for key, value in answer.items() if key != "removed"}, {int})
+        self.assertEqual(sorted(self.titles().values()),
+                         [RULES, "Letter to a supplier", PHOTOGRAPHS])
+
+    def test_where_none_stays_nothing_is_said_of_them(self):
+        self.recorded("0 20")
+        self.piece(COUNT, "0 5")
+        self.piece(RULES, "5 15", rests=["10 15"])
+        self.assertNotIn("titles_left", self.answer(0, 5))
+
+    def test_a_request_that_is_made_again_is_not_told_it(self):
+        """What went shows which titles they were, and that is gone by then."""
+        self.recorded("0 20")
+        self.piece(RULES, "0 15")
+        first, again = (self.answer(0, 5) for _ in range(2))
+        self.assertEqual(first, {**again, "titles_left": 1})
+
+
 class AtARecordedComputer(Deletes):
+    def test_it_says_how_many_titles_stay_and_where_they_are_listed(self):
+        _, start = ring.parse_name(self.within[0])
+        day = time.strftime("%Y-%m-%d", time.localtime(start))
+        lists = (f"on the server's computer `jobos server work acme --week {day}` lists the pieces "
+                 "of that week.")
+        for count, said in (
+                (2, f" 2 titles of pieces of work were given for that time and stay: {lists}"),
+                (1, f" 1 title of a piece of work was given for that time and stays: {lists}"),
+                (0, ""), (None, "")):
+            self.server.counts.update(notes=0, titles_left=count)
+            self.server.kept[self.within[0]] = start, start + 299
+            with self.subTest(count=count):
+                status, out, _err = self.delete("--last", "10m")
+                self.assertEqual(status, 0)
+                self.assertIn(f"; 1 meeting loses the words of that time.{said}\n", out)
+        del self.server.counts["titles_left"]                       # as an older server answers
+        self.server.kept[self.within[0]] = start, start + 299
+        self.assertIn("; 1 meeting loses the words of that time.\n",
+                      self.delete("--last", "10m")[1])
+
     def test_it_says_how_many_pieces_of_work_lost_time(self):
         _, start = ring.parse_name(self.within[0])
         for count, said in ((3, "; 3 pieces of work lose the time of these recordings"),

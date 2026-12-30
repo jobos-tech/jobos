@@ -567,7 +567,7 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     if entry.answer is not None:
         left = entry.answer["unfinished"]
         if entry.answer["removed"] or not left:
-            print(_what_went_there(entry.answer, now))
+            print(_what_went_there(entry.answer, now, entry.job.get("slug", "JOB")))
         if left:
             trouble.append(
                 f"the server has not removed everything of it yet: {describe.things(left)} "
@@ -605,8 +605,9 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     return 1 if trouble else 0
 
 
-def _what_went_there(answer: dict, now: float) -> str:
-    """What a server has deleted, as its answer to the request counts it."""
+def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
+    """What a server has deleted, as its answer to the request counts it. `job` is what the job is
+    called in the commands that show more of it."""
     span = answer.get("removed")
     if not isinstance(span, dict):
         return "The server had nothing of that time."
@@ -635,10 +636,34 @@ def _what_went_there(answer: dict, now: float) -> str:
         said.append("1 piece of work loses the time of these recordings" if work == 1 else
                     f"{work} pieces of work lose the time of these recordings")
     # Which only a server names that hands out meetings, and only where there is one.
-    return " ".join(["; ".join(said) + ".", *(
+    return " ".join(["; ".join(said) + ".", *_out_of_reach(answer, job), *(
         f"A record of the meeting of {describe.moment(one['from'], now)} to "
         f"{describe.moment(one['to'], now)} was being written. It is not kept, but its message may "
         "still arrive." for one in answer.get("being_written", []))])
+
+
+def _out_of_reach(answer: dict, job: str) -> list[str]:
+    """What the deletion on the server does not reach, a sentence for each number that the answer
+    has, with the command that lists more. An older server gives neither number. A day is one by
+    this computer's clock, as every time that the command prints, and the job can have another."""
+    said, span = [], answer["removed"]
+    days = list(dict.fromkeys(time.strftime("%Y-%m-%d", time.localtime(span[end]))
+                              for end in ("from", "to")))
+    titles, agents = answer.get("titles_left"), answer.get("read_by")
+    if isinstance(titles, int) and titles:
+        which = ("1 title of a piece of work was given for that time and stays" if titles == 1 else
+                 f"{titles} titles of pieces of work were given for that time and stay")
+        said.append(f"{which}: on the server's computer `jobos server work {job} --week {days[0]}` "
+                    "lists the pieces of that week.")
+    if isinstance(agents, int) and agents:
+        who, kept = ("1 agent has", "it has") if agents == 1 else (f"{agents} agents have",
+                                                                   "they have")
+        lists = " and ".join(f"`jobos server reads {job} --of {day}`" for day in days)
+        said.append(f"{who} read some of that time, and no deletion reaches what {kept} kept of "
+                    f"it: on the server's computer {lists} "
+                    + ("lists what was read of that day." if len(days) == 1 else
+                       "list what was read of these days."))
+    return said
 
 
 def _status(args: argparse.Namespace) -> int:
