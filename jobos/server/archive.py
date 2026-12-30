@@ -81,7 +81,7 @@ class Archive:
         return self.root / "incoming" / client / f"{name}.{sha256[:16]}.part"
 
     @contextlib.contextmanager
-    def locked(self, client: str, name: str):
+    def locked(self, client: str, name: str, patience: float | None = None):
         """Have the segment `name` of `client` for this thread alone while the block runs.
 
         Every change of what the archive holds of a name is made under the lock of that name.
@@ -93,14 +93,21 @@ class Archive:
         Every name has a lock of its own. A piece that arrives over a slow connection holds
         its lock for as long as it takes, and nobody who has another name in hand waits for
         it. A lock is forgotten with the last thread that holds it or waits for it.
+
+        With `patience` it is waited for that many seconds at the most. Raises `TimeoutError` where
+        another thread keeps the name for longer.
         """
         key = (client, name)
         with self._table:
             entry = self._locks.setdefault(key, [threading.RLock(), 0])
             entry[1] += 1
         try:
-            with entry[0]:
+            if not entry[0].acquire(timeout=-1 if patience is None else patience):
+                raise TimeoutError("it is being delivered at this moment")
+            try:
                 yield
+            finally:
+                entry[0].release()
         finally:
             with self._table:
                 entry[1] -= 1

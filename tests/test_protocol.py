@@ -50,7 +50,7 @@ NEVER = {
 # the document has to list.
 ON_THE_WAY = (app.Service.client, app.Service.pair, app.Service.status, app.Service.leave,
               app.Service.upload, app.Handler._handle, app.Handler._route, app.Handler._json,
-              store.Store.pair, archive, deletion.Deletions.by_client,
+              app._Counted, store.Store.pair, archive, deletion.Deletions.by_client,
               deletion.Deletions._stretch, deletion._bad, front_api.delivery)
 
 # What the document says in numbers, each with the place in the code that it is said of.
@@ -60,6 +60,7 @@ NUMBERS = [
     ("One piece holds at most 64 MiB", app.MAX_PIECE_BYTES, 64 * 1024 ** 2),
     ("from 1 byte to 4 GiB", archive.MAX_SEGMENT_BYTES, 4 * 1024 ** 3),
     ("nothing arrives for 120 seconds", app.Handler.timeout, 120),
+    ("brought less than 60 KiB in a minute", (app.PACE_BYTES, app.SLOW_SECONDS), (60 * 1024, 60)),
     ("listens on `127.0.0.1:8760`", run.DEFAULT_LISTEN, "127.0.0.1:8760"),
     ("good for fifteen minutes", store.PAIRING_SECONDS, 15 * 60),
     ("periods of 300 seconds", ring.PERIOD, 300),
@@ -439,6 +440,9 @@ class Refusals(Case):
         # The server keeps a gigabyte free, and no more than that is.
         with mock.patch.object(self.archive, "reserve", archive.GIGABYTE), \
                 mock.patch.object(archive, "free_room", return_value=archive.GIGABYTE):
+            had.add(self.refused(token, f"bytes 0-{size - 1}/{size}", data, digest))
+        # A piece gets a minute at a time, and here none at all.
+        with mock.patch.object(app, "SLOW_SECONDS", -1.0):
             had.add(self.refused(token, f"bytes 0-{size - 1}/{size}", data, digest))
         # The place for what arrives cannot be written.
         (self.root / "incoming").rename(self.root / "aside")

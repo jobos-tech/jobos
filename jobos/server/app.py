@@ -248,6 +248,7 @@ its client has nothing more to send for that name.
 
 from __future__ import annotations
 
+import calendar
 import hmac
 import ipaddress
 import json
@@ -308,8 +309,17 @@ ARRIVALS_MOST = 1000
 DROPPED_BYTES = 256 * 1024
 """How much is read at a time of a piece that is read to be dropped."""
 
+SLOW_SECONDS = 60.0
+PACE_BYTES = 60 * 1024
+"""In each `SLOW_SECONDS` that a piece of a recording takes to arrive, so many bytes of it have to
+come, or its end. A telephone line brings several times as many."""
+
 LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
+
+_CALENDAR = calendar.timegm((2, 1, 1, 0, 0, 0)), calendar.timegm((9999, 1, 1, 0, 0, 0))
+"""Recordings are taken that began between these moments. The first and the last year of the calendar
+are left out: the clock of a zone shows a day beside its end that no calendar has."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
 _KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece|front)\?"
@@ -460,7 +470,7 @@ class Service:
         """
         parsed = ring.parse_name(name)
         match = _RANGE.match(content_range or "")
-        if parsed is None:
+        if parsed is None or not _CALENDAR[0] <= parsed[1] < _CALENDAR[1]:
             raise Refusal(400, "bad_name", "not a segment name")
         if match is None:
             raise Refusal(400, "bad_range", "Content-Range is `bytes <first>-<last>/<total>` "
@@ -1045,15 +1055,39 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class _Counted:
-    """The request's body as a stream that keeps count of what is left unread."""
+    """The body of a piece of a recording as a stream that keeps count of what is left unread. It
+    gives a piece up that comes too slowly (`PACE_BYTES`): the piece has the name of its recording
+    for itself for as long as it takes. Only the time counts in which the sender is waited for, and
+    not that in which this side waits for the name or for its disk."""
 
     def __init__(self, handler: Handler):
         self.handler = handler
+        self.left, self.came = SLOW_SECONDS, 0      # what is left of the minute, and what has come
 
     def read(self, size: int) -> bytes:
+        """What has come, `size` bytes at the most, and nothing at the end. Waits for the first
+        byte of it alone."""
         size = min(size, self.handler._unread)
-        data = self.handler.rfile.read(size) if size else b""
+        if not size:
+            return b""
+        if self.came >= PACE_BYTES:
+            self.left, self.came = SLOW_SECONDS, 0
+        connection, began = self.handler.connection, time.monotonic()
+        try:
+            if self.left <= 0:
+                raise TimeoutError
+            connection.settimeout(min(self.left, self.handler.timeout))
+            data = self.handler.rfile.read1(size)
+        except TimeoutError:
+            if self.left > self.handler.timeout:
+                raise       # it fell silent, as a peer can in any request
+            raise Refusal(408, "too_slow", "this recording comes too slowly, at less than a "
+                                           "kilobyte a second. What has arrived is kept") from None
+        finally:
+            connection.settimeout(self.handler.timeout)
+        self.left -= time.monotonic() - began
         self.handler._unread -= len(data)
+        self.came += len(data)
         return data
 
 

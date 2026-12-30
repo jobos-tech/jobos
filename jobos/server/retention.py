@@ -75,21 +75,22 @@ def prune(store: Store, archive: Archive, days: int, now: float,
     for segment in store.kept(ring.VIDEO, before):
         if stop is not None and stop.is_set():
             break
-        with archive.locked(segment["client"], segment["name"]):
-            if store.segment(segment["client"], segment["name"]) != segment:
-                continue
-            try:
+        try:
+            # One that is being delivered anew is left to the next pass.
+            with archive.locked(segment["client"], segment["name"], patience=0):
+                if store.segment(segment["client"], segment["name"]) != segment:
+                    continue
                 size = archive.remove(segment["job"], segment["client"], segment["name"])
-            except ArchiveError as error:
-                log.warning("old video stays: the archive does not know how to name %r of %r "
-                            "for the job %r (%s)", segment["name"], segment["client"],
-                            segment["job"], error)
-                continue
-            except OSError as error:
-                log.warning("old video stays for now: %s of %s could not be deleted (%s)",
-                            segment["name"], segment["client"], error)
-                continue
-            store.mark_pruned(segment)
+                store.mark_pruned(segment)
+        except ArchiveError as error:
+            log.warning("old video stays: the archive does not know how to name %r of %r "
+                        "for the job %r (%s)", segment["name"], segment["client"],
+                        segment["job"], error)
+            continue
+        except OSError as error:
+            log.warning("old video stays for now: %s of %s could not be deleted (%s)",
+                        segment["name"], segment["client"], error)
+            continue
         if size is not None:
             count += 1
             freed += size

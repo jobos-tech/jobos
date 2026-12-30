@@ -1804,6 +1804,11 @@ half there or was damaged on the way. A file that changes at its client while it
 upload, with another digest. The request that moves a file into the archive then removes what had
 arrived of the other uploads of its name from the same client.
 
+While a piece arrives, its request has the recording for itself, and whoever deletes it waits. So a
+piece has to bring 60 KiB in each minute, or its end. One that does not is given up with `too_slow`,
+what arrived stays, and the client goes on from there. A minute counts and not the average, because
+a piece of 64 MiB that came fast at first could trickle for most of a day after that.
+
 A request may also carry `X-JobOS-Ended`: when the recording in the file ended, in whole seconds
 since 1970. A writer closes a file when it ends or when the next one begins, so that is when the
 file was last written. A file that was never closed can have the time at which it was made instead:
@@ -1840,22 +1845,23 @@ back.
 What a pass that a package adds derives from the recordings lies in `passes/<pass>/` beside `jobs`.
 JobOS makes that directory and leaves what is in it to the pass.
 
-How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and
-text are not). Where it is set, a pass in the running server, at its start and then once an hour,
-deletes the picture segments whose period ended more than that many days ago. Sound is not deleted
-for its age. The words that were read on a deleted picture stay ([The words on the
+How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and text
+are not). Where it is set, a pass in the running server, at its start and then once an hour, deletes
+the picture segments whose period ended more than that many days ago. Sound is not deleted for its
+age. The words that were read on a deleted picture stay ([The words on the
 screens](#the-words-on-the-screens)). Only files that the index names are deleted, each at the path
 worked out from its row: no directory is listed to find files, and a day's directory goes once it is
 empty. A row whose job, client or name the archive does not accept names no file that could be
-deleted: the pass logs it in one line, leaves the row as it is and goes on with the next. The row of
-a deleted segment stays, with the time of the deletion, so the timeline still shows the stretch, and
-a question for the screen of such a moment is answered with the error `not_kept`. A stretch counts
-the bytes of its pictures that are kept (`video_bytes`) apart from those that were deleted
-(`video_deleted`), and `jobos server timeline` says which stretches have lost pictures. A segment
-that a client delivers again after its file was deleted is taken, and the next pass deletes it again
-if it is still too old. Without the setting, or with `0`, everything is kept. A value that is not a
-whole number of days keeps the server from starting: a setting that deletes recordings is neither
-passed over nor rounded.
+deleted: the pass logs it in one line, leaves the row as it is and goes on with the next. One that
+is being delivered anew at the moment is left to the next pass. The row of a deleted segment stays,
+with the time of the deletion, so the timeline still shows the stretch, and a question for the
+screen of such a moment is answered with the error `not_kept`. A stretch counts the bytes of its
+pictures that are kept (`video_bytes`) apart from those that were deleted (`video_deleted`), and
+`jobos server timeline` says which stretches have lost pictures. A segment that a client delivers
+again after its file was deleted is taken, and the next pass deletes it again if it is still too
+old. Without the setting, or with `0`, everything is kept. A value that is not a whole number of
+days keeps the server from starting: a setting that deletes recordings is neither passed over nor
+rounded.
 
 The sound and the picture of a period are two files, and a computer sends the sound first. So the
 server can have the one and not the other yet: for some seconds after each period, and for longer
@@ -1965,8 +1971,10 @@ the removed recordings, and a line for each thing that has to be removed besides
 when its thing is gone. The bytes that a deletion counts are the sizes that the records have for the
 files of its recordings, and not the room that was freed. A server that was ended in the middle goes
 on by these lines before it answers its first request, and one that runs tries again every hour what
-it could not remove. The thread of the request that made a deletion does its work, and the hourly
-one passes over a deletion that such a thread still has.
+it could not remove. That can be a recording that a computer is delivering at the moment: a deletion
+waits for such ones for a minute in all, and what still arrives of them is turned away. The thread
+of the request that made a deletion does its work, and the hourly one passes over a deletion that
+such a thread still has.
 
 No line names what a server left that ended at the wrong moment, so a server that starts looks for
 it every time, before it answers anybody. It empties the directory in which recordings are made to

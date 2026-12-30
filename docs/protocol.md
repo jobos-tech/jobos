@@ -333,11 +333,12 @@ first question that finds room finishes the delivery.
 | 401 | `unauthorized` | there is no token, or the server knows no client by it |
 | 410 | `revoked` | the owner has ended this client's pairing |
 | 410 | `left` | the client has ended its pairing itself |
-| 400 | `bad_name` | `<name>` is not the name of a recording |
+| 400 | `bad_name` | `<name>` is not [the name of a recording](#its-name) |
 | 400 | `bad_range` | `Content-Range` is missing or has another form; a question has a body; the length of a piece is not what its range says; or the piece reaches past `<total>` |
 | 413 | `too_large` | the piece is longer than 64 MiB |
 | 400 | `bad_checksum` | `X-JobOS-SHA256` is missing or is not 64 hexadecimal digits |
 | 400 | `bad_size` | a piece of a file whose `<total>` is 0 or more than 4 GiB |
+| 408 | `too_slow` | the piece brought less than 60 KiB in a minute, and not its end. What arrived of it stays. The client keeps the file and tries again later. |
 | 409 | `out_of_step` | the piece does not begin where the delivery stands. The answer holds `received`, the byte at which the next piece has to begin. |
 | 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
@@ -702,7 +703,7 @@ and sent the rest from there.
 A recording is named `<track>-<YYYYMMDD>T<HHMMSS>.mkv`: the track, which is one lower-case
 letter, and the moment at which the recording in the file begins, in UTC.
 `v-20260314T101500.mkv` holds pictures from 10:15:00 UTC on 14 March 2026 on, which is 1773483300
-in seconds since 1970.
+in seconds since 1970. A recording of the years 1 and 9999, the ends of the calendar, is refused.
 
 | Track | Holds |
 |---|---|
@@ -774,11 +775,11 @@ transcript.
   `complete`, there is nothing to send. Otherwise the client sends pieces from `received` on
   until an answer says `complete`. The client that JobOS ships sends pieces of 4 MiB, so a
   connection that breaks costs it no more than that.
-- **It sends again after a failure.** When the server does not answer, or answers with
-  `server`, `storage` or `reserve`, the file stays where it is and the client tries again later,
-  beginning with a question: the server has kept every piece that arrived, and the part of a
-  piece that arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and
-  120 seconds after failures that follow each other, and 300 seconds from then on.
+- **It sends again after a failure.** When the server does not answer, or answers with `server`,
+  `storage`, `reserve` or `too_slow`, the file stays where it is and the client tries again later,
+  beginning with a question: the server has kept every piece that arrived, and the part of a piece
+  that arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and 120
+  seconds after failures that follow each other, and 300 seconds from then on.
 - **It follows the refusals of a delivery.** After `out_of_step` it goes on from the
   `received` of that answer. After `checksum`, to a piece or to a question, it begins again at
   the first byte; the client that JobOS ships does so once, asking first where the delivery

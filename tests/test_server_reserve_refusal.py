@@ -345,10 +345,11 @@ class Document(unittest.TestCase):
     with all the others, by `tests/test_protocol.py`."""
 
     def test_the_refusals_after_which_a_client_sends_again_are_named_together(self):
-        """They are the ones that the server is to blame for, whose status is 500 or more."""
+        """They are the ones that the server is to blame for, whose status is 500 or more, and
+        that of a piece which came too slowly: the line can be quicker the next time."""
         blamed = {error for section in (protocol.sections()["What every request has in common"],
                                         protocol.requests()["PUT /v1/segments/<name>"])
-                  for status, error in protocol.refusals(section) if status >= 500}
+                  for status, error in protocol.refusals(section) if status >= 500 or status == 408}
         self.assertIn("reserve", blamed)
         [does] = [one for one in protocol.sections()["What a client does"].split("\n- ")
                   if "sends again after a failure" in one]

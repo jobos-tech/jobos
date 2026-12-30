@@ -109,6 +109,11 @@ and the computer's clock can be behind. So a person who asks for exactly the hou
 EVERY = 3600.0
 """Seconds from one attempt to finish what is not finished to the next."""
 
+PATIENCE = 60.0
+"""For how many seconds in all a deletion waits for recordings that a computer is delivering at that
+moment. A computer can take as long as it likes for that. What is left then stays among the work of
+the deletion, and what arrives of it is turned away once it has come."""
+
 GROUP = 100
 """How many lines of the work are struck in one transaction, each of which waits for the disk. A
 line that was done and is not struck when the server ends is done again, and finds nothing."""
@@ -865,7 +870,7 @@ class Deletions:
             stop: threading.Event | None = None) -> None:
         """Do what is left of a deletion of these `kinds`, line by line. A line whose thing is
         gone is struck; one whose thing could not be removed stays for the next attempt."""
-        done = []
+        done, made = [], {**made, "until": time.monotonic() + PATIENCE}
         for line in self.store.deletion_work(made["number"]):
             if stop is not None and stop.is_set():
                 break
@@ -974,9 +979,13 @@ class Deletions:
         """A download that is made from one of the removed recordings, once its build has ended."""
         return self.downloads.removed(made["job"], int(number))
 
+    def _alone(self, made: dict, client: str, name: str):
+        """`Archive.locked`, waited for no longer than the deletion waits (`PATIENCE`)."""
+        return self.archive.locked(client, name, max(0.0, made["until"] - time.monotonic()))
+
     def _recording(self, made: dict, client: str, name: str) -> bool:
         try:
-            with self.archive.locked(client, name):
+            with self._alone(made, client, name):
                 self.archive.remove(made["job"], client, name)
                 self.archive.drop(client, name)
         except OSError as error:
@@ -1000,17 +1009,17 @@ class Deletions:
         for name in self.archive.names(made["job"], client,
                                        max(0, first - ring.PERIOD - ring.LATE_SECONDS), last):
             if ring.may_hold(ring.parse_name(name)[1], None, first, last):
-                with self.archive.locked(client, name):
-                    kept = self.store.segment(client, name)
-                    if kept is None:
-                        gone = self._recording(made, client, name) and gone
-                        continue
-                    try:
-                        self.archive.drop(client, name, kept["sha256"])
-                    except OSError as error:
-                        log.warning("an unfinished upload of %s of %s stays for now: it could not "
-                                    "be deleted (%s)", name, client, error)
-                        gone = False
+                try:
+                    with self._alone(made, client, name):
+                        kept = self.store.segment(client, name)
+                        if kept is None:
+                            gone = self._recording(made, client, name) and gone
+                        else:
+                            self.archive.drop(client, name, kept["sha256"])
+                except OSError as error:
+                    log.warning("an unfinished upload of %s of %s stays for now: it could not "
+                                "be deleted (%s)", name, client, error)
+                    gone = False
         return gone
 
     def _pictures(self, made: dict, _: None, reach: str) -> bool:
