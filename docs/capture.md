@@ -276,13 +276,25 @@ if __name__ == "__main__":
 
 ### Where a file begins
 
-A file is named by the second in which it was begun, and that is what every later question about
-a moment is answered from. In the first pass after each full five minutes of the clock the
-recorder starts a new writer, with a feeder of its own, and ends the one before it once the new one
-has begun its file, or after three seconds. So two programs read the source for a moment. The new
-file begins with the first picture that the new feeder writes. That picture has to be a key frame,
-and what passes before it comes is in the old file alone: a feeder that needs four seconds for it
-costs one of them at every change of files.
+A file is named by the second in which it begins, and that is what every later question about a
+moment is answered from. A film begins with its first picture. So ffmpeg names it, in the moment in
+which it opens it, and it opens it when that picture has come, however long the feeder needed for
+it. The recorder puts the words for that behind the arguments of the module. One of them is
+`-fps_mode vfr`, or `-vsync vfr` for an ffmpeg before 5.1: without it ffmpeg would repeat pictures
+up to a fixed rate. A module that says one of the two itself keeps its own.
+
+In the first pass after each full five minutes of the clock the recorder starts a new writer, with
+a feeder of its own, and ends the one before it once the new one has begun its file. So two
+programs read the source for a moment. The first picture of the new file has to be a key frame, and
+what passes before it comes is in the old file alone. The old film goes on for that until nine
+seconds after the full five minutes, because the server looks for none of its pictures later than
+ten seconds after them. The sound goes on for three seconds, and so does the film where other
+programs were asked for: what the person has just asked to leave out is not recorded for longer. A
+feeder that needs more time than that costs the rest of it at every change of files.
+
+Where the new feeder or its ffmpeg ends before the first picture, the module is told
+(`feeder_exit`), and both are started again in the next pass, whatever `next_start_at` says, while
+the old film goes on.
 
 A source that only one program can read, or that takes longer to open than can be missed, names
 its writer in `lasting`: `("video",)`, `("audio",)` or both. JobOS's module for macOS names both,

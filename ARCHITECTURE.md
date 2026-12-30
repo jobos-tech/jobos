@@ -618,16 +618,16 @@ film. A film whose period ends within twelve seconds of that is left to the end 
 two files that ffmpeg names could get one name there. A pause or another end of the film before that
 has done what was asked for.
 
-On Wayland a new reader of the share has no picture for as long as the screen stands still. With the
-three seconds that the old programs have at every other change of files, 12 and 26 seconds of a
-still screen were in neither file on Debian 13 with GNOME 48. So the film goes on there until the
-next one has begun, for up to 65 seconds (`first_picture_seconds` of the capture): the clock of the
-desktop changes the screen every minute. New programs that end meanwhile are started again, as the
-feeder does that gives itself twenty seconds for its first picture. After the 65 seconds they are
-given up, and so they are twelve seconds before the end of the period, in whose second the clock
-changes and both could begin a file. The end of the period closes the film then. Programs that are
-started because something else is to be left out from now on do not wait for this: what the person
-has just asked not to record is not recorded for another minute.
+On Wayland a new reader of the share has no picture for as long as the screen stands still. With
+three seconds for the old programs, 12 and 26 seconds of a still screen were in neither file on
+Debian 13 with GNOME 48. So the film goes on there until the next one has begun, for up to 65
+seconds (`first_picture_seconds` of the capture): the clock of the desktop changes the screen every
+minute. New programs that end meanwhile are started again, as the feeder does that gives itself
+twenty seconds for its first picture. After the 65 seconds they are given up, and so they are twelve
+seconds before the end of the period, in whose second the clock changes and both could begin a file.
+The end of the period closes the film then. Programs that are started because something else is to
+be left out from now on do not wait for this: what the person has just asked not to record is not
+recorded for another minute.
 
 A request is followed once. The recorder knows it by its word where it cannot remove it, and removes
 one that is older than ten minutes without following it. While nothing is recorded, as before the
@@ -897,10 +897,28 @@ milliseconds late.
 
 For the picture on X11 and on Windows the recorder starts a writer for each file. It does so in its
 first pass after the boundary, and its passes are five seconds apart. It ends the writer of the file
-before once the new one has begun its own, or after three seconds. So the two files meet or overlap,
-by less than a second as a rule. On Windows ffmpeg does not cut the picture, because it can do so
-only where the encoder marks a key frame, and the encoders of the graphics chips have not been
-tried.
+before once the new one has begun its own. So the two files overlap, by less than a second as a
+rule.
+
+Such a film is named by the second in which its first picture came, because every question about a
+moment is answered by the name and the time in the film together, and the first picture is time zero
+of the film. ffmpeg opens the film when it has that picture, and names it then. A name given at the
+start of the programs is too early by the time that the first picture takes. That was 0.4 seconds on
+a virtual display of X11 at rest and up to 2.7 with every processor at work, and on Windows 11 one
+film was 20 seconds off: while Windows shows a question of its own, no program has a picture.
+
+The film before goes on meanwhile, until nine seconds after the boundary at the most. The server
+finds no picture of a film later than ten seconds after the end of its period (`ring.LATE_SECONDS`),
+and a deletion by time would leave it. The new programs run on then, and what passes before their
+first picture is in no file. A film that is cut in the middle of its period goes on in the same way.
+After a change of what is left out it goes on for three seconds, and so does the sound. New programs
+that end before their first picture are started again, and the capture module hears of it, so that it
+can try its other way.
+
+ffmpeg does not cut the picture itself there. It names a file in the moment in which the encoder
+hands over its first picture, and x264 holds pictures back: of a still screen, which has one a
+second, the next file was named ten seconds after its first picture. The encoder on Wayland holds
+none back.
 
 A writer that goes on for days reads the devices that were the default ones when it was started. So
 the module for Linux compares them with the present ones every thirty seconds and at the end of each
