@@ -38,6 +38,7 @@ class Beside(their.WithTheServer):
         session = type(self.hermes)(self.home, **self.hermes.settings)
         session.current_cron_execution = lambda: run
         load(session)
+        session.unload()        # its threads would go on into the tests that come after
 
         def call(tool, **args):
             answer = json.loads(session.tools[tool][2](args, session_id=f"cron_{job}"))
