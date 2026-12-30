@@ -259,6 +259,8 @@ def _replies(given: dict) -> list[tuple[str, str]]:
         labels = [label.casefold() for label, _ in replies]
         if "" in labels or len(set(labels)) < len(labels):
             raise _bad("Each of the `choices` has a `label` of its own")
+        if len({" ".join(text.split()) for _, text in replies}) < len(replies):
+            raise _bad("Two of the `choices` are the same reply")
     if not all(text for _, text in replies):
         raise _bad(f"A reply has 1 to {MOST['text']:,} characters, and this has none")
     return replies
