@@ -77,6 +77,9 @@ STEP_SECONDS = 30.0
 HOLD_SECONDS = 600.0
 """How long the page's load is held back at most, should nobody end it."""
 
+END_SECONDS = 20.0
+"""How long Chrome's output is waited for at the end."""
+
 RESULT = '<pre id="jobos-result">'
 
 RUNNER = r"""<!doctype html>
@@ -315,9 +318,12 @@ class Chrome:
             self._released.wait(10.0)       # the driver's last request lets the page load
         self._released.set()
         try:
-            printed = self._process.communicate(timeout=20.0)[0]
-        except subprocess.TimeoutExpired:
-            printed = b""
+            printed = self._process.communicate(timeout=END_SECONDS)[0]
+        except subprocess.TimeoutExpired as late:
+            # What Chrome printed is there although its output has no end yet: a program that
+            # Chrome started can hold it open for longer than Chrome itself lives. (Windows
+            # hands nothing over then.)
+            printed = late.output or b""
         self._end_processes()
         self._server.shutdown()
         self._server.server_close()
@@ -343,7 +349,11 @@ class Chrome:
                     os.killpg(process.pid, signal.SIGKILL)
         if process.poll() is None:
             process.kill()
-        process.communicate()
+        if hasattr(os, "killpg"):
+            process.stdout.close()      # read already, and another program may hold its other end
+            process.wait()
+        else:
+            process.communicate()
 
 
 def _group_lives(group: int) -> bool:

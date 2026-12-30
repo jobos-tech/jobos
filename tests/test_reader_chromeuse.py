@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -2928,6 +2929,44 @@ class Secret(Tool):
         self.assert_no_address(self.shown(error).replace("127.0.0.1:1/", ""))
         self.assertNotIn(GUID, json.dumps(made.describe()))
         self.assertNotIn(GUID, repr(vars(made)))
+
+
+@unittest.skipUnless(hasattr(os, "killpg"), "Windows hands nothing over before the output ends")
+class TheChromeOfTheTests(unittest.TestCase):
+    """What `tests/reader_chrome.py` makes of a Chrome that ends, with a stand-in for Chrome."""
+
+    STAND_IN = """
+import json, os, subprocess, sys, urllib.request
+address, note = sys.argv[-1], sys.argv[1]
+def ask(path, body=None):
+    with urllib.request.urlopen(address + path, data=body, timeout=10) as answer:
+        return answer.read()
+assert json.loads(ask("step", b'{"ready": true}')) == {"op": "end"}
+ask("release")
+print('<pre id="jobos-result">{"steps":0}</pre>', flush=True)
+other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                         start_new_session=True)
+with open(note, "w") as file:
+    file.write(str(other.pid))
+"""
+
+    def test_what_it_printed_counts_though_another_program_holds_its_output_open(self):
+        # On a new computer with macOS 15 the first Chrome left such a program behind.
+        with tempfile.TemporaryDirectory() as tmp:
+            script, note, program = (Path(tmp, name) for name in ("chrome.py", "note", "chrome"))
+            script.write_text(self.STAND_IN, encoding="utf-8")
+            program.write_text('#!/bin/sh\nexec "%s" "%s" "%s" "$@"\n' % (sys.executable, script,
+                                                                      note), encoding="utf-8")
+            program.chmod(0o700)
+            with mock.patch.object(reader_chrome, "END_SECONDS", 0.5):
+                chrome = reader_chrome.Chrome(str(program))
+                began = time.monotonic()
+                try:
+                    chrome.close()
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(int(note.read_text()), signal.SIGKILL)
+            self.assertLess(time.monotonic() - began, 30)
 
 
 class InAPage(unittest.TestCase):
