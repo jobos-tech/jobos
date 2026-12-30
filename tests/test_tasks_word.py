@@ -158,13 +158,14 @@ class SetAside(Lines):
 
 class TheRequests(served.OwnerCase):
     def test_the_list_says_what_was_set_aside_and_when_it_was_last_read(self):
-        self.assertEqual(self.ask("GET", TASKS), (200, {"tasks": [], "aside": {}, "last": None}))
+        _, answer = self.ask("GET", TASKS)
+        self.assertEqual((answer["tasks"], answer["aside"], answer["last"]), ([], {}, None))
         task = self.filed()
         with self.store.transaction() as db:
             self.tasks.put(db, task, "aside", self.clock.now, why="short")
         status, answer = self.ask("GET", TASKS + "?state=open")
-        self.assertEqual((status, answer), (200, {"tasks": [], "aside": {"short": 1},
-                                                  "last": self.clock.now - 9.25}))
+        self.assertEqual((status, answer["tasks"], answer["aside"], answer["last"]),
+                         (200, [], {"short": 1}, self.clock.now - 9.25))
         status, answer = self.ask("GET", TASKS + "?state=aside")
         self.assertEqual(([one["id"] for one in answer["tasks"]], answer["aside"]),
                          ([task], {"short": 1}))

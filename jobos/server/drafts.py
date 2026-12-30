@@ -661,6 +661,7 @@ def ask(store, job: str, task: int | str, word: str | None, now: float, way: str
     and 409 `not_allowed` for a word where no reply is that they could mean."""
     said = _text({"word": word}, "word") or ""
     _short_enough("`word`", "text", said)
+    store.looks.over(job)       # what they ask for now is no part of a try that is over
     with store.transaction() as db:
         row = _found(store, job, task)
         if row["part_of"] is not None:

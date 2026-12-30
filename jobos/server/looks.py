@@ -417,10 +417,15 @@ class Looks:
         self._adds(db, look, numbers)
 
     def _adds(self, db, look: int, numbers: set[int]) -> None:
-        """Note these tasks, with what is part of them, as some of a look."""
+        """Note these tasks, with what is part of them, as some of a look.
+
+        A look has its own time. What an agent took in a chat is the person's again after a day,
+        and what waits for an agent because they asked for it is not (`working_at`)."""
         marks = ", ".join("?" * len(numbers))
         numbers |= {row["id"] for row in db.execute(
             f"SELECT id FROM tasks WHERE part_of IN ({marks})", (*numbers,))}
+        db.executemany("UPDATE tasks SET working_at = NULL WHERE id = ?",
+                       [(number,) for number in numbers])
         numbers |= set(json.loads(self._store._one("SELECT tasks FROM looks WHERE id = ?",
                                                    (look,))["tasks"]))
         db.execute("UPDATE looks SET tasks = ? WHERE id = ?", (json.dumps(sorted(numbers)), look))
@@ -633,7 +638,9 @@ class Looks:
             "SELECT id FROM looks WHERE job = ? AND source = ? AND conversation = ? "
             "AND how IS NULL AND began IS NULL", _place(task))
         look = waits["id"] if waits else self._made(db, _place(task), "asked", now)
-        db.execute("UPDATE looks SET why = 'asked', asked_at = ? WHERE id = ?", (now, look))
+        # A reply that awaited them when they asked first awaits them again after the last try.
+        db.execute("UPDATE looks SET why = 'asked', asked_at = ? WHERE id = ? AND why != 'asked'",
+                   (now, look))
         with self.moving(look):
             self.moved(db, task["id"], now)
             if self.asks(task["job"], now):
@@ -717,7 +724,8 @@ class Looks:
 
     def over(self, job: str) -> None:
         """Take back the looks of a job whose try is over (`_take_back`). An agent that asks for
-        work has this done as well. Where none asks any more, somebody else has to."""
+        work has this done as well. Where none asks any more, a delivery of a reader has it done,
+        and the person who asks for a reply."""
         with self._store.transaction() as db:
             self._take_back(db, job, self._store.clock())
 

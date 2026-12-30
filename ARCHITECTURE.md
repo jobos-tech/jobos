@@ -2471,9 +2471,12 @@ and by the rule. It ends in one of three ways:
 
 A task leaves its look when anybody else brings it into another state, in `Tasks.put`, the one place
 that writes a state: the person answers, closes it, takes it or waits for somebody, the message is
-edited or deleted, or an agent stores something for it in a chat. It leaves as well when its replies
-are forgotten or deleted, because the look was given their words. Whatever the look stores for it
-afterward is refused, so nothing goes over what the person did.
+deleted, or is edited while the agent has it, or an agent stores something for it in a chat. It
+leaves as well when its replies are forgotten or deleted, because the look was given their words.
+Whatever the look stores for it afterward is refused, so nothing goes over what the person did.
+
+What the person asked for waits for an agent as long as it takes. The rule that gives them back what
+an agent took in a chat a day ago does not hold for it.
 
 ### Statements
 

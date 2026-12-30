@@ -182,6 +182,39 @@ class Asks(AskedCase):
         self.assertEqual(self.next(), look)
         self.assertEqual(self.rows("why", "tries", "asked_at"), [("asked", 2, self.clock.now)])
 
+    def test_one_whose_try_is_over_is_asked_for_anew(self):
+        """Nobody has taken it back yet: no agent asks and no reader delivers."""
+        for tries, rows in ((1, [("asked", 2, None)]),
+                            (2, [("rule", 2, "given_up"), ("asked", 1, None)])):
+            with self.subTest(tries=tries):
+                self.store._connection.execute("DELETE FROM looks")
+                self.there()
+                _, task = self.at_work(f"{ASKED} {tries}")
+                for _ in range(tries - 1):
+                    self.later(TRY)
+                    self.next()
+                self.clock.now += HOUR
+                self.ask_for(task)
+                self.assertEqual(self.about(self.next()), [task], "the person has left")
+                self.assertEqual(self.rows("why", "tries", "how"), rows)
+
+    def test_it_waits_for_an_agent_for_days(self):
+        """What an agent took in a chat is the person's again after one (`tasks.WORKING_DAYS`)."""
+        asked, begun, taken = (self.one(text=f"{ASKED} {number}", chat=chat) for number, chat in
+                               enumerate((OTHER_CHAT, CHAT, "19:third@thread.v2")))
+        self.ask_for(begun)
+        self.next()
+        self.ask_for(asked)
+        self.settle(taken, outcome="taken")
+        self.assertEqual(self.states(asked, begun, taken), ["working"] * 3)
+        for _ in range(2):
+            self.clock.now += 2 * DAY
+            self.looks.over("acme")
+            self.asks(chat="19:fourth@thread.v2")
+            self.assertEqual(self.states(asked, begun, taken), ["working", "working", "yours"])
+        self.assertEqual(self.about(self.next()), [begun])
+        self.assertEqual(self.about(self.next()), [asked])
+
     def test_one_that_could_not_be_begun_is_still_asked_for(self):
         task = self.one()
         self.ask_for(task)
@@ -229,6 +262,17 @@ class SentBack(AskedCase):
                                  (["ready"], ("given_up",)))
                 self.assertEqual(self.drafts("text", "state", "replaced_at")[-1],
                                  (REPLY, "ready", None))
+
+    def test_also_where_they_asked_once_more_in_between(self):
+        task = self.ready()
+        for _ in range(2):
+            self.ask_for(task)
+            self.next()
+            self.later(TRY)
+            self.looks.over("acme")
+        self.assertIsNone(self.next())
+        self.assertEqual((self.states(task), self.drafts("text", "state")),
+                         (["ready"], [(REPLY, "ready")]))
 
     def test_one_that_they_had_put_away_before_is_not(self):
         task = self.ready()
