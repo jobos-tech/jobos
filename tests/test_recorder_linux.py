@@ -854,20 +854,32 @@ class Recording(Desktop):
         self.ask()
         self.tick()
         status = self.answer(error="portal unavailable")
-        self.assertEqual((status["consent_request"], status["consent"]), ("one", "denied"))
+        self.assertEqual((status["consent_request"], status["consent"]), ("one", "needed"))
         self.assertEqual((status["portal"], status["error"]), ("error", "portal unavailable"))
         self.assertTrue(self.stopped())
         self.tick()
         self.assertEqual(len(self.holders), 1)
 
-    def test_a_holder_that_ends_without_a_word_denies_the_request_and_is_not_tried_again(self):
+    def test_an_error_is_no_refusal_so_a_saved_permission_is_used_again_after_it(self):
+        self.wayland()
+        self.capture.token.write_text("saved")
+        self.ask()
+        self.tick()
+        self.answer(error="portal unavailable")
+        self.tick()
+        self.assertEqual(len(self.holders), 1)
+        self.capture.again_at = 0
+        self.tick()
+        self.assertEqual([holder.args[-1] for holder in self.holders], ["ask", "restore"])
+
+    def test_a_holder_that_ends_without_a_word_answers_the_request_and_is_not_tried_again(self):
         # As when it is killed before it can answer.
         self.wayland()
         self.ask()
         self.tick()
         self.capture.holder.says.close()
         status = self.tick()
-        self.assertEqual((status["consent_request"], status["consent"]), ("one", "denied"))
+        self.assertEqual((status["consent_request"], status["consent"]), ("one", "needed"))
         self.assertEqual((status["portal"], status["error"]),
                          ("error", "the portal holder gave no answer"))
         self.assertFalse(self.capture.request.exists())
@@ -1268,6 +1280,20 @@ class PortalSession(Desktop):
         code, said = self.hold_program("restore")
         self.assertEqual((code, said), (1, [{"error": "no session bus"}]))
         self.assertFalse(self.address.exists())
+
+    def test_a_permission_that_the_disk_does_not_take_is_told_and_is_no_refusal(self):
+        """The answer of the file system, and the permissions from before are there still."""
+        with mock.patch.object(gnome_extension, "records_all", return_value=True):
+            self.hold_program("ask", *self.opening("first"), signal.SIGTERM)
+            kept = {file.name: file.read_text() for file in self.token.parent.iterdir()}
+            refused = PermissionError(13, "Permission denied", str(self.token))
+            with mock.patch.object(linux.files, "write_atomic", side_effect=refused):
+                code, said = self.hold_program("ask", *self.opening("second"))
+        self.assertEqual((code, said), (1, [{"error": str(refused)}]))
+        self.assertIn(str(self.token), said[0]["error"])
+        self.assertEqual({file.name: file.read_text() for file in self.token.parent.iterdir()},
+                         kept)
+        self.assertTrue(kept)
 
     def test_the_program_says_which_binding_its_interpreter_lacks(self):
         """The holder runs with the interpreter that was found for it. One without the

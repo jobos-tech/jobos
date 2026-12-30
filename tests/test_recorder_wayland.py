@@ -288,7 +288,7 @@ class Portal:
         if not self.world.dark:
             self.world.opened.append(round(self.world.seconds + 0.01, 6))
             self._respond("Start", options, streams=[(46, {})], restore_token="next")
-        elif self.world.refusal is PermissionError:
+        elif self.world.refusal is linux.Declined:
             self._respond("Start", options, code=1)
         elif self.world.refusal is World.DBusException:
             self.world.later(0.01, error_handler,
@@ -611,8 +611,7 @@ class DarkScreens(Holding):
 
     def test_a_share_refused_as_the_screen_went_dark_is_asked_for_again(self):
         """The screen is on when the holder looks and dark before it has asked for all."""
-        for refusal, at in ((TimeoutError, 120.02), (PermissionError, 0.03),
-                            (World.DBusException, 0.03)):
+        for refusal, at in (TimeoutError, 120.02), (World.DBusException, 0.03):
             with self.subTest(refusal):
                 self.setUp()
                 self.world.refusal = refusal
@@ -623,8 +622,7 @@ class DarkScreens(Holding):
 
     def test_the_third_refusal_is_answered_as_one_with_the_screen_on(self):
         self.assertEqual(linux.DARK_TRIES, 3)
-        for refusal, answer in ((PermissionError, [{"consent": "denied"}]),
-                                (TimeoutError, [{"consent": "needed"}]),
+        for refusal, answer in ((TimeoutError, [{"consent": "needed"}]),
                                 (World.DBusException, None)):
             with self.subTest(refusal):
                 self.setUp()
@@ -654,10 +652,14 @@ class DarkScreens(Holding):
         self.assertEqual(self.questions(), [0, 0.01, 120.02])
 
     def test_a_person_who_cancels_the_dialog_is_not_asked_again_for_a_dark_screen(self):
-        self.world.refusal = PermissionError
-        self.dark((0.015, 100))
-        self.assertEqual(self.hold(interactive=True), [(0.03, {"consent": "denied"})])
-        self.assertEqual(self.world.asked, [])
+        """Also where nobody had asked for it, and the screen is locked in the same moment."""
+        for interactive in (True, False):
+            with self.subTest(interactive=interactive):
+                self.setUp()
+                self.world.refusal = linux.Declined
+                self.dark((0.015, 100))
+                self.assertEqual(self.hold(interactive), [(0.03, {"consent": "denied"})])
+                self.assertEqual(len(self.world.requested), 3)
 
 
 class Interrupts(Holding):
@@ -1154,16 +1156,20 @@ class Openings(Passes):
                 self.addCleanup(self.capture.close)
 
     def test_an_opening_that_fails_needs_a_person_and_is_tried_again(self):
-        for before, fail, error in (
-                ("opening", lambda holder: holder.say(error="no portal"), "no portal"),
-                ("consent_needed", lambda holder: holder.says.close(),
+        """Each time after a longer while, as one that came to nothing."""
+        for distance, before, fail, error in (
+                (5, "opening", lambda holder: holder.say(error="no portal"), "no portal"),
+                (10, "consent_needed", lambda holder: holder.says.close(),
                  "the portal holder gave no answer")):
             with self.subTest(error):
                 self.assertEqual(self.tick()["gate"], before)
                 fail(self.capture.holder)
                 status = self.tick()
                 self.assertEqual((status["gate"], status["error"]), ("consent_needed", error))
+                self.tick()
                 self.assertIsNone(self.capture.holder)
+                self.assertAlmostEqual(self.capture.again_at - time.monotonic(), distance, delta=3)
+                self.capture.again_at = 0
                 status = self.tick()
                 self.assertEqual((status["gate"], status["error"]), ("consent_needed", error))
                 self.assertIsNotNone(self.capture.holder)

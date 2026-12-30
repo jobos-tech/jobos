@@ -281,6 +281,10 @@ class NoAnswer(Exception):
     """logind has not told how it stands with a login that it told of before."""
 
 
+class Declined(Exception):
+    """A person has said no in the desktop's dialog."""
+
+
 def session_and_idleness(known: str = "") -> tuple[str, str, bool, bool]:
     """The session to record, as `(id, type, locked, idle)`: this user's graphical login on a
     seat.
@@ -898,13 +902,22 @@ class Capture:
         return said
 
     def _failed(self, error: str, request: str) -> None:
+        """Note that an opening ended in an `error`, which nobody has decided. The next one is
+        tried as after one that came to nothing."""
         self.close()
         self.portal = "error"
         self.error = error
-        self.open_failed = True
+        self._open_later()
         if request:
             self.answered = request
-            self.consent = "denied"
+            self.consent = "needed"
+
+    def _open_later(self) -> None:
+        """An opening has failed. Set the time from which on the next one may be tried."""
+        self.open_failed = True
+        self.again_at = time.monotonic() + min(AGAIN_SECONDS * 2 ** self.failures,
+                                               MOST_AGAIN_SECONDS)
+        self.failures += 1
 
     def _answer(self) -> None:
         """Take in what the holder has said, without waiting for it: the person may be looking
@@ -957,7 +970,8 @@ class Capture:
             self.portal = "open"
             self.error = ""
             self.open_failed = False
-            self.failures = 0
+            # What failed before is over, also where a person has opened the share in the meantime.
+            self.failures, self.again_at = 0, 0.0
             shown, there = answer.get("streams", 0), answer.get("screens", 0)
             self.partly = {"screens": {"recorded": shown, "says": PARTLY.format(
                 "One" if shown == 1 else shown, there, "is" if shown == 1 else "are")}} \
@@ -968,10 +982,7 @@ class Capture:
                     os.unlink(self.front / SCREENS)
         else:
             self.close()
-            self.open_failed = True
-            self.again_at = time.monotonic() + min(AGAIN_SECONDS * 2 ** self.failures,
-                                                   MOST_AGAIN_SECONDS)
-            self.failures += 1
+            self._open_later()
 
     def _has_the_token(self) -> bool:
         """Whether the desktop has been given the saved token and has not answered yet. The holder
@@ -1366,7 +1377,7 @@ class Portal:
     def _call(self, method, *arguments, **options):
         """Call a portal method and wait for its response; return the results.
 
-        Raises PermissionError when the person refuses, which every portal tells with code 1, and
+        Raises Declined when the person refuses, which every portal tells with code 1, and
         TimeoutError when it comes to nothing although nobody has: the desktop has another code, it
         ends the session, or `patience` runs out. The request is withdrawn then.
         """
@@ -1421,7 +1432,7 @@ class Portal:
         if "error" in answer:
             raise answer["error"]
         if answer["code"]:
-            raise PermissionError if answer["code"] == 1 else TimeoutError
+            raise Declined if answer["code"] == 1 else TimeoutError
         return answer["results"]
 
     def _keep(self) -> None:
@@ -1732,6 +1743,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             token = "" if anew else saved()
             try:
                 streams, replacement = portal.open(token, interactive)
+            except Declined:
+                raise
             except Exception:
                 # A desktop whose screen has gone dark since the last look refuses as well, and
                 # that is no person's refusal.
@@ -1767,7 +1780,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 continue        # nobody has answered the dialog, and another one may open at once
             print(json.dumps({"consent": "needed"}), flush=True)
             return
-        except PermissionError:
+        except Declined:
             if anew:
                 kept.forget()
             print(json.dumps({"consent": "denied"}), flush=True)
