@@ -112,8 +112,8 @@ def records_all() -> bool:
 def place() -> Path:
     """The directory of the installed extension."""
     own = os.environ.get("XDG_DATA_HOME", "")
-    data = Path(own) if own.startswith("/") else Path.home() / ".local" / "share"
-    return data / "gnome-shell" / "extensions" / UUID
+    shared = Path(own) if own.startswith("/") else Path.home() / ".local" / "share"
+    return shared / "gnome-shell" / "extensions" / UUID
 
 
 def install() -> str:
