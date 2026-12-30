@@ -232,6 +232,11 @@ under Settings has the names of the variables that were added, changed or remove
 looks for the values of passwords, tokens and keys among the words on the screens of their job, and
 leaves them out there.
 
+A transcript is kept as it was said. JobOS leaves nothing out of it, neither a password that
+somebody reads aloud nor the number of a card, although it does so with [the words that stood on the
+screens](screen-words.md#what-is-left-out-of-the-words). Where such a thing was said in a call, you
+can [delete that stretch](#deleting-a-stretch).
+
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The setup or `jobos words install` fetches the
 model from hosts of its publisher, Hugging Face, and where neither has done it the first transcript
