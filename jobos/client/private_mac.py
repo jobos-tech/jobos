@@ -30,7 +30,7 @@ from jobos.client.recorder import front
 
 COMMAND = "`jobos client leave-out private on`"
 
-LEAVE_OUT, RECORD = "Yes, macOS asks next.", "No, record them like any other window."
+LEAVE_OUT, RECORD = "Yes, leave them out.", "No, record them like any other window."
 """The answers for the browsers that JobOS asks by an Apple Event."""
 
 NOT_NOW = "Not now."

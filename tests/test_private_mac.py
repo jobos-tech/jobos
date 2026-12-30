@@ -155,7 +155,7 @@ class TheCommands(OnAMac, Commands):
             "About a browser that does not run now it asks the first time that it runs while JobOS "
             "records.",
             f"Leave the private windows of {THREE} out of the recording?",
-            "1 Yes, macOS asks next. 2 No, record them like any other window.",
+            "1 Yes, leave them out. 2 No, record them like any other window.",
             f"macOS asks about {THREE} now.", LEFT_OUT.format(THREE),
             "Safari tells only a screen reader which of its windows are private."])
         self.assertTrue(said.endswith(f"\n{AGAIN}"), said)
@@ -544,7 +544,7 @@ class TheSetup(OnAMac, test_setup.Computer):
         self.assertInOrder(one_row(out), [
             "The recorder is recording the screen and the sound.",
             f"JobOS can leave the private windows of {THREE} out.",
-            "1 Yes, macOS asks next. 2 No, record them like any other window.",
+            "1 Yes, leave them out. 2 No, record them like any other window.",
             RECORDED.format("Safari"), "The icon."])
         return out
 
