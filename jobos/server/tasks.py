@@ -1320,7 +1320,8 @@ class Tasks:
         - `own`, the message of the person's own that set the task aside, `{"sent", "text"}`
           with the application's time in milliseconds and its first characters, or None;
         - `lost`, when a deletion took its reply, `replaces`, the number of the task that an edit
-          of the message closed for this one, and `standing`, each None where there is none.
+          of the message closed for this one, `part_of`, the number of the task that this one is
+          part of, and `standing`, each None where there is none.
         """
         query, values = _TASK + " AND t.part_of IS NULL", [job]
         if state == "open":
@@ -1468,7 +1469,8 @@ def _task(row: sqlite3.Row) -> dict:
             "who": who(row["state"]), "whom": row["whom"], "what": row["what"],
             "missing": row["missing"], "to_do": row["to_do"], "by": row["deadline"],
             "kind": row["kind"] or "", "follow": row["follow"], "link": row["link"] or "",
-            "own": wrote, "lost": row["lost_at"], "replaces": row["replaces"], "standing": None}
+            "own": wrote, "lost": row["lost_at"], "replaces": row["replaces"],
+            "part_of": row["part_of"], "standing": None}
 
 
 def _words(message: dict) -> tuple:

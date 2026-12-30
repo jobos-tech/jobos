@@ -31,8 +31,10 @@ import { chosen, whose } from "./clock.js";
    show(words)   the view comes into sight, or its words in the address have changed. `words` has
                  a text for each of its words, or null
    leave(over)   another view is chosen. With `over` the job or the sign-in has ended as well:
-                 empty the section and forget everything. A view that was left before is told
-                 this too, because its section still holds what it showed
+                 empty the section and forget everything. The one exception is what the person
+                 typed into a reply, which stands nowhere else: the view of the tasks keeps it for
+                 as long as the page is in the tab. A view that was left before is told this too,
+                 because its section still holds what it showed
 
    Every time in a view is by the clock of the job. When the job gets another one, the view that is
    shown is left and shown anew, and any other one finds it so when it comes into sight again. So
@@ -722,7 +724,7 @@ function left(view, over) {
   called(view, "leave", over);
 }
 
-/* The job or the sign-in has ended: no view keeps anything of it. */
+/* The job or the sign-in has ended: no view keeps anything of it, but for what `leave` excepts. */
 function ended() {
   turn += 1;
   views.forEach(function (view) {

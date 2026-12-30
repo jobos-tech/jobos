@@ -322,11 +322,12 @@ class ForSeveral(RepliesCase):
         answer = self.settle(third, first, second)
         self.assertEqual(answer["stored"], [first, second, third], "the first message leads")
         whole = self.tasks.task("acme", first)
-        self.assertEqual((whole["draft"], [part["id"] for part in whole["parts"]]),
-                         (REPLY, [second, third]))
+        self.assertEqual((whole["draft"], [part["id"] for part in whole["parts"]],
+                          whole["part_of"]), (REPLY, [second, third], None))
         for part in (second, third):
             shown = self.tasks.task("acme", part)
-            self.assertEqual((shown["state"], shown["draft"], shown["parts"]), ("ready", None, []))
+            self.assertEqual((shown["state"], shown["draft"], shown["parts"], shown["part_of"]),
+                             ("ready", None, [], first))
         self.assertEqual([one["state"] for one in self.tasks.task("acme", second)["drafts"]],
                          ["superseded"], "one that a part had does not await the person any more")
 

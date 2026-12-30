@@ -473,7 +473,7 @@ class Faults(AddressCase):
 TASKS, READER = "/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/reader"
 UNSAID = {"who": "nobody", "whom": "", "what": "", "missing": "", "to_do": "", "by": None,
           "kind": "", "follow": None, "link": "", "own": None, "lost": None, "replaces": None,
-          "standing": None}
+          "part_of": None, "standing": None}
 """What the list says of a new task beside its message, where the reader told nothing more."""
 LISTED = {"id", "state", "why", "note", "card", "filed", "closed", "source", "conversation",
           "title", "message", "version", "author", "text", "draft", *UNSAID}

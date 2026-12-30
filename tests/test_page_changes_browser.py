@@ -546,8 +546,8 @@ class MayChange(Walked):
     would meet one on a page that only reads."""
 
     def test_the_walk_meets_the_controls_that_change_something(self):
-        """It leaves the keyboard's place in the field for a name, in which a task that is done
-        stays open. So it comes to the button that calls a reply wrong as well."""
+        """It leaves the keyboard's place in the field for a name, and with that a task stays open
+        that is done. So it comes to the button that calls a reply wrong as well."""
         self.assertEqual({address for address, _ in self.seen["sent"]["tasks"]}, {
             f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}"
             for key in ("task", "report") for change in ("mine", "chat", "close", "wrong")})

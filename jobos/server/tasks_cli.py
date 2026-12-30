@@ -241,14 +241,23 @@ def _task(args: argparse.Namespace) -> int:
         _say(heading if said else none)
         for message in said:
             _message(message, by)
+    if task["parts"]:
+        _say()
+        _say("Also part of this task:")
+        for part in task["parts"]:
+            _say(_summary(part))
+        _say(f"`jobos server task {args.job} ID --mine` makes one of them a task of its own.")
     _say()
+    if task["part_of"] is not None:
+        _say(f"This is part of task {task['part_of']} and goes where that one goes. "
+             f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
     needs = [] if gone else [f"{says}: {_line(text)}" for says, text in (
         ("Something is missing", task["missing"]), (f"To do{_due(task)}", task["to_do"])) if text]
     for line in needs:
         _say(line)
     if task["drafts"]:
         _say("Drafts:")
-    elif not needs:
+    elif not needs and task["part_of"] is None:
         _say("It has no draft yet.")
     for draft in task["drafts"]:
         _say(f"  {_when(draft['created'], by)}  "

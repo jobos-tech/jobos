@@ -621,15 +621,16 @@ function chatOf(task) {
    have left it for a button, which has to stay where it is until it is pressed. */
 function viewOf(number) {
   const view = { block: make("div", "whole"), task: "", beside: make("div", "beside"),
-                 said: make("div", "said"), messages: {}, reply: replyOf(number),
+                 said: make("div", "said"), messages: {}, parts: make("div", "parts"),
+                 reply: replyOf(number),
                  chats: make("p", "chat"), link: make("a", "button", "Open the chat"),
                  drafts: make("div", "drafts"), word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
                  open: null, own: null, again: null };
   view.link.target = "_blank";
   view.link.rel = "noopener noreferrer";
-  view.block.append(view.beside, view.said, view.reply.block, view.chats, view.drafts,
-    view.word.block, view.dismiss);
+  view.block.append(view.beside, view.said, view.parts, view.reply.block, view.chats,
+    view.drafts, view.word.block, view.dismiss);
   if (page.changes()) {
     const waits = waiterOf(view, number);
     view.own = pressed("I do it myself", function () { return mine(view, number); });
@@ -1313,6 +1314,9 @@ function told(row, task) {
     view.messages = {};
     return saidOf(view, task);
   });
+  anew(row, view.parts, [task.part_of, task.parts, dayOf()], function () {
+    return partsOf(view, task);
+  });
   const beside = besideOf(task);
   const things = beside.length ? task.rests_on : [];
   anew(row, view.beside, [beside, things, addressesOf(view, things), dayOf()], function () {
@@ -1333,9 +1337,8 @@ function told(row, task) {
       place.append(" ", view.link);
     }
   }
-  anew(row, view.drafts, [task.drafts, task.lost, task.closed, dayOf()], function () {
-    return draftsOf(task);
-  });
+  anew(row, view.drafts, [task.drafts, task.lost, task.closed, task.part_of, dayOf()],
+    function () { return draftsOf(task); });
 }
 
 /* The message of a task, and what was said before it and after it. */
@@ -1350,6 +1353,36 @@ function saidOf(view, task) {
     parts.push(...part[0].map(function (said) { return shownOf(view, said); }));
   });
   return parts;
+}
+
+/* The messages that go with a task, because one result is for them all or because they ask the
+   same. They stand on no list, so the task that leads has their words, each with the way to its own
+   view, and the view of such a part has the way back. A button makes a part a task of its own. */
+function partsOf(view, task) {
+  function apart(number) {
+    return !page.changes() ? [] : [pressed("Make it a task of its own", function () {
+      return mine(view, number);
+    })];
+  }
+
+  if (task.part_of !== null) {
+    const says = make("p", "", "This is part of ");
+    const leads = make("a", "", "task " + task.part_of);
+    leads.href = page.link("tasks", { task: task.part_of });
+    says.append(leads, " and goes where that one goes.");
+    return [says].concat(apart(task.id));
+  }
+  const list = make("ol", "rests");
+  task.parts.forEach(function (part) {
+    const title = line(part.title) === line(part.author) ? "" : line(part.title);
+    const place = worded("a", "place", ["From ", { quoted: line(part.author) }].concat(
+      title ? [" in ", { quoted: title }] : [], " " + at(part.filed)));
+    place.href = page.link("tasks", { task: part.id });
+    list.appendChild(joined(make("li"), [make("span", "number", String(part.id)),
+      joined(make("div"), [place, passage("words", begins(part.text, CUT))].concat(
+        apart(part.id)))]));
+  });
+  return task.parts.length ? [make("h3", "", "Also part of this task"), list] : [];
 }
 
 /* A message in the view of a task, to which what a reply rests on can lead. */
@@ -1387,7 +1420,7 @@ function draftsOf(task) {
     parts.push(make("p", "none", "A deletion took its reply " + at(task.lost) +
       ", with what it rested on."));
   }
-  if (!task.drafts.length) {
+  if (!task.drafts.length && task.part_of === null) {
     parts.push(make("p", "none", "It has no draft yet."));
   }
   others.forEach(function (draft) {

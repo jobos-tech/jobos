@@ -1028,6 +1028,16 @@ h3 {
   margin-top: 1.25rem;
 }
 
+/* The messages that go with a task, each with its number on the list, and of one of these the way
+   to the task that leads. */
+.parts > p {
+  margin-top: 1rem;
+}
+
+.parts a {
+  color: inherit;
+}
+
 .whole a.button {
   display: inline-flex;
   align-items: center;
@@ -1066,6 +1076,10 @@ h3 {
   grid-template-columns: 1.5rem minmax(0, 1fr);
   align-items: baseline;
   margin-top: 0.5rem;
+}
+
+.parts .rests li {
+  grid-template-columns: 2.5rem minmax(0, 1fr);
 }
 
 .rests .number {
@@ -1172,7 +1186,8 @@ h3 {
   margin-top: 0.75rem;
 }
 
-.over .quiet {
+.over .quiet,
+.parts .quiet {
   margin-top: 0.5rem;
 }
 

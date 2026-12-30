@@ -137,7 +137,8 @@ class Choices(Replied):
             "labels": ["Your reply: yes", f"Your reply: {LABEL}"],
             "values": ["Yes, gladly.", "Not this week."], "bold": 0, "rests": 1,
             "buttons": ["Copy", "Copy", WRONG, *CLOSES, WAITS], "chat": ["Open the chat"],
-            "order": ["beside", "said", "reply", "chat", "word", "drafts", "dismiss", "follows"]})
+            "order": ["beside", "said", "parts", "reply", "chat", "word", "drafts", "dismiss",
+                      "follows"]})
         three = self.seen["three"]
         self.assertEqual((three["first"], three["labels"]), (
             ["3 replies to choose from. You send one of them."],
@@ -157,8 +158,8 @@ class Choices(Replied):
         self.assertEqual([others[0], others[2]], ["Drafts", "Yes, gladly, on Friday."])
         self.assertTrue(others[1].endswith(", yes: not taken"), others[1])
         self.assertEqual(self.seen["taken"]["whole"], [WRONG, FORGET])
-        self.assertEqual(self.seen["taken"]["order"], ["beside", "said", "drafts", "word",
-                                                       "follows"])
+        self.assertEqual(self.seen["taken"]["order"], ["beside", "said", "parts", "drafts",
+                                                       "word", "follows"])
 
     def test_where_none_was_sent_none_was_replaced_by_another_one(self):
         """They were written together, so the first is no older draft than the second."""
