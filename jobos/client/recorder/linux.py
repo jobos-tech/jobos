@@ -1038,6 +1038,12 @@ class Capture:
         return bool(self.asking) or (self.waiting == "answer" and
                                      time.monotonic() - self.waits_since >= ASKS_SECONDS)
 
+    def share_is_over(self) -> bool:
+        """Whether the holder of an open share has said that it has ended, or has ended itself. What
+        it has said is read in the next pass (`_answer`), for which the supervisor asks this."""
+        return (self.holder is not None and self.portal == "open"
+                and bool(select.select([self.holder.stdout], [], [], 0)[0]))
+
     def _outside_close(self, why: str) -> None:
         """The desktop ended the share, and `why` is what the holder found to explain it:
         "dark", "displays" or "". GNOME ends a share when the screen goes dark or locks and when
@@ -1327,6 +1333,12 @@ WITNESSES = (
 interface, the method and its arguments. GNOME's power saving is 0 while its screens are on, 1 to 3
 while they are off and -1 where they cannot be switched off. A screen saver answers whether it
 is up."""
+
+SAVER, SAVER_PATH = "org.freedesktop.ScreenSaver", "/ScreenSaver"
+LOCKS = (("org.kde.screensaver", "AboutToLock"), (SAVER, "ActiveChanged"))
+"""The signals by which KDE Plasma tells of its lock: the interface and the name of each, from the
+object `SAVER_PATH` of the service `SAVER`. The first comes right before the lock screen. The second
+says with a truth value whether that is there."""
 
 DISPLAYS_SECONDS = 2
 """How long before the end of a share a change of the screens still explains it. GNOME tells of
@@ -1651,6 +1663,11 @@ class Portal:
         holder that is told to stop then does so once it knows why, or without a word after
         `LAST_LOOK_SECONDS`. One that is told to stop while its session is open stops at once, and
         what ends the session after that is not told: it is the doing of whoever stops the holder.
+
+        A desktop that tells of its lock by `LOCKS` lets the share go on behind it. The lock screen
+        would be recorded until the supervisor asks logind in its next pass, with whatever is said
+        in front of it. So the first of these signals ends the session, as if the desktop had done
+        it for a dark screen.
         """
         loop = self.glib.MainLoop()
         outcome = None
@@ -1701,6 +1718,13 @@ class Portal:
             glib.timeout_add(1000, look_again)
             self._ask_whether_dark(told)
 
+        def locks(locked=True):
+            nonlocal outcome
+            if locked and outcome in (None, "reopen"):
+                outcome = "closed"
+                dark.append(True)
+                loop.quit()
+
         def look_again():
             nonlocal rearranged
             if self.looks:
@@ -1747,6 +1771,9 @@ class Portal:
             self.bus.add_signal_receiver(displays, signal_name="MonitorsChanged",
                                          dbus_interface=DISPLAY_CONFIG, bus_name=DISPLAY_CONFIG,
                                          path=DISPLAY_CONFIG_PATH),
+            *(self.bus.add_signal_receiver(locks, signal_name=name, dbus_interface=interface,
+                                           bus_name=SAVER, path=SAVER_PATH)
+              for interface, name in LOCKS),
             self.bus.add_signal_receiver(closed, signal_name="Closed", dbus_interface=SESSION,
                                          bus_name=BUS, path=self.session)]
         glib = self.glib

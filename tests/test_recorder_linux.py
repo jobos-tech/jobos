@@ -1087,6 +1087,28 @@ class Recording(Desktop):
         self.assertTrue(self.capture.pause.exists())
         self.assertEqual(len(self.holders), 1)
 
+    def test_that_a_share_is_over_is_known_before_the_next_pass(self):
+        """The supervisor asks for it, so that the sound does not go on for long behind a lock."""
+        self.assertFalse(self.capture.share_is_over(), "nothing has begun")
+        self.wayland()
+        self.capture.token.write_text("saved")
+        self.tick()
+        self.capture.holder.say(consent="granted")
+        self.assertFalse(self.capture.share_is_over(), "it has just been opened")
+        self.tick()
+        self.assertFalse(self.capture.share_is_over())
+        self.capture.holder.say(closed=True, why="dark")
+        for _ in range(2):
+            self.assertTrue(self.capture.share_is_over(), "the next pass has yet to read it")
+        self.assertEqual(self.tick()["gate"], "share_ended")
+        self.assertTrue(self.stopped())
+        self.assertFalse(self.capture.share_is_over())
+
+    def test_a_share_whose_holder_has_ended_is_over(self):
+        holder = self.share()
+        holder.says.close()
+        self.assertTrue(self.capture.share_is_over())
+
     def test_a_feeder_without_a_picture_has_the_share_opened_again(self):
         holder = self.share()
         # A second reader of the same share would have no picture either until the screen

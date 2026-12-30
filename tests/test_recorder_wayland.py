@@ -534,6 +534,49 @@ class WhyAShareEnded(Holding):
                 self.assertStopsWithoutAWord(stopped + 2)
 
 
+class BehindALock(Holding):
+    """A desktop that lets a share go on behind its lock and tells of that on the session bus, as
+    KDE Plasma does: right before it, and once the lock is there."""
+
+    GRANTED, LOCKED = {"consent": "granted"}, {"closed": True, "why": "dark"}
+    BEFORE = *KDE, "org.kde.screensaver", "AboutToLock"
+    CHANGED = *KDE, "org.freedesktop.ScreenSaver", "ActiveChanged"
+
+    def test_the_holder_ends_the_share_at_the_first_word_of_the_lock(self):
+        for word in self.BEFORE, (*self.CHANGED, True):
+            with self.subTest(word):
+                self.setUp()
+                self.world.at(10, self.world.emit, *word)
+                self.assertEqual(self.hold(), [(0.03, self.GRANTED), (10, self.LOCKED)])
+                self.assertEqual((self.world.seconds, self.world.closed), (10, ["/session"]))
+                self.assertEqual(self.world.asked, [], "the reason is known")
+
+    def test_the_word_that_the_lock_is_over_ends_nothing(self):
+        self.world.at(10, self.world.emit, *self.CHANGED, False)
+        self.world.at(20, self.world.signal, signal.SIGTERM)
+        self.assertEqual(self.hold(), [(0.03, self.GRANTED)])
+        self.assertEqual(self.world.seconds, 20)
+
+    def test_a_lock_counts_more_than_a_request_for_a_new_share_and_less_than_a_stop(self):
+        """Where both come in one pass of the loop. The new share would go on behind the lock."""
+        for asked, said in ((signal.SIGHUP, [(10, self.LOCKED)]), (signal.SIGTERM, [])):
+            with self.subTest(asked):
+                self.setUp()
+
+                def both(asked=asked):
+                    self.world.signal(asked)
+                    self.world.emit(*self.BEFORE)
+                self.world.at(10, both)
+                self.assertEqual(self.hold()[1:], said)
+                self.assertEqual((self.world.seconds, self.world.opened), (10, [0.03]))
+
+    def test_a_lock_after_the_end_of_the_share_leaves_the_question_why_as_it_is(self):
+        self.world.says = {KDE: True}
+        self.world.at(10, self.world.close_share)
+        self.world.at(10.5, self.world.emit, *self.CHANGED, True)
+        self.assertEqual(self.hold()[1:], [(11, self.LOCKED)])
+
+
 class WithoutAPermission(Holding):
     def test_no_dialog_comes_that_nobody_has_asked_for(self):
         """A full disk or a power cut can leave the file empty."""

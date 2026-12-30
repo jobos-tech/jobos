@@ -698,6 +698,24 @@ class WhatTheRecorderDoes(recorders.Case):
         without.signal_text = ":7"
         self.assertEqual(rests(without, pauses_at=5), 5, "also where no module records")
 
+    def test_a_pass_comes_as_soon_as_the_share_of_the_screen_is_over(self):
+        """As behind a lock. The picture has ended with it, and the sound ends in that pass."""
+        waits = []
+
+        def rests():
+            """How many quarters of a second the recorder waits."""
+            waits.clear()
+            with mock.patch.object(S, "time", SimpleNamespace(sleep=waits.append)):
+                self.made.rest(S.PASS_SECONDS)
+            return len(waits)
+
+        self.one_pass()
+        self.assertEqual(rests(), 20, "a module need not know of a share")
+        self.made.capture.share_is_over = lambda: len(waits) >= 3
+        self.assertEqual(rests(), 3)
+        self.one_pass(sig="")
+        self.assertEqual(rests(), 20, "nothing is recorded")
+
     def test_the_status_says_since_when_the_far_side_is_quiet_while_the_sound_is_recorded(self):
         self.made.listening.report = lambda t: {"quiet_since": T0 + 50}
         self.assertEqual(self.one_pass()["audio"]["quiet_since"], T0 + 50)
