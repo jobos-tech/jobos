@@ -625,7 +625,7 @@ class Asked(Case):
         asked = []
         module = {"app_program": lambda cfg: f"{cfg['fps']} JobOS",
                   "windows": lambda app: asked.append(app) or [one],
-                  "screen_pixels": lambda: (3024, 1964)}
+                  "recorded_boxes": lambda _cfg: [(0, 0, 3024, 1964)]}
         with self.built_in(**module):
             self.assertEqual(leave_out.look(self.dirs), (
                 [Window(SIGNAL, "Signal", "", (1, 2, 3, 4), False, True)], [(0, 0, 3024, 1964)]))

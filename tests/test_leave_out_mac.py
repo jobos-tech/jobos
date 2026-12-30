@@ -26,8 +26,8 @@ from tests import test_front_log as noted
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "jobos" / "client" / "recorder" / "macos_app"
-SHARED_CASES = ROOT / "tests" / "front_cases.json"
-"""The cases that every system's judge answers."""
+SHARED_CASES = [ROOT / "tests" / name for name in ("front_cases.json", "front_screens_cases.json")]
+"""The cases that every system's judge answers, of one screen and of several."""
 
 SCREEN = [1920, 1080]
 VAULT, EDITOR, BROWSER = "com.example.vault", "com.example.editor", "com.example.browser"
@@ -267,6 +267,9 @@ STORIES = [
     story("it can as well within a tenth of a second after that",
           [begin(), (1.02, {"windows": OPEN}), (1.04, {"cut": [VAULT]}), (1.2, {"picture": 1.13})],
           [[1.1, "plain"], [1.25, "single"]], 9.0),
+    story("one that is as old is judged by its own moment, although the filter is in force by now",
+          [begin(), (1.04, {"cut": [VAULT]}), (1.11, {"windows": OPEN}), (1.17, {"picture": 1.12})],
+          [[1.25, "single"]], 9.0),
     story("what the filter has cut out does not uncover what it lets through",
           [begin({"apps": [VAULT, BROWSER], "titles": []}, running=[VAULT, BROWSER]),
            *stream(0.05, 3.05), (1.0, {"windows": [window(BROWSER, [600, 0, 900, 900]), *OPEN]}),
@@ -408,6 +411,182 @@ STORIES += [
 ]
 
 
+# -- stories: two screens, each with a stream, a filter and a judge of its own --------------------
+
+SCREENS = [[0, 0, 1920, 1080], [1920, 0, 1920, 1080]]
+EDITS = window(EDITOR, WHOLE, front=True)
+FIRST, SECOND, OVER_BOTH = ([window(VAULT, box), EDITS] for box in (
+    [100, 100, 400, 300], [2500, 200, 400, 300], [1800, 100, 400, 300]))
+
+
+def both(says, steps, first, second, until, **told):
+    """A story of two screens, with the film of each. A step with `of` is for one of them alone."""
+    return {**story(says, steps, [first, second], until, **told), "screens": SCREENS}
+
+
+def streams(first, last):
+    """A picture of each screen every tenth of a second. The second one brings its own later."""
+    return [*((at, {**what, "of": 0}) for at, what in stream(first, last)),
+            *((round(at + 0.02, 3), {"picture": round(what["picture"] + 0.02, 3), "of": 1})
+              for at, what in stream(first, last))]
+
+
+def later(first, last):
+    """The same pictures as the film of the second screen has them, where all are written."""
+    return [[round(at + 0.02, 3), round(taken + 0.02, 3)] for at, taken in written(first, last)]
+
+
+SEVERAL = [
+    both("each screen has its own pictures, and one look a second is made for both",
+         [begin(running=[EDITOR]), *streams(0.05, 2.95)], written(0.05, 2.95), later(0.05, 2.95),
+         2.99, looks=3, wants=[False, False], cut=[0, 0]),
+    both("a look is made with each picture, and ten times a second for both together",
+         [begin(), *streams(0.05, 2.95)], written(0.05, 2.95), later(0.05, 2.95), 2.99, looks=90),
+    both("a window on the second screen covers that one alone, and the first goes on",
+         [begin(), *streams(0.05, 4.05), (1.0, {"windows": SECOND}), (2.0, {"windows": WORK})],
+         written(0.05, 4.05), later(0.05, 0.95) + [[1.0, "plain"]] + later(2.55, 4.05), 4.09,
+         now={"at": 4.09, "front": IN_FRONT, "left_out": [], "how": "cut", "since": None,
+              "seen": 1.97, "error": ""}),
+    both("so does one on the first",
+         [begin(), *streams(0.05, 4.05), (1.0, {"windows": FIRST}), (2.0, {"windows": WORK})],
+         written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 4.05), later(0.05, 4.05), 4.09),
+    both("one that lies over both covers both",
+         [begin(), *streams(0.05, 4.05), (1.0, {"windows": OVER_BOTH}), (2.0, {"windows": WORK})],
+         written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 4.05),
+         later(0.05, 0.95) + [[1.0, "plain"]] + later(2.55, 4.05), 4.09),
+    both("one that is moved from one screen to the other is in no picture of either",
+         [begin(), *streams(0.05, 5.05), (1.0, {"windows": SECOND}), (2.0, {"windows": OVER_BOTH}),
+          (3.0, {"windows": FIRST}), (4.0, {"windows": WORK})],
+         written(0.05, 1.95) + [[2.0, "plain"]] + written(4.55, 5.05),
+         later(0.05, 0.95) + [[1.0, "plain"]] + later(3.55, 5.05), 5.09),
+    both("a screen that stands still gets a single picture, and the other needs none",
+         [begin(), *((at, what) for at, what in streams(0.05, 5.05) if not what["of"]),
+          (0.05, {"picture": 0.04, "of": 1}), (1.0, {"windows": SECOND}), (2.0, {"windows": WORK})],
+         written(0.05, 5.05), [[0.05, 0.04], [1.0, "plain"], [2.65, "single"]], 5.09),
+    both("where both filters leave it out already it costs neither screen a picture",
+         [begin(), (0.0, {"cut": [VAULT]}), *streams(0.05, 2.95), (1.0, {"windows": SECOND}),
+          (1.5, {"windows": OVER_BOTH}), (2.0, {"windows": FIRST})],
+         written(0.05, 2.95), later(0.05, 2.95), 2.99, looks=5, wants=[False, False], cut=[1, 1],
+         now={"at": 2.99, "front": IN_FRONT, "left_out": ["Vault"], "how": "cut", "since": 1.0,
+              "seen": None, "error": ""}),
+    both("a screen is covered until its own filter is right, and no longer",
+         [begin(), *streams(0.05, 2.95), (1.0, {"windows": OVER_BOTH}),
+          (1.2, {"cut": [VAULT], "of": 1}), (2.0, {"cut": [VAULT], "of": 0})],
+         written(0.05, 0.95) + [[1.0, "plain"]] + written(2.15, 2.95),
+         later(0.05, 0.95) + [[1.0, "plain"]] + later(1.35, 2.95), 2.99, wants=[False, False],
+         cut=[1, 1]),
+    both("it is looked for as long as the filter of one of them lets it through",
+         [begin(), (0.0, {"cut": [VAULT], "of": 0}), (1.32, {"windows": SECOND})],
+         [[0.25, "single"]], [[1.4, "plain"]], 1.99, wants=[False, True]),
+    both("a late picture of the one screen says nothing of the filter of the other",
+         [begin(), (1.0, {"windows": OVER_BOTH}), (1.2, {"cut": [VAULT], "of": 1}),
+          (1.35, {"picture": 1.34, "of": 1}), (1.55, {"picture": 1.0, "of": 0})],
+         [[1.0, "plain"]], [[1.0, "plain"], [1.35, 1.34]], 1.59, cut=[0, 1],
+         now={"at": 1.59, "front": IN_FRONT, "left_out": ["Vault"], "how": "part", "since": 1.0,
+              "seen": 1.55, "error": ""}),
+    both("while one filter is not right yet it is said that a part is covered",
+         [begin(), *streams(0.05, 1.95), (1.0, {"windows": OVER_BOTH}),
+          (1.2, {"cut": [VAULT], "of": 1})],
+         written(0.05, 0.95) + [[1.0, "plain"]],
+         later(0.05, 0.95) + [[1.0, "plain"]] + later(1.35, 1.95), 1.99, wants=[True, False],
+         cut=[0, 1], now={"at": 1.99, "front": IN_FRONT, "left_out": ["Vault"], "how": "part",
+                          "since": 1.0, "seen": 1.95, "error": ""}),
+    both("while both are covered no part is",
+         [begin(), (1.0, {"windows": OVER_BOTH})], [[1.0, "plain"]], [[1.0, "plain"]], 1.99,
+         now={"at": 1.99, "front": IN_FRONT, "left_out": ["Vault"], "how": "plain", "since": 1.0,
+              "seen": 1.9, "error": ""}),
+    both("what is left out on each of them is named",
+         [begin({"apps": [VAULT, BROWSER], "titles": []}, running=[VAULT, BROWSER], windows=[
+             window(BROWSER, [2000, 0, 90, 90]), window(VAULT, [0, 0, 90, 90]), EDITS])],
+         [[0.0, "plain"]], [[0.0, "plain"]], 0.5,
+         now={"at": 0.5, "front": IN_FRONT, "left_out": ["Vault", "Browser"], "how": "plain",
+              "since": 0.0, "seen": 0.5, "error": ""}),
+    both("a look that fails covers both, and it is said after ten seconds",
+         [begin(), *streams(0.05, 12.05), (1.0, {"windows": None})],
+         written(0.05, 0.95) + [[1.0, "plain"]], later(0.05, 0.95) + [[1.0, "plain"]], 12.09,
+         now={"at": 12.09, "front": IN_FRONT, "left_out": [], "how": "plain", "since": 1.0,
+              "seen": 12.07, "error": "macOS gives no list of the windows"}),
+    both("one whose filter leaves out all that runs goes on then, and nobody is told of no picture",
+         [begin(), (0.0, {"cut": [VAULT], "of": 1}), *streams(0.05, 12.05),
+          (1.0, {"windows": None})],
+         written(0.05, 0.95) + [[1.0, "plain"]], later(0.05, 12.05), 12.09,
+         now={"at": 12.09, "front": IN_FRONT, "left_out": [], "how": "part", "since": None,
+              "seen": 12.05, "error": ""}),
+    both("a new private window holds the film of its own screen, and both filters are to change",
+         [begin(WATCHED, [FOX, EDITOR], [PAGE]), *streams(0.05, 1.95),
+          (1.0, {"windows": [{**fox("Fox", 2), "box": [2000, 0, 900, 600]}, PAGE]}),
+          (1.1, {"windows": [{**HIDDEN, "box": [2000, 0, 900, 600]}, PAGE]})],
+         written(0.05, 1.95), later(0.05, 0.95), 1.99, wants=[True, True]),
+    both("each goes on once its own filter leaves the private window out",
+         [begin(WATCHED, [FOX, EDITOR], [PAGE]), *streams(0.05, 1.95),
+          (1.1, {"windows": [{**HIDDEN, "box": [1800, 0, 900, 600]}, PAGE]}),
+          (1.22, {**LETS_THROUGH, "of": 1}), (1.52, {**LETS_THROUGH, "of": 0})],
+         written(0.05, 1.05) + written(1.65, 1.95), later(0.05, 1.05) + later(1.35, 1.95), 1.99,
+         wants=[False, False], cut=[1, 1]),
+]
+"""The film of each is a list of its own here."""
+
+
+# -- the one picture of several screens -----------------------------------------------------------
+
+def whole(says, parts, steps, pictures, until=9.0, size=(8, 4)):
+    """A picture of the size `size` with the places `parts`. In a step the screen with that number
+    has a picture of this light, None where it is covered. `pictures` has the moment of each that
+    goes out, and the light of every screen in it: None for a gray one."""
+    return {"case": says, "whole": [*size], "pause": 0.1, "until": until, "parts": [*parts],
+            "steps": [{"at": at, "of": of, **({} if light is None else {"light": light})}
+                      for at, of, light in steps], "pictures": pictures}
+
+
+BESIDE = ["1,0,0,4,4", "4,4,0,4,2"]
+WHOLES = [
+    whole("the first goes out once each screen has one", BESIDE,
+          [(0.0, 0, 20), (0.3, 1, 60)], [(0.3, (20, 60))]),
+    whole("so it does where the second screen is the first to have one", BESIDE,
+          [(0.0, 1, 60), (0.3, 0, 20)], [(0.3, (20, 60))]),
+    whole("it waits for two seconds, and the place of a screen without one is gray", BESIDE,
+          [(0.5, 0, 20), (1.0, 0, 30)], [(2.5, (30, None))]),
+    whole("after that every change of the others goes out", BESIDE,
+          [(0.0, 0, 20), (3.0, 0, 30), (4.0, 1, 60)],
+          [(2.0, (20, None)), (3.0, (30, None)), (4.0, (30, 60))]),
+    whole("also then no two go out within the pause", BESIDE,
+          [(0.0, 0, 20), (3.0, 0, 30), (3.05, 0, 40)],
+          [(2.0, (20, None)), (3.0, (30, None)), (3.1, (40, None))]),
+    whole("a screen that is covered has something to show", BESIDE,
+          [(0.0, 0, 20), (0.2, 1, None)], [(0.2, (20, None))]),
+    whole("a change goes out at once, with what the other screen had", BESIDE,
+          [(0.0, 0, 20), (0.0, 1, 60), (1.0, 1, 70), (3.0, 0, 30)],
+          [(0.0, (20, 60)), (1.0, (20, 70)), (3.0, (30, 70))]),
+    whole("what changes within the pause is in one picture, the newest of each", BESIDE,
+          [(0.0, 0, 20), (0.0, 1, 60), (0.02, 0, 21), (0.04, 1, 61), (0.06, 0, 22), (0.5, 1, 62),
+           (0.55, 0, 23)],
+          [(0.0, (20, 60)), (0.1, (22, 61)), (0.5, (22, 62)), (0.6, (23, 62))]),
+    whole("what is covered within the pause never goes out", BESIDE,
+          [(0.0, 0, 20), (0.0, 1, 60), (0.03, 1, 61), (0.05, 1, None)],
+          [(0.0, (20, 60)), (0.1, (20, None))]),
+    whole("a covered screen leaves the place of the other as it is, and comes back", BESIDE,
+          [(0.0, 0, 20), (0.0, 1, 60), (1.0, 0, None), (2.0, 0, 40)],
+          [(0.0, (20, 60)), (1.0, (None, 60)), (2.0, (40, 60))]),
+    whole("screens that lie one below the other", ["1,0,2,8,2", "4,0,0,6,2"],
+          [(0.0, 0, 20), (0.0, 1, 60)], [(0.0, (20, 60))]),
+    whole("three in a row", ["1,4,0,2,2", "4,0,0,4,4", "5,6,0,2,4"],
+          [(0.0, 0, 20), (0.0, 1, 60), (0.0, 2, 90)], [(0.0, (20, 60, 90))]),
+]
+
+
+def painted(one, lights):
+    """The bytes of a picture of such a case, pixel by pixel."""
+    (width, height), light, color = one["whole"], {}, {}
+    for part, first in zip(one["parts"], lights):
+        _, left, top, wide, high = map(int, part.split(","))
+        for y in range(high):
+            for x in range(wide):
+                light[left + x, top + y] = 48 if first is None else first + y
+                color[left + x, top // 2 + y // 2] = 128 if first is None else (7, 9)[x % 2]
+    return [light.get((x, y), 16) for y in range(height) for x in range(width)] \
+        + [color.get((x, y), 128) for y in range(height // 2) for x in range(width)]
+
+
 # -- stories: what gets into the log of the windows ----------------------------------------------
 
 TITLED = {**LISTED, "keep_titles": True}
@@ -475,6 +654,43 @@ LOGGED = [
 """Stories with the lines of the log that come of them. When a line comes is told in the table that
 the other systems have too."""
 
+BESIDE_IT = [window(BROWSER, [2000, 0, 900, 900], title="News"), *WRITING]
+LOGGED += [
+    ({**one, "screens": SCREENS}, says) for one, says in (
+        (story("a window on the one screen is noted while the other one is covered",
+               [begin(TITLED, windows=WRITING), *streams(0.05, 8.05),
+                (3.0, {"windows": [window(VAULT, [2000, 0, 90, 90]), *WRITING]}),
+                (5.0, {"windows": WRITING})], None, 8.09), [(0, LETTER)]),
+        (story("and not where it is on the covered one itself",
+               [begin(TITLED, windows=WRITING), *streams(0.05, 8.05),
+                (3.0, {"windows": [window(VAULT, [0, 0, 90, 90]), *WRITING]}),
+                (5.0, {"windows": WRITING})], None, 8.09),
+         [(0, LETTER), (3, LEFT_OUT), (5.6, LETTER)]),
+        (story("nor where it reaches onto that one",
+               [begin(TITLED, windows=[window(EDITOR, [1000, 0, 1900, 900], front=True,
+                                              title="Letter")]), *streams(0.05, 6.05),
+                (3.0, {"windows": [window(VAULT, [3500, 0, 90, 90]),
+                                   window(EDITOR, [1000, 0, 1900, 900], front=True,
+                                          title="Letter")]})], None, 6.09),
+         [(0, LETTER), (3, LEFT_OUT)]),
+        (story("one that is on no recorded screen counts as covered with any of them",
+               [begin(TITLED, windows=[window(EDITOR, [0, 1080, 900, 900], front=True,
+                                              title="Letter")]), *streams(0.05, 6.05),
+                (3.0, {"windows": [window(VAULT, [3500, 0, 90, 90]),
+                                   window(EDITOR, [0, 1080, 900, 900], front=True,
+                                          title="Letter")]})], None, 6.09),
+         [(0, LETTER), (3, LEFT_OUT)]),
+        (story("a window that both filters leave out is not named on either screen",
+               [begin(TITLED, windows=WRITING), (0.0, {"cut": [VAULT]}), *streams(0.05, 8.05),
+                (3.0, {"windows": [window(VAULT, [2000, 0, 90, 90], front=True)]}),
+                (5.0, {"windows": WRITING})], None, 8.09),
+         [(0, LETTER), (3, LEFT_OUT), (5, LETTER)]),
+        (story("where the look fails nothing is noted of either screen",
+               [begin(TITLED, windows=BESIDE_IT), *streams(0.05, 9.05), (3.0, {"windows": None}),
+                (5.0, {"windows": NEWS})], None, 9.09), [(0, LETTER), (5.6, READING)]),
+    )]
+"""The same of two screens."""
+
 
 def by_the_pixels(one):
     """The places of the windows that can be seen, found by laying them on the screen piece by
@@ -504,7 +720,8 @@ class TheCases(unittest.TestCase):
                 self.assertLessEqual(set(one["left_out"]), set(one["seen"]))
 
     def test_no_two_cases_have_one_name(self):
-        named = [one["case"] for one in (*CASES, *STORIES, *(one for one, _ in LOGGED))]
+        named = [one["case"] for one in (*CASES, *STORIES, *SEVERAL, *WHOLES,
+                                         *(one for one, _ in LOGGED))]
         self.assertEqual(len(set(named)), len(named))
 
 
@@ -536,7 +753,7 @@ class TheHelperItself(unittest.TestCase):
         return answers
 
     def test_the_table_of_cases_gives_the_same_answers_in_the_helper(self):
-        shared = json.loads(SHARED_CASES.read_bytes()) if SHARED_CASES.exists() else []
+        shared = [one for path in SHARED_CASES for one in json.loads(path.read_bytes())]
         for one, answer in zip(CASES + shared, self.judged(CASES + shared)):
             with self.subTest(one["case"]):
                 self.assertEqual(answer, {name: one[name] for name in ("seen", "left_out")})
@@ -548,6 +765,40 @@ class TheHelperItself(unittest.TestCase):
                 for name in ("film", "looks", "wants", "cut", "now"):
                     if name in one:
                         self.assertEqual(answer[name], one[name], name)
+
+    def test_each_story_of_two_screens_has_the_film_of_each(self):
+        for one, answer in zip(SEVERAL, self.judged(SEVERAL)):
+            films = [[[at, what] for at, of, what in answer["film"] if of == number]
+                     for number in range(len(one["screens"]))]
+            with self.subTest(one["case"]):
+                for name in ("film", "looks", "wants", "cut", "now"):
+                    if name in one:
+                        self.assertEqual({**answer, "film": films}[name], one[name], name)
+
+    def test_the_screens_are_put_into_one_picture(self):
+        for one, answer in zip(WHOLES, self.judged(WHOLES)):
+            with self.subTest(one["case"]):
+                self.assertEqual([at for at, _ in answer["pictures"]],
+                                 [at for at, _ in one["pictures"]])
+                for (at, bytes_), (_, lights) in zip(answer["pictures"], one["pictures"]):
+                    self.assertEqual(bytes_, painted(one, lights), at)
+
+    def test_a_place_that_is_not_all_in_the_picture_is_refused(self):
+        """The bytes of a screen would be written beside those of the picture."""
+        words = ["1,0,0,4,4", "1,0,0,4", "1,0,0,4,4,4", "1,0,0,4,", "1,0,0,4,4,", "1,0,0,4,x", "",
+                 "front", "-1,0,0,4,4", "1,-2,0,4,4", "1,0,-2,4,4", "1,0,0,0,4", "1,0,0,4,0",
+                 "1,6,0,4,4", "1,0,2,4,4", "1,1,0,4,4", "1,0,1,4,2", "1,0,0,3,4", "1,0,0,4,3",
+                 "4294967296,0,0,4,4", "1,9223372036854775806,0,4,4"]
+        for word, answer in zip(words, self.judged([whole("", [word], [], []) for word in words])):
+            with self.subTest(word):
+                self.assertEqual(answer, {"pictures": []} if word == words[0]
+                                 else {"refused": True})
+        for more in (["1,0,0,4"], ["front"], ["1,0,0,4,4", "front"], ["front", "/a", "1,0,0,4,4"]):
+            with self.subTest(more):
+                done = subprocess.run([self.program, "screen", "8", "4", "10", *more],
+                                      capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+                self.assertEqual((done.returncode, done.stdout), (macos.UNKNOWN_WORD, b""))
+                self.assertIn(b"DISPLAY,LEFT,TOP,WIDTH,HEIGHT", done.stderr)
 
     def logged(self, cases):
         """The log that the application writes in each of these cases: what is in its files, with
@@ -594,10 +845,11 @@ class TheHelperItself(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout), (1, ""))
                 self.assertEqual(done.stderr, f"{file} holds no cases\n")
 
-    def test_its_state_says_that_it_knows_the_list(self):
+    def test_its_state_says_that_it_knows_the_list_and_several_screens(self):
         done = subprocess.run([self.program, "state"], capture_output=True, check=True,
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(json.loads(done.stdout)["leaves_out"], 2)
+        self.assertIs(json.loads(done.stdout)["every_screen"], True)
 
     def test_the_windows_of_this_mac_are_told_with_the_fields_of_a_window(self):
         done = subprocess.run([self.program, "windows"], capture_output=True,

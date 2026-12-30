@@ -411,7 +411,7 @@ def look(dirs: paths.Dirs) -> tuple[list[front.Window], list[front.Box]] | None:
         return None
     return ([front.Window(**{**one, "box": tuple(one["box"])})
              for one in module.windows(module.app_program(cfg))],
-            [(0, 0, *module.screen_pixels())])
+            module.recorded_boxes(cfg))
 
 
 def _settings(dirs: paths.Dirs) -> dict:

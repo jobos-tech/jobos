@@ -6,8 +6,11 @@
 //
 //   JobOS screen WIDTH HEIGHT FPS       each changed picture of the main screen, as raw NV12:
 //                                       WIDTH x HEIGHT bytes of Y, then half as many of CbCr.
-//                                       With `front DIRECTORY` behind them the applications of
-//                                       the list in that directory are left out (Front.swift)
+//                                       Behind them can stand DISPLAY,LEFT,TOP,WIDTH,HEIGHT for
+//                                       each of several screens: the picture is then one of all of
+//                                       them, in which each has that place (`Whole`). With `front
+//                                       DIRECTORY` at the end the applications of the list in that
+//                                       directory are left out (Front.swift)
 //   JobOS sound                         what the Mac plays and the microphone, as packets: one
 //                                       byte for the side (0 played, 1 microphone), the number
 //                                       of samples as 32 bits, little-endian, then that many
@@ -18,10 +21,11 @@
 //   JobOS users                         the processes that listen to a microphone or play now, as
 //                                       one line of JSON (Calls.swift)
 //   JobOS state                         what macOS allows this application, as one line of JSON:
-//                                       {"leaves_out":1,"microphone":"granted","screen":true}. The
-//                                       microphone is "granted", "denied" or "unknown", and the
-//                                       first says that this program knows the list of what is
-//                                       left out
+//                                       {"every_screen":true,"leaves_out":2,
+//                                       "microphone":"granted","screen":true}. The microphone is
+//                                       "granted", "denied" or "unknown", and the first two say
+//                                       that this program can record several screens and that it
+//                                       knows the list of what is left out
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
@@ -42,10 +46,9 @@
 //
 // `screen` and `sound` end with exit code 5 when the person stopped the stream in the menu bar,
 // with 6 when macOS does not allow it, and with 1 when the stream fails for another reason.
-// They end with 0 when the main screen or the default microphone is another one than at the
-// start, and the capture module then starts them again. They also end when the program that
-// started them is gone or no longer reads. Both kinds of end stop the stream first
-// (`Capture.leave`).
+// They end with 0 when the screens or the default microphone are others than at the start, and the
+// capture module then starts them again. They also end when the program that started them is gone
+// or no longer reads. Both kinds of end stop the streams first (`Capture.leave`).
 
 import AVFoundation
 import AppKit
@@ -60,11 +63,18 @@ let notAllowed: Int32 = 6
 /// stop it, which takes about a tenth of a second. After that time it ends all the same.
 let stopSeconds = 10.0
 
+/// How long one of several screens waits until its stream is started again.
+let againSeconds = 5.0
+
 /// Objects that have to live as long as the program does.
 var kept: [Any] = []
 
-/// What this program records, once it does.
-var capture: Capture?
+/// What this program records, once it does: a stream for each screen, or the one of the sound.
+var captures: [Capture] = []
+
+/// On which every stream hands over what it has. One for all, because the streams of several
+/// screens write into one picture.
+let streams = DispatchQueue(label: "tech.jobos.capture", qos: .userInitiated)
 
 func say(_ text: String) {
     // Not by `write(_:)`, which ends the program with an exception when the reader is gone.
@@ -78,8 +88,8 @@ func fail(_ text: String, _ code: Int32 = 1) -> Never {
 
 /// End because nobody needs this program any more. Runs on the main queue.
 func leave() {
-    guard let capture else { exit(0) }
-    capture.leave()
+    if captures.isEmpty { exit(0) }
+    captures.forEach { $0.leave() }
 }
 
 /// Write all of it to standard output, or leave when the reader is gone.
@@ -119,14 +129,21 @@ func endWithParent() {
 
 // MARK: - the screen and the sound
 
+/// One stream: of a screen, or of the sound.
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
-    let queue = DispatchQueue(label: "tech.jobos.capture", qos: .userInitiated)
+    let queue = streams
     let sides = [Side(0), Side(1)]
+    let configuration: SCStreamConfiguration, outputs: [SCStreamOutputType]
+    /// The screen, where it is one of several, and where its pictures go then. Without it the
+    /// stream is of the main one, and its pictures are the whole.
+    let display: CGDirectDisplayID?, part: (whole: Whole, number: Int)?
     // Read and changed on the main queue.
     var stream: SCStream?
     var filter: SCContentFilter?
     var started = false
     var leaving = false
+    var over = false        // it had to leave, and has
+    var lost = false        // it does not run, while others do
     // Read and changed on `queue`.
     var quiet = false
     // Set before the start, where anything is left out (Front.swift): what knows the windows, and
@@ -143,8 +160,14 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     var changedAt = 0.0
     var nextCut: DispatchWorkItem?
 
+    init(_ configuration: SCStreamConfiguration, _ outputs: [SCStreamOutputType],
+         display: CGDirectDisplayID? = nil, part: (whole: Whole, number: Int)? = nil) {
+        (self.configuration, self.outputs) = (configuration, outputs)
+        (self.display, self.part) = (display, part)
+    }
+
     /// Write nothing more, stop the stream by macOS's own call, and end the program when that has
-    /// returned. A start that is under way is finished first.
+    /// returned for every stream. A start that is under way is finished first.
     ///
     /// Where the program of a stream ends while macOS still starts it, macOS goes on with that
     /// stream for nobody until the person logs out (seen on macOS 27.2): the menu bar shows that
@@ -156,40 +179,50 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         leaving = true
         judge?.leave()
         queue.async { self.quiet = true }
-        if stream == nil { exit(0) }        // macOS was not asked for one yet
+        if stream == nil { return ended() }     // macOS was not asked for one yet
         DispatchQueue.global().asyncAfter(deadline: .now() + stopSeconds) { exit(0) }
         if started { stop() }
+    }
+
+    /// Nothing of this stream is left. On the main queue.
+    func ended() {
+        over = true
+        if captures.allSatisfy(\.over) { exit(0) }
     }
 
     /// To be called on the main queue. A single picture or another filter that is under way is
     /// finished first, as the start of a stream is.
     func stop() {
-        asked.notify(queue: .main) { self.stream?.stopCapture { _ in exit(0) } }
+        asked.notify(queue: .main) {
+            guard let stream = self.stream else { return self.ended() }
+            stream.stopCapture { _ in DispatchQueue.main.async(execute: self.ended) }
+        }
     }
 
-    /// Start a stream of the main screen that delivers `outputs`.
-    func start(_ configuration: SCStreamConfiguration, _ outputs: [SCStreamOutputType]) {
+    /// Start the stream. To be called on the main queue.
+    func start() {
         signal(SIGPIPE, SIG_IGN)        // `emit` finds out that the reader is gone
         // An application of the list is to be named also while it has no window on the screen.
         SCShareableContent.getExcludingDesktopWindows(
             false, onScreenWindowsOnly: judge == nil) { content, error in
-            guard let content else { self.refused(error) }
+            guard let content else { return self.refused(error) }
             guard let (filter, out, kept) = self.leavingOut(content) else {
-                fail("The main screen cannot be recorded.")
+                return self.gone(self.display == nil ? "The main screen cannot be recorded."
+                                 : "A screen cannot be recorded.")
             }
             self.judge?.cuts(Set(out.keys), keeping: kept, since: -.infinity)
-            let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+            let stream = SCStream(filter: filter, configuration: self.configuration, delegate: self)
             do {
-                for output in outputs {
+                for output in self.outputs {
                     try stream.addStreamOutput(self, type: output, sampleHandlerQueue: self.queue)
                 }
-            } catch { self.refused(error) }
+            } catch { return self.refused(error) }
             DispatchQueue.main.async {
-                if self.leaving { exit(0) }
+                if self.leaving { return self.ended() }
                 self.stream = stream
                 (self.filter, self.cutOut) = (filter, out)
                 stream.startCapture { error in
-                    if let error { self.refused(error) }
+                    if let error { return self.refused(error) }
                     DispatchQueue.main.async {
                         self.started = true
                         if self.leaving { self.stop() }
@@ -200,14 +233,36 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// End the program with the exit code that says why there is no stream.
-    func refused(_ error: Error?) -> Never {
+    /// There is no stream, or none any more. Where the person has ended it or macOS does not allow
+    /// it, that is so for every screen, and the program ends with the exit code that says so.
+    func refused(_ error: Error?) {
         let code = (error as NSError?)?.code ?? 0
         let text = "\(error?.localizedDescription ?? "no reason given") (\(code))"
         switch code {
         case SCStreamError.userDeclined.rawValue: fail("macOS does not allow it: \(text)", notAllowed)
         case SCStreamError.userStopped.rawValue: fail("Stopped in the menu bar: \(text)", stoppedByPerson)
-        default: fail("The stream ended: \(text)")
+        default: gone("The stream ended: \(text)")
+        }
+    }
+
+    /// The stream has ended for another reason. The program ends with it where no other screen is
+    /// recorded any more. Otherwise that one goes on: the part of this one is gray, and its stream
+    /// is started again after `againSeconds`. So a screen that macOS does not give costs the others
+    /// nothing.
+    func gone(_ why: String) {
+        if captures.count == 1 { fail(why) }
+        DispatchQueue.main.async {
+            if self.leaving { return self.ended() }
+            if self.lost { return }
+            self.lost = true
+            if captures.allSatisfy(\.lost) { fail(why) }
+            say(why)
+            (self.stream, self.filter, self.started, self.cutting) = (nil, nil, false, false)
+            self.queue.async { self.film.map { $0.hide() } ?? self.gray() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + againSeconds) {
+                self.lost = false
+                if !self.leaving { self.start() }
+            }
         }
     }
 
@@ -236,8 +291,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         film.arrived(pixels, shown?.seconds ?? -.infinity)
     }
 
-    /// Write one picture, without the padding at the end of its rows.
+    /// Write one picture, without the padding at the end of its rows, or put it into its place.
     func write(_ pixels: CVPixelBuffer) {
+        if let part { return part.whole.put(pixels, part.number) }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         for plane in 0..<CVPixelBufferGetPlaneCount(pixels) {
@@ -252,6 +308,127 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
                 for y in 0..<height { emit(base + y * stride, row) }
             }
         }
+    }
+
+    /// The same with the plain gray one, which stands in the place of a picture that shows
+    /// something that is left out.
+    func gray() {
+        if let part { return part.whole.gray(part.number) }
+        let count = configuration.width * configuration.height
+        let plain = [UInt8](repeating: grayLight, count: count)
+            + [UInt8](repeating: noColor, count: count / 2)
+        emit(plain, plain.count)
+    }
+}
+
+/// The bytes of the plain gray picture, and that of black: their light, and the color of both.
+let grayLight: UInt8 = 48, blackLight: UInt8 = 16, noColor: UInt8 = 128
+
+/// A screen in the picture of several: which one it is, and its place there.
+struct Part {
+    let display: CGDirectDisplayID
+    let place: Box
+
+    /// It as the capture module says it, DISPLAY,LEFT,TOP,WIDTH,HEIGHT, in a picture of this size.
+    /// Nil for another word, and for a place that is not all in the picture or not even.
+    init?(_ word: String, _ width: Int, _ height: Int) {
+        let numbers = word.split(separator: ",", omittingEmptySubsequences: false).compactMap {
+            Int($0)
+        }
+        guard word.filter({ $0 == "," }).count == 4, numbers.count == 5,
+              let display = CGDirectDisplayID(exactly: numbers[0]) else { return nil }
+        place = Box(left: numbers[1], top: numbers[2], width: numbers[3], height: numbers[4])
+        guard numbers[1...].allSatisfy({ (0...65536).contains($0) && $0 % 2 == 0 }), !place.isEmpty,
+              place.right <= width, place.bottom <= height else { return nil }
+        self.display = display
+    }
+}
+
+/// The one picture of several screens. Each has its place in it, and the whole goes out when one of
+/// them has changed: at once, but no sooner than `pause` after the one before. What changes within
+/// that time is in one picture, so two screens on which something moves do not make twice as many.
+///
+/// What no screen fills is black. The place of a screen that has no picture yet is gray, and the
+/// first one waits for all of them, `patience` at the most.
+///
+/// All of it is called on one queue.
+final class Whole {
+    static let patience = 2.0
+    private let width: Int, height: Int, places: [Box], pause: Double, clock: () -> Double
+    private let later: (Double, @escaping () -> Void) -> Void, out: ([UInt8]) -> Void
+    private var bytes: [UInt8]
+    private var missing: Set<Int>
+    private var began: Double?              // when the first screen had something
+    private var next = -Double.infinity     // from when on another picture may go out
+    private var owed = false                // whether one has changed since the last
+
+    /// `later` calls something after so many seconds, and `out` writes a picture.
+    init(_ width: Int, _ height: Int, _ places: [Box], pause: Double,
+         _ clock: @escaping () -> Double,
+         later: @escaping (Double, @escaping () -> Void) -> Void,
+         out: @escaping ([UInt8]) -> Void) {
+        (self.width, self.height, self.places, self.pause) = (width, height, places, pause)
+        (self.clock, self.later, self.out) = (clock, later, out)
+        bytes = [UInt8](repeating: blackLight, count: width * height)
+            + [UInt8](repeating: noColor, count: width * height / 2)
+        missing = Set(places.indices)
+        places.forEach(plain)
+    }
+
+    /// The screen with this number shows this picture, which is as large as its place.
+    func put(_ pixels: CVPixelBuffer, _ number: Int) {
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        let place = places[number]
+        for plane in 0..<min(2, CVPixelBufferGetPlaneCount(pixels)) {
+            guard let from = CVPixelBufferGetBaseAddressOfPlane(pixels, plane) else { return }
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pixels, plane)
+            let count = min(place.width, stride)
+            let rows = min(place.height >> plane, CVPixelBufferGetHeightOfPlane(pixels, plane))
+            bytes.withUnsafeMutableBytes { whole in
+                for y in 0..<rows {
+                    whole.baseAddress!.advanced(by: row(place, plane, y))
+                        .copyMemory(from: from + y * stride, byteCount: count)
+                }
+            }
+        }
+        changed(number)
+    }
+
+    /// The screen with this number is covered.
+    func gray(_ number: Int) {
+        plain(places[number])
+        changed(number)
+    }
+
+    private func plain(_ place: Box) {
+        for (plane, value) in [grayLight, noColor].enumerated() {
+            for y in 0..<place.height >> plane {
+                let start = row(place, plane, y)
+                bytes.replaceSubrange(start..<start + place.width,
+                                      with: repeatElement(value, count: place.width))
+            }
+        }
+    }
+
+    /// Where a row of a place begins. The second plane holds two bytes, Cb and Cr, for two pixels
+    /// of every second row.
+    private func row(_ place: Box, _ plane: Int, _ y: Int) -> Int {
+        plane * width * height + (place.top >> plane + y) * width + place.left
+    }
+
+    private func changed(_ number: Int) {
+        missing.remove(number)
+        (owed, began) = (true, began ?? clock())
+        goOut()
+    }
+
+    private func goOut() {
+        guard owed, let began else { return }
+        let now = clock(), at = missing.isEmpty ? next : max(next, began + Whole.patience)
+        if now < at { return later(at - now, goOut) }
+        (owed, next) = (false, now + pause)
+        out(bytes)
     }
 }
 
@@ -296,7 +473,30 @@ final class Side {
     }
 }
 
-func screen(_ width: Int, _ height: Int, _ fps: Int, front: String?) -> Never {
+/// Record the main screen, or those of `parts` in one picture.
+func screen(_ width: Int, _ height: Int, _ fps: Int, _ parts: [Part], front: String?) -> Never {
+    if parts.isEmpty {
+        captures = [Capture(pictures(width, height, fps), [.screen])]
+    } else {
+        let whole = Whole(width, height, parts.map(\.place), pause: 1 / Double(fps), moment,
+                          later: { streams.asyncAfter(deadline: .now() + $0, execute: $1) },
+                          out: { if !captures[0].quiet { emit($0, $0.count) } })
+        captures = parts.enumerated().map { number, one in
+            Capture(pictures(one.place.width, one.place.height, fps), [.screen],
+                    display: one.display, part: (whole, number))
+        }
+    }
+    if let front { leaveOut(front, of: captures) }
+    captures.forEach { $0.start() }
+    // Another main screen, or another size of it, needs another stream: end, and the capture
+    // module starts this program again with the new size. Of several screens each counts, and
+    // whether one has come or gone.
+    let first = shape(parts.isEmpty)
+    everySecond { if shape(parts.isEmpty) != first { leave() } }
+}
+
+/// How a stream of pictures is asked for.
+func pictures(_ width: Int, _ height: Int, _ fps: Int) -> SCStreamConfiguration {
     let c = SCStreamConfiguration()
     c.width = width
     c.height = height
@@ -308,19 +508,23 @@ func screen(_ width: Int, _ height: Int, _ fps: Int, front: String?) -> Never {
     c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
     c.showsCursor = true
     c.scalesToFit = true
-    let made = Capture()
-    capture = made
-    if let front { made.leaveOut(front, pictures: c) }
-    made.start(c, [.screen])
-    // Another main screen, or another size of it, needs another stream: end, and the capture
-    // module starts this program again with the new size.
-    func shape() -> [Int] {
-        let main = CGMainDisplayID()
-        return [Int(main), CGDisplayPixelsWide(main), CGDisplayPixelsHigh(main),
-                CGDisplayCopyDisplayMode(main)?.pixelWidth ?? 0]
+    return c
+}
+
+/// What the screens are like: which is the main one and how large it is, or `alone` false, the same
+/// and the place of every one.
+func shape(_ alone: Bool) -> [Int] {
+    let main = CGMainDisplayID()
+    func size(_ one: CGDirectDisplayID) -> [Int] {
+        [Int(one), CGDisplayPixelsWide(one), CGDisplayPixelsHigh(one),
+         CGDisplayCopyDisplayMode(one)?.pixelWidth ?? 0]
     }
-    let first = shape()
-    everySecond { if shape() != first { leave() } }
+    if alone { return size(main) }
+    var numbers = [CGDirectDisplayID](repeating: 0, count: 32), count: UInt32 = 0
+    CGGetActiveDisplayList(UInt32(numbers.count), &numbers, &count)
+    return [Int(main)] + numbers.prefix(Int(count)).flatMap { one in
+        size(one) + [Int(CGDisplayBounds(one).minX), Int(CGDisplayBounds(one).minY)]
+    }
 }
 
 /// Run a check every second, for ever. macOS tells a program about changes of its screens and
@@ -343,10 +547,10 @@ func sound(front: String?) -> Never {
     let allowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     let microphone = AVCaptureDevice.default(for: .audio)?.uniqueID
     c.captureMicrophone = allowed && microphone != nil
-    let made = Capture()
-    capture = made
-    if let front { made.leaveOut(front, pictures: nil) }
-    made.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
+    let made = Capture(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
+    captures = [made]
+    if let front { leaveOut(front, of: captures) }
+    made.start()
     // Another default microphone, or a changed permission for it, needs another stream: end,
     // and the capture module starts this program again. But macOS 27.2 does not tell a process
     // that runs of a changed permission. The recorder learns of one from a new process and then
@@ -374,7 +578,8 @@ func microphoneState() -> String {
 
 func state() -> [String: Any] {
     // 1 stands for the applications of the list alone, 2 for the private windows of browsers too.
-    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2]
+    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2,
+     "every_screen": true]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the
@@ -494,6 +699,10 @@ func start(_ command: [String], _ files: UnsafePointer<posix_spawn_file_actions_
     ended(WNOHANG)
 }
 
+let usage = "usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | "
+    + "run PROGRAM ARGUMENT... | "
+    + "screen WIDTH HEIGHT FPS [DISPLAY,LEFT,TOP,WIDTH,HEIGHT]... [front DIRECTORY] | "
+    + "sound [front DIRECTORY] | state | users | windows]"
 let words = Array(CommandLine.arguments.dropFirst())
 switch words.first {
 case "run" where words.count > 1:
@@ -503,11 +712,18 @@ case "face" where words.count > 1:
     face(Array(words.dropFirst()))
 case "face":
     exit(0)
-case "screen" where words.count == 4 || (words.count == 6 && words[4] == "front"):
+case "screen" where words.count >= 4:
     guard let width = Int(words[1]), let height = Int(words[2]), let fps = Int(words[3]), width > 1, height > 1, fps > 0
     else { fail("screen needs a width, a height and a rate") }
+    var rest = Array(words.dropFirst(4)), front: String?
+    if rest.count > 1, rest[rest.count - 2] == "front" {
+        front = rest.removeLast()
+        rest.removeLast()
+    }
+    let parts = rest.compactMap { Part($0, width, height) }
+    if parts.count < rest.count { fail(usage, 2) }
     endWithParent()
-    screen(width, height, fps, front: words.count == 6 ? words[5] : nil)
+    screen(width, height, fps, parts, front: front)
 case "sound" where words.count == 1 || (words.count == 3 && words[1] == "front"):
     endWithParent()
     sound(front: words.count == 3 ? words[2] : nil)
@@ -534,6 +750,5 @@ default:
     // Finder and launchd can add arguments of their own when a person opens the application, and an
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | "
-         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound [front DIRECTORY] | state | users | windows]", 2)
+    fail(usage, 2)
 }

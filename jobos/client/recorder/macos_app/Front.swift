@@ -19,6 +19,10 @@
 // and `Film` writes a plain gray one in the place of each that may not be written. What the judge
 // knows stands in `front/now.json`, for `jobos client status` and the icon. It names applications
 // that are left out, so it stays on this computer.
+//
+// Of several screens each has a stream, a filter, a judge and a film of its own, so one that is
+// gray for a moment costs the others nothing. The looks at the windows are made for all of them
+// (`Looks`).
 
 import AppKit
 import ScreenCaptureKit
@@ -30,6 +34,13 @@ struct Box: Equatable {
     var right: Int { left + width }
     var bottom: Int { top + height }
     var isEmpty: Bool { width <= 0 || height <= 0 }
+
+    /// The smallest one that has both in it.
+    func around(_ other: Box) -> Box {
+        let left = min(self.left, other.left), top = min(self.top, other.top)
+        return Box(left: left, top: top, width: max(right, other.right) - left,
+                   height: max(bottom, other.bottom) - top)
+    }
 
     /// The part that both have, which can be empty.
     func within(_ other: Box) -> Box {
@@ -165,7 +176,7 @@ func leftOut(_ windows: [Window], _ list: List, _ screen: Box) -> [Int] {
 
 // MARK: - a look
 
-/// The main screen, which is the one that is recorded.
+/// What is looked at, in the pixels of the main screen: that one, or all that are recorded.
 struct Screen {
     let pixels: Box
     let scale: Double       // pixels per point
@@ -240,7 +251,114 @@ func look(_ screen: Screen, _ applications: Applications) -> [Window]? {
 /// Seconds of the clock that macOS writes on the pictures.
 func moment() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
-/// Whether a picture of the screen may be written.
+/// The looks at the windows, which all judges share: a look that is made for one of them is there
+/// for the others too. What follows from all of them together is here as well, the log of the
+/// windows (`note`) and what `now.json` says (`told`).
+///
+/// The log says no more than the film shows: while that is plain, and while a window of the list is
+/// in front, that something was left out, and of a time in which nobody could tell the windows
+/// nothing. Of several screens those count on which the window in front lies.
+///
+/// It asks nothing of macOS itself, so that `JobOS judge` can take it through a story. Any thread
+/// may call it.
+final class Looks {
+    private let clock: () -> Double, look: () -> [Window]?
+    private let looking = NSLock()          // around a look, so that no two are made at once
+    private let lock = NSLock()             // around all that follows, and never while one is made
+    private(set) var judges: [Judge] = []   // one for each screen, and never none
+    private var log: WindowLog?             // nil for a stream without pictures, and at the end
+    private var names: [String] = []        // the applications of the list that the last one saw
+    private var since: Double?              // when that began
+    private var front: [String: String]?, frontAt = -Double.infinity
+
+    /// A judge for each of `screens`. `pictures` is whether they are for them, and not for the
+    /// sound.
+    init(_ screens: [Box], _ clock: @escaping () -> Double, _ log: WindowLog? = nil,
+         pictures: Bool = true, _ look: @escaping () -> [Window]?) {
+        (self.clock, self.log, self.look) = (clock, log, look)
+        judges = screens.map { Judge($0, clock, pictures: pictures, self) }
+    }
+
+    /// The recording has ended, and what comes to the front from now on is not noted.
+    func leave() { lock.withLock { log = nil } }
+
+    /// To be called ten times a second: look where something can be there that is to be left out,
+    /// or `anyway`. The answer says whether the look has found something new.
+    func beat(_ anyway: Bool) -> Bool {
+        (anyway || judges.contains { $0.matters() }) && see()
+    }
+
+    /// Look once, for a picture of the screen of `judge` that was taken at the moment `taken`, or
+    /// for this moment. The answer says whether it is another one than that of the last look.
+    @discardableResult func see(_ judge: Judge? = nil, _ taken: Double? = nil) -> Bool {
+        looking.withLock {
+            let windows = look(), now = clock()
+            let news = judges.map { $0.took(windows, now, $0 === judge ? taken ?? now : now) }
+            return lock.withLock { took(windows, now) || news.contains(true) }
+        }
+    }
+
+    private func took(_ windows: [Window]?, _ now: Double) -> Bool {
+        let before = (names, front)
+        names = judges.map(\.found.names).reduce(into: []) { all, some in
+            all += some.filter { !all.contains($0) }
+        }
+        since = names.isEmpty ? nil : since ?? now
+        if let one = windows?.first(where: \.front) {
+            (front, frontAt) = (["app": one.app, "name": one.name], now)
+        } else if now - frontAt > 60 {
+            // Up to then the last one stays, as when the desktop takes what is typed.
+            front = nil
+        }
+        let isNew = note(windows, now)
+        return isNew || (names, front) != before
+    }
+
+    /// Hand the window in front to the log. `windows` are those of the look that was made at the
+    /// moment `now`, nil where it failed. The answer says whether the log has something to write.
+    private func note(_ windows: [Window]?, _ now: Double) -> Bool {
+        guard let log else { return false }
+        let ahead = windows?.first(where: \.front)
+        let there = judges.filter { one in
+            ahead.map { !$0.box.within(one.screen).isEmpty } ?? false
+        }
+        let film = (there.isEmpty ? judges : there).map { $0.shows(now) }
+        guard windows != nil, !film.contains(.nothingKnown) else {
+            log.lost()
+            return false
+        }
+        // The filter leaves the application out, and the film goes on without it. macOS can have
+        // told of its process and not yet of the identifier that its windows are known by.
+        let isOut = ahead.map { judges[0].isOut($0, now) } ?? .no
+        if isOut == .notYetKnown { return false }           // it is noted once it is known
+        if film.contains(.plain) || isOut == .yes { return log.look(.leftOut) }
+        return log.look(ahead.map {
+            Shown(app: $0.app, name: $0.name, title: judges[0].keepsTitles ? $0.title : nil)
+        })
+    }
+
+    /// What `now.json` says. Its times are those of the wall clock, by which it is `wall` now. That
+    /// the windows cannot be told is said once it has been so for ten seconds, and of several
+    /// screens where it is so of each. `how` is "part" where some of them are plain and others not.
+    func told(_ wall: Double) -> [String: Any] {
+        lock.withLock {
+            let now = clock(), found = judges.map(\.found)
+            let failing = found.compactMap(\.failing)
+            let lasts = failing.count == found.count && failing.allSatisfy { now - $0 >= 10 }
+            func at(_ moment: Double?) -> Any {
+                moment.flatMap { $0.isFinite ? wall - (now - $0) : nil } ?? NSNull()
+            }
+            let plain = found.filter(\.isPlain).count
+            return ["at": wall, "front": front ?? NSNull(), "left_out": names,
+                    "how": plain == 0 ? "cut" : plain == found.count ? "plain" : "part",
+                    "since": at(lasts ? failing.min() : since),
+                    "seen": at(found.compactMap(\.seen).max()),
+                    "error": lasts ? found[0].error : ""]
+        }
+    }
+}
+
+/// Whether a picture of a screen may be written.
 ///
 /// One rule decides it: a picture is written if the look that was made after it had arrived sees no
 /// window of the list, and if it was taken at least `goneSeconds` after the last look that did. The
@@ -270,12 +388,7 @@ func moment() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 /// it is, and while the filter does not leave a new private one out yet. After that second the
 /// private one makes the film plain, and the other one counts as an ordinary one.
 ///
-/// The same looks tell the log which window is in front (`note`). It says no more than the film
-/// shows: while that is plain, and while a window of the list is in front, that something was left
-/// out, and of a time in which nobody could tell the windows nothing.
-///
-/// It asks nothing of macOS itself, so that `JobOS judge` can take it through a story. Any thread
-/// may call it.
+/// Any thread may call it.
 final class Judge {
     static let goneSeconds = 0.5
     static let cutSeconds = 0.1
@@ -288,10 +401,11 @@ final class Judge {
     /// Stands for what cannot be told where otherwise a window does.
     private static let unknown = Seen(process: -1, number: 0)
 
-    private let screen: Box, clock: () -> Double, look: () -> [Window]?
+    let screen: Box
+    private let clock: () -> Double
     private let pictures: Bool              // whether it is for them, and not for the sound
-    private let looking = NSLock()          // around a look, so that no two are made at once
-    private let lock = NSLock()             // around all that follows, and never while one is made
+    private unowned let looks: Looks
+    private let lock = NSLock()             // around all that follows, and never while one looks
     private var list: List?                 // nil until one could be read
     private var running: [pid_t: String] = [:]
     private var ours: Set<pid_t> = []       // those of them that the list names
@@ -308,25 +422,22 @@ final class Judge {
     private var shown = false               // whether the last look did
     private var uncut = false               // whether that was one for the filter to leave out
     private var names: [String] = []        // the applications of the list that it saw at all
-    private var since: Double?              // when that began
     private var error = "", failing: Double?        // why the windows cannot be told, since when
-    private var front: [String: String]?, frontAt = -Double.infinity
-    private var log: WindowLog?             // nil for a stream without pictures, and at the end
     private var plain = false               // from such a look on until a picture may be written
     private var unsure = false              // whether that is because nobody could tell the windows
 
-    init(_ screen: Box, _ clock: @escaping () -> Double, _ log: WindowLog? = nil,
-         pictures: Bool = true, _ look: @escaping () -> [Window]?) {
-        (self.screen, self.clock, self.log, self.look) = (screen, clock, log, look)
-        self.pictures = pictures
+    /// Made by `Looks`.
+    fileprivate init(_ screen: Box, _ clock: @escaping () -> Double, pictures: Bool,
+                     _ looks: Looks) {
+        (self.screen, self.clock, self.pictures, self.looks) = (screen, clock, pictures, looks)
     }
 
-    /// The recording has ended, and what comes to the front from now on is not noted.
-    func leave() { lock.withLock { log = nil } }
+    /// The recording has ended (`Looks.leave`).
+    func leave() { looks.leave() }
 
     /// Whether a picture may be written that was taken at the moment `taken`. Asked once it came.
     func allows(_ taken: Double) -> Bool {
-        if lock.withLock({ matters(taken) }) { see(taken) }
+        if lock.withLock({ matters(taken) }) { looks.see(self, taken) }
         return lock.withLock {
             let allowed = isClear(taken, Judge.goneSeconds) && !held
             if allowed { plain = false }
@@ -341,11 +452,43 @@ final class Judge {
         seen.allSatisfy { moment >= $0.value + seconds || isOut($0.key, moment) }
     }
 
-    /// To be called ten times a second: look where something can be there that is to be left out,
-    /// or `anyway`. The answer says whether the look has found something new.
-    func beat(_ anyway: Bool) -> Bool {
-        (anyway || lock.withLock { matters(clock()) }) && see()
+    /// Whether something can be there now that is to be left out.
+    fileprivate func matters() -> Bool { lock.withLock { matters(clock()) } }
+
+    /// What the last look has found.
+    struct Found {
+        let names: [String], isPlain: Bool, seen: Double?, error: String, failing: Double?
     }
+
+    fileprivate var found: Found {
+        lock.withLock {
+            Found(names: names, isPlain: shown || !error.isEmpty, seen: seen.values.max(),
+                  error: error, failing: failing)
+        }
+    }
+
+    enum Shows { case picture, plain, nothingKnown }
+
+    /// What the film shows of the screen at the moment `now`: the pictures, or the plain one, and
+    /// that one also because nobody could tell the windows.
+    fileprivate func shows(_ now: Double) -> Shows {
+        lock.withLock {
+            let isPlain = plain || !isClear(now, Judge.goneSeconds)
+            return !isPlain ? .picture : unsure ? .nothingKnown : .plain
+        }
+    }
+
+    enum Out { case no, yes, notYetKnown }
+
+    /// Whether a window is left out by the list, or because its process is of an application of it.
+    fileprivate func isOut(_ window: Window, _ now: Double) -> Out {
+        lock.withLock {
+            guard let list, !waits(window, now) else { return .notYetKnown }
+            return list.names(window) || ours.contains(window.process) ? .yes : .no
+        }
+    }
+
+    fileprivate var keepsTitles: Bool { lock.withLock { list?.keepsTitles ?? false } }
 
     /// The list as it is now, and whether it is another one. While it cannot be read, the last one
     /// that could be counts on: a damaged list is not an empty one.
@@ -499,17 +642,15 @@ final class Judge {
         isOut(Seen(process: window.process, number: window.number), taken)
     }
 
-    /// Look once, for a picture that was taken at the moment `taken` or for one of this moment. The
-    /// answer says whether it is another one than that of the last look.
-    @discardableResult private func see(_ taken: Double? = nil) -> Bool {
-        looking.withLock {
-            let windows = look(), now = clock()
-            return lock.withLock { took(windows, now, taken ?? now) }
-        }
+    /// Take a look that was made at the moment `now`, for a picture that was taken at the moment
+    /// `taken`. Its `windows` are nil where it failed. The answer says whether it is another one
+    /// than the last.
+    fileprivate func took(_ windows: [Window]?, _ now: Double, _ taken: Double) -> Bool {
+        lock.withLock { takes(windows, now, taken) }
     }
 
-    private func took(_ windows: [Window]?, _ now: Double, _ taken: Double) -> Bool {
-        let before = (names, shown, front, error)
+    private func takes(_ windows: [Window]?, _ now: Double, _ taken: Double) -> Bool {
+        let before = (names, shown, error)
         if list == nil {
             error = "the list of what is left out cannot be read"
         } else {
@@ -543,52 +684,8 @@ final class Judge {
         let newest = seen.values.max()
         seen = seen.filter { now - $0.value < 60 || $0.value == newest }
         if shown || !error.isEmpty { (plain, unsure) = (true, !shown) }
-        since = names.isEmpty ? nil : since ?? now
         failing = error.isEmpty ? nil : failing ?? now
-        if let one = windows?.first(where: \.front) {
-            (front, frontAt) = (["app": one.app, "name": one.name], now)
-        } else if now - frontAt > 60 {
-            // Up to then the last one stays, as when the desktop takes what is typed.
-            front = nil
-        }
-        let isNew = note(windows, now)
-        return isNew || (names, shown, front, error) != before
-    }
-
-    /// Hand the window in front to the log. `windows` are those of the look that was made at the
-    /// moment `now`, nil where it failed. The answer says whether the log has something to write.
-    private func note(_ windows: [Window]?, _ now: Double) -> Bool {
-        guard let log else { return false }
-        let isPlain = plain || !isClear(now, Judge.goneSeconds)
-        guard let windows, let list, !(isPlain && unsure) else {
-            log.lost()
-            return false
-        }
-        // The filter leaves the application out, and the film goes on without it. macOS can have
-        // told of its process and not yet of the identifier that its windows are known by.
-        let ahead = windows.first(where: \.front)
-        if let ahead, waits(ahead, now) { return false }    // it is noted once it is known
-        if isPlain || ahead.map({ list.names($0) || ours.contains($0.process) }) ?? false {
-            return log.look(.leftOut)
-        }
-        return log.look(ahead.map {
-            Shown(app: $0.app, name: $0.name, title: list.keepsTitles ? $0.title : nil)
-        })
-    }
-
-    /// What `now.json` says. Its times are those of the wall clock, by which it is `wall` now. That
-    /// the windows cannot be told is said once it has been so for ten seconds.
-    func told(_ wall: Double) -> [String: Any] {
-        lock.withLock {
-            let now = clock(), lasts = failing.map { now - $0 >= 10 } ?? false
-            func at(_ moment: Double?) -> Any {
-                moment.flatMap { $0.isFinite ? wall - (now - $0) : nil } ?? NSNull()
-            }
-            return ["at": wall, "front": front ?? NSNull(), "left_out": names,
-                    "how": shown || !error.isEmpty ? "plain" : "cut",
-                    "since": at(lasts ? failing : since), "seen": at(seen.values.max()),
-                    "error": lasts ? error : ""]
-        }
+        return (names, shown, error) != before
     }
 }
 
@@ -648,7 +745,8 @@ final class Film<Picture> {
     /// The stream has another filter from now on.
     func renew() { (owed, askAt) = (true, max(askAt, clock() + 0.15)) }
 
-    private func hide() {
+    /// The film is plain from now on, until a picture comes that may be written.
+    func hide() {
         if !plain { gray() }
         (plain, owed) = (true, true)
     }
@@ -682,64 +780,84 @@ final class FrontFiles {
     }
 }
 
-extension Capture {
-    /// Leave out of the stream what the list in `directory` names, from its start on. For a stream
-    /// of pictures `pictures` is their configuration, and each is judged. To be called on the main
-    /// thread, before the start of the stream.
-    func leaveOut(_ directory: String, pictures: SCStreamConfiguration?) {
-        let screen = Screen.main(), applications = Applications(), files = FrontFiles(directory)
-        let log = pictures == nil ? nil : WindowLog(directory)
-        let judge = Judge(screen.pixels, moment, log, pictures: pictures != nil) {
-            look(screen, applications)
-        }
-        self.judge = judge
-        judge.take(files.list())
-        // Not the notification of a start, which macOS does not send for an application without an
-        // icon in the Dock. This one is told while the main thread runs its event loop.
-        kept.append(NSWorkspace.shared.observe(\.runningApplications, options: .initial) { all, _ in
-            applications.forget()
-            judge.runs(Dictionary(all.runningApplications.map {
-                ($0.processIdentifier, $0.bundleIdentifier ?? $0.localizedName ?? "")
-            }) { $1 })
-            self.cutAnew()
-        })
-        if let pictures {
-            let width = pictures.width, height = pictures.height
-            film = Film<CVPixelBuffer>(judge, moment, write: write, gray: {
-                let plain = [UInt8](repeating: 48, count: width * height)
-                    + [UInt8](repeating: 128, count: width * height / 2)
-                emit(plain, plain.count)
-            }, single: { then in self.single(pictures, then) })
-        }
-        // Three queues: a look waits neither for the reader of the pictures nor for the disk. The
-        // sound has no picture that shows a window, and its looks only find what is to be cut out.
-        let film = self.film, inOneSecond = film == nil ? 1 : 10
-        let disk = DispatchQueue(label: "tech.jobos.front")
-        let beat = DispatchSource.makeTimerSource(
-            flags: .strict, queue: DispatchQueue(label: "tech.jobos.looks", qos: .userInitiated))
-        beat.schedule(deadline: .now(), repeating: 1 / Double(inOneSecond),
-                      leeway: .milliseconds(10))
-        var beats = 0, lacks = Judge.Lacks()
-        beat.setEventHandler {
-            let second = beats % inOneSecond == 0
-            beats += 1
-            let found = judge.beat(second && film != nil)
-            if let film { self.queue.async { if !self.quiet { film.beat() } } }
-            if judge.lacks != lacks {
-                lacks = judge.lacks
-                if lacks != Judge.Lacks() { DispatchQueue.main.async(execute: self.cutAnew) }
-            }
-            if !found && !second { return }
-            disk.async {
-                if judge.take(files.list()) { DispatchQueue.main.async(execute: self.cutAnew) }
-                if film != nil { files.keep(judge.told(Date().timeIntervalSince1970)) }
-                log?.write()
-            }
-        }
-        beat.resume()
-        kept.append(beat)
+/// Leave out of these streams what the list in `directory` names, from their start on. They are
+/// those of the recorded screens, or the one of the sound. Each picture of a screen is judged, and
+/// each screen has its own judge. To be called on the main thread, before the streams start.
+func leaveOut(_ directory: String, of captures: [Capture]) {
+    let main = Screen.main(), applications = Applications(), files = FrontFiles(directory)
+    let pictures = captures[0].outputs.contains(.screen)
+    // The places of the screens as they are now. While macOS has them at others, until this program
+    // ends for that, nobody can tell which window is on which of them.
+    func places() -> [CGRect] {
+        captures.map { CGDisplayBounds($0.display ?? CGMainDisplayID()) }
     }
+    let first = places(), log = pictures ? WindowLog(directory) : nil
+    let boxes = zip(captures, first).map { one, place in
+        one.display == nil ? main.pixels : main.box(place) ?? main.pixels
+    }
+    let screen = Screen(pixels: boxes.dropFirst().reduce(boxes[0]) { $0.around($1) },
+                        scale: main.scale)
+    let looks = Looks(boxes, moment, log, pictures: pictures) {
+        captures.count > 1 && places() != first ? nil : look(screen, applications)
+    }
+    let list = files.list()
+    for (one, judge) in zip(captures, looks.judges) {
+        one.judge = judge
+        judge.take(list)
+    }
+    func cutAnew() { captures.forEach { $0.cutAnew() } }
+    // Not the notification of a start, which macOS does not send for an application without an
+    // icon in the Dock. This one is told while the main thread runs its event loop.
+    kept.append(NSWorkspace.shared.observe(\.runningApplications, options: .initial) { all, _ in
+        applications.forget()
+        let running = Dictionary(all.runningApplications.map {
+            ($0.processIdentifier, $0.bundleIdentifier ?? $0.localizedName ?? "")
+        }) { $1 }
+        looks.judges.forEach { $0.runs(running) }
+        cutAnew()
+    })
+    if pictures {
+        for (one, judge) in zip(captures, looks.judges) {
+            one.film = Film<CVPixelBuffer>(judge, moment, write: one.write, gray: one.gray,
+                                           single: one.single)
+        }
+    }
+    // Three queues: a look waits neither for the reader of the pictures nor for the disk. The
+    // sound has no picture that shows a window, and its looks only find what is to be cut out.
+    let inOneSecond = pictures ? 10 : 1
+    let disk = DispatchQueue(label: "tech.jobos.front")
+    let beat = DispatchSource.makeTimerSource(
+        flags: .strict, queue: DispatchQueue(label: "tech.jobos.looks", qos: .userInitiated))
+    beat.schedule(deadline: .now(), repeating: 1 / Double(inOneSecond),
+                  leeway: .milliseconds(10))
+    var beats = 0, lacks = captures.map { _ in Judge.Lacks() }
+    beat.setEventHandler {
+        let second = beats % inOneSecond == 0
+        beats += 1
+        let found = looks.beat(second && pictures)
+        for (number, one) in captures.enumerated() {
+            if let film = one.film { one.queue.async { if !one.quiet { film.beat() } } }
+            let lack = looks.judges[number].lacks
+            if lack != lacks[number] {
+                lacks[number] = lack
+                if lack != Judge.Lacks() { DispatchQueue.main.async(execute: one.cutAnew) }
+            }
+        }
+        if !found && !second { return }
+        disk.async {
+            let list = files.list()
+            if looks.judges.map({ $0.take(list) }).contains(true) {
+                DispatchQueue.main.async(execute: cutAnew)
+            }
+            if pictures { files.keep(looks.told(Date().timeIntervalSince1970)) }
+            log?.write()
+        }
+    }
+    beat.resume()
+    kept.append(beat)
+}
 
+extension Capture {
     /// To be called on the main queue when the filter may have to be another one: an application
     /// has started or ended, the list has changed, a look has found a window that the filter lets
     /// through or one of a browser that it is to let through, or the stream has started.
@@ -775,6 +893,7 @@ extension Capture {
                     let since = moment()
                     self.asked.leave()
                     DispatchQueue.main.async {
+                        if stream !== self.stream { return }    // it has ended meanwhile (`gone`)
                         // After an error the next one has only what macOS names by itself.
                         self.cutOut = error == nil ? out : [:]
                         if error == nil {
@@ -789,15 +908,15 @@ extension Capture {
         }
     }
 
-    /// The filter for the main screen that leaves out what the list names, the applications by the
+    /// The filter for the screen that leaves out what the list names, the applications by the
     /// numbers of their processes, and of the browsers among them the windows that it lets through.
     /// Nil where `content` does not have the screen.
     ///
     /// Nothing of a browser is left out of the sound, for which macOS knows no windows.
     func leavingOut(_ content: SCShareableContent)
         -> (SCContentFilter, [pid_t: SCRunningApplication], [pid_t: Set<CGWindowID>])? {
-        let main = CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == main })
+        let number = self.display ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == number })
         else { return nil }
         var out: [pid_t: SCRunningApplication] = [:], kept: [pid_t: Set<CGWindowID>] = [:]
         if let judge {
@@ -824,8 +943,7 @@ extension Capture {
 
     /// Have one picture taken of the screen as it is, and hand it over on `queue` with the moment
     /// at which it was asked for.
-    func single(_ configuration: SCStreamConfiguration,
-                _ then: @escaping (CVPixelBuffer?, Double) -> Void) {
+    func single(_ then: @escaping (CVPixelBuffer?, Double) -> Void) {
         DispatchQueue.main.async {
             if self.leaving { return }
             let now = moment()
@@ -835,7 +953,7 @@ extension Capture {
             guard let filter = self.filter else { return here(nil) }
             self.asked.enter()
             SCScreenshotManager.captureSampleBuffer(
-                contentFilter: filter, configuration: configuration) { sample, _ in
+                contentFilter: filter, configuration: self.configuration) { sample, _ in
                 self.asked.leave()
                 here(sample.flatMap(CMSampleBufferGetImageBuffer))
             }
@@ -851,8 +969,18 @@ func judge(_ file: String) {
           let cases = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
     else { fail("\(file) holds no cases") }
     printJSON(cases.map {
-        $0["story"] != nil ? filmed($0) : $0["looks"] != nil ? logged($0) : judged($0)
+        $0["story"] != nil ? filmed($0) : $0["looks"] != nil ? logged($0)
+            : $0["parts"] != nil ? wholes($0) : judged($0)
     })
+}
+
+/// The screens of a case: its `screens`, each with its place, or the one `screen` with its size.
+func screens(_ one: [String: Any]) -> [Box]? {
+    if let all = one["screens"] as? [[Int]] {
+        return all.map { Box(left: $0[0], top: $0[1], width: $0[2], height: $0[3]) }
+    }
+    guard let size = one["screen"] as? [Int], size.count == 2 else { return nil }
+    return [Box(left: 0, top: 0, width: size[0], height: size[1])]
 }
 
 /// What gets into the film of a case that is a story, with the moment of each picture: "plain",
@@ -870,10 +998,15 @@ func judge(_ file: String) {
 /// story that names a directory as `log` has the log of the windows written there. It begins at
 /// 10:15 on 14 March 2026 in UTC. A window is of the process of its application, or of that of the
 /// application `process_of`. With `sound` it is the story of the stream of the sound.
+///
+/// Where the case has several `screens`, a step with `of` is for the screen with that number alone:
+/// its picture, or the filter of its stream. In the film the number then stands behind the moment,
+/// and `wants` and `cut` have an answer for each screen.
 func filmed(_ one: [String: Any]) -> [String: Any] {
-    guard let size = one["screen"] as? [Int], size.count == 2, let until = one["until"] as? Double,
+    guard let boxes = screens(one), let until = one["until"] as? Double,
           var steps = one["story"] as? [[String: Any]] else { return [:] }
-    var now = 0.0, windows: [Window]? = [], looks = 0, beats = 0, film: [[Any]] = []
+    let several = one["screens"] != nil
+    var now = 0.0, windows: [Window]? = [], count = 0, beats = 0, film: [[Any]] = []
     var singles: [(at: Double, here: () -> Void)] = [], takes: Double? = 0.05
     var numbers: [String: pid_t] = [:]
     func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
@@ -883,26 +1016,30 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
         return known
     }
     let log = (one["log"] as? String).map { WindowLog($0) { 1773483300 + now } }
-    let judge = Judge(Box(left: 0, top: 0, width: size[0], height: size[1]), { now }, log,
-                      pictures: one["sound"] == nil) {
-        looks += 1
+    let looks = Looks(boxes, { now }, log, pictures: one["sound"] == nil) {
+        count += 1
         return windows
     }
-    let made = Film<Any>(judge, { now }, write: { film.append([rounded(now), $0]) },
-                         gray: { film.append([rounded(now), "plain"]) }, single: { then in
-        let asked = now, given = takes != nil
-        singles.append((now + (takes ?? 0.05), { then(given ? "single" : nil, asked) }))
-    })
+    let made = looks.judges.enumerated().map { number, judge in
+        func wrote(_ what: Any) {
+            film.append(several ? [rounded(now), number, what] : [rounded(now), what])
+        }
+        return Film<Any>(judge, { now }, write: wrote, gray: { wrote("plain") }, single: { then in
+            let asked = now, given = takes != nil
+            singles.append((now + (takes ?? 0.05), { then(given ? "single" : nil, asked) }))
+        })
+    }
     while true {
         let step = steps.first?["at"] as? Double ?? .infinity
         let picture = singles.first?.at ?? .infinity
         now = min(step, picture, Double(beats) / 10)
         if now > until { break }
         if step == now {
-            let step = steps.removeFirst()
-            if let list = step["list"] { judge.take(List(list)) }
+            let step = steps.removeFirst(), of = step["of"] as? Int
+            if let list = step["list"] { looks.judges.forEach { $0.take(List(list)) } }
             if let running = step["running"] as? [String] {
-                judge.runs(Dictionary(uniqueKeysWithValues: running.map { (number($0), $0) }))
+                let numbers = running.map { (number($0), $0) }
+                looks.judges.forEach { $0.runs(Dictionary(uniqueKeysWithValues: numbers)) }
             }
             if let seen = step["windows"] {
                 windows = (seen as? [[String: Any]])?.map {
@@ -917,33 +1054,87 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                 for (app, windows) in step["keeps"] as? [String: [CGWindowID]] ?? [:] {
                     keeps[number(app)] = Set(windows)
                 }
-                judge.cuts(Set(cut.map(number)), keeping: keeps, since: now)
-                made.renew()
+                for (screen, judge) in looks.judges.enumerated() where of ?? screen == screen {
+                    judge.cuts(Set(cut.map(number)), keeping: keeps, since: now)
+                    made[screen].renew()
+                }
             }
             if let single = step["single"] { takes = single as? Double }
-            if let taken = step["picture"] as? Double { made.arrived(taken, taken) }
+            if let taken = step["picture"] as? Double { made[of ?? 0].arrived(taken, taken) }
         } else if picture == now {
             singles.removeFirst().here()
         } else {
-            _ = judge.beat(beats % 10 == 0)
+            _ = looks.beat(beats % 10 == 0)
             beats += 1
-            made.beat()
+            made.forEach { $0.beat() }
             log?.write()
         }
     }
     now = until
-    let told = judge.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
-    return ["film": film, "looks": looks, "wants": judge.needsCut, "cut": judge.leavesOut.count,
-            "now": told]
+    let told = looks.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
+    let wants = looks.judges.map(\.needsCut), cut = looks.judges.map(\.leavesOut.count)
+    return ["film": film, "looks": count, "wants": several ? wants : wants[0],
+            "cut": several ? cut : cut[0], "now": told]
 }
 
-/// The windows of a case that can be seen, and those of them that its list names, by their places.
+/// The windows of a case that can be seen on one of its screens, and those of them that its list
+/// names, by their places.
 func judged(_ one: [String: Any]) -> [String: Any] {
-    guard let size = one["screen"] as? [Int], size.count == 2, let list = List(one["list"]),
+    guard let screens = screens(one), let list = List(one["list"]),
           let windows = (one["windows"] as? [[String: Any]])?.map(Window.init) else { return [:] }
-    let screen = Box(left: 0, top: 0, width: size[0], height: size[1])
-    return ["seen": windows.indices.filter { canBeSeen($0, windows, screen) },
-            "left_out": leftOut(windows, list, screen)]
+    return ["seen": windows.indices.filter { place in
+                screens.contains { canBeSeen(place, windows, $0) }
+            },
+            "left_out": Set(screens.flatMap { leftOut(windows, list, $0) }).sorted()]
+}
+
+/// The pictures that go out of a case with the places of its `parts` in one of the size `whole`,
+/// each with its moment and its bytes. Its `steps` have their moment, `at`, and the number of a
+/// screen, `of`. One with `light` has a picture for it: that is its light in the first row, and one
+/// more in each row after it, and its two colors are 7 and 9. One without covers the screen.
+/// `pause` and `until` are those of `Whole` and of the case.
+func wholes(_ one: [String: Any]) -> [String: Any] {
+    guard let size = one["whole"] as? [Int], let words = one["parts"] as? [String],
+          let pause = one["pause"] as? Double, let until = one["until"] as? Double,
+          var steps = one["steps"] as? [[String: Any]] else { return [:] }
+    let places = words.compactMap { Part($0, size[0], size[1])?.place }
+    if places.count < words.count { return ["refused": true] }
+    var now = 0.0, waiting: [(at: Double, what: () -> Void)] = [], out: [[Any]] = []
+    let whole = Whole(size[0], size[1], places, pause: pause, { now },
+                      later: { waiting.append((now + $0, $1)) },
+                      out: { out.append([(now * 1000).rounded() / 1000, $0.map(Int.init)]) })
+    while true {
+        waiting.sort { $0.at < $1.at }
+        let step = steps.first?["at"] as? Double ?? .infinity, next = waiting.first?.at ?? .infinity
+        if min(step, next) > until { break }
+        now = min(step, next)
+        if next <= step { waiting.removeFirst().what(); continue }
+        let what = steps.removeFirst(), number = what["of"] as? Int ?? 0
+        guard let light = what["light"] as? Int else { whole.gray(number); continue }
+        whole.put(picture(places[number].width, places[number].height, light), number)
+    }
+    return ["pictures": out]
+}
+
+/// A picture as macOS hands one over, whose rows can be longer than it is wide.
+private func picture(_ width: Int, _ height: Int, _ light: Int) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                        [kCVPixelBufferBytesPerRowAlignmentKey: 64] as CFDictionary, &made)
+    let made_ = made!
+    CVPixelBufferLockBaseAddress(made_, [])
+    defer { CVPixelBufferUnlockBaseAddress(made_, []) }
+    for plane in 0..<2 {
+        let row = CVPixelBufferGetBytesPerRowOfPlane(made_, plane)
+        let base = CVPixelBufferGetBaseAddressOfPlane(made_, plane)!
+            .assumingMemoryBound(to: UInt8.self)
+        for y in 0..<height >> plane {
+            for x in 0..<row {
+                base[y * row + x] = x >= width ? 255 : plane == 0 ? UInt8(light + y) : [7, 9][x % 2]
+            }
+        }
+    }
+    return made_
 }
 
 /// Print an answer as one line of JSON.

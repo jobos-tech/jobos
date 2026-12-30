@@ -15,9 +15,10 @@ module is the rest:
       python -m jobos.client.recorder.macos screen APP WIDTH HEIGHT FPS    raw NV12 pictures
       python -m jobos.client.recorder.macos sound APP                      16-bit 48 kHz stereo
 
-  APP is the program inside the application's bundle. With `front DIRECTORY` as the last words the
-  application leaves out of the pictures and of the sound what the list in that directory names,
-  and writes there what it sees (`macos_app/Front.swift`).
+  APP is the program inside the application's bundle. Behind FPS stands a word for each of several
+  screens, which the pictures then hold together (`together`). With `front DIRECTORY` as the last
+  words the application leaves out of the pictures and of the sound what the list in that directory
+  names, and writes there what it sees (`macos_app/Front.swift`).
 
 The module can be imported on every system: nothing of macOS is loaded before a function needs
 it.
@@ -29,6 +30,7 @@ import array
 import contextlib
 import ctypes
 import functools
+import itertools
 import json
 import os
 import signal
@@ -38,11 +40,12 @@ import sys
 import tempfile
 import threading
 import time
-from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
+from ctypes import c_bool, c_char_p, c_double, c_int, c_long, c_size_t, c_uint32, c_void_p
 from pathlib import Path
+from typing import NamedTuple, Sequence
 
 from jobos.client import pairing
-from jobos.client.recorder import calls, calls_macos, helper, shared
+from jobos.client.recorder import calls, calls_macos, helper, helper_environment, screens, shared
 from jobos.client.recorder.shared import COLORS, NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
 
 BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
@@ -65,7 +68,12 @@ ASK_SECONDS, ASK_AGAIN_SECONDS = 5.0, 60.0
 ENOUGH_ACROSS, MOST = 2560, (4096, 2304)
 """A Retina screen has far more pixels than a recording needs. A recording has at least one pixel
 per point, more of them only up to ENOUGH_ACROSS across, and never more than MOST, which is what
-the H.264 encoder of macOS takes."""
+the H.264 encoder of macOS takes. The one picture of several screens is no larger than MOST either,
+and a screen in it can have less than a pixel per point."""
+
+ALONE = ("The helper application is older than this JobOS and records your main screen alone. "
+         "`jobos client helper build` builds it anew.")
+"""What is said where every screen is to be recorded and the application knows of one."""
 
 
 def clock() -> float:
@@ -142,8 +150,9 @@ def allowed(app: str) -> dict:
 
 def state(app: str) -> dict:
     """What the application whose program is `app` says to `state`, from a new process of it: what
-    macOS allows the program that asks (`allowed` has what it allows the application), and with
-    `leaves_out` that it knows the list of what is left out. Nothing where it gave no answer."""
+    macOS allows the program that asks (`allowed` has what it allows the application), with
+    `leaves_out` that it knows the list of what is left out, and with `every_screen` that it can
+    record several screens in one picture. Nothing where it gave no answer."""
     try:
         answer = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
                                            capture_output=True, timeout=20).stdout)
@@ -230,24 +239,110 @@ def main_screen() -> tuple[int, int, int, float]:
     """The main screen's number, its width and height in points, and its pixels per point.
     All zero, with one pixel per point, while there is no screen."""
     screen = function("CoreGraphics", "CGMainDisplayID", c_uint32)()
+    # The width and the height as the screen is shown: those of a turned screen are turned.
+    wide = function("CoreGraphics", "CGDisplayPixelsWide", c_size_t, c_uint32)(screen)
+    high = function("CoreGraphics", "CGDisplayPixelsHigh", c_size_t, c_uint32)(screen)
+    scale = pixels_per_point(screen, wide, high)
+    return (screen, wide, high, scale) if scale else (0, 0, 0, 1.0)
+
+
+def told_scale(screen: int) -> float | None:
+    """The pixels per point of the screen with this number, as macOS tells them to this process.
+    None where it does not."""
     mode = function("CoreGraphics", "CGDisplayCopyDisplayMode", c_void_p, c_uint32)(screen)
     if not mode:
-        return 0, 0, 0, 1.0
+        return None
     try:
         points = function("CoreGraphics", "CGDisplayModeGetWidth", c_size_t, c_void_p)(mode)
         pixels = function("CoreGraphics", "CGDisplayModeGetPixelWidth", c_size_t, c_void_p)(mode)
     finally:
         function("CoreGraphics", "CGDisplayModeRelease", None, c_void_p)(mode)
-    # The width and the height as the screen is shown: those of a turned screen are turned.
-    wide = function("CoreGraphics", "CGDisplayPixelsWide", c_size_t, c_uint32)(screen)
-    high = function("CoreGraphics", "CGDisplayPixelsHigh", c_size_t, c_uint32)(screen)
-    return screen, wide, high, pixels / points if points else 1.0
+    return pixels / points if points else 1.0
+
+
+_scales: dict[tuple[int, int, int], float] = {}
+"""What a new process was told of a screen, by its number, its width and its height."""
+
+
+def pixels_per_point(screen: int, wide: int, high: int) -> float | None:
+    """The pixels per point of a screen that is `wide` by `high` points. None where there is none.
+
+    macOS tells a process the modes of those screens alone that were there when it first asked for
+    one (seen on macOS 27.2). A recorder runs for days, and somebody can plug a screen in meanwhile.
+    So a new process is asked for such a one, once: where a feeder ends by itself, `_scales` is
+    emptied, because it sees the screens as they are and can have ended for another answer."""
+    scale = told_scale(screen)
+    if scale or not (screen and wide and high):
+        return scale
+    if (screen, wide, high) not in _scales:
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            _scales[screen, wide, high] = float(subprocess.run(
+                helper("macos", "scale", screen), env=helper_environment(dict(os.environ)),
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=20).stdout)
+    return _scales.get((screen, wide, high))
+
+
+class Display(NamedTuple):
+    """A screen as macOS has it, with what `screens.Screen` has."""
+
+    box: tuple[int, int, int, int]
+    """Its place in points. The upper left corner of the main screen is at zero."""
+    size: tuple[int, int]
+    main: bool
+    number: int
+    """By which macOS knows it."""
+
+
+class _Rectangle(ctypes.Structure):
+    _fields_ = [(name, c_double) for name in ("left", "top", "width", "height")]
+
+
+def displays() -> list[Display]:
+    """The screens that are on, the main one first. A screen that shows the same as another one is
+    none of its own. Empty where macOS names none, and `OSError` on another system."""
+    numbers, count = (c_uint32 * 32)(), c_uint32()
+    if function("CoreGraphics", "CGGetActiveDisplayList", c_int, c_uint32, c_void_p, c_void_p)(
+            len(numbers), numbers, ctypes.byref(count)):
+        return []
+    main, found = function("CoreGraphics", "CGMainDisplayID", c_uint32)(), []
+    for number in numbers[:count.value]:
+        if function("CoreGraphics", "CGDisplayMirrorsDisplay", c_uint32, c_uint32)(number):
+            continue
+        place = function("CoreGraphics", "CGDisplayBounds", _Rectangle, c_uint32)(number)
+        box = tuple(int(getattr(place, name)) for name, _ in _Rectangle._fields_)
+        scale = pixels_per_point(number, *box[2:])
+        if scale:
+            found.append(Display(box, recorded_size(*box[2:], scale), number == main, number))
+    return sorted(found, key=lambda one: (not one.main, one.box))
+
+
+def together(shown: Sequence[Display]) -> tuple[tuple[int, int], list[str]]:
+    """The size of the one picture of these screens, and a word for each that tells the application
+    where it lies in it: the number of the screen, then left, top, width and height of its place,
+    with commas between them. There is no word for a screen that is recorded alone. The application
+    then records the main one, and the picture is that screen's."""
+    whole = screens.arrange(shown, MOST)
+    return whole.size, [",".join(map(str, (one.number, *place)))
+                        for one, place in zip(shown, whole.places)] if len(shown) > 1 else []
 
 
 def screen_pixels() -> tuple[int, int]:
     """The main screen's width and height in its own pixels, in which `windows` tells the places."""
     _, wide, high, scale = main_screen()
     return round(wide * scale), round(high * scale)
+
+
+def recorded_boxes(cfg: dict) -> list[tuple[int, int, int, int]]:
+    """The places of the screens that a recorder with the settings `cfg` records, in the pixels of
+    the main one, as `windows` tells those of the windows."""
+    try:
+        shown = screens.recorded(Capture.every_screen(cfg), screens.chosen(cfg))
+    except (screens.Unknown, OSError):
+        shown = []
+    if not shown:
+        return [(0, 0, *screen_pixels())]
+    *_, scale = main_screen()
+    return [tuple(round(side * scale) for side in one.box) for one in shown]
 
 
 def windows(app: str) -> list[dict]:
@@ -308,11 +403,15 @@ class Capture(shared.Capture):
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
         self.app = app_program(cfg)
-        self.shape = (0, 0, 0)          # the screen's number, and the recording's width and height
+        self.shape = (0, 0, 0)          # the main screen's number, and the recording's size
+        self.there: list[Display] = []  # the screens of the last look at them
+        self.parts: list[str] = []      # what the application is told of several (`together`)
+        self.given: list[str] = []      # and what the feeder that runs was told
         self.consent = "unknown"
         self.microphone = "unknown"
         self.ask_at = 0.0
         self.knows_the_list = False     # whether the application does, by its last answer
+        self.knows_screens = False      # and whether it can record several
         self.users = calls.Handed.of_recorder(cfg["state_dir"])
 
     @classmethod
@@ -327,6 +426,17 @@ class Capture(shared.Capture):
             return "cut"
         known = state(app).get("leaves_out", 0)
         return "older" if not known else "apps" if known == 1 else "cut"
+
+    @classmethod
+    def every_screen(cls, cfg):
+        """As `leaves_out`, the application that this JobOS builds counts where there is none."""
+        app = app_program(cfg)
+        if os.path.exists(app) and not state(app).get("every_screen"):
+            raise screens.Unknown(ALONE)
+        there = displays()
+        if not there:
+            raise OSError("macOS names no screen that could be recorded")
+        return there
 
     def login(self):
         return session_state()
@@ -347,6 +457,7 @@ class Capture(shared.Capture):
             if (self.microphone == "granted") != (before == "granted"):
                 self.audio.renew = True     # a writer that does not run yet begins with the answer
             self.knows_the_list = "leaves_out" in answer
+            self.knows_screens = bool(answer.get("every_screen"))
         well = self.consent == "granted" and self.microphone == "granted"
         self.ask_at = clock() + (ASK_AGAIN_SECONDS if well else ASK_SECONDS)
 
@@ -371,7 +482,19 @@ class Capture(shared.Capture):
         screen, wide, high, scale = main_screen()
         if not wide or not high:
             return "no_session"
-        self.shape = (screen, *recorded_size(wide, high, scale))
+        self.shape, self.parts = (screen, *recorded_size(wide, high, scale)), []
+        try:
+            self.there = displays()
+        except OSError:
+            self.there = []             # and the main one is recorded, as main_screen has it
+        shown = screens.recorded(self.there, screens.chosen(self.cfg))
+        if self.knows_screens and len(shown) > 1:
+            size, self.parts = together(shown)
+            self.shape = (screen, *size)
+        if self.video.feeder and self.parts != self.given:
+            # A screen has come or gone, or the person has chosen anew. The next feeder begins in
+            # this pass. The one of a screen that is recorded alone sees another shape by itself.
+            self.video.stop()
         if self.consent != "granted":
             return "consent_needed"
         if self.microphone != "granted":
@@ -400,8 +523,11 @@ class Capture(shared.Capture):
     def feeder_command(self, writer="video"):
         # Only for an application that knows the words: an older one ends at once with them.
         front = ["front", Path(self.cfg["state_dir"], "front")] if self.knows_the_list else []
-        words = ["sound", self.app] if writer == "audio" else [
-            "screen", self.app, *self.shape[1:], self.cfg["fps"]]
+        if writer == "audio":
+            words = ["sound", self.app]
+        else:
+            self.given = self.parts
+            words = ["screen", self.app, *self.shape[1:], self.cfg["fps"], *self.parts]
         return helper("macos", *words, *front, python=self.cfg["python"])
 
     def set_environment(self, env):
@@ -417,6 +543,7 @@ class Capture(shared.Capture):
         the person's stop all the same (`stop_codes`). A stream that the person ended in the menu
         bar is a pause, which lasts until the person resumes the recording."""
         self.ask_at = 0.0
+        _scales.clear()
         if code == STOPPED:
             # Not while the screen is locked: a stream that ends then is not taken for the
             # person's choice.
@@ -433,7 +560,11 @@ class Capture(shared.Capture):
         if (segments and self.error.startswith("macOS gave no picture")
                 and segments[-1][2] >= self.video.started_at):
             self.error = report["error"] = ""
-        return dict(report, grabber="screencapturekit")
+        wanted = screens.chosen(self.cfg)
+        told = screens.told(self.there, wanted)
+        if told and wanted == screens.ALL and not self.knows_screens:
+            told = {"screens": {"recorded": 1, "says": ALONE}}
+        return dict(report, grabber="screencapturekit", **told)
 
 
 # -- the feeders ----------------------------------------------------------------------------------
@@ -535,6 +666,9 @@ def end(code):
 
 
 def main(argv):
+    if argv[0] == "scale":              # for `pixels_per_point`, which asks a new process
+        print(told_scale(int(argv[1])) or "", flush=True)
+        return 0
     # Asked to stop, end at once. The application's process watches this one, and stops its stream
     # and ends once this one is gone. Nobody waits for that.
     # An interrupt from the terminal reaches this process together with the recorder that
@@ -548,8 +682,12 @@ def main(argv):
         shared.interleave(sound.sides, out, clock)
         return 0
     app, (width, height, fps) = argv[1], map(int, argv[2:5])
+    parts = list(itertools.takewhile(lambda word: word != "front", argv[5:]))
 
     def same_screen():
+        if parts:
+            there = displays()
+            return not there or together(there) == ((width, height), parts)
         _, wide, high, scale = main_screen()
         return not wide or recorded_size(wide, high, scale) == (width, height)
 
