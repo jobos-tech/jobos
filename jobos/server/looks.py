@@ -674,7 +674,9 @@ class Looks:
     def given(self, db, task, at: float) -> None:
         """An agent has given the person the reply that is ready for this task, in the chat in which
         they began the work on it. No message brings them the same one: only the last look at a task
-        is told of, which this is, and none that was overtaken."""
+        is told of, which this is, and none that was overtaken. A look that they had asked for and
+        that nobody has begun is taken back, as by everything else that they do with a task."""
+        self.moved(db, task["id"], at)
         self._over(db, task, [task["id"]], at, "overtaken")
 
     def _over(self, db, first, tasks: list[int], at: float, how: str) -> int:

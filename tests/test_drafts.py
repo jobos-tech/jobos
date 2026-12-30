@@ -563,6 +563,18 @@ class WithoutAReply(RepliesCase):
         self.assertEqual((whole["state"], whole["draft"], whole["to_do"]),
                          ("ready", REPLY, "send the list"))
 
+    def test_the_replies_are_those_that_were_there_when_the_work_began(self):
+        """Another agent can store one a moment after it, of which nobody has told the person."""
+        task, real, within = self.filed(), drafts._to_send, []
+        self.settle(task)
+
+        def told(*given):
+            within.append(self.store._connection.in_transaction)
+            return real(*given)
+        with mock.patch.object(drafts, "_to_send", told):
+            self.settle(task, outcome="taken")
+        self.assertEqual(within, [True])
+
     def test_of_a_choice_each_reply_is_still_to_be_sent(self):
         task = self.filed()
         self.settle(task, text=None, choices=[{"label": "Thursday", "text": "Thursday, please."},

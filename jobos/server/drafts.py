@@ -322,8 +322,15 @@ def _found(store, job: str, number: int | str):
 def _hold(store, db, job: str, asked: dict) -> list:
     """The tasks of a request as they stand now, the one whose message is the oldest first, and
     behind them the one that is the same thing: the first two checks. A message leads what was
-    promised, wherever the request names it, and what speaks of a reply is for messages alone."""
-    found = sorted((_found(store, job, number) for number in asked["tasks"]), key=promises.order)
+    promised, wherever the request names it, and what speaks of a reply is for messages alone. The
+    work on a promise is the work on the message that it is part of, whose reply the agent was
+    given."""
+    found = [_found(store, job, number) for number in asked["tasks"]]
+    if asked["outcome"] == "taken":
+        found = [_found(store, job, number) for number in dict.fromkeys(
+            task["part_of"] or task["id"] if promises.is_one(task) else task["id"]
+            for task in found)]
+    found.sort(key=promises.order)
     promise = next(filter(promises.is_one, found), None)
     if promise is not None and asked["outcome"] in _OF_A_REPLY:
         raise Refused(409, "not_allowed", promises.no_message(promise))
@@ -579,13 +586,15 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
                 _store(store, db, asked, found, rows, loose, day, now)
             if here:
                 store.looks.in_a_chat(db, found[0], asked["tasks"], now)
+            # Read here, so that no reply is among them that is stored after this one was taken.
+            to_send = _to_send(store, job, found) if asked["outcome"] == "taken" else None
     except (_WentOn, Refused) as no:
         refused = no if isinstance(no, Refused) else _went_on(store, root, job, asked, by, no)
         store.looks.refused(job, asked["look"], refused.code)
         raise refused from None
     return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]],
             "left": left, "comes": store.looks.way(job, now) if here else None,
-            "to_send": _to_send(store, job, found) if asked["outcome"] == "taken" else None}
+            "to_send": to_send}
 
 
 def _to_send(store, job: str, found: list) -> list[dict] | None:

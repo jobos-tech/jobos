@@ -157,6 +157,22 @@ class WhereItGoes(Same):
         self.assertEqual(self.of(first, "state", "part_of"),
                          {"state": "new", "part_of": self.asked_for})
 
+    def test_the_work_on_a_promise_is_the_work_on_the_message_that_it_is_part_of(self):
+        """An agent that asks for the promise is given that message with its reply."""
+        self.settles(self.asked_for, outcome="reply")
+        self.joins(self.asked_for, self.number)
+        for named in ((self.number,), (self.number, self.asked_for)):
+            with self.subTest(named=named):
+                answer = self.settles(*named, outcome="taken")
+                self.assertEqual((answer["stored"], [one["task"] for one in answer["to_send"]]),
+                                 ([self.asked_for], [self.asked_for]))
+                self.assertEqual(self.of(self.number, "state", "part_of"),
+                                 {"state": "ready", "part_of": self.asked_for})
+        self.settles(self.asked_for, outcome="to_do", to_do="Send it.")
+        self.assertIsNone(self.settles(self.number, outcome="taken")["to_send"])
+        self.assertEqual([self.of(task, "state") for task in (self.asked_for, self.number)],
+                         [{"state": "working"}] * 2)
+
     def test_messages_that_are_parted_wait_for_an_agent_where_they_had_one_reply(self):
         """That was a reply to both. The task that leads keeps it."""
         newer = self.asks(90, chat=OTHER_CHAT)

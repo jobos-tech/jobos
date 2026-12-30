@@ -376,6 +376,16 @@ class SentBack(AskedCase):
                 self.assertEqual(self.given(look)["word"]["word"], self.WORD)
                 self.stores(look, task)
 
+    def test_the_work_on_the_reply_that_is_there_takes_back_a_look_that_nobody_began(self):
+        """Its reply would come behind that work, and no message would tell of it: the last look at
+        the task is then the one that says that the person has the reply."""
+        task = self.ready()
+        self.clock.now += looks.NUMBERS.asked + 1
+        self.assertEqual(self.ask_for(task, self.WORD)["state"], "ready", "nobody asks for work")
+        self.assertEqual(self.settle(task, outcome="taken")["to_send"][0]["text"], REPLY)
+        self.assertEqual(self.rows("why", "how"), [("asked", "overtaken"), ("chat", "overtaken")])
+        self.assertIsNone(self.next())
+
     def test_a_word_without_a_reply_is_refused(self):
         never, sent = self.one(), self.ready(chat=OTHER_CHAT)
         self.sends(REPLY, chat=OTHER_CHAT)
