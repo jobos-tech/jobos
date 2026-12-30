@@ -354,6 +354,9 @@ _STEPS = {
         # The newest message that the writer of a draft was given. Of the earlier ones nobody knows.
         "ALTER TABLE drafts ADD COLUMN read TEXT NOT NULL DEFAULT ''",
     ],
+    # The looks of an agent, whose table is new. A JobOS that does not know them would take back no
+    # look that is over, and its tasks would stay with an agent for good.
+    15: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
