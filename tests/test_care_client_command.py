@@ -620,9 +620,10 @@ class TheQuestion(Deletes):
         self.assertEqual(self.question, (
             f"This deletes what this computer recorded from {self.at(FIRST)} to now: 6 "
             "recordings here (12.0 KB), and on its server (Acme Ltd) the recordings of that time, "
-            "the words read from them, the transcripts of the meetings in it and what the agent "
-            "wrote about those meetings. Where enough of a meeting is left, it has a new "
-            f"transcript with the words of the recordings that are left. {WHOLE}"
+            "the words read from them, the transcripts of the meetings in it, what the agent wrote "
+            "about those meetings, and the hours of that time in the pieces of work. Where enough "
+            "of a meeting is left, it has a new transcript with the words of the recordings that "
+            f"are left. {WHOLE}"
             f"What is deleted here reaches from {self.at(T0 + 300)} to {self.at(NOW - 1)}, and "
             f"what is deleted on the server can reach from {self.at(T0 + 300)} to now. "
             "It cannot be undone. Go on? [y/N] "))

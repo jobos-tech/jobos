@@ -446,12 +446,12 @@ jobos client delete --day 2026-03-14
 ```
 
 This deletes what the computer recorded, on the computer and on its server, with the words of the
-screens and the transcripts, the records and the statements of the meetings, and shows and asks in
-the same way. A video file that the server had built of one of these recordings goes too, and the
-answer has their number. The file that is being written goes as well: recording pauses for some
-seconds until the recorder has closed it, and then goes on. A pause of your own stays. Recordings
-that were set aside because the computer was paired anew go too, and the question names their job
-where it is known.
+screens and the transcripts, the records and the statements of the meetings, and the hours of that
+time in the pieces of work. It shows and asks in the same way. A video file that the server had
+built of one of these recordings goes too, and the answer has their number. The file that is being
+written goes as well: recording pauses for some seconds until the recorder has closed it, and then
+goes on. A pause of your own stays. Recordings that were set aside because the computer was paired
+anew go too, and the question names their job where it is known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold
 some of it, because each of those is deleted as a whole. A computer does not know which recordings

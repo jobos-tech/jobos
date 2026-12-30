@@ -421,9 +421,10 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
             f"{here}" + (
                 ". This computer is not paired, so no server is asked." if known is None else
                 f", and on its server ({_job(known)}) the recordings of that time, the words "
-                "read from them, the transcripts of the meetings in it and what the agent wrote "
-                "about those meetings. Where enough of a meeting is left, it has a new transcript "
-                "with the words of the recordings that are left.")]
+                "read from them, the transcripts of the meetings in it, what the agent wrote "
+                "about those meetings, and the hours of that time in the pieces of work. Where "
+                "enough of a meeting is left, it has a new transcript with the words of the "
+                "recordings that are left.")]
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
