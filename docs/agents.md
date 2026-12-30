@@ -323,9 +323,9 @@ of work ([Having your agent name it](work.md#having-your-agent-name-it)). The le
 in their answers come from the server: the agent calls a stretch by the time at which it begins, and
 is told to hand the list on as it stands. What you have named without an agent the server lets no
 agent change. Of the scheduled jobs of the agent only the daily pass can name anything, and only
-where you have set that. Every other run gets the list of a day without the words of its screens,
-and the server refuses its names. A chat where Hermes cannot say whether a job is running counts as
-such a run.
+where you have set that. Every other run gets the list of a day, in which time without a name has
+the title of a window and nothing else that stood on the screens, and the server refuses its names.
+A chat where Hermes cannot say whether a job is running counts as such a run.
 
 ### The record of each meeting
 
