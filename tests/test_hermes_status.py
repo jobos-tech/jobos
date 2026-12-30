@@ -186,9 +186,10 @@ class DoesNotWork(Status):
         with mock.patch.object(hermes, "shut", lambda agent: "Permission denied"):
             self.assertEqual(self.status(code=1), [
                 f"The Hermes agent at {self.root} cannot be looked into: Permission denied."])
-        with mock.patch.object(hermes.Hermes, "home", lambda self: hermes.Path("/another")):
+        another = hermes.Path("/another")
+        with mock.patch.object(hermes.Hermes, "home", lambda self: another):
             self.assertEqual(self.status(code=1), [
-                "`hermes -p default` speaks for the agent at /another and not for the one at "
+                f"`hermes -p default` speaks for the agent at {another} and not for the one at "
                 f"{self.root}."])
 
     def test_an_agent_whose_home_is_gone(self):
