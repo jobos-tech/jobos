@@ -253,6 +253,29 @@ class OfFilesThatFfmpegCuts(Asked):
         self.assertFalse(self.request.exists())
         self.assertEqual(self.asked, [[270]])
 
+    def test_a_film_left_to_that_end_for_a_question_is_sent_as_soon_as_the_next_one_is_there(self):
+        """The upload loop would find it at its next pass alone, up to fifteen seconds later. The
+        recorder can also meet the question when that film is over and the next one runs already."""
+        for asked_at, begins in ((290, 301), (299.75, 300)):
+            with self.subTest(asked_at=asked_at):
+                self.setUp()
+                self.t = T0 + 270.0
+                self.one_pass()
+                self.grows(270)
+                self.rests(asked_at - 270)
+
+                def cut(begins=begins):      # which ffmpeg makes by itself
+                    if self.t >= T0 + begins:
+                        self.grows(begins)
+
+                self.t = T0 + asked_at
+                self.asks(S.QUESTION)
+                self.assertEqual(self.rests(begins + 1.5 - asked_at, cut), [])
+                self.assertEqual(self.asked, [[270]])
+                self.assertFalse(self.request.exists())
+                self.assertEqual(self.rests(60, cut), [], "the next one is not closed for it")
+                self.assertEqual(self.asked, [[270]], "nor is it sent for twice")
+
     def test_a_pause_closes_the_film_as_well(self):
         self.one_pass()
         self.grows(40)

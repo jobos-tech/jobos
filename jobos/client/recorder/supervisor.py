@@ -2096,13 +2096,14 @@ class Ring:
     def close_on_request(self) -> bool:
         """Follow a request to close the film before the end of its period (`ask_for_the_film`):
         once the film that runs has `SHORTEST_SECONDS`, both writers are to begin a new file.
-        Returns whether they are, which is for the next pass to do.
+        Returns whether the next pass is to come at once. It has them begun, or it asks for the
+        film that is over (`ask`).
 
         The seconds count from the first picture where that came after the request, and otherwise
         from the second in the name of the film. What closes the film before that has done what was
         asked for: a pause, or the end of its period. Close to that end the film is left to it,
         because files that ffmpeg names could get one name there (`Writer.may_overlap`). A film
-        that began after a question is not closed for it.
+        that began after a question is not closed for it: the one before it has what was asked for.
 
         The request goes with the film, and one that is too old goes without. Where it cannot be
         removed it is known by its word."""
@@ -2138,15 +2139,18 @@ class Ring:
         self.request_done = word
         with contextlib.suppress(OSError):
             files.remove(path)
-        if old or answered:
+        if old:
             return False
+        if answered and not closed:
+            film = max((before for found, _size, _mtime in listing.segments(writer.prefix)
+                        if (before := os.path.basename(found)) < name), default=None)
         self.closed_early = film
-        if not closed:
+        if not (closed or answered):
             log(self.logfh, f"a new file of each, because {why}")
             for writer in self.writers:
                 # The sound can have begun its file a moment ago, whose name the next one would get.
                 writer.cut = (writer.began(listing) or t) < int(t)
-        return not closed
+        return film is not None
 
     def rest(self, seconds: float) -> None:
         """Wait for the next pass, or until the process is told to end, and look in the meantime who
