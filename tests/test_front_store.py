@@ -31,8 +31,8 @@ class Taking(front_case.Case):
                           for start, end, title in self.kept()],
                          [(0, 130.4, S), (130.4, 191, None), (191, 300.2, M)])
         [row, left_out, _] = self.store._all("SELECT * FROM front ORDER BY start")
-        self.assertEqual(tuple(row)[3:], SHEET)
-        self.assertEqual((left_out["client"], *tuple(left_out)[3:]), (self.client.id, *OUT))
+        self.assertEqual(tuple(row)[3:], (*SHEET, T0))
+        self.assertEqual((left_out["client"], *tuple(left_out)[3:]), (self.client.id, *OUT, T0))
 
     def test_the_same_stretches_twice_change_nothing(self):
         first = self.log((0, SHEET), (130, MAIL), end=302)
@@ -50,7 +50,7 @@ class Taking(front_case.Case):
         self.take(self.log((0, SHEET), (100, MAIL), (200, NOTES)))
         self.take(self.log((150, NOTES), start=100, end=200))
         self.assertEqual(self.kept(), [(0, 100, S), (150, 200, N), (200, 300, N)])
-        self.take(self.log())
+        self.take(self.log(start=100, end=200), self.log())
         self.assertEqual(self.kept(), [])
 
     def test_a_window_that_reaches_out_of_a_stretch_is_cut_at_its_edges(self):
@@ -70,6 +70,50 @@ class Taking(front_case.Case):
                 self.take(self.log(end=300), self.log(start=300, end=600))
                 self.take(*order)
                 self.assertEqual(self.kept(), [(0, 300, S), (300, 600, M)])
+
+    def test_also_where_the_earlier_one_comes_later_or_a_second_time(self):
+        """The later one counts from its beginning on, before its first window as well, of which
+        nobody knows what was in front. And it does so where a part of it was deleted since."""
+        first = self.log((0, SHEET), end=309)
+        for came, window, title in ((300, MAIL, M), (304, OUT, None)):
+            second = self.log((came, window), start=300, end=600)
+            for number, order in enumerate(((first, second), (second, first),
+                                            (first, second, first))):
+                with self.subTest(came=came, order=number):
+                    client = self.paired(f"computer {came} {number}")
+                    for stretch in order:
+                        self.take(stretch, client=client)
+                    self.assertEqual(self.kept(client), [(0, 300, S), (came, 600, title)])
+            with self.store.transaction() as db:
+                self.store.front.take_out(db, client.id, T0 + 305, T0 + 306)
+            self.take(first, client=client)
+            self.assertEqual(self.kept(client),
+                             [(0, 300, S), (came, 305, title), (306, 600, title)])
+
+    def test_what_is_kept_is_the_same_in_whatever_order_files_come(self):
+        """Each second has what the last begun file says of it that goes over it."""
+        rng = random.Random(4)
+        for number in range(60):
+            begun = rng.sample(range(0, 600, 5), 7)
+            made = [self.log(*((start + at, rng.choice((SHEET, MAIL, NOTES, OUT)))
+                               for at in [rng.choice((0, 3)), *sorted(rng.sample(range(4, 90), 3))]
+                               ), start=start, end=start + rng.choice((20, 100, 307)))
+                    for start in begun]
+            wanted = {}
+            for stretch in sorted(made, key=lambda one: one.first):
+                for second in range(int(stretch.first - T0), int(stretch.last - T0)):
+                    there = [window for at, *window in stretch.rows if at <= T0 + second]
+                    wanted[second] = there[-1][2] if there else "nothing"
+            for order in range(3):
+                rng.shuffle(made)
+                client = self.paired(f"computer {number} {order}")
+                for stretch in made:
+                    self.take(stretch, client=client)
+                found = {second: title for begins, ends, title in self.kept(client)
+                         for second in range(int(begins), int(ends))}
+                with self.subTest(files=made):
+                    self.assertEqual(found, {second: title for second, title in wanted.items()
+                                             if title != "nothing"})
 
     def test_a_window_for_which_no_time_is_left_is_not_kept(self):
         """One that another took the place of in the same moment, one that came as the log ended,
@@ -134,32 +178,35 @@ class Taking(front_case.Case):
         self.assertEqual(self.kept(), [(0, 300, S)])
 
     def test_whatever_is_taken_and_taken_out_each_second_has_what_was_said_of_it_last(self):
-        """Held against a list with an entry for each second, over many random stretches."""
+        """Held against a list with an entry for each second, over many random stretches. Of a
+        second that a later begun one goes over nothing is said by an earlier one."""
         rng = random.Random(7)
         windows = [SHEET, MAIL, NOTES, OUT]
-        for _ in range(4):
-            seconds: list = [None] * 1500
-            self.take(*(self.log(start=start, end=start + 300) for start in range(0, 1800, 300)))
+        for number in range(4):
+            client, seconds = self.paired(f"computer {number}"), [None] * 1500
             for _ in range(40):
                 first = rng.randrange(1200)
                 last = min(first + rng.randrange(1, 300), (first // P + 1) * P)
                 rows = [(rng.randrange(first, last), rng.choice(windows))
                         for _ in range(rng.randrange(5))]
-                seconds[first:last] = [None] * (last - first)
                 if rng.random() < 0.3:
+                    seconds[first:last] = [None] * (last - first)
                     with self.store.transaction() as db:
-                        self.store.front.take_out(db, self.client.id, T0 + first, T0 + last)
+                        self.store.front.take_out(db, client.id, T0 + first, T0 + last)
                     continue
-                self.take(self.log(*rows, start=first, end=last))
-                for at, window in rows:
-                    seconds[at:last] = [window] * (last - at)
+                self.take(self.log(*rows, start=first, end=last), client=client)
+                until = {begun: second + 1 for second, one in enumerate(seconds) if one
+                         for *_, begun in [one] if first < begun < last}
+                for second in range(first, last):
+                    if not any(begun <= second < ends for begun, ends in until.items()):
+                        said = [window for at, window in rows if at <= second]
+                        seconds[second] = (*said[-1], first) if said else None
             found: list = [None] * 1500
-            kept = self.store._all("SELECT * FROM front ORDER BY start")
-            for row in kept:
+            for row in self.store._all("SELECT * FROM front WHERE client = ?", (client.id,)):
                 begins, ends = int(row["start"] - T0), int(row["until"] - T0)
                 self.assertLess(begins, ends)
                 self.assertEqual(found[begins:ends], [None] * (ends - begins), "two at one time")
-                found[begins:ends] = [tuple(row)[3:]] * (ends - begins)
+                found[begins:ends] = [(*tuple(row)[3:6], row["begun"] - T0)] * (ends - begins)
             self.assertEqual(found, seconds)
 
 
@@ -331,7 +378,7 @@ class TheRecordsForm(unittest.TestCase):
         columns, refers, indexes = wanted = self.layout(new)
         self.assertEqual([column[1:4] for column in columns], [
             ("client", "TEXT", 1), ("start", "REAL", 1), ("until", "REAL", 1), ("app", "TEXT", 0),
-            ("name", "TEXT", 0), ("title", "TEXT", 0)])
+            ("name", "TEXT", 0), ("title", "TEXT", 0), ("begun", "REAL", 1)])
         self.assertEqual([one[2:5] for one in refers], [("clients", "client", "id")])
         self.assertIn("front_by_start", [name for name, _ in indexes])
         for number in range(1, store_module.SCHEMA):

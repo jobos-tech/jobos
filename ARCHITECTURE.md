@@ -2376,11 +2376,13 @@ the computer keeps titles. While something was open that is not recorded, the ro
 none of the three. A stretch that names something of what was left out is not taken.
 
 What a stretch says takes the place of all that was kept of its time. So a request that is sent
-again changes nothing, and of the seconds that two files share the later file tells. No two windows
-of a computer are in front at the same moment, also where its clock was set back. A stretch counts
-for 310 seconds at the most, as long as a recording can be: a computer that slept writes in the file
-that it had open once more when it wakes. It is not cut by the end of the period in which it begins,
-because a file that was begun a moment before its period would lose nearly all that it says.
+again changes nothing. Of the seconds that two files share, the one that was begun later tells, from
+its beginning on, also where it came first or the other one comes a second time. So a row has when
+its file was begun (`begun`). No two windows of a computer are in front at the same moment, also
+where its clock was set back. A stretch counts for 310 seconds at the most, as long as a recording
+can be: a computer that slept writes in the file that it had open once more when it wakes. It is not
+cut by the end of the period in which it begins, because a file that was begun a moment before its
+period would lose nearly all that it says.
 
 The log has a request of its own because it fits no other. Of the reports of a computer the server
 keeps the last one alone, so what a minute without a connection had noted would be lost in there,

@@ -371,9 +371,9 @@ until the moment of the next row, and the last one until `to`.
 
 The server puts what a stretch says in the place of all that it had of this client and that time, so
 a request that is sent twice changes nothing. Of the seconds that two stretches share, the one that
-began later tells. A stretch counts for 310 seconds at the most, as long as a recording can be: a
-computer that slept writes in the file that it had open once more when it wakes. Of each text the
-first 300 characters are kept.
+began later tells, in whatever order they come. A stretch counts for 310 seconds at the most, as
+long as a recording can be: a computer that slept writes in the file that it had open once more when
+it wakes. Of each text the first 300 characters are kept.
 
 Of two times the server keeps nothing, and a stretch of them counts as taken all the same:
 

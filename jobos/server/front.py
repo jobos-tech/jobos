@@ -4,7 +4,8 @@ A recorded computer notes each window that comes to the front: the moment, the a
 title. It writes this log in files, one for each period as for its recordings. What one file says is
 a *stretch* here. The table `front` has a row for each window of it, from the moment at which the
 window came until the next one came or the stretch ended. No two rows of a pairing hold the same
-moment, and a time of which nobody noted anything has no row.
+moment, and a time of which nobody noted anything has no row. A row also has when its file was
+begun, because the file that was begun last tells of a moment, in whatever order they come.
 
 While something was open that is not recorded, the log says so and not what it was. Such a row has
 no application, no name and no title.
@@ -59,12 +60,14 @@ CREATE TABLE IF NOT EXISTS front (
     app    TEXT,        -- as the computer's system calls it, NULL for a time that was left out
     name   TEXT,        -- as a person calls it
     title  TEXT,        -- NULL where the computer keeps no titles
+    begun  REAL NOT NULL,   -- when the file of the log was begun that says this
     PRIMARY KEY (client, start)
 );
 CREATE INDEX IF NOT EXISTS front_by_start ON front (start);
 """
 
-_PUT = "INSERT INTO front (client, start, until, app, name, title) VALUES (?, ?, ?, ?, ?, ?)"
+_PUT = ("INSERT INTO front (client, start, until, app, name, title, begun) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)")
 
 TITLES = ("SELECT start, client, title FROM front WHERE title IS NOT NULL "
           "AND (start, client) < (?, ?) ORDER BY start DESC, client DESC LIMIT ?")
@@ -236,17 +239,18 @@ class Front:
 
     def take(self, client: str, stretches: Iterable[Stretch], keep_days: int = 0) -> None:
         """Keep what these stretches of a pairing say, in the place of all that was kept of their
-        time. To take the same ones a second time changes nothing.
+        time and was begun no later than they were. To take the same ones a second time changes
+        nothing.
 
         Two times are passed over without a word: what lies around a stretch that was deleted
         (`deletion.passed_over`), and what is past `keep_days` (`expire`). What is kept of them
         stays as it is. The deletions are asked for in the transaction that writes the rows, so a
         deletion either is there by then, or finds the rows and takes them out.
 
-        Two files of a computer can share the seconds in which the later one was begun. They are
-        taken in the order in which they begin, so what the later one says of these counts. So it
-        is within a file whose computer had its clock set back: from the moment on that a window
-        names, what was noted before it does not count.
+        Two files of a computer can share the seconds in which the later one was begun. What the
+        later one says of these counts, from its beginning on, also where it came first
+        (`_begun_later`). So it is within a file whose computer had its clock set back: from the
+        moment on that a window names, what was noted before it does not count.
 
         A stretch counts for `REACH` at the most. A computer that slept writes in the file that it
         had open once more when it wakes, and the window that was in front as it fell asleep was
@@ -267,13 +271,23 @@ class Front:
         with self._store.transaction() as db:
             passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
             for first, last, rows in taken:
-                for begins, ends in without(first, last, passed):
+                later = self._begun_later(db, client, first, last)
+                for begins, ends in without(first, last, [*passed, *later]):
                     self.take_out(db, client, begins, ends)
                     for at, *window in reversed(rows):
                         start = max(at, begins)
                         if start < ends:
-                            db.execute(_PUT, (client, start, ends, *window))
+                            db.execute(_PUT, (client, start, ends, *window, first))
                             ends = start
+
+    def _begun_later(self, db: sqlite3.Connection, client: str, first: float,
+                     last: float) -> list[tuple[float, float]]:
+        """The times of which the files tell that are kept of a pairing and were begun after `first`
+        and before `last`. Each goes from the beginning of its file, which can lie before the first
+        window of it, to the end of the last one that is left. Some can lie behind `last`."""
+        return [tuple(row) for row in db.execute(
+            "SELECT begun, MAX(until) FROM front WHERE client = ? AND start > ? AND start < ? "
+            "AND begun > ? GROUP BY begun", (client, first, last + REACH, first))]
 
     def expire(self, keep_days: int) -> int:
         """Delete every row that is past `keep_days`: its window came longer ago than that many
@@ -292,12 +306,12 @@ class Front:
                          (*its, first, last)).fetchall()
         gone = db.execute(f"DELETE FROM front WHERE {there}", its).rowcount
         secret = self._store.variables.secret(client) if cut else []
-        for _, start, until, app, name, title in cut:
+        for _, start, until, app, name, title, begun in cut:
             # The later part has another beginning, and `Texts.renew` can have been there already.
             title = _cleaned(title, secret)
             for begins, ends in ((start, first), (last, until)):
                 if begins < ends:
-                    db.execute(_PUT, (client, begins, ends, app, name, title))
+                    db.execute(_PUT, (client, begins, ends, app, name, title, begun))
         return gone
 
     def renewed(self, row: sqlite3.Row, secret: Collection[str]) -> bool:
@@ -317,9 +331,9 @@ class Front:
         with `client`, `start`, `until`, `app`, `name`, `title` and `left_out`. One that stayed in
         front over the end of a file of the log is one window (`joined`). Whether a pairing exists,
         and of which job it is, is for the caller to know."""
-        return joined(cut(({**dict(row), "left_out": row["app"] is None}
-                           for row in self._rows("*", clients, start, end)), start, end),
-                      "app", "name", "title")
+        rows = self._rows("client, start, until, app, name, title", clients, start, end)
+        return joined(cut(({**dict(row), "left_out": row["app"] is None} for row in rows),
+                          start, end), "app", "name", "title")
 
     def noted(self, clients: Collection[str], start: float,
               end: float) -> list[tuple[float, float]]:

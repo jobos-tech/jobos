@@ -124,10 +124,11 @@ class InAnApplication(Case):
         self.assertEqual(self.found("one", app="calc"), [])
 
     def test_the_first_picture_of_a_recording_is_of_the_first_window_of_its_log(self):
-        self.shown(T0, (0, "one"), ended=T0 + 300)
         for begins, found in ((0.7, [(0.7, 300)]), (1.2, [])):
-            self.take(self.log((begins, SHEET), start=begins, end=300), self.log(end=begins))
-            self.assertEqual(self.found("one", app="calc"), found)
+            self.studio = self.client = self.paired(f"studio {begins}")
+            self.shown(T0, (0, "one"), ended=T0 + 300)
+            self.take(self.log((begins, SHEET), start=begins, end=300))
+            self.assertEqual(self.found("one", app="calc", clients=[self.client.id]), found)
 
     def test_a_time_without_a_log_has_no_application(self):
         self.shown(T0, (0, "one"), (60, "one"), (120, "one"), ended=T0 + 180)
