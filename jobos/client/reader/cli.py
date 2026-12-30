@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from jobos import paths
+from jobos import paths, replies_place
 from jobos.client import describe, pairing
 from jobos.client.reader import run, teams
 from jobos.client.reader.browser import BrowserError, ChromeUse
@@ -68,7 +68,8 @@ def _browser(dirs: paths.Dirs) -> ChromeUse:
 
 def _on(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
-    if pairing.load(dirs) is None:
+    known = pairing.load(dirs)
+    if known is None:
         print("jobos: this computer is not paired, so there is no server for what the reader "
               "reads. Pair it with: jobos client join SERVER CODE", file=sys.stderr)
         return 1
@@ -97,6 +98,7 @@ def _on(args: argparse.Namespace) -> int:
     if found["error"]:
         print(f"The reader cannot work yet: {found['message']}\n"
               "`jobos client reader check` looks again.")
+    replies_place.offer(dirs, known)
     return 0
 
 
