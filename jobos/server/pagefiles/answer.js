@@ -4,7 +4,8 @@
    wrote there. Of its Markdown the page shows paragraphs, lists, bold words and code. Everything
    else stands there as the signs that it is, an address among them, and leads nowhere. One form
    becomes a link: that of a time to the same time of a day, as in [10:17](jobos:2026-03-14T10:17),
-   which the agent is asked to use (`jobos.hermes_plugin.section`). */
+   which the agent is asked to use (`jobos.hermes_plugin.section`). An agent that was asked for the
+   very moment writes its seconds into the brackets, so these may stand there too. */
 
 import { make } from "./common.js";
 import { read, when } from "./clock.js";
@@ -16,8 +17,8 @@ const FENCE = /^\s*\x60{3}/;
 
 /* What has a form of its own within a line: code between two backticks (60 in hexadecimal), bold
    words, and what may be a moment. */
-const WITHIN = /(\x60[^\x60]+\x60|\*\*[^*]+\*\*|\[\d\d:\d\d\]\(jobos:[\dT:-]{16}\))/;
-const MOMENT_OF = /^\[(\d\d:\d\d)\]\(jobos:(\d{4}-\d\d-\d\d)T\1\)$/;
+const WITHIN = /(\x60[^\x60]+\x60|\*\*[^*]+\*\*|\[[\d:]{5,8}\]\(jobos:[\dT:-]{16,19}\))/;
+const MOMENT_OF = /^\[(\d\d:\d\d)(:\d\d)?\]\(jobos:(\d{4}-\d\d-\d\d)T\1(?:\2)?\)$/;
 
 /* The elements of an answer. Lines that follow one another are one paragraph, in which each stays a
    line, and items that do are one list. An item that stands further in is marked as one. `linked`
@@ -80,11 +81,12 @@ function within(element, line, linked) {
 /* The link to a moment by the clock of the job. Signs that name no time of a day stay signs. */
 function moment(piece, linked) {
   const found = MOMENT_OF.exec(piece);
-  const at = found ? read(found[2], found[1])[0] : undefined;
+  const says = found ? found[1] + (found[2] || "") : "";
+  const at = found ? read(found[3], says)[0] : undefined;
   if (at === undefined) {
     return piece;
   }
-  const link = make("a", "", found[1]);
+  const link = make("a", "", says);
   link.href = linked(at);
   link.title = when(at);
   return link;

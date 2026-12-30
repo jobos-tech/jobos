@@ -47,7 +47,8 @@ It was short.
 
   <i>stays</i>
 ```
-[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) [now](jobos:2026-03-13T20:17)"""
+[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) [now](jobos:2026-03-13T20:17)
+[20:17:05](jobos:2026-03-13T20:17) [20:17:05](jobos:2026-03-13T20:17:06)"""
 
 
 class Played(asking.Asking):
@@ -288,17 +289,17 @@ class Asked(Asks):
             ["ol", "seventh", 7, "auto"],
             ["pre", f"**code** {LINK}\n\n  <i>stays</i>", 0, "auto"],
             ["p", "[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) "
-                  "[now](jobos:2026-03-13T20:17)", 0, "auto"]])
+                  "[now](jobos:2026-03-13T20:17)\n20:17:05 "
+                  "[20:17:05](jobos:2026-03-13T20:17:06)", 0, "auto"]])
         self.assertEqual(self.seen["bold"], ["one call", "20:17"])
         self.assertEqual(self.seen["code"], ["pilot.txt", f"**code** {LINK}\n\n  <i>stays</i>"])
         self.assertEqual(self.seen["deeper"], ["further in"])
         self.assertEqual(self.seen["markup"], 0)
 
     def test_a_moment_is_a_link_to_the_timeline_and_nothing_else_is_one(self):
-        self.assertEqual([(text, titled) for text, _, titled in self.seen["links"]],
-                         [("20:17", True)] * 2)
-        for _, address, _ in self.seen["links"]:
-            self.assertEqual(address, f"#job=acme&view=timeline&at={AT}")
+        self.assertEqual(self.seen["links"], [
+            [text, f"#job=acme&view=timeline&at={at}", True]
+            for text, at in (("20:17", AT), ("20:17", AT), ("20:17:05", AT + 5))])
 
     def test_the_link_leads_to_that_moment_on_the_computer_that_recorded_it(self):
         moment, at, client = self.seen["moment"]
