@@ -98,6 +98,9 @@ For the owner, with the owner token and from this computer only:
                                               what stood on the screens in a stretch of time, in
                                               one text
     GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
+    POST /v1/owner/jobs/<job>/now             have what is recorded at this moment sent and read,
+                                              and wait for it; the answer says up to when it is
+                                              there (`jobos.server.present`)
     GET  /v1/owner/jobs/<job>/front?start=...&end=...
                                               which windows were in front of the recorded computers
                                               in a stretch of time; `app` narrows them to the
@@ -284,6 +287,7 @@ from jobos.server import work_api
 from jobos.server import reads_api
 from jobos.server import front_api
 from jobos.server import asking
+from jobos.server import present
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -325,17 +329,17 @@ _STATUS = {
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
           downloads.owner, work_api.owner, reads_api.owner, looks_api.owner, front_api.owner,
-          asking.owner)
+          asking.owner, present.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
 took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
 its memory, for the meetings whose record is due, for its downloads, for what its days went to, for
 what its agents have read, for the looks of its agents at its chats, for the windows that were in
-front, and for the questions to its agent on the page. Each takes the handler, the method, the path
-and the query of a request that was let through. It gives the status and the body of the answer, or
-None for a request that is not its own, and the first answer holds. A refusal is raised, as
-`Refused` where the module has no error of its own."""
+front, for the questions to its agent on the page, and for what was recorded in the last minutes.
+Each takes the handler, the method, the path and the query of a request that was let through. It
+gives the status and the body of the answer, or None for a request that is not its own, and the
+first answer holds. A refusal is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -514,6 +518,8 @@ class Service:
                 return self._turn_away(client, name, total, end)
             if parsed[0] == ring.AUDIO and self.sound_arrived is not None:
                 self.sound_arrived()
+            if parsed[0] == ring.VIDEO and self.film_arrived is not None:
+                self.film_arrived()
             # An upload of other bytes is one of the file as it was before it changed. Its client
             # does not go on with it, because it asks by the digest that the file has now. Whoever
             # still sends one is told `out_of_step` and begins it again. The recording is held,
@@ -656,6 +662,12 @@ class Service:
     sound_arrived: Callable[[], None] | None = None
     """What is called when a sound file has arrived and the records have its row, which `run.serve`
     gives the service: it wakes the pass for meetings, and returns at once."""
+
+    film_arrived: Callable[[], None] | None = None
+    """The same for a film: it wakes the pass that reads the words on the screens."""
+
+    present: present.Present | None = None
+    """What answers for the last minutes, which `run.serve` gives the service."""
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:

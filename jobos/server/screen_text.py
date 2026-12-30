@@ -57,6 +57,10 @@ WINDOW = 200
 PAGE = 2000
 """How many recordings are listed for each time that the lock of the records is held."""
 
+LATELY = 40
+"""How many recordings `Texts.lately` gives: more than begin in a quarter of an hour, also where one
+is closed every minute because somebody asks (`jobos.server.present`)."""
+
 MOVED = 12
 """By how many pixels each side of a line's box may differ between two pictures in which it is taken
 for the same line. Two pictures of a screen that stands still differ by some, and that is also the
@@ -317,6 +321,17 @@ class Texts:
         return [{"name": row["name"], "start": row["start"], "end": _end(row),
                  "state": _stands(row)[0], "has": bool(row["has"])} for row in rows]
 
+    def lately(self, client: str) -> list[dict]:
+        """The last `LATELY` picture recordings of a pairing, the newest first: each with `name`,
+        `start`, `end` and `waits`, whether the first go at it is still to come or under way."""
+        rows = self._all(
+            "SELECT s.name, s.start, s.ended, COALESCE(t.go, 1) = 1 AS waits "
+            f"FROM segments s {_JOINED} WHERE s.client = ? AND s.name > ? AND s.name < ? "
+            "ORDER BY s.name DESC LIMIT ?",
+            [client, f"{ring.VIDEO}-", f"{ring.VIDEO}.", LATELY])      # as in `window`
+        return [{"name": row["name"], "start": row["start"], "end": _end(row),
+                 "waits": bool(row["waits"])} for row in rows]
+
     def recording(self, client: str, name: str) -> dict | None:
         """What is kept of one recording, opened after the records' lock is given back. None where
         nothing is kept of it, or not any more.
@@ -442,24 +457,27 @@ class Texts:
                        (_KEY, json.dumps(now)))
         return True
 
-    def due(self, go: int, back_days: int, keep_days: int = 0,
-            skipped: Collection[str] = ()) -> dict | None:
+    def due(self, go: int, back_days: int, keep_days: int = 0, skipped: Collection[str] = (),
+            before: Collection[tuple[str, str]] = ()) -> dict | None:
         """The newest picture recording that waits for this go, 1 or 2: of every job, but of none
-        of the pairings in `skipped`. None where none waits.
+        of the pairings in `skipped`. None where none waits. One of those in `before`, each a
+        pairing's identifier and the name of a recording, goes before all others.
 
         It is one that began in the last `back_days` days, is not past `keep_days` (`write`), has
         its file and was not given up. It is given with `client`, `name`, `job`, `start`, `ended`,
         `sha256` and `chosen`: the pictures that wait for this go, each as `[at, from, to]` in
         thousandths of a second from its start, or None where the choice is still to be made.
         """
+        first = f"(s.client, s.name) IN (VALUES {', '.join(['(?, ?)'] * len(before))}) DESC, "
         # Asked job by job, the index of the recordings by job and start leads to the last days.
         row = self._one(
             "SELECT s.client, s.name, s.job, s.start, s.ended, s.sha256, t.seen "
             "FROM jobs j CROSS JOIN segments s ON s.job = j.slug AND s.start >= ? "
             f"{_JOINED} WHERE s.track = ? AND s.pruned_at IS NULL AND COALESCE(t.go, 1) = ? "
             f"AND s.client NOT IN ({_marks(skipped)}) "
-            "ORDER BY s.start DESC, s.client, s.name LIMIT 1",
-            [max(self._ago(back_days), self._ago(keep_days)), ring.VIDEO, go, *skipped])
+            f"ORDER BY {first if before else ''}s.start DESC, s.client, s.name LIMIT 1",
+            [max(self._ago(back_days), self._ago(keep_days)), ring.VIDEO, go, *skipped,
+             *(value for one in before for value in one)])
         if row is None:
             return None
         found = dict(row)

@@ -626,6 +626,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         asking.stop(job, body.get("number"))
         return 200, asking.told(job)
     asking.ask(job, body.get("question"))
+    if handler.service.present is not None:
+        handler.service.present.ask(job)        # the agent is slower to ask than the recorder
     return 201, asking.told(job)
 
 

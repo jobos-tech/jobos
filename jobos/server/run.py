@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (asking, deletion, downloads, engines, meetings, page, passes, play, reads,
-                          retention, text_pass, transcribe, usage)
+from jobos.server import (asking, deletion, downloads, engines, meetings, page, passes, play,
+                          present, reads, retention, text_pass, transcribe, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -441,6 +441,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # where this one reads none.
     reader = text_pass.Pass(store, service.archive, dirs.state, configured)
     reader.begin()
+    service.film_arrived = reader.wake
+    service.present = present.Present(store, configured, dirs, reader, stop)
     service.deletions = deletion.Deletions(
         store, service.archive, finder, dirs.state,
         configured.get("client_delete_hours", deletion.CLIENT_HOURS), reader=reader)

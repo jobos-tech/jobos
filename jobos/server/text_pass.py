@@ -35,6 +35,8 @@ directory, in which the pictures lie as well:
                   to its end.
     enough        an empty file, which the server writes to have the process end after the picture
                   that it reads
+    hurry         an empty file, which is there while somebody waits for what the process reads: it
+                  takes no rest then, and owes it
 
 Each of them is written in one step. No word that was read leaves the directory but by the hand of
 the server, which puts the words into its records. What the process prints is dropped, because a
@@ -44,6 +46,10 @@ recognizer may print what it reads.
 takes over what it reads, and sees that the directory is gone when it has ended. One process runs at
 a time. The newest recording comes first, and no second go is made while a first one is due. Between
 two recordings it goes over words that were kept before (`_renew`).
+
+Somebody can wait for the words of a recording (`jobos.server.present`). Then that one goes before
+all others, and no rest lies before it or in it. Every second of rest that was left out is taken
+afterward, so the reading takes no more of the processor in all.
 """
 
 from __future__ import annotations
@@ -129,15 +135,19 @@ NOT_WRITTEN = 74
 """The status of a process that could not write into its working directory, so that it could not say
 there what became of it."""
 
-TASK, STAGE, READ, OUTCOME, ENOUGH = ("task.json", "stage.json", "read.json", "outcome.json",
-                                      "enough")
+TASK, STAGE, READ, OUTCOME, ENOUGH, HURRY = ("task.json", "stage.json", "read.json",
+                                             "outcome.json", "enough", "hurry")
 
 LOOK = 2.0
 """Seconds from one look of the server at the process to the next."""
 
+SOON = 0.25
+"""The same while somebody waits for the words of a recording."""
+
 LOOKS = 300
 """For how many looks the process may be in one stage, which is ten minutes. The looks are counted
-and no clock is asked: a computer that slept in the middle of a picture has lost nothing."""
+and no clock is asked: a computer that slept in the middle of a picture has lost nothing. A look
+that came after `SOON` counts for as much less."""
 
 IDLE = 20.0
 """Seconds until the records are asked again for a recording that is due, where none was. While a
@@ -340,7 +350,8 @@ class Go:
 
     Each of these is a stage, and after each comes a rest (`rest_after`). The rest after the last
     one is not taken here. The process ends and gives its memory back, and the server takes the
-    rest before it starts the next one.
+    rest before it starts the next one. While somebody waits for the words (`HURRY`) no rest is
+    taken here at all, and what is owed adds up.
 
     Nothing is written of the recording before the engine has shown that it works. An engine that
     is broken fails on every picture, and would otherwise mark every recording as failed.
@@ -440,21 +451,25 @@ class Go:
         try:
             yield
         finally:
-            self.owes = rest_after(self.clock() - begins, self.share)
+            self.owes = min(LONGEST, self.owes + rest_after(self.clock() - begins, self.share))
 
     def _rested(self) -> bool:
-        """Take the rest that is due. Returns whether to go on, which is not so once the server
-        wants the process to end. What is left of the rest is still due then."""
+        """Take the rest that is due, unless somebody waits for the words. Returns whether to go on,
+        which is not so once the server wants the process to end. What is left of the rest is still
+        due then."""
         until = self.clock() + self.owes
-        if self.owes:
+        if self.owes and not self._hurries():
             self._write(STAGE, {"stage": "rest", "until": until})
         while True:
             self.owes = max(0.0, until - self.clock())
             if (self.work / ENOUGH).exists():
                 return False
-            if not self.owes:
+            if not self.owes or self._hurries():
                 return True
             self.sleep(min(self.owes, STEP))
+
+    def _hurries(self) -> bool:
+        return (self.work / HURRY).exists()
 
     def _write(self, name: str, value: dict) -> None:
         files.write_json(self.work / name, value)
@@ -559,7 +574,8 @@ class Pass:
     seconds.
 
     `begin` is called when the server starts, before it answers anybody, `run` is the thread, and
-    `forget` ends the work on recordings that a deletion has taken out of the records.
+    `forget` ends the work on recordings that a deletion has taken out of the records. `wake` and
+    `wait_for` have the thread look now. They wait for nothing, and take no lock.
 
     What becomes of a go is decided by how far the process came (`_judge`). The recording is to
     blame where its pictures could not be got out, and a picture where the process came to its end
@@ -601,9 +617,17 @@ class Pass:
         # none, and whether it could not be removed when it had to be.
         self._whose: tuple[str, str] | None = None
         self._stays = False
-        # Before these moments no child is started, the records are not asked whether a second go
-        # has to give way, and no words are removed for their age.
-        self._next = self._asks = self._expires = clock()
+        # Before these moments no child is started, the rest that the last ones owed is not over,
+        # the records are not asked whether a second go has to give way, and no words are removed
+        # for their age.
+        self._next = self._rests = self._asks = self._expires = clock()
+        self._idles = False         # whether no child is started because nothing was due
+        self._arrived = False       # whether a recording has arrived since the last look
+        # Who waits for the words of which recordings (`wait_for`), and whether the child was told
+        # that somebody waits for what it reads.
+        self._waited: dict[object, frozenset[tuple[str, str]]] = {}
+        self._hurried = False
+        self._woken = threading.Event()     # for the look that somebody wants now
         # Why nothing can be read, as the log has it last: None where it says nothing of the kind,
         # and empty where that was said by an earlier server.
         self._said: str | None = None
@@ -626,13 +650,45 @@ class Pass:
             log.warning("`screen_text.skip_jobs` and `screen_text.skip_computers` name %s, and no "
                         "job and no computer here has that name", engines._and(nobody))
 
+    def wake(self) -> None:
+        """Have the records asked now whether a recording is due, because one has arrived. The rest
+        that is owed is taken all the same, and where nothing can be read it is tried again when it
+        would have been."""
+        self._arrived = True
+        self._woken.set()
+
+    def wait_for(self, who: object, recordings: Collection[tuple[str, str]]) -> None:
+        """Have the first go at these recordings made before every other one and without a rest,
+        because `who` waits for their words. Each is a pairing's identifier and the name of a
+        recording. They take the place of those that `who` waited for before, and with none of them
+        `who` waits no longer."""
+        before = self._waited.get(who, frozenset())
+        if recordings:
+            self._waited[who] = frozenset(recordings)
+        else:
+            self._waited.pop(who, None)
+        if not before.issuperset(recordings):
+            self._woken.set()
+
+    def _wanted(self) -> frozenset[tuple[str, str]]:
+        """The recordings for whose words anybody waits."""
+        return frozenset().union(*list(self._waited.values()))
+
     def run(self, stop: threading.Event, every: float | None = None) -> None:
         """Look every `every` seconds until `stop` is set, and end the process then. A look that
         fails is told by the kind of the error and by the place, because its text could hold what
         stood on a screen, and once for as long as it goes on. The next look goes on from there."""
         failed = None
+
+        def end() -> None:
+            stop.wait()
+            self._woken.set()
+
+        # There is one thing to wait for between two looks, so the end of the server wakes too.
+        threading.Thread(target=end, name="jobos-text-end", daemon=True).start()
         try:
             while not stop.is_set():
+                self._woken.clear()     # what comes from here on is for the next look
                 try:
                     self.look()
                     failed = None
@@ -642,9 +698,15 @@ class Pass:
                         log.error("reading the words on the screens failed (%s) and is tried "
                                   "again:\n%s", failed.__name__,
                                   "".join(traceback.format_tb(error.__traceback__)).rstrip())
-                stop.wait(LOOK if every is None else every)
+                # The wake of an end that came before the wakes were taken above went with them.
+                if not stop.is_set():
+                    self._woken.wait(self._pause() if every is None else every)
         finally:
             self.end()
+
+    def _pause(self) -> float:
+        """The seconds until the next look."""
+        return SOON if self._waited else LOOK
 
     def look(self) -> None:
         """See to the child that runs, and start one where none does and a recording is due."""
@@ -657,6 +719,11 @@ class Pass:
                 self.texts.expire(self.keep_days)
                 self.store.front.expire(self.keep_days)     # its titles are such words too
             self._expires = self.clock() + HOUR     # where it fails, the next look does it
+        if self._arrived:
+            self._arrived = False
+            self._asks = self.clock()
+            if self._idles:
+                self._next = self.clock()
         if self.child is not None:
             self._look_after()
         elif self._stays:
@@ -702,21 +769,29 @@ class Pass:
 
     # What is due
 
-    def _waits(self, go: int) -> dict | None:
-        """The newest recording that waits for this go, with `go` beside what `Texts.due` gives."""
+    def _waits(self, go: int, before: Collection[tuple[str, str]] = ()) -> dict | None:
+        """The newest recording that waits for this go, with `go` beside what `Texts.due` gives.
+        Those that are named in `before` go before all others."""
         skipped = text_engines.skipped(self.settings, self.store.clients())
-        due = self.texts.due(go, self.back_days, self.keep_days, skipped)
+        due = self.texts.due(go, self.back_days, self.keep_days, skipped, before)
         return due and {**due, "go": go}
 
     def _go_on(self) -> None:
         """Start a child for the recording that is due, where there is one. Whether there is an
         engine and room is asked for a recording alone, so a server that has none to read says
-        nothing of them."""
-        started = False
+        nothing of them. While a rest is owed, a child is started for a recording alone for whose
+        words somebody waits."""
+        wanted, rests = self._wanted(), self.clock() < self._rests
+        if rests and not wanted:
+            return
+        started = self._idles = False
         while not started:
-            due = self._waits(1) or self._waits(2)
+            due = self._waits(1, wanted)
+            if rests and (due is None or (due["client"], due["name"]) not in wanted):
+                return
+            due = due or self._waits(2)
             if due is None:
-                self._next = self.clock() + IDLE
+                self._next, self._idles = self.clock() + IDLE, True
                 return
             engine, sentence = text_engines.choose(self.settings)
             if engine is None:
@@ -753,9 +828,11 @@ class Pass:
                     return True
                 self._whose = due["client"], due["name"]
                 files.private_dir(self.work)
+                self._hurried = False
                 self.child = start_child(self.work, {
                     "path": str(path), "reserve": self.archive.reserve, "settings": self.settings,
                     **{key: due[key] for key in ("start", "ended", "sha256", "go", "chosen")}})
+                self._hurry()
             except ArchiveError:
                 self._failed(UNREAD)    # a row that names no file
             except OSError as error:
@@ -778,6 +855,7 @@ class Pass:
             late = not ended and self._is_late()
             wanted = self._take_over()
             if wanted and not ended and not late:
+                self._hurry()
                 self._give_way()
                 return
             end_child(self.child)
@@ -791,7 +869,7 @@ class Pass:
         stage = files.read_json(self.work / STAGE, default={})
         if stage != self._stage or stage.get("until", 0) > self.clock():
             self._stage, self._looks = stage, 0
-        self._looks += 1
+        self._looks += self._pause() / LOOK
         return self._looks > LOOKS
 
     def _take_over(self) -> bool:
@@ -813,6 +891,20 @@ class Pass:
 
     def _write(self, engine: str, **what: Any) -> bool:
         return self.texts.write(self._begun, engine, self.keep_days, **what)
+
+    def _hurry(self) -> None:
+        """Tell the child whether somebody waits for what it reads. Where somebody waits for another
+        recording alone, it ends after the picture that it reads."""
+        wanted = self._wanted()
+        mine = (self._begun["client"], self._begun["name"]) in wanted and self._begun["go"] == 1
+        if mine != self._hurried:
+            if mine:
+                files.write_atomic(self.work / HURRY, b"")
+            else:
+                files.remove(self.work / HURRY)
+            self._hurried = mine
+        if wanted and not mine:
+            files.write_atomic(self.work / ENOUGH, b"")
 
     def _give_way(self) -> None:
         """Have a second go end after the picture that it reads where a recording waits for its
@@ -884,7 +976,9 @@ class Pass:
         before the next one, and its directory is removed. With no child it removes the directory
         alone."""
         if self.child is not None:
-            self._next = max(self._next, self.clock() + self._owed())
+            # What was left of a rest when this child was started is still owed.
+            left, owed = max(0.0, self._rests - self.clock()), self._owed()
+            self._rests = self.clock() + max(owed, min(LONGEST, left + owed))
             for _, lines in self._taken["read"] if self._taken is not None else ():
                 self._counts["failed" if lines is None else "read"] += 1
                 if lines is not None:
