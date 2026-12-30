@@ -105,8 +105,8 @@ class TheSkill(unittest.TestCase):
         self.assertTrue(step("reply", 8).endswith(
             "In a chat, tell them in one line what you stored. Of a reply say how it comes, as "
             "`comes` has it: as a message from JobOS within a minute, or on the page of JobOS "
-            "under Tasks. Never write it out there. Of `missing` say what is missing, and of "
-            "`nothing` why no reply is needed."))
+            "under Tasks. Never write it out there, unless they answered with its number alone. "
+            "Of `missing` say what is missing, and of `nothing` why no reply is needed."))
 
     def test_it_names_what_there_is(self):
         """A tool, an outcome or a key that there is not sends a model astray."""

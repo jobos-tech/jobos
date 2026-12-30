@@ -301,11 +301,12 @@ next says that an answer of a tool names the clock that its times are by, and th
 agent names to you is by that clock too. The third says that the daily pass is the skill
 `jobos:evening`, which the agent loads before it makes one. The last two say that a number which you
 name can be that of a task, and that the agent loads the skill `jobos:reply` before it writes a
-reply to a colleague. Where JobOS sends you the replies, five sentences stand in the place of the
-last two: what such a message is, that your answer in this chat can be about one, which skill a
-reply is written by, that the agent stores what you want and does not write the new reply out, and
-that a colleague wrote what stands in quotation marks. No other note is put there, and no statement.
-The agent finds them with `jobos_recall` when it needs them.
+reply to a colleague. Where JobOS sends you the replies, seven sentences stand in the place of the
+last two: what such a message is, that your answer in this chat can be about one, that a number
+alone asks to read that reply, which skill a reply is written by, that the agent stores what you
+want and does not write the new reply out, how it begins when you say "let's do 16", and that a
+colleague wrote what stands in quotation marks. No other note is put there, and no statement. The
+agent finds them with `jobos_recall` when it needs them.
 
 The model takes the date from the line with which Hermes begins a conversation, and a conversation
 can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
@@ -691,7 +692,8 @@ its limit. How many tokens they took stands in the line The replies of `jobos se
 
 **Your answer.** Where the messenger's chat is one with your agent, answer there: "shorter", "no
 reply" or what is wrong, with the number of the task where there are several. The agent stores the
-new reply, and JobOS sends it to you within a minute.
+new reply, and JobOS sends it to you within a minute. A number alone gives you that reply to read,
+and with "let's do 16" the agent begins with you on what there is to do.
 
 Two things have to run: the reader of your chats, on the computer where you use them, and a gateway
 of Hermes, as for [the daily pass](#the-daily-pass). `jobos hermes status` says which of them is

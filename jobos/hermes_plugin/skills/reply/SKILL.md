@@ -69,4 +69,5 @@ order.
    look, and nobody reads the answer of such a run: the person gets what you stored, from JobOS
    itself. In a chat, tell them in one line what you stored. Of a reply say how it comes, as `comes`
    has it: as a message from JobOS within a minute, or on the page of JobOS under Tasks. Never write
-   it out there. Of `missing` say what is missing, and of `nothing` why no reply is needed.
+   it out there, unless they answered with its number alone. Of `missing` say what is missing, and
+   of `nothing` why no reply is needed.
