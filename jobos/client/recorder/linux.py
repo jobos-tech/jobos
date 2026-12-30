@@ -478,8 +478,12 @@ class Capture:
         """As `shared.Capture` has it. An X display is recorded as it is, with its screens where the
         person has put them, and not as `screens.arrange` would put them."""
         if local_session()[1] == "wayland":
-            raise screens.Unknown("On Wayland your desktop asks you which screen JobOS may see, "
-                                  "and that one is recorded.")
+            raise screens.Unknown(
+                "On Wayland your desktop asks you which of your screens JobOS may see. Those are "
+                "recorded, in one picture. `jobos client allow` has it ask again."
+                if front_gnome.there() else
+                "On Wayland your desktop asks you which screen JobOS may see, and that one is "
+                "recorded.")
         # The display that the recorder records. The command can have been typed over ssh.
         os.environ.update(display_environment())
         try:
@@ -751,6 +755,8 @@ class Capture:
         self.set_environment(env)
         command = self._program("hold", self.socket, self.token, self.pause,
                                 "ask" if request else "restore")
+        if screens.chosen(self.cfg) != screens.ALL:
+            command.append(screens.chosen(self.cfg))
         try:
             # Without a buffer, because `_answer` asks the pipe whether there is more to read.
             # A line that was read ahead into a buffer would be missed.
@@ -925,8 +931,14 @@ class Capture:
         if request == self.answered:
             request = ""
         if request and self.portal == "open":
-            self.answered = request
-            request = ""
+            from jobos.client.recorder import gnome_extension
+
+            if screens.chosen(self.cfg) == screens.ALL and gnome_extension.records_all():
+                # Whoever asks for the dialog now wants to choose other screens.
+                self.close()
+            else:
+                self.answered = request
+                request = ""
         if self.portal == "open" and not wanted:
             self.close()
         if self.holder:
@@ -1077,7 +1089,8 @@ class Capture:
                               yet whether the person did it, which pauses the recording. `gate`
                               says so as well, unless recording is paused by then
             error             the last fault, "" without one
-            screens           on X11, what `screens.told` has of several screens
+            screens           what `screens.told` has of several screens, on X11 and on a GNOME
+                              that tells its windows
             updated_at        when this report was made
         """
         if segments:
@@ -1095,7 +1108,8 @@ class Capture:
                 "portal": "asks" if self._asks() else self.portal,
                 "last_picture_at": self.last_picture, "gate": self.gate,
                 "share_ended": bool(self.closed_at),
-                **(shared.read(self.front / SCREENS) if kind == "x11" else {}),
+                **(shared.read(self.front / SCREENS)
+                   if kind == "x11" or kind == "wayland" and self.tells else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
@@ -1170,9 +1184,11 @@ class Portal:
     later as that object's `Response` signal. `_call` makes one call of the pair.
     """
 
-    def __init__(self, dbus, glib, unix=None):
+    def __init__(self, dbus, glib, unix=None, several=False):
+        """`several` is whether the person may choose more than one screen."""
         self.dbus = dbus
         self.glib = glib
+        self.several = several
         # What has the main loop call back on a Unix signal. `unix` is the binding's
         # `GLibUnix`. PyGObject 3.56 has the source there as `signal_add` and warns on every
         # use of the older name in `GLib`; earlier bindings do not have the new name.
@@ -1296,8 +1312,8 @@ class Portal:
         return self.stopping
 
     def open(self, token: str, interactive: bool) -> tuple[list[Stream], str]:
-        """Open a session on one monitor; return its stream and a new restore token, "" if the
-        portal gave none.
+        """Open a session; return its streams, one for each monitor, and a new restore token, ""
+        if the portal gave none.
 
         With `interactive` the person has as long as they like. Without it the desktop has
         `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on, and
@@ -1308,9 +1324,9 @@ class Portal:
         created = self._call(self.cast.CreateSession,
                              session_handle_token=f"jobos{os.getpid()}s{self.counter}")
         self.session = dbus.ObjectPath(created["session_handle"])
-        # One monitor (type 1), the pointer drawn into the picture (cursor mode 2), and a
+        # Monitors (type 1), the pointer drawn into the picture (cursor mode 2), and a
         # permission that lasts until the person takes it back (persist mode 2).
-        options = {"types": dbus.UInt32(1), "multiple": False,
+        options = {"types": dbus.UInt32(1), "multiple": self.several,
                    "cursor_mode": dbus.UInt32(2), "persist_mode": dbus.UInt32(2)}
         if not interactive and self.dark():
             raise TimeoutError      # since `wait_for_light`, while a busy desktop took its time
@@ -1320,7 +1336,8 @@ class Portal:
             options["restore_token"] = token
         self._call(self.cast.SelectSources, self.session, **options)
         started = self._call(self.cast.Start, self.session, "")
-        return [Stream.told(*started["streams"][0])], str(started.get("restore_token", ""))
+        return ([Stream.told(*one) for one in started["streams"]],
+                str(started.get("restore_token", "")))
 
     def remote(self) -> int:
         """A new PipeWire connection that sees the session's stream, as a file descriptor."""
@@ -1500,15 +1517,20 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
     Only the dialog is asked for while the screen is dark: whoever wants it is at the screen.
 
+    With a saved token the portal opens the screens of that permission and shows no dialog. Where
+    several can be chosen, whoever asks for the dialog wants to choose anew, so it is asked for
+    without one, and after a refusal the earlier permission counts no more.
+
     An opening that comes to nothing although no person has refused it is answered with "needed".
     The supervisor tries again later, with the token that is saved.
     """
     refusals = 0
     while True:
+        anew = interactive and portal.several
         try:
             if not interactive:
                 wait_for_light(portal)
-            token = token_path.read_text().strip() if token_path.exists() else ""
+            token = token_path.read_text().strip() if token_path.exists() and not anew else ""
             try:
                 streams, replacement = portal.open(token, interactive)
             except Exception:
@@ -1536,6 +1558,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 print(json.dumps({"consent": "needed"}), flush=True)
             return
         except PermissionError:
+            if anew:
+                token_path.unlink(missing_ok=True)
             print(json.dumps({"consent": "denied"}), flush=True)
             return
         finally:
@@ -1558,13 +1582,19 @@ def glib_unix():
     return GLibUnix
 
 
-def run_holder(address, token, pause, mode) -> int:
+def run_holder(address, token, pause, mode, wanted=screens.ALL) -> int:
     """The program `hold`: keep a ScreenCast session and serve feeders on the socket `address`.
 
     `mode` is "ask" to show the dialog and "restore" to open from the saved `token` file
     without one. `pause` is the pause file. The holder leaves it alone: when the desktop ends
     the share, only the supervisor can tell a locked screen from the person's own stop.
+
+    `wanted` is the person's choice between the screens (`screens.chosen`). Several can be chosen in
+    the dialog where they are recorded: on a GNOME whose extension tells the windows, or will from
+    the next login on, because this permission is for then as well.
     """
+    from jobos.client.recorder import gnome_extension
+
     try:
         import dbus
         import dbus.lowlevel
@@ -1585,7 +1615,8 @@ def run_holder(address, token, pause, mode) -> int:
             server.bind(str(address))
             address.chmod(0o600)
             server.listen()
-            hold(Portal(dbus, GLib, glib_unix()), server, Path(token), mode == "ask")
+            several = wanted == screens.ALL and gnome_extension.records_all()
+            hold(Portal(dbus, GLib, glib_unix(), several), server, Path(token), mode == "ask")
     except Exception as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1

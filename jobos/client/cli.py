@@ -1167,6 +1167,15 @@ def _left() -> int:
     return 1
 
 
+_EACH = ("If the desktop asks which screens to share, choose each one that is to be recorded and "
+         "allow it.")
+CHOOSE = {"runs": _EACH,
+          "waits": f"{_EACH} Until your next login one of them is recorded, and all of them after "
+                   "it."}
+"""What a person is told to choose in the desktop's dialog where several screens can be recorded, by
+how it stands with the extension of GNOME (`gnome_extension.state`)."""
+
+
 def _allow(args: argparse.Namespace) -> int:
     """Have the person give what the system wants before a program may see the screen.
 
@@ -1177,7 +1186,7 @@ def _allow(args: argparse.Namespace) -> int:
     is not known here, so nothing is asked where the settings name one. Nor is anything asked
     where they say `none`: no capture module is there to read the request.
     """
-    from jobos.client.recorder import modules, needs, supervisor
+    from jobos.client.recorder import gnome_extension, modules, needs, supervisor
 
     dirs = paths.prepare(paths.dirs())
     system = _system()
@@ -1214,12 +1223,15 @@ def _allow(args: argparse.Namespace) -> int:
               f"{status['ring_away']}", file=sys.stderr)
         return 1
     state = Path(cfg["state_dir"])
+    # Asked before the request is there: the desktop can take seconds for it, and a person who
+    # leaves in that time leaves no request behind.
+    choose = CHOOSE.get(gnome_extension.state(), "If the desktop asks which screen to share, "
+                                                 "choose the whole screen and allow it.")
     request, asked = state / "allow-screen.request", secrets.token_hex(8)
-    files.write_json(request, {"id": asked}, private=True)
-    print("If the desktop asks which screen to share, choose the whole screen and allow it.",
-          flush=True)
-    deadline = time.monotonic() + ALLOW_SECONDS
     try:
+        files.write_json(request, {"id": asked}, private=True)
+        print(choose, flush=True)
+        deadline = time.monotonic() + ALLOW_SECONDS
         while time.monotonic() < deadline:
             answer = _read(state / "capture.json")
             if answer.get("consent_request") == asked:

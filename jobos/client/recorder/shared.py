@@ -591,8 +591,9 @@ where nothing changes there. One that cannot begin ends within that time."""
 class Part(NamedTuple):
     """One screen in the picture of several."""
 
-    command: list[str]
-    """The program that writes the pictures of this screen as NV12, in the size of its place."""
+    command: list[str] | Callable[[threading.Condition], Grabber]
+    """The program that writes the pictures of this screen as NV12, in the size of its place, or a
+    function that starts it. It gets the condition that is notified of each picture (`Grabber`)."""
     place: tuple[int, int, int, int]
     """Left, top, width and height in the whole picture, all of them even."""
 
@@ -610,7 +611,8 @@ class _Grabbed:
 
     def start(self, now: float) -> None:
         _, _, width, height = self.place
-        self.grabber = Grabber(self.command, width * height * 3 // 2, self.changed)
+        self.grabber = self.command(self.changed) if callable(self.command) else \
+            Grabber(self.command, width * height * 3 // 2, self.changed)
         self.started, self.taken = now, 0
         # While the program is silent: when its screen is looked at the next time, the seconds from
         # then to the time after, and what was seen there last, until it is in the whole picture.

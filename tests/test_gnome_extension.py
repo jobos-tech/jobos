@@ -10,9 +10,11 @@ import time
 import unittest
 from unittest import mock
 
-from jobos import uninstall
-from jobos.client import leave_out, leave_out_cli
-from jobos.client.recorder import front, front_gnome, gnome_extension, linux, supervisor
+from jobos import files, uninstall
+from jobos.client import cli as client_cli
+from jobos.client import describe, leave_out, leave_out_cli, screens_cli
+from jobos.client.recorder import (front, front_gnome, gnome_extension, linux, screens,
+                                   supervisor)
 from tests import care_uninstall_support as uninstalls
 from tests import test_leave_out_commands as commands
 from tests import test_setup as setups
@@ -37,6 +39,16 @@ class Case(Gnome, unittest.TestCase):
 
 
 class HowItStands(Case):
+    def test_several_screens_can_be_chosen_from_the_install_on(self):
+        self.assertFalse(gnome_extension.records_all())
+        gnome_extension.install()
+        self.assertTrue(gnome_extension.records_all())      # the permission is kept for then
+        self.logs_in()
+        self.assertTrue(gnome_extension.records_all())
+        self.settings(enabled_extensions=[])
+        self.logs_in()
+        self.assertFalse(gnome_extension.records_all())
+
     def test_from_the_first_look_to_the_login_that_makes_it_count(self):
         self.assertEqual(gnome_extension.state(), "missing")
         gnome_extension.install()
@@ -294,6 +306,57 @@ class TheWindows(Gnome, commands.Computer):
         self.enterContext(mock.patch.object(front_gnome, "there", lambda: True))
         self.bus.windows = OSError("it broke")
         self.assertIn("GNOME did not tell which windows are open: ", self.refuses("windows"))
+
+
+@on_linux
+class SeveralScreens(Gnome, commands.Computer):
+    """On Wayland the desktop asks which of them JobOS may see, and with the extension each that
+    the person chooses is recorded."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "linux"))
+        self.enterContext(mock.patch.object(client_cli, "_system", lambda: "linux"))
+        self.enterContext(mock.patch.object(supervisor, "capture_module", lambda: linux))
+        self.enterContext(mock.patch.object(describe, "runs", lambda *_: True))
+        self.enterContext(mock.patch.object(client_cli, "ALLOW_SECONDS", 0))
+
+    def each(self):
+        for state, change in (("missing", lambda: None), ("waits", gnome_extension.install),
+                              ("runs", self.logs_in)):
+            change()
+            with self.subTest(state):
+                yield state
+
+    def test_the_command_that_asks_says_what_to_choose(self):
+        said = {"missing": "If the desktop asks which screen to share, choose the whole screen and "
+                           "allow it.",
+                "waits": "If the desktop asks which screens to share, choose each one that is to "
+                         "be recorded and allow it. Until your next login one of them is recorded, "
+                         "and all of them after it.",
+                "runs": "If the desktop asks which screens to share, choose each one that is to be "
+                        "recorded and allow it."}
+        for state in self.each():
+            self.assertEqual(self.command("allow")[1], said[state] + "\n")
+
+    def test_the_command_for_the_screens_says_who_decides(self):
+        for state in self.each():
+            _, out, _ = self.command("screens")
+            self.assertEqual("Those are recorded, in one picture. `jobos client allow` has it ask "
+                             "again." in " ".join(out.split()), state == "runs")
+            code, _, err = self.command("screens", "main")
+            self.assertEqual(code, 1)
+            self.assertIn("your desktop asks you which", " ".join(err.split()))
+
+    def test_the_status_names_the_command_that_changes_it(self):
+        self.logs_in()
+        files.write_json(self.dirs.state / screens.SINCE, {"at": self.clock.now - 60})
+        for kind, says in (("wayland", "`jobos client allow` has your desktop ask again which ones "
+                                       "JobOS may see."), ("x11", "`jobos client screens main` ")):
+            status = commands.described.status(
+                session_type=kind, screens={"recorded": 2, "says": "Both of them."})
+            [said] = screens_cli.in_the_status(self.dirs, status, self.clock.now)
+            self.assertTrue(said.startswith(f"Both of them. {says}"), said)
 
 
 @on_linux

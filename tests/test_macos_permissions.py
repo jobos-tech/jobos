@@ -39,7 +39,7 @@ from unittest import mock
 from jobos import cli, paths
 from jobos.client import cli as client_cli
 from jobos.client import describe, icon_menu, pairing
-from jobos.client.recorder import macos, macos_build, macos_sign
+from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
@@ -1182,12 +1182,14 @@ class CtrlC(Building):
 class OnADesktopThatIsNoMac(unittest.TestCase):
     """`jobos client allow` waits for the person's answer on Wayland too."""
 
-    def test_the_wait_ends_with_the_same_sentence_and_the_request_is_withdrawn(self):
+    def left(self, module, name):
+        """Press Ctrl-C when the command calls the function `name` of `module`."""
         with tempfile.TemporaryDirectory() as home, \
                 mock.patch.dict(os.environ, {"JOBOS_HOME": home}), \
                 mock.patch.object(client_cli, "_system", lambda: "linux"), \
                 mock.patch.object(client_cli.describe, "runs", lambda *_: True), \
-                mock.patch.object(client_cli.time, "sleep", side_effect=KeyboardInterrupt):
+                mock.patch.object(gnome_extension, "state", lambda: ""), \
+                mock.patch.object(module, name, side_effect=KeyboardInterrupt):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                     a_failure(self):
@@ -1196,6 +1198,12 @@ class OnADesktopThatIsNoMac(unittest.TestCase):
                 1, "jobos: nobody waits for your answer any more. `jobos client allow` asks "
                    "again.\n"))
             self.assertFalse((paths.dirs().state / "allow-screen.request").exists())
+
+    def test_the_wait_ends_with_the_same_sentence_and_the_request_is_withdrawn(self):
+        self.left(client_cli.time, "sleep")
+
+    def test_whoever_leaves_while_the_desktop_is_asked_leaves_no_request(self):
+        self.left(gnome_extension, "state")
 
 
 class TheStatus(unittest.TestCase):

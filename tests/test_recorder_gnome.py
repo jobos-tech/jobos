@@ -78,8 +78,14 @@ class Case(unittest.TestCase):
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
         self.enterContext(mock.patch.object(shared, "REPEAT_SECONDS", 0.2))
-        self.command = streams(STILL)
-        self.enterContext(mock.patch.object(gnome, "pipeline", lambda *_: self.command))
+        self.command, self.commands, self.sizes = streams(STILL), {}, []
+        self.enterContext(mock.patch.object(gnome, "pipeline", self.pipeline))
+
+    def pipeline(self, _fd, node, _fps, size=None):
+        """The program for the stream `node`: its own one in `commands`, where it has one."""
+        self.sizes.append(size)
+        found = self.commands.get(node, self.command)
+        return found(size) if callable(found) else found
 
 
 class Pictures(Case):
@@ -238,6 +244,21 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(words[same:], [
             "!", "video/x-raw,format=NV12,colorimetry=bt709", "!", "gdppay",
             "!", "fdsink", "fd=1", "sync=false"])
+        self.assertEqual(
+            gnome.pipeline(7, 46, "15", (640, 480)),
+            [*words[:same - 2], "!", "videoscale", "!", "video/x-raw,width=640,height=480",
+             *words[same - 2:]])
+
+
+class Reader(Encoder):
+    """What reads the feeder's pictures, of any size. What stands around them in the stream is
+    shorter."""
+
+    def write(self, data):
+        if len(data) > 1000:
+            self.pictures.append(bytes(data))
+        if self.over:
+            raise BrokenPipeError
 
 
 class Program(Case):
@@ -255,7 +276,7 @@ class Program(Case):
         self.addCleanup(self.bus.close)
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = self.bus.address
         self.command = streams(SHOWS, self.shown, self.starts)
-        self.stream, self.given = linux.Stream(46, SCREEN), 0
+        self.streams, self.given = [linux.Stream(46, SCREEN)], 0
         self.address = str(self.root / "holder.sock")
         self.holder = socket.socket(socket.AF_UNIX)
         self.holder.bind(self.address)
@@ -273,7 +294,7 @@ class Program(Case):
             except OSError:
                 return
             with client:
-                linux.send_remote(client, os.open(os.devnull, os.O_RDONLY), [self.stream])
+                linux.send_remote(client, os.open(os.devnull, os.O_RDONLY), self.streams)
                 self.given += 1
 
     def show(self, box=(0, 0, 40, 30)):
@@ -297,30 +318,42 @@ class Program(Case):
     def feed(self):
         """Run it beside the test. The pictures that it writes, as they come; its exit code is in
         `code` at the end."""
-        self.encoder, self.code = Encoder(), []
-        feeder = threading.Thread(target=lambda: self.code.append(self.run_it(self.encoder)))
+        self.encoder, self.code = Reader(), []
+        self.feeder = threading.Thread(
+            target=lambda: self.code.append(self.run_it(self.encoder)), daemon=True)
 
         def end():
             self.encoder.over = True
-            feeder.join(60)
+            self.feeder.join(10)
         self.addCleanup(end)
-        feeder.start()
+        self.feeder.start()
         return self.encoder.pictures
+
+    def comes(self, true, seconds=30):
+        """Whether something comes true while the feeder runs."""
+        until(lambda: true() or not self.feeder.is_alive(), seconds)
+        return bool(true())
+
+    def ends(self):
+        """The exit code of a feeder that ends by itself. The test fails where it goes on."""
+        self.feed()
+        self.assertTrue(self.comes(lambda: self.code), "the feeder goes on")
+        return self.code[0]
 
 
 class Film(Program):
     def test_a_window_of_the_list_is_in_no_picture_and_the_film_goes_on_after_it(self):
         pictures = self.feed()
-        self.assertTrue(until(lambda: len(pictures) > 2))
+        self.assertTrue(self.comes(lambda: len(pictures) > 2))
         for number in (2, 3):
             self.show()
             begun = len(pictures)
-            self.assertTrue(until(lambda: PLAIN in pictures[begun:]))
-            self.assertTrue(until(lambda: self.said().get("left_out") == ["vault"]))
+            self.assertTrue(self.comes(lambda: PLAIN in pictures[begun:]))
+            self.assertTrue(self.comes(lambda: self.said().get("left_out") == ["vault"]))
             time.sleep(0.4)
             self.hide()
             gone = len(pictures)
-            self.assertTrue(until(lambda: WITHOUT in pictures[gone:]))
+            self.assertTrue(self.comes(lambda: WITHOUT in pictures[gone:]))
             # GStreamer was started anew, with a connection of its own.
             self.assertEqual((self.starts.read_text(), self.given), ("x" * number, number))
         self.assertEqual(set(pictures), {WITHOUT, PLAIN})
@@ -328,14 +361,14 @@ class Film(Program):
     def test_what_lies_on_another_screen_makes_nothing_plain(self):
         self.show(box=(700, 0, 40, 30))
         pictures = self.feed()
-        self.assertTrue(until(lambda: len(pictures) > 4))
+        self.assertTrue(self.comes(lambda: len(pictures) > 4))
         self.assertEqual(set(pictures), {WITH})
 
     def test_where_the_portal_does_not_say_which_screen_it_is_every_window_counts(self):
-        self.stream = linux.Stream(46)
+        self.streams = [linux.Stream(46)]
         self.show(box=(-5000, 9000, 40, 30))
         pictures = self.feed()
-        self.assertTrue(until(lambda: len(pictures) > 4))
+        self.assertTrue(self.comes(lambda: len(pictures) > 4))
         self.assertEqual(set(pictures), {PLAIN})
 
     def test_a_window_that_closes_while_the_share_begins_is_in_no_picture(self):
@@ -355,9 +388,9 @@ class Film(Program):
         """, self.shown, self.starts)
         self.show()
         pictures = self.feed()
-        self.assertTrue(until(self.starts.exists))
+        self.assertTrue(self.comes(self.starts.exists))
         self.hide()
-        self.assertTrue(until(lambda: WITHOUT in pictures))
+        self.assertTrue(self.comes(lambda: WITHOUT in pictures))
         self.assertEqual(set(pictures), {PLAIN, WITHOUT})
         self.assertEqual(self.starts.read_text(), "xx")
 
@@ -372,37 +405,170 @@ class Film(Program):
         with mock.patch.object(front.Judge, "watch", lambda _judge: None), \
                 mock.patch.object(gnome, "Share", begins):
             pictures = self.feed()
-            self.assertTrue(until(lambda: WITHOUT in pictures))
+            self.assertTrue(self.comes(lambda: WITHOUT in pictures))
         self.assertEqual(self.starts.read_text(), "xx")
 
     def test_a_still_screen_is_written_again_after_a_while(self):
         self.command = streams(STILL)
         pictures = self.feed()
-        self.assertTrue(until(lambda: len(pictures) > 3))
+        self.assertTrue(self.comes(lambda: len(pictures) > 3))
         self.assertEqual(set(pictures), {WITHOUT})
 
     def test_an_extension_that_fails_makes_the_film_plain_and_is_given_up_in_the_end(self):
         pictures = self.feed()
-        self.assertTrue(until(lambda: WITHOUT in pictures))
+        self.assertTrue(self.comes(lambda: WITHOUT in pictures))
         begun = len(pictures)
         with mock.patch.object(gnome, "FAILING_SECONDS", 2):
             self.shown.touch()
             self.bus.windows = OSError("it broke")
-            self.assertTrue(until(lambda: self.code))
+            self.assertTrue(self.comes(lambda: self.code))
         self.assertEqual(self.code, [linux.NEW_FILE])
         self.assertIn(PLAIN, pictures[begun:])
         self.assertNotIn(WITH, pictures)
 
     def test_one_that_fails_for_a_moment_is_not_given_up(self):
         pictures = self.feed()
-        self.assertTrue(until(lambda: WITHOUT in pictures))
+        self.assertTrue(self.comes(lambda: WITHOUT in pictures))
         self.bus.windows = OSError("it broke")
-        self.assertTrue(until(lambda: PLAIN in pictures))
+        self.assertTrue(self.comes(lambda: PLAIN in pictures))
         time.sleep(2.5)     # the feeder asks itself once a second whether it goes on
         self.hide()
         gone = len(pictures)
-        self.assertTrue(until(lambda: WITHOUT in pictures[gone:]))
+        self.assertTrue(self.comes(lambda: WITHOUT in pictures[gone:]))
         self.assertEqual(self.code, [])
+
+
+def of(shape, value):
+    """The stand-in for a screen of the size `shape`, whose light is `value` everywhere."""
+    def command(size):
+        width, height = size or shape
+        row, rows = width + -width % 4, height + height % 2
+        return streams(f"form({width}, {height})\nwhile True:\n"
+                       f"    picture({value}, {row * rows * 3 // 2})\n    time.sleep(0.02)\n")
+    return command
+
+
+class Several(Program):
+    """Several screens: a stream for each, and one picture."""
+
+    RIGHT = 640, 0, 320, 240
+
+    def setUp(self):
+        super().setUp()
+        self.streams = [linux.Stream(46, SCREEN), linux.Stream(47, self.RIGHT)]
+        self.commands = {46: of(SIZE, 20), 47: of((32, 24), 90)}
+
+    @staticmethod
+    def light(picture, width, at, wide, high):
+        """The values of the light in the place that begins at `at`, `wide` and `high`."""
+        left, top = at
+        return {value for row in range(top, top + high)
+                for value in picture[row * width + left:row * width + left + wide]}
+
+    def test_they_lie_in_one_picture_as_they_stand_on_the_desktop(self):
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        whole = pictures[-1]
+        self.assertEqual(len(whole), 96 * 48 * 3 // 2)
+        self.assertEqual(self.light(whole, 96, (0, 0), 64, 48), {20})
+        self.assertEqual(self.light(whole, 96, (64, 0), 32, 24), {90})
+        self.assertEqual(self.light(whole, 96, (64, 24), 32, 24), {16})     # nothing is there
+        self.assertEqual(set(self.sizes), {None})
+        self.assertEqual(shared.read(self.front / linux.SCREENS), {"screens": {
+            "recorded": 2,
+            "says": "Both of your screens are recorded, side by side in one picture."}})
+
+    def test_what_both_hand_over_within_a_moment_is_one_picture(self):
+        """The rate is that of one screen, or two that change would cost twice as much."""
+        changing = "form({0}, {1})\nvalue = 0\nwhile True:\n    picture(20 + value % 100, " \
+                   "{0} * {1} * 3 // 2)\n    value += 1\n    time.sleep(0.01)\n"
+        self.commands = {46: streams(changing.format(64, 48)), 47: streams(changing.format(32, 24))}
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        begun, at = len(pictures), time.monotonic()
+        time.sleep(2)
+        self.assertLess(len(pictures) - begun, 11 * (time.monotonic() - at) + 2)
+
+    def test_the_programs_by_which_they_were_measured_do_not_go_on(self):
+        begun = []
+
+        class Share(gnome.Share):
+            def __init__(self, *args, **more):
+                super().__init__(*args, **more)
+                begun.append(self.process)
+        with mock.patch.object(gnome, "Share", Share):
+            pictures = self.feed()
+            self.assertTrue(self.comes(lambda: pictures))
+        self.assertEqual([one.poll() is None for one in begun], [False, False, True, True])
+
+    def test_the_second_can_stand_on_the_left(self):
+        self.streams[1] = linux.Stream(47, (-320, 0, 320, 240))
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        self.assertEqual(self.light(pictures[-1], 96, (0, 0), 32, 24), {90})
+        self.assertEqual(self.light(pictures[-1], 96, (32, 0), 64, 48), {20})
+
+    def test_a_window_on_either_makes_the_whole_plain_until_both_are_seen_anew(self):
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        plain = front.plain(96, 48)
+        for box in ((650, 10, 40, 30), (10, 10, 40, 30)):
+            self.show(box=box)
+            begun = len(pictures)
+            self.assertTrue(self.comes(lambda: plain in pictures[begun:]))
+            given = self.given
+            self.hide()
+            gone = len(pictures)
+            self.assertTrue(self.comes(lambda: set(pictures[gone:]) - {plain}))
+            self.assertEqual(self.given, given + 2)
+
+    def test_what_is_larger_than_the_encoder_takes_is_made_smaller(self):
+        with mock.patch.object(gnome, "MOST", (48, 48)):
+            pictures = self.feed()
+            self.assertTrue(self.comes(lambda: pictures))
+        whole = pictures[-1]
+        self.assertEqual(self.sizes[2:], [(32, 24), (16, 12)])
+        self.assertEqual(len(whole), 48 * 24 * 3 // 2)
+        self.assertEqual(self.light(whole, 48, (0, 0), 32, 24), {20})
+        self.assertEqual(self.light(whole, 48, (32, 0), 16, 12), {90})
+
+    def test_one_with_an_odd_side_is_as_it_is(self):
+        self.commands[47] = of((33, 25), 90)
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        self.assertEqual(len(pictures[-1]), 96 * 48 * 3 // 2)
+        self.assertEqual(set(self.sizes), {None})
+
+    def test_where_one_cannot_go_on_the_next_file_has_a_session_of_its_own(self):
+        self.commands[47] = streams("form(32, 24); picture(90, 32 * 24 * 3 // 2)\n"
+                                    "time.sleep(1); form(24, 32); time.sleep(600)")
+        self.assertEqual(self.ends(), linux.NEW_FILE)
+        self.assertIn("the pictures have another size now", self.complaints.getvalue())
+
+    def test_one_that_shows_nothing_is_not_left_black(self):
+        self.commands[47] = streams("form(32, 24); time.sleep(600)")
+        with mock.patch.object(linux, "FIRST_PICTURE_SECONDS", 2):
+            self.assertIn(self.ends(), (linux.NO_PICTURE, linux.NEW_FILE))
+        self.assertIn("nothing comes any more", self.complaints.getvalue())
+
+    def test_one_that_does_not_even_tell_its_size_is_named(self):
+        self.commands[47] = streams("print('no such node', file=sys.stderr)")
+        self.assertEqual(self.ends(), linux.NO_PICTURE)
+        self.assertIn("no picture came (no such node)", self.complaints.getvalue())
+
+    def test_two_that_the_desktop_takes_for_one_are_recorded_as_one_and_that_is_said(self):
+        self.streams[1] = linux.Stream(47, SCREEN)
+        pictures = self.feed()
+        self.assertTrue(self.comes(lambda: pictures))
+        self.assertEqual(set(pictures), {WITHOUT})
+        self.assertEqual(shared.read(self.front / linux.SCREENS),
+                         {"screens": {"recorded": 1, "says": gnome.TWICE}})
+
+    def test_of_one_screen_nothing_is_said(self):
+        files.write_json(self.front / linux.SCREENS, {"screens": {"recorded": 2, "says": "old"}})
+        del self.streams[1]
+        self.assertTrue(self.comes(lambda pictures=self.feed(): pictures))
+        self.assertEqual(shared.read(self.front / linux.SCREENS), {})
 
 
 class Noted(Program):
@@ -432,55 +598,55 @@ class Noted(Program):
 
     def test_each_application_that_comes_to_the_front_has_a_line(self):
         self.feed()
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR]))
         # One that the desktop calls by several names has one line, under the first of them.
         self.in_front("org.example.Mail", "thunderbird", "Thunderbird", name="Mail", title="7 new")
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR, self.MAIL]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR, self.MAIL]))
 
     def test_of_one_that_is_left_out_it_says_that_and_no_more(self):
         self.feed()
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR]))
         self.in_front("some.package", "Vault", name="Vault", title="my bank")
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR, self.LEFT_OUT]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR, self.LEFT_OUT]))
         self.in_front("org.example.Mail", name="Mail", title="7 new")
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR, self.LEFT_OUT, self.MAIL]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR, self.LEFT_OUT, self.MAIL]))
 
     def test_without_the_titles_it_has_the_applications(self):
         self.list(titles=False)
         self.feed()
-        self.assertTrue(until(lambda: self.rows() == [(*self.EDITOR[:2], None)]))
+        self.assertTrue(self.comes(lambda: self.rows() == [(*self.EDITOR[:2], None)]))
 
     def test_while_the_extension_does_not_answer_nothing_is_noted(self):
         self.feed()
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR]))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR]))
         self.bus.windows = OSError("it broke")
-        self.assertTrue(until(lambda: self.said().get("error")))
+        self.assertTrue(self.comes(lambda: self.said().get("error")))
         time.sleep(1)       # a file has the second of its first line for a name
         self.in_front("org.example.Editor", name="Editor", title="a letter")
-        self.assertTrue(until(lambda: self.rows() == [self.EDITOR] * 2))
+        self.assertTrue(self.comes(lambda: self.rows() == [self.EDITOR] * 2))
         self.assertEqual(len(front_log.written(self.front)), 2)     # there is a gap between them
 
 
 class Ends(Program):
     def test_a_reader_that_has_gone_needs_no_new_session(self):
         pictures = self.feed()
-        self.assertTrue(until(lambda: pictures))
+        self.assertTrue(self.comes(lambda: pictures))
         self.encoder.over = True
-        self.assertTrue(until(lambda: self.code))
+        self.assertTrue(self.comes(lambda: self.code))
         self.assertEqual(self.code, [1])
 
     def test_a_computer_that_slept_needs_one(self):
         """The next file begins with a session of its own, as after another size."""
         pictures = self.feed()
-        self.assertTrue(until(lambda: pictures))
+        self.assertTrue(self.comes(lambda: pictures))
         with mock.patch.object(shared, "SLEPT_SECONDS", -1.0):
-            self.assertTrue(until(lambda: self.code))
+            self.assertTrue(self.comes(lambda: self.code))
         self.assertEqual(self.code, [linux.NEW_FILE])
 
     def test_so_does_a_screen_of_another_size(self):
         self.command = streams("form(64, 48); picture(20); time.sleep(0.5); form(32, 48)\n"
                                "time.sleep(600)")
-        self.assertEqual(self.run_it(), linux.NEW_FILE)
+        self.assertEqual(self.ends(), linux.NEW_FILE)
         self.assertIn("another size", self.complaints.getvalue())
 
     def test_and_one_that_is_of_another_size_once_the_window_has_gone(self):
@@ -494,9 +660,9 @@ class Ends(Program):
         """, self.shown, self.starts)
         self.show()
         pictures = self.feed()
-        self.assertTrue(until(lambda: PLAIN in pictures))
+        self.assertTrue(self.comes(lambda: PLAIN in pictures))
         self.hide()
-        self.assertTrue(until(lambda: self.code))
+        self.assertTrue(self.comes(lambda: self.code))
         self.assertEqual(self.code, [linux.NO_PICTURE])
         self.assertIn("another size", self.complaints.getvalue())
         self.assertEqual(set(pictures), {PLAIN})
@@ -506,10 +672,10 @@ class Ends(Program):
                               (streams("time.sleep(600)"), "no picture came")):
             self.command = command
             with mock.patch.object(linux, "FIRST_PICTURE_SECONDS", 1):
-                self.assertEqual(self.run_it(), linux.NO_PICTURE)
+                self.assertEqual(self.ends(), linux.NO_PICTURE)
             self.assertIn(says, self.complaints.getvalue())
         os.unlink(self.address)
-        self.assertEqual(self.run_it(), linux.NO_PICTURE)
+        self.assertEqual(self.ends(), linux.NO_PICTURE)
         self.assertIn("GNOME feeder:", self.complaints.getvalue())
 
     def test_it_leaves_no_thread_and_no_connection(self):
@@ -637,6 +803,47 @@ class Passes(passes.Passes):
         self.assertGreater(self.capture.ask_at, time.monotonic() + linux.EXTENSION_SECONDS - 5)
         self.assertIs(self.video.feeder, feeder)
         self.assertEqual(self.capture.holder.signals, [])
+
+    def asks_while_it_records(self):
+        """`jobos client allow`, with an open share. Returns the holder before it, and the state."""
+        self.recording()
+        before = self.capture.holder
+        files.write_json(self.capture.request, {"id": "again", "at": time.time()})
+        return before, self.tick()
+
+    def test_with_it_the_person_can_choose_other_screens(self):
+        with mock.patch.object(gnome_extension, "records_all", return_value=True):
+            before, status = self.asks_while_it_records()
+        self.assertEqual(before.signals, [signal.SIGTERM])
+        self.assertIsNot(self.capture.holder, before)
+        self.assertEqual(self.capture.holder.args[-1], "ask")
+        self.assertEqual((status["gate"], status["consent_request"]), ("consent_needed", ""))
+        self.capture.holder.say(consent="granted")
+        status = self.tick()
+        self.assertEqual((status["gate"], status["consent_request"]), ("recording", "again"))
+
+    def test_without_it_or_for_the_main_screen_alone_there_is_nothing_to_choose(self):
+        for wanted, there in (("all", False), ("main", True)):
+            self.cfg["screens"] = wanted
+            with self.subTest(wanted), \
+                    mock.patch.object(gnome_extension, "records_all", return_value=there):
+                before, status = self.asks_while_it_records()
+                self.assertIs(self.capture.holder, before)
+                self.assertEqual((before.signals, status["consent_request"]), ([], "again"))
+            self.assertEqual(before.args[-1], "restore" if wanted == "all" else "main")
+            self.capture.close()
+            self.capture.answered = ""
+
+    def test_the_recorder_tells_what_the_feeder_has_noted_of_several_screens(self):
+        said = {"screens": {"recorded": 2, "says": "Both."}}
+        files.write_json(Path(self.capture.front, linux.SCREENS), said)
+        self.recording()
+        self.assertNotIn("screens", self.tick())        # an older one of an earlier session
+        self.there, self.capture.ask_at = True, 0
+        self.tick()
+        self.video.next_start_at = 0
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["screens"], said["screens"])
 
     def test_where_it_is_given_up_the_next_feeder_records_as_without_it(self):
         self.there = True

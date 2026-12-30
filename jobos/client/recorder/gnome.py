@@ -7,7 +7,7 @@ window of an application can be seen that the person has left out, a plain pictu
 place of each. The module is run with a verb, as `linux.py` is:
 
     desktop     reads a ScreenCast session, whose holder gives it a connection, and writes its
-                pictures
+                pictures, with all of its screens in one
 
 A picture does not say of itself that it is new. GNOME sends one when something changes on the
 screen, and while nothing does GStreamer repeats the last one with a new time. On a busy computer
@@ -18,6 +18,8 @@ the session, and that picture is of a later moment.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import os
 import re
 import socket
@@ -25,12 +27,23 @@ import struct
 import sys
 from pathlib import Path
 
-from jobos.client.recorder import front, front_gnome, linux, shared
+from jobos import files
+from jobos.client.recorder import front, front_gnome, linux, screens, shared
 
 FAILING_SECONDS = 30
 """How long the extension may give no answer before the feeder that goes by it ends. Every picture
 is plain until then. The next feeder records without the windows where the extension still does not
 answer: the recording is not to end with it."""
+
+MOST = 16384, 16384
+"""How large a picture x264 takes at the most, and so how large the one of all screens can be."""
+
+TWICE = ("Your desktop takes two of your screens for one, because both have the same maker, model "
+         "and serial number. It shows JobOS one of them twice, and the other is not recorded. "
+         "`jobos client allow` has it ask again, which helps until the screen is locked or you log "
+         "in anew.")
+"""What a person is told where that is so. GNOME knows the screens of a saved permission by these
+three alone, and gives out the first one that fits for each."""
 
 PACKET = struct.Struct(">2x2xHI52x")
 """The head of a packet: of which kind it is and how much follows, among other things."""
@@ -40,10 +53,10 @@ PICTURE, FORM = 1, 2
 it."""
 
 
-def pipeline(fd, node, fps) -> list[str]:
+def pipeline(fd, node, fps, size=None) -> list[str]:
     """The GStreamer command that reads a stream and writes its pictures as they are, `fps` a second
-    and also while the screen is still, to its standard output. The colors are coded as everywhere
-    (`shared.COLORS`).
+    and also while the screen is still, to its standard output. With `size` they are brought to that
+    width and height. The colors are coded as everywhere (`shared.COLORS`).
 
     Each picture goes into a packet of the GStreamer Data Protocol, and another packet says how
     large they are. The element for that comes in one package with `h264parse`, which
@@ -51,26 +64,30 @@ def pipeline(fd, node, fps) -> list[str]:
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
             "do-timestamp=true", "keepalive-time=100",
             "!", "videorate", "!", f"video/x-raw,framerate={fps}/1",
+            *(["!", "videoscale", "!", "video/x-raw,width={},height={}".format(*size)]
+              if size else []),
             "!", "videoconvert", "!", "video/x-raw,format=NV12,colorimetry=bt709",
             "!", "gdppay", "!", "fdsink", "fd=1", "sync=false"]
 
 
 class Share(shared.Steady):
-    """The pictures of a ScreenCast session. `shared.feed_screen` reads this object as it reads the
-    program that grabs an X display.
+    """The pictures of one screen in a ScreenCast session. `shared.feed_screen` reads this object as
+    it reads the program that grabs an X display.
 
     How large the pictures are is in the stream, and `shape` has it once the first packets have
     come. `over` is the exit code of a feeder whose stream cannot go on in the file that is being
     written: its pictures have another size now, GStreamer has ended, or nothing comes any more."""
 
-    def __init__(self, fd: int, node: int, fps, shape: tuple[int, int] | None = None) -> None:
+    def __init__(self, fd: int, node: int, fps, shape: tuple[int, int] | None = None,
+                 scaled=False, changed=None) -> None:
         """Start GStreamer on the PipeWire connection `fd`, and let go of that. `shape` is the width
-        and the height that the pictures have to have, where they are known."""
+        and the height that the pictures have to have, where they are known, and with `scaled` they
+        are brought to that. `changed` is as `shared.Grabber` has it."""
         self.shape, self.over, self.fault = shape, None, ""
         self.started = self.heard = linux.awake()
         try:
-            super().__init__(pipeline(fd, node, fps), 0, pass_fds=[fd],
-                             preexec_fn=linux.dies_with(os.getpid()))
+            super().__init__(pipeline(fd, node, fps, shape if scaled else None), 0, changed,
+                             pass_fds=[fd], preexec_fn=linux.dies_with(os.getpid()))
         finally:
             os.close(fd)
 
@@ -154,17 +171,44 @@ class Share(shared.Steady):
         return self.shape and (self.shape[0] & ~1, self.shape[1] & ~1)
 
     def newest(self, seen, wait):
-        """As `shared.Grabber.newest`, and see whether the stream goes on. It repeats its picture
-        while the screen is still, so silence is a fault."""
+        """As `shared.Grabber.newest`, and see whether the stream goes on."""
         found = super().newest(seen, wait)
-        silent = self.count and linux.awake() - self.heard > linux.SLEPT_SECONDS
+        self.see_to_it()
+        return found
+
+    def see_to_it(self) -> None:
+        """Note in `over` where the stream does not go on. It repeats its picture while the screen
+        is still, so silence is a fault."""
+        silent = linux.awake() - self.heard > (linux.SLEPT_SECONDS if self.count else
+                                               linux.FIRST_PICTURE_SECONDS)
         if silent or self.ended:
             self.fault = self.fault or ("" if self.ended else "nothing comes any more")
             self.over = linux.NEW_FILE if self.count else linux.NO_PICTURE
-        return found
 
     def why(self) -> str:
         return self.fault or super().why()
+
+
+class Shares(shared.Together):
+    """The pictures of several screens in a ScreenCast session, each through a `Share` of its own,
+    in one picture. They are all of one session. So where one of them cannot go on the whole does
+    not, and the next session begins a file of its own."""
+
+    def __init__(self, starts, whole: screens.Arranged, fps) -> None:
+        """`starts` has a function for each screen that starts its `Share`, and `whole` is how the
+        screens lie in the picture."""
+        self.started = linux.awake()
+        super().__init__([shared.Part(*one) for one in zip(starts, whole.places)], whole.size,
+                         pause=1 / float(fps), clock=linux.awake)
+
+    def mend(self) -> None:
+        for one in self.parts:
+            one.grabber.see_to_it()
+        if any(one.grabber.over is not None for one in self.parts):
+            self.over = linux.NEW_FILE if self.count else linux.NO_PICTURE
+
+    def why(self) -> str:
+        return next(one.grabber.why() for one in self.parts if one.grabber.over is not None)
 
 
 class Written(shared.Dated):
@@ -189,38 +233,95 @@ def connected(address) -> tuple[int, list[linux.Stream]]:
         return linux.receive_streams(client)
 
 
+class Session:
+    """The screens of the ScreenCast session whose holder listens at the socket `address`, in one
+    picture. Every `Share` has a connection of its own, because only one program can use one."""
+
+    def __init__(self, address, fps) -> None:
+        self.address, self.fps = address, fps
+        self.fd, streams = connected(address)
+        self.streams = [one for number, one in enumerate(streams)
+                        if one.box is None or one.box not in [
+                            other.box for other in streams[:number]]]
+        self.twice = len(self.streams) < len(streams)
+        self.boxes = [one.box or front_gnome.EVERYWHERE for one in self.streams]
+        self.first: list[Share] = []            # those by which the screens are measured
+        self.shapes: list[tuple[int, int]] = []
+        self.whole = screens.Arranged((0, 0), ())
+
+    def measure(self) -> str:
+        """Start with each screen and find out how large it is. Returns why one of them does not
+        tell it, and nothing where all have told it."""
+        for number, one in enumerate(self.streams):
+            fd = connected(self.address)[0] if number else self.fd
+            self.first.append(Share(fd, one.node, self.fps))
+        for one in self.first:
+            if not one.measured(linux.FIRST_PICTURE_SECONDS):
+                return one.why() if one.ended else "it said nothing"
+        self.shapes = [one.shape for one in self.first]
+        self.whole = screens.arrange(self.screens(), MOST)
+        return ""
+
+    def screens(self) -> list[screens.Screen]:
+        """The screens beside each other. One of which the portal did not tell the place is to the
+        right of those before it."""
+        return [screens.Screen(one.box or (number, 0, 1, 1), shape)
+                for number, (one, shape) in enumerate(zip(self.streams, self.shapes))]
+
+    def told(self) -> dict:
+        """What there is to say of several screens (`screens.told`)."""
+        if self.twice:
+            return {"screens": {"recorded": len(self.streams), "says": TWICE}}
+        return screens.told(self.screens(), screens.ALL)
+
+    def begin(self) -> Share | Shares:
+        """What `shared.feed_screen` reads from now on. One screen goes on with the program by which
+        it was measured. Several begin anew, because each can have to be made smaller."""
+        if len(self.streams) == 1:
+            return self.first.pop() if self.first else self.start(0, self.shapes[0], False)
+        self.close()
+        starts = []
+        for number, (_, _, *size) in enumerate(self.whole.places):
+            shape = self.shapes[number]
+            as_it_is = [side & ~1 for side in shape] == size
+            starts.append(functools.partial(self.start, number, shape if as_it_is else tuple(size),
+                                            not as_it_is))
+        return Shares(starts, self.whole, self.fps)
+
+    def start(self, number: int, shape: tuple[int, int], scaled: bool, changed=None) -> Share:
+        return Share(connected(self.address)[0], self.streams[number].node, self.fps, shape,
+                     scaled, changed)
+
+    def close(self) -> None:
+        while self.first:
+            self.first.pop().close()
+
+
 def desktop(address, directory, fps) -> int:
     """The program `desktop`: write the pictures of the session whose holder listens at the socket
     `address` to standard output, each new one, and the last one again once a second. In the place
     of those in which a window can be seen that is left out, a plain one is written; `directory` has
-    the list. Returns the exit code."""
-    judge = look = None
-    waiting = []
+    the list, and gets what there is to say of several screens. Returns the exit code."""
+    session = look = judge = None
     try:
-        fd, streams = connected(address)
+        session = Session(address, fps)
         look = front_gnome.Desktop()
-        judge = front.Judge(look.look, [streams[0].box or front_gnome.EVERYWHERE], Path(directory),
-                            linux.awake, gone_seconds=front_gnome.GONE_SECONDS)
+        judge = front.Judge(look.look, session.boxes, Path(directory), linux.awake,
+                            gone_seconds=front_gnome.GONE_SECONDS)
         judge.see()     # a window that closes from now on is not missed in the first picture
-        first = Share(fd, streams[0].node, fps)
-        waiting.append(first)
-        size = first.measured(linux.FIRST_PICTURE_SECONDS)
-        if not size:
-            print("GNOME feeder: no picture came", f"({first.why()})" if first.ended else "",
-                  file=sys.stderr)
+        if missing := session.measure():
+            print(f"GNOME feeder: no picture came ({missing})", file=sys.stderr)
             return linux.NO_PICTURE
-
-        def anew():
-            fd, streams = connected(address)
-            return Share(fd, streams[0].node, fps, first.shape)
+        with contextlib.suppress(OSError):
+            files.write_json(Path(directory, linux.SCREENS), session.told())
+        size = session.whole.size
 
         def tells():
             return judge.failing is None or linux.awake() - judge.failing < FAILING_SECONDS
         out = Written(sys.stdout.buffer, *size, b"NV12", float(fps), linux.awake)
         code = shared.feed_screen(
-            lambda: waiting.pop() if waiting else anew(), size[0] * size[1] * 3 // 2, out,
-            same_screen=tells, clock=linux.awake, judge=judge, plain=front.plain(*size),
-            steady=True)
+            session.begin, size[0] * size[1] * 3 // 2, out, same_screen=tells, clock=linux.awake,
+            judge=judge, plain=front.plain(*size), steady=True)
         # The loop ends with 0 where the reader has gone, which needs no new session, and where the
         # computer has slept or the extension is given up. The next file is not to begin then with
         # a reader for whom nothing changes on the screen.
@@ -229,7 +330,7 @@ def desktop(address, directory, fps) -> int:
         print(f"GNOME feeder: {exc}", file=sys.stderr)
         return linux.NO_PICTURE
     finally:
-        for one in (judge, look, *waiting):
+        for one in (judge, look, session):
             if one:
                 one.close()
 

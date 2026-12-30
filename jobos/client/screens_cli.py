@@ -20,6 +20,9 @@ CHANGED_BY = {screens.ALL: "`jobos client screens main` records the main one alo
               screens.MAIN: "`jobos client screens all` records every one."}
 """How a person changes what is recorded now, by what that is."""
 
+ASKED_AGAIN = "`jobos client allow` has your desktop ask again which ones JobOS may see."
+"""The same on Wayland, where the desktop asks."""
+
 
 def add_parser(actions: argparse._SubParsersAction) -> None:
     """Register `jobos client screens` among the actions of the client."""
@@ -85,7 +88,8 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
         since = shared.read(leave_out.kept_in(dirs) / screens.SINCE).get("at")
         if told.get("recorded") != 1 and "screens" not in _read(dirs.config / "recorder.json") \
                 and isinstance(since, (int, float)) and now - since < ASKED_SECONDS:
-            said += f" {CHANGED_BY[screens.ALL]}"
+            said += " " + (ASKED_AGAIN if status["capture"].get("session_type") == "wayland"
+                           else CHANGED_BY[screens.ALL])
     except ValueError:          # `jobos client check` says what is wrong with the settings
         pass
     return [said]

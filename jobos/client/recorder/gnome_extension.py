@@ -103,6 +103,12 @@ def sentences() -> list[str]:
     return [SENTENCES[said]] if (said := on_wayland()) in SENTENCES else []
 
 
+def records_all() -> bool:
+    """Whether every screen that the person chooses in the desktop's dialog is recorded, now or from
+    the next login on. Without the extension one is."""
+    return state() in ("runs", "waits")
+
+
 def place() -> Path:
     """The directory of the installed extension."""
     own = os.environ.get("XDG_DATA_HOME", "")

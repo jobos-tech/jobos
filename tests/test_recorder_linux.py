@@ -27,7 +27,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import linux, supervisor
+from jobos.client.recorder import gnome_extension, linux, supervisor
 
 GIVEN = {"waiting": "answer"}
 """What a holder says before it gives the desktop the saved token."""
@@ -1119,10 +1119,10 @@ class PortalSession(Desktop):
         return self.happening(events, lambda: linux.hold(
             self.portal, self.server, self.token, interactive))[1]
 
-    def hold_program(self, mode, *events, unix=None):
+    def hold_program(self, mode, *events, unix=None, more=()):
         """The program `hold` run in this process, with the mocks as its D-Bus and GLib
-        bindings: a binding without a `GLibUnix`, unless `unix` is one. Returns its exit code
-        and what it said."""
+        bindings: a binding without a `GLibUnix`, unless `unix` is one. `more` are words that
+        follow the `mode`. Returns its exit code and what it said."""
         namespaces = {"GLib": self.glib} | ({} if unix is None else {"GLibUnix": unix})
         bindings = {"dbus": self.dbus, "dbus.lowlevel": self.dbus.lowlevel,
                     "dbus.mainloop": self.dbus.mainloop,
@@ -1130,7 +1130,7 @@ class PortalSession(Desktop):
                     "gi.repository": mock.Mock(spec=list(namespaces), **namespaces)}
         with mock.patch.dict(sys.modules, bindings):
             return self.happening(events, lambda: linux.run_holder(
-                str(self.address), str(self.token), str(self.root / "paused"), mode))
+                str(self.address), str(self.token), str(self.root / "paused"), mode, *more))
 
     @staticmethod
     def opening(token):
@@ -1195,6 +1195,48 @@ class PortalSession(Desktop):
         said = self.hold(*self.opening("unused")[:2], (1, {}), interactive=True)
         self.assertEqual(said, [{"consent": "denied"}])
         self.assertEqual(list(self.token.parent.iterdir()), [])
+
+    def several(self, there, *events, mode="ask", more=()):
+        """The holder of a GNOME that `there` says has the extension that tells its windows. Returns
+        what it said, and the options with which each session was asked for."""
+        self.cast.SelectSources.reset_mock()
+        with mock.patch.object(gnome_extension, "records_all", return_value=there):
+            _, said = self.hold_program(mode, *events, signal.SIGTERM, more=more)
+        return said, [call.args[1] for call in self.cast.SelectSources.call_args_list]
+
+    def test_several_screens_can_be_chosen_where_they_are_recorded(self):
+        for there, more, several in ((True, (), True), (False, (), False),
+                                     (True, ("main",), False), (True, ("all",), True)):
+            with self.subTest(there=there, more=more):
+                _, [options] = self.several(there, *self.opening("next"), more=more)
+                self.assertIs(options["multiple"], several)
+
+    def test_whoever_asks_for_the_dialog_there_chooses_anew(self):
+        """With the saved permission the portal would show none."""
+        for there, mode, given in ((True, "ask", None), (True, "restore", "old"),
+                                   (False, "ask", "old")):
+            with self.subTest(there=there, mode=mode):
+                self.token.write_text("old")
+                said, [options] = self.several(there, *self.opening("next"), mode=mode)
+                self.assertEqual(options.get("restore_token"), given)
+                self.assertEqual((said, self.token.read_text()),
+                                 ([{"consent": "granted"}], "next"))
+
+    def test_a_no_in_that_dialog_ends_the_earlier_permission(self):
+        for there, kept in ((True, False), (False, True)):
+            self.token.write_text("old")
+            said, _ = self.several(there, *self.opening("unused")[:2], (1, {}))
+            self.assertEqual((said, self.token.exists()), ([{"consent": "denied"}], kept))
+
+    def test_every_stream_of_a_session_is_handed_on(self):
+        streams = [(46, {"position": (0, 0), "size": (1920, 1080)}),
+                   (47, {"position": (1920, 0), "size": (1280, 1024)})]
+        begun = self.opening("next")
+        begun[2] = (0, {"streams": streams, "restore_token": "next"})
+        with mock.patch.object(linux.Portal, "serve", return_value="stopped") as serves:
+            self.several(True, *begun)
+        self.assertEqual(serves.call_args.args[1], [
+            linux.Stream(46, (0, 0, 1920, 1080)), linux.Stream(47, (1920, 0, 1280, 1024))])
 
     def test_the_program_serves_on_a_socket_only_its_user_can_reach_and_removes_it(self):
         served = []

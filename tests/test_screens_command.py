@@ -215,6 +215,7 @@ class TheStatus(Computer):
 class OnLinux(unittest.TestCase):
     def test_on_wayland_the_person_has_chosen_the_screen(self):
         with mock.patch.object(linux, "local_session", lambda: ("2", "wayland", False)), \
+                mock.patch.object(linux.front_gnome, "there", return_value=False), \
                 self.assertRaises(screens.Unknown) as unknown:
             linux.Capture.every_screen({})
         self.assertIn("your desktop asks", str(unknown.exception))
