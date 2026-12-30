@@ -371,6 +371,7 @@ class OnlyLooks(Asks):
         cls.asking.ask("acme", "What was said?")
         cls.answers()
         cls.asking.ask("acme", "And then?")
+        cls.instead(cls.store, "clock", lambda: cls.NOW + asking.SILENT)
 
     def test_the_field_is_off_and_a_sentence_says_why(self):
         opens = self.seen["opens"]
@@ -380,8 +381,9 @@ class OnlyLooks(Asks):
 
     def test_the_answers_are_there_and_nothing_can_be_stopped(self):
         then, before = self.seen["opens"]["asked"]
-        self.assertEqual((then["comes"][0], before["question"]),
-                         ("Your agent is looking ...", "What was said?"))
+        self.assertEqual((then["comes"], before["question"]),
+                         (["Your agent is looking ...", asking.SAYS["silent"][0]],
+                          "What was said?"))
         self.assertTrue(before["comes"][0].startswith("You had one call"))
         self.assertEqual(set(self.seen["buttons"]), {"Copy the command"}, "also none is hidden")
 

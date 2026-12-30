@@ -130,9 +130,11 @@ if does == "bytes":
     sys.stdout.flush()
     answer("")
 if does == "fails":
-    print((place / "fails.txt").read_text(), file=sys.stderr)
-    print("half an answer that is none")
-    sys.exit(int(rest.split()[0]) if rest else 1)
+    # Hermes prints why there is no answer where the answer would stand, and before a chat has begun
+    # beside it.
+    print((place / "fails.txt").read_text(encoding="utf-8"),
+          file=sys.stderr if rest == "early" else sys.stdout)
+    sys.exit(1)
 if does == "leaves":
     # A program that goes on with the output of this one, as a gateway that it had started would.
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])

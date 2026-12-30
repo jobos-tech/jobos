@@ -2,8 +2,9 @@
 with a stand-in for `hermes`. What the listener makes of them is in `tests/test_asking_requests.py`.
 """
 
+import contextlib
+import io
 import os
-import re
 import stat
 import threading
 import time
@@ -18,6 +19,42 @@ from jobos.server.refused import Refused
 from tests.asking_case import Case, gone
 
 POSIX = os.name == "posix"
+
+SEEN = {
+    "no_sign_in": (
+        "Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type "
+        "`/login` in chat, or add a key with `hermes auth add <provider>`.",
+        "Profile 'work' has no model provider set. Provider selection is per profile: run "
+        "`hermes -p work model` or set model.provider in its config.yaml.",
+        "No usable credentials found for provider 'openai-api'.",
+        "OpenAI API rejected your API key, so the model can't be reached. Update it in Settings "
+        "\u2192 Providers, or run `hermes setup` in a terminal.\n\nProvider said: HTTP 401: "
+        "Incorrect API key provided: sk-stand.",
+        "ChatGPT rejected your sign-in, so the model can't be reached. Sign in again: "
+        "`hermes auth add openai-codex --type oauth`."),
+    "no_credit": (
+        "Billing or credits exhausted: HTTP 429: You exceeded your current quota, please check "
+        "your plan and billing details.\n\nAdd credits or update billing with that provider, then "
+        "retry.",
+        "Billing or credits exhausted: HTTP 402: This request requires more credits, or fewer "
+        "max_tokens. To increase, add credits.",
+        "OpenAI API rate-limited every one of 3 attempts \u2014 its usage limit resets in ~2h. "
+        "Send /retry after that, or switch models with /model.\n\nProvider said: HTTP 429: The "
+        "usage limit has been reached\n\nLimit resets at 12:32 (in 2h 00m)."),
+    "busy": (
+        "OpenAI API rate-limited every one of 3 attempts \u2014 it looks temporarily unavailable. "
+        "Wait a minute and send /retry, or switch models with /model.\n\nProvider said: HTTP 429: "
+        "Rate limit reached for requests per min. Please try again in 20s.\n\nLimit resets at "
+        "10:33 (in 1m).",
+        "OpenAI API returned a server error on all 3 attempts \u2014 it looks temporarily "
+        "unavailable."),
+    "nothing": (
+        "something that JobOS knows nothing of",
+        "Model 'x' isn't available on OpenAI API. Pick a different model with /model."),
+}
+"""What Hermes Agent 1.1.2 prints where it ends without an answer, by the word that JobOS has for
+it. Each was seen with a stock one, but for the sign-in to ChatGPT, the server error and the model,
+which are the words of its source."""
 
 
 class Answers(Case):
@@ -372,9 +409,15 @@ class Ends(Case):
         with mock.patch.object(asking, "LONGEST", 1.5):
             pids = self.deaf()
             found = self.over()
-        self.assertEqual(found["state"], "failed")
-        self.assertIn("five minutes", found["says"])
-        self.all_gone(pids)
+            self.assertEqual((found["state"], found["says"]),
+                             ("failed", asking.SAYS["no_network"][0]), "nothing was read")
+            self.all_gone(pids)
+            (self.place / "waits").unlink()
+            self.ask("deaf")
+            self.waits()
+            self.store.reads.leave("acme", "Hermes", "notes", None, None, None)
+            self.store.reads.write()
+            self.assertEqual(self.over()["says"], asking.SAYS["late"][0])
 
     def test_the_time_counts_what_is_asked_of_hermes_before_the_question(self):
         (self.place / "slow").touch()
@@ -427,13 +470,59 @@ class Failures(Case):
         self.assertEqual((found["state"], found["answer"]), ("failed", ""))
         self.assertEqual(found["does"], "hermes -p default chat")
 
-    def test_what_it_printed_before_it_failed_is_no_answer(self):
-        (self.place / "fails.txt").write_text("something that JobOS knows nothing of")
-        self.ask("fails")
-        found = self.over()
-        self.assertEqual((found["state"], found["answer"]), ("failed", ""))
-        self.assertIn("without an answer", found["says"])
-        self.assertNotIn("knows nothing of", found["says"])
+    def test_each_reason_has_a_sentence_and_no_word_of_hermes_is_an_answer(self):
+        for why, texts in SEEN.items():
+            for text in texts:
+                with self.subTest(why=why, text=text):
+                    self.assertEqual(asking._reason(text), why)
+        for why, early in (("no_sign_in", True), ("no_credit", False), ("nothing", False)):
+            with self.subTest(why=why, early=early):
+                (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
+                self.ask("fails early" if early else "fails late")
+                found = self.over()
+                self.assertEqual((found["state"], found["answer"], found["says"]),
+                                 ("failed", "", asking.SAYS[why][0]))
+
+    def test_the_command_is_for_the_agent_that_was_asked(self):
+        work = self.home / "profiles" / "work"
+        work.mkdir(parents=True)
+        (work / "config.yaml").write_text("")
+        self.has("acme", profile="work", home=work)
+        for why, command in (("no_sign_in", "jobos hermes sign-in --profile work"),
+                             ("nothing", "hermes -p work chat"), ("no_credit", ""), ("busy", "")):
+            with self.subTest(why=why):
+                (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
+                self.ask("fails late")
+                self.assertEqual(self.over()["does"], command)
+
+    def test_every_sentence_leads_to_its_command_or_ends(self):
+        for why, (says, command) in asking.SAYS.items():
+            with self.subTest(why=why):
+                self.assertRegex(says, r"^[A-Z].*" + (":$" if command else r"\.$"))
+
+    def test_the_commands_are_commands_of_jobos(self):
+        from jobos.cli import main
+        for words in (["hermes", "install"], ["hermes", "sign-in"]):
+            with self.subTest(words=words), self.assertRaises(SystemExit) as ended, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                main([*words, "--profile", "work", "--help"])
+            self.assertEqual(ended.exception.code, 0)
+
+    def test_an_agent_that_reads_nothing_may_not_reach_its_model(self):
+        """Hermes waits for hours for a network that is missing, and prints nothing."""
+        self.ask("wait a")
+        self.waits()
+        self.clock.now += asking.SILENT - 1
+        self.assertEqual(self.last()["says"], "")
+        self.clock.now += 1
+        self.assertEqual(self.last()["says"], asking.SAYS["silent"][0])
+        with mock.patch.object(self.asking._asked["acme"][-1], "state", asking.STOPPING):
+            self.assertEqual(self.last()["says"], "")
+        self.store.reads.leave("acme", "Hermes", "notes", None, None, None)
+        self.store.reads.write()
+        self.assertEqual(self.last()["says"], "")
+        self.asking.stop("acme", 1)
+        self.assertEqual(self.over()["says"], asking.SAYS["stopped"][0])
 
     def test_the_next_question_begins_a_new_chat(self):
         """What is wrong can be the chat itself, and then no question in it is ever answered."""
@@ -590,7 +679,7 @@ class Quiet(Case):
             asking.log.warning("so that there is a line")
             self.answered("tell Rutabaga")
             (self.place / "fails.txt").write_text("Rutabaga")
-            self.ask("fails 1 Rutabaga")
+            self.ask("fails Rutabaga")
             self.over()
         self.assertNotIn("Rutabaga", "\n".join(logged.output))
         self.store.reads.write()

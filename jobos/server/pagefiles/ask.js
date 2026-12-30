@@ -227,7 +227,7 @@ function goesOn(part, one) {
     put(part.says, one.state === "looking" ? "Your agent is looking ..." : "Your agent stops ...");
     put(part.read, one.read.length ? "Read so far: " + one.read.slice(-LAST).map(function (each) {
       return each.said.replace("{}", timeOfReading(each, dayOf()));
-    }).join("; ") + "." : "");
+    }).join("; ") + "." : one.says);
     part.seen = true;
     if (part.stop) {
       part.stop.hidden = one.state !== "looking";

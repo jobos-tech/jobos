@@ -79,6 +79,10 @@ EVERY = 60.0
 LOOK = 0.1
 """How often, in seconds, it is looked whether Hermes has ended or is to end."""
 
+SILENT = 45.0
+"""After how many seconds in which the agent has read nothing the page says what that can mean. With
+a model that answers the first reading takes less than ten."""
+
 REST = 0.5
 """For how many seconds the output of a program that has ended is read on, where something that it
 started holds the output open."""
@@ -98,20 +102,38 @@ SAYS = {
     "no_tools": ("Your agent has none of JobOS's tools any more. This gives them to it:", INSTALL),
     "other_job": ("Your agent looks into another job by now, so it was not asked. This sets it to "
                   "this job again:", INSTALL),
-    "no_sign_in": ("Your agent is not signed in to a model that it can use. This signs it in:",
-                   SIGN_IN),
+    "no_sign_in": ("Your agent's model needs a sign-in: there is none, or it was refused. This "
+                   "signs your agent in:", SIGN_IN),
     "no_credit": ("The plan or the credit of your agent's model is used up for now. Ask again when "
                   "it is renewed, or add to it where you pay for it.", None),
-    "no_network": ("Your agent did not reach its model. See whether this computer is online, and "
-                   "ask again.", None),
+    "busy": ("The service of your agent's model takes no more requests for the moment. Ask again "
+             "in a few minutes.", None),
+    "silent": ("It has read nothing so far. If that stays so, your agent does not reach its model: "
+               "see whether this computer is online.", None),
+    "no_network": ("Your agent read nothing in five minutes and was ended. It may not have reached "
+                   "its model: see whether this computer is online, and ask again.", None),
     LATE: ("Your agent was at this for five minutes and was ended. Ask about less at once, such as "
            "one meeting or one hour.", None),
     "nothing": ("Your agent ended without an answer. In a terminal it says more of the reason:",
                 TERMINAL),
     STOPPED: ("You stopped this question.", None),
 }
-"""What a person is told where there is no answer, each with the one thing to do: a sentence, and
-the command that stands behind it."""
+"""What a person is told where there is no answer, or none yet, each with the one thing to do: a
+sentence, and the command that stands behind it."""
+
+_REASONS = (
+    ("no_sign_in", re.compile(r"not connected to any AI provider|has no model provider set|"
+                              r"no usable credentials|sign in again|"
+                              r"rejected your (?:saved )?(?:sign-in|API key)", re.IGNORECASE)),
+    ("no_credit", re.compile(r"credits? exhaust|its usage limit resets|"
+                             r"usage limit has been reached", re.IGNORECASE)),
+    ("busy", re.compile(r"rate-limited every one|is rate-limiting requests|"
+                        r"was overloaded on all|returned a server error on all|"
+                        r"didn't respond in time on any", re.IGNORECASE)),
+)
+"""By what the words of Hermes are told apart when it ends without an answer, as Hermes Agent 1.1.2
+writes them. The first one that fits holds. A network that is missing is none of them: Hermes waits
+for it, for hours, and says nothing."""
 
 CUT = "\n\n(The answer is longer. This is its beginning.)"
 
@@ -193,7 +215,8 @@ class Asking:
     def told(self, job: str) -> dict:
         """What the page shows of a job: its `questions`, the oldest first, `hindered` where none
         can be asked now, with a sentence and the command that changes it, whether the job's chats
-        are read (`chats`), and the command that has Hermes `forget` the chat."""
+        are read (`chats`), and the command that has Hermes `forget` the chat. A question has a
+        sentence as well where it has no answer, and where the agent has read nothing for long."""
         with self._guard:
             asked = self._fresh(job)
             told = [{"number": one.number, "question": one.text, "at": one.at, "state": one.state,
@@ -202,6 +225,9 @@ class Asking:
             chat = self._chats.get(job)
         if asked and told[-1]["state"] in (LOOKING, STOPPING):
             told[-1]["read"] = self._read(job, asked[-1].at)
+            if (told[-1]["state"] == LOOKING and not told[-1]["read"]
+                    and self._store.clock() - asked[-1].at >= SILENT):
+                told[-1].update(self._says("silent", job))
         return {"questions": told, "hindered": self._hindered(job),
                 "chats": bool(self._store.tasks.reader(job)),
                 "forget": self._forget_command(chat) if chat and chat.session else ""}
@@ -356,7 +382,7 @@ class Asking:
             ended = _run([*command, "config", "get", "plugins", "--json"], "", env, where, until,
                          one.stop)
             if ended.how:
-                return self._over_with(ended)
+                return self._over_with(ended, job, one)
             why = self._unfit(job, ended)
             if why:
                 return FAILED, "", why
@@ -376,13 +402,14 @@ class Asking:
         if ended.status == 0 and answer:
             return ANSWERED, answer, ""
         if ended.how:
-            return self._over_with(ended)
+            return self._over_with(ended, job, one)
         return FAILED, "", _reason(ended.notes + "\n" + answer) if ended.status else "nothing"
 
-    @staticmethod
-    def _over_with(ended: _Ended) -> tuple[str, str, str]:
+    def _over_with(self, ended: _Ended, job: str, one: _Question) -> tuple[str, str, str]:
         """The outcome of a question that was ended here."""
-        return (STOPPED, "", STOPPED) if ended.how == STOPPED else (FAILED, "", LATE)
+        if ended.how == STOPPED:
+            return STOPPED, "", STOPPED
+        return FAILED, "", LATE if self._read(job, one.at) else "no_network"
 
     def _unfit(self, job: str, ended: _Ended) -> str:
         """Why the agent is not to be asked, from what Hermes says of its plugins. It can have been
@@ -472,7 +499,7 @@ def _text(out: bytes) -> str:
 
 def _reason(said: str) -> str:
     """The word of `SAYS` for what Hermes said when it ended without an answer."""
-    return "nothing"
+    return next((why for why, words in _REASONS if words.search(said)), "nothing")
 
 
 def _run(command: list[str], said: str, env: dict[str, str], where: Path, until: float,
