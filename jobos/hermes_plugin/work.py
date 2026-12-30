@@ -391,9 +391,11 @@ def _small(small: list[list]) -> str:
 
 
 def _unchecked(found: dict) -> list[dict]:
-    """The stretches of which nobody can say whether the screen stood still in them."""
+    """The stretches of which nobody can say whether the screen stood still in them. Where the log
+    of the windows shows that it did not, the server has them `checked`."""
     return [one for one in found["unnamed"] if one["meeting"] is None
-            and one["words"] in ("in_part", "unread", "failed") and one["minutes"] >= STILL]
+            and one["words"] in ("in_part", "unread", "failed") and not one.get("checked")
+            and one["minutes"] >= STILL]
 
 
 # What an agent names a day by

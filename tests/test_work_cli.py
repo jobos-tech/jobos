@@ -133,6 +133,16 @@ class ADay(CommandCase):
         rows = self.rows()
         self.assertFalse([row for row in rows if row.startswith("Counts whole")], rows)
 
+    def test_where_other_windows_came_it_is_known_that_somebody_was_there(self):
+        """Another window comes every other minute, but for the break from 13:54 to 14:10."""
+        self.log_windows()
+        self.forget("v", "09:00", "11:40")
+        rows = self.rows()
+        self.assertFalse([row for row in rows if row.startswith("Counts whole")], rows)
+        self.forget("v", "13:20", "15:05")
+        [row] = [row for row in self.rows() if row.startswith("Counts whole")]
+        self.assertNotIn("09:02", row)
+
     def test_nothing_reads_the_words(self):
         """There are the recordings and the meeting to go by."""
         self.forget("v", "09:00", "16:30")

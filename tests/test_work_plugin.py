@@ -295,6 +295,14 @@ class AsTheCommandPrintsIt(Case):
         self.now += 8 * 86400
         self.assertIn("  recorded, not read\n", self.same("--day", "2026-03-10", day="2026-03-10"))
 
+    def test_what_is_not_read_and_known_by_the_log_of_the_windows(self):
+        self.log_windows()
+        self.forget("15:50", "16:20")
+        self.assertNotIn("Counts whole", self.same())
+        self.assertNotIn("nobody can say", self.work()["note"])
+        self.forget("13:20", "15:05")
+        self.assertIn("Counts whole, because not all of its words are read: ", self.same())
+
     def test_what_is_too_short(self):
         with self.store.transaction() as db:
             db.execute("DELETE FROM segments WHERE start >= ?", (at("11:40"),))

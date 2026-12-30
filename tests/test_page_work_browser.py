@@ -626,6 +626,10 @@ class States(Answered):
         "2026-03-11": answer(
             [titled(MARKUP, span("08:00-09:00"), told=[MARKUP])],
             unnamed=[loose("09:00-09:20", MARKUP)]),
+        "2026-03-13": answer(unnamed=[
+            loose("08:00-09:00", "booking-rules.md - Editor", words="in_part", checked=True),
+            loose("09:00-10:00", words="failed", checked=True),
+            loose("10:00-11:00", words="failed")]),
         "2026-03-12": answer([titled(LONG, span("08:00-18:05"))],
                              unnamed=[loose(f"{hour:02}:{minute:02}-{hour:02}:{minute + 10:02}",
                                             f"Window {hour}{minute}")
@@ -687,6 +691,11 @@ class States(Answered):
             08:00-09:00 counts whole, because its words were read only in part.
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
 once you turn that on under Settings.""")
+
+    def test_what_the_log_of_the_windows_shows_to_have_been_used_is_not_in_doubt(self):
+        self.assertEqual([one for one in self.seen["2026-03-13"]["all"] if "whole" in one],
+                         [self.written("10:00-11:00 counts whole, because its words were not "
+                                       "read.")])
 
     def test_where_nothing_reads_the_words_the_view_says_so_once(self):
         self.day_is("2026-03-02", f"""

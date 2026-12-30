@@ -920,12 +920,12 @@ function crumbs(small) {
 }
 
 /* Which of the stretches without a name count whole although nobody could see whether something
-   happened, one sentence for each reason. What is not read yet may still be, and of a day that
-   nothing reads the view says so once. */
+   happened, one sentence for each reason. Of one that is `checked` the log of the windows shows it.
+   What is not read yet may still be, and of a day that nothing reads the view says so once. */
 function unsure() {
   return Object.keys(UNSURE).map(function (words) {
     const those = found.unnamed.filter(function (one) {
-      return !one.meeting && one.words === words;
+      return !one.meeting && one.words === words && !one.checked;
     });
     return those.length ? make("p", "hint", those.map(function (one) {
       return between(one.from, one.to);

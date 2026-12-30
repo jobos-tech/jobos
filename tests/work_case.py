@@ -30,6 +30,9 @@ the two are for the tests of whoever stores or shows them.
 A test that asks for it has a second computer, `rack`, which recorded beside `desk` from 15:05 to
 16:30. From 15:20 to 15:35 more happens on its screen than on that of `desk`, and from then on
 nothing does.
+
+No computer has a log of its windows there. `windows` has the one that it would have kept, and
+`Case.log_windows` puts that into the records.
 """
 
 import contextlib
@@ -46,6 +49,7 @@ from jobos import ring
 from jobos.server import clock, deletion, engines, meetings, text_engines, text_search, transcribe
 from jobos.server import store as store_module
 from jobos.server.archive import Archive
+from jobos.server.front import Stretch
 from jobos.server.store import Client, Store
 from tests.clock_case import CASES
 from tests.test_clock import zone_file, zones
@@ -523,6 +527,30 @@ def _pictures(store: Store, client: str) -> None:
             raise AssertionError(f"the words of {begun['name']} were not kept")
 
 
+# The log of the windows
+
+def windows(client: str, first: str = "00:00", last: str = "24:00",
+            left_out: tuple[str, ...] = ()) -> list[Stretch]:
+    """The log that a computer would have kept of its windows from one time of the day to another,
+    while it recorded: a file for each recording. Of the windows that are `left_out`, which are
+    named as in `WINDOWS`, it says no more than that something was left out."""
+    def told(window: str) -> tuple:
+        title = WINDOWS[window][0]
+        name = title.rpartition(" - ")[2]
+        return (None, None, None) if window in left_out else (name.lower(), name, title)
+
+    changes, found = _changes(client), []
+    for start, until in _periods(client):
+        begins, ends = float(max(start, at(first))), float(min(until, at(last)))
+        if begins < ends:
+            standing = max(one for one in changes if one[0] <= begins)
+            came = [(begins, *told(standing[1])),
+                    *((at, *told(window)) for at, window, _ in changes if begins < at < ends)]
+            found.append(Stretch(begins, ends, [
+                row for before, row in zip([None, *came], came) if row[1:] != (before or ())[1:]]))
+    return found
+
+
 # The sound
 
 def _meeting(store: Store) -> None:
@@ -626,6 +654,10 @@ class Case(unittest.TestCase):
         """The whole day as `jobos.server.text_search` gathers it."""
         first, last = self.by.day(DAY)
         return text_search.asked(self.store, "acme", self.settings, first, last, self.now, **more)
+
+    def log_windows(self, *span: str, **more) -> None:
+        """Have the records hold the log of the windows of `desk`, as `windows` gives it."""
+        self.store.front.take(DESK, windows(DESK, *span, **more))
 
     def deletions(self) -> deletion.Deletions:
         """What deletes over these records, as a server that starts makes it."""

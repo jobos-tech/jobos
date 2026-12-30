@@ -11,10 +11,13 @@ It goes by whole minutes, so that lengths add up. These are its rules:
    and where a meeting goes on whose sound was recorded.
 2. *Something happened* in a minute in which a line came onto a screen that was not there before
    (`_happened`), and in every minute of a meeting. Digits do not count, so a clock is nothing that
-   happens. Nor does a line change when something secret is left out of it (`_same`).
+   happens. Nor does a line change when something secret is left out of it (`_same`). By the log of
+   the windows (`jobos.server.front`) something happened where another window or another title came
+   to the front, and in every minute in which something was left out (`_Computer.used`).
 3. Minutes in which nothing happened do not count where `Numbers.still` or more of them follow each
    other. Where the words of the screen are not all read, nobody can say whether something did, and
-   the minutes count.
+   the minutes count. The log alone does not make them such a time either: whoever reads a long page
+   changes no window. But it can show that something did happen there (`_in_doubt`).
 4. One computer *speaks* for a minute, however many recorded it (`_speakers`). So a minute counts
    once, and it is known on whose recording it rests.
 5. A gap of `Numbers.hole` minutes that do not count ends a stretch. A shorter one lies inside of
@@ -107,7 +110,10 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
     - `words`, how the reading of its words stands: `read`; `in_part`, where some are missing;
       `none`, where no word stood on the screen; `unread` and `failed`, where that is why there are
       none. Of a meeting it says how it stands with what was spoken there, and without that its
-      times are not exact.
+      times are not exact;
+    - `checked`, which is True where not all of its words are read and the log of the windows shows
+      all the same that something happened in it at least once in `numbers.still` minutes. Without
+      that key nobody can say so of a stretch whose words are missing.
 
     `small` has what is too short to be listed, each as `[from, to, client]`, and `aside` what does
     not count between the first and the last minute that was recorded, each as `[from, to, why,
@@ -124,8 +130,8 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
              for minute in range(begins // MINUTE, ends // MINUTE)}
     still = _still(computers, speakers, taken, numbers)
     why = _not_counted(computers, speakers, still, taken)
-    counted = {minute: one.minute(minute) for minute, one in speakers.items()
-               if minute not in still and minute not in taken}
+    counted = _minutes({minute: one for minute, one in speakers.items()
+                        if minute not in still and minute not in taken}, computers, numbers.still)
     parts: list[list[int]] = []
     small: list[int] = []
     for run in _runs(counted, taken, numbers.hole):
@@ -144,21 +150,20 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
 
 
 def about(asked: dict, times: Iterable[list]) -> dict:
-    """What `cut` says of a stretch, for time that has a name and so is in none: `meeting` and
-    `words`. `times` are the parts of it that count, in the form of `spoken`, and `asked` holds
-    them.
+    """What `cut` says of a stretch, for time that has a name and so is in none: `meeting`, `words`
+    and `checked`. `times` are the parts of it that count, in the form of `spoken`, and `asked`
+    holds them.
 
     Each minute is judged by the pairing that `times` has for it. Time of which one part is a
     meeting and another is not goes by the larger part. Where no recording is left, `words` is
     `none`."""
-    whose = {client: one for one in (_Computer(asked, given) for given in asked["computers"])
-             for client in one.client.values()}
-    minutes = [whose[client].minute(minute) for client, begins, ends in times if client in whose
-               for minute in range(begins // MINUTE, ends // MINUTE)
-               if minute in whose[client].client]
+    computers = [_Computer(asked, given) for given in asked["computers"]]
+    whose = {client: one for one in computers for client in one.client.values()}
+    minutes = _minutes({minute: whose[client] for client, begins, ends in times if client in whose
+                        for minute in range(begins // MINUTE, ends // MINUTE)
+                        if minute in whose[client].client}, computers, NUMBERS.still).values()
     meeting = Counter(one.meeting for one in minutes).most_common(1)[0][0] if minutes else None
-    return {"meeting": meeting,
-            "words": _reading([one for one in minutes if one.meeting == meeting])}
+    return {"meeting": meeting, **_words([one for one in minutes if one.meeting == meeting])}
 
 
 # The minutes of one computer
@@ -166,12 +171,14 @@ def about(asked: dict, times: Iterable[list]) -> dict:
 @dataclass(frozen=True)
 class _Minute:
     """What one computer knows of a minute: the pairing on whose recording it rests, the meeting
-    that goes on, how the reading of its words stands, and whether any word stood on the screen."""
+    that goes on, how the reading of its words stands, and whether any word stood on the screen.
+    `doubt` says that nobody can tell whether something happened in it (`_in_doubt`)."""
 
     client: str
     meeting: str | None
     reading: str
     written: bool = False
+    doubt: bool = False
 
 
 class _Computer:
@@ -181,11 +188,13 @@ class _Computer:
     `meets` the meeting that goes on in one. `reading` says how a minute stands whose words are not
     all read. `pictures` are also those from the time around what was asked, because they tell what
     stood on the screen before. `changes` counts them for each period of a recording: a picture is
-    taken where something changed.
+    taken where something changed. `windows` are those of the log, also from the time around, and
+    none where the computer has no log.
     """
 
     def __init__(self, asked: dict, given: dict):
         self.given = given
+        self.windows = given.get("windows") or []
         self.pictures = sorted([*given.get("around", ()), *given["pictures"]],
                                key=lambda picture: picture["from"])
         self.changes = Counter(int(picture["from"] // ring.PERIOD) for picture in self.pictures)
@@ -206,13 +215,37 @@ class _Computer:
                 and (minute in heard or minute in self.client))
         self.client.update((minute, meeting["client"]) for minute, meeting in self.meets.items())
 
-    def minute(self, number: int) -> _Minute:
+    def minute(self, number: int, doubt: bool) -> _Minute:
         meeting = self.meets.get(number)
         if meeting is not None:
             return _Minute(self.client[number], meeting["id"], _heard(meeting))
         lines = self.shown[number]["lines"] if number in self.shown else ()
         return _Minute(self.client[number], None, self.reading.get(number, "read"),
-                       any(_WORD.search(notes.compared(line["text"])) for line in lines))
+                       any(_WORD.search(notes.compared(line["text"])) for line in lines), doubt)
+
+    @cached_property
+    def used(self) -> set[int]:
+        """The minutes in which something happened as far as that is known without the words on the
+        screen: those of a meeting, those in which another window came to the front or another title
+        into the one that is there, and all in which something was left out.
+
+        A title is known again by its letters, as a line is, and by all of them: no recognizer has
+        read it. What was in front before the first window of the log nobody knows, so that one is
+        not known to be another."""
+        found, before = set(self.meets), None
+        letters: dict[str | None, _Letters] = {}
+        for window in self.windows:
+            title = window["title"]
+            if title not in letters:
+                letters[title] = _letters(title or "")
+            if window["left_out"]:
+                found.update(minute for minute, _ in _touched(window["start"], window["until"]))
+            now = window["app"], window["name"], letters[title]
+            if before is not None and not (
+                    now[:2] == before[:2] and _same_title(now[2], before[2])):
+                found.add(int(window["start"] // MINUTE))
+            before = now
+        return found
 
     @cached_property
     def shown(self) -> dict[int, dict]:
@@ -292,6 +325,11 @@ class _Letters(NamedTuple):
     lacks: bool
 
 
+def _letters(text: str) -> _Letters:
+    rest = scrub.unmarked(text)
+    return _Letters(_NO_LETTER.sub("", notes.compared(rest)), rest != text)
+
+
 def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set[int]:
     """Those of the minutes that are asked for in which a line came onto a screen that was not there
     in the picture before. After a time without a picture everything on the screen is new."""
@@ -304,8 +342,7 @@ def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set
         for line in picture["lines"]:
             text, left, top = line["text"], line["left"], line["top"]
             if text not in letters:
-                rest = scrub.unmarked(text)
-                letters[text] = _Letters(_NO_LETTER.sub("", notes.compared(rest)), rest != text)
+                letters[text] = _letters(text)
             if any(letters[text]):
                 places.setdefault(letters[text], []).append(
                     (left, top, left + line["width"], top + line["height"]))
@@ -353,6 +390,11 @@ def _same(one: _Letters, other: _Letters, alike: float) -> bool:
     return sum(block.size for block in matches.get_matching_blocks()) >= alike * left
 
 
+def _same_title(one: _Letters, other: _Letters) -> bool:
+    """Whether two titles are the same one."""
+    return one == other or (one.lacks or other.lacks) and _same(one, other, 1.0)
+
+
 # The minutes of the day
 
 def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
@@ -382,12 +424,37 @@ def _still(computers: list[_Computer], speakers: dict[int, _Computer], taken: se
     is long enough, whatever was before."""
     near = {other for minute in speakers if minute not in taken
             for other in range(minute - numbers.still, minute + numbers.still + 1)}
-    happened = set().union(*(_happened(one.pictures, numbers.alike, near) | set(one.meets)
+    happened = set().union(*(_happened(one.pictures, numbers.alike, near) | one.used
                              for one in computers))
     quiet = (minute for minute, one in speakers.items()
              if minute in near and minute not in happened and minute not in one.reading)
-    runs = [range(begins // MINUTE, ends // MINUTE) for _, begins, ends in _together(quiet)]
-    return {minute for run in runs if len(run) >= numbers.still for minute in run}
+    return _long(quiet, numbers.still)
+
+
+def _long(minutes: Iterable[int], least: int) -> set[int]:
+    """Those of these minutes, which come in the order of time, of which `least` or more follow
+    each other."""
+    runs = [range(begins // MINUTE, ends // MINUTE) for _, begins, ends in _together(minutes)]
+    return {minute for run in runs if len(run) >= least for minute in run}
+
+
+def _in_doubt(one: _Computer, computers: list[_Computer], still: int) -> set[int]:
+    """The minutes of a computer of which nobody can say whether something happened. Their words are
+    not all read, and the log of the windows does not say it either: it does not have half of the
+    minute, or the minute lies in `still` or more in which no computer has another window."""
+    if not (one.windows and one.reading):
+        return set(one.reading)
+    used = set().union(*(other.used for other in computers))
+    calm = _long(sorted(one.client.keys() - used), still)
+    noted = _held([window["start"], window["until"]] for window in one.windows)
+    return {minute for minute in one.reading if minute in calm or minute not in used | noted}
+
+
+def _minutes(whose: dict[int, _Computer], computers: list[_Computer],
+             still: int) -> dict[int, _Minute]:
+    """What the computer that speaks for each of these minutes knows of it."""
+    doubt = {id(one): _in_doubt(one, computers, still) for one in computers}
+    return {minute: one.minute(minute, minute in doubt[id(one)]) for minute, one in whose.items()}
 
 
 def _not_counted(computers: list[_Computer], speakers: dict[int, _Computer], still: set[int],
@@ -537,8 +604,15 @@ def _stretch(part: list[int], counted: dict[int, _Minute],
             "clients": list(dict.fromkeys(client for client, _, _ in times)), "times": times,
             "gaps": [[begins, ends, gaps[first]]
                      for first, begins, ends in _together(gaps, gaps.__getitem__)],
-            "meeting": counted[part[0]].meeting,
-            "words": _reading([counted[minute] for minute in part])}
+            "meeting": counted[part[0]].meeting, **_words([counted[minute] for minute in part])}
+
+
+def _words(minutes: list[_Minute]) -> dict:
+    """What is said of the words of some minutes, which are all of one meeting or of none: `words`,
+    and `checked` where that is so."""
+    missing = [one for one in minutes if one.reading != "read" and one.meeting is None]
+    return {"words": _reading(minutes),
+            **({"checked": True} if missing and not any(one.doubt for one in missing) else {})}
 
 
 def _reading(minutes: list[_Minute]) -> str:

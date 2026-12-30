@@ -264,7 +264,7 @@ def _say_rest(answer: dict, by: clock.Clock) -> None:
     """Print what counts although nobody could check it, and what does not count."""
     unchecked = [one for one in answer["unnamed"] if one["meeting"] is None
                  and one["words"] in ("in_part", "unread", "failed")
-                 and one["minutes"] >= work_cut.NUMBERS.still]
+                 and not one.get("checked") and one["minutes"] >= work_cut.NUMBERS.still]
     if unchecked:
         tasks_cli._say("Counts whole, because not all of its words are read: "
                        + ", ".join(_span(one["from"], one["to"], by) for one in unchecked))
