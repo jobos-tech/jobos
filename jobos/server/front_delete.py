@@ -320,6 +320,9 @@ def _as_one(answers: list[dict]) -> dict:
             "being_written": [*writing.values()],
             "plan": {**{kind: list(known.values()) for kind, known in found.items()},
                      "copies": answers[0]["plan"]["copies"],
+                     "windows": sum(answer["plan"].get("windows", 0) for answer in answers),
+                     "promises": sorted({line for answer in answers
+                                         for line in answer["plan"].get("promises", ())}),
                      "read": _read([answer["plan"]["read"] for answer in answers]),
                      "replies": _replied([answer["plan"]["replies"] for answer in answers]),
                      "work": _worked([answer["plan"]["work"] for answer in answers])}}
@@ -381,8 +384,7 @@ def _planned(app: str, whole: dict, there: list[_There], unnoted: list[str],
             lines.append("A recording without a known end counts to the end of its five minutes.")
         lines.append(f"{beside}, unless it lies in one of these recordings.")
     else:
-        lines += ["The server has no recording of that time. What it has noted of the windows is "
-                  "deleted.", f"{beside}."]
+        lines += ["The server has no recording of that time.", f"{beside}."]
     return [*lines, *unnoted, *cli._with_them(whole, args, by)]
 
 

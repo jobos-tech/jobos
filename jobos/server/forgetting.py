@@ -153,12 +153,14 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     """What loses its words when the recordings `rows` of a job, the oldest first, go, and the
     statements and the notes with these identifiers.
 
-    `lines` are the promises among the tasks whose statement goes, which `take_out` closes.
+    `lines` are the promises among the tasks whose statement goes, which `take_out` closes, and
+    `promises` those of them that are on the list until then.
     `rounds` has for each task the first round of its drafts that goes. All of them go with
     something on which round 0 rests: what is missing or to be done can have been said before any
     of the drafts. `replies` is how many go. The drafts of one round are one reply, of which the
     person sends one. `of` has the numbers of their tasks, and `tasks` those of the tasks that have
-    no such reply and lose what was said of them. `unnamed` is how many replies name nothing that
+    no such reply and lose what was said of them. These tasks stay, so none of the `lines` is among
+    them. `unnamed` is how many replies name nothing that
     they rest on, and stay. `unnamed_tasks` is of how many tasks the same holds for what was said of
     them, where no reply to them has words.
     """
@@ -171,7 +173,9 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     first |= _leading(db, job, first)
     lines = promises.lines_of(db, job, removed["statement"])
     first |= {task: 0 for task in (*lines, *_leading(db, job, lines)) if _has_words(db, task)}
-    return {**_counted(db, job, first), "lines": list(lines)}
+    found = _counted(db, job, first)
+    return {**found, "tasks": [task for task in found["tasks"] if task not in lines],
+            "lines": list(lines), "promises": promises.on_the_list(db, lines)}
 
 
 def _has_words(db: sqlite3.Connection, task: int) -> bool:

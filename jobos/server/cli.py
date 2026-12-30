@@ -734,7 +734,11 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
     """What goes with the recordings of the plan in `answer`, what stays, and what is out of reach,
     line by line."""
     plan, lines = answer["plan"], []
-    if plan.get("downloads"):       # a server that still runs an older JobOS names none
+    # A server that still runs an older JobOS names neither these windows nor the promises below,
+    # and no downloads.
+    if plan.get("windows"):
+        lines.append("The log of the windows of that time is deleted.")
+    if plan.get("downloads"):
         lines.append("These downloads are made from recordings of that time and are deleted:")
         lines += _columns([(str(one["number"]), by.span(one["from"], one["to"], sure=True))
                            for one in plan["downloads"]])
@@ -758,6 +762,11 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
         lines.append("These statements from the meetings are deleted:")
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
                            for one in plan["statements"]])
+    if leaving := plan.get("promises"):
+        lines.append(("1 promise leaves the list of tasks with its statement: "
+                      if len(leaving) == 1 else
+                      f"{len(leaving)} promises leave the list of tasks with their statements: ")
+                     + f"{engines._and([str(number) for number in leaving])}.")
     lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
     replies, tasks = plan["replies"]["unnamed"], plan["replies"]["unnamed_tasks"]
     if answer["removed"] is not None and (replies or tasks):

@@ -180,6 +180,12 @@ def _since(db: sqlite3.Connection) -> float:
     return float(row[0]) if row else 0.0
 
 
+def on_the_list(db: sqlite3.Connection, lines: Iterable[int]) -> list[int]:
+    """Those of these lines that are not closed, in the order of their numbers."""
+    return [line for line in sorted(lines) if db.execute(
+        "SELECT state != 'closed' FROM tasks WHERE id = ?", (line,)).fetchone()[0]]
+
+
 def lines_of(db: sqlite3.Connection, job: str, statements: Iterable[str]) -> dict[int, str]:
     """The lines that these statements have, by the numbers of their tasks."""
     found = set(statements)

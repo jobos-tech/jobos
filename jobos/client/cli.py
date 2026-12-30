@@ -337,7 +337,8 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         except KeyboardInterrupt:
             print("\nNothing was deleted.")
             return 1
-    if not _agreed(_what_goes(found, first, last, known, now, lost, beyond, asked), yes):
+    log = bool(deletions.windows(dirs, deletions.Deletion("", first, last, now), found))
+    if not _agreed(_what_goes(found, first, last, known, now, lost, beyond, asked, log), yes):
         return 1
     entry, refused, before = None, None, pairing.whose_pause(dirs)
     try:
@@ -412,11 +413,12 @@ def _duration(words: str) -> int:
 def _what_goes(found: list[deletions.Held], first: int, last: int | None,
                known: pairing.Pairing | None, now: int, lost: bool = False,
                beyond: list[deletions.Held] | None = None,
-               asked: deletions.Beforehand = deletions.Beforehand()) -> str:
+               asked: deletions.Beforehand = deletions.Beforehand(), log: bool = False) -> str:
     """What `jobos client delete` is about to delete of the stretch from `first` to `last`, and
     where. `found` is what this computer holds of it, and `lost` says that its ring is not found,
     so that nobody can count what that holds. `beyond` is what the recorder holds of it in another
-    directory (`deletions.out_of_reach`), which stays. `asked` is what the server says of it.
+    directory (`deletions.out_of_reach`), which stays. `asked` is what the server says of it, and
+    `log` whether this computer still has some of the log of its windows.
 
     The stretch is named as it was asked for. More than that goes, because a recording goes as a
     whole, and how far those reach stands behind it (`_how_far`).
@@ -429,6 +431,11 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
         here = f"{here} and {there}" if found else there
     said = [f"This deletes what this computer recorded {_from_to(first, last or now, now)}: "
             f"{here}{_what_goes_there(known, asked)}"]
+    if known is not None and not asked.refusal and _may_go(asked, "windows"):
+        said.append("The log of the windows of that time is deleted.")
+    elif log:
+        said.append("What this computer still has of the log of the windows of that time is "
+                    "deleted.")
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
@@ -450,26 +457,59 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     return " ".join([*said, "It cannot be undone."])
 
 
+def _may_go(asked: deletions.Beforehand, kind: str) -> bool:
+    """Whether the server deletes something of a kind that its answer counts. What it has not
+    counted can be there: a server that has not answered counts nothing, and that of an older JobOS
+    leaves out some kinds."""
+    return asked.answer is None or asked.answer.get(kind) != 0
+
+
 def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand) -> str:
-    """What the server deletes, as the end of the sentence that has begun with what goes here."""
+    """What the server deletes, as the end of the sentence that has begun with what goes here, and
+    what follows from it. A kind of which it has nothing is not named."""
     if known is None:
         return ". This computer is not paired, so no server is asked."
     if asked.refusal:
         return f". Its server ({_job(known)}) does not delete it{asked.refusal}"
-    what = "the recordings of that time"
+    kinds = ["the recordings of that time"]
     if asked.answer is not None:
         count, size = asked.answer["recordings"], asked.answer["bytes"]
         if not count:
             whose = " from the present pairing" if asked.answer.get("earlier") else ""
             return (f". Its server ({_job(known)}) has no recording of that time{whose}, and takes "
                     "none later.")
-        what = f"{_counted(count, size)} of that time"
-    return (f", and on its server ({_job(known)}) {what}, the words read from them, the "
-            "transcripts of the meetings in it, what the agent wrote about those meetings, and "
-            "the hours of that time in the pieces of work. Where enough of a meeting is left, it "
-            "has a new transcript with the words of the recordings that are left. A reply to a "
-            "colleague that names something of that time as what it rests on loses its words "
-            "there.")
+        kinds = [f"{_counted(count, size)} of that time"]
+    kinds.append("the words read from them")
+    if _may_go(asked, "downloads"):
+        kinds.append("the downloads made from them")
+    if meetings := _may_go(asked, "meetings"):
+        kinds.append("the transcripts of the meetings in it")
+    # A statement is the agent's or the person's own, and both go.
+    if written := [words for words, kind in (("the records", "notes"),
+                                             ("the statements", "statements"))
+                   if _may_go(asked, kind)]:
+        kinds.append(f"{' and '.join(written)} about "
+                     f"{'those meetings' if meetings else 'meetings in it'}")
+    if _may_go(asked, "work"):
+        kinds.append("the hours of that time in the pieces of work")
+    listed = " and ".join(kinds) if len(kinds) == 2 else f"{', '.join(kinds[:-1])}, and {kinds[-1]}"
+    said = [f", and on its server ({_job(known)}) {listed}."]
+    if meetings:
+        said.append("Where enough of a meeting is left, it has a new transcript with the words of "
+                    "the recordings that are left.")
+    if _may_go(asked, "promises"):
+        count = (asked.answer or {}).get("promises")
+        said.append(f"{count} promises leave the list of tasks with their statements."
+                    if count not in (None, 1) else
+                    f"{'A' if count is None else 1} promise leaves the list of tasks with its "
+                    "statement.")
+    if _may_go(asked, "replies"):
+        said.append("A reply to a colleague that names something of that time as what it rests on "
+                    "loses its words there.")
+    if _may_go(asked, "tasks"):
+        said.append("What was said of a task goes where it names something of that time as what it "
+                    "rests on.")
+    return " ".join(said)
 
 
 def _what_stays_there(known: pairing.Pairing | None, asked: deletions.Beforehand) -> list[str]:

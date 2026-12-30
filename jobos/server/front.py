@@ -356,6 +356,15 @@ class Front:
                     db.execute(_TOUCH, (client, nobody, begins, ends))
         return self._windows_out(db, client, first, last)
 
+    def would_go(self, db: sqlite3.Connection, client: str, first: float,
+                 last: float) -> set[tuple[str, float]]:
+        """What `take_out` would take or cut of a pairing: each window that was in front, and each
+        time in which nobody touched the computer, by its kind and its beginning."""
+        return {(kind, start) for kind, start in db.execute(
+            f"SELECT 'window', start FROM front WHERE {_THERE} UNION ALL "
+            f"SELECT 'nobody', start FROM touches WHERE {_THERE} AND nobody = 1",
+            (client, first - REACH, last, first, client, first - REACH - BEFORE, last, first))}
+
     def _windows_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> int:
         """The same for the windows alone, whose place others take."""
         its = client, first - REACH, last, first

@@ -81,7 +81,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
@@ -319,6 +319,26 @@ def _removed(rows: list[dict]) -> dict[str, list[int]]:
     return found
 
 
+def _in_front(there: list[dict], rows: list[dict], covered: Iterable[str], begins: int,
+              ends: int) -> list[tuple[str, float, float]]:
+    """The times for which the log of the windows goes with a stretch, each behind its pairing, for
+    the pairings that are `covered`. `begins` and `ends` are those `around` it, `there` the
+    recordings of that time, and `rows` those that go.
+
+    Around the stretch a window stays only with a recording of the picture that stays, because that
+    shows the same title. One of the sound does not keep it: the sound comes to the server before
+    the picture, and a computer that deletes a stretch removes by itself a picture that it has not
+    sent yet. So the sound can be all that is here of a time whose picture was deleted. Each of the
+    recordings that go takes everything that was in front in its time, also one of the picture."""
+    pictures, found = [row for row in there if row["track"] == ring.VIDEO], []
+    for client in covered:
+        shown, goes = ([_held(row["start"], row["ended"]) for row in of if row["client"] == client]
+                       for of in (pictures, rows))
+        found += [(client, *span) for span in (*front.without(begins, ends, shown),
+                                               *dict.fromkeys(goes))]
+    return found
+
+
 def _whole(removed: dict[str, list[int]]) -> dict | None:
     """From the start of the first recording that went, of whichever pairing, to the end of the
     last; None where none did."""
@@ -392,7 +412,14 @@ class _Plan:
     """What the pieces of work lose (`work.gone_with`)."""
 
     replied: dict
-    """The replies that lose their words, and those that name nothing (`forgetting.gone_with`)."""
+    """The replies that lose their words, those that name nothing, and the promises that leave the
+    list of tasks (`forgetting.gone_with`)."""
+
+    in_front: list[tuple[str, float, float]]
+    """The times for which the log of the windows goes, each behind its pairing (`_in_front`)."""
+
+    windows: int
+    """How many windows, and times in which nobody touched the computer, that log loses."""
 
     copies: list[str]
 
@@ -462,6 +489,7 @@ class _Plan:
                 "work": {key: self.worked[key] for key in ("pieces", "minutes", "sentences")},
                 "replies": {key: self.replied[key]
                             for key in ("of", "tasks", "unnamed", "unnamed_tasks")},
+                "promises": self.replied["promises"], "windows": self.windows,
                 "copies": self.copies}
 
 
@@ -542,7 +570,9 @@ class Deletions:
         others = [one for one, computer in stands.items()
                   if computer == stands[client.id] and one != client.id]
         left = self._delete(client.job, first, last, others, dry=True)[1].rows if others else []
-        return {**_looked(plan), **_out_of_reach(plan), **({"earlier": len(left)} if left else {})}
+        return {**_looked(plan), "windows": plan.windows, "tasks": len(plan.replied["tasks"]),
+                "promises": len(plan.replied["promises"]), **_out_of_reach(plan),
+                **({"earlier": len(left)} if left else {})}
 
     def by_owner(self, job: str, body: dict) -> dict:
         """`POST /v1/owner/jobs/<job>/deletions`: the owner has a stretch of the job deleted, or
@@ -645,9 +675,11 @@ class Deletions:
             if one not in paired:
                 raise StoreError("no_client", f"the job {job} has no client {one}")
         # No segment reaches further from its start than the end of its period and those seconds.
-        rows = [row for row in self.store.segments(
-                    job, first - ring.PERIOD - ring.LATE_SECONDS, last)
-                if (named is None or row["client"] in named)
+        # Those around the stretch say which windows stay.
+        begins, ends = around(first, last)
+        there = self.store.segments(job, min(first - ring.PERIOD - ring.LATE_SECONDS,
+                                             begins - front.REACH), ends)
+        rows = [row for row in there if (named is None or row["client"] in named)
                 and ring.may_hold(row["start"], row["ended"], first, last)]
         sound: dict[str, list[dict]] = {}
         for row in rows:
@@ -672,11 +704,11 @@ class Deletions:
             found += [{**meeting, "client": client} for meeting in left]
         notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
         sounds = {meeting["id"]: meeting["sound"] for meeting in every}
-        within, around = self._days(job, first, last, [meeting["start"] for meeting in noted])
+        within, beside = self._days(job, first, last, [meeting["start"] for meeting in noted])
         for note in db.execute("SELECT id, title, meeting, input, day FROM notes WHERE job = ? "
                                "AND kind IN ('meeting', 'day') ORDER BY day, meeting", (job,)):
             if note["day"] is not None:
-                near = note["day"] in around
+                near = note["day"] in beside
                 if near or any(begins <= note["day"] <= ends for begins, ends in within):
                     days.append({**dict(note), "goes": note["id"] in day_notes, "near": near})
             elif not keep_notes and (note["meeting"] in theirs or (
@@ -696,6 +728,7 @@ class Deletions:
                      if one["number"] in made_from]
         losing = {row["client"] for row in rows}
         goes = _whole(_removed(rows)) or {"from": first, "to": last}
+        in_front = _in_front(there, rows, paired if named is None else named, begins, ends)
         return _Plan(
             read=self.store.reads.of(job, goes["from"], goes["to"]),
             clients=[client for client in paired.values()
@@ -705,6 +738,9 @@ class Deletions:
             replied=forgetting.gone_with(
                 db, job, rows, [one["id"] for one in stated["statements"]],
                 [note["id"] for note in notes] + [note["id"] for note in days if note["goes"]]),
+            in_front=in_front, windows=len({(client, *one) for client, *span in in_front
+                                            for one in self.store.front.would_go(db, client,
+                                                                                 *span)}),
             copies=copies(self.store.path), left=found, being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,
@@ -807,19 +843,8 @@ class Deletions:
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
         forgetting.take_out(self.store, db, plan.replied, now)
-        # Around the stretch a window stays only with a recording of the picture that stays, because
-        # that shows the same title. One of the sound does not keep it: the sound comes to the
-        # server before the picture, and a computer that deletes a stretch removes by itself a
-        # picture that it has not sent yet. So the sound can be all that is here of a time whose
-        # picture was deleted. The rows of the recordings that go are gone by now, and each of these
-        # takes everything that was in front in its time.
-        begins, ends = around(first, last)
-        stay = self.store.segments(job, begins - front.REACH, ends, ring.VIDEO)
-        for client in covered:
-            stays, goes = ([_held(row["start"], row["ended"]) for row in rows
-                            if row["client"] == client] for rows in (stay, plan.rows))
-            for span in (*front.without(begins, ends, stays), *goes):
-                self.store.front.take_out(db, client, *span)
+        for client, *span in plan.in_front:
+            self.store.front.take_out(db, client, *span)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.

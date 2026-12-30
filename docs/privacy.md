@@ -517,7 +517,8 @@ that were heard in them, the records that an agent wrote of those meetings and t
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
 with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
 enough of a meeting is left, it has a new transcript with the words of the recordings that are left,
-and none of these is heard again.
+and none of these is heard again. The log of the windows of that time goes as well, with its titles
+and the times in which nobody touched the computer, for some minutes more on each side.
 
 Where the time of a day has names, as pieces of work with their hours, the pieces lose the minutes
 that these recordings hold. A sentence about the work goes with any of the minutes that it tells of.
@@ -540,7 +541,8 @@ that rest on it lose their words as well.
 
 What you promised in a meeting stands on the list of your tasks in the words of its statement and
 has none of its own. Its line is closed when the statement goes, and what your agent said of it goes
-as well, with the reply to a message that is one line with it.
+as well, with the reply to a message that is one line with it. The command says which promises leave
+the list before it asks.
 
 The words of a reply and what was said of a task also go by themselves, 90 days after the task was
 closed. The server looks for such tasks when it starts and once an hour.
@@ -627,11 +629,14 @@ asked for stays, even where it lies within those other times, such as one from b
 
 The command asks the server before it asks you, and deletes nothing with that. So the question says
 how many recordings of that time the server has and how far they reach, also where this computer has
-none any more. It names what stays there: everything, where the server leaves the deletion to its
-owner, and what this computer delivered under an earlier pairing, which only the owner deletes. The
-server is given five seconds. Where it does not answer in that time, or has an older JobOS that does
-not say it beforehand, the question tells you so. It then says how far a recording on the server can
-reach, which can be some minutes more on each side.
+none any more. It names each kind of thing that goes there with them, such as statements about the
+meetings, the log of the windows or a promise that leaves the list of your tasks, and none of which
+there is nothing. What an older server does not count is named in any case. The question also names
+what stays there: everything, where the server leaves the deletion to its owner, and what this
+computer delivered under an earlier pairing, which only the owner deletes. The server is given five
+seconds. Where it does not answer in that time, or has an older JobOS that does not say it
+beforehand, the question tells you so. It then says how far a recording on the server can reach,
+which can be some minutes more on each side.
 
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 

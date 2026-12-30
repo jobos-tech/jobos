@@ -442,7 +442,8 @@ stretch where no recording of the picture stays. The words that were read on the
 recordings go too, and so do the transcripts of the meetings that were heard in them and the records
 that were written of those meetings. A statement goes as well where its quote was heard in one of
 them or may have been: it is a sentence that was written down about the job, with words of a meeting
-as its quote. A download, which is a stretch that the server's owner keeps as video files, goes
+as its quote. Where it is something that the person promised, its line on the list of their tasks is
+closed. A download, which is a stretch that the server's owner keeps as video files, goes
 whole where one of these recordings is in it. The time of these recordings is taken out of the
 pieces of work that it was given to, with the sentences that rest on it. What an earlier pairing of
 the same computer delivered stays: the server's owner can delete it. What the client delivers of the
@@ -504,9 +505,13 @@ fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
 
 The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
 `null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
-answer to a deletion. A field of its own is `earlier`, where it is not 0: how many recordings of the
-stretch the server has that this computer delivered under an earlier pairing. They stay when this
-client deletes the stretch, and the server's owner can delete them.
+answer to a deletion. Three numbers are in this answer alone: `windows` counts what the server would
+delete of [the log of the windows](#post-v1front), the windows and the times in which nobody touched
+the computer, `promises` the promises that would leave the list of the person's tasks, and `tasks`
+the tasks that stay and lose what was said of them, without a reply that `replies` counts. The
+server of an older JobOS leaves the three out. Another field is `earlier`, where it is not 0: how
+many recordings of the stretch the server has that this computer delivered under an earlier pairing.
+They stay when this client deletes the stretch, and the server's owner can delete them.
 
 The server refuses the question with the same errors as the deletion. Every JobOS that knows `POST
 /v1/delete` refuses a field that it does not know, so an older one answers `bad_request` and deletes

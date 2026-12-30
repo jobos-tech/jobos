@@ -86,7 +86,8 @@ class Deleting(Case):
                  "4 recordings (0.0 MB) and the words read from them.", TIMES,
                  *self.times(("laptop", P, 2 * P - 1), ("laptop", 3 * P, 4 * P - 1),
                              ("laptop", 8 * P, 10 * P - 1)),
-                 f"{BESIDE}, unless it lies in one of these recordings.", STAYS, LATER]
+                 f"{BESIDE}, unless it lies in one of these recordings.",
+                 "The log of the windows of that time is deleted.", STAYS, LATER]
         return "".join(f"{line}\n" for line in lines)
 
     def test_the_plan_says_for_how_long_it_was_in_front_and_what_goes(self):
@@ -260,8 +261,8 @@ class Deleting(Case):
         status, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 20 * P, T0 + 21 * P),
                                       "--yes")
         self.assertEqual(status, 0)
-        self.assertIn("The server has no recording of that time. What it has noted of the windows "
-                      f"is deleted.\n{BESIDE}.\n", out)
+        self.assertIn(f"The server has no recording of that time.\n{BESIDE}.\n"
+                      "The log of the windows of that time is deleted.\n", out)
         self.assertEqual(self.stretches(), [(20 * P, 20 * P + 60)])
         self.assertEqual([one for one in self.kept() if one[0] >= 20 * P], [])
 
