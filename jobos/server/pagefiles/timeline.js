@@ -503,10 +503,13 @@ function lasts(meeting) {
     (meeting.so_far ? " so far" : "");
 }
 
-/* Where the transcript of a meeting stands, in words. While a recording of it is still to be heard,
-   that is up to when its words are there. */
+/* Where the transcript of a meeting stands, in words. While more of its words can come, because a
+   recording of it is still to be heard or because it may still be going on, that is up to when they
+   are there. */
 function stands(meeting) {
-  return COMING.includes(meeting.transcript) && meeting.said_until !== null
+  const more = COMING.includes(meeting.transcript) ||
+    meeting.so_far && meeting.transcript === "ready";
+  return more && meeting.said_until !== null
     ? "words up to " + minute(nearest(meeting.said_until))
     : STANDS[meeting.transcript] || meeting.transcript;
 }

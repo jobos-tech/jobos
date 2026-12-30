@@ -108,12 +108,14 @@ def _minute(moment: int) -> int:
 
 
 def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
-    """Where a meeting's transcript stands, in words. While a recording of it waits, that is up to
-    when its words are there."""
+    """Where a meeting's transcript stands, in words. While more of its words can come, because a
+    recording of it waits or because it may still be going on, that is up to when they are there."""
     said = {"ready": "transcript ready", "waiting": "waiting for its transcript",
             "running": "its transcript is being made",
             "unavailable": f"no transcript: {meeting['reason']}"}.get(meeting["transcript"])
-    if meeting["transcript"] in ("waiting", "running") and meeting["said_until"] is not None:
+    if meeting["said_until"] is not None and (
+            meeting["transcript"] in ("waiting", "running")
+            or meeting["transcript"] == "ready" and meeting["so_far"]):
         said = f"words up to {by.written(_minute(meeting['said_until']), '%H:%M')}"
     if said is None:
         said = _without(job, meeting)

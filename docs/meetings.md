@@ -40,9 +40,9 @@ and where its transcript stands. Where the job's notes hold a record of the meet
 20260314T1430-4998  2026-03-14 14:30 to 14:55 so far    25 min  laptop                words up to 14:50
 ```
 
-The third may still be going on, and what was said in it before 14:50 can be read. With `--json`
-such a meeting is listed only where you add `--open`, so that a script does not take it for one that
-is over.
+The third may still be going on, and what was said in it before 14:50 can be read. `transcript
+ready` stands there once the meeting is over and all of it was heard. With `--json` such a meeting
+is listed only where you add `--open`, so that a script does not take it for one that is over.
 
 `jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
 `, written before the meeting's words changed` was written from another transcript than the meeting

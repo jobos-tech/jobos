@@ -140,8 +140,7 @@ first time."""
 def told(there: Sequence[Screen], wanted: str, always: bool = False) -> dict:
     """The part of a capture module's report about several screens `there`, and nothing of one: how
     many are recorded, and what `jobos client status` says of it. `always` is there where a JobOS
-    without a choice between them recorded every one in this way too, and not the main one alone. So
-    an update that brings the choice brings no more into the record (`screens_cli.told_by_an_update`).
-    """
+    without a choice between them recorded every one in this way too, and not the main one alone.
+    An update brings no more into the record there (`screens_cli.told_by_an_update`)."""
     return {"screens": {"recorded": len(recorded(there, wanted)), "says": sentence(there, wanted),
                         **({"always": True} if always else {})}} if len(there) > 1 else {}

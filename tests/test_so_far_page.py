@@ -343,7 +343,8 @@ class Grows(Call):
         self.assertEqual(filled, [
             *grown[:30], self.line(305, "What was missing."), self.line(400, "It is there.", "me"),
             self.line(500, "Good."), *grown[31:]])
-        self.assertEqual(self.call("filled")[1], "20 min, laptop, transcript ready")
+        self.assertEqual(self.call("filled")[1],
+                         f"20 min, laptop, words up to {self.minute('12:20')}")
 
     def test_the_end_goes_on_with_the_sound(self):
         self.assertEqual(self.call("goes"), [
@@ -464,7 +465,8 @@ class Begins(Call):
 
     def test_where_nothing_was_made_out_so_far_both_is_said(self):
         nothing = self.seen["nothing"]
-        self.assertEqual(self.call("nothing")[1], "5 min, laptop, transcript ready")
+        self.assertEqual(self.call("nothing")[1],
+                         f"5 min, laptop, words up to {self.minute('12:05')}")
         self.assertEqual((nothing["heard"], nothing["lines"]), (
             "Nothing was said in this meeting that the recognizer made out.",
             [GOES_ON.format(self.minute("12:05"))]))

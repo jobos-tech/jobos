@@ -77,14 +77,13 @@ class TheList(GoesOn):
     def test_an_open_meeting_is_said_to_be_so_far(self):
         """With the end of the sound that is there. The end in the records lies ahead, and no place
         names it, nor when the meeting is over and nothing more was recorded."""
-        for number, says in enumerate(("12:05", "12:10", "12:15")):
+        for number, says in enumerate(("12:05", "12:10", "12:15", "12:20")):
             with self.subTest(number=number):
                 self.say(number)
                 self.assertEqual(self.line(), f"{self.id}  2026-03-14 12:00 to 12:20 so far    "
                                               f"20 min  laptop                words up to {says}")
-        self.say(3)
-        self.assertTrue(self.line().endswith(
-            "12:00 to 12:20 so far    20 min  laptop                transcript ready"), self.line())
+        self.assertEqual(self.store.meeting("acme", self.id)["state"], "ready",
+                         "all that was recorded was heard, and more of the call can come")
         self.judged(open=False)
         self.assertEqual(self.line(), f"{self.id}  2026-03-14 12:00 to 12:20    20 min  laptop"
                                       "                transcript ready")
