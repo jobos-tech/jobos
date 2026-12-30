@@ -138,8 +138,8 @@ class WhatElseIsOpen(Case):
                          ({"part_of": asked}, {"to_do": "Send it."}))
 
     def test_a_look_names_no_promise_that_is_not_open_there(self):
-        """One that belongs to what somebody else asked goes with that, and one that is done is on no
-        list."""
+        """One that belongs to what somebody else asked goes with that, and one that is done is on
+        no list."""
         self.looked_for()
         theirs = self.asks(self.now - 1773483300 - 60, chat=OTHER_CHAT, author="Dora Example")
         self.tasks.mine("acme", theirs)
@@ -157,8 +157,34 @@ class WhatElseIsOpen(Case):
                 self.assertEqual((caught.exception.code, self.of(number, "part_of")),
                                  ("not_yours", {"part_of": theirs}))
 
+    def test_nor_one_that_goes_with_another_message_whoever_the_person_waits_for_there(self):
+        """The promise waits with the message, for somebody who asks something in this look."""
+        self.looked_for()
+        theirs = self.asks(self.now - 1773483300 - 60, chat=OTHER_CHAT, author="Dora Example")
+        number = self.promise()
+        self.tasks.same("acme", theirs, number)
+        drafts.wait(self.store, "acme", theirs, "Ada Example", self.now, "page")
+        self.assertEqual(self.of(number, "whom"), {"whom": "Ada Example"})
+        asked = self.asks(self.now - 1773483300)
+        self.now += 120
+        look = self.looks()
+        drafts.for_look(self.store, self.data, "acme", look, self.by)
+        with self.assertRaises(Refused) as caught:
+            self.settles(asked, writer="look", look=look, same_as=number, to_do="Send it.")
+        self.assertEqual((caught.exception.code, self.of(number, "part_of")),
+                         ("not_yours", {"part_of": theirs}))
+
+    def test_one_that_waits_for_whoever_asks_is_there_beside_ten_messages(self):
+        number = self.promise()
+        self.settles(number, outcome="waiting", waits_for="Ada Example")
+        others = [self.asks(60 + place, f"Is it list {place}?", chat=f"19:{place}@thread.v2")
+                  for place in range(10)]
+        self.assertEqual([one["number"] for one in self.given(self.asks(300))["open"]],
+                         [*others[::-1], number])
+
     def test_each_kind_has_ten_at_the_most_the_newest_first(self):
-        numbers = [self.promise({**CREW, "text": f"Send Ada list {number}."}) for number in range(12)]
+        numbers = [self.promise({**CREW, "text": f"Send Ada list {number}."})
+                   for number in range(12)]
         others = [self.asks(60 + number, f"Is it list {number}?", chat=f"19:{number}@thread.v2")
                   for number in range(12)]
         self.assertEqual([one["number"] for one in self.given(self.asks(300))["open"]],

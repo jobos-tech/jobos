@@ -388,10 +388,12 @@ def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
             raise Refused(409, "not_yours",
                           f"Task {task['id']} is none of those that this look still has to settle.")
     for other in found[len(its):]:
-        promised = promises.is_one(other) and other["part_of"] in (None, *(one["id"] for one in its))
-        if other["state"] in ("aside", "closed") or not promised and not any(
-                addressing.alike(task["author"], name) for task in its
-                for name in (other["author"], other["whom"])):
+        if promises.is_one(other):
+            theirs = other["part_of"] in (None, *(task["id"] for task in its))
+        else:
+            theirs = any(addressing.alike(task["author"], name) for task in its
+                         for name in (other["author"], other["whom"]))
+        if other["state"] in ("aside", "closed") or not theirs:
             raise Refused(409, "not_yours", f"Task {other['id']} is not open with anybody who asks "
                                             "something in this look.")
     if not look["seen"]:

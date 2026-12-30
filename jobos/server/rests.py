@@ -727,10 +727,10 @@ def _open(store: Store, job: str, tasks: list[int], people: Iterable[str],
     """What is open beside the `tasks`, the newest first: with these people, and then what the
     person has promised. Nobody can tell to whom, and one of these can be what is asked now."""
     others = [task for task in store.tasks.tasks(job, "open") if task["id"] not in tasks]
-    theirs = [task for task in others if any(
+    owed = [task for task in others if promises.is_one(task)]
+    theirs = [task for task in others if not promises.is_one(task) and any(
         addressing.alike(person, name) for person in people
         for name in (task["author"], task["whom"]))]
-    owed = [task for task in others if promises.is_one(task) and task not in theirs]
     return [{"number": task["id"], "by": task["by"],
              "what": _cut(" ".join(_what(store, job, task, known).split()), LINE),
              **_promised(task, known, by)} for task in (*theirs[:OPEN], *owed[:OPEN])]
