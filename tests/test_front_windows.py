@@ -32,6 +32,9 @@ HANDLES = itertools.count(0x10010, 2)
 IN_SMALL = {"XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd"}
 """The windows in which Windows shows others in small, as their classes were read off Windows 11 and
 as they are called on Windows 10."""
+CORE = "Windows.UI.Core.CoreWindow"
+"""The class of the task view on Windows 10, and of the start menu, the search, the calendar and
+others."""
 
 
 class Made:
@@ -59,6 +62,7 @@ class Desktop:
     def __init__(self, *windows):
         self.windows, self.ahead, self.fails = list(windows), None, 0
         self.apart = []
+        self.shell = Made(30, kind="Progman")       # the desktop itself, None where there is none
         self.programs = {10: "C:\\Apps\\Editor.exe", 20: "C:\\Apps\\Vault.exe"}
         self.descriptions = {"C:\\Apps\\Editor.exe": "Example Editor"}
         self.packages = {}          # the identifier of the application, for a process of a package
@@ -88,7 +92,8 @@ class Desktop:
     def window(self, handle):
         inside = [one.inside for one in self.windows if one.inside]
         behind = [one.behind for one in self.windows if one.behind]
-        return next((one for one in [*self.windows, *self.apart, *inside, *behind]
+        shell = [self.shell] if self.shell else []
+        return next((one for one in [*self.windows, *self.apart, *inside, *behind, *shell]
                      if one.handle == handle and not one.gone), None)
 
     # The last touch.
@@ -143,8 +148,13 @@ class Desktop:
         return len(room.value)
 
     def GetWindowThreadProcessId(self, handle, number):
+        if handle is None:
+            return 0        # and the number stays as it is
         number._obj.value = self.window(handle).process
         return 1
+
+    def GetShellWindow(self):
+        return self.shell.handle if self.shell else None
 
     def FindWindowExW(self, parent, after, kind, title):
         if parent is None:
@@ -294,7 +304,8 @@ class Case(unittest.TestCase):
         self.desktop = Desktop()
         self.enterContext(mock.patch.object(W, "function", self.desktop))
         self.enterContext(mock.patch.dict(W.PROGRAMS, clear=True))
-        self.enterContext(mock.patch.object(W, "VIEWS", mock.Mock(been=lambda: False)))
+        self.enterContext(mock.patch.object(W, "VIEWS", mock.Mock(been=lambda: (False, False))))
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: False))
         if not hasattr(ctypes, "WINFUNCTYPE"):
             self.enterContext(mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE,
                                                 create=True))
@@ -445,6 +456,75 @@ class SmallPictures(Case):
         self.assertEqual(len(self.titles()), 4)
 
 
+class TaskView(Case):
+    """The task view of Windows 10 (Win+Tab). Beside the open windows it has cards of what was open
+    earlier, also of a program that has been closed."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: True))
+
+    def more(self, *apart):
+        """For each window of a look whether it shows more than the windows, while Windows has the
+        windows `apart` beside its list."""
+        self.desktop.apart = list(apart)
+        return [one.shows_more for one in self.look(Made(10, "over it", (0, 0, *SCREEN)))]
+
+    def test_while_it_is_there_a_look_has_a_window_that_shows_more_than_the_windows(self):
+        self.assertEqual(self.more(), [False])
+        self.assertEqual(self.more(Made(30, "Task View", kind=CORE)), [True, False])
+
+    def test_it_can_be_seen_on_every_screen_and_covers_nothing(self):
+        self.more(Made(30, kind=CORE))
+        found = W.look()
+        for screen in ((0, 0, *SCREEN), (-1920, -200, *SCREEN), (1920, 0, 3840, 2160)):
+            self.assertIs(front.seen(found, [screen])[0], found[0], screen)
+        self.assertEqual(front.seen(found, [(0, 0, *SCREEN)]), found)
+
+    def test_the_other_windows_of_its_class_make_no_difference(self):
+        """The start menu, the search and the calendar are of programs of their own. The task view
+        is there all the time, and hidden or drawn nowhere until somebody opens it."""
+        others = [Made(40, "Start", kind=CORE), Made(30, kind=CORE, cloaked=1),
+                  Made(30, kind=CORE, visible=False), Made(30, "a window of the shell")]
+        self.assertEqual(self.more(*others), [False])
+        self.assertEqual(self.more(*others, Made(30, kind=CORE)), [True, False])
+
+    def test_there_is_none_without_a_shell(self):
+        self.desktop.shell = None
+        self.assertEqual(self.more(Made(30, kind=CORE)), [False])
+
+    def test_on_windows_11_a_window_of_that_class_is_none(self):
+        with mock.patch.object(W, "windows_10", lambda: False):
+            self.assertEqual(self.more(Made(30, kind=CORE)), [False])
+
+    def test_the_picture_is_plain_as_soon_as_anything_is_left_out(self):
+        """Nobody can say what is on the cards. With nothing left out at all the picture goes on."""
+        edge = {"msedge.exe": {"ends": [" - Edge"], "first": []}}
+        for listed, plain in (({"apps": ["vault.exe"]}, True), ({"titles": ["bank"]}, True),
+                              ({"private": edge}, True), ({}, False)):
+            with self.subTest(listed), tempfile.TemporaryDirectory() as directory:
+                Path(directory, "list.json").write_text(json.dumps(
+                    {"apps": [], "titles": [], "private": {}, "keep_titles": True, **listed}),
+                    "utf-8")
+                self.desktop.windows = [Made(10, "over it", (0, 0, *SCREEN))]
+                self.desktop.apart = [Made(30, kind=CORE)]
+                judge = front.Judge(W.look, [(0, 0, *SCREEN)], directory, gone_seconds=1.2)
+                try:
+                    self.assertIs(judge.allows(time.monotonic()), not plain)
+                    self.assertEqual(judge.told()["left_out"], ["Task View"] if plain else [])
+                finally:
+                    judge.close()
+
+
+class TheVersion(unittest.TestCase):
+    def test_windows_10_is_every_version_before_11(self):
+        for build, ten in ((10240, True), (19045, True), (20348, True), (21999, True),
+                           (22000, False), (26200, False)):
+            with mock.patch.object(W.sys, "getwindowsversion", lambda: mock.Mock(build=build),
+                                   create=True):
+                self.assertIs(W.windows_10.__wrapped__(), ten, build)
+
+
 class ForAMoment(Case):
     """A view that is there for less than the time between two looks, as with a short Alt+Tab. The
     look after it counts as one that was made while it was there, and the next one does not."""
@@ -470,9 +550,9 @@ class ForAMoment(Case):
     def found(self):
         return [one.title for one in W.look()]
 
-    def flash(self, kind, event=0x8002, **where):
+    def flash(self, kind, event=0x8002, process=30, **where):
         """A window comes up and is hidden again before the next look."""
-        view = Made(30, kind=kind)
+        view = Made(process, kind=kind)
         self.desktop.apart.append(view)
         self.desktop.comes(view, event, **where)
         view.visible = False
@@ -516,7 +596,8 @@ class ForAMoment(Case):
         self.assertEqual(self.found(), ["over it"])
 
     def test_a_view_that_comes_while_the_look_counts_is_left_to_the_next(self):
-        counts = iter((1, 2, 2))        # one more each time that somebody reads it, and no more
+        # One more each time that somebody reads it, and no more.
+        counts = iter(((1, 0), (2, 0), (2, 0)))
 
         class Counting(W.Views):
             count = property(lambda self: next(counts), lambda self, value: None)
@@ -548,6 +629,38 @@ class ForAMoment(Case):
             self.assertEqual(self.found(), ["over it"])
         self.flash("MultitaskingViewFrame")
         self.assertEqual(self.found(), ["vault", "over it"])
+
+    def more(self):
+        """For each window of a look whether it shows more than the windows."""
+        return [one.shows_more for one in W.look()]
+
+    def test_the_task_view_of_windows_10_counts_once_as_what_it_is(self):
+        """It shows more than the windows, and a short Alt+Tab does not."""
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: True))
+        for event in (0x8002, 0x8018):
+            self.flash(CORE, event)
+            self.assertEqual(self.more(), [True, False], event)
+            self.assertEqual(self.more(), [False], event)
+        self.flash("MultitaskingViewFrame")
+        self.assertEqual(self.more(), [False, False])
+
+    def test_another_window_of_its_class_or_of_the_shell_that_comes_up_is_none(self):
+        """The start menu comes up many times a day, and it belongs to a program of its own. The
+        shell opens a window for each folder. On Windows 11 the task view is not of this class."""
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: True))
+        for kind, process in ((CORE, 40), ("CabinetWClass", 30)):
+            self.flash(kind, process=process)
+            self.assertEqual(self.more(), [False], kind)
+        with mock.patch.object(W, "windows_10", lambda: False):
+            self.flash(CORE)
+            self.assertEqual(self.more(), [False])
+
+    def test_where_the_thread_does_not_answer_more_can_be_seen_on_windows_10_alone(self):
+        self.enterContext(mock.patch.object(W, "ANSWER_SECONDS", 0.05))
+        self.desktop.silent = True
+        self.assertEqual(self.more(), [False, False])
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: True))
+        self.assertEqual(self.more(), [True, False, False])
 
     def test_two_views_since_the_last_look_count_once(self):
         for _ in range(2):

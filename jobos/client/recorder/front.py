@@ -72,6 +72,9 @@ class Window:
     new: bool = field(default=False, compare=False)
     """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
     whether it is a private one."""
+    shows_more: bool = False
+    """Whether it shows more than the windows of a look, such as cards of what was open earlier.
+    Nobody can say what that is, so it is left out as soon as anything is."""
 
 
 def seen(windows: list[Window], screens: Sequence[Box]) -> list[Window]:
@@ -93,6 +96,8 @@ def left_out(windows: list[Window], screens: Sequence[Box], listed: dict) -> lis
 
 
 def _is_listed(window: Window, listed: dict) -> bool:
+    if window.shows_more:
+        return any(listed.get(key) for key in NOTHING)
     title = window.title.lower()
     return window.app.lower() in listed["apps"] or is_private(window, listed) \
         or any(word in title for word in listed["titles"])

@@ -12,6 +12,7 @@ on every system.
 from __future__ import annotations
 
 import ctypes
+import functools
 import sys
 import threading
 import time
@@ -37,6 +38,17 @@ PREVIEWS = frozenset({
 """The classes of the windows in which Windows shows the others in small: Alt+Tab, the task view
 and the pictures over the task bar. Windows 11 also shows the layouts for a window and the name of a
 virtual desktop in one, for a moment."""
+
+TASK_VIEW = "Windows.UI.Core.CoreWindow"
+"""The class of the task view on Windows 10. The start menu, the search, the calendar and others
+have the same one, so `is_task_view` tells them apart.
+
+There the task view shows more than the windows: below them stand cards of what was open earlier,
+also of programs that have been closed. No look can say what is on those."""
+
+MORE = front.Window("explorer.exe", "Task View", "", (-32768, -32768, 65535, 65535), False, False,
+                    shows_more=True)
+"""What a look has for the task view of Windows 10, at any place of any screen."""
 
 COMES_UP = 0x8002, 0x8018
 """EVENT_OBJECT_SHOW and EVENT_OBJECT_UNCLOAKED: what Windows says of a window that is shown, and of
@@ -94,7 +106,8 @@ def look() -> list[front.Window]:
     While Windows shows small pictures of the windows (`PREVIEWS`), one that is minimized, covered
     or on another virtual desktop can be seen in such a picture. Every window is in the look then,
     with no place of its own, and none covers another. So it is once more where Windows did that
-    since the last look (`Views`): a picture can have been taken meanwhile.
+    since the last look (`Views`): a picture can have been taken meanwhile. In the same way `MORE`
+    is the first window of a look while the task view of Windows 10 is there.
 
     The desktop itself and the task bar are in the look with their place alone (`of_the_desktop`).
 
@@ -129,7 +142,10 @@ def look() -> list[front.Window]:
     # told of before it went. The other way round, Windows would have to tell of a view before it
     # can be seen.
     in_small = any(visible(handle) and not cloaked(handle) for handle in previews())
-    in_small = VIEWS.been() or in_small
+    task_view = any(visible(handle) and not cloaked(handle) and is_task_view(handle)
+                    for handle in task_views())
+    came = VIEWS.been()
+    in_small, task_view = came[0] or in_small, came[1] or task_view
     ahead = function("user32", "GetForegroundWindow", c_void_p)()
     found, processes, there = [], set(), every()
     for handle in ASKED.keys() - set(there):
@@ -156,7 +172,7 @@ def look() -> list[front.Window]:
             *says(handle, process, app, title)))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process).handle)
-    return found
+    return [MORE, *found] if task_view else found
 
 
 def idle() -> float | None:
@@ -197,26 +213,30 @@ class Views:
         self.tried = float("-inf")          # when it was started last
         self.why = ""                       # why it hears nothing
         self.said = False                   # and whether the log says so
-        self.count = self.known = 0         # the views until now, and those that a look has had
+        # The views until now, and those that a look has had. The second number is that of the task
+        # views of Windows 10, which the first one leaves out.
+        self.count = self.known = 0, 0
         self.asked = self.answered = 0      # the last question to the thread, and its last answer
         self.answers = threading.Condition()
 
-    def been(self) -> bool:
-        """Whether such a view came up since this was asked last. No two threads may ask at once.
+    def been(self) -> tuple[bool, bool]:
+        """Whether such a view came up since this was asked last, and whether the task view of
+        Windows 10 did (`TASK_VIEW`). No two threads may ask at once.
 
         The word of it can still be on its way. So the thread is asked as well, and it answers once
         it has taken everything that Windows had sent it by then. Where no answer comes in time,
         nobody can tell, and that is a yes."""
         if not self.hears():
-            return False
+            return False, False
         self.asked += 1
         function("user32", "PostThreadMessageW", c_int, c_uint32, c_uint32, c_size_t, c_ssize_t)(
             self.number, QUESTION, self.asked, 0)
         with self.answers:
             told = self.answers.wait_for(lambda: self.answered == self.asked, ANSWER_SECONDS)
         count = self.count          # read once, because the thread goes on counting
-        been, self.known = count != self.known, count
-        return been or not told
+        small, more = (now != before for now, before in zip(count, self.known))
+        self.known = count
+        return small or not told, more or not told and windows_10()
 
     def hears(self) -> bool:
         """Whether the thread is there. It is started where it is not."""
@@ -277,7 +297,9 @@ class Views:
         room = ctypes.create_unicode_buffer(257)        # No class has a longer name.
         if not function("user32", "GetClassNameW", c_int, c_void_p, c_wchar_p, c_int)(
                 handle, room, len(room)) or room.value in PREVIEWS:
-            self.count += 1
+            self.count = self.count[0] + 1, self.count[1]
+        elif room.value == TASK_VIEW and windows_10() and is_task_view(handle):
+            self.count = self.count[0], self.count[1] + 1
 
 
 VIEWS = Views()
@@ -433,13 +455,34 @@ def covers(handle: int) -> bool:
 def previews() -> list[int]:
     """The handles of the windows in which Windows shows others in small. Its list of all windows
     has some of them only."""
+    return [handle for kind in PREVIEWS for handle in every_of_class(kind)]
+
+
+def task_views() -> list[int]:
+    """The handles of the windows of which one can be the task view of Windows 10."""
+    return every_of_class(TASK_VIEW) if windows_10() else []
+
+
+def is_task_view(handle: int) -> bool:
+    """Whether a window of the class `TASK_VIEW` is the task view. That one belongs to the process
+    of the desktop itself, and each other one to a program of its own."""
+    desktop = function("user32", "GetShellWindow", c_void_p)()
+    return maker(handle, TASK_VIEW) == maker(desktop, TASK_VIEW)
+
+
+@functools.cache
+def windows_10() -> bool:
+    """Whether this is a Windows before 11, whose first build is number 22000."""
+    return sys.getwindowsversion().build < 22000
+
+
+def every_of_class(kind: str) -> list[int]:
+    """The handles of all windows of a class, also of those that `every` does not have."""
     find = function("user32", "FindWindowExW", c_void_p, c_void_p, c_void_p, c_wchar_p, c_wchar_p)
-    found = []
-    for kind in PREVIEWS:
-        handle = find(None, None, kind, None)
-        while handle and handle not in found:
-            found.append(handle)
-            handle = find(None, handle, kind, None)
+    found, handle = [], find(None, None, kind, None)
+    while handle and handle not in found:
+        found.append(handle)
+        handle = find(None, handle, kind, None)
     return found
 
 

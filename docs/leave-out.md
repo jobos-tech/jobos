@@ -187,7 +187,8 @@ The picture is gray as well while Windows shows the open windows in small, becau
 can be one of them, also while it is minimized. That is so with Alt+Tab, also for a press of a tenth
 of a second, in the task view and over a button of the task bar. It is so for about four seconds
 after a change to another virtual desktop. None of this happens while the application has no window
-at all.
+at all. On Windows 10 the picture is gray for as long as the task view is open, whichever windows
+there are, because it also shows what was open earlier.
 
 Some password managers keep their window out of every picture of the screen by themselves. For such
 a window nothing turns gray. The recording shows what is behind it, or a black place. Where Windows

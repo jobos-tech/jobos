@@ -116,6 +116,19 @@ class Seen(unittest.TestCase):
         self.assertEqual(front.seen(there, [(0, 0, 1920, 1080)]), there)
 
 
+class MoreThanTheWindows(unittest.TestCase):
+    def test_what_nobody_can_list_is_left_out_as_soon_as_anything_is(self):
+        """The list is that of a judge or that of a command, which has more in it."""
+        more = dataclasses.replace(window(), shows_more=True)
+        edge = {"msedge.exe": {"ends": [" - Edge"], "first": []}}
+        for nothing in (front.NOTHING, {"apps": [], "titles": [], "private": {},
+                                        "keep_titles": True}):
+            for one, out in (({}, False), ({"apps": ["vault.exe"]}, True),
+                             ({"titles": ["bank"]}, True), ({"private": edge}, True)):
+                self.assertEqual(front.left_out([more], [(0, 0, 10, 10)], {**nothing, **one}),
+                                 [more] if out else [], one)
+
+
 class Plain(unittest.TestCase):
     def test_it_is_one_picture_of_one_gray(self):
         for wide, high in ((1920, 1080), (1366, 768), (2, 2)):
