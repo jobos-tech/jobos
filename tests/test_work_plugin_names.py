@@ -709,6 +709,11 @@ class InAChat(Case):
         self.assertEqual((answer["named"], answer["refused"]), ([{"out": True}], []))
         self.assertEqual(self.has("09:02", "10:09"),
                          {"09:02": (None, "chat"), "10:09": (None, "chat")})
+        # The one from 13:20 ended at 13:45, and the one that it is a part of goes on after that.
+        self.name({"stretches": ["13:45"], "piece": 16})
+        self.asked()
+        self.name({"stretches": ["12:25", "13:20"], "out": True})
+        self.assertEqual(self.asked()[0][2]["times"], [[at("12:25"), at("13:54")]])
 
     def test_what_belongs_to_no_piece_has_nothing_beside_it(self):
         for more in ({"piece": 14}, {"title": "News and mail"}, {"sentence": "Read the news."}):
