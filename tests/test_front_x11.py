@@ -305,6 +305,56 @@ class Names(Case):
         self.assertEqual([(one.app, one.name, one.front) for one in self.look() if one.app],
                          [("Navigator", "firefox", False), ("firefox", "firefox", True)])
 
+    def test_a_program_from_a_snap_is_called_as_the_menu_calls_it(self):
+        """Its windows can have the name of the desktop file for a class, which Snap makes of the
+        snap and of the program. The list goes by both words of the class as ever."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(X, "SNAPS", Path(tmp)):
+            X.name_of_a_snap.cache_clear()
+            self.addCleanup(X.name_of_a_snap.cache_clear)
+            Path(tmp, "firefox_firefox.desktop").write_text(
+                "[Desktop Action new-window]\nName=New Window\n\n[Desktop Entry]\n"
+                "X-SnapInstanceName=firefox\nVersion=1.0\nGenericName=Web Browser\n"
+                "Name[de]=Feuerfuchs\nName = Firefox \nExec=/snap/bin/firefox %u\n\n"
+                "[Desktop Action new-private-window]\nName=New Private Window\n", "utf-8")
+            Path(tmp, "vault_vault.desktop").write_text(
+                "[Desktop Entry]\nExec=vault\n[Desktop Action one]\nName=One\n", "utf-8")
+            title = "Example \N{EM DASH} Mozilla Firefox Private Browsing"
+            self.server.manage(
+                self.server.add("vault_vault", "vault_vault"),
+                self.server.add("away_away", "away_away"), self.server.add("up", "../up_up"),
+                self.server.add("Navigator", "firefox_firefox", holds={"_NET_WM_NAME": title}))
+            self.assertEqual(
+                [(one.app, one.name) for one in self.look() if one.app],
+                [("Navigator", "Firefox"), ("firefox_firefox", "Firefox"), ("up", "../up_up"),
+                 ("../up_up", "../up_up"), ("away_away", "away_away"),
+                 ("vault_vault", "vault_vault")])
+            for word in ("navigator", "firefox_firefox"):
+                [found] = front.left_out(self.look(), [(0, 0, *SCREEN)],
+                                         {"apps": {word}, "titles": ()})
+                self.assertEqual(front.called(found, {"apps": {word}}), "Firefox")
+            private = {"apps": (), "titles": (), "private": {
+                "firefox_firefox": {"ends": [" Private Browsing"], "first": []}}}
+            [found] = front.left_out(self.look(), [(0, 0, *SCREEN)], private)
+            self.assertEqual(front.called(found, private), "Firefox (private)")
+
+    def test_the_file_of_a_snap_is_read_once_and_no_file_for_any_other_program(self):
+        """A picture waits for each look."""
+        read = []
+
+        def patched(path, *_):
+            read.append(path.name)
+            raise FileNotFoundError(path)
+
+        X.name_of_a_snap.cache_clear()
+        self.addCleanup(X.name_of_a_snap.cache_clear)
+        with mock.patch.object(X.Path, "read_text", patched):
+            self.server.manage(self.server.add("Navigator", "firefox_firefox"),
+                               self.server.add("Navigator", "firefox"),
+                               self.server.add("up", "../up_up"))
+            for _ in range(3):
+                self.look()
+        self.assertEqual(read, ["firefox_firefox.desktop"])
+
     def test_words_that_differ_in_capital_letters_alone_are_one(self):
         self.server.manage(self.server.add("keepassxc", "KeePassXC"))
         self.assertEqual([one.app for one in self.look()], ["KeePassXC", ""])

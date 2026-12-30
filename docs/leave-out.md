@@ -325,10 +325,11 @@ the rest of the screen is recorded, it is so while such a window is in front.
 
 An application is noted by the name under which you know it. On Windows that is its name in the
 Start menu for what comes with Windows or from its Store, and what its file says for every other
-one. An earlier JobOS went by the file alone, and noted `mspaint` for Paint and `Time` for the
-Clock. What it noted stays as it is. So both names can stand there after an update, in the list of a
-day and where you look for an application, and for the time before the update you look for the old
-one.
+one. On Linux with X11 it is the one that its window has, and for a program from a snap whose window
+has a name such as `firefox_firefox` the one in the menu. An earlier JobOS noted `mspaint` for
+Paint, `Time` for the Clock and `firefox_firefox` for Ubuntu's own Firefox. What it noted stays as
+it is. So both names can stand there after an update, in the list of a day and where you look for an
+application, and for the time before the update you look for the old one.
 
 While JobOS cannot tell which windows are open, nothing is noted.
 

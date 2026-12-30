@@ -19,6 +19,7 @@ The library is loaded only once a display is opened, so the module imports on ev
 from __future__ import annotations
 
 import ctypes
+import functools
 import itertools
 import os
 import re
@@ -29,6 +30,7 @@ import threading
 import time
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint32, c_void_p
 from dataclasses import dataclass, replace
+from pathlib import Path
 from urllib.parse import unquote
 
 from jobos.client.recorder import front
@@ -46,6 +48,9 @@ specification (EWMH). The X server gives each name a number."""
 WM_CLASS = 67
 """The number of the property that says which application a window is of. It is the same on every X
 server."""
+
+SNAPS = Path("/var/lib/snapd/desktop/applications")
+"""Where Snap keeps the files from which a desktop makes its menu."""
 
 ABOUT = (WM_CLASS, "_NET_FRAME_EXTENTS", "_NET_WM_DESKTOP", "_NET_WM_NAME",
          "_NET_WM_OPAQUE_REGION", "_NET_WM_STATE", "_NET_WM_WINDOW_OPACITY", "_NET_WM_WINDOW_TYPE")
@@ -313,8 +318,9 @@ class Display:
             if in_small:
                 box, parts = (0, 0, *extent(place)), []
             new = now - self.known[windows[number]] < front.HOLD_SECONDS
-            found.append(Shown(front.Window(second, second, text(holds["_NET_WM_NAME"]), box, False,
-                                            ahead, new=new), first, parts))
+            found.append(Shown(front.Window(second, name_of_a_snap(second) or second,
+                                            text(holds["_NET_WM_NAME"]), box, False, ahead,
+                                            new=new), first, parts))
         return found
 
     def in_small(self, popups, came, name, screen) -> bool:
@@ -549,6 +555,24 @@ def words(said: bytes | None) -> tuple[str, str]:
     is empty."""
     first, second, *_ = [*text(said).split("\0"), "", ""]
     return "" if first.lower() == second.lower() else first, second or first
+
+
+@functools.cache
+def name_of_a_snap(kind: str) -> str:
+    """What the menu calls the program from a snap whose windows have the class `kind`, and nothing
+    for any other program. Snap names the menu's file after the snap and the program in it, and
+    Ubuntu's own Firefox takes that for its class, `firefox_firefox`.
+
+    No other file is looked for, and none twice: a picture waits for the look that asks."""
+    if "_" not in kind or "/" in kind:
+        return ""
+    try:
+        said = (SNAPS / f"{kind}.desktop").read_text("utf-8", "replace")
+    except OSError:
+        return ""
+    entry = said.partition("[Desktop Entry]")[2].partition("\n[")[0]
+    name = re.search("^Name *= *(.*)", entry, re.MULTILINE)
+    return name[1].strip() if name else ""
 
 
 def inside(said: bytes | None) -> tuple[int, ...]:
