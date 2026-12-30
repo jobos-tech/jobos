@@ -71,7 +71,7 @@ WHY = {"sent": "its draft was sent", "answered": "you answered it in your own wo
        "replaced": "the message was edited, and its new version is a task of its own",
        "gone": "its author deleted the message", "no_reply": "it needs no reply",
        "own_words": "you answered in your own words", "not_named": "it does not name you",
-       "short": "it is only a word or two"}
+       "short": "it is only a word or two", "no_promise": "it is no promise of yours any more"}
 """Why a task is set aside or closed, said of that task."""
 
 WANTED = "You asked for a reply."

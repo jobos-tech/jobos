@@ -362,6 +362,13 @@ _STEPS = {
     # The log of the windows, whose table is new. A JobOS that does not know it would leave the
     # titles in it of a stretch that it deletes.
     16: [],
+    # From when on a promise has a line among the tasks (`jobos.server.promises`). One from before
+    # has none, and a file that is made anew holds none from before. A JobOS that does not know such
+    # a line takes the identifier of its statement for the time of a message.
+    17: [
+        "INSERT OR IGNORE INTO meta (key, value) "
+        "VALUES ('promises_since', (julianday('now') - 2440587.5) * 86400.0)",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 

@@ -50,8 +50,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, digest, screen_text, scrub, statements, text_search,
-                          transcribe)
+from jobos.server import (addressing, digest, promises, screen_text, scrub, statements,
+                          text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -529,7 +529,8 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
 
     - `tasks`: the messages that are to be answered, in the order in which they were sent, each with
       the `number` of its task. They have `WORDS` characters together. Of several long ones each is
-      cut to an equal share.
+      cut to an equal share. A promise stands there in the words of its statement, with what was
+      said as the `quote`, and has nothing under `said`.
     - `said`: the talk before and after them in the same order, each message with whether it is the
       person's `own`: the newest `BEFORE` from before the first task, and all from then on. Each has
       `EACH` characters and all together have `WORDS`. The oldest are left out first.
@@ -557,7 +558,7 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
     place = [whole[0][key] for key in ("source", "conversation")]
     newest = store._one("SELECT MAX(id) AS id FROM messages WHERE job = ? AND source = ? "
                         "AND conversation = ? AND waiting = 0", (job, *place))["id"]
-    asked = [{"number": one["id"], **_message(one["asked"])} for one in whole
+    asked = [{"number": one["id"], **_message(one["asked"] or _promise(one))} for one in whole
              if [one["source"], one["conversation"]] == place]
     others = [one for one in _messages(store, job, whole[0])
               if one["id"] not in {its["id"] for its in asked}]
@@ -627,6 +628,9 @@ def _listed(store: Store, job: str, task: dict, known: Collection[str], most: in
             "text": _cut(_words(store, job, row, known), most)}
     for name in ("author", "title"):
         told[name] = _cut(told[name], NAME)
+    if task.get("promised"):
+        title = _cleaned([task["promised"]["title"] or ""], known)[0]
+        told["promised"] = {**task["promised"], "title": _cut(title, NAME) or None}
     if task["own"]:
         wrote = _clean(_messages(store, job, row, row["own_message"]), known)
         # One that the person has deleted since is not among them.
@@ -637,7 +641,11 @@ def _listed(store: Store, job: str, task: dict, known: Collection[str], most: in
 
 def _words(store: Store, job: str, task: Any, known: Collection[str]) -> str:
     """The words of the message of a task as an agent is given them, in the version that the row
-    `task` holds. They are looked at with those before them."""
+    `task` holds. They are looked at with those before them. Those of a promise are the words of its
+    statement."""
+    if promises.is_one(task):
+        said = _promise(store.tasks.task(job, task["id"]))
+        return _cleaned([said["text"]], known)[0]
     before = [one for one in _messages(store, job, task, task["message"])
               if one["id"] != task["message"]]
     asked = _message({**dict(task), "files": json.loads(task["files"]), "own": False, "sent": 0})
@@ -829,6 +837,14 @@ def _messages(store: Store, job: str, task: Any, last: str | None = None) -> lis
                       "AND conversation = ? AND waiting = 0 AND id <= ? ORDER BY id DESC LIMIT ?",
                       (job, task["source"], task["conversation"], until, most))
     return [_message({**dict(row), "files": json.loads(row["files"])}) for row in reversed(rows)]
+
+
+def _promise(task: dict) -> dict:
+    """What a task that is a promise has in the place of a message: the words of its statement as
+    they are now, the person's own. They are empty where the statement is gone."""
+    said = task["promised"] or {"statement": task["message"], "text": "", "quote": "", "at": 0}
+    return {"id": said["statement"], "author": "", "own": True, "sent": said["at"] * 1000,
+            "text": said["text"], "quote": said["quote"] or "", "files": [], "images": 0}
 
 
 def _message(said: dict) -> dict:

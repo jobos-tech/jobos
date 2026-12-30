@@ -44,7 +44,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Collection
 
-from jobos.server import addressing, changes, forgetting, rests, tasks
+from jobos.server import addressing, changes, forgetting, promises, rests, tasks
 from jobos.server.clock import Clock
 from jobos.server.refused import Refused
 
@@ -98,6 +98,9 @@ _JOINED = ("reply", "missing", "to_do")
 _RESTING = (*_JOINED, "nothing")
 """The outcomes with a text that can rest on something."""
 
+_OF_A_REPLY = ("reply", "missing", "nothing")
+"""The outcomes that speak of a reply. What the person promised is no message and gets none."""
+
 _WORDS = ("what", "text", "to_do", "by", "waits_for")
 _STORES = {"to_do": ("what", "to_do", "by", "waits_for"), "nothing": ("text",),
            "waiting": ("waits_for",), "done": (), "taken": (), "open": ()}
@@ -112,6 +115,7 @@ one of them a field of the page can show digits in another order than a copy of 
 marks LRM, RLM and ALM are none of them: people who write from right to left type those."""
 
 _SEEN = re.compile(r"([1-9][0-9]{12})(?:\.([0-9a-f]{12}))?")
+_NO_SEEN = "A reply names in `seen` the newest message that its writer was given"
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 _CLOSED = {
@@ -125,6 +129,7 @@ _CLOSED = {
     "own_words": "the person has written there since",
     "not_named": "its message is for others",
     "short": "its message asks nothing",
+    promises.NO_PROMISE: "it is no promise of the person any more",
 }
 """Why a task is closed, in the words of a refusal."""
 
@@ -234,8 +239,9 @@ def _request(body: dict) -> dict:
         asked["replies"] = _replies(given)
         read = given.get("seen")
         # What a look was given the records know themselves (`_held_to_look`).
-        if writer != "look" and (not isinstance(read, str) or not _SEEN.fullmatch(read)):
-            raise _bad("A reply names in `seen` the newest message that its writer was given")
+        if writer != "look" and read is not None and (
+                not isinstance(read, str) or not _SEEN.fullmatch(read)):
+            raise _bad(_NO_SEEN)
         asked["seen"] = asked["read"] = read
     elif outcome in ("missing", "nothing"):
         asked["say"] = _line(given, "text") or ""
@@ -277,13 +283,14 @@ def _whom(given: Any, what: str) -> str:
 
 # The conversation as a writer was given it.
 
-def seen(db, task) -> str:
+def seen(db, task) -> str | None:
     """What the conversation of a task is at this moment, as whoever writes a reply sends it back:
     the id of its newest message, and signs that stand for its newest `WINDOW` messages as they
-    are. By the id alone nobody could tell that one of them was edited or deleted since."""
+    are. By the id alone nobody could tell that one of them was edited or deleted since. A promise
+    has no conversation, and None here."""
     newest = db.execute("SELECT MAX(id) FROM messages WHERE job = ? AND source = ? "
                         "AND conversation = ? AND waiting = 0", _place(task)).fetchone()[0]
-    return f"{newest}.{_as_they_are(db, task, newest)}"
+    return None if newest is None else f"{newest}.{_as_they_are(db, task, newest)}"
 
 
 def _place(task) -> tuple[str, str, str]:
@@ -309,9 +316,12 @@ def _found(store, job: str, number: int | str):
 
 def _hold(store, db, job: str, asked: dict) -> list:
     """The tasks of a request as they stand now, the one whose message is the oldest first, and
-    behind them the one that is the same thing: the first two checks."""
-    found = sorted((_found(store, job, number) for number in asked["tasks"]),
-                   key=lambda task: (task["message"], task["id"]))
+    behind them the one that is the same thing: the first two checks. A message leads what was
+    promised, wherever the request names it, and what speaks of a reply is for messages alone."""
+    found = sorted((_found(store, job, number) for number in asked["tasks"]), key=promises.order)
+    promise = next(filter(promises.is_one, found), None)
+    if promise is not None and asked["outcome"] in _OF_A_REPLY:
+        raise Refused(409, "not_allowed", promises.no_message(promise))
     if len({_place(task) for task in found}) > 1:
         if asked["outcome"] in _JOINED:
             raise _bad("One result is for tasks of one chat, and these are of several")
@@ -319,6 +329,8 @@ def _hold(store, db, job: str, asked: dict) -> list:
             raise _bad("What rests on a chat is for tasks of that chat, and these are of several")
     if asked["same_as"] is not None:
         found.append(_found(store, job, asked["same_as"]))
+        if promises.is_one(found[0]):
+            found.sort(key=promises.order)
     if asked["look"] is not None:
         _held_to_look(store, db, job, asked, found)
     by_pass = asked["writer"] == "pass"
@@ -329,6 +341,8 @@ def _hold(store, db, job: str, asked: dict) -> list:
         if by_pass and (task["state"] != "aside" or task["why"] not in GUESSES):
             raise Refused(409, "not_yours", f"Task {task['id']} is none of those that were set "
                                             "aside as answered or as too short.")
+    if asked["outcome"] == "reply" and asked["read"] is None:
+        raise _bad(_NO_SEEN)
     if asked["seen"] is not None:
         since, was = _SEEN.fullmatch(asked["seen"]).groups()
         changed = was is not None and was != _as_they_are(db, found[0], since)
@@ -507,8 +521,9 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
       result does not name of the two stays as it is. An empty text takes it away, and an empty
       `to_do` its day as well;
     - `waits_for`, whose answer the person waits for once a reply that asks is sent;
-    - `same_as`, the number of another open task, of whatever chat, that is the same thing. It
-      becomes a part of the first of `tasks`;
+    - `same_as`, the number of another open task, of whatever chat, or of a promise, that is the
+      same thing. It becomes a part of the first of `tasks`, but a message is never part of a
+      promise;
     - `word`, what the person said of the reply that was there. It is kept with that one, unless
       they sent it or its words were taken out;
     - `seen`, which `for_chat` gave, or the id of the newest message that the writer had read. A
@@ -682,7 +697,7 @@ def ask(store, job: str, task: int | str, word: str | None, now: float, way: str
     A task that is part of another one is looked at with that one. Where somebody is at work on a
     look at the task and nothing is said, nothing changes. Refused are 400 `bad_request` and 400
     `too_long`, for what is no `word`; 404 `no_task`; 409 `closed`, for a task that is off the list;
-    and 409 `not_allowed` for a word where no reply is that they could mean."""
+    and 409 `not_allowed` for a promise, and for a word where no reply is that they could mean."""
     said = _text({"word": word}, "word") or ""
     _short_enough("`word`", "text", said)
     store.looks.over(job)       # what they ask for now is no part of a try that is over
@@ -690,6 +705,8 @@ def ask(store, job: str, task: int | str, word: str | None, now: float, way: str
         row = _found(store, job, task)
         if row["part_of"] is not None:
             row = _found(store, job, row["part_of"])
+        if promises.is_one(row):
+            raise Refused(409, "not_allowed", promises.no_message(row))
         if row["state"] in ("aside", "closed"):
             raise Refused(409, "closed", f"Task {row['id']} is off the list. Open it again, and "
                                          "then ask for a reply.")

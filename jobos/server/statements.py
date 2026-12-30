@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 from jobos import ring
-from jobos.server import changes
+from jobos.server import changes, promises
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError, compared, is_day
 from jobos.server.refused import Refused
@@ -906,6 +906,7 @@ class Statements:
             db.execute(f"INSERT INTO statements ({', '.join(_COLUMNS)}) "
                        f"VALUES ({', '.join('?' * len(_COLUMNS))})",
                        [row[column] for column in _COLUMNS])
+            promises.follow(self._store.tasks, db, row["job"], row["id"], row["recorded"])
         elif row["accepted"] and there["accepted"] is None and there["withdrawn"] is None:
             self._change(db, there, row["recorded"], "command", "accepted",
                          accepted=row["accepted"])
@@ -989,12 +990,12 @@ class Statements:
                 self._change(db, row, now, way, "restored", withdrawn=None)
             return self._now(job, identifier)
 
-    @staticmethod
-    def _change(db: sqlite3.Connection, row: sqlite3.Row, now: float, way: str, what: str,
+    def _change(self, db: sqlite3.Connection, row: sqlite3.Row, now: float, way: str, what: str,
                 **to: Any) -> None:
         """Write the columns `to` of a statement, and that it was `accepted`, `corrected`,
         `withdrawn` or `restored`. What it was before is kept with that. An accepting is not noted
-        there, because `accepted` says when it was."""
+        there, because `accepted` says when it was. The line that a promise has among the tasks goes
+        with it (`jobos.server.promises`)."""
         columns = ", ".join(f"{column} = ?" for column in to)
         db.execute(f"UPDATE statements SET {columns}, changed = ? WHERE job = ? AND id = ?",
                    (*to.values(), now, row["job"], row["id"]))
@@ -1002,6 +1003,7 @@ class Statements:
             db.execute("INSERT INTO statement_changes (job, statement, at, what, kind, whose, "
                        "text) VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (row["job"], row["id"], now, what, row["kind"], row["whose"], row["text"]))
+        promises.follow(self._store.tasks, db, row["job"], row["id"], now)
         changes.made(db, now, way, f"statement_{what}", row["job"], row["id"])
 
     def remove(self, job: str, identifier: str) -> dict:

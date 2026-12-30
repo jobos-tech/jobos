@@ -14,8 +14,9 @@ Every table carries the job's short name and every question is asked for one job
 jobs on one server never see each other's messages, also where the application gave both the
 same ids. Whether a job exists is for the caller to know.
 
-A task is one version of a message, and its state says who has it (`who`): `new` (it was filed,
-and nobody has looked at it), `working` (an agent has it), `ready` (a draft awaits the person),
+A task is one version of a message, or something that the person promised in a meeting
+(`jobos.server.promises`). Its state says who has it (`who`): `new` (it was filed, and nobody has
+looked at it), `working` (an agent has it), `ready` (a draft awaits the person),
 `yours` (it is the person's without a draft), `waiting` (the person waits for somebody else),
 `aside` (it is taken for settled, and nobody is certain) or `closed` (it is certain). The first
 five are open. `Tasks.put` is the one place that writes a state.
@@ -24,11 +25,12 @@ A task that is not open says why: `sent` (the person sent a draft), `answered` (
 answered without a draft), `no_reply` (there was nothing to send), `dismissed` (the person said
 that it needs none), `done` (the person, or an agent on their word, said that it is done),
 `replaced` (the message was edited, and its new version is a task of its own), `gone` (its author
-deleted the message), `own_words` (the person wrote there after it, and nothing shows that this was
-the answer), `not_named` (the message is for others) or `short` (it asks nothing). The last two are
-found when a message is filed, by the rules of `jobos.server.addressing`. What is set aside is
-closed after `addressing.ASIDE_DAYS` days, with the word that it has. What an agent has and says
-nothing of for `WORKING_DAYS` days is the person's again. Both are looked at with each delivery.
+deleted the message), `no_promise` (what the person promised is no promise of theirs any more),
+`own_words` (the person wrote there after it, and nothing shows that this was the answer),
+`not_named` (the message is for others) or `short` (it asks nothing). The last two are found when a
+message is filed, by the rules of `jobos.server.addressing`. What is set aside is closed after
+`addressing.ASIDE_DAYS` days, with the word that it has. What an agent has and says nothing of for
+`WORKING_DAYS` days is the person's again. Both are looked at with each delivery.
 
 An edit of a message whose task nobody has looked at changes that task's words, and whom it is
 meant for is asked anew. An edit of one that was taken is a new version, and so a new task,
@@ -79,7 +81,7 @@ import threading
 import time
 from typing import Any, Callable, Collection
 
-from jobos.server import addressing, changes, matching
+from jobos.server import addressing, changes, matching, promises
 
 SOURCES = ("teams",)
 """The applications a reader delivers from."""
@@ -156,6 +158,8 @@ _UNSEEN = ("not_named", "short")
 """Why a task can be set aside when it is filed, and so before anybody was given its words."""
 _PLACE = ("why", "own_message", "was")
 """The columns that say of a task that is off the list how it came there."""
+_BOTH = ("dismissed", "done")
+"""Why a promise is closed with the message that it belongs to: the person's own word on both."""
 _SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "lost_at")
 """The columns that hold what an agent or the person said of a task."""
 WORKING_DAYS = 1
@@ -542,6 +546,17 @@ class Tasks:
             self._age(db, job, at)
         return {"ok": True, "filed": filed, "closed": closed}
 
+    def over(self, job: str) -> None:
+        """Give the person the promises that an agent has forgotten (`_age`). A job can have
+        meetings and no chat that is read, so this waits for no delivery. It begins no transaction
+        where there is nothing to give back."""
+        at = self.clock()
+        if self._all("SELECT 1 FROM tasks WHERE job = ? AND source = ? AND state = 'working' "
+                     "AND part_of IS NULL AND working_at <= ? LIMIT 1",
+                     (job, promises.SOURCE, at - WORKING_DAYS * 24 * 3600)):
+            with self._write() as db:
+                self._age(db, job, at)
+
     def _age(self, db, job: str, at: float) -> None:
         """Close what was set aside `addressing.ASIDE_DAYS` days ago or longer, with the word
         that it has, and give the person what an agent took `WORKING_DAYS` days ago or longer and
@@ -870,18 +885,23 @@ class Tasks:
         """Give the person back what waits for the author of a message that is new, in whatever
         conversation it was written. One from before the message of the task, or from before the
         reply with which the person asked something back, is no answer to it: a conversation can
-        be read a while after somebody wrote there. What is part of another task goes with it."""
+        be read a while after somebody wrote there. A promise counts from when it was filed. What
+        is part of another task goes with it."""
         for task in db.execute(
                 "SELECT id, whom FROM tasks WHERE job = ?1 AND state = 'waiting' "
                 "AND part_of IS NULL AND ?2 > "
-                "COALESCE((SELECT MAX(sent_message) FROM drafts WHERE task = tasks.id), message)",
-                (job, message["id"])).fetchall():
+                "COALESCE((SELECT MAX(sent_message) FROM drafts WHERE task = tasks.id), "
+                "CASE source WHEN ?3 THEN CAST(CAST(filed_at * 1000 AS INTEGER) AS TEXT) "
+                "ELSE message END)",
+                (job, message["id"], promises.SOURCE)).fetchall():
             if addressing.alike(message["author"], task["whom"]):
                 self.put(db, task["id"], "yours", at)
 
     def _alone(self, db, task: sqlite3.Row, at: float) -> None:
         """Make what was part of a task a task of its own, because the message of that one is no
-        longer what it was. One that had the reply to both has none any more, and waits."""
+        longer what it was. One that had the reply to both has none any more, and waits. A promise
+        is the person's, with a reply or without one."""
+        self._promises_stay(db, task["id"], at)
         waits = db.execute("SELECT id FROM tasks WHERE part_of = ? AND state = 'ready'",
                            (task["id"],)).fetchall()
         db.execute("UPDATE tasks SET part_of = NULL WHERE part_of = ?", (task["id"],))
@@ -1064,7 +1084,8 @@ class Tasks:
 
         The id of the card, without the spaces around it, may have `CARD_LIMIT` characters
         and the note `NOTE_LIMIT`. A longer one is refused with `bad_request`, in a sentence
-        that says how long it is and how long it may be.
+        that says how long it is and how long it may be. A promise needs no reply in the first
+        place, so one that the agent has is the person's again when the card `ended`.
         """
         if not isinstance(state, str) or state not in CARD_STATES:
             raise TasksError("bad_request", "state must be one of: " + ", ".join(CARD_STATES))
@@ -1085,7 +1106,10 @@ class Tasks:
                         or state != "ended" and task["state"] == "working":
                     self.put(db, task["id"], "working", self.clock())
                 elif state == "ended" and task["state"] in ("new", "working"):
-                    self.put(db, task["id"], "closed", self.clock(), why="no_reply")
+                    if promises.is_one(task):
+                        self.put(db, task["id"], "yours", self.clock())
+                    else:
+                        self.put(db, task["id"], "closed", self.clock(), why="no_reply")
             return _task(self._found(job, identifier))
 
     def draft(self, job: str, identifier: int | str, text: str) -> dict:
@@ -1102,7 +1126,7 @@ class Tasks:
         if not text.strip():
             raise TasksError("bad_request", "text must hold the words of the draft")
         with self._write() as db:
-            task = self._found(job, identifier)
+            task = _of_a_message(self._found(job, identifier))
             if task["state"] == "closed":
                 raise TasksError("not_allowed", "this task is closed and takes no draft")
             at = self.clock()
@@ -1168,6 +1192,7 @@ class Tasks:
     def take(self, db, task: sqlite3.Row, at: float, way: str, keep: bool = True) -> None:
         """`mine` within the transaction of the caller. Without `keep` it is not the person who
         brings a task back, and what they write in its chat can take it off the list again."""
+        _still_promised(task)
         if (task["state"] != "yours" or task["part_of"] is not None
                 or self._moved(db, task["id"], at)):
             self.put(db, task["id"], "yours", at, **brought_back(task, keep))
@@ -1178,6 +1203,7 @@ class Tasks:
         transaction of the caller. One that was off the list is `kept`, and it leaves a line in the
         record of what was changed, both as in `mine`, and it takes back a look that was asked for.
         A task that waits for the same one already stays as it is and leaves none."""
+        _still_promised(task)
         if ((task["state"], task["whom"]) != ("waiting", whom) or task["part_of"] is not None
                 or self._moved(db, task["id"], at)):
             self.put(db, task["id"], "waiting", at, whom=whom, **brought_back(task))
@@ -1206,7 +1232,7 @@ class Tasks:
             raise TasksError("bad_request", f"follow must be one of: {', '.join(FOLLOWS)}, or "
                                             "null for none of these")
         with self._write() as db:
-            task = self._found(job, identifier)
+            task = _of_a_message(self._found(job, identifier))
             if task["follow"] != how:
                 db.execute("UPDATE conversations SET follow = ? WHERE job = ? AND source = ? "
                            "AND id = ?", (how, job, task["source"], task["conversation"]))
@@ -1226,7 +1252,9 @@ class Tasks:
         another one than `ready`. A task that is part of this one goes where it goes: it takes
         its state, what is said of its place (`_PLACE`) and for whom the person waits, and keeps
         what is said of itself. A part that is closed by itself is part of nothing any more, unless
-        `part_of` is given: the next reply to the other one would open it again.
+        `part_of` is given: the next reply to the other one would open it again. A promise that is
+        part of this one leaves the list with it at the person's own word alone (`_BOTH`). Where
+        anything else takes this one off, the promise stays, as a task of its own.
         """
         if state not in STATES or not columns.keys() <= {*_PLACE, *_SAID}:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
@@ -1237,6 +1265,8 @@ class Tasks:
             columns["was"] = "new"      # nobody is at it any more when it comes back
         if state != "ready":
             self._retire(db, identifier, at)
+        if state == "aside" or state == "closed" and columns.get("why") not in _BOTH:
+            self._promises_stay(db, identifier, at)
         place = {"state": state, "was": None, "closed_at": at if state == "closed" else None,
                  "working_at": at if state == "working" else None}
         if state == "aside":
@@ -1252,6 +1282,12 @@ class Tasks:
                 sets = ", ".join(f"{name} = ?{at}" for at, name in enumerate(values, 2))
                 db.execute(f"UPDATE tasks SET {sets} WHERE {which}",
                            (identifier, *values.values()))
+
+    def _promises_stay(self, db, identifier: int, at: float) -> None:
+        """Make the promises that are part of a task tasks of their own, which are the person's."""
+        for part in db.execute("SELECT id FROM tasks WHERE part_of = ? AND source = ?",
+                               (identifier, promises.SOURCE)).fetchall():
+            self.put(db, part["id"], "yours", at, part_of=None)
 
     def _retire(self, db, identifier: int, at: float) -> None:
         """The draft of a task that awaited the person stops awaiting at this moment, and so
@@ -1375,6 +1411,11 @@ class Tasks:
         - `lost`, when a deletion took its reply, `replaces`, the number of the task that an edit
           of the message closed for this one, `part_of`, the number of the task that this one is
           part of, and `standing`, each None where there is none.
+
+        A task that is a promise has the source `promises.SOURCE`, the identifier of its statement
+        as its `message`, the first characters of that as its `text`, and neither an author nor a
+        conversation. It has one key more, `promised`, as `promises.told` gives it, and so has the
+        task of a message that a promise is part of.
         """
         query, values = _TASK + " AND t.part_of IS NULL", [job]
         if state == "open":
@@ -1390,8 +1431,8 @@ class Tasks:
             raise TasksError("bad_request",
                              "state must be one of: open, answered, " + ", ".join(STATES))
         # Of the tasks that one delivery filed, the one of the later message is the newer.
-        order = " ORDER BY t.filed_at DESC, t.message DESC, t.id DESC"
-        return [_task(row) for row in self._all(query + order, values)]
+        order = f" ORDER BY t.filed_at DESC, {promises.BY_MESSAGE} DESC, t.id DESC"
+        return [_task(row) for row in self._rows(query + order, values)]
 
     def aside(self, job: str) -> dict[str, int]:
         """How many tasks of the job are set aside, by the word that says why. A part of another
@@ -1466,7 +1507,8 @@ class Tasks:
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
         "edited", "context"}`; `sent` is the application's time in milliseconds. Of one that its
         author has deleted `gone` is True, and it has nothing of what it held. `asked` is not
-        among those: a task whose message was deleted is closed, and says why.
+        among those: a task whose message was deleted is closed, and says why. A promise has no
+        message, so `asked` is None and the two others are empty. Its words stand under `promised`.
         """
         from jobos.server import drafts     # which rests on this module
 
@@ -1478,25 +1520,35 @@ class Tasks:
             asked = self._all(where + "AND id = ?", key)
             earlier = self._all(where + "AND id < ? ORDER BY id DESC LIMIT ?", (*key, EARLIER))
             later = self._all(where + "AND id > ? ORDER BY id", key)
-            parts = self._all(_TASK + " AND t.part_of = ? ORDER BY t.message, t.id",
-                              (job, row["id"]))
+            parts = self._rows(f"{_TASK} AND t.part_of = ? ORDER BY t.source = ?, "
+                               f"{promises.BY_MESSAGE}, t.id", (job, row["id"], promises.SOURCE))
             written = drafts.of(self._connection, row["id"])
             # Without one of the three nothing was ever said to rest on something.
             rests = (drafts.rests_on(self._connection, row["id"], 0)
                      if row["missing"] or row["to_do"] or row["note"] else [])
-        return {**_task(row), "asked": _asked(asked[0], row) if asked else None,
+        return {**_task(row, True), "asked": _asked(asked[0], row) if asked else None,
                 "earlier": [_said(message) for message in reversed(earlier)],
                 "later": [_said(message) for message in later],
-                "parts": [_task(part) for part in parts], "rests_on": rests, "drafts": written}
+                "parts": [_task(part, True) for part in parts], "rests_on": rests,
+                "drafts": written}
 
-    def _found(self, job: str, identifier: int | str) -> sqlite3.Row:
+    def _rows(self, query: str, values: tuple | list, only: int | None = None) -> list[dict]:
+        """The rows of a query that begins as `_TASK` does, and so has the job as its first value.
+        Each has under `promised` the statement that `promises.of` reads for it, or None. `only`
+        says that there is one row at the most, that of the task with this number."""
+        with self._lock:
+            rows = self._all(query, values)
+            said = promises.of(self._all, values[0], only)
+        return [{**row, "promised": said.get(row["id"])} for row in rows]
+
+    def _found(self, job: str, identifier: int | str) -> dict:
         """The job's task of that number, or `not_found`."""
         number = None
         if isinstance(identifier, str) and re.fullmatch(r"[0-9]{1,18}", identifier):
             number = int(identifier)
         elif type(identifier) is int and 0 <= identifier < 2 ** 62:
             number = identifier
-        rows = [] if number is None else self._all(_TASK + " AND t.id = ?", (job, number))
+        rows = [] if number is None else self._rows(_TASK + " AND t.id = ?", (job, number), number)
         if not rows:
             raise TasksError("not_found", "this job has no task of that number")
         return rows[0]
@@ -1510,20 +1562,40 @@ def brought_back(task: sqlite3.Row, keep: bool = True) -> dict:
     return {"part_of": None, **back}
 
 
-def _task(row: sqlite3.Row) -> dict:
+def _of_a_message(task: dict) -> dict:
+    """The task, where it is one of a message: a promise has no chat, and no reply goes there."""
+    if promises.is_one(task):
+        raise TasksError("not_allowed", promises.no_message(task))
+    return task
+
+
+def _still_promised(task: dict) -> None:
+    """Refuse to open the line of a statement that is no promise of the person any more. The
+    statement says so, and the way back is a change of that."""
+    if promises.is_one(task) and not promises.stands(task):
+        raise TasksError("not_allowed", f"Task {task['id']} is no promise of the person any more: "
+                                        "its statement was withdrawn or removed, or says something "
+                                        "else by now.")
+
+
+def _task(row: dict, whole: bool = False) -> dict:
     wrote = None
     if row["own_sent"] is not None:
         wrote = {"sent": row["own_sent"], "text": row["own_text"][:PREVIEW]}
+    said, promised, text = row["promised"], promises.is_one(row), row["text"]
+    if promised:
+        text = said["text"] if said else ""
+    more = {"promised": promises.told(said, whole)} if promised or said else {}
     return {"id": row["id"], "state": row["state"], "why": row["why"], "note": row["note"],
             "card": row["card"], "filed": row["filed_at"], "closed": row["closed_at"],
             "source": row["source"], "conversation": row["conversation"],
             "title": row["title"] or "", "message": row["message"], "version": row["version"],
-            "author": row["author"], "text": row["text"][:PREVIEW], "draft": row["draft"],
+            "author": row["author"], "text": text[:PREVIEW], "draft": row["draft"],
             "who": who(row["state"]), "whom": row["whom"], "what": row["what"],
             "missing": row["missing"], "to_do": row["to_do"], "by": row["deadline"],
             "kind": row["kind"] or "", "follow": row["follow"], "link": row["link"] or "",
             "own": wrote, "lost": row["lost_at"], "replaces": row["replaces"],
-            "part_of": row["part_of"], "standing": None}
+            "part_of": row["part_of"], "standing": None, **more}
 
 
 def _words(message: dict) -> tuple:

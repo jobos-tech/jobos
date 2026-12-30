@@ -15,6 +15,10 @@ one, because it was written from that one and can hold its words without naming 
 That there was a reply stays, with how and when it was sent. The task stays, and so does the
 message of the colleague. A task whose reply awaited the person is the person's then.
 
+A promise on the list (`jobos.server.promises`) has its words from its statement alone. Where that
+goes, the line is closed, and what was said of the promise goes, with the reply to the message that
+it is part of: whoever wrote that one had read it.
+
 A reply that names nothing can have been written from what the agent had read, and nobody can tell.
 The same holds for what an agent said of a task without naming anything. Whoever deletes is told how
 many of both there are.
@@ -31,7 +35,7 @@ from operator import itemgetter
 from typing import Any, Callable, Iterable
 
 from jobos import ring
-from jobos.server import changes, statements
+from jobos.server import changes, promises, statements
 from jobos.server.refused import Refused
 
 # Times are seconds since 1970. `at` and `until` are those of the words in a meeting
@@ -149,6 +153,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     """What loses its words when the recordings `rows` of a job, the oldest first, go, and the
     statements and the notes with these identifiers.
 
+    `lines` are the promises among the tasks whose statement goes, which `take_out` closes.
     `rounds` has for each task the first round of its drafts that goes. All of them go with
     something on which round 0 rests: what is missing or to be done can have been said before any
     of the drafts. `replies` is how many go. The drafts of one round are one reply, of which the
@@ -163,7 +168,18 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
         kind, task = source["kind"], source["task"]
         if taken(source) or kind in removed and source[kind] in removed[kind]:
             first[task] = min(first.get(task, source["round"]), source["round"])
-    return _counted(db, job, {**first, **_leading(db, job, first)})
+    first |= _leading(db, job, first)
+    lines = promises.lines_of(db, job, removed["statement"])
+    first |= {task: 0 for task in (*lines, *_leading(db, job, lines)) if _has_words(db, task)}
+    return {**_counted(db, job, first), "lines": list(lines)}
+
+
+def _has_words(db: sqlite3.Connection, task: int) -> bool:
+    """Whether something was said of a task, or a reply to it has its words. Of a promise the name
+    of somebody for whom the person waits is such a thing. A message can go on waiting."""
+    return db.execute(f"SELECT ({_SAID}) OR source = ?1 AND whom != '' OR EXISTS (SELECT 1 "
+                      "FROM drafts d WHERE d.task = t.id AND gone_at IS NULL) FROM tasks t "
+                      "WHERE id = ?2", (promises.SOURCE, task)).fetchone()[0]
 
 
 def _leading(db: sqlite3.Connection, job: str, tasks: Iterable[int]) -> dict[int, int]:
@@ -211,6 +227,8 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
     on. `at` is the moment, and `lost` whether the tasks are to say that a deletion took them.
     Nothing of them can be read in the files of the records then, once their log is emptied
     (`Store.settle`)."""
+    for line in gone.get("lines", ()):
+        promises.close(store.tasks, db, line, at)
     for task, first in gone["rounds"].items():
         db.execute("UPDATE drafts SET text = '', label = '', loose = '[]', back = '', gone_at = ?3 "
                    "WHERE task = ?1 AND round >= ?2 AND gone_at IS NULL", (task, first, at))

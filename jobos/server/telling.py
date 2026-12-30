@@ -28,7 +28,7 @@ import unicodedata
 from datetime import date, timedelta
 
 from jobos import ring
-from jobos.server import clock, digest, rests
+from jobos.server import clock, digest, promises, rests
 from jobos.server.clock import Clock
 from jobos.server.tasks import FAILING
 
@@ -80,9 +80,6 @@ APART = "\u2014" * 3
 
 LISTED = 12
 """How many tasks a list has. What is over is one line with their number."""
-
-OWED = ("commitment", "action")
-"""The kinds of statements by which the person promised something, where they are the person's."""
 
 _SIDES = {"me": "you", "them": "the others"}
 """Who said something in a meeting, as the page names them (`pagefiles/tasks.js`)."""
@@ -204,10 +201,13 @@ def _ready(task: dict) -> list[dict]:
 def _asked(task: dict, by: Clock, now: float) -> list[tuple[int, str, str, str]]:
     """The messages that a task is about, the one that leads first: the number of each, who wrote
     it, when, and its words. A part of the task can be in another chat. Of such a one the task has
-    the beginning of the words alone."""
+    the beginning of the words alone. A promise that is part of it is no message, and nobody asks
+    for it (`_promised`)."""
     there = {said["id"]: said for said in (*task["earlier"], *task["later"])}
     found = []
     for one in (task, *task["parts"]):
+        if promises.is_one(one):
+            continue
         here = one["conversation"] == task["conversation"]
         said = task["asked"] if one is task else there.get(one["message"]) if here else None
         when = _when(said["sent"] / 1000, by, now) if said else "" if here else "in another chat"
@@ -273,6 +273,15 @@ def _to_know(task: dict, replies: list[dict], things: list[dict]) -> list[str]:
         (_NOTHING, not things and len(replies) == 1)) if holds]
 
 
+def _promised(task: dict, things: list[dict], by: Clock, now: float) -> list[str]:
+    """In which meetings the person promised the same thing: one in which the statement was made on
+    which what is to be done rests, or whose promise is part of the task."""
+    begins = [thing["begins"] for thing in things if task["to_do"] and thing.get("promised")]
+    begins += [part["promised"]["began"] for part in task["parts"] if part.get("promised")]
+    return list(dict.fromkeys(f"You promised it in the meeting of {_when(moment, by, now)} too."
+                              for moment in begins if moment is not None))
+
+
 def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
     """The message about one task."""
     replies = _ready(task)
@@ -280,10 +289,8 @@ def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
     blocks = [_head(job, task, by, now)]
     if task["missing"] and not replies:
         blocks.append([f"I have no reply for this. Not known: {_sentence(task['missing'])}"])
-    if task["to_do"]:
-        blocks.append([f"To do{_by(task, by, now)}: {_sentence(task['to_do'])}", *dict.fromkeys(
-            f"You promised it in the meeting of {_when(thing['begins'], by, now)} too."
-            for thing in things if thing.get("promised"))])
+    to_do = [f"To do{_by(task, by, now)}: {_sentence(task['to_do'])}"] if task["to_do"] else []
+    blocks.append([*to_do, *_promised(task, things, by, now)])
     blocks.append(_sources(task, things, by, now))
     if replies:
         blocks.append(_to_know(task, replies, things))
@@ -424,7 +431,7 @@ def _with_more(store, job: str, task: dict) -> dict:
                 thing["begins"] = meeting["start"]
                 thing["promised"] = store._one(
                     "SELECT 1 FROM statements WHERE job = ? AND id = ? AND whose = 'me' "
-                    f"AND kind IN {OWED} AND withdrawn IS NULL",
+                    f"AND kind IN {promises.KINDS} AND withdrawn IS NULL",
                     (job, thing["statement"])) is not None
     return task
 

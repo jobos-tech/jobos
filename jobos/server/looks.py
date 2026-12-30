@@ -58,7 +58,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from jobos import ring
-from jobos.server import clock
+from jobos.server import clock, promises
 from jobos.server.refused import Refused
 
 TABLES = """
@@ -418,13 +418,16 @@ class Looks:
         self._adds(db, look, numbers)
 
     def _adds(self, db, look: int, numbers: set[int]) -> None:
-        """Note these tasks, with what is part of them, as some of a look.
+        """Note these tasks, with what is part of them, as some of a look. A promise that is part of
+        one is none of them: nobody looks at it, and the records say by a look's tasks which were
+        tried in vain and of which the person was told.
 
         A look has its own time. What an agent took in a chat is the person's again after a day,
         and what waits for an agent because they asked for it is not (`working_at`)."""
         marks = ", ".join("?" * len(numbers))
         numbers |= {row["id"] for row in db.execute(
-            f"SELECT id FROM tasks WHERE part_of IN ({marks})", (*numbers,))}
+            f"SELECT id FROM tasks WHERE part_of IN ({marks}) AND source != ?",
+            (*numbers, promises.SOURCE))}
         db.executemany("UPDATE tasks SET working_at = NULL WHERE id = ?",
                        [(number,) for number in numbers])
         numbers |= set(json.loads(self._store._one("SELECT tasks FROM looks WHERE id = ?",
@@ -746,7 +749,9 @@ class Looks:
         work has this done as well. Where none asks any more, a delivery of a reader has it done,
         and the person who asks for a reply or looks at the tasks: with an agent and a reader that
         have stopped, a task would be said to be with the agent for good. It begins no transaction
-        where there is nothing to take back."""
+        where there is nothing to take back. The promises that an agent took in a chat go back with
+        them (`Tasks.over`)."""
+        self._store.tasks.over(job)
         now = self._store.clock()
         if any(look["began"] is not None and not self._at_work(look, now) for look in
                self._store._all("SELECT * FROM looks WHERE job = ? AND how IS NULL", (job,))):
