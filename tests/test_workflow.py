@@ -104,14 +104,13 @@ class Pythons(unittest.TestCase):
 
 
 class Systems(unittest.TestCase):
-    def test_macos_runs_the_newest_version_and_the_oldest_that_the_guide_allows(self):
-        allowed = re.search(r"^\| macOS (\d+) or later \|", read("docs/install.md"),
-                            re.MULTILINE)
-        self.assertIsNotNone(allowed, "the guide's table of systems")
-        chosen = re.search(r"^    runs-on: (.*macos.*)$", WORKFLOW.read_text(encoding="utf-8"),
-                           re.MULTILINE)
-        self.assertEqual(chosen[1], f"${{{{ matrix.python == '{engines.PYTHON}' && "
-                                    f"'macos-latest' || 'macos-{allowed[1]}' }}}}")
+    def test_macos_runs_the_version_that_jobos_supports(self):
+        supported = re.search(r"JobOS supports four desktops: .*?macOS (\d+) on Apple silicon",
+                              read("docs/install.md"), re.DOTALL)
+        self.assertIsNotNone(supported, "the guide's list of desktops")
+        macos = WORKFLOW.read_text(encoding="utf-8").split("\n  macos:\n", 1)[1]
+        chosen = re.search(r"^    runs-on: (.*)$", macos, re.MULTILINE)
+        self.assertEqual(chosen[1], f"xcode-{supported[1]}")
 
 
 class Parts(unittest.TestCase):
