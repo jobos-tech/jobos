@@ -567,20 +567,38 @@ class HowLong(Case):
         self.assertRegex(first, r"\n  \+ 0 8 x+\n  \d+ more rows?$")
 
     def test_of_very_many_stretches_each_keeps_one_row_before_one_is_left_out(self):
-        told = json.loads(self.full(80, 5))["without_a_name"]
-        self.assertEqual(len(re.findall(r"^\d\d:\d\d to ", told, re.MULTILINE)), 80)
-        self.assertEqual(told.count("  14 min  xxx"), 80)
+        told = json.loads(self.full(70, 5))["without_a_name"]
+        self.assertEqual(len(re.findall(r"^\d\d:\d\d to ", told, re.MULTILINE)), 70)
+        self.assertEqual(told.count("  14 min  xxx"), 70)
         self.assertNotIn("no room", told)
+
+    def test_a_stretch_that_lost_rows_always_says_so_or_goes_whole(self):
+        """Each has six rows, and nobody can take what is left of one for all that there was."""
+        for stretches in (24, 40, 60, 70, 76, 80, 90, 120):
+            told = json.loads(self.full(stretches, 5))["without_a_name"]
+            parts = re.split(r"\n(?=\d\d:\d\d to |\()", told)
+            left_out = re.fullmatch(r"\(no room here for (\d+) more of the stretches\)", parts[-1])
+            with self.subTest(stretches=stretches):
+                listed = parts[:-1] if left_out else parts
+                self.assertEqual(len(listed) + int(left_out[1] if left_out else 0), stretches)
+                for part in listed:
+                    _, *rows = part.split("\n")
+                    more = re.fullmatch(r"  (\d+) more rows?", rows[-1])
+                    self.assertEqual(len(rows) - 1 + int(more[1]) if more else len(rows), 6, part)
+        self.assertTrue(left_out, "the last of these days has too many stretches")
 
     def test_a_stretch_loses_the_row_in_its_middle_and_counts_it(self):
         part = ["09:00", "  9 min  A", "  + b", "  + c", "  + d"]
         for left in (["09:00", "  9 min  A", "  + c", "  + d", "  1 more row"],
                      ["09:00", "  9 min  A", "  + d", "  2 more rows"],
-                     ["09:00", "  9 min  A", "  3 more rows"], ["09:00", "  9 min  A"]):
+                     ["09:00", "  9 min  A", "  3 more rows"]):
+            self.assertTrue(work._can_lose(part))
             part = work._shorter(part)
             self.assertEqual(part, left)
         self.assertEqual(work._shorter(["09:00", "  9 min  A", "  + b", "  4 more rows"]),
                          ["09:00", "  9 min  A", "  5 more rows"])
+        for part in (left, ["09:00", "  9 min  A"], ["09:00  a meeting"], ["40 min in 9 places"]):
+            self.assertFalse(work._can_lose(part), "one row stays, and the row that counts")
 
     def test_the_stretches_for_which_there_is_no_room_are_counted(self):
         told = json.loads(self.full(200, 5, "x", 30))

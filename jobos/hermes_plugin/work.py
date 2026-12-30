@@ -399,8 +399,9 @@ def _without_a_name(stretches: list[dict], small: list[list], say: _Say,
     """The stretches that are to be named, each with what stood on its screens, in `room`
     characters, and how many of them have room.
 
-    Where that is too little the stretches that have the most rows lose some. Only where one row for
-    each is still too much are the last stretches left out, and counted."""
+    Where that is too little the stretches that have the most rows lose some, and each says how
+    many. Only where one row for each is still too much are the last stretches left out, and
+    counted."""
     parts = []
     for one in stretches:
         gaps = "".join(f", without {say.span(begins, ends)}, {GAPS[why]}"
@@ -417,7 +418,7 @@ def _without_a_name(stretches: list[dict], small: list[list], say: _Say,
         parts.append([_small(small)])
     sizes = [_size("\n".join(part)) for part in parts]
     while sum(sizes) > room and (longer := [place for place, part in enumerate(parts)
-                                            if len(part) > 2]):
+                                            if _can_lose(part)]):
         most = max(longer, key=sizes.__getitem__)
         parts[most] = _shorter(parts[most])
         sizes[most] = _size("\n".join(parts[most]))
@@ -425,15 +426,18 @@ def _without_a_name(stretches: list[dict], small: list[list], say: _Say,
                     "(no room here for {} more of the stretches)")
 
 
+def _can_lose(part: list[str]) -> bool:
+    """Whether a stretch has more than one row beside the one that counts those it has lost."""
+    return len(part) > (3 if MORE.fullmatch(part[-1]) else 2)
+
+
 def _shorter(part: list[str]) -> list[str]:
     """A stretch without the row in its middle. The first rows are the titles that stood there the
     longest, and the last ones what came last, by which an agent says where the work stood. The row
-    that counts those left out goes last of all, and leaves one row."""
+    that counts those left out stays the last one: without it a stretch would seem to be whole."""
     counted = MORE.fullmatch(part[-1])
     left_out = int(counted[1]) if counted else 0
     rows = part[:-1] if counted else part
-    if len(rows) < 3:
-        return rows
     middle = max(2, len(rows) // 2)
     return [*rows[:middle], *rows[middle + 1:],
             f"  {left_out + 1} more row{'s' if left_out else ''}"]
