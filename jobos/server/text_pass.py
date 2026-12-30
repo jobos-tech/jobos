@@ -38,6 +38,8 @@ directory, in which the pictures lie as well:
                   that it reads
     hurry         an empty file, which is there while somebody waits for what the process reads: it
                   takes no rest then, and owes it
+    alone         an empty file, which is there while nobody is at the computer: it takes no rest
+                  then, and owes none
 
 Each of them is written in one step. No word that was read leaves the directory but by the hand of
 the server, which puts the words into its records. What the process prints is dropped, because a
@@ -51,6 +53,11 @@ two recordings it goes over words that were kept before (`_renew`).
 Somebody can wait for the words of a recording (`jobos.server.present`). Then that one goes before
 all others, and no rest lies before it or in it. Every second of rest that was left out is taken
 afterward, so the reading takes no more of the processor in all.
+
+The rests are for whoever works at the computer. While nobody is there (`jobos.server.unattended`)
+none is taken and none is owed. The reading has one whole processor then and no more, because a
+recognizer is given one thread (`text_engines.environment`). When somebody comes back, the picture
+that is being read is finished, and the rest after it is taken as ever.
 """
 
 from __future__ import annotations
@@ -137,8 +144,8 @@ NOT_WRITTEN = 74
 """The status of a process that could not write into its working directory, so that it could not say
 there what became of it."""
 
-TASK, STAGE, READ, OUTCOME, ENOUGH, HURRY = ("task.json", "stage.json", "read.json",
-                                             "outcome.json", "enough", "hurry")
+TASK, STAGE, READ, OUTCOME, ENOUGH, HURRY, ALONE = (
+    "task.json", "stage.json", "read.json", "outcome.json", "enough", "hurry", "alone")
 
 LOOK = 2.0
 """Seconds from one look of the server at the process to the next."""
@@ -364,7 +371,8 @@ class Go:
     Each of these is a stage, and after each comes a rest (`rest_after`). The rest after the last
     one is not taken here. The process ends and gives its memory back, and the server takes the
     rest before it starts the next one. While somebody waits for the words (`HURRY`) no rest is
-    taken here at all, and what is owed adds up.
+    taken here at all, and what is owed adds up. While nobody is at the computer (`ALONE`) none is
+    taken and none is owed.
 
     Nothing is written of the recording before the engine has shown that it works. An engine that
     is broken fails on every picture, and would otherwise mark every recording as failed.
@@ -464,7 +472,8 @@ class Go:
         try:
             yield
         finally:
-            self.owes = min(LONGEST, self.owes + rest_after(self.clock() - begins, self.share))
+            rest = rest_after(self.clock() - begins, self.share)
+            self.owes = 0.0 if self._is_alone() else min(LONGEST, self.owes + rest)
 
     def _rested(self) -> bool:
         """Take the rest that is due, unless somebody waits for the words. Returns whether to go on,
@@ -474,7 +483,7 @@ class Go:
         if self.owes and not self._hurries():
             self._write(STAGE, {"stage": "rest", "until": until})
         while True:
-            self.owes = max(0.0, until - self.clock())
+            self.owes = 0.0 if self._is_alone() else max(0.0, until - self.clock())
             if (self.work / ENOUGH).exists():
                 return False
             if not self.owes or self._hurries():
@@ -483,6 +492,9 @@ class Go:
 
     def _hurries(self) -> bool:
         return (self.work / HURRY).exists()
+
+    def _is_alone(self) -> bool:
+        return (self.work / ALONE).exists()
 
     def _write(self, name: str, value: dict) -> None:
         files.write_json(self.work / name, value)
@@ -604,6 +616,9 @@ class Pass:
     While what the process needs of it is not free none is started, and after Linux has ended one
     for want of memory none for `memory.AFTER` seconds. The reason stands where the others do.
 
+    `nobody` says whether nobody is at this computer (`unattended.now`), and is asked at each look.
+    While that is so the process is told (`ALONE`), and no rest comes between two of them.
+
     `lock` is held for four things, all of them short: while a process is started, while what it
     has read is taken over, while its end is dealt with, and in `forget`. A deletion takes the rows
     of its recordings out of the records before it calls `forget`, and a process is started only
@@ -616,7 +631,7 @@ class Pass:
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
                  settings: dict | None = None, clock: Callable[[], float] = time.monotonic,
-                 room: memory.Room | None = None):
+                 room: memory.Room | None = None, nobody: Callable[[], bool] = lambda: False):
         self.store = store
         self.texts = store.screen_text
         self.archive = archive
@@ -629,6 +644,8 @@ class Pass:
         self.off = given.get("engine") == text_engines.OFF
         self.clock = clock
         self.room = room or memory.Room()
+        self.nobody = nobody
+        self.alone = False          # what that said at the last look
         self.lock = threading.Lock()
         self.child: subprocess.Popen | None = None
         self._begun: dict = {}      # what the child reads, as `_waits` gave it
@@ -649,10 +666,10 @@ class Pass:
         self._left = 0.0            # what was left of that rest when the child was started
         self._idles = False         # whether no child is started because nothing was due
         self._arrived = False       # whether a recording has arrived since the last look
-        # Who waits for the words of which recordings (`wait_for`), and whether the child was told
-        # that somebody waits for what it reads.
+        # Who waits for the words of which recordings (`wait_for`), and what the child was told of
+        # `HURRY` and `ALONE`.
         self._waited: dict[object, frozenset[tuple[str, str]]] = {}
-        self._hurried = False
+        self._told: set[str] = set()
         self._woken = threading.Event()     # for the look that somebody wants now
         # Why nothing can be read, as the log has it last: None where it says nothing of the kind,
         # and empty where that was said by an earlier server.
@@ -748,11 +765,14 @@ class Pass:
             self._asks = self.clock()
             if self._idles:
                 self._next = self.clock()
+        self.alone = not self.off and self.nobody()
         if self.child is not None:
             self._look_after()
         elif self._stays:
             with self.lock:
                 self._remove()
+        if self.alone:
+            self._rests = self.clock()      # nobody is there to rest for
         if self.child is None:
             self._renew()
         if self.child is None and not self._stays and self.clock() >= self._next:
@@ -861,7 +881,7 @@ class Pass:
                     return True
                 self._whose = due["client"], due["name"]
                 files.private_dir(self.work)
-                self._hurried = False
+                self._told.clear()
                 self._left = max(0.0, self._rests - self.clock())
                 with memory.shortage():
                     self.child = start_child(self.work, {
@@ -869,7 +889,7 @@ class Pass:
                         "settings": self.settings, **{key: due[key] for key in (
                             "start", "ended", "sha256", "go", "chosen")}})
                 self.room.began(SCREENS, self.child.pid)
-                self._hurry()
+                self._tell()
             except ArchiveError:
                 self._failed(UNREAD)    # a row that names no file
             except memory.Short:
@@ -895,7 +915,7 @@ class Pass:
             late = not ended and self._is_late()
             wanted = self._take_over()
             if wanted and not ended and not late:
-                self._hurry()
+                self._tell()
                 self._give_way()
                 return
             end_child(self.child)
@@ -933,17 +953,19 @@ class Pass:
     def _write(self, engine: str, **what: Any) -> bool:
         return self.texts.write(self._begun, engine, self.keep_days, **what)
 
-    def _hurry(self) -> None:
-        """Tell the child whether somebody waits for what it reads. Where somebody waits for another
-        recording alone, it ends after the picture that it reads."""
+    def _tell(self) -> None:
+        """Tell the child whether somebody waits for what it reads, and whether nobody is at the
+        computer. Where somebody waits for another recording alone, it ends after the picture that
+        it reads."""
         wanted = self._wanted()
         mine = (self._begun["client"], self._begun["name"]) in wanted and self._begun["go"] == 1
-        if mine != self._hurried:
-            if mine:
-                files.write_atomic(self.work / HURRY, b"")
-            else:
-                files.remove(self.work / HURRY)
-            self._hurried = mine
+        for name, holds in ((HURRY, mine), (ALONE, self.alone)):
+            if holds and name not in self._told:
+                files.write_atomic(self.work / name, b"")
+                self._told.add(name)
+            elif not holds and name in self._told:
+                files.remove(self.work / name)
+                self._told.remove(name)
         if wanted and not mine:
             files.write_atomic(self.work / ENOUGH, b"")
 

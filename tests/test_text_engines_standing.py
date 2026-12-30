@@ -108,6 +108,23 @@ class Read(Case):
                     self.assertEqual(self.standing(state, **more), "The words on the screen are "
                                      f"read with rapidocr 3.10.1, at {much} of one processor.")
 
+    def test_while_nobody_is_at_the_computer(self):
+        said = ("The words on the screen are read with rapidocr 3.10.1. Nobody is at this computer "
+                "now, so the reading has one whole processor, and {} of one while somebody is.")
+        for more, much in (({}, "a quarter"), ({"share": 50}, "50 percent")):
+            with self.subTest(more=more):
+                self.assertEqual(text_engines.standing(seam.settings(**more), WORKS, OWN,
+                                                       alone=True), said.format(much))
+        whole = seam.settings(share=100)
+        self.assertEqual(text_engines.standing(whole, WORKS, OWN, alone=True),
+                         text_engines.standing(whole, WORKS, OWN), "somebody has set it so")
+
+    def test_what_keeps_them_from_being_read_goes_before_that(self):
+        for state, engine in ((BROKEN, None), (WORKS, "off"), (None, "another")):
+            with self.subTest(state=state, engine=engine):
+                self.assertEqual(text_engines.standing(seam.settings(engine), state, OWN,
+                                                       alone=True), self.standing(state, engine))
+
     def test_a_share_that_is_no_whole_number_is_taken_as_not_set(self):
         for share in (True, "5", 5.5, None, [5]):
             with self.subTest(share=share):

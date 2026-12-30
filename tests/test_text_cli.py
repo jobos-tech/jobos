@@ -15,6 +15,7 @@ from unittest import mock
 from urllib.parse import urlencode
 
 from jobos import cli, files, paths
+from jobos.client import pairing
 from jobos.server import clock, engines, text_cli, text_engines
 from tests import text_digest_hour as hour
 from tests.clock_case import signed
@@ -424,6 +425,8 @@ class Activity(CommandCase):
 class Text(CommandCase):
     STANDS = ("The words on the screen are read with rapidocr 3.10.1, at a quarter of one "
               "processor.")
+    ALONE = ("The words on the screen are read with rapidocr 3.10.1. Nobody is at this computer "
+             "now, so the reading has one whole processor, and a quarter of one while somebody is.")
 
     def test_it_prints_how_the_reading_stands_and_the_numbers_of_each_computer(self):
         laptop = self.paired("laptop")
@@ -446,6 +449,23 @@ class Text(CommandCase):
         self.assertEqual(self.printed("text", "acme")[1:3], [
             "hall    no recording in the last day",
             "laptop  not read: `screen_text.skip_computers` in the server's settings names it"])
+
+    def test_it_says_with_what_share_the_screens_are_read_at_this_moment(self):
+        """By what the recorder of this computer says, as the server goes by it."""
+        ring = pairing.ring_dir(self.dirs)
+        ring.mkdir(parents=True, exist_ok=True)
+        for gate, stands in (("recording", self.STANDS), ("locked", self.ALONE)):
+            files.write_json(ring / "status.json", {
+                "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "capture": {"gate": gate}})
+            for words in (["text", "acme"], ["text"]):
+                with self.subTest(gate=gate, words=words):
+                    self.assertEqual(self.printed(*words)[0], stands)
+
+    def test_beside_the_records_of_a_newer_jobos_nobody_knows_it(self):
+        newer = text_cli.StoreError("schema", "a newer JobOS wrote them")
+        with mock.patch.object(text_cli, "Store", side_effect=newer):
+            self.assertEqual(self.printed("text"), [self.STANDS])
 
     def test_with_json_it_prints_what_the_request_answers(self):
         self.shown(T0, (0, "one"), ended=T0 + 300)

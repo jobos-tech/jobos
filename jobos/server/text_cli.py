@@ -21,6 +21,7 @@ clock that is also where they print no time, because the stretch that was asked 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import time
@@ -28,8 +29,8 @@ from itertools import pairwise
 
 from jobos import paths
 from jobos.server import (clock, engines, run, said_search, tasks_cli, text_api, text_engines,
-                          text_search, timeline, transcribe)
-from jobos.server.store import Client, Store
+                          text_search, timeline, transcribe, unattended)
+from jobos.server.store import Client, Store, StoreError
 from jobos.server.text_search import GIVEN, MOST
 
 QUOTED = " " * 4
@@ -266,22 +267,35 @@ def _activity(args: argparse.Namespace) -> int:
     return 0
 
 
+def _alone(dirs: paths.Dirs) -> bool:
+    """Whether nobody is at this computer (`unattended.now`), as far as a server knows it that keeps
+    its records here. Without records there is none, and a newer JobOS can have written them."""
+    records = run.store_path(dirs)
+    if records.exists():
+        with contextlib.suppress(StoreError), contextlib.closing(Store(records)) as store:
+            return unattended.now(store, dirs)
+    return False
+
+
 def _text(args: argparse.Namespace) -> int:
-    settings = run.command_settings(paths.dirs())
+    dirs = paths.dirs()
+    settings = run.command_settings(dirs)
     if args.job is None:
         if args.json:
             engine, sentence = text_engines.choose(settings)
             return _print({"engine": text_engines.named(engine) if engine else None,
                            "sentence": sentence})
-        tasks_cli._say(text_engines.standing(settings, None, clock.by_zone("", None)))
+        tasks_cli._say(text_engines.standing(settings, None, clock.by_zone("", None),
+                                             alone=_alone(dirs)))
         return 0
     with tasks_cli._records(args.job) as store:
         by = clock.of(store, args.job)
         read = text_search.progress(store, args.job, settings, int(time.time()))
         names, stands = _names(store, args.job), store.screen_text.state()
+        alone = unattended.now(store, dirs)
     if args.json:
         return _print(read)
-    tasks_cli._say(text_engines.standing(settings, stands, by))
+    tasks_cli._say(text_engines.standing(settings, stands, by, alone=alone))
     if not read["computers"]:
         tasks_cli._say(_nobody(args.job))
     days = text_search.back_days(settings)

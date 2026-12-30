@@ -695,7 +695,8 @@ def absent(settings: dict) -> bool:
     return made is not None and made(settings).missing() is not None
 
 
-def standing(settings: dict, state: dict | None, by: clock.Clock, way: bool = True) -> str:
+def standing(settings: dict, state: dict | None, by: clock.Clock, way: bool = True,
+             alone: bool = False) -> str:
     """How the reading of the words on the screen stands, as sentences for a person: that it is
     turned off, that the engine cannot be used and why, since when the reading has failed and why,
     or with what the words are read.
@@ -706,6 +707,7 @@ def standing(settings: dict, state: dict | None, by: clock.Clock, way: bool = Tr
     goes before it. A sentence in it is told whatever engine it is about, because the server reads
     its settings when it starts. Only one from before the package was installed is left out. Where
     nothing is installed that reads them, `way` says whether that is followed by what brings it.
+    `alone` is whether nobody is at the server's computer now (`unattended.now`).
     """
     if _asked(settings) == OFF:
         return ("Reading the words on the screen is turned off: `screen_text.engine` is `off` in "
@@ -723,6 +725,10 @@ def standing(settings: dict, state: dict | None, by: clock.Clock, way: bool = Tr
                 f"{by.written(state['since'], '%Y-%m-%d %H:%M')}: {state['sentence']}")
     share = options(settings).get("share")
     much = "a quarter" if share == SHARE or type(share) is not int else f"{share} percent"
+    if alone and share != 100:
+        return (f"The words on the screen are read with {named(engine)}. Nobody is at this "
+                f"computer now, so the reading has one whole processor, and {much} of one while "
+                "somebody is.")
     return f"The words on the screen are read with {named(engine)}, at {much} of one processor."
 
 
