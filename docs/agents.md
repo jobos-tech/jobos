@@ -348,9 +348,12 @@ the command of the view, and the next question began another one. The sentences 
 sign-in, a missing network, an agent without the tools and one of another job were seen there too,
 and those for a refused key, for a plan and a credit that are used up and for too many requests with
 a program in the place of the provider. That program was also given `/ping` and `/restart` as
-questions, and Hermes ran neither. Not tried: an answer of a model since JobOS puts its words before
-a question, macOS and Windows, a sign-in to a plan, another model, and a question about a meeting, a
-message or a reply, of which there was none.
+questions, and Hermes ran neither. Tried there since JobOS puts its words before a question, with
+nine invented meetings: three questions about what a later meeting had changed, each behind one
+about the older meeting, in two chats. Each was answered with what was said last and with what had
+been said before. All 21 moments in these twelve answers were links, nine of them with words in the
+place of the time. Not tried: macOS and Windows, a sign-in to a plan, another model, and a question
+about a message or a reply.
 
 ### What the agent knows and remembers
 
