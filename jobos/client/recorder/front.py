@@ -14,10 +14,12 @@ The same looks tell which window is in front, and the judge hands that to a log
 (`jobos.client.front_log`). Two more files lie beside it in the directory `front` of the state
 directory:
 
-    list.json   what is left out, for this system alone and in small letters: {"apps": [names of
-                applications], "titles": [words of titles], "keep_titles": whether the log keeps
-                titles}. The recorder and the command that changes the list write it, and every
-                judge reads it.
+    list.json   what is left out, for this system alone: {"apps": [names of applications],
+                "titles": [words of titles], "keep_titles": whether the log keeps titles,
+                "private": {name of a browser: {"ends": [...], "first": [...]}}}, by which its
+                private windows are known (`is_private`, `undecided`). The names and the words are
+                in small letters. The recorder and the command that changes the list write it, and
+                every judge reads it.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -27,7 +29,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from jobos import files
@@ -54,6 +56,12 @@ class Window:
     known: a mistake here puts a password into the recording."""
     front: bool
     """Whether it takes what is typed."""
+    mark: str | None = ""
+    """What a browser says of its window beside the title, where the system has that, as Windows has
+    the identifier by which its task bar groups the window. None until there is an answer."""
+    new: bool = field(default=False, compare=False)
+    """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
+    whether it is a private one."""
 
 
 def seen(windows: list[Window], screen: tuple[int, int]) -> list[Window]:
@@ -63,8 +71,9 @@ def seen(windows: list[Window], screen: tuple[int, int]) -> list[Window]:
 
 
 def left_out(windows: list[Window], screen: tuple[int, int], listed: dict) -> list[Window]:
-    """Those that can be seen and that the list names: by the application, or by a word that is
-    anywhere in the title. `listed` is what `front/list.json` holds, in small letters.
+    """Those that can be seen and that the list names: by the application, by a word that is
+    anywhere in the title, or as a private window of a browser. `listed` is what `front/list.json`
+    holds.
 
     The list is asked first. As a rule no window is on it, and this then costs next to nothing with
     each picture."""
@@ -74,7 +83,53 @@ def left_out(windows: list[Window], screen: tuple[int, int], listed: dict) -> li
 
 def _is_listed(window: Window, listed: dict) -> bool:
     title = window.title.lower()
-    return window.app.lower() in listed["apps"] or any(word in title for word in listed["titles"])
+    return window.app.lower() in listed["apps"] or is_private(window, listed) \
+        or any(word in title for word in listed["titles"])
+
+
+DIRECTION = dict.fromkeys([0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+"""The marks for the direction of writing. With texts in Hebrew or Arabic, Edge puts some of them
+around the title of its window and into it."""
+
+
+def is_private(window: Window, listed: dict) -> bool:
+    """Whether a browser says of its window that it is a private one.
+
+    The browser is told by what the system calls it, and its private window by how the title ends,
+    or what else the window says (`Window.mark`). An end is what the browser itself puts behind the
+    title of the page, letter by letter and as a rule with its own name. So a page that is called
+    "Private Browsing explained" makes no window a private one. Nor does one that is called as a
+    private window ends, because the end of an ordinary window stands behind it. Firefox on a Mac is
+    the exception: behind the title of a page in an ordinary window it puts nothing."""
+    known = _browser(window, listed)
+    if known is None:
+        return False
+    ends = tuple(known["ends"])
+    return window.title.translate(DIRECTION).endswith(ends) or (window.mark or "").endswith(ends)
+
+
+def undecided(windows: list[Window], screen: tuple[int, int], listed: dict) -> bool:
+    """Whether a new window can be seen of which its browser has not said yet if it is a private
+    one: it has not answered, or the title is one that every window of it has at first."""
+    def waits(window):
+        known = _browser(window, listed)
+        return known is not None and (window.mark is None or window.title in known["first"])
+    return any(one.new and waits(one) and _shows(one, windows[:place], screen)
+               for place, one in enumerate(windows))
+
+
+def _browser(window: Window, listed: dict) -> dict | None:
+    """What the list says of the browser whose window it is. None where private windows are not left
+    out, and for every other application."""
+    return listed.get("private", {}).get(window.app.lower())
+
+
+def called(window: Window, listed: dict) -> str:
+    """What a person reads of a window that is left out: the name of the application, and that it is
+    a private window where it is left out for that alone."""
+    name = window.name or window.app
+    return f"{name} (private)" if window.app.lower() not in listed["apps"] \
+        and is_private(window, listed) else name
 
 
 def _shows(window: Window, before: list[Window], screen: tuple[int, int]) -> bool:
@@ -126,7 +181,12 @@ OLD_SECONDS = 30.0
 """The age from which on `now.json` says nothing about the present."""
 
 
-NOTHING = {"apps": frozenset(), "titles": ()}
+HOLD_SECONDS = 1.0
+"""For how long the pictures wait at the most for a browser to say what its new window is. Firefox
+on X11 took a tenth of a second to write it into the title."""
+
+
+NOTHING = {"apps": frozenset(), "titles": (), "private": {}}
 """What a judge has of an empty `list.json`."""
 
 
@@ -148,6 +208,11 @@ class Judge:
     that could not be read since this judge began. A person who has put a password manager on the
     list must not find it in the film because something else went wrong. With an empty list nothing
     is left out, whatever fails.
+
+    **While a browser has yet to say whether its new window is a private one, the pictures wait**
+    (`holds`). The film stands still then, for `HOLD_SECONDS` at the most with each window, and goes
+    on with the newest picture or turns plain. So nothing is seen of a private window, and an
+    ordinary one makes no plain picture.
 
     **The log says no more than the film shows** (`note`). While that is plain, it says that
     something was left out and names no window, and of a time in which nobody could tell the windows
@@ -174,6 +239,7 @@ class Judge:
         self.seen_at = float("-inf")        # when a look saw a window of the list last
         self.plain = False                  # from then on until a picture may be written again
         self.unsure = False                 # whether that is because nobody could tell the windows
+        self.held = False                   # whether the last look saw a window that is undecided
         self.names: list[str] = []          # the applications that the last look saw
         self.since: float | None = None     # when that began, None while nothing is left out
         self.failing: float | None = None   # since when the windows cannot be told
@@ -205,10 +271,14 @@ class Judge:
         not allowed then, it is time to start the program that grabs the screen anew."""
         return self.clock() >= self.seen_at + self.gone_seconds
 
+    def holds(self) -> bool:
+        """Whether a picture that may be written has to wait all the same, by the last look."""
+        return self.held
+
     def wait(self) -> float:
         """How long the feeder may wait for a new picture: as long as ever, or a tenth of a second
-        while something is left out, so that the film comes back in time."""
-        return shared.REPEAT_SECONDS if self.gone() else LOOK_SECONDS
+        while something is left out or the pictures wait, so that the film comes back in time."""
+        return shared.REPEAT_SECONDS if self.gone() and not self.held else LOOK_SECONDS
 
     def close(self) -> None:
         """End the threads of this judge."""
@@ -230,11 +300,13 @@ class Judge:
     def see(self) -> None:
         """Look at the windows once."""
         with self.lock:
-            names, front, error, windows = [], None, "", None
+            names, front, error, windows, held = [], None, "", None, False
+            listed = self.listed or NOTHING
             try:
                 windows = self.look()
-                names = list(dict.fromkeys(one.name or one.app for one in left_out(
-                    windows, self.screen, self.listed or NOTHING)))
+                names = list(dict.fromkeys(called(one, listed) for one in left_out(
+                    windows, self.screen, listed)))
+                held = undecided(windows, self.screen, listed)
                 front = next(({"app": one.app, "name": one.name} for one in windows if one.front),
                              None)
             except Exception as failed:         # whatever it is, the windows cannot be told
@@ -248,7 +320,7 @@ class Judge:
                 self.seen_at, self.plain, self.unsure = now, True, not names
             self.since = None if not names else now if self.since is None else self.since
             self.failing = None if not error else now if self.failing is None else self.failing
-            self.names, self.error = names, error
+            self.names, self.error, self.held = names, error, held
             if front:
                 self.front, self.front_at = front, now
             elif now - self.front_at > front_log.FRONT_SECONDS:
@@ -270,6 +342,8 @@ class Judge:
                                   (one.name, one.title, one.box)
                                   == (ahead.name, ahead.title, ahead.box)):
             return self.log.look(time.time(), front_log.LEFT_OUT)
+        if self.held:
+            return False        # it can be the title of a private window that comes to the front
         return self.log.look(time.time(), ahead and (
             ahead.app, ahead.name, ahead.title if self.keep_titles else None))
 
@@ -307,9 +381,12 @@ class Judge:
         try:
             said = files.read_json(self.directory / "list.json")
             apps, titles = ([words.lower() for words in said[key]] for key in ("apps", "titles"))
+            private = {app: {"ends": tuple(filter(None, one["ends"])), "first": tuple(one["first"])}
+                       for app, one in said.get("private", {}).items()}
         except (OSError, LookupError, TypeError, AttributeError):
             return
-        self.listed = {"apps": frozenset(apps), "titles": tuple(filter(None, titles))}
+        self.listed = {"apps": frozenset(apps), "titles": tuple(filter(None, titles)),
+                       "private": private}
         self.keep_titles = said.get("keep_titles") is True
 
     def told(self) -> dict:

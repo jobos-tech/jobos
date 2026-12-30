@@ -645,8 +645,9 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     that picture is written again. It has to know when the picture was taken, and a raw picture does
     not say so. What is certain is that it was not taken before its program was started. So once
     what was left out has gone, the grabbing program is ended and started anew, as at the feeder's
-    own start, and the first picture of the new one is the next that is written. Without a judge
-    every picture is written, and so it is with one that finds nothing to leave out.
+    own start, and the first picture of the new one is the next that is written. While the judge
+    holds the pictures (`front.Judge.holds`) nothing is written, and the newest one after that.
+    Without a judge every picture is written, and so it is with one that finds nothing to leave out.
 
     `steady` is for a program that goes on handing over pictures while nothing changes (`Steady`).
     """
@@ -713,6 +714,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                     due = None
                     if now >= plain_at:
                         due, plain_at = plain, now + REPEAT_SECONDS
+                elif judge.holds():
+                    due = None
                 if not allowed and judge.gone():
                     # What is in hand is never written any more. Where the program was started
                     # before the end of what was left out, neither is anything that it hands over.

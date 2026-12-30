@@ -44,13 +44,17 @@ class TheTable(unittest.TestCase):
                                       for each in found], case[name], name)
 
     def test_a_program_in_another_language_can_read_it(self):
-        """Each case has the same fields, and each window those of `Window`."""
-        fields = [field.name for field in dataclasses.fields(Window)]
+        """Each case has the same fields, and each window those of `Window` that every system tells.
+        What is known of the browsers stands in the lists that are about them alone."""
+        fields = [field.name for field in dataclasses.fields(Window)
+                  if field.default is dataclasses.MISSING]
         for case in TABLE:
             with self.subTest(case["case"]):
                 self.assertEqual(list(case), ["case", "screen", "list", "windows", "seen",
                                               "left_out"])
-                self.assertEqual(list(case["list"]), ["apps", "titles"])
+                self.assertEqual([*case["list"], "private"][:3], ["apps", "titles", "private"])
+                for known in case["list"].get("private", {}).values():
+                    self.assertEqual(list(known), ["ends", "first"])
                 for one in case["windows"]:
                     self.assertEqual(list(one), fields)
                 self.assertLessEqual(set(case["left_out"]), set(case["seen"]))
@@ -60,7 +64,8 @@ class TheTable(unittest.TestCase):
     def test_the_list_is_in_small_letters(self):
         """As `front/list.json` has it, so that no judge has to change it with each picture."""
         for case in TABLE:
-            for word in case["list"]["apps"] + case["list"]["titles"]:
+            for word in (*case["list"]["apps"], *case["list"]["titles"],
+                         *case["list"].get("private", ())):
                 self.assertEqual(word, word.lower())
                 self.assertNotEqual(word, "")
 

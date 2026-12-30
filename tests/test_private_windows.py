@@ -1,0 +1,307 @@
+"""By what the private window of a browser is known: the rule, the file with the ends of the titles,
+and the program that makes this file out of the texts of the browsers.
+
+The titles in `SEEN` were read off the browsers themselves. No browser is started here, and no
+window of this computer is looked at."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from jobos.client.recorder import front
+from jobos.client.recorder.front import Window
+
+ROOT = Path(__file__).parent.parent
+FILE = ROOT / "jobos" / "client" / "recorder" / "private_windows.json"
+SCREEN = 1920, 1080
+EDGE = "Microsoft\u200b Edge"
+
+SEEN = (
+    # The system, the application, the title of its window, and whether that was a private one.
+    ("linux", "firefox", "Shelves and brackets \u2014 Mozilla Firefox", False),
+    ("linux", "firefox", "Shelves and brackets \u2014 Mozilla Firefox Private Browsing", True),
+    ("linux", "firefox", "Private Browsing explained \u2014 Mozilla Firefox", False),
+    ("linux", "firefox", "Mozilla Firefox", False),
+    ("linux", "firefox", "Mozilla Firefox Private Browsing", True),
+    ("linux", "firefox-esr", "Private Browsing explained \u2014 Mozilla Firefox Private Browsing",
+     True),
+    ("linux", "Microsoft-edge", f"Shelves and brackets - Profile 1 - {EDGE}", False),
+    ("linux", "Microsoft-edge", f"Private Browsing explained - [InPrivate] - {EDGE}", True),
+    ("linux", "Microsoft-edge", f"Private Browsing explained - [InPrivate] \u2013 {EDGE}", True),
+    ("linux", "Microsoft-edge", "\u200f\u202b\u200fPrivate Browsing explained \u200f- [InPrivate] "
+                                f"- {EDGE}\u202c\u200f", True),
+    ("windows", "firefox.exe", "Tick 0 \u2014 Mozilla Firefox Private Browsing", True),
+    ("windows", "firefox.exe", "Private Browsing explained \u2014 Mozilla Firefox", False),
+    ("windows", "msedge.exe", f"Untitled - [InPrivate] - {EDGE}", True),
+    ("windows", "msedge.exe", f"New InPrivate tab - [InPrivate] - {EDGE}", True),
+    ("windows", "msedge.exe", f"Private Browsing explained - Profile 1 - {EDGE}", False),
+    ("mac", "org.mozilla.firefox", "Private Browsing explained \u2014 Private Browsing", True),
+    ("mac", "org.mozilla.firefox", "Private Browsing explained", False),
+)
+
+
+def known(system):
+    """What the file says of the browsers of a system, as `front/list.json` has it."""
+    return {app: {"ends": one["ends"], "first": one.get("first", [])}
+            for one in json.loads(FILE.read_text("utf-8"))["browsers"]
+            for app in one.get(system, ())}
+
+
+def window(app, title="", *, box=(0, 0, 900, 600), solid=True, mark="", new=False):
+    return Window(app, app, title, box, solid, False, mark, new)
+
+
+class TheFile(unittest.TestCase):
+    def test_it_knows_the_windows_that_were_seen(self):
+        for system, app, title, private in SEEN:
+            with self.subTest(system=system, app=app, title=title):
+                listed = {"apps": [], "titles": [], "private": known(system)}
+                self.assertIs(front.is_private(window(app, title), listed), private)
+
+    def test_the_task_bar_of_windows_tells_a_private_window_in_every_language(self):
+        listed = {"apps": [], "titles": [], "private": known("windows")}
+        for mark, private in (("308046B0AF4A39CB;PrivateBrowsingAUMID", True),
+                              ("308046B0AF4A39CB", False), ("", False), (None, False)):
+            with self.subTest(mark):
+                one = window("firefox.exe", "Prateleiras \u2014 Mozilla Firefox", mark=mark)
+                self.assertIs(front.is_private(one, listed), private)
+                self.assertFalse(front.is_private(window("vault.exe", mark=mark), listed))
+
+    def test_no_page_makes_an_ordinary_window_a_private_one(self):
+        """Whatever it is called, also as a private window ends in some language: the browser puts
+        the end of an ordinary window behind it. On a Mac Firefox puts nothing there."""
+        for system, app, behind in (
+                ("linux", "firefox", " \u2014 Mozilla Firefox"),
+                ("windows", "firefox.exe", " \u2014 Work \u2014 Mozilla Firefox"),
+                ("windows", "msedge.exe", f" - Profile 1 - {EDGE}"),
+                ("linux", "microsoft-edge", f" \u2013 Profil 1 \u2013 {EDGE}")):
+            browsers = known(system)
+            listed = {"apps": [], "titles": [], "private": browsers}
+            self.assertGreater(len(browsers[app]["ends"]), 40)
+            for end in browsers[app]["ends"]:
+                self.assertFalse(front.is_private(window(app, end + behind), listed), (app, end))
+
+    def test_every_end_can_be_compared(self):
+        """None is empty, which every title would end with, or has a mark for the direction of
+        writing, which the rule takes out of the title alone."""
+        for system in ("mac", "windows", "linux"):
+            for app, one in known(system).items():
+                self.assertEqual(app, app.lower())
+                self.assertEqual(sorted(set(one["ends"])), sorted(one["ends"]))
+                for end in one["ends"]:
+                    self.assertGreater(len(end), 6, (app, end))
+                    self.assertEqual(end, end.translate(front.DIRECTION))
+
+    def test_each_system_has_the_browsers_whose_windows_tell_it(self):
+        names = {system: [one["name"] for one in json.loads(FILE.read_text("utf-8"))["browsers"]
+                          if system in one] for system in ("mac", "windows", "linux")}
+        self.assertEqual(names, {"mac": ["Firefox"], "windows": ["Firefox", "Edge"],
+                                 "linux": ["Firefox", "Edge"]})
+
+
+class TheRule(unittest.TestCase):
+    LISTED = {"apps": ["vault.exe"], "titles": [], "private": {
+        "fox.exe": {"ends": [" - Fox (Private)"], "first": ["", "Fox"]}}}
+
+    def undecided(self, *windows):
+        return front.undecided(list(windows), SCREEN, self.LISTED)
+
+    def test_a_list_without_browsers_leaves_no_private_window_out(self):
+        """As the one of an older JobOS, or where the person wants them recorded."""
+        one = window("fox.exe", "Shelves - Fox (Private)", new=True)
+        for listed in ({"apps": [], "titles": []}, {"apps": [], "titles": [], "private": {}}):
+            self.assertFalse(front.is_private(one, listed))
+            self.assertFalse(front.undecided([one], SCREEN, listed))
+            self.assertEqual(front.left_out([one], SCREEN, listed), [])
+
+    def test_a_new_window_is_undecided_until_its_browser_has_said_something(self):
+        for title, mark, waits in (("", "", True), ("Fox", "", True), ("Shelves - Fox", "", False),
+                                   ("Shelves - Fox", None, True), ("Fox", None, True),
+                                   ("Shelves - Fox (Private)", "", False)):
+            with self.subTest(title=title, mark=mark):
+                self.assertIs(self.undecided(window("Fox.exe", title, mark=mark, new=True)), waits)
+                self.assertFalse(self.undecided(window("fox.exe", title, mark=mark)),
+                                 "one that has been there for a while")
+                self.assertFalse(self.undecided(window("vault.exe", title, mark=mark, new=True)),
+                                 "one of another application")
+
+    def test_nobody_waits_for_a_window_that_cannot_be_seen(self):
+        one = window("fox.exe", new=True)
+        for before, waits in ((window("editor"), False), (window("editor", solid=False), True),
+                              (window("editor", box=(0, 0, 899, 600)), True)):
+            self.assertIs(self.undecided(before, one), waits)
+        self.assertFalse(self.undecided(window("fox.exe", box=(1920, 0, 9, 9), new=True)))
+
+    def test_a_person_reads_why_a_window_is_left_out(self):
+        private = window("fox.exe", "Shelves - Fox (Private)")
+        for one, said in (
+                (Window("fox.exe", "Fox", private.title, private.box, True, True), "Fox (private)"),
+                (private, "fox.exe (private)"), (window("vault.exe"), "vault.exe"),
+                (Window("vault.exe", "", "", private.box, True, True), "vault.exe")):
+            self.assertEqual(front.called(one, self.LISTED), said)
+        self.assertEqual(front.called(private, {**self.LISTED, "apps": ["fox.exe"]}), "fox.exe",
+                         "every window of it is left out")
+
+
+def pak(texts, *, wide=False, aliases=(), encoding=1):
+    """A file of texts as a browser made from Chromium has them. `texts` has them by their numbers,
+    and `aliases` further numbers with the number whose text they have too."""
+    entry, head = ("<II", "<II") if wide else ("<HI", "<HH")
+    words = [text.encode({1: "utf-8", 2: "utf-16-le"}[encoding]) for text in texts.values()]
+    at = 8 + struct.calcsize(head) + struct.calcsize(entry) * (len(texts) + 1) \
+        + struct.calcsize(head) * len(aliases)
+    rows = []
+    for number, word in zip((*texts, 0), (*words, b"")):
+        rows.append(struct.pack(entry, number, at))
+        at += len(word)
+    rows += [struct.pack(head, number, list(texts).index(same)) for number, same in aliases]
+    return struct.pack("<IBxxx", 5, encoding) + struct.pack(head, len(texts), len(aliases)) \
+        + b"".join(rows + words)
+
+
+BRAND = "-brand-full-name = Mozilla Firefox\n"
+TITLES = """\
+# a row that says something else
+browser-main-private-window-title =
+    {{ PLATFORM() ->
+        [macos] {{ -brand-full-name }} \u2014 {0}
+       *[other] {{ -brand-full-name }} {0}
+    }}
+browser-main-private-suffix-for-content = {0}
+another-message = {{ -brand-full-name }}
+"""
+WITH_CASES = ("""\
+-brand-full-name =
+    { $case ->
+        [gen] Mozilla Firefoxu
+       *[nom] Mozilla Firefox
+    }
+    .case-status = with-cases
+""", """\
+browser-main-private-window-title =
+    { PLATFORM() ->
+        [macos]
+            { -brand-full-name.case-status ->
+                [with-cases] { -brand-full-name } \u2014 Soukrom\u011b
+               *[no-cases] { -brand-full-name } \u2014 bez
+            }
+       *[other]
+            { -brand-full-name.case-status ->
+                [with-cases] Soukrom\u011b v { -brand-full-name(case: "gen") }
+               *[no-cases] Soukrom\u011b \u2014 { -brand-full-name }
+            }
+    }
+""")
+
+
+class TheProgram(unittest.TestCase):
+    """`helpers/private_windows.py`, with files that the tests write."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        there = importlib.util.spec_from_file_location("private_windows",
+                                                       ROOT / "helpers" / "private_windows.py")
+        self.program = importlib.util.module_from_spec(there)
+        there.loader.exec_module(self.program)
+
+    def packs(self, **languages):
+        """The language packs of Firefox: for each the name of the browser and its messages."""
+        place = self.root / "packs"
+        place.mkdir(exist_ok=True)
+        for language, (brand, titles) in languages.items():
+            with zipfile.ZipFile(place / f"{language}.xpi", "w") as pack:
+                pack.writestr(f"browser/localization/{language}/branding/brand.ftl", brand)
+                pack.writestr(f"browser/localization/{language}/browser/browser.ftl", titles)
+        return place
+
+    def locales(self, **languages):
+        place = self.root / "locales"
+        place.mkdir(exist_ok=True)
+        for language, data in languages.items():
+            (place / f"{language.replace('_', '-')}.pak").write_bytes(data)
+        return place
+
+    def test_firefox_in_every_language_that_has_the_messages(self):
+        mac, other = self.program.firefox_ends([self.packs(
+            en=(BRAND, TITLES.format("Private Browsing")), cs=WITH_CASES,
+            he=(BRAND, TITLES.format("\u200fPrivate\u200e")),
+            xx=(BRAND, "something-else = {0}\n"))])
+        self.assertEqual(other, {"Mozilla Firefox Private Browsing", "Mozilla Firefox Private",
+                                 "Soukrom\u011b v Mozilla Firefoxu"})
+        self.assertEqual(mac, {
+            "Mozilla Firefox \u2014 Private Browsing", " \u2014 Private Browsing",
+            "Mozilla Firefox \u2014 Private", " \u2014 Private",
+            "Mozilla Firefox \u2014 Soukrom\u011b"})
+
+    def test_a_browser_that_is_made_from_chromium(self):
+        """With numbers of 16 and of 32 bits, with a text that several numbers have, in both forms
+        of letters, and with a language that lacks the texts."""
+        english = {7: "$1 - [InPrivate]", 9: "$1 - Brand", 11: "$1 - Brand Beta", 12: "Open"}
+        german = {8: "\u201e$1\u201c \u2013 [InPrivate]\n", 9: "$1 \u200f\u2013 Brand",
+                  12: "\u00d6ffnen"}
+        for wide in (False, True):
+            with self.subTest(wide=wide):
+                place = self.locales(
+                    en_US=pak(english, wide=wide), xx=pak({12: "Open"}, wide=wide),
+                    de=pak(german, wide=wide, aliases=((7, 8), (11, 9)), encoding=2))
+                for name_last, ends in (
+                        (True, {" - [InPrivate] - Brand", " - [InPrivate] - Brand Beta",
+                                "\u201c \u2013 [InPrivate]\n \u2013 Brand"}),
+                        (False, {" - Brand - [InPrivate]", " - Brand Beta - [InPrivate]",
+                                 " \u2013 Brand\u201c \u2013 [InPrivate]"})):
+                    self.assertEqual(self.program.chromium_ends(
+                        place, "$1 - [InPrivate]", ["$1 - Brand", "$1 - Brand Beta"], name_last),
+                        ends)
+
+    def test_files_that_it_does_not_know_end_it(self):
+        with self.assertRaisesRegex(ValueError, "no language pack there"):
+            self.program.firefox_ends([self.packs()])
+        for data, said in ((struct.pack("<IB", 4, 1) + bytes(20), "a form that this program"),
+                           (pak({7: "$1"}, encoding=1).replace(b"\1\0\0\0", b"\7\0\0\0", 1),
+                            "a form that this program"),
+                           (pak({7: "$1"}) + b"", "is not there"),
+                           (pak({7: "$1"})[:14] + b"\xff" * 12, "not where it should be")):
+            with self.subTest(said), self.assertRaisesRegex(ValueError, said):
+                self.program.chromium_ends(self.locales(en_US=data), "$1 (P)", ["$1 - B"], False)
+
+    def test_the_file_is_as_the_program_writes_it(self):
+        text = FILE.read_text("utf-8")
+        held = json.loads(text)
+        self.assertEqual(self.program.written(held["browsers"]), text)
+        self.assertEqual((ROOT / held["anew"]).name, "private_windows.py")
+        self.assertLessEqual(max(map(len, text.splitlines())), 100)
+        self.assertNotIn("\u200b", text, "what nobody sees is written as its number")
+
+    def test_the_whole_way(self):
+        packs = self.packs(en=(BRAND, TITLES.format("Private Browsing")))
+        place = self.locales(en_US=pak({
+            1: "$1 - [InPrivate]", 2: f"$1 - {EDGE}", 3: f"$1 - {EDGE} Beta"}, wide=True))
+        words = ["private_windows.py", "--firefox", str(packs), "--edge", str(place)]
+        out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        with mock.patch.object(sys, "argv", words), contextlib.redirect_stdout(out):
+            self.assertEqual(self.program.main(), 0)
+        out.flush()
+        browsers = json.loads(out.buffer.getvalue().decode("utf-8"))["browsers"]
+        self.assertEqual([(one["name"], one["ends"]) for one in browsers], [
+            ("Firefox", [";PrivateBrowsingAUMID", "Mozilla Firefox Private Browsing"]),
+            ("Firefox", [" \u2014 Private Browsing", "Mozilla Firefox \u2014 Private Browsing"]),
+            ("Edge", [f" - [InPrivate] - {EDGE}", f" - [InPrivate] - {EDGE} Beta"])])
+        self.assertEqual([(one.get("windows"), one.get("linux"), one.get("mac"))
+                          for one in browsers],
+                         [(["firefox.exe"], ["firefox", "firefox-esr"], None),
+                          (None, None, ["org.mozilla.firefox"]),
+                          (["msedge.exe"], ["microsoft-edge"], None)])
+
+
+if __name__ == "__main__":
+    unittest.main()

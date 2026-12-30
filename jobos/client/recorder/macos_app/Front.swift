@@ -2,9 +2,11 @@
 // and which of those the person's list names.
 //
 // The list lies in the directory `front` of JobOS's state directory, as the recorder has made it
-// for this system: {"apps": ["com.example.vault"], "titles": [], "keep_titles": true}, all in small
-// letters. A window is left out when its application is among `apps`, or when its title has a word
-// of `titles`. `keep_titles` is whether the log of the windows keeps their titles (Log.swift).
+// for this system: {"apps": ["com.example.vault"], "titles": [], "keep_titles": true, "private":
+// {"com.example.browser": {"ends": [" - Private"], "first": [""]}}}. A window is left out when its
+// application is among `apps`, when its title has a word of `titles`, both in small letters, or
+// when it is of a browser of `private` and its title has one of the `ends` of a private window.
+// `keep_titles` is whether the log of the windows keeps their titles (Log.swift).
 //
 // The rule by which a window can be seen is the same on every system. It is written here and in
 // jobos/client/recorder/front.py, and the cases of tests/front_cases.json hold the two together:
@@ -81,6 +83,7 @@ struct List: Equatable {
     var apps: Set<String> = []
     var titles: [String] = []
     var keepsTitles = false
+    var ends: [String: [String]] = [:]      // of the title of a private window, by the browser
 
     /// The list that a JSON object holds, or nil where it is none.
     init?(_ fields: Any?) {
@@ -88,12 +91,33 @@ struct List: Equatable {
               let titles = fields["titles"] as? [String] else { return nil }
         (self.apps, self.titles) = (Set(apps), titles)
         keepsTitles = fields["keep_titles"] as? Bool ?? false
+        let browsers = fields["private"] as? [String: [String: [String]]] ?? [:]
+        ends = browsers.mapValues { ($0["ends"] ?? []).filter { !$0.isEmpty } }
     }
 
     func has(_ app: String) -> Bool { apps.contains(app.lowercased()) }
 
+    /// Whether it is a browser of which private windows are left out.
+    func knows(_ app: String) -> Bool { ends[app.lowercased()] != nil }
+
+    /// Whether a browser says by the end of the title that the window is a private one. The end is
+    /// compared character by character, without the marks for the direction of writing.
+    func isPrivate(_ window: Window) -> Bool {
+        guard let ends = ends[window.app.lowercased()] else { return false }
+        var title = String.UnicodeScalarView()
+        title.append(contentsOf: window.title.unicodeScalars.filter {
+            switch $0.value {
+            case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return false
+            default: return true
+            }
+        })
+        return ends.contains {
+            String(title).range(of: $0, options: [.literal, .anchored, .backwards]) != nil
+        }
+    }
+
     func names(_ window: Window) -> Bool {
-        if has(window.app) { return true }
+        if has(window.app) || isPrivate(window) { return true }
         if titles.isEmpty { return false }
         let title = window.title.lowercased()
         // Character by character, as Python compares, and not by what looks the same.
@@ -348,6 +372,7 @@ final class Judge {
     private func matters(_ taken: Double) -> Bool {
         guard let list else { return true }
         return shown || !list.titles.isEmpty || ours.contains { !isCut($0, taken) }
+            || running.values.contains(where: list.knows)
     }
 
     /// Whether the filter has left the process out of a picture that was taken at that moment.
@@ -374,7 +399,8 @@ final class Judge {
         (names, shown, uncut) = ([], false, false)
         if let windows, let list {
             for one in leftOut(windows, list, screen).map({ windows[$0] }) {
-                let name = one.name.isEmpty ? one.app : one.name
+                let name = (one.name.isEmpty ? one.app : one.name)
+                    + (!list.has(one.app) && list.isPrivate(one) ? " (private)" : "")
                 if !names.contains(name) { names.append(name) }
                 if isCut(one.process, taken) { continue }
                 (shown, seen[one.process]) = (true, now)

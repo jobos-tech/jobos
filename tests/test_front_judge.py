@@ -31,9 +31,9 @@ class Case(unittest.TestCase):
         self.now, self.windows, self.looks = 1000.0, [], 0
         self.list("vault.exe")
 
-    def list(self, *apps, titles=()):
+    def list(self, *apps, titles=(), **more):
         (self.directory / "list.json").write_text(json.dumps(
-            {"apps": apps, "titles": titles, "keep_titles": True}), encoding="utf-8")
+            {"apps": apps, "titles": titles, "keep_titles": True, **more}), encoding="utf-8")
 
     def look(self):
         self.looks += 1
@@ -123,10 +123,12 @@ class Rule(Case):
             with self.subTest(case["case"]):
                 self.windows = [front.Window(**{**one, "box": tuple(one["box"])})
                                 for one in case["windows"]]
-                self.list(*case["list"]["apps"], titles=case["list"]["titles"])
+                self.list(*case["list"]["apps"], **{name: value for name, value in
+                                                    case["list"].items() if name != "apps"})
                 judge = self.judge(tuple(case["screen"]))
                 judge.see()
-                names = [self.windows[place].name for place in case["left_out"]]
+                names = [front.called(self.windows[place], case["list"])
+                         for place in case["left_out"]]
                 self.assertEqual(judge.told()["left_out"], list(dict.fromkeys(names)))
                 self.assertIs(judge.allows(self.now), not names)
 

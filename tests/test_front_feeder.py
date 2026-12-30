@@ -64,6 +64,7 @@ class Desk:
         self.starts, self.waits, self.written, self.events = [], [], [], []
         self.gone, self.asked = gone, []
         self.failing = ()       # from when until when no look succeeds
+        self.listed = {}        # what else the list has
 
     # The windows.
 
@@ -130,7 +131,7 @@ class Desk:
                 mock.patch.object(shared, "one_picture", self.one_picture), \
                 contextlib.redirect_stderr(io.StringIO()):
             Path(directory, "list.json").write_text(json.dumps(
-                {"apps": self.apps, "titles": []}), encoding="utf-8")
+                {"apps": self.apps, "titles": [], **self.listed}), encoding="utf-8")
             if judged:
                 with mock.patch.object(front.threading, "Thread"):
                     self.judge = front.Judge(self.look, (640, 480), Path(directory), self.clock,
