@@ -572,8 +572,8 @@ class Install:
             return re.sub(" is installed,? and (?=could|reads)", " ", said, count=1) \
                 if said and aside else said
         if memory.was_ended(status):
-            return ("Linux ended the process that tried the recognizer, because the memory of this "
-                    "computer ran out. With fewer programs open there is more of it.")
+            return ("The memory of this computer ran out while the recognizer was tried. With "
+                    "fewer programs open there is more of it.")
         if status < 0:
             what = f"was ended by the signal {signal.Signals(-status).name}"
         else:
@@ -932,7 +932,10 @@ def _child(kind: str) -> int:
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         tries = _try_screens if kind == "screens" else _try_calls
-        failed = tries(settings, Path(work), tell)
+        try:
+            failed = tries(settings, Path(work), tell)
+        except memory.Short:
+            return memory.SHORT
     tell(failed=failed)
     return 0
 

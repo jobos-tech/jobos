@@ -2707,9 +2707,11 @@ part of the desktop. `jobos/server/memory.py` has what JobOS does about it.
   nobody has measured it, and the same numbers hold. The memory is looked at again every twenty
   seconds.
 - After Linux has ended one, the next is started a quarter of an hour later at the earliest. The end
-  is known by its status, which is that of a SIGKILL that the server has not sent, or 75, with which
-  the process says that Linux has ended a program that it had started. Nothing is noted against the
-  recording or the picture, and it does not count as a try.
+  is known by its status, which is that of a SIGKILL that the server has not sent, or 75. With that
+  the process says that it was given no more memory (`MemoryError`, `ENOMEM`), or that Linux has
+  ended a program that it had started. Where Linux does not start the process itself for want of
+  memory, it is the same. Nothing is noted against the recording or the picture, and it does not
+  count as a try.
 
 Free is what `/proc/meminfo` gives as `MemAvailable` and as `SwapFree`, together. A computer that
 has swap writes to it before a program is ended, so there the reading goes on beside programs that
@@ -2724,8 +2726,9 @@ anything (`words.comes_late`).
 What waits says so in one sentence, with what is free and what is needed. The records keep that
 sentence for the screens where every other reason stands for which none is read, and for the calls
 it is the `reason` of a meeting that is `waiting`. `jobos words`, `jobos server text`, `jobos server
-meetings`, the page and the agent's tools give it. Nothing is lost by waiting, because the
-recordings are in the archive.
+meetings`, the page and the agent's tools give it. For the calls it goes with the server that ends,
+and where the recordings wait for the end of a call (`transcribe.during_calls`). Nothing is lost by
+waiting, because the recordings are in the archive.
 
 Windows and macOS make their swap larger by themselves when the memory runs short. They have none of
 the files that are read here, and JobOS does none of this there.

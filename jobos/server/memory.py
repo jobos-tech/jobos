@@ -7,9 +7,10 @@ left beside a browser. Linux then ends the process whose memory counts the most,
 part of the desktop as well as one of JobOS.
 
 So each of these processes has Linux end it before anything else (`end_first`). It is started only
-where the memory that it needs is free (`Room`), and where Linux has ended one all the same, the
-next one is started a quarter of an hour later at the earliest (`AFTER`). Nothing is lost by
-waiting, because the recordings stay in the archive, and what waits says so (`waits`).
+where the memory that it needs is free (`Room`). Where the memory runs out all the same, because
+Linux has ended one or gives it no more (`shortage`), the next one is started a quarter of an hour
+later at the earliest (`AFTER`). Nothing is lost by waiting, because the recordings stay in the
+archive, and what waits says so (`waits`).
 
 What is free of the swap counts as free memory (`free`). On a computer that has swap Linux writes to
 it before it ends a program, so the passes go on there although other programs fill the memory.
@@ -20,9 +21,12 @@ the files that are read here, and nothing here does anything there.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
 import threading
 from pathlib import Path
+from typing import Iterator
 
 ENDED_FIRST = 800
 """How much a process that loads a recognizer adds to what Linux ends processes by, in thousandths
@@ -54,23 +58,39 @@ LITTLE = 6 * GIGABYTE
 browser. One that is sold with 4 GB says that it has a little more than 4 billion bytes."""
 
 AFTER = 900.0
-"""For how many seconds no process is started after Linux has ended one because the memory ran out.
-What took the memory is seldom over at once, and each try costs the person's programs what they have
-in it."""
+"""For how many seconds no process is started after the memory has run out. What took it is seldom
+over at once, and each try costs the person's programs what they have in it."""
 
 LOOK = 20.0
 """Seconds from one look at the memory to the next while a recording waits for it."""
 
 SHORT = 75
-"""The status of a process of which Linux has ended a program for want of memory, such as the ffmpeg
-that it had started. A process that is ended itself has the number of the signal."""
+"""The status of a process that was given no memory, or of which Linux has ended a program for want
+of it, such as the ffmpeg that it had started. A process that is ended itself has the number of the
+signal."""
 
 KILLED = -9
 
 
 class Short(Exception):
-    """Linux has ended a program that this process waited for, because the memory ran out. That is
-    no fault of the recording."""
+    """The memory ran out: this process was given none (`shortage`), or Linux has ended a program
+    that it waited for. That is no fault of the recording."""
+
+
+@contextlib.contextmanager
+def shortage() -> Iterator[None]:
+    """Raise `Short` in the place of an error which says on Linux that there is no memory left: a
+    `MemoryError`, an `ENOMEM`, or another one that was raised because of one of them, as by an
+    engine that could not load its model."""
+    try:
+        yield
+    except Exception as error:
+        cause: BaseException | None = error if figures() else None
+        while cause is not None:
+            if isinstance(cause, MemoryError) or getattr(cause, "errno", None) == errno.ENOMEM:
+                raise Short from None
+            cause = cause.__context__
+        raise
 
 
 def figures() -> dict[str, int]:
@@ -166,16 +186,16 @@ class Room:
 
 def waits(what: str, need: int, left: int | None = None) -> str:
     """The sentence that says what a recording waits for: that `need` bytes are free for `what` is
-    done with it, of which `left` are now. Without that number Linux has just ended the process."""
+    done with it, of which `left` are now. Without that number the memory has just run out."""
     needs = f"and {what} needs {need / GIGABYTE:.1f} GB"
     if figures().get("SwapTotal"):
         needs = f"its swap included, {needs}"
     if left is not None:
         return (f"The server goes on when there is more memory: {_tenths(left)} GB of it are free "
                 f"on this computer, {needs}.")
-    return ("Linux ended the process because the memory of this computer ran out, and the server "
-            "tries again a quarter of an hour later at the earliest: "
-            f"{_tenths(free() or 0)} GB of it were free after that, {needs}.")
+    return ("The memory of this computer ran out, and the server tries again a quarter of an hour "
+            f"later at the earliest: {_tenths(free() or 0)} GB of it were free after that, "
+            f"{needs}.")
 
 
 def _tenths(amount: int) -> str:

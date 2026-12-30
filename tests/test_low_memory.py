@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -97,15 +98,22 @@ class WhoEndsFirst(unittest.TestCase):
                 self.assertEqual(self.done, ["ends first", "works"])
 
     def test_the_process_in_which_a_recognizer_is_tried(self):
+        self.assertEqual(self.tried(lambda *_: self.done.append("tries") or None),
+                         (0, {"failed": None}))
+        self.assertEqual(self.done, ["ends first", "tries"])
+
+    def test_one_that_was_given_no_memory_says_so_with_its_status(self):
+        self.assertEqual(self.tried(mock.Mock(side_effect=memory.Short)), (memory.SHORT, None))
+
+    def tried(self, tries) -> tuple[int, dict | None]:
+        """The status of that process and what it answers, with a stand-in for the trial."""
         answers = io.StringIO()
         with mock.patch.object(os, "fdopen", return_value=answers), \
                 mock.patch.object(os, "dup"), mock.patch.object(os, "dup2"), \
                 mock.patch.object(sys, "stdin", io.StringIO("{}")), \
-                mock.patch.object(words, "_try_calls",
-                                  lambda *_: self.done.append("tries") or None):
-            self.assertEqual(words._child("calls"), 0)
-        self.assertEqual(self.done, ["ends first", "tries"])
-        self.assertEqual(json.loads(answers.getvalue()), {"failed": None})
+                mock.patch.object(words, "_try_calls", tries):
+            status = words._child("calls")
+        return status, json.loads(answers.getvalue() or "null")
 
 
 class Told(unittest.TestCase):
@@ -168,6 +176,97 @@ class Figures(Told):
             self.assertTrue(memory.was_ended(status))
         for status in (None, 0, 1, 9, -11, -15):
             self.assertFalse(memory.was_ended(status), status)
+
+    @unittest.skipIf(LINUX, "Linux tells them")
+    def test_no_other_system_does_and_no_end_counts_for_one_there(self):
+        """Signal 9 ends a process on a Mac with the same status."""
+        with mock.patch.object(memory, "INFO", Path("/proc/meminfo")):
+            self.assertEqual((memory.figures(), memory.free(), memory.little()), ({}, None, None))
+            self.assertFalse(memory.was_ended(memory.KILLED))
+
+
+class Shortage(Told):
+    """The errors with which a program says that it was given no memory."""
+
+    WANTS = (MemoryError(), OSError(errno.ENOMEM, "Cannot allocate memory"))
+
+    def raised(self, error: Exception) -> Exception:
+        """What comes out of a `shortage` in which this error is raised."""
+        with self.assertRaises(Exception) as out, memory.shortage():
+            raise error
+        return out.exception
+
+    def test_they_are_one_error_on_linux_and_stay_what_they_are_elsewhere(self):
+        for error in self.WANTS:
+            with self.subTest(error=error):
+                self.info.unlink(missing_ok=True)
+                self.assertIs(self.raised(error), error)
+                self.free(GB)
+                self.assertIsInstance(self.raised(error), memory.Short)
+
+    def test_also_where_another_error_stands_for_one_of_them(self):
+        """As where an engine says that its model could not be loaded."""
+        self.free(GB)
+        for error in self.WANTS:
+            with self.subTest(error=error):
+                try:
+                    try:
+                        raise error
+                    except Exception:
+                        raise engines.EngineError("It could not be loaded.") from None
+                except engines.EngineError as told:
+                    self.assertIsInstance(self.raised(told), memory.Short)
+
+    def test_no_other_error_is_one(self):
+        self.free(GB)
+        for error in (ValueError("no"), OSError(errno.ENOSPC, "No space left on device"),
+                      engines.EngineError("It could not be loaded.")):
+            with self.subTest(error=error):
+                self.assertIs(self.raised(error), error)
+
+    def test_a_program_that_cannot_be_started_for_it(self):
+        refused = self.WANTS[1]
+        with mock.patch.object(engines.subprocess, "Popen", side_effect=refused):
+            self.free(GB)
+            with self.assertRaises(memory.Short):
+                engines.run(["ffmpeg"])
+            self.info.unlink()
+            with self.assertRaises(OSError) as raised:
+                engines.run(["ffmpeg"])
+        self.assertIs(raised.exception, refused)
+
+    def test_an_engine_that_was_given_none_is_not_to_blame_and_neither_is_the_picture(self):
+        engine = text_engines.Engine()
+        engine.name = "tesseract"
+        with mock.patch.object(engine, "_answer", side_effect=MemoryError):
+            self.free(GB)
+            with self.assertRaises(memory.Short):
+                engine.read("a picture")
+            self.info.unlink()
+            with self.assertRaisesRegex(text_engines.EngineError, "a picture: MemoryError.$"):
+                engine.read("a picture")
+
+    def test_the_two_processes_say_it_with_their_status(self):
+        work = self.info.parent
+        task, outcome = work / "task.json", work / "outcome.json"
+        task.write_text(json.dumps({"form": text_pass.FORM, "settings": {}, "work": str(work)}))
+        for thing, name, main in ((text_pass.Go, "make", text_pass.main),
+                                  (transcribe, "make", transcribe.main)):
+            with self.subTest(main=main.__module__), \
+                    mock.patch.object(thing, name, side_effect=MemoryError):
+                self.free(GB)
+                self.assertEqual(main([str(task)]), memory.SHORT)
+                self.assertFalse(outcome.exists())
+
+    def test_elsewhere_the_recording_fails_with_the_error(self):
+        work = self.info.parent
+        task, outcome = work / "task.json", work / "outcome.json"
+        task.write_text(json.dumps({"settings": {}, "work": str(work)}))
+        with mock.patch.object(transcribe, "make", side_effect=MemoryError), \
+                mock.patch.object(transcribe.traceback, "print_exc"):
+            self.assertEqual(transcribe.main([str(task)]), 1)
+        self.assertEqual(json.loads(outcome.read_text()),
+                         {"error": "The transcription failed: MemoryError: ."})
 
 
 class Share(Told):
@@ -245,9 +344,9 @@ class Sentences(Told):
         self.free(150_000_000 // 1024 * 1024)
         self.assertEqual(
             memory.waits("writing a recording down", 1_300_000_000),
-            "Linux ended the process because the memory of this computer ran out, and the server "
-            "tries again a quarter of an hour later at the earliest: 0.1 GB of it were free after "
-            "that, and writing a recording down needs 1.3 GB.")
+            "The memory of this computer ran out, and the server tries again a quarter of an hour "
+            "later at the earliest: 0.1 GB of it were free after that, and writing a recording "
+            "down needs 1.3 GB.")
 
     def test_on_a_computer_with_swap_they_say_that_it_is_counted(self):
         tells(self.info, 200_000_000, swap=GB, swap_free=200_000_000)

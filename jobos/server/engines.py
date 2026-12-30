@@ -200,11 +200,12 @@ _children_lock = threading.Lock()
 
 def run(command: list[str]) -> subprocess.CompletedProcess:
     """Run a program to its end and return its output as text. While it runs it is among
-    the children that `stop_children` ends. Raises `memory.Short` where Linux has ended it because
-    the memory ran out."""
-    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                             errors="replace", **programs.quiet())
+    the children that `stop_children` ends. Raises `memory.Short` where Linux has ended it, or did
+    not start it, because the memory ran out."""
+    with memory.shortage():
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                 errors="replace", **programs.quiet())
     with _children_lock:
         _children.add(child)
     try:

@@ -652,8 +652,8 @@ class Installs(Beside):
         with mock.patch.dict(os.environ, STAND_IN_CALLS="killed"):
             code, out, err = self.run_command("install", "calls")
         self.assertEqual(code, 1)
-        self.assertIn("Linux ended the process that tried the recognizer, because the memory of "
-                      "this computer ran out. With fewer programs open there is more of it.\n", err)
+        self.assertIn("The memory of this computer ran out while the recognizer was tried. With "
+                      "fewer programs open there is more of it.\n", err)
         self.assertUntouched()
 
     def test_where_uv_cannot_put_them_beside_jobos_it_says_so(self):

@@ -221,7 +221,8 @@ class Engine:
         """The lines in the picture at `path`, which the sentence of a failure calls
         `picture`."""
         try:
-            return self._answer(path)
+            with memory.shortage():
+                return self._answer(path)
         except memory.Short:
             raise       # neither the engine nor the picture is to blame
         except _Broken as broken:

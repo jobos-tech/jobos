@@ -3,18 +3,23 @@ before there is enough, and nothing is lost by it."""
 
 from __future__ import annotations
 
+import errno
 import json
 import time
+import unittest
 from unittest import mock
 
 from jobos.hermes_plugin import tools
 from jobos.server import engines, meetings, memory, said_search, text_engines, text_pass
 from jobos.server import meetings_cli, transcribe
-from tests.test_low_memory import tells
+from tests.test_low_memory import LINUX, tells
 from tests.test_server_transcribe import MakerCase, needs_tools
 from tests.text_pass_case import Reading, Said
 
 QUARTER = 900
+
+NONE_LEFT = OSError(errno.ENOMEM, "Cannot allocate memory")
+"""With this Linux refuses to start a program where the memory has run out."""
 
 
 class Screens(Reading):
@@ -24,10 +29,9 @@ class Screens(Reading):
 
     WAITS = ("The server goes on when there is more memory: {free} GB of it are free on this "
              f"computer, and reading a recording needs {NEED / 1e9:.1f} GB.")
-    ENDED = ("Linux ended the process because the memory of this computer ran out, and the server "
-             "tries again a quarter of an hour later at the earliest: 0.0 GB of it were free after "
-             "that, and "
-             f"reading a recording needs {NEED / 1e9:.1f} GB.")
+    ENDED = ("The memory of this computer ran out, and the server tries again a quarter of an hour "
+             "later at the earliest: 0.0 GB of it were free after that, and reading a recording "
+             f"needs {NEED / 1e9:.1f} GB.")
 
     def setUp(self):
         super().setUp()
@@ -173,6 +177,26 @@ class Screens(Reading):
         self.assertIsNone(self.reading.child)
         self.assertIsNone(self.reading.room.takes("calls", self.NEED))
 
+    def test_and_where_an_error_comes_before_it_is_started(self):
+        with mock.patch.object(self.reading, "_start", side_effect=RuntimeError("no")), \
+                self.assertRaises(RuntimeError):
+            self.reading._go_on()
+        self.assertIsNone(self.reading.room.takes("calls", self.NEED))
+
+    def test_one_that_cannot_be_started_for_want_of_memory_waits_as_long_as_after_an_end(self):
+        def start(*_):
+            self.free(0)
+            raise NONE_LEFT
+
+        with mock.patch.object(text_pass, "start_child", start):
+            self.looks()
+        self.assertEqual((self.rows(), self.texts.state()["sentence"]), ([], self.ENDED))
+        self.free(self.NEED + 1024)
+        self.looks(QUARTER // 2 - 1)
+        self.assertEqual(self.started, [])
+        self.looks(2)
+        self.assertEqual(self.begun(), [(self.name, 1)])
+
 
 @needs_tools
 class Calls(MakerCase):
@@ -240,6 +264,7 @@ class Calls(MakerCase):
         self.maker.tend()
         self.assertIsNone(self.store.heard.held(), f"{identifier} is gone")
 
+    @unittest.skipUnless(LINUX, "Linux alone ends a process for want of memory")
     def test_an_end_for_want_of_memory_is_no_failure(self):
         """The recognizer is a program here, which is what takes the memory."""
         identifier = self.meeting(periods=1)
@@ -255,7 +280,7 @@ class Calls(MakerCase):
             self.assertIsNone(self.row(), "nothing is noted against the recording")
             given = self.given(identifier)
             self.assertEqual(given["transcript"], "waiting")
-            self.assertTrue(given["reason"].startswith("Linux ended the process because"))
+            self.assertTrue(given["reason"].startswith("The memory of this computer ran out, "))
             self.assertAlmostEqual(self.maker._next - time.monotonic(), QUARTER, delta=5)
             self.free(engines.NEED + 1024)
             self.maker.tend()
@@ -265,6 +290,7 @@ class Calls(MakerCase):
         self.mode("pieces")
         self.until(lambda: self.state_of(identifier) == "ready")
 
+    @unittest.skipUnless(LINUX, "Linux alone ends a process for want of memory")
     def test_nor_is_that_of_the_child_itself(self):
         self.meeting(periods=1)
         self.mode("hangs")
@@ -276,7 +302,22 @@ class Calls(MakerCase):
         self.assertIsNone(self.row())
         self.assertIsNotNone(self.store.heard.held())
 
+    def test_nor_is_a_child_that_cannot_be_started_for_it(self):
+        identifier = self.meeting(periods=1)
+        with mock.patch.object(transcribe.subprocess, "Popen", side_effect=NONE_LEFT):
+            self.maker.tend()
+        self.assertIsNone(self.maker.child)
+        self.assertIsNone(self.row(), "nothing is noted against the recording")
+        given = self.given(identifier)
+        self.assertEqual(given["transcript"], "waiting")
+        self.assertTrue(given["reason"].startswith("The memory of this computer ran out, "))
+        self.assertAlmostEqual(self.maker._next - time.monotonic(), QUARTER, delta=5)
+        self.assertEqual(len(self.said.of("not begun, because the memory ran out")), 1)
+        self.assertIsNone(self.maker.room.takes("screens", engines.NEED), "it holds nothing")
+
     def test_on_another_system_it_is_the_failure_that_it_was(self):
+        """On a Mac signal 9 leaves the same status, and nothing there says that it was for want of
+        memory."""
         self.info.unlink()
         self.meeting(periods=1)
         self.mode("hangs")
@@ -294,6 +335,38 @@ class Calls(MakerCase):
         self.assertIsNotNone(self.maker.room.takes("screens", engines.NEED))
         self.until(lambda: self.state_of(identifier) == "ready")
         self.assertIsNone(self.maker.room.takes("screens", engines.NEED))
+
+    def test_an_error_before_the_child_runs_gives_it_back_too(self):
+        self.meeting(periods=1)
+        for thing, name in ((self.store.heard, "begin"), (self.maker, "_start")):
+            with self.subTest(name), \
+                    mock.patch.object(thing, name, side_effect=RuntimeError("no")), \
+                    self.assertRaises(RuntimeError):
+                self.maker.tend()
+            self.assertIsNone(self.maker.room.takes("screens", engines.NEED))
+            self.maker.room.gives_back("screens")
+
+    def test_nothing_is_said_of_the_memory_once_the_server_has_ended_in_order(self):
+        self.meeting()
+        self.free(0)
+        self.maker.tend()
+        self.assertIsNotNone(self.store.heard.held())
+        self.maker.end()
+        self.assertIsNone(self.store.heard.held())
+
+    def test_nor_while_it_is_a_call_that_the_recordings_wait_for(self):
+        self.maker.during_calls = False
+        self.meeting()
+        self.free(300_000_000)
+        self.maker.tend()
+        self.assertEqual(self.store.heard.held(), self.WAITS)
+        self.now()
+        self.maker.called = lambda: True
+        self.maker.tend()
+        self.assertIsNone(self.store.heard.held())
+        self.maker.called = lambda: False
+        self.maker.tend()
+        self.assertEqual(self.store.heard.held(), self.WAITS, "the call is over")
 
     def test_a_server_that_starts_looks_anew(self):
         self.meeting()

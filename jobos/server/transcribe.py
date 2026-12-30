@@ -544,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     task = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     work = Path(task["work"])
     try:
-        files.write_json(work / "words.json", make(task))
+        with memory.shortage():
+            files.write_json(work / "words.json", make(task))
         outcome = {"ok": True}
     except (Failure, engines.EngineError) as error:
         outcome = {"error": str(error)}
@@ -694,6 +695,7 @@ class Maker:
             return
         called = self.called()
         if called and not self.during_calls:
+            self._hold(None)
             return
         fourth = self._new_ones + 1 >= OLD_ONES
         due = self.store.heard.due(old_first=fourth)
@@ -702,8 +704,12 @@ class Maker:
         if due is not None:
             self._new_ones = self._new_ones + 1 if due["new"] else 0
             self._gives_way = not (due["new"] or fourth or due["gave_way"])
-            self.store.heard.begin(due)
-            self._start(due, threads(called))
+            try:
+                self.store.heard.begin(due)
+                self._start(due, threads(called))
+            finally:
+                if self.child is None:
+                    self.room.gives_back(CALLS)
 
     def _is_held(self, due: dict | None) -> bool:
         """Whether the segment that is `due` has to wait for memory. Where it has not, what its
@@ -726,13 +732,21 @@ class Maker:
             self.store.heard.hold(sentence)
             self._held = sentence
 
+    def _ran_out(self, what: str) -> None:
+        """The memory ran out, by which the child has `ended` or was `not begun`. That is no
+        failure."""
+        self._say(f"{what}, because the memory ran out; it waits again", logging.WARNING)
+        self._hold(memory.waits(WRITING, engines.NEED), memory.AFTER)
+
     def end(self) -> None:
-        """End the child that runs. Its segment waits again."""
+        """End the child that runs. Its segment waits again. The records say no more what waits for
+        memory, because nobody looks at that from now on."""
         if self.child is not None:
             self._stop()
             self._say("ended with the server; it waits again"
                       if self.store.heard.is_wanted(self.file) else GIVEN_UP)
             self._clear()
+        self._hold(None)
 
     # The two files of a whole transcript
 
@@ -876,9 +890,14 @@ class Maker:
                 "path": str(self.archive.path(file["job"], file["client"], file["name"])),
                 "sha256": file["sha256"], "settings": self.settings, "work": str(work)})
             self._output = open(self.output, "wb")
-            self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=self._output,
-                                          stderr=subprocess.STDOUT, env=environment, **more)
+            with memory.shortage():
+                self.child = subprocess.Popen(
+                    command, stdin=subprocess.PIPE, stdout=self._output,
+                    stderr=subprocess.STDOUT, env=environment, **more)
             self.room.began(CALLS, self.child.pid)
+        except memory.Short:
+            self._ran_out("not begun")
+            self._clear()
         except OSError as error:
             self._failed(f"The transcription could not be started: {error}.")
             self._clear()
@@ -923,8 +942,7 @@ class Maker:
             self._say(f"made in {int(time.monotonic() - self.started)} s"
                       if self.store.heard.write(self.file, words) else GIVEN_UP)
         elif not outcome and memory.was_ended(status):
-            self._say("ended by Linux, because the memory ran out; it waits again", logging.WARNING)
-            self._hold(memory.waits(WRITING, engines.NEED), memory.AFTER)
+            self._ran_out("ended")
         else:
             self._failed(str(outcome.get("error") or (
                 f"The transcription ended with status {status}; what it said is in "

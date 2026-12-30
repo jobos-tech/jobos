@@ -505,7 +505,8 @@ def main(argv: list[str] | None = None, clock: Callable[[], float] = time.monoto
     broken = failure = None
     try:
         try:
-            go.make()
+            with memory.shortage():
+                go.make()
         except (_Broken, text_engines.EngineError) as error:
             broken = str(error)
         except _Unread as error:
@@ -827,9 +828,11 @@ class Pass:
             if free is not None:
                 self._cannot(name, memory.waits(READING, self._need, free), memory.LOOK)
                 return
-            started = self._start(due, name)
-            if self.child is None:
-                self.room.gives_back(SCREENS)
+            try:
+                started = self._start(due, name)
+            finally:
+                if self.child is None:
+                    self.room.gives_back(SCREENS)
 
     def _start(self, due: dict, engine: str) -> bool:
         """Start a child for a recording. Returns False where the records do not have it any more
@@ -854,13 +857,18 @@ class Pass:
                 files.private_dir(self.work)
                 self._hurried = False
                 self._left = max(0.0, self._rests - self.clock())
-                self.child = start_child(self.work, {
-                    "path": str(path), "reserve": self.archive.reserve, "settings": self.settings,
-                    **{key: due[key] for key in ("start", "ended", "sha256", "go", "chosen")}})
+                with memory.shortage():
+                    self.child = start_child(self.work, {
+                        "path": str(path), "reserve": self.archive.reserve,
+                        "settings": self.settings, **{key: due[key] for key in (
+                            "start", "ended", "sha256", "go", "chosen")}})
                 self.room.began(SCREENS, self.child.pid)
                 self._hurry()
             except ArchiveError:
                 self._failed(UNREAD)    # a row that names no file
+            except memory.Short:
+                self._remove()
+                self._cannot(engine, memory.waits(READING, self._need), memory.AFTER)
             except OSError as error:
                 self._remove()
                 self._cannot(engine, "The process that reads the pictures cannot be started: "
