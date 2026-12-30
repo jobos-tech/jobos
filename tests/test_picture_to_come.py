@@ -207,14 +207,17 @@ class ToCome(TimelineCase):
         self.assertEqual(self.said(clients=[self.one.id]), COMES)
 
     def test_of_two_computers_the_one_that_reports_is_waited_for(self):
+        """In whichever order the records have them."""
         other, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
         self.now = T0 + 86400
-        for client, when in ((self.one, T0 + 120), (other, self.now)):
-            self.reports(client=client, at=when)
-        self.assertEqual(self.said(), COMES)
-        self.assertEqual(self.said(clients=[self.one.id]), HELD)
-        self.reports(open_=None, client=other)
-        self.assertEqual(self.said(), HELD)
+        for silent, reports in ((self.one, other), (other, self.one)):
+            with self.subTest(silent=silent.name):
+                self.reports(client=silent, at=T0 + 120)
+                self.reports(client=reports)
+                self.assertEqual(self.said(), COMES)
+                self.assertEqual(self.said(clients=[silent.id]), HELD)
+                self.reports(open_=None, client=reports)
+                self.assertEqual(self.said(), HELD)
 
     def test_the_sound_of_one_computer_does_not_speak_for_another(self):
         other, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
