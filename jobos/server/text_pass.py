@@ -74,7 +74,7 @@ from typing import Any, Callable, Collection, Iterator
 
 import jobos
 from jobos import files, paths, programs
-from jobos.server import archive, engines, text_engines, transcribe
+from jobos.server import archive, engines, memory, text_engines, transcribe
 from jobos.server.archive import JPEG_COLORS, Archive, ArchiveError, ffmpeg_input
 from jobos.server.store import Store
 
@@ -512,10 +512,11 @@ def main(argv: list[str] | None = None, clock: Callable[[], float] = time.monoto
 
 def _as_child() -> int:
     # As the process that makes a transcript: the lowest priority, whatever the server's own is,
-    # and an end when the server is gone.
+    # the first to end where the memory runs out, and an end when the server is gone.
     if hasattr(os, "setpriority"):
         with contextlib.suppress(OSError):
             os.setpriority(os.PRIO_PROCESS, 0, 19)
+    memory.end_first()
     threading.Thread(target=transcribe._end_with_server, daemon=True).start()
     return main()
 

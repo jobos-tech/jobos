@@ -492,6 +492,11 @@ class Started(Engines):
         self.assertEqual(files.read_json(self.work / "outcome.json"),
                          {"owes": 0, "broken": None, "failure": None})
 
+    def test_linux_ends_it_before_the_programs_of_the_person(self):
+        self.assertEqual(self.start().wait(WAIT), 0)
+        for note in self.notes():
+            self.assertGreaterEqual(int(note["ends_first"] or 800), 800)
+
     def test_the_rest_of_the_environment_is_the_servers_own(self):
         with mock.patch.dict(os.environ, {"JOBOS_TEST": "kept", "NO_PROXY": "example.com"}), \
                 mock.patch.object(subprocess, "Popen") as started:

@@ -43,7 +43,7 @@ from typing import Callable, Iterator, NamedTuple
 import jobos
 from jobos import about, autostart, files, paths, programs
 from jobos.client import pairing
-from jobos.server import clock, engines, run, text_engines
+from jobos.server import clock, engines, memory, run, text_engines
 from jobos.server.store import Store, StoreError
 
 KINDS = ("screens", "calls")
@@ -899,6 +899,7 @@ def _child(kind: str) -> int:
     input. Each row of the standard output is a JSON object: `fetched`, the millions of bytes of the
     model that have arrived, and at last `failed`, a sentence, or null where the recognizer works.
     Whatever a library prints goes where the errors go."""
+    memory.end_first()
     answers = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     settings = json.load(sys.stdin)

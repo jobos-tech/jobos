@@ -69,6 +69,7 @@ from pathlib import Path
 from jobos.server import archive, text_engines
 
 here = Path(__file__).parent
+OWN = Path("/proc/self/oom_score_adj")
 
 if os.path.basename(sys.argv[0]) == "text_pass.py":
     # Only in the process that reads. How much room this computer has is no matter of a test.
@@ -93,6 +94,7 @@ class Engine:
         what = script().get("probe" if probe else path.stem)
         note = {"name": path.name, "pid": os.getpid(),
                 "nice": os.nice(0) if hasattr(os, "nice") else None,
+                "ends_first": OWN.read_text().strip() if OWN.exists() else None,
                 "variables": {name: os.environ.get(name) for name in text_engines.environment()}}
         said = script()["says"]
         print(said)

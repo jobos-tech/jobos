@@ -51,8 +51,10 @@ from pathlib import Path
 
 here = Path(__file__).parent
 side = Path(sys.argv[1]).stem
+own = Path("/proc/self/oom_score_adj")
 note = {"language": sys.argv[2], "pid": os.getpid(),
-        "nice": os.nice(0) if hasattr(os, "nice") else None}
+        "nice": os.nice(0) if hasattr(os, "nice") else None,
+        "ends_first": own.read_text().strip() if own.exists() else None}
 mode = (here / "mode").read_text() if (here / "mode").exists() else "pieces"
 if mode == "hangs":
     # As a recognizer that is a script does: the work is done by a program it starts.
@@ -611,6 +613,7 @@ class Makes(MakerCase):
         self.assertEqual(called["language"], "en")
         if called["nice"] is not None:
             self.assertEqual(called["nice"], 19)
+        self.assertGreaterEqual(int(called["ends_first"] or 800), 800)
         self.assertIsNone(self.maker.child)
         self.assertEqual(os.listdir(self.state / "transcribe"), [], "the work is cleared away")
 

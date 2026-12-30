@@ -54,7 +54,7 @@ from typing import Callable, Collection
 import jobos
 from jobos import files, paths, programs, ring
 from jobos.client import describe, pairing
-from jobos.server import clock, engines, hearing, meetings
+from jobos.server import clock, engines, hearing, meetings, memory
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.refused import Refused
 from jobos.server.store import Store
@@ -596,6 +596,7 @@ def _as_child() -> int:
             os.setpriority(os.PRIO_PROCESS, 0, 19)
         except OSError:
             pass
+    memory.end_first()
     threading.Thread(target=_end_with_server, daemon=True).start()
     return main()
 
