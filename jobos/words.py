@@ -156,7 +156,8 @@ def _model_folder(name: str) -> Path:
 def _has_model(name: str) -> bool:
     """Whether a model is on this computer: fetched whole, or a directory that the settings
     name."""
-    return os.path.isdir(name) or any((_model_folder(name) / "snapshots").glob("*/model.bin"))
+    return (os.path.isdir(name) and not engines.is_only_a_name(name)
+            or any((_model_folder(name) / "snapshots").glob("*/model.bin")))
 
 
 def _uv_cache() -> Path:

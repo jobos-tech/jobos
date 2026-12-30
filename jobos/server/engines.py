@@ -541,6 +541,15 @@ def _timed(piece: Any) -> list[dict]:
     return given
 
 
+def is_only_a_name(model: str) -> bool:
+    """Whether a directory lies in the current one that has the name of a model and is none. The
+    package `faster-whisper` takes every directory for the model that it is asked for, so a `small`
+    in the place where the server was started would keep it from its model `small`. One that holds a
+    model is the person's own, and so is one that the settings name by a path."""
+    return (os.path.basename(model) == model and os.path.isdir(model)
+            and not os.path.isfile(os.path.join(model, "model.bin")))
+
+
 class FasterWhisper:
     """Whisper through the package `faster-whisper`, on the processor.
 
@@ -598,11 +607,21 @@ class FasterWhisper:
         """
         form = {"device": "cpu", "compute_type": "int8"}
         try:
-            return make(self.model, local_files_only=True, **form)
+            return make(self._place(local_files_only=True), local_files_only=True, **form)
         except Exception:
             pass
         # Not inside the `except`, where the error still holds what the first load had read.
-        return make(self.model, **form)
+        return make(self._place(), **form)
+
+    def _place(self, **where: bool) -> str:
+        """What the package is given as the model: its name or the person's path. Where a directory
+        has the name by chance (`is_only_a_name`) it is the place at which the package keeps the
+        model, which it then says itself, and to which it fetches a model unless `where` forbids
+        that."""
+        if not is_only_a_name(self.model):
+            return self.model
+        from faster_whisper import download_model
+        return download_model(self.model, **where)
 
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:

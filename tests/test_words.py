@@ -1004,6 +1004,15 @@ class Amounts(Case):
         self.assertIn("About 130 MB are fetched for it, and 390 MB of the disk are taken.",
                       self.run_command("install", "calls")[1])
 
+    def test_a_directory_with_the_name_of_the_model_is_not_the_model(self):
+        """It lies where the command is run, and says nothing of what has to be fetched."""
+        found = words.stands({}, self.dirs)
+        with contextlib.chdir(self.tmp):
+            Path("small").mkdir()
+            self.assertEqual(words.plan({}, words.KINDS, found).model, "small")
+            Path("small", "model.bin").touch()
+            self.assertIsNone(words.plan({}, words.KINDS, found).model)
+
 
 class Progress(Case):
     def install(self, settings=None):

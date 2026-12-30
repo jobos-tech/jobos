@@ -8,6 +8,7 @@ loads or starts to recognize speech, and each notes what the variable was at the
 imported, made or started, or how its model was asked for.
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -222,9 +223,8 @@ HERE = FORM | {"local_files_only": True}
 """How it is asked for one that is to be on this computer. It asks nobody then."""
 
 
-class Publisher(unittest.TestCase):
-    """How often the package is asked for the model, and whether it may ask the model's
-    publisher. A stand-in of the package notes each load."""
+class LoadsCase(unittest.TestCase):
+    """A stand-in of the package notes each load."""
 
     def setUp(self):
         self.stand_ins = StandIns(self)
@@ -251,6 +251,11 @@ class Publisher(unittest.TestCase):
     def loads(self):
         """The model that each load asked for, and how."""
         return [(*args, kwargs) for name, args, kwargs in self.calls if name == "model"]
+
+
+class Publisher(LoadsCase):
+    """How often the package is asked for the model, and whether it may ask the model's
+    publisher."""
 
     def test_a_model_that_is_on_this_computer_is_loaded_once_and_from_there(self):
         self.package(None)
@@ -304,6 +309,73 @@ class Publisher(unittest.TestCase):
         self.package(None)
         engines.FasterWhisper({"model": model}).transcribe(self.stand_ins.sound)
         self.assertEqual(self.loads(), [(model, HERE)])
+
+
+class ADirectoryWithTheNameOfTheModel(LoadsCase):
+    """It lies in the place where the server was started. The package takes every name for a
+    directory where one is there, and the model `small` would be read out of it."""
+
+    PLACE = "/the hub/snapshots/1"
+
+    def setUp(self):
+        super().setUp()
+        here = self.stand_ins.root / "here"
+        here.mkdir()
+        self.enterContext(contextlib.chdir(here))
+        self.asked = []
+
+    def package(self, *ends, is_here=True):
+        """The stand-in as it is above, with the function that says where a fetched model is, which
+        fetches it where it may."""
+        super().package(*ends)
+
+        def download_model(name, **more):
+            self.asked.append((name, more))
+            if not is_here and more.get("local_files_only"):
+                raise FileNotFoundError("no snapshot of the model on this computer")
+            return self.PLACE
+
+        sys.modules["faster_whisper"].download_model = download_model
+
+    def hears(self, model="small"):
+        engine = engines.FasterWhisper({"model": model})
+        self.assertEqual(len(engine.transcribe(self.stand_ins.sound)), 2)
+        self.assertEqual(engine.model, model, "a transcript names the model and not its place")
+
+    def test_the_package_is_given_the_place_of_the_fetched_model(self):
+        os.mkdir("small")
+        self.package(None)
+        self.hears()
+        self.assertEqual((self.asked, self.loads()),
+                         ([("small", {"local_files_only": True})], [(self.PLACE, HERE)]))
+
+    def test_a_model_that_is_not_here_is_fetched_as_without_it(self):
+        os.mkdir("small")
+        self.package(None, is_here=False)
+        self.hears()
+        self.assertEqual((self.asked, self.loads()), (
+            [("small", {"local_files_only": True}), ("small", {})], [(self.PLACE, FORM)]))
+
+    def test_one_that_holds_a_model_is_the_persons(self):
+        os.mkdir("my-model")
+        Path("my-model", "model.bin").touch()
+        self.package(None)
+        self.hears("my-model")
+        self.assertEqual((self.asked, self.loads()), ([], [("my-model", HERE)]))
+
+    def test_one_that_is_named_by_a_path_is_left_to_the_package(self):
+        """What the package says of it then has the path that the person has written."""
+        os.mkdir("small")
+        path = os.path.join(os.curdir, "small")
+        self.package(RuntimeError("no model.bin"), None)
+        self.hears(path)
+        self.assertEqual((self.asked, self.loads()), ([], [(path, HERE), (path, FORM)]))
+
+    def test_a_file_of_that_name_is_nothing_to_the_package(self):
+        Path("small").touch()
+        self.package(None)
+        self.hears()
+        self.assertEqual((self.asked, self.loads()), ([], [("small", HERE)]))
 
 
 if __name__ == "__main__":
