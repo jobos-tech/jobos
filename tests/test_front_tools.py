@@ -109,7 +109,8 @@ class BesideTheRecords(Log, BesideTheServer):
             "  = North 214", "14:01:00 to 14:01:21  (left out)",
             "14:05:00 to 15:00:00  (no recording of the screen)"]))
         self.assertEqual([one["from"] for one in places], ["2026-03-14T14:00:00"])
-        self.assertEqual(len(everywhere), 2)
+        self.assertEqual([one["title"] for one in everywhere], [
+            "Mail: Inbox - user@example.com", "LibreOffice Calc: north-shelves-count.ods"])
 
     def test_no_answer_tells_the_model_what_to_do_with_a_time_that_was_left_out(self):
         """What a tool gives is no instruction to a model, and one that is told to take it so does
@@ -119,6 +120,11 @@ class BesideTheRecords(Log, BesideTheServer):
             answer = json.dumps(self.tool("jobos_activity", **args))
             self.assertIn("(left out)", answer)
             self.assertNotIn("guess", answer)
+        self.shown(T0 + P, (0, ["KeePassXC | Notes", "A line of the notes"]), ended=T0 + 2 * P)
+        self.noted((P, OUT), end=2 * P)
+        answer = self.tool("jobos_search", words="line")
+        self.assertEqual([one["title"] for one in answer["places"]], ["(left out)"])
+        self.assertNotIn("guess", json.dumps(answer))
 
     def test_without_a_log_the_note_says_that_no_window_is_noted(self):
         for tool, args in (("jobos_activity", {}), ("jobos_search", {"words": "north"})):
@@ -133,6 +139,10 @@ class WhatTheModelReads(unittest.TestCase):
         self.assertIn("Times marked `left out` are ones in which the person had something open "
                       "that JobOS does not record. Do not guess what it was.",
                       schemas.ACTIVITY["description"])
+        self.assertIn("a `title` is that of the window in front, behind the name of its "
+                      "application, and `(left out)` where the person had something open that "
+                      "JobOS does not record. Do not guess what it was.",
+                      schemas.SEARCH["description"])
 
     def test_both_tools_say_the_same_of_an_application(self):
         said = [schema["parameters"]["properties"]["application"]

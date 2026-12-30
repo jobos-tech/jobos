@@ -425,15 +425,17 @@ class Asked(Listener):
 
     def test_plain_pictures_around_a_moment_teach_nothing_of_the_desktop(self):
         """Its own lines stand on three of four screens, and a plain one shows none of them. The
-        title of a place that is found comes from the time around it as well."""
+        title of a place that is found comes from the time around it as well, where no window is
+        noted for it."""
         self.client = self.paired("laptop")
         names = ["Invoices", "Suppliers", "Travel", "Photographs", "Booking", "Contracts"]
         self.shown(T0, *(picture for number, name in enumerate(names) for picture in (
             (40 * number, ["Files", name]), (40 * number + 20, []))), ended=T0 + P,
             client=self.client)
         self.assertIn("Files", self.text(200, 220, client=self.client.id))
-        self.noted(*(window for number in range(6) for window in (
-            (40 * number, SHEET), (40 * number + 20, OUT))), end=P)
+        windows = [window for number in range(6) for window in (
+            (40 * number, SHEET), (40 * number + 20, OUT))]
+        self.take(self.log(*windows[:4], end=80), self.log(*windows[5:], start=100, end=P))
         self.assertEqual(self.text(200, 220, client=self.client.id).split("\n"), [
             "In front: LibreOffice Calc 20 s",
             "14:03:20 to 14:03:40  LibreOffice Calc: north-shelves-count.ods", "  = Contracts"])

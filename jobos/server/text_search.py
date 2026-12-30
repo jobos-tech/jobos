@@ -108,9 +108,9 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     - `size`, the width and the height of this picture as it was recorded. A `box` is in these
       measures, and `frame` can give the picture in others;
     - `title`, that of the window in this picture (`digest.heading`);
-    - `lines`, those of this picture that hold one of the words, without the ones that stand in the
-      row of the title: the first `LINES` from the top, each with `text` and `box`, its left, top,
-      width and height in the recorded picture;
+    - `lines`, those of this picture that hold one of the words, without the ones in a row that says
+      no more than the title does: the first `LINES` from the top, each with `text` and `box`, its
+      left, top, width and height in the recorded picture;
     - `more_lines`, how many others there are.
 
     `next` is None where there is no older place. Otherwise it is a word that has the older ones
@@ -475,22 +475,19 @@ def deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
     return gone
 
 
-def _left_out(store: Store, pairings: list[str], start: float, end: float) -> list[dict]:
-    """The times between `start` and `end` in which something was left out on a computer, as
-    `digest.plain` takes them."""
-    return [window for window in store.front.between(pairings, start, end) if window["left_out"]]
-
-
 def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list[str]) -> dict:
     """A place as the answer has it. `pairings` are those of its computer."""
     picture, at = place["picture"], place["picture"]["at"]
-    left_out = _left_out(store, pairings, at - AROUND, at + AROUND)
+    windows = store.front.between(pairings, at - AROUND, at + AROUND)
+    left_out = [window for window in windows if window["left_out"]]
     around = [one for one in _read(store.screen_text, job, pairings, at - AROUND, at + AROUND)
               if not digest.plain(one, left_out)]
     if not any(one["at"] == at for one in around):
         # The records have lost the picture since it was found.
         around = [picture]
-    heading = digest.heading(around, at)
+    # Each pairing keeps a log of its own, by which its pictures go in `_while` too.
+    heading = digest.heading(around, at, [window for window in windows
+                                          if window["client"] == place["client"]])
     lines = sorted((line for number, line in enumerate(picture["lines"])
                     if number not in heading["own"]
                     and any(word in screen_text.searched(line["text"]) for word in words)),

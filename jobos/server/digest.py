@@ -92,6 +92,9 @@ NO_WORDS = "(no words)"
 """The title of a scene of which nothing says what was in front, and whose first picture has no
 row."""
 
+NOT_NAMED = "(left out)"
+"""The title that the search gives a picture that was taken while something was left out."""
+
 LEFT_OUT = "something that is not recorded could be seen"
 """What is said of time in which the recorder left something out at the person's word. Where the
 whole picture is gray for that, the log says so whichever window is in front."""
@@ -302,22 +305,36 @@ def tell(asked: dict, room: int = ROOM) -> str:
     return text
 
 
-def heading(pictures: list[dict], at: float) -> dict:
-    """What the search says of the picture that was taken at `at`: `title`, its topmost row, and
-    `own`, the places in its `lines` of those that stand in a row with that text.
+def heading(pictures: list[dict], at: float, windows: list[dict] | None = None) -> dict:
+    """What the search says of the picture that was taken at `at`: `title`, and `own`, the places in
+    its `lines` of those in a row that says no more than the title does (`_is_title`).
 
     `pictures` are those of one computer around that moment, in the form and the order in which
-    `tell` is given them, and one of them was taken at exactly `at`. The desktop's own lines are
-    learned from them. The title is the picture's own and not that of its scene: two pictures are
-    one scene by how much they have in common, and can be of two applications. It is `(no words)`,
-    and `own` is empty, where the picture has no row. Nothing of `pictures` is changed.
+    `tell` is given them, and one of them was taken at exactly `at`. `windows` are those of its log
+    then, as `front.Front.between` gives them. The title is the picture's own and not that of its
+    scene: two pictures are one scene by how much they have in common, and can be of two
+    applications.
+
+    By the log it is the window that was in front when the picture was taken, told as `tell` tells
+    it, and `(left out)` where something was left out then: the topmost row can have the name of
+    that, because a panel names every open window. Where nobody noted what was in front, the title
+    is the topmost row. The desktop's own lines are none of it, which are learned from `pictures`.
+    It is `(no words)`, and `own` is empty, where the picture has no other row. Nothing of
+    `pictures` is changed.
     """
-    desktop = _desktop(_scenes(pictures))
-    rows = _rows(next(one for one in pictures if one["at"] == at)["lines"], desktop)
-    title = _title(rows)
-    return {"title": title,
-            "own": sorted(place for row in rows
-                          if notes.compared(row.text) == notes.compared(title)
+    picture = next(one for one in pictures if one["at"] == at)
+    rows = _rows(picture["lines"], _desktop(_scenes(pictures)))
+    window = front.window_of(picture, windows or [])
+    if window is None:
+        entry = _Entry(_title(rows), None, (False, 0), at, at)
+    elif window["name"] is None:
+        entry = _Entry(NOT_NAMED, "", (False, 0), at, at)
+    else:
+        told = _as_told(window["name"], window["title"])
+        entry = _Entry(_over(told), notes.compared(told["title"]), (False, 0), at, at)
+    return {"title": entry.title,
+            "own": sorted(place for number, row in enumerate(rows)
+                          if _is_title(entry, notes.compared(row.text), topmost=number == 0)
                           for place in row.lines)}
 
 
@@ -555,8 +572,17 @@ def _window(windows: list[dict], parts: list[_Part]) -> dict | None:
             lasted = min(part.ends, window["until"]) - max(part.begins, window["start"])
             longest[window["title"]] = longest.get(window["title"], 0) + lasted
     # In the moments between two files of the log no window is in front, though the application is.
-    title = max(longest, key=longest.get, default=None)
-    return {"name": _on_one_row(turn["name"]) or front.NAMELESS, "title": _on_one_row(title or "")}
+    return _as_told(turn["name"], max(longest, key=longest.get, default=None))
+
+
+def _as_told(name: str, title: str | None) -> dict:
+    """The name of an application and the title of its window as they are told."""
+    return {"name": _on_one_row(name) or front.NAMELESS, "title": _on_one_row(title or "")}
+
+
+def _over(window: dict) -> str:
+    """The title of what is told of a window: the application, and behind it the window's own."""
+    return ": ".join(filter(None, (window["name"], window["title"])))
 
 
 def _on_one_row(text: str) -> str:
@@ -637,8 +663,7 @@ def _entries(computer: dict, start: float, end: float, application: str | None) 
             seen = [(picture, _rows(picture["lines"], desktop)) for picture, _ in
                     itertools.groupby(part.picture for part in those)]
             begins, window = those[0].begins, _window(windows, those)
-            title = (_title(seen[0][1]) if window is None else
-                     ": ".join(filter(None, (window["name"], window["title"]))))
+            title = _title(seen[0][1]) if window is None else _over(window)
             if (not entries or run != entries[-1].run or begins - entries[-1].ends > APART
                     or notes.compared(title) != notes.compared(entries[-1].title)):
                 entries.append(_Entry(title, window and notes.compared(window["title"]), run,

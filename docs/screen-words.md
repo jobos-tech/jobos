@@ -270,18 +270,20 @@ characters each, one for each side of the change. The times in a text have no of
 line above each says from when to when it goes, with the offset. A text with a time that comes twice
 has that line as well.
 
-In both answers the title is the topmost row of the screen, which is mostly that of a window. A
-panel with a clock, which stands there whatever window is in front, is left out once the window in
-front has changed a few times. Before that, as in the first minutes of a day, the panel can stand
-in the place of the title. What stands at one height is one row, with ` | ` between its parts, so
-two windows side by side are read across. [The text of a
-stretch](../ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
+Where a computer keeps a log of its windows ([Which application was in
+front](#which-application-was-in-front)), the title in both answers is that of the window in front,
+behind the name of its application, as in `LibreOffice Calc: north-shelves-count.ods`. The text then
+begins with the applications that were in front and for how long. A place that the search finds has
+`(left out)` in the place of the title where something was left out at that moment: what is not
+recorded has no name in the log.
 
-Where a computer keeps a log of its windows, the text begins with the applications that were in
-front and for how long, and the title in it is that of the window, behind the name of the
-application. Where there is no such log ([Which application was in
-front](#which-application-was-in-front)), `--app` finds nothing, and both commands say that nothing
-is noted of the windows.
+For a time without such a log the title is the topmost row of the screen, which is mostly that of a
+window. A panel with a clock, which stands there whatever window is in front, is left out once the
+window in front has changed a few times. Before that, as in the first minutes of a day, the panel
+can stand in the place of the title. What stands at one height is one row, with ` | ` between its
+parts, so two windows side by side are read across. `--app` finds nothing in such a time, and both
+commands say then that nothing is noted of the windows. [The text of a
+stretch](../ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
 
 The three commands read the records themselves, beside a server that runs and without one. With
 `--json` they print what the server answers a program that has the owner token, at

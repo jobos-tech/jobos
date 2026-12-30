@@ -5,7 +5,7 @@ windows."""
 import random
 import unittest
 
-from jobos.server import text_search
+from jobos.server import digest, text_search
 from jobos.server.refused import Refused
 from tests import test_text_api, test_text_cli, text_search_case
 from tests.front_case import MAIL, NOTES, OUT, SHEET, Log
@@ -165,7 +165,8 @@ class InAnApplication(Case):
         self.shown(T0, (0, "one a"), (60, "one b", 61.5), (120, "one c"), ended=T0 + 180)
         self.noted((0, SHEET), (100, MAIL), end=180)
         [place] = self.places("one", app="calc")
-        self.assertEqual((place["at"], place["title"]), (T0 + 61.5, "one b"))
+        self.assertEqual((place["at"], [one["text"] for one in place["lines"]]),
+                         (T0 + 61.5, ["one b"]))
 
     def test_a_place_has_no_title_of_another_application(self):
         """Two windows that show much the same are one scene in the text of a stretch, and that has
@@ -174,7 +175,8 @@ class InAnApplication(Case):
         self.shown(T0, (0, ["Inbox", "", said]), (60, ["north-shelves.ods", "", said]),
                    ended=T0 + 120)
         self.noted((0, MAIL), (60, SHEET), end=120)
-        for app, title in (("calc", "north-shelves.ods"), ("mail", "Inbox")):
+        for app, title in (("calc", "LibreOffice Calc: north-shelves-count.ods"),
+                           ("mail", "Mail: Inbox - user@example.com")):
             self.assertEqual([place["title"] for place in self.places("count", app=app)], [title])
 
     def test_each_computer_has_a_log_of_its_own(self):
@@ -196,6 +198,112 @@ class InAnApplication(Case):
             found += [place["from"] - T0 for place in answer["places"]]
             after = answer["next"] and {"after": answer["next"]}
         self.assertEqual(found, [200, 160, 120, 80, 40, 0])
+
+
+class WhatAPlaceIsCalled(Case):
+    """A place has the name of the window that was in front, and not the topmost row of the screen:
+    with the panel of Xfce that is the names of all open windows, and on a Mac the bar of menus."""
+
+    BAR = "Mail | Passwords.kdbx - KeePassXC | north.md"
+
+    def titles(self, question: str = "shelves", **more) -> list[str]:
+        return [place["title"] for place in self.places(question, **more)]
+
+    def test_it_is_the_application_and_the_title_of_the_window_that_was_in_front(self):
+        self.shown(T0, (0, [self.BAR, "", "The north shelves"]), ended=T0 + 60)
+        self.assertEqual(self.titles(), [self.BAR], "nobody noted a window")
+        self.noted((0, SHEET), end=60)
+        self.assertEqual(self.titles(), ["LibreOffice Calc: north-shelves-count.ods"])
+
+    def test_it_is_told_as_in_the_text_of_a_stretch(self):
+        self.shown(T0, (0, [self.BAR, "", "The north shelves"]), ended=T0 + 60)
+        for window in (SHEET, ("a", "", "north.md"), ("a", " \n", None), ("a", "Notes", None),
+                       ("a", "Two  words", "and\na line"), ("a", "Notes", "")):
+            with self.subTest(window=window):
+                self.noted((0, window), end=60)
+                text = digest.tell(text_search.asked(self.store, "acme", {}, T0, T0 + 60,
+                                                     self.now))
+                self.assertIn(f"14:00:00 to 14:01:00  {self.titles()[0]}\n", text)
+
+    def test_it_is_that_of_the_moment_at_which_the_picture_was_taken(self):
+        """The picture that is shown of the place has that window, however long another one stood
+        there after it or before."""
+        page = ("web", "Firefox", "Another page")
+        self.shown(T0, (0, "one", 100.5), ended=T0 + 300)
+        self.noted((0, page), (99, ("web", "Firefox", "The page")), (102, page), end=300)
+        self.assertEqual(self.titles("one"), ["Firefox: The page"])
+        self.assertEqual(self.titles("one", start=T0 + 200), ["Firefox: The page"],
+                         "also where that lies before what was asked for")
+
+    def test_of_two_in_that_second_it_is_the_one_that_was_there_for_longer(self):
+        self.shown(T0, (0, "one", 9.5), (20, "-"), ended=T0 + 60)
+        other = ("calc", "LibreOffice Calc", "south.ods")
+        for windows, title in (
+                (((0, MAIL), (10.4, SHEET)), "LibreOffice Calc: north-shelves-count.ods"),
+                (((0, MAIL), (10.5, SHEET)), "Mail: Inbox - user@example.com"),
+                (((0, OUT), (10.4, SHEET)), "LibreOffice Calc: north-shelves-count.ods"),
+                (((0, SHEET), (9.7, OUT)), "LibreOffice Calc: north-shelves-count.ods"),
+                # Its application goes before its window, as where one application is asked for.
+                (((0, MAIL), (10.3, SHEET), (10.9, other)),
+                 "LibreOffice Calc: north-shelves-count.ods")):
+            with self.subTest(windows=windows):
+                self.noted(*windows, end=60)
+                self.assertEqual(self.titles("one"), [title])
+                name = title.split(":")[0]
+                self.assertEqual(self.titles("one", app=name), [title])
+
+    def test_a_window_that_is_left_out_has_no_name(self):
+        """The topmost row can have it: a panel names every open window, and on a Mac, where the
+        rest of the screen is recorded, the bar of menus begins with the application."""
+        self.shown(T0, (0, [self.BAR, "", "The north shelves"]), ended=T0 + 60)
+        self.noted((0, OUT), end=60)
+        [place] = self.places("shelves")
+        self.assertEqual(place["title"], "(left out)")
+        self.assertEqual([one["text"] for one in place["lines"]], ["The north shelves"])
+
+    def test_the_topmost_row_stays_where_nobody_noted_that_moment(self):
+        laptop = self.paired("laptop")
+        self.shown(T0, (0, [self.BAR, "", "The north shelves"], 30), ended=T0 + 60)
+        self.noted((0, SHEET), end=60, client=laptop)
+        self.take(self.log((0, SHEET), end=29.9), self.log((31, SHEET), start=31, end=31.5),
+                  self.log((45, MAIL), start=45, end=60))
+        self.assertEqual(self.titles(), ["LibreOffice Calc: north-shelves-count.ods"],
+                         "a moment between two files of the log")
+        self.take(self.log((31, OUT), start=31, end=60))
+        self.assertEqual(self.titles(), [self.BAR])
+
+    def test_a_title_that_changed_between_two_files_of_the_log_is_not_known(self):
+        self.shown(T0, (0, [self.BAR, "", "The north shelves"], 30), ended=T0 + 60)
+        self.take(self.log((0, SHEET), end=28),
+                  self.log((33, ("calc", "LibreOffice Calc", "south.ods")), start=33, end=60))
+        self.assertEqual(self.titles(), ["LibreOffice Calc"])
+
+    def test_it_goes_by_the_log_of_the_pairing_that_recorded_the_picture(self):
+        self.shown(T0, (0, "-"), (35, "one"), ended=T0 + 60)
+        self.noted((0, SHEET), end=60)
+        self.store.leave(self.studio.id)
+        anew = self.paired("studio")
+        self.shown(T0 + 30, (0, "one"), (5, "-"), ended=T0 + 60, client=anew)
+        self.noted((30, MAIL), end=60, client=anew)
+        self.assertEqual({place["client"]: place["title"] for place in self.places("one")},
+                         {self.studio.id: "LibreOffice Calc: north-shelves-count.ods",
+                          anew.id: "Mail: Inbox - user@example.com"})
+
+    def test_a_row_is_among_the_lines_unless_the_title_has_all_of_it(self):
+        sheet = "north-shelves-count.ods"
+        for rows, given in (
+                ([self.BAR, "", "north"], [self.BAR, "north"]),
+                (["the north", "", "north"], ["the north", "north"]),
+                (["North-Shelves", "", "north"], ["north"]),
+                (["Files", "", "north-shelves", "", sheet.upper()], ["north-shelves"]),
+                (["LibreOffice Calc: " + sheet, "", "north"], ["LibreOffice Calc: " + sheet,
+                                                               "north"])):
+            with self.subTest(rows=rows):
+                self.studio = self.client = self.paired(f"studio {len(self.store.clients())}")
+                self.shown(T0, (0, rows), ended=T0 + 60)
+                self.noted((0, SHEET), end=60)
+                [place] = self.places("north", clients=[self.studio.id])
+                self.assertEqual([one["text"] for one in place["lines"]], given)
 
 
 class WhatIsLeftOfAStretch(unittest.TestCase):
@@ -256,13 +364,16 @@ class Requests(Log, test_text_api.Asked):
         self.assertEqual(sorted(answer), ["application", "next", "places", "reading"])
         self.assertEqual(answer["application"], "Calc")
 
-    def test_without_an_application_the_answer_is_the_one_from_before(self):
-        """Also in what it says of the reading, and whether there is a log or not."""
-        self.shown(T0, (0, "one"), ended=T0 + 300)
+    def test_without_an_application_the_log_gives_the_answer_a_title_and_nothing_else(self):
+        """What it says of the reading is the same whether there is a log or not."""
+        self.shown(T0, (0, ["Files", "one"]), ended=T0 + 300)
         before = self.get("search", words="one")
         self.assertEqual(sorted(before), ["next", "places", "reading"])
         self.assertNotIn("unnoted", before["reading"]["computers"][0])
         self.noted((0, SHEET), end=300)
+        [place] = before["places"]
+        self.assertEqual(place["title"], "Files")
+        place["title"] = "LibreOffice Calc: north-shelves-count.ods"
         self.assertEqual(self.get("search", words="one"), before)
 
     def test_it_says_of_which_recordings_no_window_is_noted(self):
@@ -333,10 +444,12 @@ class Command(Log, test_text_cli.CommandCase):
         self.assertEqual(self.printed("search", "acme", "shelves", "--app", "calc"), [
             '"shelves" stood on the screen 2 times with "calc" in front, the newest first:',
             "",
-            f"{span(T0 + 120, T0 + P)}  studio  north shelves",
-            f"{span(T0, T0 + 60)}  studio  north shelves",
+            f"{span(T0 + 120, T0 + P)}  studio  LibreOffice Calc: north-shelves-count.ods",
+            "    north shelves",
+            f"{span(T0, T0 + 60)}  studio  LibreOffice Calc: north-shelves-count.ods",
+            "    north shelves",
             "",
-            *self.printed("search", "acme", "shelves", "--screens")[4:]])
+            *self.printed("search", "acme", "shelves", "--screens")[5:]])
         self.assertEqual(self.printed("search", "acme", "shelves", "--app", "writer")[0],
                          'No screen of acme showed "shelves" with "writer" in front.')
         self.assertEqual(self.printed("search", "acme", "shelves", "--app", "calc", "--limit", "1")
@@ -368,11 +481,17 @@ class Command(Log, test_text_cli.CommandCase):
         self.assertNotIn("noted", "\n".join(self.printed("search", "acme", "north", "--app", "a")))
 
     def test_without_an_application_nothing_is_said_of_the_log(self):
-        for words in ((), ("--screens",)):
-            before = self.printed("search", "acme", "shelves", *words)
-            self.assertNotIn("noted", "\n".join(before))
-            self.noted((0, SHEET), (60, MAIL), end=P)
-            self.assertEqual(self.printed("search", "acme", "shelves", *words), before)
+        """It has the name of the window in it, and that is all."""
+        place = f"{span(T0, T0 + P)}  studio  "
+        before = [self.printed("search", "acme", "shelves", *words)
+                  for words in ((), ("--screens",))]
+        self.noted((0, SHEET), (60, MAIL), end=P)
+        for said, words in zip(before, ((), ("--screens",))):
+            self.assertNotIn("noted", "\n".join(said))
+            self.assertEqual(said[2], f"{place}north shelves")
+            self.assertEqual(self.printed("search", "acme", "shelves", *words), [
+                *said[:2], f"{place}Mail: Inbox - user@example.com", "    north shelves",
+                *said[3:]])
 
     def test_with_json_it_prints_the_answer_of_the_request(self):
         self.noted((0, SHEET), (60, MAIL), end=200)

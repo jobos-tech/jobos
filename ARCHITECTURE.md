@@ -2790,11 +2790,18 @@ not be read, at a recording that has one of the words nowhere, is not read or wa
 time that was deleted, and where no recording began within ten seconds after one that ended. A
 picture that still waits for its reading ends nothing. A place has its pairing and its times. Of its
 last picture it has the exact moment, the title, and the first three lines beside the title that
-have one of the words, each with its box. The title is the topmost row of that picture without the
-lines of the desktop. It is not taken from another picture of the same scene, which can be of
-another application. The boxes are in the measures of the recorded picture, so a place also has the
-width and the height of that (`size`): `frame` gives the picture in another width where it is asked
-for one.
+have one of the words, each with its box. The boxes are in the measures of the recorded picture, so
+a place also has the width and the height of that (`size`): `frame` gives the picture in another
+width where it is asked for one.
+
+The title of a place is that of the window that was in front when its picture was taken, behind the
+name of the application, by the log of the windows ([Which window was in
+front](#which-window-was-in-front)). The topmost row of a screen is often another thing: on Xfce the
+panel with the names of all open windows, on a Mac the bar of menus. Either can name what is left
+out, so a place at whose moment something was left out has `(left out)` for its title. For a moment
+of which the log has nothing the title is the topmost row of the picture without the lines of the
+desktop. It is not taken from another picture of the same scene, which can be of another
+application.
 
 A recorder begins a file before it ends the one before, so two recordings of a pairing can both hold
 some seconds. For everything that is said of the words, those seconds count for the later recording

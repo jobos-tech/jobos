@@ -197,27 +197,42 @@ def of_picture(picture: dict, every: list[dict]) -> list[tuple[float, float, dic
     and the turn in which it lies. `every` are the `turns` of the computer around the picture, which
     was taken `at` a moment and stands for the time from `from` up to `to`.
 
-    A picture belongs to the application that was in front at the moment at which it was taken. Of
-    the time for which it stands it has all in which that one was in front, and nothing of another
-    one's. That can be several times: where somebody looked into another application and was back
-    before the next picture was taken, the screen looked as it did before.
-
-    The moment is known to `EXACT_SECONDS`. Where another application came to the front within
-    them, the picture can be of either, and is of the one that was in front for longer while it
-    stands. So the first picture of a recording is of the first window of the log that was begun
-    with it. Where something was left out in these seconds, it is of the application all the same.
+    A picture belongs to the application that was in front at the moment at which it was taken
+    (`_at_picture`). Of the time for which it stands it has all in which that one was in front, and
+    nothing of another one's. That can be several times: where somebody looked into another
+    application and was back before the next picture was taken, the screen looked as it did before.
 
     There is nothing where nobody noted what was in front at that moment."""
-    begins, at, ends = picture["from"], picture["at"], picture["to"]
-    there = during(every, begins, ends)
-    near = [turn for turn in there
+    begins, ends = picture["from"], picture["to"]
+    its = _at_picture(picture, every)
+    return [] if its is None else [
+        (max(begins, turn["start"]), min(ends, turn["until"]), turn)
+        for turn in during(every, begins, ends) if turn["name"] == its["name"]]
+
+
+def window_of(picture: dict, windows: list[dict]) -> dict | None:
+    """The window that was in front when a picture was taken, of its application (`of_picture`). It
+    has no name where something was left out then, and no title where the picture was taken between
+    two files of the log that have two titles for the application. None is given where nobody noted
+    what was in front."""
+    its = _at_picture(picture, turns(windows))
+    return its and (_at_picture(picture, [window for window in windows
+                                          if window["name"] == its["name"]])
+                    or {**its, "title": None})
+
+
+def _at_picture(picture: dict, every: list[dict]) -> dict | None:
+    """The one of these turns, or of these windows, that was in front when a picture was taken.
+
+    The moment is known to `EXACT_SECONDS`. Where another one came to the front within them, the
+    picture can be of either, and is of the one that was in front for longer while it stands. So the
+    first picture of a recording is of the first window of the log that was begun with it. Where
+    something was left out in these seconds, it is of the other one all the same."""
+    at, ends = picture["at"], picture["to"]
+    near = [turn for turn in during(every, picture["from"], ends)
             if turn["start"] < min(at + EXACT_SECONDS, ends) and at < turn["until"]]
-    if not near:
-        return []
-    its = max(near, key=lambda turn: (turn["name"] is not None,
-                                      min(ends, turn["until"]) - max(at, turn["start"])))
-    return [(max(begins, turn["start"]), min(ends, turn["until"]), turn)
-            for turn in there if turn["name"] == its["name"]]
+    return max(near, default=None, key=lambda turn: (
+        turn["name"] is not None, min(ends, turn["until"]) - max(at, turn["start"])))
 
 
 def lasting(windows: Iterable[dict]) -> list[tuple[str | None, float, int]]:
