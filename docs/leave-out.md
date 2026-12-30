@@ -5,6 +5,10 @@
 JobOS can leave applications out of what it records. The password managers that it knows are on the
 list from the start, and you can put any other application on it. Look whether yours is there.
 
+It also leaves out the private windows of browsers, wherever the browser tells it which windows are
+private. On a Mac that is Firefox alone ([Private windows of
+browsers](#private-windows-of-browsers)).
+
 So far it does this on a Mac, on Windows and on Linux with X11:
 
 | System | What becomes of an application on the list |
@@ -22,6 +26,7 @@ jobos client pause --for 5m
 ```
 
 - [The list](#the-list)
+- [Private windows of browsers](#private-windows-of-browsers)
 - [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
 - [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
@@ -64,8 +69,9 @@ So these things are recorded although the application is on the list:
 
 - **What a password manager shows in the browser,** such as the window of its extension or the list
   under a field. That window is the browser's. Look passwords up in the application, or pause.
-- **A website,** such as your bank's, and a private window of a browser. If you keep one browser for
-  such pages, put that browser on the list.
+- **A website,** such as your bank's, in an ordinary window of a browser. Open it in a private
+  window that [JobOS knows](#private-windows-of-browsers), or keep one browser for such pages and
+  put that browser on the list.
 - **A notification** with a code or a message. That window is the system's, and it does not say
   whose text it shows. The settings of your system can switch the text off.
 - **A window that you minimize on a Mac.** It leaves a small picture of itself in the Dock, and that
@@ -78,6 +84,61 @@ So these things are recorded although the application is on the list:
 - **Some small pictures and menus on Linux,** which are named
   [below](#what-the-recording-of-linux-with-x11-shows).
 
+## Private windows of browsers
+
+**On a Mac JobOS leaves out the private windows of Firefox and of no other browser.** Those of
+Safari, Chrome, Edge and Brave are recorded there like every other window, because nothing tells
+JobOS which of their windows are private.
+
+JobOS goes by what a browser says of its own window, in every language that the browser has. Some
+browsers say it on one system and not on another:
+
+| Browser | macOS | Windows | Linux with X11 |
+|---|---|---|---|
+| Firefox | left out (162) | left out (162) | left out (162 and ESR 153) |
+| Edge | recorded (159) | left out (159) | left out (159) |
+| Chrome | recorded (159) | left out (159) | recorded (159) |
+| Brave | recorded (159) | left out (159) | recorded (159) |
+| Opera | recorded, not tried | left out (142) | recorded (143) |
+| Vivaldi | recorded, not tried | recorded (8.3) | recorded (8.3) |
+| Chromium | recorded, not tried | recorded, not tried | recorded (156) |
+| Safari | recorded (27) | | |
+
+The version that was tried stands in brackets. The systems were macOS 27, Windows 11 and Debian 13
+with Xfce. The private windows of every browser that is not in this table are recorded, and so are
+all private windows on Linux with Wayland.
+
+Where those of your browser are recorded, you can do one of three things:
+
+- **Take a browser whose private windows JobOS knows.** Firefox is one on all three systems.
+- **Leave the whole browser out,** with its ordinary windows: `jobos client leave-out add Safari`.
+- **Pause the recording** before you open the window: `jobos client pause --for 10m`.
+
+To see how it is with your own browser, open a private window and call `jobos client leave-out
+windows`. It says `private` behind the browser's name where JobOS knows the window for a private
+one. A new version of a browser can say it in other words, and then its private windows are
+recorded until a newer JobOS knows these.
+
+A private window that JobOS knows is treated like a window of an application on the list. On a Mac
+it is missing from the picture, and the rest of the screen is recorded. On Windows and on Linux the
+whole picture is plain gray while any part of it can be seen, so minimize or close it when you have
+what you need. Ordinary windows of the same browser are recorded as ever.
+
+- **The sound goes on,** on a Mac as well. What a private window plays is recorded.
+- **When a browser opens a window, the picture can stand still for up to a second.** JobOS waits
+  until the window has said what it is, so that nothing of a private one gets into a picture. Where
+  a browser needs longer than that, because it hangs or the computer is very busy, the window is
+  recorded until it has said that it is private.
+- **What leaves the private window is recorded,** such as a file that you save from it and open, or
+  a text that you copy into another window.
+
+If you want private windows recorded like all others, say so. It counts from then on, and `on`
+undoes it:
+
+```
+jobos client leave-out private off
+```
+
 ## What the recording of a Mac shows
 
 While an application on the list is open, the recording goes on. It shows the rest of the screen, and
@@ -87,6 +148,12 @@ When you start such an application, or put one on the list that is open, the pic
 gray for a moment, mostly for less than a third of a second. macOS needs that long to leave the
 application out, and JobOS records no picture of which it does not know that the application is
 missing from it. If the picture stays gray, `jobos client status` says why.
+
+A [private window](#private-windows-of-browsers) of Firefox turns nothing gray. While one is open,
+the menus of Firefox are missing from the picture as well, because a menu does not say to which
+window it belongs, and a new ordinary window of Firefox comes into the picture a moment late. An
+ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same words of
+another language, counts as a private one: Firefox puts nothing behind the title of a page there.
 
 ## What the recording of a Windows computer shows
 
@@ -179,17 +246,17 @@ until you [delete that stretch](privacy.md#deleting-a-stretch).
 puts it back.
 
 `windows` shows the windows that are open now, from front to back: what each application is called,
-by you and by the system, whether some of the window can be seen, and whether it is left out. It
-shows no titles.
+by you and by the system, whether it is a private window that JobOS knows, whether some of the
+window can be seen, and whether it is left out. It shows no titles.
 
 ## What is noted of the windows
 
 Where JobOS leaves something out, it also notes which window is in front while the screen is
 recorded: the application, and what stands in the title of its window ([What is
 recorded](privacy.md)). Of an application on the list it notes that something was left out, and
-neither its name nor its title. On Windows and on Linux that is so for as long as the picture is
-gray, whichever window is in front. On a Mac, where the rest of the screen is recorded, it is so
-while a window of the application is in front.
+neither its name nor its title, and of a private window that it knows the same. On Windows and on
+Linux that is so for as long as the picture is gray, whichever window is in front. On a Mac, where
+the rest of the screen is recorded, it is so while such a window is in front.
 
 While JobOS cannot tell which windows are open, nothing is noted.
 
@@ -211,16 +278,19 @@ with the titles off its application alone.
 ## Where the list is kept
 
 Your changes are in the file `leave-out.json` in the configuration directory. JobOS's own list comes
-with JobOS, so a newer version can have more names on it. What you took off stays off.
+with JobOS, so a newer version can have more names on it and know the private windows of more
+browsers. What you took off stays off.
 
 The recorder reads the file every few seconds, so a change that you make by hand counts too. Where
 the file is damaged, the list that was in force goes on, and `jobos client leave-out` names the file
 and says what is wrong with it.
 
 The list stays on this computer. The server is told that something is left out at a moment, and not
-what. The file also says whether the titles of the other windows are noted.
+what. The file also says whether private windows are left out and whether the titles of the other
+windows are noted.
 
 ## Where the helper application is older
 
-On a Mac a helper application takes the pictures. One that an earlier JobOS built does not know the
-list, so nothing is left out, and the commands say so. `jobos client helper build` builds it anew.
+On a Mac a helper application takes the pictures. One that an earlier JobOS built may not know the
+list, so that nothing is left out, or not know private windows, so that those of Firefox are
+recorded. The commands say so. `jobos client helper build` builds it anew.

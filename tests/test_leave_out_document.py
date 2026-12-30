@@ -45,5 +45,35 @@ class TheDocument(commands.Computer):
         self.assertIn(f"`{command}` builds it anew", DOCUMENT)
 
 
+class ThePrivateWindows(unittest.TestCase):
+    """What the page says of the browsers, held against JobOS's own list of them."""
+
+    def test_they_are_promised_where_the_program_knows_them_and_nowhere_else(self):
+        table = re.search(r"\n\| Browser (\|.*?)\n\n", DOCUMENT, re.DOTALL)[1]
+        heads, _, *rows = [[cell.strip() for cell in line.split("|")[1:-1]]
+                           for line in table.splitlines()]
+        self.assertEqual(heads, ["macOS", "Windows", "Linux with X11"])
+        said = {system: [] for system in ("mac", "windows", "linux")}
+        for name, *cells in rows:
+            for system, cell in zip(said, cells, strict=True):
+                self.assertRegex(cell, r"^(left out \(\d.*\)|recorded( \(\d.*\)|, not tried)|)$")
+                said[system] += [name] * cell.startswith("left out")
+        self.assertEqual(said["mac"], ["Firefox"])
+        for system, names in said.items():
+            with self.subTest(system), mock.patch.object(leave_out, "SYSTEM", system):
+                self.assertEqual(sorted(names), leave_out.browsers("plain"))
+        # Whoever has a Mac is to read what holds there before the table.
+        self.assertLess(DOCUMENT.index("**On a Mac JobOS leaves out the private windows of"),
+                        DOCUMENT.index("| Browser |"))
+
+    def test_a_page_with_the_title_that_it_warns_of_counts_as_a_private_window_on_a_mac(self):
+        [end] = re.findall(r"has a title that ends in `( [^`]+)`", " ".join(DOCUMENT.split("\n")))
+        with mock.patch.object(leave_out, "SYSTEM", "mac"):
+            listed = leave_out.in_force(leave_out.List((), (), ()))
+        for title, private in (("News" + end, True), (end + " explained", False)):
+            one = commands.window("org.mozilla.firefox", "Firefox", title=title)
+            self.assertIs(front.is_private(one, listed), private)
+
+
 if __name__ == "__main__":
     unittest.main()

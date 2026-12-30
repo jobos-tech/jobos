@@ -476,11 +476,17 @@ setup` tell them what that means here. What they are told goes by the module's a
 - `"plain"`: a plain picture stands in the place of every one in which a window of such an
   application can be seen. The sound goes on.
 - `"cut"`: the system takes such an application out of the picture, and its sound out of the sound.
+- `"apps"`: the same, and the private windows of browsers are recorded.
 
-The answer is a promise to the person, so a module gives one of the last two only where it keeps it
-on the desktop of this moment. Of the built-in modules, the one for macOS answers `"cut"` so far,
-the one for Windows `"plain"`, and the one for Linux `"plain"` on X11 and `""` on Wayland. The one
-for macOS has an answer of its own, `"older"`, for a helper application that does not know the list.
+With `"plain"` and `"cut"` a person is also told that the private windows of the browsers that JobOS
+knows on this system are left out ([Private windows of
+browsers](leave-out.md#private-windows-of-browsers)).
+
+The answer is a promise to the person, so a module gives one of the last three only where it keeps
+it on the desktop of this moment. Of the built-in modules, the one for macOS answers `"cut"`, the
+one for Windows `"plain"`, and the one for Linux `"plain"` on X11 and `""` on Wayland. Where the
+helper application of a Mac is older than JobOS, the answer is `"apps"` if it does not know private
+windows. If it does not know the list, the module has an answer of its own for that, `"older"`.
 
 The programs of the built-in modules that leave something out also note which window is in front, by
 the same looks ([What is recorded](privacy.md)). With a module of a package nothing is noted.

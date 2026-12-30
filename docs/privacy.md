@@ -22,8 +22,9 @@ microphone and the loudspeaker. It keeps no name of them, and tells the server t
 a call goes on or went on, and when it ended.
 
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
-the start, and so is every application that you name. [What is left out of the
-recording](leave-out.md) says what that covers, and what is recorded all the same.
+the start, and so is every application that you name. The private windows of some browsers are left
+out as well, on a Mac those of Firefox alone. [What is left out of the recording](leave-out.md) says
+what that covers, and what is recorded all the same.
 
 On these systems JobOS also notes which window is in front while the screen is recorded: since when,
 the application, and what stands in the title of its window, such as "Letter to the landlord.odt".
@@ -41,8 +42,9 @@ That holds from the next window on, and `titles on` undoes it. With the titles o
 as they are, up to 4,000 characters of each. Your server takes keys, passwords and the numbers of
 cards out of them and shortens them to 300 characters after that.
 
-A window that is in front for less than a second is not noted. Of an application that is left out,
-the log says that something was left out at that time, and neither its name nor its title.
+A window that is in front for less than a second is not noted. Of an application or a private window
+that is left out, the log says that something was left out at that time, and neither its name nor
+its title.
 
 The log goes to your server with the report that the recorder makes each minute, after the
 recordings, and is deleted on this computer then. Until the server has taken it, it lies in files
