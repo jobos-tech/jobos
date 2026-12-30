@@ -154,6 +154,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     func leave() {
         if leaving { return }
         leaving = true
+        judge?.leave()
         queue.async { self.quiet = true }
         if stream == nil { exit(0) }        // macOS was not asked for one yet
         DispatchQueue.global().asyncAfter(deadline: .now() + stopSeconds) { exit(0) }

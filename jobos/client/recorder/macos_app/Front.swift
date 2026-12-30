@@ -2,8 +2,9 @@
 // and which of those the person's list names.
 //
 // The list lies in the directory `front` of JobOS's state directory, as the recorder has made it
-// for this system: {"apps": ["com.example.vault"], "titles": []}, all in small letters. A window
-// is left out when its application is among `apps`, or when its title has a word of `titles`.
+// for this system: {"apps": ["com.example.vault"], "titles": [], "keep_titles": true}, all in small
+// letters. A window is left out when its application is among `apps`, or when its title has a word
+// of `titles`. `keep_titles` is whether the log of the windows keeps their titles (Log.swift).
 //
 // The rule by which a window can be seen is the same on every system. It is written here and in
 // jobos/client/recorder/front.py, and the cases of tests/front_cases.json hold the two together:
@@ -79,12 +80,14 @@ extension Window {
 struct List: Equatable {
     var apps: Set<String> = []
     var titles: [String] = []
+    var keepsTitles = false
 
     /// The list that a JSON object holds, or nil where it is none.
     init?(_ fields: Any?) {
         guard let fields = fields as? [String: Any], let apps = fields["apps"] as? [String],
               let titles = fields["titles"] as? [String] else { return nil }
         (self.apps, self.titles) = (Set(apps), titles)
+        keepsTitles = fields["keep_titles"] as? Bool ?? false
     }
 
     func has(_ app: String) -> Bool { apps.contains(app.lowercased()) }
@@ -211,6 +214,10 @@ func moment() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 /// this program began, and a look that fails while an application of the list runs that the filter
 /// lets through.
 ///
+/// The same looks tell the log which window is in front (`note`). It says no more than the film
+/// shows: while that is plain, and while a window of the list is in front, that something was left
+/// out, and of a time in which nobody could tell the windows nothing.
+///
 /// It asks nothing of macOS itself, so that `JobOS judge` can take it through a story. Any thread
 /// may call it.
 final class Judge {
@@ -234,15 +241,26 @@ final class Judge {
     private var since: Double?              // when that began
     private var error = "", failing: Double?        // why the windows cannot be told, since when
     private var front: [String: String]?, frontAt = -Double.infinity
+    private var log: WindowLog?             // nil for a stream without pictures, and at the end
+    private var plain = false               // from such a look on until a picture may be written
+    private var unsure = false              // whether that is because nobody could tell the windows
 
-    init(_ screen: Box, _ clock: @escaping () -> Double, _ look: @escaping () -> [Window]?) {
-        (self.screen, self.clock, self.look) = (screen, clock, look)
+    init(_ screen: Box, _ clock: @escaping () -> Double, _ log: WindowLog? = nil,
+         _ look: @escaping () -> [Window]?) {
+        (self.screen, self.clock, self.log, self.look) = (screen, clock, log, look)
     }
+
+    /// The recording has ended, and what comes to the front from now on is not noted.
+    func leave() { lock.withLock { log = nil } }
 
     /// Whether a picture may be written that was taken at the moment `taken`. Asked once it came.
     func allows(_ taken: Double) -> Bool {
         if lock.withLock({ matters(taken) }) { see(taken) }
-        return lock.withLock { isClear(taken, Judge.goneSeconds) }
+        return lock.withLock {
+            let allowed = isClear(taken, Judge.goneSeconds)
+            if allowed { plain = false }
+            return allowed
+        }
     }
 
     /// Whether nothing that is to be left out has been seen for so many seconds.
@@ -364,6 +382,7 @@ final class Judge {
             }
         }
         if !error.isEmpty { seen[Judge.unknown] = now }
+        if shown || !error.isEmpty { (plain, unsure) = (true, !shown) }
         since = names.isEmpty ? nil : since ?? now
         failing = error.isEmpty ? nil : failing ?? now
         if let one = windows?.first(where: \.front) {
@@ -372,7 +391,28 @@ final class Judge {
             // Up to then the last one stays, as when the desktop takes what is typed.
             front = nil
         }
-        return (names, shown, front, error) != before
+        let isNew = note(windows, now)
+        return isNew || (names, shown, front, error) != before
+    }
+
+    /// Hand the window in front to the log. `windows` are those of the look that was made at the
+    /// moment `now`, nil where it failed. The answer says whether the log has something to write.
+    private func note(_ windows: [Window]?, _ now: Double) -> Bool {
+        guard let log else { return false }
+        let isPlain = plain || !isClear(now, Judge.goneSeconds)
+        guard let windows, let list, !(isPlain && unsure) else {
+            log.lost()
+            return false
+        }
+        // The filter leaves the application out, and the film goes on without it. macOS can have
+        // told of its process and not yet of the identifier that its windows are known by.
+        let ahead = windows.first(where: \.front)
+        if isPlain || ahead.map({ list.names($0) || ours.contains($0.process) }) ?? false {
+            return log.look(.leftOut)
+        }
+        return log.look(ahead.map {
+            Shown(app: $0.app, name: $0.name, title: list.keepsTitles ? $0.title : nil)
+        })
     }
 
     /// What `now.json` says. Its times are those of the wall clock, by which it is `wall` now. That
@@ -487,7 +527,8 @@ extension Capture {
     /// thread, before the start of the stream.
     func leaveOut(_ directory: String, pictures: SCStreamConfiguration?) {
         let screen = Screen.main(), applications = Applications(), files = FrontFiles(directory)
-        let judge = Judge(screen.pixels, moment) { look(screen, applications) }
+        let log = pictures == nil ? nil : WindowLog(directory)
+        let judge = Judge(screen.pixels, moment, log) { look(screen, applications) }
         self.judge = judge
         judge.take(files.list())
         // Not the notification of a start, which macOS does not send for an application without an
@@ -529,6 +570,7 @@ extension Capture {
             disk.async {
                 if judge.take(files.list()) { DispatchQueue.main.async(execute: self.cutAnew) }
                 if film != nil { files.keep(judge.told(Date().timeIntervalSince1970)) }
+                log?.write()
             }
         }
         beat.resume()
@@ -630,7 +672,9 @@ func judge(_ file: String) {
     guard let data = FileManager.default.contents(atPath: file),
           let cases = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
     else { fail("\(file) holds no cases") }
-    printJSON(cases.map { $0["story"] == nil ? judged($0) : filmed($0) })
+    printJSON(cases.map {
+        $0["story"] != nil ? filmed($0) : $0["looks"] != nil ? logged($0) : judged($0)
+    })
 }
 
 /// What gets into the film of a case that is a story, with the moment of each picture: "plain",
@@ -643,7 +687,9 @@ func judge(_ file: String) {
 /// that it names. `single` is how long macOS takes for a single picture from then on, a twentieth
 /// of a second without that word, and null where it gives none. The judge has its ten beats a
 /// second. `until` is the story's end. Then `wants` says whether another filter is needed, and
-/// `cut` how many processes that run the one in force leaves out.
+/// `cut` how many processes that run the one in force leaves out. A story that names a directory as
+/// `log` has the log of the windows written there. It begins at 10:15 on 14 March 2026 in UTC. A
+/// window is of the process of its application, or of that of the application `process_of`.
 func filmed(_ one: [String: Any]) -> [String: Any] {
     guard let size = one["screen"] as? [Int], size.count == 2, let until = one["until"] as? Double,
           var steps = one["story"] as? [[String: Any]] else { return [:] }
@@ -656,7 +702,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
         numbers[app.lowercased()] = known
         return known
     }
-    let judge = Judge(Box(left: 0, top: 0, width: size[0], height: size[1]), { now }) {
+    let log = (one["log"] as? String).map { WindowLog($0) { 1773483300 + now } }
+    let judge = Judge(Box(left: 0, top: 0, width: size[0], height: size[1]), { now }, log) {
         looks += 1
         return windows
     }
@@ -679,7 +726,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
             if let seen = step["windows"] {
                 windows = (seen as? [[String: Any]])?.map {
                     var one = Window($0)
-                    one.process = number(one.app)
+                    one.process = number($0["process_of"] as? String ?? one.app)
                     return one
                 }
             }
@@ -695,6 +742,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
             _ = judge.beat(beats % 10 == 0)
             beats += 1
             made.beat()
+            log?.write()
         }
     }
     now = until

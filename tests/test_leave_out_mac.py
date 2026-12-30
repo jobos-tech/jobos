@@ -20,8 +20,9 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import paths
-from jobos.client import leave_out
+from jobos.client import front_log, leave_out
 from jobos.client.recorder import front, macos, supervisor
+from tests import test_front_log as noted
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "jobos" / "client" / "recorder" / "macos_app"
@@ -316,6 +317,67 @@ STORIES = [
 ]
 
 
+# -- stories: what gets into the log of the windows ----------------------------------------------
+
+TITLED = {**LISTED, "keep_titles": True}
+NEWS = [window(BROWSER, WHOLE, front=True, title="News")]
+WRITING = [window(EDITOR, WHOLE, front=True, title="Letter")]
+AHEAD = [window(VAULT, [0, 0, 9, 9], front=True, title="Bank and pension"),
+         window(EDITOR, WHOLE, title="Letter")]
+LETTER, READING = (EDITOR, "Editor", "Letter"), (BROWSER, "Browser", "News")
+LEFT_OUT = front_log.LEFT_OUT
+
+LOGGED = [
+    (story("the window in front is noted while nothing of the list runs, to a second",
+           [begin(TITLED, [EDITOR], WRITING), (4.5, {"windows": NEWS})], None, 8.0),
+     [(0, LETTER), (5, READING)]),
+    (story("it is noted to a tenth of a second while something of it runs",
+           [begin(TITLED, windows=WRITING), (4.5, {"windows": NEWS})], None, 8.0),
+     [(0, LETTER), (4.5, READING)]),
+    (story("while the film is plain the log says no more than that",
+           [begin(TITLED, windows=WRITING), *stream(0.05, 9.05), (3.0, {"windows": AHEAD}),
+            (5.0, {"windows": NEWS})], None, 9.09),
+     [(0, LETTER), (3, LEFT_OUT), (5.6, READING)]),
+    (story("so it is until a picture may be written, on a screen that stands still",
+           [begin(TITLED, windows=AHEAD), (1.0, {"single": None}), (2.0, {"windows": WRITING}),
+            (6.0, {"single": 0.05})], None, 9.0),
+     [(0, LEFT_OUT), (6.7, LETTER)]),
+    (story("a window that the filter leaves out is not named where it is in front",
+           [begin(TITLED, windows=WRITING), (0.0, {"cut": [VAULT]}), *stream(0.05, 8.05),
+            (3.0, {"windows": AHEAD}), (5.0, {"windows": WRITING})], None, 8.09),
+     [(0, LETTER), (3, LEFT_OUT), (5, LETTER)]),
+    (story("nor is one of which macOS has told the process and not yet the identifier",
+           [begin(TITLED, windows=WRITING), (0.0, {"cut": [VAULT]}), (3.0, {"windows": [
+               {**AHEAD[0], "app": "Vault", "process_of": VAULT}]})], None, 6.0),
+     [(0, LETTER), (3, LEFT_OUT)]),
+    (story("and nothing is said to be left out where another one is",
+           [begin(TITLED, windows=WRITING), (0.0, {"cut": [VAULT]}), *stream(0.05, 5.05),
+            (3.0, {"windows": [*WRITING, window(VAULT, [0, 0, 9, 9])]})], None, 5.09),
+     [(0, LETTER)]),
+    (story("a window that the list names by a word of its title is not named",
+           [begin({**TITLED, "titles": ["pension"]}, [EDITOR, BROWSER], WRITING),
+            (3.0, {"windows": [window(BROWSER, WHOLE, front=True, title="My Pension")]})],
+           None, 6.0),
+     [(0, LETTER), (3, LEFT_OUT)]),
+    (story("where the look fails nothing is noted",
+           [begin(TITLED, windows=WRITING), *stream(0.05, 9.05), (3.0, {"windows": None}),
+            (5.0, {"windows": NEWS})], None, 9.09),
+     [(0, LETTER), (5.6, READING)]),
+    (story("so it is while the list cannot be read",
+           [begin(None, windows=AHEAD), *stream(0.05, 5.05)], None, 5.09),
+     []),
+    (story("without the titles the application is noted alone, and from the next line on",
+           [begin(TITLED, windows=WRITING), (3.0, {"list": {**TITLED, "keep_titles": False}})],
+           None, 8.0),
+     [(0, LETTER), (3, (*LETTER[:2], None))]),
+    (story("a list that says nothing of the titles keeps none",
+           [begin(windows=WRITING)], None, 3.0),
+     [(0, (*LETTER[:2], None))]),
+]
+"""Stories with the lines of the log that come of them. When a line comes is told in the table that
+the other systems have too."""
+
+
 def by_the_pixels(one):
     """The places of the windows that can be seen, found by laying them on the screen piece by
     piece. The edges of all windows divide the screen into pieces that are each of one kind."""
@@ -344,7 +406,7 @@ class TheCases(unittest.TestCase):
                 self.assertLessEqual(set(one["left_out"]), set(one["seen"]))
 
     def test_no_two_cases_have_one_name(self):
-        named = [one["case"] for one in CASES + STORIES]
+        named = [one["case"] for one in (*CASES, *STORIES, *(one for one, _ in LOGGED))]
         self.assertEqual(len(set(named)), len(named))
 
 
@@ -388,6 +450,41 @@ class TheHelperItself(unittest.TestCase):
                 for name in ("film", "looks", "wants", "cut", "now"):
                     if name in one:
                         self.assertEqual(answer[name], one[name], name)
+
+    def logged(self, cases):
+        """The log that the application writes in each of these cases: what is in its files, with
+        the moment at which each was last written."""
+        with tempfile.TemporaryDirectory() as directory:
+            places = [Path(directory, str(number)) for number in range(len(cases))]
+            for place in places:
+                place.mkdir()
+            self.judged([{**one, "log": str(place)} for one, place in zip(cases, places)])
+            files = [sorted(place.iterdir()) for place in places]
+            self.assertEqual({path.stat().st_mode & 0o777 for those in files for path in those},
+                             {0o600})
+            return [[(path.name, round(path.stat().st_mtime, 3), noted.lines(path))
+                     for path in those] for those in files]
+
+    def test_the_log_of_the_windows_is_the_one_of_the_other_systems(self):
+        shown = {**noted.TABLE["shown"], "left out": [None] * 3, "nothing": []}
+        cases = noted.TABLE["cases"]
+        played = [{"looks": [look for first, until, what in one["looks"] for look in (
+            [[]] if what == "unknown" else
+            [[noted.moment(tenth / 10), *shown[what]]
+             for tenth in range(round(first * 10), round(until * 10))])]} for one in cases]
+        for one, files in zip(cases, self.logged(played)):
+            with self.subTest(one["says"]):
+                self.assertEqual(files, [
+                    (f"w-20260314T{name}.jsonl", noted.moment(last),
+                     [noted.line(at, tuple(shown[what])) for at, what in there])
+                    for name, last, there in one["files"]])
+
+    def test_each_story_has_its_log(self):
+        """What the judge hands to it."""
+        for (one, says), files in zip(LOGGED, self.logged([one for one, _ in LOGGED])):
+            with self.subTest(one["case"]):
+                self.assertEqual([line for _, _, there in files for line in there],
+                                 [noted.line(at, what) for at, what in says])
 
     def test_a_file_that_holds_no_cases_is_refused_with_a_sentence(self):
         with tempfile.TemporaryDirectory() as directory:
