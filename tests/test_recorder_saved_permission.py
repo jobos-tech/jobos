@@ -1,11 +1,13 @@
-"""The permission that a desktop on Wayland saves for the next time, and what JobOS does so that it is
-not lost. GNOME deletes it as soon as it is given it for a new session, and gives the next one with
-the answer that opens the session. So a request that is ended in between has used it up."""
+"""The permission that a desktop on Wayland saves for the next time, and what JobOS does so that it
+is not lost. GNOME deletes it as soon as it is given it for a new session, and gives the next one
+with the answer that opens the session. So a request that is ended in between has used it up."""
 
+import io
 import math
 import signal
 import time
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
 from jobos import files
@@ -144,6 +146,33 @@ class WhileTheDesktopHasIt(wayland.Holding):
                     self.world.at(5.5, self.answers, 1)
                 self.assertEqual(self.restore(),
                                  [(5.5, self.DENIED) if no else (6, self.NEEDED)])
+
+
+class Refused(wayland.Holding):
+    """A saved token that the portal does not even take, as from a damaged file."""
+
+    def setUp(self):
+        super().setUp()
+        self.world.refused = ["saved"]
+        self.complaints = io.StringIO()
+        self.enterContext(redirect_stderr(self.complaints))
+
+    def test_whoever_asks_for_the_dialog_gets_it(self):
+        self.world.at(30, self.world.signal, signal.SIGTERM)
+        self.assertEqual(self.hold(interactive=True), [(0.04, {"consent": "granted"})])
+        self.assertEqual(self.token.read_text(), "next")
+        self.assertIn("Restore token is not a valid UUID", self.complaints.getvalue())
+
+    def test_a_start_without_a_person_has_come_to_nothing_and_is_tried_again_later(self):
+        self.assertEqual(self.hold(interactive=False), [(0.02, {"consent": "needed"})])
+        self.assertEqual(self.token.read_text(), "saved")
+
+    def test_an_error_that_is_not_about_a_token_is_told(self):
+        self.token.unlink()
+        self.world.refused = [None]
+        for interactive in (True, False):
+            with self.assertRaises(wayland.World.DBusException):
+                self.hold(interactive)
 
 
 class Lost(wayland.Passes):

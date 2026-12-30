@@ -1,6 +1,7 @@
 """The permissions that a desktop on Wayland gives for the next time, where several screens can be
 chosen: one for each set of screens, as for a laptop by itself and for the same one at its dock."""
 
+import io
 import json
 import os
 import signal
@@ -8,7 +9,7 @@ import stat
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -291,6 +292,13 @@ class AtADock(wayland.Holding):
         for _ in range(2):      # the last one brings the dialog each time
             self.assertEqual(self.hold(until=300), [(120.02, {"consent": "needed"})])
             self.assertEqual(self.world.given[-1], alone)
+
+    def test_one_that_the_portal_refuses_gives_way_at_once(self):
+        alone, docked = self.allow(LAPTOP), self.allow(LAPTOP, DESK)
+        self.world.refused = [docked]
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(self.hold(), [(0.05, self.granted(1, 2))])
+        self.assertEqual(self.world.given[-2:], [docked, alone])
 
     def test_a_desktop_that_opens_not_even_a_session_costs_no_permission(self):
         self.allow(LAPTOP)

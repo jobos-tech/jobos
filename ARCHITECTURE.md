@@ -926,7 +926,9 @@ or a lock came in between, the dialog stays for the person, and after ten second
 the status says that the desktop may be asking. A refusal by the person, which every portal tells
 with the code 1, is final. An opening that came to nothing in any other way is tried again with the
 saved permission: after five seconds, after twice as long each further time up to a quarter of an
-hour, and at once when the screen is unlocked, a pause ends or the recorder starts.
+hour, and at once when the screen is unlocked, a pause ends or the recorder starts. A permission
+that the portal refuses as invalid, as from a damaged file, is left aside where a person asks for the
+dialog, and counts as one that opens nothing otherwise.
 
 It is lost as well with a request that comes while a screen of the permission is missing, and GNOME
 shows its dialog then. So where several screens can be chosen, `portal-tokens.json` has a permission

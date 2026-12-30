@@ -119,6 +119,7 @@ class World:
         # it. GNOME's never answers.
         self.refusal = TimeoutError
         self.takes = {}         # how many seconds the portal takes for an answer: call -> seconds
+        self.refused = ()       # the tokens that it refuses as invalid
         self.dialog = {}        # the options of the last request to `Start`
 
     # -- GLib
@@ -271,7 +272,11 @@ class Portal:
 
     def SelectSources(self, _session, options, reply_handler, error_handler, timeout):
         self.world.requested.append(self.world.seconds)
-        self._respond("SelectSources", options)
+        if options.get("restore_token") in self.world.refused:
+            self.world.later(0.01, error_handler, World.DBusException(
+                "org.freedesktop.portal.Error.InvalidArgument: Restore token is not a valid UUID"))
+        else:
+            self._respond("SelectSources", options)
 
     def Start(self, _session, _parent, options, reply_handler, error_handler, timeout):
         self.world.requested.append(self.world.seconds)

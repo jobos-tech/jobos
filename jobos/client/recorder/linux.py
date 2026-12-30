@@ -1342,6 +1342,9 @@ class Portal:
         With `interactive` the person has as long as they like. Without it the desktop has
         `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on, and
         the supervisor hears of that first: whoever ends the holder then loses the permission.
+
+        A portal refuses a token that has not the form of one, as from a damaged file. Whoever asked
+        for the dialog gets it without the token then.
         """
         self.patience = None if interactive else ANSWER_SECONDS
         dbus = self.dbus
@@ -1358,7 +1361,16 @@ class Portal:
             print(json.dumps({"waiting": "answer"}), flush=True)
             self._keep()
             options["restore_token"] = token
-        self._call(self.cast.SelectSources, self.session, **options)
+        try:
+            self._call(self.cast.SelectSources, self.session, **options)
+        except dbus.DBusException as error:
+            if not token:
+                raise
+            print(f"the desktop refuses the saved permission: {error}", file=sys.stderr, flush=True)
+            if not interactive:
+                raise TimeoutError from error       # it opens nothing, as one that holds no more
+            del options["restore_token"]
+            self._call(self.cast.SelectSources, self.session, **options)
         started = self._call(self.cast.Start, self.session, "")
         return ([Stream.told(*one) for one in started["streams"]],
                 str(started.get("restore_token", "")))
