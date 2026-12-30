@@ -7,7 +7,8 @@ what is to be done. The person reads it, changes it and sends it. Nothing here s
 A wrong reply that is sent is worse than none, and no program can tell whether one is right. What
 one can tell is held here, in this order:
 
-1. each task is one that this writer may settle, and it is open;
+1. each task is one that this writer may settle, and it is open. In a chat one that is closed can be
+   opened again, unless its message was edited since: the newer version has a task of its own;
 2. nobody wrote in the conversation since the writer was given it, and no message of it was edited
    or deleted (`seen`);
 3. each quote stands where it is said to stand (`jobos.server.rests`);
@@ -308,7 +309,8 @@ def _hold(store, db, job: str, asked: dict) -> list:
         found.append(_found(store, job, asked["same_as"]))
     by_pass = asked["writer"] == "pass"
     for task in found:
-        if task["state"] == "closed" and (by_pass or asked["outcome"] != "open"):
+        if task["state"] == "closed" and (by_pass or asked["outcome"] != "open"
+                                          or _newer(db, task) is not None):
             raise Refused(409, "closed", _closed(db, task))
         if by_pass and (task["state"] != "aside" or task["why"] not in GUESSES):
             raise Refused(409, "not_yours", f"Task {task['id']} is none of those that were set "
@@ -323,16 +325,21 @@ def _hold(store, db, job: str, asked: dict) -> list:
     return found
 
 
+def _newer(db, task) -> int | None:
+    """The number of the task that has the words which the message of this one has now. None where
+    this is its newest version."""
+    return db.execute("SELECT MAX(id) FROM tasks WHERE job = ? AND source = ? AND conversation = ? "
+                      "AND message = ? AND version > ?",
+                      (*_place(task), task["message"], task["version"])).fetchone()[0]
+
+
 def _closed(db, task) -> str:
     """The sentence on a task that is closed. Where its message was edited, it names the task that
     has the new words."""
-    said = f"Task {task['id']} is closed by now: {_CLOSED[task['why']]}"
-    if task["why"] == "replaced":
-        newer = db.execute("SELECT id FROM tasks WHERE job = ? AND source = ? AND conversation = ? "
-                           "AND message = ? AND version = ?",
-                           (*_place(task), task["message"], task["version"] + 1)).fetchone()
-        if newer is not None:
-            said += f", and task {newer['id']} has the new words"
+    said, newer = f"Task {task['id']} is closed by now: {_CLOSED[task['why']]}", _newer(db, task)
+    if newer is not None:
+        said += ", and" if task["why"] == "replaced" else ". Its message was edited since, and"
+        said += f" task {newer} has the new words"
     return f"{said}."
 
 

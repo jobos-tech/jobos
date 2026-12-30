@@ -157,6 +157,34 @@ class OpenOnes(RepliesCase):
         self.assertEqual(str(refused), f"Task {task} is closed by now: its message was edited, and "
                                        f"task {newer['id']} has the new words.")
 
+    def test_a_version_that_has_a_newer_one_is_not_opened_beside_it(self):
+        """One message has one task that is open, whatever closed the earlier version. The sentence
+        names the newest."""
+        first = self.filed()
+        self.settle(first)
+        self.deliver(said(5, "Did the count of the south shelves include the returns?"))
+        [second] = [task["id"] for task in self.tasks.tasks("acme", "open")]
+        self.settle(second, outcome="done")
+        self.deliver(said(5, "Did the count of the west shelves include the returns?"))
+        [third] = [task["id"] for task in self.tasks.tasks("acme", "open")]
+        for task, says in ((first, f"its message was edited, and task {third}"),
+                           (second, f"it is done. Its message was edited since, and task {third}")):
+            for outcome in ("open", "taken"):
+                refused = self.refused(409, "closed", self.settle, task, outcome=outcome)
+                self.assertEqual(str(refused),
+                                 f"Task {task} is closed by now: {says} has the new words.")
+        self.settle(third, outcome="done")
+        self.settle(third, outcome="open")
+        self.assertEqual([task["id"] for task in self.tasks.tasks("acme", "open")], [third])
+
+    def test_a_task_whose_message_was_deleted_can_be_opened(self):
+        """The person can still want to answer it."""
+        task = self.filed()
+        self.deliver(said(5, "", author="", gone=True))
+        self.assertEqual(self.tasks.task("acme", task)["why"], "gone")
+        self.settle(task, outcome="open")
+        self.assertEqual(self.tasks.task("acme", task)["state"], "yours")
+
     def test_one_closed_task_refuses_the_reply_to_all(self):
         first, second = self.filed(5), self.filed(6)
         self.tasks.close("acme", second, "dismissed")
