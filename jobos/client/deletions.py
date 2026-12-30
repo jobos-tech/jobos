@@ -22,8 +22,9 @@ what it records is in neither of the places that a deletion looks into (`out_of_
 there, and the deletion is not finished until the settings name that directory again.
 
 A stretch can have been deleted on the server alone. Its recordings are then removed here as they
-are about to be delivered. The list also names those of them that the system does not remove at
-once (`remove_named`).
+are about to be delivered. Those that were delivered before go at once where the server runs on this
+computer (`remove_deleted_there`). The list also names those of both that the system does not remove
+at once (`remove_named`).
 """
 
 from __future__ import annotations
@@ -624,6 +625,26 @@ def remove_named(dirs: paths.Dirs, name: str) -> bool:
         return False
     _forget_the_gone(dirs)
     return True
+
+
+def remove_deleted_there(dirs: paths.Dirs, clients: Iterable[str], first: int,
+                         last: int) -> set[str]:
+    """Remove from the ring what the server on this computer has just deleted from `first` up to
+    `last`, where one of the `clients` it was deleted for is this computer: the recordings that the
+    server had as they are now. Returns the names of those that are still there, which the upload
+    loop removes once it can (`remove_named`).
+
+    No pass would ask the server about one that is delivered. It would go once a later one of its
+    track is there, and none comes while recording is paused."""
+    current = pairing.load(dirs)
+    if current is None or current.client not in clients:
+        return set()
+    root = pairing.ring_dir(dirs)
+    segments, there = ring.list_segments(root), run.delivered(root, run.uploaded_file(dirs))
+    listed = covered(dirs)
+    return {one.path.name for one in _in_a_ring(root, segments, first, last, closed=True)
+            if one.path.name in there
+            and (one.path.name in listed or not remove_named(dirs, one.path.name))}
 
 
 def _forget_the_gone(dirs: paths.Dirs) -> None:

@@ -552,6 +552,14 @@ away, also when it has left since and was paired anew under the same name. It th
 copy. Until its recorder runs again that copy stays, and `jobos client delete` on that computer
 removes it at once. The question cannot count what has not arrived yet.
 
+Where the server's computer is recorded itself, what it still has of that time beside the server's
+copy goes at once too. A recording that another program has open there, such as a player on Windows,
+cannot go at that moment. The command says how many these are and ends with status 1. The recorder
+deletes them as soon as nobody has them open, and `jobos client status` names them until then.
+Another computer can keep the newest recording of its screen and of its sound while it does not
+record, also where the server had both. They go once it records again, or with `jobos client delete`
+there.
+
 `--app` deletes what was recorded while one application was in front: on any day, or only in the
 time that `--last`, `--day` or `--from` names. The command says for how long the application was in
 front of which computer, how many recordings that takes, and what goes with them. These are whole

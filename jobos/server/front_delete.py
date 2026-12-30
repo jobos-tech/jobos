@@ -55,8 +55,11 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
 
     The log goes with the recordings, so what was shown and is not deleted yet is remembered here.
     Where the command ends before that is gone, it says how to delete it."""
+    from jobos.client import deletions
+
     cli, app, done = text_cli._cli(), None, []
     meetings: set[str] = set()
+    still: set[str] = set()         # what of it the ring of this computer still has
     left: list[_There] = []
     try:
         while True:
@@ -99,6 +102,8 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                 if status != 200:
                     break
                 done.append(answer)
+                still |= deletions.remove_deleted_there(dirs, one["clients"], one["from"],
+                                                        one["to"])
                 meetings.update(meeting["id"] for meeting in plan["plan"]["meetings"])
                 left = _after_the_first(left)
             if not left:
@@ -115,7 +120,7 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
             raise
         raise ValueError(f"{error}. {_the_rest(left, args, by)}") from None
     terminal.say(_deleted(done, meetings, by) if done else "Nothing was deleted.")
-    cli._refuse_unfinished(sum(answer["unfinished"] for answer in done), args.job)
+    cli._refuse_unfinished(sum(answer["unfinished"] for answer in done), args.job, len(still))
     return 0
 
 

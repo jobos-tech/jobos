@@ -490,6 +490,7 @@ def _delete(args: argparse.Namespace) -> int:
 
     The stretch is read by the clock of the job and by no other: where this computer does not know
     that one, only what needs no clock is taken."""
+    from jobos.client import deletions as client_deletions
     from jobos.setup import Terminal
 
     if args.end is not None and args.begin is None:
@@ -551,16 +552,30 @@ def _delete(args: argparse.Namespace) -> int:
         terminal.say("By now more would go than you were shown, so nothing was deleted. This is "
                      "what goes now:")
     terminal.say(_deleted(answer, by))
-    _refuse_unfinished(answer["unfinished"], args.job)
+    still = client_deletions.remove_deleted_there(
+        dirs, asked.get("clients", [client.id for client in paired]), first, last)
+    _refuse_unfinished(answer["unfinished"], args.job, len(still))
     return 0
 
 
-def _refuse_unfinished(count: int, job: str) -> None:
+def _refuse_unfinished(count: int, job: str, here: int = 0) -> None:
+    """Say what a deletion has left: so many things at the server, and so many recordings in the
+    ring of this computer (`deletions.remove_deleted_there`)."""
+    left = []
     if count:
-        raise ValueError(f"{_counted(count, 'thing')} could not be removed yet, "
-                         "such as a file that another program has open. The server tries it "
-                         f"again every hour and when it starts; `jobos server deletions "
-                         f"{job}` says when it is done")
+        left.append(f"{_counted(count, 'thing')} could not be removed yet, such as a file that "
+                    "another program has open. The server tries it again every hour and when it "
+                    f"starts; `jobos server deletions {job}` says when it is done")
+    if here:
+        one = here == 1
+        them = "it" if one else "them"
+        left.append(f"{_counted(here, 'recording')} of that time {'is' if one else 'are'} still on "
+                    "this computer, such as one that another program has open. "
+                    f"{'It goes by itself' if one else 'They go by themselves'} as soon as nobody "
+                    f"has {them} open, while the recorder runs, and `jobos client status` names "
+                    f"{them} until then")
+    if left:
+        raise ValueError(". ".join(left))
 
 
 def _agreed(terminal, question: str = "It cannot be undone. Go on? [y/N]") -> bool:
