@@ -110,18 +110,19 @@ def elsewhere(dirs: paths.Dirs) -> str | None:
     return known.server
 
 
-def _noted(dirs: paths.Dirs) -> dict | None:
-    """What the server's records say of the reading of the screens (`text_engines.standing`). None
-    where there are none, or a newer JobOS wrote them."""
+def _noted(dirs: paths.Dirs) -> tuple[dict | None, str | None]:
+    """What the server's records say of the reading of the screens (`text_engines.standing`), and
+    what the sound of calls waits for (`hearing.Heard.held`). None for each where there are no
+    records, or a newer JobOS wrote them."""
     path = run.store_path(dirs)
     if not path.exists():
-        return None
+        return None, None
     try:
         store = Store(path)
     except StoreError:
-        return None
+        return None, None
     try:
-        return store.screen_text.state()
+        return store.screen_text.state(), store.heard.held()
     finally:
         store.close()
 
@@ -129,9 +130,9 @@ def _noted(dirs: paths.Dirs) -> dict | None:
 def stands(settings: dict, dirs: paths.Dirs) -> list[Stand]:
     """How both kinds stand."""
     screens, calls = text_engines._asked(settings), engines._chosen(settings)[0]
-    says = {"screens": text_engines.standing(settings, _noted(dirs), clock.by_zone("", None),
-                                             way=False),
-            "calls": engines.standing(settings, way=False)}
+    state, held = _noted(dirs)
+    says = {"screens": text_engines.standing(settings, state, clock.by_zone("", None), way=False),
+            "calls": engines.standing(settings, way=False, held=held)}
     there = {"screens": screens == text_engines.OFF or text_engines.choose(settings)[0] is not None,
              "calls": calls == engines.OFF or engines.choose(settings)[0] is not None}
     ours = {"screens": screens == text_engines.Rapidocr.name, "calls": calls == engines.PACKAGE}

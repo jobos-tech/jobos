@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files
-from jobos.server import archive, text_engines, text_pass
+from jobos.server import archive, memory, text_engines, text_pass
 from tests import care_records_case as care
 from tests.test_text_engines_seam import Packages, jpeg
 
@@ -191,8 +191,8 @@ def remove_patiently(case: unittest.TestCase, directory: Path) -> None:
 
 
 class Engines(unittest.TestCase):
-    """A test with a stand-in for an installed package that brings an engine, and with a disk that
-    has room."""
+    """A test with a stand-in for an installed package that brings an engine, with a disk that has
+    room, and with a system that says nothing of the memory."""
 
     MODULES = {"stand_in_hooked": HOOKED, "stand_in_scripted": SCRIPTED}
 
@@ -209,6 +209,10 @@ class Engines(unittest.TestCase):
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(files.patiently, tmp.cleanup)
             self.tmp = Path(tmp.name)
+        # As on a system that does not tell what is free of the memory. A test of that writes it.
+        told = mock.patch.object(memory, "INFO", self.tmp / "meminfo")
+        told.start()
+        self.addCleanup(told.stop)
         room = mock.patch.object(archive, "free_room", return_value=ROOM)
         self.free_room = room.start()
         self.addCleanup(room.stop)
@@ -277,6 +281,7 @@ class Process:
 
     def __init__(self, work: Path, task: dict, clock: Clock):
         self.work, self.task, self.clock = work, task, clock
+        self.pid = 0
         self.returncode: int | None = None
         self.was_ended = False      # by the server, and not by itself
 

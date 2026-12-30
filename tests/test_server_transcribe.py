@@ -24,7 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths, ring
-from jobos.server import clock, engines, meetings, run, transcribe
+from jobos.server import clock, engines, meetings, memory, run, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -465,6 +465,10 @@ class MakerCase(unittest.TestCase):
         self.settings = {"transcribe": {
             "engine": "command", "language": "en",
             "command": [sys.executable, str(self.control / "recognizer.py")]}}
+        # As on a system that does not tell what is free of its memory. A test of that writes it.
+        told = mock.patch.object(memory, "INFO", self.tmp / "meminfo")
+        told.start()
+        self.addCleanup(told.stop)
         self.maker = transcribe.Maker(self.store, self.archive, self.state, self.settings)
         self.addCleanup(self.maker.end)
         # A transcript that fails is a warning in the server's log, and Python prints one that

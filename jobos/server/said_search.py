@@ -101,8 +101,9 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
 
     `missing` says what was not searched: of the `meetings` that overlap the stretch, how many are
     `without` a transcript to give, and in one `sentence` what the recognition of speech lacks by
-    the `settings`, None where it lacks nothing. That a file is damaged is known when it is read, so
-    one that the answer did not need is not among them.
+    the `settings`, or else what it waits for (`hearing.Heard.held`), None where that is nothing.
+    That a file is damaged is known when it is read, so one that the answer did not need is not
+    among them.
 
     A question without a word, one with too many of them and an `after` that is no such word are
     refused with `bad_query`.
@@ -131,7 +132,7 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     given = places[:limit]
     return {"places": given, "next": _word(given[-1]) if len(places) > limit else None,
             "missing": {"meetings": len(meetings), "without": len(without),
-                        "sentence": engines.choose(settings)[1]}}
+                        "sentence": engines.choose(settings)[1] or store.heard.held()}}
 
 
 # The order of the places, and the word that goes on with them

@@ -119,6 +119,8 @@ def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
         said = f"words up to {by.written(_minute(meeting['said_until']), '%H:%M')}"
     if said is None:
         said = _without(job, meeting)
+    elif meeting["transcript"] == "waiting" and meeting["reason"]:
+        said += f": {meeting['reason']}"
     if meeting["long"]:
         said += f" (longer than {meetings.LONG // 60} minutes: it may be more than one meeting)"
     return said
@@ -172,7 +174,9 @@ def _transcript(args: argparse.Namespace) -> int:
         document |= {"so_far": meeting["so_far"], "said_until": until}
     lacks = {
         "ready": f"has lost its transcript. {_again(args.job, meeting)}",
-        "waiting": "waits for its transcript, which the running server makes: jobos server run",
+        "waiting": ("waits for its transcript"
+                    + (f": {meeting['reason']}" if meeting["reason"] else
+                       ", which the running server makes: jobos server run")),
         "running": "has no transcript yet: it is being made",
         "unavailable": f"has no transcript: {meeting['reason']}",
     }.get(meeting["transcript"])

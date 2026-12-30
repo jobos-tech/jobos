@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from jobos import about, entrypoints, programs
+from jobos.server import memory
 
 log = logging.getLogger("jobos.server.engines")
 # The running server writes a warning from here into its log. A command prints what
@@ -134,6 +135,13 @@ take it out of what the model hears. A stretch of speech that it leaves in holds
 as long as this, so two words that lie this far apart were said on the two sides of one that
 was taken out, or have a sound between them that is no word."""
 
+NEED = 1_000_000_000
+"""How many bytes of memory have to be free for the process that hears a recording. With the package
+`faster-whisper`, its model `small` and four threads it took up to 720 million, measured on Debian
+13, and the rest is for what the person's programs take meanwhile. For another model or another
+engine nobody has measured it. One that takes more is ended before anything else where the memory
+runs out (`memory.end_first`), and is tried again."""
+
 NO_REPORTS = {"ORT_DISABLE_TELEMETRY": "1"}
 """The variable of the environment that keeps a recognizer from reporting to the maker of one
 of its libraries, with the value that does so.
@@ -184,14 +192,16 @@ def pieces(value: object, who: str) -> list[dict]:
     return heard
 
 
-# What this process has started and not seen end, so that all of it can be ended at once.
+# What this process has started and not seen end, so that all of it can be ended at once. What
+# `stop_children` ends is taken out by it.
 _children: set[subprocess.Popen] = set()
 _children_lock = threading.Lock()
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess:
     """Run a program to its end and return its output as text. While it runs it is among
-    the children that `stop_children` ends."""
+    the children that `stop_children` ends. Raises `memory.Short` where Linux has ended it because
+    the memory ran out."""
     child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, encoding="utf-8",
                              errors="replace", **programs.quiet())
@@ -201,10 +211,13 @@ def run(command: list[str]) -> subprocess.CompletedProcess:
         out, err = child.communicate()
     finally:
         with _children_lock:
+            stopped = child not in _children
             _children.discard(child)
         if child.poll() is None:
             child.kill()
             child.communicate()
+    if not stopped and memory.was_ended(child.returncode):
+        raise memory.Short
     return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
@@ -212,6 +225,7 @@ def stop_children() -> None:
     """End every program that `run` is waiting for."""
     with _children_lock:
         running = list(_children)
+        _children.clear()
     for child in running:
         try:
             child.kill()
@@ -961,15 +975,18 @@ def choose(settings: dict) -> tuple[object | None, str | None]:
     return (None, missing) if missing else (engine, None)
 
 
-def standing(settings: dict, way: bool = True) -> str:
+def standing(settings: dict, way: bool = True, held: str | None = None) -> str:
     """How the writing down of what is said in calls stands, as sentences for a person: that it is
-    turned off, that the engine cannot be used and why, or with what the words are written down.
+    turned off, that the engine cannot be used and why, what it waits for by the records (`held`, as
+    `hearing.Heard.held` gives it), or with what the words are written down.
     Where nothing is installed for it, `way` says whether that is followed by what brings it."""
     name = _chosen(settings)[0]
     if name == OFF:
         return ("Writing down what is said in calls is turned off: `transcribe.engine` is `off` in "
                 "the server's settings.")
     engine, sentence = choose(settings)
+    if engine is not None and held:
+        return f"What is said in calls is not written down now: {held}"
     if engine is not None:
         model = f" and its model {engine.model}" if engine.model else ""
         return f"What is said in calls is written down with {engine.name}{model}."

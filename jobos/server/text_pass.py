@@ -173,6 +173,12 @@ it."""
 UNREAD = "The pictures of this recording could not be got out."
 """Why a recording is given up whose file gives no pictures."""
 
+SCREENS = "screens"
+"""The name of this pass in `memory.Room`."""
+
+READING = "reading a recording"
+"""What it does, in the sentence that says that it waits for memory."""
+
 UPDATED = ("JobOS was brought up to date while its server was running, and the two do not fit "
            "together. Start the server again: with `jobos server autostart on` where it starts at "
            "login, and otherwise with `jobos server stop` and `jobos server run`.")
@@ -505,6 +511,8 @@ def main(argv: list[str] | None = None, clock: Callable[[], float] = time.monoto
         except _Unread as error:
             failure = str(error)
         go.end(broken, failure)
+    except memory.Short:
+        return memory.SHORT
     except OSError:
         return NOT_WRITTEN
     return 0
@@ -585,6 +593,10 @@ class Pass:
     where `Texts.state` has it for a person, and once into the log, and `AGAIN` seconds later the
     reading is tried again.
 
+    `room` is the memory that this pass shares with the one that writes down what is said in calls.
+    While what the process needs of it is not free none is started, and after Linux has ended one
+    for want of memory none for `memory.AFTER` seconds. The reason stands where the others do.
+
     `lock` is held for four things, all of them short: while a process is started, while what it
     has read is taken over, while its end is dealt with, and in `forget`. A deletion takes the rows
     of its recordings out of the records before it calls `forget`, and a process is started only
@@ -596,7 +608,8 @@ class Pass:
     """
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
-                 settings: dict | None = None, clock: Callable[[], float] = time.monotonic):
+                 settings: dict | None = None, clock: Callable[[], float] = time.monotonic,
+                 room: memory.Room | None = None):
         self.store = store
         self.texts = store.screen_text
         self.archive = archive
@@ -608,10 +621,12 @@ class Pass:
         self.keep_days = given.get("keep_days", 0)
         self.off = given.get("engine") == text_engines.OFF
         self.clock = clock
+        self.room = room or memory.Room()
         self.lock = threading.Lock()
         self.child: subprocess.Popen | None = None
         self._begun: dict = {}      # what the child reads, as `_waits` gave it
-        self._engine = ""           # the name of the engine that it was started for
+        self._engine = ""           # the name of the engine that it was started for,
+        self._need = 0              # and the bytes of memory that it can take
         self._taken: dict | None = None     # what was taken over of it last
         self._stage: dict | None = None     # the stage in which it was seen last,
         self._looks = 0.0                   # at how many looks,
@@ -807,7 +822,14 @@ class Pass:
             if lacks is not None:
                 self._cannot(name, lacks)
                 return
+            self._need = text_engines.need(engine)
+            free = self.room.takes(SCREENS, self._need)
+            if free is not None:
+                self._cannot(name, memory.waits(READING, self._need, free), memory.LOOK)
+                return
             started = self._start(due, name)
+            if self.child is None:
+                self.room.gives_back(SCREENS)
 
     def _start(self, due: dict, engine: str) -> bool:
         """Start a child for a recording. Returns False where the records do not have it any more
@@ -835,6 +857,7 @@ class Pass:
                 self.child = start_child(self.work, {
                     "path": str(path), "reserve": self.archive.reserve, "settings": self.settings,
                     **{key: due[key] for key in ("start", "ended", "sha256", "go", "chosen")}})
+                self.room.began(SCREENS, self.child.pid)
                 self._hurry()
             except ArchiveError:
                 self._failed(UNREAD)    # a row that names no file
@@ -931,6 +954,8 @@ class Pass:
             self._failed(outcome["failure"])
         elif outcome is not None:
             pass
+        elif not late and memory.was_ended(status):
+            self._cannot(self._engine, memory.waits(READING, self._need), memory.AFTER)
         elif status == OTHER_FORM and not stage:
             self._cannot(self._engine, UPDATED)
         elif status == NOT_WRITTEN:
@@ -988,6 +1013,7 @@ class Pass:
                 if lines is not None:
                     self._read.add((self._begun["client"], self._begun["name"]))
             self.child = None
+        self.room.gives_back(SCREENS)
         self._remove()
 
     def _owed(self) -> float:

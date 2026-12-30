@@ -281,12 +281,13 @@ systemd's count of the failures back, so that the wait begins at ten seconds aga
 between two starts is always the same, so there a recorder that refuses its settings is started
 again and again until they are corrected. Windows starts nothing again.
 
-The units of the server and of the recorder have the line `OOMPolicy=continue`, which systemd knows
-since version 243; an older one passes over it. Where the memory of a Linux computer runs out, the
-system ends one program, and without that line systemd then stops the whole unit of it: the loss of
-the program that reads a picture would end the server, and that of an encoder the recorder. With it
-the server and the recorder go on, and start such a program again as they do after any other end of
-it.
+Every unit has the line `OOMPolicy=continue`, which systemd knows since version 243; an older one
+passes over it. Where the memory of a Linux computer runs out, the system ends one program, and
+without that line systemd then stops the whole unit of it: the loss of the program that reads a
+picture would end the server, that of an encoder the recorder, and that of one page in a browser
+that a click has started the icon. With it the server and the recorder go on. The recorder starts
+an encoder again as after any other end of it, and the server waits first ([The memory of the
+computer](#the-memory-of-the-computer)).
 
 Whatever systemd says of a unit, `on` restarts it where its role does not run. systemd calls a unit
 active until its process has ended, and a role that was told to end ceases to answer before that. A
@@ -2668,8 +2669,46 @@ That is so where the engine is missing or does not work, where ffmpeg or the pro
 be started, where less than 0.2 gigabytes are free on the disk beside the reserve, and where JobOS
 was brought up to date under the running server and the newer process does not know the older one's
 task. The reason goes into the records and once into the log, and the reading is tried again ten
-minutes later. For each day the server's log has how many pictures were read and how many failed,
-and nothing of what stood on them.
+minutes later. Where the memory runs short it is tried again at other times
+([below](#the-memory-of-the-computer)). For each day the server's log has how many pictures were
+read and how many failed, and nothing of what stood on them.
+
+### The memory of the computer
+
+A process that loads a recognizer takes several hundred megabytes. Measured on Debian 13 these were
+up to 720 with `faster-whisper`, its model `small` and four threads, 590 with RapidOCR, and 150 with
+Tesseract and the process that starts it. On a Linux computer with little memory and no swap that
+can be more than a browser leaves. Linux then ends the process that counts the most, which can be a
+part of the desktop. `jobos/server/memory.py` has what JobOS does about it.
+
+- A process that loads a recognizer ends first. Where it lowers its priority it raises its
+  `oom_score_adj` to 800, and what it starts has the same number. The process in which
+  `jobos words install` tries a recognizer does so too. The server and the recorder keep the number
+  that systemd gives them.
+- None is started before what it needs is free: 1.0 gigabytes for a recording of a call, 0.8 for one
+  of a screen, and 0.4 with Tesseract. That is what was measured and a margin for what other
+  programs take meanwhile. For another model of speech and for an engine that a package brings
+  nobody has measured it, and the same numbers hold. The memory is looked at again every twenty
+  seconds.
+- After Linux has ended one, the next is started a quarter of an hour later at the earliest. The end
+  is known by its status, which is that of a SIGKILL that the server has not sent, or 75, with which
+  the process says that Linux has ended a program that it had started. Nothing is noted against the
+  recording or the picture, and it does not count as a try.
+
+Free is what `/proc/meminfo` gives as `MemAvailable` and as `SwapFree`, together. A computer that
+has swap writes to it before a program is ended, so there the reading goes on beside programs that
+fill the memory. The picture and the sound of a period arrive in the same moment as a rule, and with
+them both kinds of process would begin, when neither has taken any memory yet. So what the one may
+still take is not free for the other (`memory.Room`).
+
+What waits says so in one sentence, with what is free and what is needed. The records keep that
+sentence for the screens where every other reason stands for which none is read, and for the calls
+it is the `reason` of a meeting that is `waiting`. `jobos words`, `jobos server text`, `jobos server
+meetings`, the page and the agent's tools give it. Nothing is lost by waiting, because the
+recordings are in the archive.
+
+Windows and macOS make their swap larger by themselves when the memory runs short. They have none of
+the files that are read here, and JobOS does none of this there.
 
 ### The text of a stretch
 

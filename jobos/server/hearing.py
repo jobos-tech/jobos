@@ -53,6 +53,9 @@ or longer than its period. After a longer gap nothing goes on over the border.""
 SHARED_WORDS = 5
 """How many words a second of sound that two files both hold can have, at the most."""
 
+_HOLD = "heard_waits"
+"""The key of `meta` under which it stands why no file is heard for now (`Heard.hold`)."""
+
 RECENT = 3600
 """For how many seconds after its end a meeting is one whose files go before those of others."""
 
@@ -425,6 +428,23 @@ class Heard:
         with self._store.transaction() as db:
             self.restate(db, client, first, last)
 
+    # Why none is heard for now
+
+    def hold(self, sentence: str | None) -> None:
+        """Note what the files that wait to be heard wait for, beside their turn, or with None that
+        it is nothing."""
+        with self._store.transaction() as db:
+            if sentence is None:
+                db.execute("DELETE FROM meta WHERE key = ?", (_HOLD,))
+            else:
+                db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                           (_HOLD, sentence))
+
+    def held(self) -> str | None:
+        """The sentence of `hold`, None where nothing waits for anything but its turn."""
+        row = self._store._one("SELECT value FROM meta WHERE key = ?", (_HOLD,))
+        return None if row is None else row["value"]
+
     # What a child is to hear
 
     def _new(self) -> list[dict]:
@@ -467,7 +487,9 @@ class Heard:
 
     def recover(self) -> None:
         """For a server that starts: work out where every transcript stands that waits or that an
-        earlier server was making. That server can have ended before it had worked one out."""
+        earlier server was making. That server can have ended before it had worked one out. What it
+        waited for is looked at anew."""
+        self.hold(None)
         with self._store.transaction() as db:
             for meeting in db.execute("SELECT client, start FROM meetings "
                                       "WHERE state IN ('waiting', 'running')").fetchall():

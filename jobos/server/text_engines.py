@@ -67,7 +67,7 @@ from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping
 
 from jobos import entrypoints, files, paths, programs
-from jobos.server import clock, engines
+from jobos.server import clock, engines, memory
 from jobos.server.store import Client
 
 log = logging.getLogger("jobos.server.text_engines")
@@ -102,6 +102,11 @@ BOX = ("left", "top", "width", "height")
 
 SHARE = 25
 """How many percent of one processor the reading takes where `screen_text.share` says nothing."""
+
+NEEDS = {"rapidocr": 800_000_000, "tesseract": 400_000_000}
+"""How many bytes of memory have to be free for the process that reads, by the built-in engine that
+it reads with. They took up to 590 and 150 million, measured on Debian 13, and the rest is for what
+the person's programs take meanwhile."""
 
 NOBODY = "http://127.0.0.1:9"
 """A proxy at which nobody listens: port 9 is that of a service that discards what it gets, and
@@ -217,6 +222,8 @@ class Engine:
         `picture`."""
         try:
             return self._answer(path)
+        except memory.Short:
+            raise       # neither the engine nor the picture is to blame
         except _Broken as broken:
             said = str(broken)
         except _Form as wrong:
@@ -670,6 +677,13 @@ def named(engine: Engine) -> str:
     """The name of an engine and its `model` as one text, `rapidocr 3.10.1`; the name alone where
     it has no model."""
     return " ".join(filter(None, [engine.name, engine.model]))
+
+
+def need(engine: Engine) -> int:
+    """How many bytes of memory have to be free for the process that reads with this engine
+    (`NEEDS`). Of one that a package brings nobody knows it, and it is taken to need as much as the
+    one that is used by itself."""
+    return NEEDS.get(engine.name, NEEDS[Rapidocr.name])
 
 
 def absent(settings: dict) -> bool:

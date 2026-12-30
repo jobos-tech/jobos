@@ -33,11 +33,12 @@ has neither key: a recorder that failed has to come back at once, and systemd co
 failures until the unit is stopped, so a wait that has grown would stay long for the rest of a
 login.
 
-Both have programs of their own at work: the server one that reads the screens and one that writes
-down what is said in calls, the recorder its encoders. Where the memory of the computer runs out,
-Linux can end one of them. systemd then stops the whole unit by itself, and the units have it go on
-(`OOMPolicy=`): the server and the recorder start such a program again. systemd knows the key since
-version 243, and an older one passes over it.
+Every role has programs of its own at work: the server one that reads the screens and one that
+writes down what is said in calls, the recorder its encoders, and the icon the browser that a click
+has started. Where the memory of the computer runs out, Linux can end one of them. systemd then
+stops the whole unit by itself, and the units have it go on (`OOMPolicy=`): the server and the
+recorder start such a program again. systemd knows the key since version 243, and an older one
+passes over it.
 
 One end of the recorder is no failure that passes: it refuses settings with which it cannot
 record, and would refuse them at every start. It has a status of its own for that, which its unit
@@ -170,6 +171,9 @@ ExecStart={command}
 Restart=on-failure
 RestartSec=10
 {more}TimeoutStopSec={stop}
+# Where the memory runs out and Linux ends one of the programs that this one has started, the
+# others go on.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -180,11 +184,6 @@ _ENDS = ("# The stop signal goes to the main process alone, which ends what it s
 _ENDS_ITS_FACE = ("# The stop signal goes to the main process alone, which ends the program that "
                   "shows the icon.\n# What a click has started goes on, such as a browser.\n"
                   "KillMode=process\n")
-
-_GOES_ON = ("# Where the memory runs out and Linux ends one of its programs, the others go on.\n"
-            "OOMPolicy=continue\n")
-"""What the units of the server and of the recorder hold about that: systemd ends the whole unit then
-unless it is told otherwise, and with the server or the recorder everything that they do."""
 
 _WAITS_LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
 """What the server's unit holds beside `RestartSec=`: systemd waits longer after each failure,
@@ -819,13 +818,13 @@ class _Systemd:
 
     def text(self) -> str:
         if self.role == "server":
-            more = _WAITS_LONGER + _GOES_ON + _ENDS
+            more = _WAITS_LONGER + _ENDS
         elif self.role == "icon":
             more = _ENDS_ITS_FACE
         else:
             from jobos.client.recorder import supervisor
 
-            more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED) + _GOES_ON + _ENDS
+            more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED) + _ENDS
         return _UNIT.format(
             noun=_NOUN[self.role], stop=STOP_SECONDS, more=more,
             command=" ".join(_systemd_word(word) for word in self.words()))

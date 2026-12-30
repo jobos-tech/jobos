@@ -1236,7 +1236,8 @@ def transcribed(server: Server, identifier: str, so_far: bool = False,
         return found        # `said_until` comes to an asker with `so_far` alone
     if stands != "ready":
         raise No({
-            "waiting": "The transcript of this meeting is not made yet. The JobOS server "
+            "waiting": f"The transcript of this meeting is not made yet. {reason}" if reason else
+                       "The transcript of this meeting is not made yet. The JobOS server "
                        "makes it; ask again in a few minutes.",
             "running": "The transcript of this meeting is being made. Ask again in a few "
                        "minutes.",

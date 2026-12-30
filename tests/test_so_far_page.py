@@ -581,6 +581,8 @@ class Newest(Call):
     /* Another pairing of the same computer has a meeting at that moment. */
     await call("beside");
     seen.beside = await later();
+    await call("short");
+    seen.short = await later();
     await call("alone");
     seen.alone = await later();
     /* The mark goes, and the end of the call with it to where it was heard last. */
@@ -604,7 +606,13 @@ class Newest(Call):
             {"start": BEGAN + P, "end": BEGAN + 2 * P, "sound": "2" * 64, "open": False}])
 
     @classmethod
+    def short(cls):
+        """The computer of the server has too little free memory for the recognizer."""
+        cls.store.heard.hold("The server goes on when there is more memory.")
+
+    @classmethod
     def alone(cls):
+        cls.store.heard.hold(None)
         cls.store.set_meetings("acme", cls.again, BEGAN + P, [])
 
     def test_the_words_of_the_call_are_there_without_a_click(self):
@@ -620,6 +628,10 @@ class Newest(Call):
         self.assertEqual((beside["heard"], beside["lines"]),
                          ("This meeting has no words yet: waiting for its transcript.", []))
         self.assertEqual(alone["lines"], self.seen["opened"]["lines"])
+
+    def test_a_meeting_that_waits_for_more_than_its_turn_says_for_what(self):
+        self.assertEqual(self.seen["short"]["heard"], "This meeting has no words yet: waiting for "
+                         "its transcript: The server goes on when there is more memory.")
 
     def test_a_meeting_that_is_over_holds_no_moment_after_its_end(self):
         self.assertEqual(self.call("over")[0], self.spans("12:00", "12:05"))

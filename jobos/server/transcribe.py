@@ -94,6 +94,12 @@ WATCH_SECONDS = 1.0
 """How long the child waits on Windows before it asks again whether the server still holds
 the other end of its standard input."""
 
+CALLS = "calls"
+"""The name of this pass in `memory.Room`."""
+
+WRITING = "writing a recording down"
+"""What it does, in the sentence that says that it waits for memory."""
+
 GIVEN_UP = "given up, because it was replaced, deleted or asked for anew"
 """What the log says of a segment whose words nobody wants any more."""
 
@@ -542,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
         outcome = {"ok": True}
     except (Failure, engines.EngineError) as error:
         outcome = {"error": str(error)}
+    except memory.Short:
+        return memory.SHORT
     except Exception as error:
         traceback.print_exc()
         outcome = {"error": f"The transcription failed: {type(error).__name__}: {error}."}
@@ -622,6 +630,11 @@ class Maker:
     `transcribe.during_calls` off, none is started beside a call, and one that runs when a call
     begins is ended and its segment waits again.
 
+    `room` is the memory that this shares with the pass that reads the screens. While what a child
+    needs of it is not free none is started, and after Linux has ended one for want of memory none
+    for `memory.AFTER` seconds. That is no failure: the segment waits again, and the records have
+    the sentence that says why (`hearing.Heard.hold`).
+
     The server's log has a line when a segment is begun, and one when it is done, has failed, or is
     given up with its child. The lines name the meeting and the segment and hold nothing of what
     was said.
@@ -632,12 +645,17 @@ class Maker:
     """
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
-                 settings: dict | None = None, called: Callable[[], bool] = lambda: False):
+                 settings: dict | None = None, called: Callable[[], bool] = lambda: False,
+                 room: memory.Room | None = None):
         self.store = store
         self.archive = archive
         self.state = Path(state)
         self.settings = settings or {}
         self.called = called
+        self.room = room or memory.Room()
+        # Before this moment the memory is not looked at again, and no child is started.
+        self._next = float("-inf")
+        self._held: str | None = None       # why, as the records have it
         self.during_calls = engines.options(self.settings).get("during_calls", True)
         self.child: subprocess.Popen | None = None
         # The segment that it hears, as `hearing.Heard.due` gave it.
@@ -671,18 +689,42 @@ class Maker:
         waits, if there is an engine to hear it with."""
         free = self.child is None or self._look_after()
         self._write_whole()
-        if not free or engines.choose(self.settings)[0] is None:
+        engine = engines.choose(self.settings)[0]
+        if not free or engine is None or time.monotonic() < self._next:
             return
         called = self.called()
         if called and not self.during_calls:
             return
         fourth = self._new_ones + 1 >= OLD_ONES
         due = self.store.heard.due(old_first=fourth)
+        if self._is_held(due):
+            return
         if due is not None:
             self._new_ones = self._new_ones + 1 if due["new"] else 0
             self._gives_way = not (due["new"] or fourth or due["gave_way"])
             self.store.heard.begin(due)
             self._start(due, threads(called))
+
+    def _is_held(self, due: dict | None) -> bool:
+        """Whether the segment that is `due` has to wait for memory. Where it has not, what its
+        child needs is held for it, and nothing is said of a wait any more."""
+        free = None if due is None else self.room.takes(CALLS, engines.NEED)
+        self._hold(None if free is None else memory.waits(WRITING, engines.NEED, free),
+                   memory.LOOK)
+        return free is not None
+
+    def _hold(self, sentence: str | None, seconds: float = 0) -> None:
+        """Start no child for so many seconds, for the reason that `sentence` gives, or have it said
+        with None that nothing waits for memory. The log has a reason once, also where it comes with
+        other numbers."""
+        if sentence is not None:
+            self._next = time.monotonic() + seconds
+        if sentence != self._held:
+            said = re.sub(r"\d", "", self._held or "")
+            if sentence is not None and re.sub(r"\d", "", sentence) != said:
+                log.warning("what is said in calls is not written down now: %s", sentence)
+            self.store.heard.hold(sentence)
+            self._held = sentence
 
     def end(self) -> None:
         """End the child that runs. Its segment waits again."""
@@ -836,6 +878,7 @@ class Maker:
             self._output = open(self.output, "wb")
             self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=self._output,
                                           stderr=subprocess.STDOUT, env=environment, **more)
+            self.room.began(CALLS, self.child.pid)
         except OSError as error:
             self._failed(f"The transcription could not be started: {error}.")
             self._clear()
@@ -879,6 +922,9 @@ class Maker:
         if status == 0 and outcome.get("ok") and words is not None:
             self._say(f"made in {int(time.monotonic() - self.started)} s"
                       if self.store.heard.write(self.file, words) else GIVEN_UP)
+        elif not outcome and memory.was_ended(status):
+            self._say("ended by Linux, because the memory ran out; it waits again", logging.WARNING)
+            self._hold(memory.waits(WRITING, engines.NEED), memory.AFTER)
         else:
             self._failed(str(outcome.get("error") or (
                 f"The transcription ended with status {status}; what it said is in "
@@ -931,6 +977,7 @@ class Maker:
             self._output.close()
         self._remove_work(self.file["client"], self.file["name"])
         self.child = self.file = self._output = None
+        self.room.gives_back(CALLS)
         self.store.heard.rest()
 
 

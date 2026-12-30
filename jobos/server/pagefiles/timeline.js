@@ -1548,7 +1548,7 @@ async function hear(meeting, again = false) {
   } else {
     spelled([]);
     heard.textContent = "This meeting has no " +
-      (coming ? "words yet: " + STANDS[own.transcript] + "."
+      (coming ? "words yet: " + STANDS[own.transcript] + (own.reason ? ": " + own.reason : ".")
         : "transcript" + (own.reason ? ": " + own.reason : "."));
   }
   if (state.at !== null) {

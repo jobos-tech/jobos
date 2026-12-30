@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (asking, deletion, downloads, engines, meetings, page, passes, play,
-                          present, reads, retention, text_pass, transcribe, usage)
+from jobos.server import (asking, deletion, downloads, engines, meetings, memory, page, passes,
+                          play, present, reads, retention, text_pass, transcribe, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -433,13 +433,14 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # The engine that the settings choose is asked for now, so that one that is broken
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)
+    room = memory.Room()
     maker = transcribe.Maker(store, service.archive, dirs.state, configured,
-                             lambda: transcribe.in_a_call(store, dirs))
+                             lambda: transcribe.in_a_call(store, dirs), room)
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
     service.sound_arrived = finder.wake
     # The pictures that a server which was ended in the middle of a recording left go now, also
     # where this one reads none.
-    reader = text_pass.Pass(store, service.archive, dirs.state, configured)
+    reader = text_pass.Pass(store, service.archive, dirs.state, configured, room=room)
     reader.begin()
     service.film_arrived = reader.wake
     service.present = present.Present(store, configured, dirs, reader, stop)

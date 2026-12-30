@@ -375,6 +375,9 @@ RestartSec=10
 # What a click has started goes on, such as a browser.
 KillMode=process
 TimeoutStopSec=60
+# Where the memory runs out and Linux ends one of the programs that this one has started, the
+# others go on.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target

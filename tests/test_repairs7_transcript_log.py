@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
-from jobos.server import transcribe
+from jobos.server import memory, transcribe
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -47,7 +47,9 @@ class TheLog(unittest.TestCase):
             self.store, Archive(self.tmp / "data"), self.tmp / "state",
             {"transcribe": {"engine": "command", "command": [sys.executable]}})
         self.now, self.children = 1000.0, []
-        for patch in (mock.patch.object(transcribe.subprocess, "Popen", self.start),
+        # The system does not tell of its memory, so an end by a signal is one like any other.
+        for patch in (mock.patch.object(memory, "INFO", self.tmp / "meminfo"),
+                      mock.patch.object(transcribe.subprocess, "Popen", self.start),
                       mock.patch.object(transcribe.Maker, "_stop", self.stop),
                       mock.patch.object(transcribe.time, "monotonic", lambda: self.now)):
             patch.start()

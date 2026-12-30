@@ -442,17 +442,19 @@ def given(store: Store, meeting: dict, missing: str | None = None, open: bool = 
 
     # The records lie in the server's data directory (`run.store_path`).
     return {**shown(told(store, meeting), missing, open,
-                    store.heard.said_until(meeting) if open else None),
+                    store.heard.said_until(meeting) if open else None, store.heard.held()),
             "wording": transcribe.wording(store, store.path.parent, meeting, open)}
 
 
 def shown(meeting: dict, missing: str | None = None, open: bool = False,
-          said_until: int | None = None) -> dict:
+          said_until: int | None = None, held: str | None = None) -> dict:
     """A meeting as the commands and the owner's addresses give it.
 
     `transcript` says where its transcript stands: `ready`, `waiting`, `running`, `failed`
     with the `reason`, or `unavailable` for a meeting that waits while no transcript can be
-    made. Its reason is then `missing`, the sentence that says what recognition lacks.
+    made. Its reason is then `missing`, the sentence that says what recognition lacks. One that is
+    `waiting` has a reason as well where something beside its turn keeps it waiting for now, such as
+    the memory of the computer: the sentence `held` (`hearing.Heard.held`).
     `input` is the hash of the sound the meeting is made of now (see `found`). A transcript
     that is ready was made from exactly that, so whoever keeps something that was derived
     from a transcript can tell by it whether the transcript is still the same one.
@@ -466,8 +468,8 @@ def shown(meeting: dict, missing: str | None = None, open: bool = False,
     going = bool(meeting.get("open"))
     if going and not open:
         state, reason = "waiting", None
-    if state == "waiting" and missing:
-        state, reason = "unavailable", missing
+    if state == "waiting":
+        state, reason = ("unavailable", missing) if missing else ("waiting", held)
     return {"id": meeting["id"], "client": meeting["client"], "start": meeting["start"],
             "end": meeting["end"], "long": meeting["end"] - meeting["start"] > LONG,
             "transcript": state, "reason": reason, "input": meeting["sound"],
