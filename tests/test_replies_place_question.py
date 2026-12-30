@@ -22,7 +22,7 @@ it, change it, and send it yourself. JobOS sends nothing.
 
 For this your agent reads what is asked of you, what was said around it, and what it finds in the
 recordings of acme. All that goes to OpenAI (gpt-6.2-sol), as in your chats with it. It looks 20
-times a day at the most. With a key, a full day costs 70 cents to 1.10 dollars with a usual model.
+times a day at the most. With a key, a full day costs 50 cents to 1.10 dollars with a usual model.
 On a plan it counts on the plan's limit.
 
 Where do you want to read it? Take a place that nobody else reads.

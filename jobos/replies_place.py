@@ -26,14 +26,15 @@ OFFERED = False
 LOOKS = job_settings.LOOKS
 """How often a day an agent looks at the messages of a job, unless its settings say otherwise."""
 
-COSTS = "With a key, a full day costs 70 cents to 1.10 dollars with a usual model."
-"""Reckoned for a day of 18 looks, and not measured: ten replies, two of them written again after a
-word of the person, one message that needs something first, one that asks for something to be done,
-and four that need no reply. Such a day reads 2.56 million characters, 0.7 million of them for the
+COSTS = "With a key, a full day costs 50 cents to 1.10 dollars with a usual model."
+"""For a day of 18 looks: ten replies, two of them written again after a word of the person, one
+message that needs something first, one that asks for something to be done, and four that need no
+reply. In a trial with OpenAI's `gpt-6.2-sol` and short chats a reply took 2.9 cents and a look that
+found none to be needed 2.2, which makes 49 cents. The other end is reckoned for long chats and the
+prices of a dearer model. Such a day reads 2.56 million characters, 0.7 million of them for the
 first time and the others from the provider's cache, and writes 46,000. With 3.6 characters to a
-token that is 67 cents at the prices of OpenAI's `gpt-6.2-sol`, which are for a million tokens 0.10
-dollars from the cache, 2.50 written to it and 10 answered. It is 1.08 dollars at 0.30, 3.75 and
-15."""
+token that is 1.08 dollars, at 0.30 dollars for a million tokens from the cache, 3.75 for as many
+written to it and 15 answered."""
 
 PLATFORMS = {"whatsapp": "WhatsApp", "whatsapp_cloud": "WhatsApp"}
 """The platforms whose name is not the word that Hermes has for them, with a capital."""

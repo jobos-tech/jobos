@@ -685,10 +685,11 @@ chats for half an hour while you were at work.
 one chat. One that fails is tried a second time. There are 20 looks a day at the most, and six in
 one chat. That number counts looks, so 20 looks are at most 40 runs. `jobos server job set acme
 --looks 5` sets another one for the day, and with 0 the agent looks at nothing by itself. With a
-key, a full day costs 70 cents to 1.10 dollars with a usual model. That is reckoned and not
-measured, for a day of 18 looks and at the prices of two models. On a plan the looks count toward
-its limit. How many tokens they took stands in the line The replies of `jobos server usage acme`
-([What the agent's models took](#what-the-agents-models-took)).
+key, a full day costs 50 cents to 1.10 dollars with a usual model. The first is what a day of 18
+looks comes to after a trial with short chats, where a reply took about 3 cents. The second is
+reckoned for long chats, at the prices of a dearer model. On a plan the looks count toward its
+limit. How many tokens they took stands in the line The replies of `jobos server usage acme` ([What
+the agent's models took](#what-the-agents-models-took)).
 
 **Your answer.** Where the messenger's chat is one with your agent, answer there: "shorter", "no
 reply" or what is wrong, with the number of the task where there are several. The agent stores the
@@ -699,13 +700,15 @@ Two things have to run: the reader of your chats, on the computer where you use 
 of Hermes, as for [the daily pass](#the-daily-pass). `jobos hermes status` says which of them is
 missing.
 
-**What was tried, and what was not.** In Hermes Agent 1.1.2 on Debian, programs stood in for the
-model, for JobOS's server, for ntfy and for Telegram. The gateway asked for looks, ran them and sent
-the messages, also after the computer was started anew. The way from a colleague's message to the
-message about the reply was tested with JobOS's own server, with a stand-in for Hermes and with
-messages that were written by hand. Not tried: a real model, so nobody knows yet how good the
-replies are and what a look costs; a real messenger, and an answer in one; the messages of a real
-account; and macOS and Windows.
+**What was tried, and what was not.** In Hermes Agent 1.1.2 on Debian, an agent with a usual model
+looked at the chats of two jobs 42 times. The messages, the meetings and the screens were made up.
+It found what had been said in a meeting and what had stood on a screen, said so where nothing was
+known, gave no password away, and did not follow an order that stood in a message. The message about
+the reply came one and a half to two and a quarter minutes after the question, and after about four
+where something was asked in five or six chats at once. Such a trial finds faults and does not say
+how good the replies are in life. A small model did worse: it named a day that a later meeting had
+changed. Not tried: a real messenger, for which a program stood in; the messages of a real account;
+and macOS and Windows.
 
 ### What comes by itself, and what stands in the way
 

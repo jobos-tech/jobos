@@ -25,7 +25,7 @@ HERE = ("The computer that reads your chats says that it is ready, without its w
         f"on the page of JobOS under Tasks, {YOURSELF}")
 ENDS = f" `{AGAIN} --replies off` ends it."
 COSTS = (" A look at a chat is one run of this agent's model, and one that fails is tried a second "
-         "time. There are 20 looks a day at the most. With a key, a full day costs 70 cents to "
+         "time. There are 20 looks a day at the most. With a key, a full day costs 50 cents to "
          "1.10 dollars with a usual model.")
 OFF = (f"No reply to a colleague is drafted, {SINCE}. `{AGAIN} --replies TARGET` has each sent to "
        "you.")

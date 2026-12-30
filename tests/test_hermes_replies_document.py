@@ -68,7 +68,8 @@ class TheGuide(Case):
                   "one chat. One that fails is tried a second time.", counted,
                   "`jobos server job set acme --looks 5`",
                   "with 0 the agent looks at nothing by itself",
-                  replies_place.COSTS, "That is reckoned and not measured",
+                  replies_place.COSTS, "a trial with short chats, where a reply took about 3 cents",
+                  "The second is reckoned for long chats",
                   f"in the line {usage.WHAT['replies'][0]}")
         [manifest] = [line for line in read("jobos/hermes_plugin/plugin.yaml").splitlines()
                       if "the replies that the person owes" in line]
@@ -104,8 +105,9 @@ class TheGuide(Case):
                   f"place of the last {NUMBERS[many[0]]}")
 
     def test_what_nobody_has_tried_is_said(self):
-        self.says(self.told, "Not tried: a real model", "a real messenger",
-                  "the messages of a real account", "macOS and Windows")
+        self.says(self.told, "does not say how good the replies are in life",
+                  "Not tried: a real messenger", "the messages of a real account",
+                  "macOS and Windows")
 
     def test_the_other_section_no_longer_says_that_nothing_asks_for_a_draft(self):
         text = part(PAGE, "### A reply to a colleague")
