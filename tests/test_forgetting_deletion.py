@@ -192,6 +192,17 @@ class WhatGoesWithIt(Case):
         self.assertEqual([(self.of(one)["state"], self.of(one)["what"])
                           for one in (self.asked, part, sibling)], [("yours", "")] * 3)
 
+    def test_a_reply_to_several_stays_where_none_of_them_rests_on_what_goes(self):
+        part, another = self.task(2), self.task(3)
+        self.reply(part, self.kept, text="An earlier one.")
+        self.reply(self.asked, self.kept, text="For both.")
+        self.says(part, "ready", part_of=self.asked, what="Whether the returns count")
+        self.reply(another, self.lost)
+        gone = self.gone(self.meeting, 701)
+        self.assertEqual((gone["replies"], gone["plan"]["replies"]["of"]), (1, [another]))
+        self.assertEqual((self.texts(part), self.texts(self.asked), self.of(part)["what"]),
+                         (["An earlier one."], ["For both."], "Whether the returns count"))
+
     def test_a_reply_that_was_sent_stays_sent(self):
         self.now = (SINCE + 60_000) / 1000
         self.reply(self.asked, self.lost, text="It did, all of the returns of March.")
