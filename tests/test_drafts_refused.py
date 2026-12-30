@@ -354,6 +354,16 @@ class WhatIsStored(RepliesCase):
             self.assertEqual(str(refused), "The reply holds what looks like a password or a key.")
             self.assertNotIn("AKIA", str(refused))
 
+    def test_so_is_one_that_holds_the_value_of_a_secret_variable_of_the_job(self):
+        """Which looks like nothing that is secret, so only the job can tell."""
+        task = self.filed()
+        self.store.pair(self.store.invite("acme"), "studio", "linux")
+        for job, value in (("acme", "north-shelves-2"), ("globex", "south-shelves-3")):
+            self.store.variables.set(job, "default", "SHOP_PASSWORD", "page", 0, value)
+        refused = self.refused(400, "secret", self.settle, task, text="It is north-shelves-2.")
+        self.assertNotIn("north", str(refused))
+        self.settle(task, text="It is south-shelves-3.")
+
     def test_the_day_by_which_is_one_from_yesterday_to_a_year_ahead(self):
         task = self.filed()     # on 2026-12-24
         self.assertEqual(str(clock.of(self.store, "acme").date(self.clock.now)), "2026-12-24")

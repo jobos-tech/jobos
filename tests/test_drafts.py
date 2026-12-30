@@ -2,6 +2,7 @@
 on, and who may store which."""
 
 import contextlib
+import json
 import unittest
 from unittest import mock
 
@@ -515,7 +516,10 @@ class ForAChat(RepliesCase):
         self.assertEqual(given["stands"], {
             "state": "ready", "why": None, "who": "you", "whom": "", "what": "whether it does",
             "missing": "", "to_do": "send the list", "by": None, "rests_on": []})
-        self.assertEqual((given["drafts"], given["word"]), (whole["drafts"], None))
+        [draft] = whole["drafts"]
+        self.assertEqual((given["rests_on"], given["word"]), (draft.pop("rests_on"), None))
+        self.assertEqual((given["drafts"], given["rests_on"][0]["quote"]),
+                         ([draft], IN_THE_CHAT["quote"]))
         self.assertEqual([one["text"] for one in given["tasks"]], [ASKED])
         self.assertRegex(given["seen"], r"\A1798000000005\.[0-9a-f]{12}\Z")
 
@@ -530,8 +534,31 @@ class ForAChat(RepliesCase):
         self.settle(task)
         self.settle(task, outcome="missing", text="The date.")
         given = self.for_chat(task)
-        self.assertEqual((given["drafts"], given["word"], given["stands"]["missing"]),
-                         ([], None, "The date."))
+        self.assertEqual((given["drafts"], given["rests_on"], given["word"],
+                          given["stands"]["missing"]), ([], [], None, "The date."))
+
+    def test_all_of_it_has_the_characters_that_an_answer_may_have(self):
+        """The replies that are there come first, with a part of each passage, and what was said in
+        the chat has the room that is left."""
+        talk = ("The count of the shelves goes on. " * 40).strip()
+        self.deliver(*(said(number, f"{number}. {talk}") for number in range(1, 21)))
+        task = self.tasks.tasks("acme")[0]["id"]
+        rests_on = [{"from": "chat", "quote": talk[:480]}] * 8
+        for more in ({"what": "whether it goes on"}, {}):   # which still rests on the first ones
+            self.settle(task, outcome="to_do", to_do="send the list", rests_on=rests_on, **more)
+        texts = [f"{label}: {talk}" for label in ("First", "Second", "Third")]
+        self.settle(task, rests_on=rests_on, choices=[
+            {"label": f"Choice {number}", "text": text} for number, text in enumerate(texts)])
+        given = self.for_chat(task)
+        size = len(json.dumps(given, ensure_ascii=False))
+        self.assertTrue(rests.MOST - 2000 < size <= rests.MOST, size)
+        self.assertEqual([one["text"] for one in given["drafts"]], texts)
+        for things, numbers in ((given["rests_on"], range(1, 9)),
+                                (given["stands"]["rests_on"], range(9, 17))):
+            self.assertEqual([(one["number"], len(one["quote"])) for one in things],
+                             [(number, 200) for number in numbers])
+        self.assertEqual(given["tasks"][0]["number"], task)
+        self.assertTrue(given["said"])
 
     def test_the_last_word_on_a_reply_is_given_until_another_one_has_come(self):
         task = self.filed()

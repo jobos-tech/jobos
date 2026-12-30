@@ -54,6 +54,10 @@ known for one, and `why` the reason for which none is needed."""
 CHOICES, RESTS = 3, 8
 """How many replies one result may have to choose from, and how many things it may rest on."""
 
+QUOTED = 200
+"""How many characters of a passage an agent in a chat is given with a reply that is there. All of
+it is with the task."""
+
 NAME = 80
 """How many characters the name of somebody may have for whom the person waits."""
 
@@ -441,7 +445,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
         rows = rests.look_up(store, root, job, tasks._task(first), asked["rests_on"], by) \
             if asked["rests_on"] else []
         _measured(asked)
-        if any(map(rests.holds_a_secret, (text for one in asked["replies"] for text in one))):
+        known = rests.secrets(store, job)
+        if any(rests.holds_a_secret(text, known) for one in asked["replies"] for text in one):
             raise Refused(400, "secret", "The reply holds what looks like a password or a key.")
         day = _day(asked["by"], by.date(now))
         texts = _told(store, job, first["id"], rows) if asked["replies"] else []
@@ -621,12 +626,15 @@ def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
     - `stands`, where the task stands: its `state`, `why`, `who` has it and `whom` the person waits
       for, `what` is asked, what is `missing` and `to_do`, `by` which day, and in `rests_on` what
       the last two rest on;
-    - `drafts`, the replies that await the person, as `of` gives them;
+    - `drafts`, the replies that await the person, as `of` gives them but for `rests_on`;
+    - `rests_on`, what these rest on, which is the same for all of them;
     - `word`, where the person sent the last reply back and none has come since: what they said, and
       that reply, `{"word", "text"}`, else None;
     - `seen`, which goes back with the reply (`seen`).
 
-    A task that is part of another one is given as that one, with all that belongs to it.
+    A task that is part of another one is given as that one, with all that belongs to it. The whole
+    answer has `rests.MOST` characters. These five come first, with `QUOTED` characters of a
+    passage, and what `rests.given` gives has the room that is left.
     """
     kept = store.tasks
     with store.transaction() as db:
@@ -639,9 +647,19 @@ def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
     replies = whole["drafts"]
     last = [one for one in replies if one["round"] == replies[-1]["round"] and one["back"]]
     numbers = [whole["id"], *(part["id"] for part in whole["parts"])]
-    return {**rests.given(store, root, job, numbers, by),
-            "stands": {key: whole[key] for key in ("state", "why", "who", "whom", "what", "missing",
-                                                   "to_do", "by", "rests_on")},
-            "drafts": [one for one in replies if one["state"] == "ready"],
-            "word": {"word": last[0]["back"]["word"], "text": last[0]["text"]} if last else None,
-            "seen": was}
+    ready = [one for one in replies if one["state"] == "ready"]
+    stands = {key: whole[key] for key in ("state", "why", "who", "whom", "what", "missing", "to_do",
+                                          "by")}
+    own = {"stands": {**stands, "rests_on": _in_part(whole["rests_on"])},
+           "drafts": [{key: one[key] for key in one if key != "rests_on"} for one in ready],
+           "rests_on": _in_part(ready[0]["rests_on"]) if ready else [],
+           "word": {"word": last[0]["back"]["word"], "text": last[0]["text"]} if last else None,
+           "seen": was}
+    room = rests.MOST - rests._size(own)
+    return {**rests.given(store, root, job, numbers, by, room), **own}
+
+
+def _in_part(things: list[dict]) -> list[dict]:
+    """The newest of the things that something rests on, as many as one result can name, each with
+    the beginning of its passage."""
+    return [{**one, "quote": rests._cut(one["quote"], QUOTED)} for one in things[-RESTS:]]

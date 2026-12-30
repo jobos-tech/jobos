@@ -52,7 +52,9 @@ class Storing(RequestsCase):
                           [one["quote"] for one in draft["rests_on"]]),
                          ("ready", "send the list", REPLY, "chat",
                           ["the count of the north shelves"]))
-        self.assertEqual(self.for_chat(task)["drafts"], [draft])
+        given = self.for_chat(task)
+        self.assertEqual(given["rests_on"], draft.pop("rests_on"))
+        self.assertEqual(given["drafts"], [draft])
 
     def test_a_refusal_has_its_status_its_word_its_sentence_and_what_it_carries(self):
         task = self.filed(text=ASKED)

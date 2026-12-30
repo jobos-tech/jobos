@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import clock, drafts, forgetting, rests
+from jobos.server import clock, drafts, forgetting
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 from tests import replies_stand_in
@@ -18,13 +18,11 @@ TABLES = ("tasks", "drafts", "draft_sources", "changes")
 
 
 def with_the_others(case):
-    """Put stand-ins into the place of what the replies need and this JobOS does not have."""
-    for module, name in ((rests, "loose"), (rests, "holds_a_secret"), (rests, "given"),
-                         (forgetting, "forget")):
-        if not hasattr(module, name):
-            patch = mock.patch.object(module, name, getattr(replies_stand_in, name), create=True)
-            patch.start()
-            case.addCleanup(patch.stop)
+    """Put a stand-in into the place of what the replies need and this JobOS does not have."""
+    if not hasattr(forgetting, "forget"):
+        patch = mock.patch.object(forgetting, "forget", replies_stand_in.forget, create=True)
+        patch.start()
+        case.addCleanup(patch.stop)
 
 
 class RepliesCase(unittest.TestCase):
