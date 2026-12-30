@@ -370,6 +370,14 @@ class ReadInADay(Shown):
             "Chats: 1 of two people, 0 groups, 0 of meetings, 0 not known.",
             "From the sending to the reading: half within 1 second, nine of ten within 1."])
 
+    def test_messages_that_show_no_words_are_said_where_there_are_some(self):
+        self.deliver(read(said(5, ""), said(6, MOVES), said(7, "")))
+        read_, *_ = self.numbers()
+        self.assertEqual(
+            read_, "Read in 24 hours: 1 message, 0 of them yours. 0 mention somebody, 0 of them "
+                   "you. 0 deleted. 2 showed no words, such as a GIF or the card of an app: look "
+                   "into the chat.")
+
     def test_what_was_read_longer_ago_is_not_counted(self):
         self.deliver(read(said(5)))
         self.clock.now += 24 * 3600

@@ -345,7 +345,9 @@ def _say_counted(counted: dict) -> None:
     kinds = counted["kinds"]
     _say(f"Read in 24 hours: {many(counted['messages'], 'message', 'messages')}, "
          f"{counted['own']} of them yours. {many(counted['mentions'], 'mentions', 'mention')} "
-         f"somebody, {counted['named']} of them you. {counted['gone']} deleted.")
+         f"somebody, {counted['named']} of them you. {counted['gone']} deleted."
+         + (f" {counted['wordless']} showed no words, such as a GIF or the card of an app: look "
+            "into the chat." if counted["wordless"] else ""))
     _say(f"Chats: {kinds['two']} of two people, {many(kinds['group'], 'group', 'groups')}, "
          f"{kinds['meeting']} of meetings, {kinds['']} not known.")
     if counted["read_after"]:

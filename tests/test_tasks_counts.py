@@ -7,7 +7,7 @@ from tests import test_server_tasks_api as served
 from tests.test_server_tasks import CHAT, OTHER_CHAT, listed, own, read, said
 from tests.test_tasks_own_words import COUNT, DAY, INVOICE, WritingCase
 
-NONE = {"messages": 0, "own": 0, "mentions": 0, "named": 0, "gone": 0,
+NONE = {"messages": 0, "own": 0, "mentions": 0, "named": 0, "gone": 0, "wordless": 0,
         "kinds": {"two": 0, "group": 0, "meeting": 0, "": 0}, "read_after": []}
 
 
@@ -66,7 +66,7 @@ class Counted(WritingCase):
         counted = self.counted()
         self.assertEqual({key: counted[key] for key in NONE if key != "read_after"},
                          {"messages": 5, "own": 1, "mentions": 3, "named": 1, "gone": 1,
-                          "kinds": {"two": 0, "group": 1, "meeting": 0, "": 1}},
+                          "wordless": 0, "kinds": {"two": 0, "group": 1, "meeting": 0, "": 1}},
                          "a chat that had no turn is not counted, nor a row without words")
 
     def test_what_was_sent_or_read_before_is_not_counted(self):
@@ -74,6 +74,39 @@ class Counted(WritingCase):
         self.deliver(read({**said(5, "", author=""), "gone": True}))
         self.since += 3600
         self.assertEqual(self.counted(), NONE)
+
+    def test_a_message_that_shows_no_words_is_counted_once_it_is_five_minutes_old(self):
+        """Until then the page can still be drawing it. One of his own, one that was there before
+        the reader and one whose author is not seen either are none."""
+        self.deliver(read(said(5, ""), own(6, ""), said(7, "", context=True),
+                          said(8, "", author=" "), said(9, COUNT)))
+        self.clock.now = self.since + 300
+        self.assertEqual(self.counted()["wordless"], 0)
+        self.clock.now += 1
+        self.assertEqual((self.counted()["wordless"], self.counted()["messages"]), (1, 1))
+        self.assertEqual(self.counted("globex")["wordless"], 0)
+        self.since += 1
+        self.assertEqual(self.counted()["wordless"], 0, "it was sent before that")
+
+    def test_one_whose_words_come_later_is_a_message_like_any_other(self):
+        self.deliver(read(said(5, "")))
+        self.clock.now += 600
+        self.assertEqual(self.deliver(read(said(5, INVOICE)))["filed"], 1)
+        self.assertEqual((self.counted()["wordless"], self.counted()["messages"]), (0, 1))
+
+    def test_one_that_was_deleted_is_not_counted(self):
+        """Whether it was read before that or not. It closes no task, and is none of the messages
+        that were found deleted, because it was never one that was read."""
+        gone = {**said(5, "", author=""), "gone": True}
+        self.deliver(read(said(5, "")))
+        self.clock.now += 600
+        self.assertEqual(self.counted()["wordless"], 1)
+        for _ in range(2):
+            self.assertEqual(self.deliver(read(gone))["closed"], 0)
+            self.assertEqual((self.counted()["wordless"], self.counted()["gone"]), (0, 0))
+        self.assertEqual(self.deliver(read(said(5, INVOICE)))["filed"], 1, "its words came back")
+        self.deliver(read(gone, chat=OTHER_CHAT))
+        self.assertEqual((self.counted()["wordless"], self.counted()["gone"]), (0, 0))
 
     def test_how_long_it_took_from_the_sending_to_the_task(self):
         """Half of ten messages took five seconds at the most, and nine of them nine."""

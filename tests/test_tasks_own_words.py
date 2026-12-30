@@ -390,11 +390,13 @@ class ItsAuthorDeletedIt(WritingCase):
         self.assertEqual(self.stands(5), [("closed", "done")])
 
     def test_a_row_of_which_no_words_were_ever_read_waits_for_them(self):
+        """That it was deleted is kept, and goes when they come."""
         self.deliver(read(self.gone(5)))
         self.assertEqual(self.marked(5), (None, "", 1))
         self.deliver(read(self.gone(5)))
-        self.assertEqual(self.marked(5), (None, "", 1))
+        self.assertEqual(self.marked(5), (self.clock.now, "", 1))
         self.assertEqual(self.deliver(read(said(5, COUNT)))["filed"], 1)
+        self.assertEqual(self.marked(5), (None, COUNT, 0))
 
     def test_a_row_without_words_that_nobody_calls_deleted_changes_nothing(self):
         self.filed(5, COUNT)

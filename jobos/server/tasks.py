@@ -112,6 +112,10 @@ LOOKED_AT = 24 * 3600
 """For how many seconds a task that was set aside is among those of `answered`: the daily pass
 looks at each of them once."""
 
+DRAWN = 300
+"""A message whose words were not read this many seconds after it was sent shows none. Until then
+the page can still be drawing it."""
+
 CARD_LIMIT = 100
 """How many characters the id of a task's card may have. The list gives it with every task
 as well."""
@@ -877,9 +881,9 @@ class Tasks:
         message whole, or `context` where that message is no work: a stored row that waited
         takes everything from that read. `edited` where the words, the quote or the file
         names of a whole message differ from the stored ones: the message takes the new
-        ones. `gone` where the reader says for the first time that a message was deleted of
-        which the words are stored: they are kept, with the moment. Otherwise `same`: a read
-        that is not whole changes nothing else of a stored message, whole or not.
+        ones. `gone` where the reader says for the first time of a stored message that it was
+        deleted: the moment is kept, and so are the words where they had been read. Otherwise
+        `same`: a read that is not whole changes nothing else of a stored message, whole or not.
         """
         where = " WHERE job = ? AND source = ? AND conversation = ? AND id = ?"
         values = (*key, message["id"])
@@ -899,7 +903,7 @@ class Tasks:
                 return "waiting"
             return "context" if message["context"] else "new"
         if not whole:
-            if not message["gone"] or stored["waiting"] or stored["gone_at"] is not None:
+            if not message["gone"] or stored["gone_at"] is not None:
                 return "same"
             db.execute("UPDATE messages SET gone_at = ?" + where, (at, *values))
             return "gone"
@@ -1337,6 +1341,8 @@ class Tasks:
 
         `messages` were sent since then and read, `own` of them by the person. `mentions` of
         them mention somebody, and `named` of these the person. `gone` were found deleted.
+        `wordless` are the messages of somebody else that show no words, no quote, no file and no
+        picture although they are older than `DRAWN`: no task comes of them.
         `kinds` has how many of the conversations that had a turn are of two people, a group, of
         a meeting, or of a kind that the reader could not tell (""). `read_after` has the
         seconds from the sending of a message of somebody else to its task: half of them took
@@ -1349,7 +1355,14 @@ class Tasks:
                 "COUNT(named) AS mentions, COALESCE(SUM(named), 0) AS named FROM messages "
                 "WHERE job = ? AND waiting = 0 AND sent >= ?", (job, since * 1000))
             [gone] = self._all("SELECT COUNT(*) AS gone FROM messages WHERE job = ? "
-                               "AND gone_at >= ?", (job, since))
+                               "AND waiting = 0 AND gone_at >= ?", (job, since))
+            # A row without an author is none that a person can look for: it was deleted before it
+            # was read for the first time, or the page never drew it.
+            [bare] = self._all(
+                "SELECT COUNT(*) AS wordless FROM messages WHERE job = ? AND waiting = 1 "
+                "AND own = 0 AND context = 0 AND TRIM(author) != '' AND gone_at IS NULL "
+                "AND sent >= ? AND sent < ?",
+                (job, since * 1000, (self.clock() - DRAWN) * 1000))
             kinds = self._all("SELECT kind, COUNT(*) AS many FROM conversations WHERE job = ? "
                               "AND read_at >= ? GROUP BY kind", (job, since))
             filed = self._all(
@@ -1360,7 +1373,8 @@ class Tasks:
         held = {row["kind"]: row["many"] for row in kinds}
         # The server's clock can be behind that of the application.
         after = [max(0.0, round(row["after"], 3)) for row in filed]
-        return {**dict(said), **dict(gone), "kinds": {kind: held.get(kind, 0) for kind in KINDS},
+        return {**dict(said), **dict(gone), **dict(bare),
+                "kinds": {kind: held.get(kind, 0) for kind in KINDS},
                 "read_after": [after[-(-len(after) * tenths // 10) - 1] for tenths in (5, 9)]
                 if after else []}
 

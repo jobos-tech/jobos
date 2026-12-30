@@ -167,8 +167,9 @@ list goes aside like any other when you write there.
 After two days, what is set aside is closed. A message is closed at once when your answer quotes it
 and when its author deletes it.
 
-A message in which the reader finds no words, no quote, no file and no picture becomes no task, and
-nothing counts it. A GIF is such a message, and a voice message or the card of an app can be one.
+A message in which the reader finds no words, no quote, no file and no picture becomes no task. A
+GIF is such a message, and a voice message or the card of an app can be one. `jobos server reader`
+says how many there were ([How the reading goes](#how-the-reading-goes)).
 
 ### What counts in one chat
 
@@ -214,6 +215,10 @@ real account yet:
 - Half of the messages take more than two minutes: the reader does not keep up with your chats.
 - You deleted a message of yours, and none is deleted: the reader does not see it, and a question
   that its author took back stays on the list.
+- Behind the deleted ones stands `2 showed no words, such as a GIF or the card of an app: look into
+  the chat.` These are messages of others that are on no list. They are counted from five minutes
+  after they were sent, because the page can still be drawing them before that. A message whose
+  place in the chat shows nothing at all can be taken for a deleted one, and is not among them then.
 
 All four commands take `--json`. What a message says is printed as text and nothing
 else: control characters are written out, and quoted lines are indented deeper than any line of the
