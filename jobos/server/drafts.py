@@ -303,8 +303,11 @@ def _hold(store, db, job: str, asked: dict) -> list:
     behind them the one that is the same thing: the first two checks."""
     found = sorted((_found(store, job, number) for number in asked["tasks"]),
                    key=lambda task: (task["message"], task["id"]))
-    if asked["outcome"] in _JOINED and len({_place(task) for task in found}) > 1:
-        raise _bad("One result is for tasks of one chat, and these are of several")
+    if len({_place(task) for task in found}) > 1:
+        if asked["outcome"] in _JOINED:
+            raise _bad("One result is for tasks of one chat, and these are of several")
+        if any(thing.get("from") == "chat" for thing in asked["rests_on"]):
+            raise _bad("What rests on a chat is for tasks of that chat, and these are of several")
     if asked["same_as"] is not None:
         found.append(_found(store, job, asked["same_as"]))
     by_pass = asked["writer"] == "pass"
@@ -432,8 +435,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
       who could know it, and for `nothing` why none is needed, which can be left out. Two or three
       `choices`, each with a `label` and a `text`, stand in the place of the text of a reply;
     - `what` is asked, on one line;
-    - `rests_on`, what the reply rests on, or what is missing or to be done, each as
-      `rests.look_up` reads it;
+    - `rests_on`, what the reply rests on, or what is missing or to be done, or the reason, each as
+      `rests.look_up` reads it. What rests on a chat is for tasks of that chat alone;
     - `to_do`, what is left for the person to do, also beside a reply, and `by` which day. A result
       that does not name them leaves them as they are, and an empty text takes them away;
     - `waits_for`, whose answer the person waits for once a reply that asks is sent;

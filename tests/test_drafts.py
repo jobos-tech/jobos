@@ -321,6 +321,25 @@ class ForSeveral(RepliesCase):
         self.assertEqual([self.tasks.task("acme", one)["state"] for one in (first, other)],
                          ["closed"] * 2)
 
+    def test_what_rests_on_a_chat_is_for_tasks_of_that_chat(self):
+        """A reason with a quote from one chat would otherwise stand with a task of another one,
+        where nobody may know of it."""
+        first, second = self.filed(5), self.filed(7)
+        other = self.filed(6, chat=OTHER_CHAT)
+        note = self.store.notes.write("acme", {"kind": "fact", "title": "Counting",
+                                               "text": "The returns are counted apart."})[0]["id"]
+        from_a_note = {"from": "note", "id": note, "quote": "returns are counted apart"}
+        refused = self.refused(400, "bad_request", self.settle, first, other, outcome="nothing",
+                               text="It is counted.", rests_on=[from_a_note, IN_THE_CHAT])
+        self.assertEqual(str(refused), "What rests on a chat is for tasks of that chat, and these "
+                                       "are of several.")
+        for tasks, thing in (((first, second), IN_THE_CHAT), ((first, other), from_a_note)):
+            for task in tasks:
+                self.settle(task, outcome="open")
+            self.settle(*tasks, outcome="nothing", text="It is counted.", rests_on=[thing])
+            self.assertEqual([self.tasks.task("acme", task)["state"] for task in tasks],
+                             ["closed"] * 2)
+
 
 class WithoutAReply(RepliesCase):
     def stands(self, task):
