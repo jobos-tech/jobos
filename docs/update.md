@@ -22,7 +22,7 @@ JobOS 0.0.1 (4b066ec) is installed. The server and the recorder run and were sta
 Asking uv for the newest ...
 Installed: JobOS 0.0.1 (a27b6a9), in the place of 0.0.1 (4b066ec).
 The server and the recorder were started again from the installed JobOS (the recorder had stopped for 9 s, and the recording begins some seconds after its start).
-The Hermes agent at /home/you/.hermes has the plugin of this JobOS. A gateway that is running has it after `hermes -p default gateway restart`.
+The Hermes agent at /home/you/.hermes has the plugin of this JobOS. A gateway that is running has it after `hermes -p default gateway restart`. A chat that goes on keeps what it was told when it began, until you write `/new` in it.
 Up to date already: the systemd user unit jobos-server.service and the systemd user unit jobos-client.service.
 ```
 
@@ -65,10 +65,12 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   of it, is in [the application's README](../helpers/macos/README.md#the-signature).
 - Each Hermes agent that JobOS was installed for gets the plugin of the newer JobOS, and a gateway
   that is running has it once you have started it again ([Giving a Hermes agent the
-  recordings](agents.md#giving-a-hermes-agent-the-recordings)). Another agent that has the tools of `jobos
-  mcp` has the newer ones once it is started again. An entry that `jobos connect` made is written
-  anew where it does not start the installed JobOS any more, and the command names one that you have
-  changed yourself ([Giving another agent the
+  recordings](agents.md#giving-a-hermes-agent-the-recordings)). What the plugin tells an agent of
+  the job and of your replies is read when a chat begins. So a chat in your messenger that goes on
+  over the update keeps the older words: write `/new` there once. Another agent that has the tools
+  of `jobos mcp` has the newer ones once it is started again. An entry that `jobos connect` made is
+  written anew where it does not start the installed JobOS any more, and the command names one that
+  you have changed yourself ([Giving another agent the
   recordings](agents.md#giving-another-agent-the-recordings)).
 
 Where a step fails, the command says which and why and starts again what it can. It ends with status

@@ -156,7 +156,9 @@ class Refreshed(Agents):
         self.assertEqual(said, f"The Hermes agent at {self.named} has the plugin of this JobOS. "
                                "A gateway that is running has it after `hermes -p default "
                                "gateway restart`, or, where this agent has a gateway of its own, "
-                               "after `hermes -p acme-agent gateway restart`.")
+                               "after `hermes -p acme-agent gateway restart`. A chat that goes on "
+                               "keeps what it was told when it began, until you write `/new` in "
+                               "it.")
         self.assertEqual(self.known(), [agent])
 
     def test_the_default_agent_has_the_gateway_that_serves_every_agent(self):
@@ -167,7 +169,9 @@ class Refreshed(Agents):
             with self.subTest(name=name):
                 self.assertEqual(self.refresh(self.agent(profile=name)), (
                     f"The Hermes agent at {self.root} has the plugin of this JobOS. A gateway "
-                    "that is running has it after `hermes -p default gateway restart`."))
+                    "that is running has it after `hermes -p default gateway restart`. A chat "
+                    "that goes on keeps what it was told when it began, until you write `/new` in "
+                    "it."))
 
     def test_an_agent_whose_home_is_gone_is_taken_off_the_list_and_named(self):
         self.install("acme")

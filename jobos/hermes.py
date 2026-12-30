@@ -398,7 +398,8 @@ def refresh(dirs: paths.Dirs, agent: dict) -> str:
         return _gone(home)
     copy_plugin(home)
     return (f"The Hermes agent at {home} has the plugin of this JobOS. A gateway that is running "
-            f"has it after {gateway_restart(agent)}.")
+            f"has it after {gateway_restart(agent)}. A chat that goes on keeps what it was told "
+            "when it began, until you write `/new` in it.")
 
 
 class Removed(NamedTuple):
