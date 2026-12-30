@@ -301,9 +301,13 @@ class Plan:
     @property
     def other(self) -> str:
         """For whom this home stays with all that is in it, as the end of a sentence: the JobOS
-        that the entry of a role starts (`Role.other`). Empty where there is none."""
-        whose = dict.fromkeys(role.other for role in self.roles if role.other)
-        return f"the other JobOS, {_and(f'that of {python}' for python in whose)}" if whose else ""
+        that the entry of a role starts (`Role.other`), and the one that `jobos connect` has
+        entered into an AI agent (`connect.Entered.theirs`). Empty where there is none."""
+        whose: dict[Path, str] = {}     # by the directory: on Windows a role starts `pythonw.exe`
+        for python in (*(role.other for role in self.roles if role.other),
+                       *(entry.made["command"] for entry in self.entered.theirs)):
+            whose.setdefault(Path(python).parent, f"that of {python}")
+        return f"the other JobOS, {_and(whose.values())}" if whose else ""
 
     @property
     def waits(self) -> bool:
@@ -341,8 +345,9 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     pids = _own_pids(dirs, ring_, listed)
     roles = tuple(role for role in (_role(name, dirs, ring_, pids, listed) for name in _roles())
                   if role.runs is not False or role.entry or role.stays or role.other)
-    if any(role.other for role in roles):
-        return _plan_beside(dirs, settings, found, ring_, roles, pids, listed, typed)
+    entered = _entered(dirs)
+    if entered.theirs or any(role.other for role in roles):
+        return _plan_beside(dirs, settings, found, ring_, roles, entered, pids, listed, typed)
     known, (noted, unused) = pairing.load(dirs), _deletions(dirs)
     waiting = tuple(one for one in noted if one.request == deletions.WAITING)
     recorder = next((role for role in roles if role.name == "client" and role.runs is not False),
@@ -363,7 +368,6 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     in_agents = _not_taken_out(dirs, agents, sharing, again)
     theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
     go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
-    entered = _entered(dirs)
     since = _begins(dirs, known)
     unsent, earlier = _unsent(dirs, ring_, since)
     # Where no recorder runs, every recording has its end.
@@ -439,16 +443,15 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
 
 
 def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ...], ring_: Ring,
-                 roles: tuple[Role, ...], pids: frozenset[int], listed: list[Process] | None,
-                 typed: tuple[str, ...]) -> Plan:
+                 roles: tuple[Role, ...], entered: connect.Entered, pids: frozenset[int],
+                 listed: list[Process] | None, typed: tuple[str, ...]) -> Plan:
     """The plan for a home that is another JobOS's as well: the entry of one of its `roles` starts
-    that one (`Role.other`). The roles that are this one's go, with what starts them, and so do its
-    entries in AI agents and the tool. All that the two share is named as what stays: the role of
-    the other one, the home with the pairing and the data, the plugin in the Hermes agents, and what
-    every home shares."""
+    that one (`Role.other`), or one of those `entered` in AI agents does. The roles that are this
+    one's go, with what starts them, and so do its entries in AI agents and the tool. All that the
+    two share is named as what stays: the role of the other one, the home with the pairing and the
+    data, the plugin in the Hermes agents, and what every home shares."""
     known, on, agents = pairing.load(dirs), reader_run.switch(dirs).on, hermes.known_agents(dirs)
     tool, own = _tool(dirs, settings), [role for role in roles if not role.other]
-    entered = _entered(dirs)
     data, there = _data(found, ring_, None), [str(one) for one in dict.fromkeys(_three(dirs))
                                               if one.exists()]
     held = [*data, *(["the pairing"] if known else [])]

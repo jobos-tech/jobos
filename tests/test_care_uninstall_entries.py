@@ -51,6 +51,12 @@ class Entries(Ends):
                 "this JobOS did not make, or that was changed since. It is left alone. To take it "
                 f"out, take `jobos-acme` under `mcpServers` out of {self.home / FILES[agent]}.")
 
+    def all_stays(self):
+        """That the home stays for the other JobOS, with all that is in it."""
+        there = [str(one) for one in dict.fromkeys(uninstall._three(self.dirs)) if one.exists()]
+        return (f"This stays for the other JobOS, that of {THEIRS}: everything in "
+                f"{uninstall._and(there)}.")
+
     def list_stays(self):
         return (f"JobOS's list of its entries in AI agents stays in "
                 f"{connect.entries_file(self.dirs)}, for those that are still there.")
@@ -174,7 +180,7 @@ class Stays(Entries):
         status, out, _ = self.uninstall("--yes")
         plan, _, end = out.partition(BUT_THE_TOOL)
         self.assertIn(f"\n{said}\n", plan)
-        self.assertEqual(self.group(end.splitlines(), "Kept:"), [said, self.list_stays()])
+        self.assertEqual(self.group(end.splitlines(), "Kept:"), [said, self.all_stays()])
         self.assertEqual((status, self.became, file.read_bytes()), (0, TOOL, before))
         self.assertEqual([(one.agent, one.made["command"]) for one in connect.entries(self.dirs)],
                          [("cursor", THEIRS)])
@@ -183,9 +189,25 @@ class Stays(Entries):
         """It is the person's, and the other JobOS is to say so as well."""
         self.entered_by_another("cursor")
         self.changed()
-        self.assertEqual(self.group(self.ends(), "Kept:"),
-                         [self.of_the_person(), self.list_stays()])
+        _, out, _ = self.uninstall("--yes")
+        self.assertEqual(self.group(out.partition(BUT_THE_TOOL)[2].splitlines(), "Kept:"),
+                         [self.of_the_person(), self.all_stays()])
         self.assertEqual(self.became, TOOL)
+
+    def test_the_data_as_well_where_nothing_but_an_agent_starts_the_other_jobos(self):
+        """The agent of the other one goes on looking into the same recordings and records."""
+        self.server_is_here()
+        self.entry("server")
+        self.entered_by_another("cursor")
+        before = {path: path.read_bytes() for directory in uninstall._three(self.dirs)
+                  for path in directory.rglob("*") if path.is_file()}
+        self.assertIn(self.dirs.data / "server.db", before)
+        status, out, _ = self.uninstall("--yes", "--delete-data")
+        self.assertEqual((status, self.became), (0, TOOL))
+        self.assertIn("are not deleted, although `--delete-data` was typed, because the other "
+                      "JobOS uses them.", out)
+        self.assertIn("  what starts the server at login\n", out)
+        self.assertEqual({path: path.read_bytes() for path in before if path.exists()}, before)
 
     def test_one_that_another_jobos_takes_over_while_the_question_stands(self):
         """The plan was to take it out. What counts is what it starts when the yes has come."""

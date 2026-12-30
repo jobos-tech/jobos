@@ -20,7 +20,8 @@ no, with a yes and a no, and with two yeses. What it promises is held each time:
    every kind of thing that its yes deletes.
 
 In every second state `jobos connect` has entered a job into AI agents (`State.of_ai_agents`). What
-the five say of those entries stands in one place (`Promises.takes_out`).
+the five say of those entries stands in one place (`Promises.takes_out`). Where one of them starts
+another JobOS, the home is that one's too, and what they say of it is in `Promises.shares`.
 
 A state that breaks one of them prints its seed, the promise and what the state is. One alone:
 
@@ -295,6 +296,7 @@ class State:
         self.entries = {}       # how the entry of each AI agent stands, by the agent's word
         self.list_of_entries = Path("/")    # JobOS's, of what it has entered
         self.knows = False      # whether the command finds that list
+        self.is_shared = False  # whether it finds an entry there that starts another JobOS
         self.is_behind = False  # and whether a link is in its place, or in that of its directory
         self.shows = False      # whether an icon runs
         self.in_use = set()     # the files that the system does not remove
@@ -1259,6 +1261,7 @@ class State:
         assert not missing, missing
         self.is_behind = self.list_of_entries.is_symlink() or dirs.state.is_symlink()
         self.knows = self.list_of_entries.is_file() and not self.is_away(dirs.state)
+        self.is_shared = self.knows and "another's" in self.entries.values()
         self.above = {str(above) for path in self.what for above in Path(path).parents}
         return self
 
@@ -1331,18 +1334,24 @@ class Promises(Computer):
                 if state.silent and uninstall._stretch(state.silent, time.time()) in out:
                     broken.append(f"3: a deletion that was refused long ago is told of ({given})")
                 stops = self.refuses(state, status, out, err)
-                if stops or not self.asked or "Nothing of JobOS can be removed" in out:
+                if stops or not self.asked or re.search("Nothing of .*JobOS can be removed", out):
                     broken += [f"2: {path} is changed ({given})" for path in before | after
                                if before.get(path) != after.get(path)]
                     if not stops:
-                        broken += [f"{one} ({given})" for one in self.asks_nothing(status, out)]
+                        broken += [f"{one} ({given})"
+                                   for one in self.asks_nothing(state, status, out)]
                     continue
                 is_cut = "The command was ended before it was done." in out
-                for held in (self.stays, self.goes_on, self.serves_on, self.shows_on, self.is_said,
-                             self.is_named, self.takes_out) if not is_cut else (self.stays,):
+                promises = (self.shares, self.shows_on, self.takes_out) if state.is_shared else (
+                    self.stays, self.goes_on, self.serves_on, self.shows_on, self.is_said,
+                    self.is_named, self.takes_out)
+                for held in promises[:1] if is_cut else promises:
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
                 broken += [f"{one} ({given})" for one in self.commands(state, out)]
-                if given != "no" and state.seed > NO_CHANGE:
+                if state.is_shared:     # and nothing is asked of a home that stays as it was
+                    if given != "no" and POSIX:
+                        broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
+                elif given != "no" and state.seed > NO_CHANGE:
                     broken += [f"{one} ({given}, again)"
                                for one in self.goes_on_later(state, given, out)]
                 elif given == "yes, no" and state.seed > KEPT or (
@@ -1509,13 +1518,14 @@ class Promises(Computer):
             what == LINK and err.startswith(f"jobos: {path} cannot be used: ")
             for path, what in state.what.items())
 
-    def asks_nothing(self, status, out):
+    def asks_nothing(self, state, status, out):
         """Where nothing goes with a yes nobody is asked for one, and nothing changes. The end says
         how to go on: either something is to be put right first, or only what a person has kept is
         there."""
         if self.asked:
             yield f"5: nothing can go now, and it is asked: {self.asked}"
-        waits = out.startswith("Nothing of JobOS can be removed from this computer now.\n")
+        what = "this JobOS" if state.is_shared else "JobOS"
+        waits = out.startswith(f"Nothing of {what} can be removed from this computer now.\n")
         if status != waits or not (out.startswith("JobOS is not set up on ") or re.search(
                 r"\nNothing was removed\. Once what stands above is put right, "
                 r"`jobos (--home .+ )?uninstall( --delete-data)?` goes on\.\n$" if waits else
@@ -1654,6 +1664,46 @@ class Promises(Computer):
                 yield from (f"1: {path} is there, and the list that keeps it from delivery is gone"
                             for path, what in state.what.items() if what in covers
                             and path in after)
+
+    def shares(self, state, given, before, after, out):
+        """The first three and the fifth, where an entry in an AI agent starts another JobOS: the
+        home is that one's as well. With a yes what is this one's alone goes, which is the entries
+        at login and the tool. All else is as it was, whatever is typed and answered, but for what a
+        recorder does in its last pass, and the plan and the summary say for whom it stays."""
+        yield from (f"1: {path}, which was to be deleted, is offered to the server"
+                    for path, what in state.what.items()
+                    if what == DELETED and os.path.basename(path) in state.offered)
+        passed = not state.goes_on and (state.runs or state.untold == "client")
+        said = self.sections(out)
+        ringed = os.path.realpath(state.ring or state.dirs.data / "ring")
+        of_a_pass = (state.dirs.data / "set-aside", state.dirs.state / "deletions")
+        for path in before.keys() | after.keys():
+            what = state.what.get(path)
+            if (after.get(path) == before.get(path) or what == OF_AN_AGENT
+                    or path == str(state.list_of_entries)):         # of which `takes_out` tells
+                continue
+            if given != "no" and (what == ENTRY or self.became
+                                  and Path(path).is_relative_to(state.tool)):
+                continue
+            if passed and (os.path.basename(path) in state.offered
+                           or os.path.realpath(os.path.dirname(path)) == ringed
+                           or any(Path(path).is_relative_to(one) for one in of_a_pass)
+                           or what in (NOTE, LIST) or os.path.basename(path) in LEAVING):
+                continue
+            now = "gone" if path not in after else "changed" if path in before else "new"
+            yield (f"2: {path}, a {what or before.get(path, after.get(path))[0]}, is {now}, and "
+                   "another JobOS uses this home")
+        whose = "This stays for the other JobOS, that of %s:" % STANDS["another's"]
+        if whose not in out.splitlines():
+            yield "5: the plan does not say that the home stays for the other JobOS"
+        if given == "no":
+            return
+        if not any(one.startswith(whose) for one in said.get("Kept", ())):
+            yield "3: the home stays for the other JobOS, and the summary does not say so"
+        for path, what in state.what.items():
+            if what == ENTRY and path in after and not self.is_told(
+                    state, path, said.get("Could not be removed", ())):
+                yield f"3: {path}, an {what}, is still there, and the summary does not say so"
 
     def goes_on(self, state, given, before, after, out):
         """Of the first three what is about a recorder that has not ended: nothing that it uses is
@@ -2130,7 +2180,8 @@ class Promises(Computer):
         if given == "no" or not state.knows:
             return
         stands = {*state.entries.values()}
-        if self.became and (stands & {*HINDERED} or state.is_behind and stands != {"taken out"}):
+        if self.became and (stands & {*HINDERED}
+                            or state.is_behind and stands - {"taken out", "another's"}):
             yield "3: the tool is gone, and an entry could not be taken out"
         for word, how in state.entries.items():
             if how in ("another's", *HINDERED) and word not in {
@@ -2152,7 +2203,8 @@ class Promises(Computer):
                                           "typed on (that computer|each of them) and not on this",
                                           sentence)):
                     yield f"4: {line} is for another home: {sentence}"
-                if ("uninstall" in words and "which an earlier `" not in sentence
+                if ("uninstall" in words
+                        and not re.search("which an earlier `|uses them. Its own `", sentence)
                         and not {*state.typed} <= {*words}):
                     yield f"4: {line} goes on without {state.typed}: {sentence}"
 
