@@ -338,9 +338,10 @@ class TheProgram(unittest.TestCase):
             ("Opera", [" - Opera (Private)"])])
         self.assertEqual([(one.get("windows"), one.get("linux"), one.get("mac"))
                           for one in browsers],
-                         [(["firefox.exe"], ["firefox", "firefox-esr", "firefox_firefox"], None),
+                         [(["firefox.exe"], ["firefox", "firefox-esr", "firefox_firefox",
+                                             "org.mozilla.firefox"], None),
                           (None, None, ["org.mozilla.firefox"]),
-                          (["msedge.exe"], ["microsoft-edge"], None),
+                          (["msedge.exe"], ["microsoft-edge", "com.microsoft.edge"], None),
                           *(([f"{name}.exe"], None, None) for name in ("chrome", "brave",
                                                                          "opera"))])
 

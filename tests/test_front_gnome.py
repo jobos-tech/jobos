@@ -14,15 +14,16 @@ from jobos import files
 from jobos.client import leave_out
 from jobos.client.recorder import front, front_gnome
 from tests import x_stand_in
+from tests.test_private_windows import EDGE, known
 
 SCREEN = [(0, 0, 640, 480)]
 PLACE = [100, 90, 300, 200]
 
 
-def window(*apps, number=1, name="", title="a title", box=PLACE, shows=True, copied=False,
-           front=False):
-    """A window as the extension tells of it."""
-    return {"id": number, "apps": [*apps, None], "name": name or None, "title": title,
+def window(*apps, file=None, number=1, name="", title="a title", box=PLACE, shows=True,
+           copied=False, front=False):
+    """A window as the extension tells of it. `file` is the desktop file of its application."""
+    return {"id": number, "apps": [*apps, file], "name": name or None, "title": title,
             "box": list(box), "shows": shows, "copied": copied, "front": front}
 
 
@@ -118,8 +119,14 @@ class Names(Case):
             self.assertEqual(self.left_out({listed}, window("one", "two", "three")), [listed])
 
     def test_a_name_that_says_the_same_is_there_once(self):
-        self.assertEqual(self.apps("Code", "code", "code.desktop", name="Code"),
+        self.assertEqual(self.apps("Code", "code", file="code.desktop", name="Code"),
                          [("Code", "Code", False)])
+
+    def test_a_name_that_ends_as_a_desktop_file_does_is_whole(self):
+        """That of Bitwarden's flatpak is `com.bitwarden.desktop`."""
+        self.assertEqual(self.apps("a.desktop", file="a.desktop.desktop"),
+                         [("a.desktop", "a.desktop", False)])
+        self.assertEqual(self.apps("window:3", file="a.desktop"), [("a", "a", False)])
 
     def test_the_number_of_a_window_without_a_desktop_file_is_no_name(self):
         self.assertEqual(self.apps("tool", "window:12"), [("tool", "tool", False)])
@@ -131,13 +138,40 @@ class Names(Case):
                          [front.Window("", "", "", tuple(PLACE), False, False)])
 
     def test_the_password_managers_of_jobos_s_own_list_are_found(self):
-        """KeePassXC and Bitwarden say this on Debian 13, the first as a program for Wayland, the
-        second through the X server that GNOME has for older programs."""
+        """From a package of the system, from a snap and from a flatpak, as GNOME 48 on Debian 13
+        and GNOME 50 on Ubuntu 26.04 name them: the class of the window, the sandbox and the
+        desktop file. The last three are flatpaks by the name that their sandbox has at Flathub."""
         with mock.patch.object(leave_out, "SYSTEM", "linux"):
             listed = {one.app for one in leave_out._merged({"add": [], "remove": []}).brought}
-        for apps in (("org.keepassxc.KeePassXC",), ("keepassxc", "KeePassXC"),
-                     ("Bitwarden", "bitwarden"), ("bitwarden",)):
-            self.assertEqual(len(self.left_out(listed, window(*apps))), 1, apps)
+        for *apps, file in (
+                ("org.keepassxc.KeePassXC", None, "org.keepassxc.KeePassXC.desktop"),
+                ("org.keepassxc.KeePassXC", "keepassxc_keepassxc", "keepassxc_keepassxc.desktop"),
+                ("keepassxc", "KeePassXC", None), ("Bitwarden", "bitwarden", None),
+                ("bitwarden", None, "bitwarden.desktop"),
+                ("bitwarden", "bitwarden_bitwarden", "bitwarden_bitwarden.desktop"),
+                ("com.onepassword.OnePassword", None, "com.onepassword.OnePassword.desktop"),
+                ("org.gnome.seahorse.Application", None, None),
+                (None, "com.bitwarden.desktop", None), (None, "me.proton.Pass", None),
+                (None, "io.enpass.Enpass", None)):
+            self.assertEqual(len(self.left_out(listed, window(*apps, file=file))), 1, apps)
+
+    def test_a_private_window_is_known_wherever_the_browser_comes_from(self):
+        """Ubuntu has Firefox as a snap, and its windows have the name of that alone."""
+        listed = {"apps": (), "titles": (), "private": known("linux")}
+        for browser, *apps in (("Firefox", "firefox-esr", None),
+                               ("Firefox", "firefox_firefox", "firefox_firefox"),
+                               ("Firefox", "org.mozilla.firefox", "org.mozilla.firefox"),
+                               ("Edge", "com.microsoft.Edge", "com.microsoft.Edge"),
+                               ("Edge", "microsoft-edge", None)):
+            ordinary, private = {
+                "Firefox": ("Welcome to Firefox \u2014 Mozilla Firefox",
+                            "Example Domain \u2014 Mozilla Firefox Private Browsing"),
+                "Edge": (f"Example Domain - Profile 1 - {EDGE}",
+                         f"Example Domain - [InPrivate] - {EDGE}")}[browser]
+            for title, count in ((ordinary, 0), (private, 1)):
+                with self.subTest(apps=apps, title=title):
+                    found = front.left_out(self.look(window(*apps, title=title)), SCREEN, listed)
+                    self.assertEqual(len(found), count)
 
 
 class Idle(Case):

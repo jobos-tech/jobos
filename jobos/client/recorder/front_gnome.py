@@ -120,10 +120,10 @@ class Desktop:
 def shown(one: dict, new: bool) -> Shown:
     """A window from what the extension says of it."""
     names: dict[str, str] = {}
-    for name in one["apps"]:
+    *given, file = one["apps"]      # the last one is the name of the application's desktop file
+    for name in (*given, (file or "").removesuffix(".desktop")):
         # The shell gives a window without a desktop file a number for a name.
         if name and not name.startswith("window:"):
-            name = name.removesuffix(".desktop")
             names.setdefault(name.lower(), name)
     app, *others = names.values() or [""]
     left, top, width, height = one["box"]

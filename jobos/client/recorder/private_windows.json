@@ -3,7 +3,7 @@
  "anew": "helpers/private_windows.py",
  "browsers": [
   {"name": "Firefox", "windows": ["firefox.exe"],
-   "linux": ["firefox", "firefox-esr", "firefox_firefox"],
+   "linux": ["firefox", "firefox-esr", "firefox_firefox", "org.mozilla.firefox"],
    "first": ["", "Mozilla Firefox"],
    "ends": [
     ";PrivateBrowsingAUMID", "Anonymní prohlížení Mozilla Firefoxu",
@@ -100,7 +100,7 @@
     "Mozilla Firefox — 사생활 보호 모드", "Mozilla Firefox— ఆంతరంగిక విహారణ",
     "Mozilla Firefox․ գաղտնի դիտարկում"
    ]},
-  {"name": "Edge", "windows": ["msedge.exe"], "linux": ["microsoft-edge"],
+  {"name": "Edge", "windows": ["msedge.exe"], "linux": ["microsoft-edge", "com.microsoft.edge"],
    "ends": [
     " - [InPrivate] - Microsoft \u200b Edge Beta", " - [InPrivate] - Microsoft \u200b Edge Dev",
     " - [InPrivate] - Microsoft \u200bEdge Canary", " - [InPrivate] - Microsoft\u200b Edge",

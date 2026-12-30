@@ -50,7 +50,8 @@ EDGE = "Microsoft\N{ZERO WIDTH SPACE} Edge"
 CHROMIUM = (
     # The name, what each system calls it, the English texts for a private window and for the
     # browser's own name, one for each kind of release, and whether that name comes last.
-    ("Edge", {"windows": ["msedge.exe"], "linux": ["microsoft-edge"]}, "$1 - [InPrivate]",
+    ("Edge", {"windows": ["msedge.exe"], "linux": ["microsoft-edge", "com.microsoft.edge"]},
+     "$1 - [InPrivate]",
      [f"$1 - {EDGE}{channel}" for channel in ("", " Beta", " Dev", " Canary")], True),
     ("Chrome", {"windows": ["chrome.exe"]}, "$1 (Incognito)",
      [f"$1 - Google Chrome{channel}" for channel in ("", " Beta", " Dev", " Canary")], False),
@@ -228,9 +229,10 @@ def main() -> int:
     first = ["", NAME]
     entries = [
         # Windows groups its private windows by an identifier of their own, in every language.
-        # The snap that Ubuntu installs calls its windows `firefox_firefox`.
+        # The snap that Ubuntu installs calls its windows `firefox_firefox`, and the flatpak has the
+        # last name.
         {"name": "Firefox", "windows": ["firefox.exe"],
-         "linux": ["firefox", "firefox-esr", "firefox_firefox"],
+         "linux": ["firefox", "firefox-esr", "firefox_firefox", "org.mozilla.firefox"],
          "first": first, "ends": [";PrivateBrowsingAUMID", *sorted(other)]},
         {"name": "Firefox", "mac": ["org.mozilla.firefox"], "first": first, "ends": sorted(mac)}]
     for name, systems, private, names, name_last in CHROMIUM:

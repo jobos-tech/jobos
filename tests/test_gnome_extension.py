@@ -279,7 +279,7 @@ class TheWindows(Gnome, commands.Computer):
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "linux"))
         self.enterContext(mock.patch.object(supervisor, "capture_module", lambda: linux))
         self.bus.windows = told(
-            window("firefox_firefox.desktop", "firefox", name="Firefox"),
+            window("firefox_firefox", "firefox", name="Firefox"),
             window("org.keepassxc.KeePassXC", "keepassxc", name="KeePassXC", number=2,
                    shows=False))
 
