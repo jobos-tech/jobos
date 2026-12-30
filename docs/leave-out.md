@@ -106,7 +106,9 @@ button of the task bar. It is so for about four seconds after a change to anothe
 None of this happens while the application has no window at all.
 
 Some password managers keep their window out of every picture of the screen by themselves. For such
-a window nothing turns gray. The recording shows what is behind it, or a black place.
+a window nothing turns gray. The recording shows what is behind it, or a black place. Where Windows
+shows the windows in small it writes the title of each beside its picture, which can be the name of
+a file with passwords. So the picture is gray then for such a password manager too.
 
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.

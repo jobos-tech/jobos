@@ -314,13 +314,14 @@ class SmallPictures(Case):
                 self.assertEqual([title for title in self.titles(*before) if title != "small"],
                                  ["over it", "covered", "minimized", "elsewhere"], kind)
 
-    def test_a_window_that_is_kept_out_of_pictures_is_in_no_small_one_either(self):
-        """Windows shows a black field for it, with its title."""
+    def test_the_title_of_a_window_that_is_kept_out_of_pictures_can_be_seen_there_too(self):
+        """Windows shows a black field for the window, and writes its title over that. The title
+        of a password manager can be the name of a file with passwords."""
         self.desktop.apart = [Made(30, kind=kind) for kind in IN_SMALL]
-        for affinity, titles in ((0, ["vault"]), (0x1, []), (0x11, []), (None, ["vault"])):
+        for affinity in (0, 0x1, 0x11, None):
             for how in ({}, {"minimized": True}, {"cloaked": 2}, {"box": None}):
-                self.assertEqual(self.seen(Made(20, "vault", affinity=affinity, **how)), titles,
-                                 (affinity, how))
+                self.assertEqual(self.seen(Made(20, "vault", affinity=affinity, **how)),
+                                 ["vault"], (affinity, how))
 
     def test_such_a_window_that_is_not_shown_makes_no_difference(self):
         (kind, *_) = IN_SMALL

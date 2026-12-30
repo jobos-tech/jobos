@@ -52,7 +52,7 @@ WITHHELD = 0x1, 0x11
 """WDA_MONITOR and WDA_EXCLUDEFROMCAPTURE. With one of them a program keeps a window of its own out
 of every picture of the screen, as some password managers do. A person sees the window, and a
 picture has a black place there, or what is behind it. The small pictures of `PREVIEWS` have a black
-field for it."""
+field for it with its title over that, and the title is in a picture of the screen."""
 
 NOWHERE = 0, 0, 0, 0
 """The edges of a window that is in no picture."""
@@ -72,6 +72,7 @@ def look() -> list[front.Window]:
 
     A window that its program keeps out of pictures (`WITHHELD`) is in the look without a place. So
     nothing is left out for it, and it is still known which program has it and that it is in front.
+    Among the small pictures it counts as any other one, because its title stands there.
 
     Raises OSError where Windows does not tell them. No two threads may be in it at once.
     """
@@ -104,7 +105,8 @@ def look() -> list[front.Window]:
         if not placed and not exists(handle):
             continue        # it went a moment ago
         placed, shown = placed and not in_small, affinity(handle)
-        left, top, right, bottom = NOWHERE if shown in WITHHELD else box if placed else ANYWHERE
+        left, top, right, bottom = (NOWHERE if shown in WITHHELD and not in_small else
+                                    box if placed else ANYWHERE)
         kind = words("GetClassNameW", handle)
         process = maker(handle, kind)
         processes.add(process)
