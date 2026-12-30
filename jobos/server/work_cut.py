@@ -87,6 +87,13 @@ def spoken(asked: dict) -> list[list]:
     return _times({minute: one.client[minute] for minute, one in speakers.items()})
 
 
+def recorded(asked: dict) -> set[tuple[str, int]]:
+    """Every pairing with each minute that rests on its recording, as `(client, moment)`, whether
+    or not its computer speaks for that minute."""
+    return {(client, minute * MINUTE) for given in asked["computers"]
+            for minute, client in _Computer(asked, given).client.items()}
+
+
 def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers = NUMBERS) -> dict:
     """The stretches of a day that have no name. `asked` is what `text_search.asked` gives for the
     whole of the day, and `named` the stretches of time that have one, as pairs of moments.

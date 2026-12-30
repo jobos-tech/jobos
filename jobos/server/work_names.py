@@ -215,6 +215,12 @@ def _persons(what: str = "this") -> Refused:
                    "the view Work of JobOS's page, or with `jobos server piece`.")
 
 
+def _not_recorded(first: str, until: str) -> Refused:
+    return Refused(409, "not_recorded",
+                   f"Nothing is recorded from {first} to {until}, or it was deleted since. JobOS "
+                   "counts only what was recorded.")
+
+
 def _may_write(writer: str) -> None:
     if writer not in WRITERS:
         raise _bad(f"writer is one of {', '.join(WRITERS)}")
@@ -342,10 +348,26 @@ class _Change:
         missing = _runs({minute: None for minute in minutes if minute not in day.spoken})
         if missing:
             _, first, until = missing[0]
-            raise Refused(409, "not_recorded",
-                          f"Nothing is recorded from {self._clock(first)} to {self._clock(until)}, "
-                          "or it was deleted since. JobOS counts only what was recorded.")
+            raise _not_recorded(self._clock(first), self._clock(until))
         return {minute: day.spoken[minute] for minute in minutes}
+
+    def may_name(self, times: Iterable[list], day: _Day) -> None:
+        """Refuses times, each `[client, from, to]`, of which that pairing has no recording. It had
+        one when an agent was shown the words, and a person has deleted it since. Another computer
+        can have recorded the same minutes and still have them."""
+        has = work_cut.recorded(day.asked)
+        for client, begins, ends in times:
+            if gone := _runs({minute: None for minute in range(begins, ends, MINUTE)
+                              if (client, minute) not in has}):
+                raise _not_recorded(*map(self._clock, gone[0][1:]))
+
+    def counted(self, piece: int, first: int, last: int) -> list[list]:
+        """The time from `first` up to `last` that counts to a piece, as `[client, from, to]`: its
+        own, and that of every one that was joined to it. What is said of the piece is said of all
+        of it."""
+        return [[row["client"], max(row["start"], first), min(row["until"], last)]
+                for row in self.store.work.rows(self.db, self.job, first, last)
+                if piece in (row["work"], row["counts_to"])]
 
     def may_take(self, minutes: dict[int, str], held: dict[int, dict], piece: int | None,
                  named: Iterable[int] = ()) -> None:
@@ -425,6 +447,7 @@ class _Change:
             self.is_new(title)
             self.may_begin(day)
         minutes, held = self.recorded((one[1:] for one in times), day), self.held(day)
+        self.may_name(times, day)
         self.may_take(minutes, held, piece or 0, named)
         told = self.told(piece, day) if sentence and piece is not None else None
         if told and told["writer"] == "person" != self.writer:
@@ -436,13 +459,15 @@ class _Change:
             piece = self.begin(title, minutes, times)
         self.give(minutes, held, piece, day)
         if sentence:
-            self.say(piece, day, sentence, times)
+            self.say(piece, day, sentence, [*times, *self.counted(piece, day.first, day.last)])
         named.update(minutes)
         return {"named": piece, **new}
 
     def rename(self, row: dict, title: str) -> None:
-        """Give a piece another title. It rests on all the time that the piece has, and on that for
-        which the one before was given: it was made from that one, which is kept beside it."""
+        """Give a piece another title. It rests on all the time that counts to the piece, and on
+        that for which the one before was given: it was made from that one. The one before is kept
+        beside it, but not where some of its time was deleted: the deletion has told the person to
+        give another title, so that these words go."""
         his = row["writer"] == "person"
         if title == row["title"] and (his or self.writer != "person"):
             return
@@ -450,13 +475,17 @@ class _Change:
             raise _persons()
         self.is_new(title, row["id"])
         was = row["title"] if self.writer == "person" and not his else row["was"]
-        its = [list(one) for one in self.db.execute(
-            "SELECT client, start, until FROM work_times WHERE job = ? AND work = ?",
-            (self.job, row["id"]))]
+        rests, gone = json.loads(row["rests"]), text_search.deleted(self.store, self.job)
+        # The minute in which a deletion ended counts, as it does for the deletion
+        # (`work.gone_with`).
+        lost = any(begins <= last and first < ends
+                   for client, begins, ends in rests for first, last in gone.get(client, ()))
+        if lost or _same(was, title):
+            was = None
         self.db.execute(
             "UPDATE work SET title = ?, was = ?, writer = ?, rests = ?, changed = ? WHERE id = ?",
-            (title, None if _same(was, title) else was, self.writer,
-             _rests(its, json.loads(row["rests"])), self.now, row["id"]))
+            (title, was, self.writer, _rests(self.counted(row["id"], 0, work.LATEST), rests),
+             self.now, row["id"]))
         self.note("work_renamed", row["id"])
 
     def count(self, row: dict, counts: bool) -> None:
@@ -479,6 +508,7 @@ class _Change:
         if not its:
             raise _bad(f"Piece {piece} has no time on {day.day}, so there is nothing of which a "
                        "sentence could tell.")
+        times = self.counted(piece, day.first, day.last)
         piece = piece if piece in its else its[0]
         told = self.told(piece, day) or {"text": "", "writer": self.writer}
         his = told["writer"] == "person"
@@ -486,7 +516,7 @@ class _Change:
             return
         if his and self.writer != "person":
             raise _persons()
-        self.say(piece, day, sentence)
+        self.say(piece, day, sentence, times)
         self.note("work_told", piece)
 
     def leave(self, left: list[list], day: _Day) -> None:

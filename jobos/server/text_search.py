@@ -117,7 +117,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     begun = _begun(after)
     first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
     paired = [client for client in store.clients() if client.job == job]
-    stands, gone = timeline.computers(paired), _deleted(store, job)
+    stands, gone = timeline.computers(paired), deleted(store, job)
     found = heapq.merge(
         *(_places(store.screen_text, client.id, words, first,
                   min(last, begun.get(client.id, math.inf)), gone.get(client.id, []))
@@ -332,7 +332,7 @@ def _held(store: Store, job: str, pairings: list[str], start: float | None,
                 otherwise parts the ones beside it.
     """
     recordings = store.screen_text.recordings(job, start, end, pairings)
-    gone = _deleted(store, job)
+    gone = deleted(store, job)
     recorded = _joined((one["start"], one["end"]) for one in recordings)
     held = {"recorded": recorded,
             "deleted": _without(_joined(sorted(
@@ -373,7 +373,7 @@ def _without(stretches: list[list[int]], others: list[list[int]]) -> list[list[i
     return [[begins, ends] for begins, ends in left if begins < ends]
 
 
-def _deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
+def deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
     """For each pairing that lost recordings at a person's word the first and the last moment of
     what it lost, each time."""
     gone: dict[str, list[tuple[int, int]]] = {}

@@ -6,6 +6,7 @@ import random
 import unittest
 from unittest import mock
 
+from jobos import ring
 from jobos.server import text_search, work_names
 from jobos.server.refused import Refused
 from tests import work_case
@@ -296,6 +297,96 @@ class TwoComputers(NameCase):
         self.put("15:05 16:12", title=UPDATE)
         self.assertEqual([[row["client"], row["start"], row["until"]]
                           for row in self.held("work_times")], self.times("15:05 16:12"))
+
+
+class WhatIsDeleted(NameCase):
+    """A title and a sentence rest on all the time of which they can tell, so that a deletion finds
+    them, and nothing is named by words that are deleted by now."""
+
+    SECOND = True
+
+    def set(self, piece: int, writer: str = "person", **change) -> None:
+        work_names.set_piece(self.store, "acme", writer, piece, self.by, self.now, "page", **change)
+
+    def two_in_one(self) -> int:
+        """Two pieces of the day, of which the second was joined to the first."""
+        rules, count = self.put("09:02 09:48", title=RULES), self.put("14:10 15:05", title=COUNT)
+        self.join(count, rules)
+        return rules
+
+    def gone(self, span: str = "14:10 15:05", *clients) -> dict:
+        """The owner has a stretch deleted: what the plan says of the work."""
+        return self.delete(*map(work_case.at, span.split()), *clients)["plan"]["work"]
+
+    def test_a_sentence_goes_with_the_time_of_a_piece_that_was_joined(self):
+        rules = self.two_in_one()
+        self.set(rules, day=work_case.DAY, sentence="Wrote the rules, then counted the shelves.")
+        self.assertEqual(len(self.gone()["sentences"]), 1)
+        self.assertEqual((self.said(), self.titles()), ([], {rules: RULES}))
+
+    def test_so_does_one_that_an_agent_gives_with_a_name(self):
+        """It was shown what the piece has already, and that is of all its time."""
+        rules = self.two_in_one()
+        self.name(self.entry("15:48 16:12", piece=rules,
+                             sentence="Wrote the rules, counted the shelves and updated."))
+        self.gone()
+        self.assertEqual(self.said(), [])
+
+    def test_a_title_that_was_given_for_joined_time_is_named_by_the_plan(self):
+        rules = self.two_in_one()
+        self.set(rules, title="Rules and shelves")
+        self.assertIn((rules, True), [(one["id"], one["rested"]) for one in self.gone()["pieces"]])
+
+    def test_an_agents_title_is_forgotten_where_some_of_its_time_is_deleted_by_now(self):
+        """That is the time of the computer whose words it came from. Another one can lose the same
+        minutes."""
+        self.name(self.entry("09:02 09:48", title=RULES), self.entry("14:10 15:05", title=COUNT),
+                  self.entry("15:55 16:00", title=MAIL))
+        rules, count, mail = sorted(self.titles())
+        self.name(self.entry("16:00 16:12", piece=count))
+        self.gone()
+        self.gone("15:55 16:00", self.rack)
+        for piece, title in ((rules, "On the rules"), (count, "On the shelves"),
+                             (mail, "On the mail")):
+            self.set(piece, title=title)
+        self.assertEqual(
+            [(row["title"], row["was"]) for row in self.held("work")],
+            [("On the rules", RULES), ("On the shelves", None), ("On the mail", MAIL)])
+
+    def test_the_minute_in_which_a_deletion_ended_can_be_named(self):
+        """A deletion at the computer closes the file that is being written, and some seconds later
+        the recorder goes on. The day has that minute, so an agent is shown it."""
+        for begins, ends in (("17:05:00", "17:07:23"), ("17:07:28", "17:10:00"),
+                             ("17:10:00", "17:20:00")):
+            work_case._recorded(self.store, DESK, ring.VIDEO, *map(work_case.at, (begins, ends)))
+        self.gone("17:05:00 17:07:23", self.desk)
+        [shown] = [one for one in self.day()["unnamed"] if one["from"] >= work_case.at("17:00")]
+        self.assertEqual(shown["times"], [[DESK, work_case.at("17:07"), work_case.at("17:20")]])
+        self.assertEqual(self.name({"times": shown["times"], "title": MAIL}),
+                         [{"named": 1, "new": True}])
+
+    def test_what_an_agent_is_refused_is_what_was_deleted_of_its_time(self):
+        self.gone("15:05 15:48", self.desk)
+        shown = [[DESK, work_case.at("14:55"), work_case.at("15:30")]]
+        self.assertEqual(self.refusal(self.name({"times": shown, "title": COUNT}))[1][:47],
+                         "Nothing is recorded from 15:05 to 15:30, or it ")
+
+    def test_a_computer_that_has_the_same_minutes_does_not_stand_for_deleted_ones(self):
+        """An agent was shown the words of the one computer, and names them after they were
+        deleted there."""
+        shown = [[DESK, work_case.at("15:20"), work_case.at("15:35")]]
+        again = [[RACK, *span] for _, *span in shown]
+        self.gone("15:05 15:48", self.desk)
+        self.assertEqual(self.refusal(self.name({"times": shown, "title": UPDATE})), (
+            "not_recorded", "Nothing is recorded from 15:20 to 15:35, or it was deleted since. "
+            "JobOS counts only what was recorded."))
+        self.assertEqual(self.names(), [[], [], []])
+        self.assertEqual(self.name({"times": again, "title": UPDATE}), [{"named": 1, "new": True}])
+        # What the first computer has of before and of after that is there still. A recording is
+        # deleted whole, and the last one reached to ten to four.
+        self.assertEqual(self.name(self.entry("14:10 15:05", title=COUNT),
+                                   self.entry("15:50 16:12", title=MAIL)),
+                         [{"named": 2, "new": True}, {"named": 3, "new": True}])
 
 
 class WhatIsRefused(NameCase):
