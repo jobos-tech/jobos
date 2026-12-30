@@ -309,14 +309,17 @@ def first(system: str) -> First | None:
             "elsewhere and name its place as \"ffmpeg\" in the recorder's settings."))
     from jobos.client.recorder import macos_build
 
-    tools, takes = (("", "a few") if macos_build._has_tools() else
-                    (" with Apple's command line tools,", "about ten"))
+    # Measured on macOS 27.3.1: 706 MB in 4 minutes 52 seconds, 538 MB of them Apple's tools.
+    tools, fetches, takes = (("", 200, "two") if macos_build._has_tools() else
+                             (" with Apple's command line tools,", 700, "five"))
     return First("Homebrew", _HOMEBREW, (
         f"This line installs Homebrew (https://brew.sh){tools} and then ffmpeg. It asks for your "
         "password, which does not show while you type it, and then for Return. It needs an account "
-        f"that administers this Mac, as yours does. It takes {takes} minutes:"), (
-        "Homebrew was not installed, because its installer broke off, as it does where the network "
-        "goes away: what it said last stands above."), _INSTALLER, _refused_by_homebrew())
+        f"that administers this Mac, as yours does. It fetches about {fetches} MB and takes about "
+        f"{takes} minutes with a fast connection:"), (
+        "Homebrew was not installed, because its installer broke off, as it does without the "
+        "password or where the network goes away: what it said last stands above."),
+        _INSTALLER, _refused_by_homebrew())
 
 
 def _refused_by_homebrew() -> str:

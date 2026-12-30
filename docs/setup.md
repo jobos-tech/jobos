@@ -75,7 +75,13 @@ these, so the setup asks about it after that line. The line asks for your passwo
 Return. Homebrew's installer wants an account that administers the Mac, refuses `sudo jobos setup`,
 and takes no Mac with an Intel processor: there the setup names no line and says what to do. Where
 the installer cannot be fetched, the setup says why and starts nothing, and where it breaks off, one
-sentence says so below its own last words. The setup then asks again.
+sentence says so below its own last words. The setup then asks again. Where Apple's tools cannot be
+fetched, Homebrew's installer opens Apple's own window for them, which can lie behind your
+terminal's, and waits for a key.
+
+Both lines were tried in virtual machines that had nothing yet. On Windows 10 22H2 the first one
+took two and a half minutes. On macOS 27.3.1 the second one took five and fetched about 700 MB, and
+it ran through at the second try after the network had gone away in the middle of the first.
 
 The setup offers to start the server and the recorder now and at every login ([Starting at
 login](#starting-at-login)), and asks neither about a server that answers already nor about a

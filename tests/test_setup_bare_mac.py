@@ -27,8 +27,8 @@ HOMEBREW = ('/bin/bash -c "$(curl -fsSL '
 LINE = f"{HOMEBREW} && HOMEBREW_NO_ASK=1 /opt/homebrew/bin/brew install ffmpeg"
 ABOVE = ("This line installs Homebrew (https://brew.sh) with Apple's command line tools, and then "
          "ffmpeg. It asks for your password, which does not show while you type it, and then for "
-         "Return. It needs an account that administers this Mac, as yours does. It takes about ten "
-         "minutes:")
+         "Return. It needs an account that administers this Mac, as yours does. It fetches about "
+         "700 MB and takes about five minutes with a fast connection:")
 NOW, AGAIN = "Run it now, in this terminal?", "Run it again, in this terminal?"
 BUILD = "Build the helper application now?"
 WHAT_NOW = "JobOS installs nothing itself. What now?"
@@ -127,7 +127,8 @@ class TheWayThere(Mac):
         self.assertIn("\nThis line installs Homebrew (https://brew.sh) and then ffmpeg. It asks "
                       "for your password, which does not show while you type it, and then for "
                       "Return. It needs an account that administers this Mac, as yours does. It "
-                      f"takes a few minutes:\n\n    {LINE}\n", said)
+                      "fetches about 200 MB and takes about two minutes with a fast connection:"
+                      f"\n\n    {LINE}\n", said)
         self.assertIn(self.helper("build it with `jobos client helper build`"), said)
 
     def test_without_the_line_nothing_is_asked_about_the_application(self):
@@ -272,8 +273,9 @@ class WhereItGoesWrong(Mac):
     def test_an_installer_that_breaks_off(self):
         self.brings, self.ends = set(), 1
         said = self.step(None, "Yes", None)
-        sentence = ("Homebrew was not installed, because its installer broke off, as it does where "
-                    "the network goes away: what it said last stands above.")
+        sentence = ("Homebrew was not installed, because its installer broke off, as it does "
+                    "without the password or where the network goes away: what it said last stands "
+                    "above.")
         self.assertEqual(said.count(sentence), 2)
         self.assertEqual(said.partition(f"{sentence}\n")[2],
                          f"{self.QUESTION}{sentence}\n{self.QUESTION}")
