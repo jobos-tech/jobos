@@ -68,9 +68,9 @@ class Rule(unittest.TestCase):
         self.border("old", {"task_filed": NOW - 72 * HOUR, **since},
                     {"task_filed": NOW - 72 * HOUR - 1, **since})
 
-    def test_a_task_from_before_an_agent_asked_for_the_first_time_is_old(self):
+    def test_a_task_that_was_there_when_an_agent_asked_for_the_first_time_is_old(self):
         filed = NOW - 5 * MINUTE
-        self.border("old", {"job_since": filed}, {"job_since": filed + 1})
+        self.border("old", {"job_since": filed - 1}, {"job_since": filed})
 
     def test_every_task_is_old_where_no_agent_ever_asked(self):
         """The first question comes after all that is there."""
@@ -91,6 +91,12 @@ class Rule(unittest.TestCase):
 
     def test_he_is_in_a_chat_for_ten_minutes_after_he_wrote_there(self):
         self.border("live", {"chat_own": NOW - 600}, {"chat_own": NOW - 599})
+
+    def test_what_he_wrote_by_a_clock_that_is_far_ahead_says_nothing(self):
+        """The same holds for the messages of the others, which would never be settled."""
+        self.border("live", {"chat_own": NOW + 600}, {"chat_own": NOW + 599})
+        self.border("writing", {"chat_theirs": NOW + 60, "chat_waits": NOW},
+                    {"chat_theirs": NOW + 59, "chat_waits": NOW})
 
     def test_he_is_away_when_nothing_was_recorded_for_half_an_hour(self):
         self.border("away", {"job_there": NOW - 1800}, {"job_there": NOW - 1801})

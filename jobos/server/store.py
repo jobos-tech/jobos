@@ -518,6 +518,7 @@ class Store:
         self.records = records.Records(self)
         self.work = _work().Work(self)
         self.reads = reads.Reads(self)
+        self.looks = looks.Looks(self)
 
     def _person(self, job: str) -> list[str]:
         """The names by which the settings of a job know the person."""

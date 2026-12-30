@@ -150,6 +150,10 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/records/next    hand out the meeting whose record is to be written
                                               next, to one asker alone; with `not_made` give back
                                               one that was handed out
+    POST /v1/owner/jobs/<job>/looks/next      hand out the look at a conversation of the chats that
+                                              is due, to one agent alone, with the message that it
+                                              is to send to the person; or report what became of
+                                              one (`jobos.server.looks_api`)
     GET  /v1/owner/jobs/<job>/downloads       the stretches that are kept as files or are to be,
                                               newest first, and how much room all of them take
     POST /v1/owner/jobs/<job>/downloads       ask for a stretch as a file, or with `dry` say what
@@ -253,6 +257,7 @@ from jobos.server import pieces
 from jobos.server import said_search
 from jobos.server import statements, statements_api
 from jobos.server import records
+from jobos.server import looks_api
 from jobos.server import downloads
 from jobos.server import work_api
 from jobos.server import reads_api
@@ -295,16 +300,16 @@ _STATUS = {
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
-          downloads.owner, work_api.owner, reads_api.owner)
+          downloads.owner, work_api.owner, reads_api.owner, looks_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
 took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
-its memory, for the meetings whose record is due, for its downloads, for what its days went to, and
-for what its agents have read. Each takes the handler, the method, the path and the query of a
-request that was let through. It gives the status and the body of the answer, or None for a request
-that is not its own, and the first answer holds. A refusal is raised, as `Refused` where the module
-has no error of its own."""
+its memory, for the meetings whose record is due, for its downloads, for what its days went to, for
+what its agents have read, and for the looks of its agents at its chats. Each takes the handler, the
+method, the path and the query of a request that was let through. It gives the status and the body
+of the answer, or None for a request that is not its own, and the first answer holds. A refusal is
+raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
