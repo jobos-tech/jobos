@@ -1148,10 +1148,10 @@ class Tasks:
         `dismissed` and `done` are the person's word and close a task in any other state: it
         needs no reply, or it is done. `no_reply` is the word of an agent that found nothing to
         send, which a task that is the person's does not allow, whether a draft awaits them or
-        not. Closing a closed task answers what it is and changes nothing. A note
-        that is not empty becomes the task's note; one of more than `NOTE_LIMIT` characters
-        is refused with `bad_request`, in a sentence that says how long it is and how long it
-        may be.
+        not, and neither does a promise. Closing a closed task answers what it is and changes
+        nothing. A note that is not empty becomes the task's note; one of more than `NOTE_LIMIT`
+        characters is refused with `bad_request`, in a sentence that says how long it is and how
+        long it may be.
 
         A task that is closed here leaves a line in the record of what was changed, in the same
         transaction. `way` is the way by which the request came, as that record names it
@@ -1163,6 +1163,8 @@ class Tasks:
         with self._write() as db:
             task = self._found(job, identifier)
             if task["state"] != "closed":
+                if why == "no_reply":
+                    _of_a_message(task)
                 if why == "no_reply" and who(task["state"]) == "you":
                     has = ("a draft of this task awaits the person" if task["state"] == "ready"
                            else "this task is the person's")

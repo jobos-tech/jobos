@@ -611,7 +611,8 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     kept.join(db, first["id"], [task["id"] for task in found[1:]], now)
     # Another result takes the place of a reply that was lost with what it rested on.
     said = {"missing": asked["say"], "whom": asked["whom"], "lost_at": None}
-    if asked["what"]:
+    # A promise is told by the words of its statement, which the person can correct.
+    if asked["what"] and not promises.is_one(first):
         said["what"] = asked["what"]
     if asked["to_do"] is not None:
         said["to_do"] = asked["to_do"]

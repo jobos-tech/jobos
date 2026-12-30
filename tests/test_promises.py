@@ -279,6 +279,26 @@ class NoLookAndNoReply(Case):
         self.assertEqual((self.table("tasks"), self.table("changes")), before)
         self.assertEqual((self.table("drafts"), self.table("looks")), ([], []))
 
+    def test_that_no_reply_is_needed_closes_none(self):
+        """That is the word of an agent on a message. What the person owes stays, whoever has it."""
+        number = self.promise()
+        for outcome, more in ((None, {}), ("taken", {}), ("waiting", {"waits_for": "Ada Example"})):
+            if outcome:
+                self.settles(number, outcome=outcome, **more)
+            before = self.of(number, "state", "whom")
+            with self.subTest(**before), self.assertRaises(TasksError) as caught:
+                self.tasks.close("acme", number, "no_reply")
+            self.assertEqual((caught.exception.code, self.of(number, "state", "whom")),
+                             ("not_allowed", before))
+
+    def test_it_is_told_by_the_words_of_its_statement(self):
+        """An agent says of a message what is asked in it. The person can correct what was noted,
+        and an agent's words of before would stand in front of that."""
+        number = self.promise()
+        self.settles(number, to_do="Mail the roster.", what="a roster for Ada")
+        self.assertEqual(self.of(number, "what", "to_do"),
+                         {"what": "", "to_do": "Mail the roster."})
+
     def test_an_agent_that_asks_for_work_is_handed_out_none_for_it(self):
         self.looked_for()
         self.promise()
