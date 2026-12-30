@@ -74,6 +74,8 @@ WORDS_CHOICES = {
     ("calls",): "What is said in calls: about {} to fetch, {} on the disk."}
 """The answers to the question about the words, by what is fetched."""
 
+WORDS_NOT_READ = "The words on the screens and in calls are not read."
+
 WORDS_LEFT = ("jobos words install", "has the words on your screens and in calls read")
 WORDS_HOW = ("jobos words", "says how the words on your screens and in calls can be read")
 """The command for them among those for afterward, where they are not read: the one that brings what
@@ -910,9 +912,9 @@ class Setup:
             return
         plans = {kinds: words.plan(settings, kinds, found)
                  for kinds in dict.fromkeys([lacks, *((kind,) for kind in lacks)])}
-        why = words.not_now(plans[lacks], self.dirs)
+        why = words.not_now(plans[lacks], self.dirs, self.asks)
         if why is not None:
-            self.terminal.say(f"The words on the screens and in calls are not read. {why}")
+            self.terminal.say(f"{WORDS_NOT_READ} {why}")
             return
         wanted = lacks if self.wants_words else None
         if self.asks and not self.wants_words:
@@ -926,6 +928,10 @@ class Setup:
                  for kinds in offers] + ["Not now."])
             wanted = offers[choice] if choice < len(offers) else None
         if wanted is None:
+            return
+        why = words.bring_runtime(self.terminal)
+        if why is not None:
+            self.terminal.say(f"{WORDS_NOT_READ} {why}")
             return
         self.words_left = None
         if not self.asks or self.wants_words:
@@ -956,8 +962,7 @@ class Setup:
         except KeyboardInterrupt:
             work.stop()
             self.words_work = None
-            self.terminal.say("The words on the screens and in calls are not read. `jobos words "
-                              "install` begins again.")
+            self.terminal.say(f"{WORDS_NOT_READ} `jobos words install` begins again.")
             return
         self.words_work = None
         words.outcome(work, self.terminal)

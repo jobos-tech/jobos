@@ -254,21 +254,50 @@ def too_little_room(plan: Plan, dirs: paths.Dirs) -> str | None:
             "free for the recordings. Nothing was fetched.")
 
 
-def not_now(plan: Plan, dirs: paths.Dirs) -> str | None:
+def not_now(plan: Plan, dirs: paths.Dirs, asks: bool) -> str | None:
     """Why nothing is fetched on this computer at the moment, and what to do about it. None where
-    nothing is in the way. On Windows that is said before the minutes that the fetching takes."""
+    nothing is in the way. On Windows that is said before the minutes that the fetching takes. A
+    runtime that is missing there is not in the way where somebody can be asked about it (`asks`)
+    and winget can bring it (`bring_runtime`)."""
     from jobos import update
 
     why = too_little_room(plan, dirs)
     if why is not None or not plan.lacks:
         return why
-    return update.hindered_beside(dirs) if engines.has_runtime() else NO_RUNTIME
+    if not engines.has_runtime() and not (asks and _winget()):
+        return NO_RUNTIME
+    return update.hindered_beside(dirs)
 
 
 NO_RUNTIME = ("What reads the words needs Microsoft's Visual C++ runtime, and this Windows does "
               f"not have it. Nothing was fetched. `{engines.FasterWhisper.RUNTIME}` installs it, "
               "and Windows asks for your consent then. After that, `jobos words install` brings "
               "the rest.")
+
+RUNTIME_QUESTION = (
+    "What reads the words needs the Visual C++ runtime, a part of Microsoft's that many programs "
+    "use, and this Windows does not have it. Shall winget, the installer of Windows, get it from "
+    "Microsoft and install it for the whole computer? winget can have a question of its own "
+    "first, and then Windows asks for your consent.")
+RUNTIME_CHOICES = ["Yes, install Microsoft's Visual C++ runtime.", "No."]
+
+
+def bring_runtime(terminal) -> str | None:
+    """Where this Windows lacks Microsoft's runtime, ask whether winget shall install it, and have
+    winget do so after a yes. It is a question of its own, and Enter is no, because this is
+    installed for the whole computer and not for JobOS alone. winget keeps the terminal: what it
+    asks, the person reads and answers. Returns what is said where the runtime is not there after
+    that, and None where it is."""
+    if not engines.has_runtime() and terminal.choose(RUNTIME_QUESTION, RUNTIME_CHOICES, 1) == 0:
+        with contextlib.suppress(OSError):      # it cannot be started
+            subprocess.run([*_winget(), *engines.FasterWhisper.RUNTIME.split()[1:]])
+    return None if engines.has_runtime() else NO_RUNTIME
+
+
+def _winget() -> list[str] | None:
+    """How winget is started, or None where there is none."""
+    found = programs.find("winget")
+    return [found] if found else None
 
 
 # -- the two steps ---------------------------------------------------------------------------
@@ -681,7 +710,14 @@ def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal,
         if why is not None:
             print(f"jobos: {why} So nothing was installed. {_line(wanted)}", file=sys.stderr)
             return 1
-    why = not_now(wanted, dirs)
+    why = not_now(wanted, dirs, terminal.interactive())
+    if why is None and wanted.lacks:
+        try:
+            why = bring_runtime(terminal)
+        except (KeyboardInterrupt, EOFError):       # at the question, or while winget ran
+            print("\njobos: nothing was fetched. `jobos words install` begins again.",
+                  file=sys.stderr)
+            return 1
     if why is not None:
         print(f"jobos: {why}", file=sys.stderr)
         return 1

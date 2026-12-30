@@ -5,6 +5,7 @@ uv, the packages, the network and the rest of the computer are the stand-ins of 
 and `tests.test_setup`. What fetches and tries is the real thing, in its thread.
 """
 
+import sys
 import time
 import unittest
 from unittest import mock
@@ -237,8 +238,43 @@ class OnWindows(Case):
         self.assertTrue(out.endswith("\nIt goes on in the window.\n"), out)
         self.assertInOrder(out, ["jobos server page", "It goes on in the window."])
 
+    def with_winget(self):
+        """Let this Windows have a stand-in for winget and lack the runtime until that has run.
+        Returns the file that tells whether it has."""
+        there = self.tmp / "runtime"
+        winget = [sys.executable, "-B", "-c", f"open({str(there)!r}, 'w').close()"]
+        for owner, name, value in ((engines, "has_runtime", there.exists),
+                                   (words, "_winget", lambda: winget)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return there
+
+    def test_the_runtime_is_asked_about_on_its_own_and_where_the_words_are_wanted(self):
+        for answers, runtime in ((["Both", "Yes, install"], True), (["Both", None], False),
+                                 (["Not now"], False)):
+            with self.subTest(answers):
+                self.setUp()
+                there = self.with_winget()
+                code, out, err = self.first_run([*ANSWERS, *answers], wait=False, system="linux")
+                self.assertEqual((code, err, there.exists()), (0, "", runtime), out)
+                self.assertEqual(out.count("Shall winget, the installer of Windows, get it"),
+                                 len(answers) - 1)
+                self.assertEqual((bool(self.asked()), len(self.windows)), (runtime, runtime))
+                self.assertEqual("and this Windows does not have it. Nothing was fetched." in out,
+                                 answers[-1] is None)
+
+    def test_with_yes_the_runtime_is_named_and_not_installed(self):
+        there = self.with_winget()
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, words=True, wait=False,
+                                        system="linux")
+        self.assertEqual((code, err, self.asked(), self.person.questions), (0, "", [], []))
+        self.assertFalse(there.exists())
+        self.assertIn(f"not read. {words.NO_RUNTIME}\n", out)
+
     def test_without_the_runtime_that_the_packages_need_nothing_is_fetched(self):
-        with mock.patch.object(engines, "has_runtime", lambda: False):
+        with mock.patch.object(engines, "has_runtime", lambda: False), \
+                mock.patch.object(words, "_winget", lambda: None):
             code, out, err = self.first_run(ANSWERS, wait=False, system="linux")
         self.assertEqual((code, err, self.asked(), self.windows), (0, "", [], []))
         self.assertIn("\nThe words on the screens and in calls are not read. What reads the words "

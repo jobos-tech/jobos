@@ -25,7 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import about, autostart, cli, files, paths, update, words
+from jobos import about, autostart, cli, files, paths, setup, update, words
 from jobos.client import pairing
 from jobos.server import engines, run, text_engines
 from jobos.server.store import Store
@@ -720,19 +720,25 @@ class BrokenOff(Beside):
         self.assertEqual((ends.call_count, install.call_count), (1, 1))
 
 
-class InAWindow(Beside):
-    """On Windows, where the second step is that of the window (`tests.test_words_window`)."""
+class Windows(Beside):
+    """On Windows, where the second step is that of the window (`tests.test_words_window`). Nobody
+    is at the terminal, unless a test says so."""
 
     def setUp(self):
         super().setUp()
         self.system, self.put, self.hindered, self.status = "win32", [], None, 0
-        for name, value in (("hindered_beside", lambda dirs: self.hindered),
-                            ("put_beside", lambda dirs, beside: self.put.append(beside)
-                             or self.status)):
-            patch = mock.patch.object(update, name, value)
+        self.at_the_terminal = False
+        for owner, name, value in (
+                (update, "hindered_beside", lambda dirs: self.hindered),
+                (update, "put_beside", lambda dirs, beside: self.put.append(beside)
+                 or self.status),
+                (setup.Terminal, "interactive", lambda terminal: self.at_the_terminal)):
+            patch = mock.patch.object(owner, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
+
+class InAWindow(Windows):
     def test_the_window_gets_what_works_and_nothing_beside_jobos_has_changed_by_then(self):
         code, out, err = self.run_command("install")
         self.assertEqual((code, err), (0, ""), out)
@@ -766,7 +772,10 @@ class InAWindow(Beside):
 
     def test_a_windows_without_the_runtime_that_the_packages_need_is_told_of_it_first(self):
         """As a new Windows 11 is. Both recognizers would be fetched and then fail."""
-        with mock.patch.object(engines, "has_runtime", lambda: False):
+        self.at_the_terminal = True
+        with mock.patch.object(engines, "has_runtime", lambda: False), \
+                mock.patch.object(words.programs, "find", lambda name: None), \
+                mock.patch.object(setup.Terminal, "choose", side_effect=AssertionError):
             self.assertEqual(self.run_command("install"), (1, "", (
                 "jobos: What reads the words needs Microsoft's Visual C++ runtime, and this "
                 "Windows does not have it. Nothing was fetched. `winget install "
@@ -794,6 +803,101 @@ class InAWindow(Beside):
         self.assertEqual((code, self.asked(), self.put), (1, [], []))
         self.assertTrue(err.startswith("jobos: uv has ended well, and what reads the words is not "
                                        "beside JobOS. So nothing was installed. "), err)
+
+
+WINGET = """
+import sys
+from pathlib import Path
+
+here = Path(__file__).parent
+(here / "winget").write_text(" ".join(sys.argv[1:]), encoding="utf-8")
+if not (here / "refused").exists():
+    (here / "runtime").touch()
+"""
+
+
+class Runtime(Windows):
+    """A Windows without Microsoft's Visual C++ runtime, somebody at its terminal, and a stand-in
+    for winget."""
+
+    LINE = "install Microsoft.VCRedist.2015+.x64 --source winget"
+
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "winget.py").write_text(WINGET, encoding="utf-8")
+        self.winget = [sys.executable, "-B", str(self.tmp / "winget.py")]
+        self.at_the_terminal, self.questions, self.answer = True, [], 0
+
+        def choose(terminal, question, choices, default=0):
+            self.questions.append((question, choices, default))
+            if isinstance(self.answer, type):
+                raise self.answer
+            return default if self.answer is None else self.answer
+
+        for owner, name, value in (
+                (engines, "has_runtime", lambda: (self.tmp / "runtime").exists()),
+                (words, "_winget", lambda: self.winget), (setup.Terminal, "choose", choose)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ran(self):
+        """What winget was told, or None."""
+        said = self.tmp / "winget"
+        return said.read_text(encoding="utf-8") if said.exists() else None
+
+    def assertNothing(self, asked):
+        """The runtime is named and nothing was fetched. `asked` is how often it was asked for."""
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (1, f"jobos: {words.NO_RUNTIME}\n"))
+        self.assertEqual((self.asked(), self.put, len(self.questions)), ([], [], asked))
+
+    def test_after_a_yes_winget_installs_it_and_the_install_goes_on_by_itself(self):
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""), out)
+        [(question, choices, default)] = self.questions
+        for said in ("the Visual C++ runtime, a part of Microsoft's", "for the whole computer",
+                     "Windows asks for your consent"):
+            self.assertIn(said, question)
+        self.assertEqual(choices[default], "No.", "Enter installs nothing")
+        self.assertEqual(self.ran(), self.LINE, "nothing is accepted for the person")
+        self.assertEqual(len(self.put), 1)
+
+    def test_without_a_yes_winget_is_not_started(self):
+        for asked, self.answer in enumerate((None, 1), 1):
+            self.assertNothing(asked)
+        self.assertIsNone(self.ran())
+
+    def test_where_winget_does_not_bring_it_the_line_is_named(self):
+        """As after a no to the question of Windows, or without a network."""
+        (self.tmp / "refused").touch()
+        self.assertNothing(1)
+        self.assertEqual(self.ran(), self.LINE)
+        self.winget = [str(self.tmp / "gone.exe")]
+        self.assertNothing(2)
+
+    def test_without_winget_or_without_somebody_to_ask_the_line_is_named(self):
+        self.at_the_terminal = False
+        self.assertNothing(0)
+        self.at_the_terminal, self.winget = True, None
+        self.assertNothing(0)
+        self.assertIsNone(self.ran())
+
+    def test_a_question_that_is_left_ends_the_command(self):
+        for self.answer in (KeyboardInterrupt, EOFError):
+            code, out, err = self.run_command("install")
+            self.assertEqual((code, err, self.asked()), (
+                1, "\njobos: nothing was fetched. `jobos words install` begins again.\n", []))
+
+    def test_where_it_is_there_or_nothing_is_to_be_installed_nobody_is_asked(self):
+        (self.tmp / "runtime").touch()
+        self.assertEqual(self.run_command("install")[0], 0)
+        (self.tmp / "runtime").unlink()
+        self.puts("rapidocr", "onnxruntime", "faster_whisper")
+        self.holds('{ name = "rapidocr" }', '{ name = "onnxruntime" }',
+                   '{ name = "faster-whisper" }')
+        self.assertEqual(self.run_command("install")[0], 0)
+        self.assertEqual((self.questions, self.ran()), ([], None))
 
 
 class Room(Case):
