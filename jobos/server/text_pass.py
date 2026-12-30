@@ -145,9 +145,10 @@ SOON = 0.25
 """The same while somebody waits for the words of a recording."""
 
 LOOKS = 300
-"""For how many looks the process may be in one stage, which is ten minutes. The looks are counted
-and no clock is asked: a computer that slept in the middle of a picture has lost nothing. A look
-that came after `SOON` counts for as much less."""
+"""For how many looks the process may be in one stage, which is ten minutes. A look that comes
+sooner than `LOOK` after the one before it, because somebody waits or a recording has arrived,
+counts for as much less. None counts for more: a computer that slept in the middle of a picture has
+lost nothing."""
 
 IDLE = 20.0
 """Seconds until the records are asked again for a recording that is due, where none was. While a
@@ -612,7 +613,8 @@ class Pass:
         self._engine = ""           # the name of the engine that it was started for
         self._taken: dict | None = None     # what was taken over of it last
         self._stage: dict | None = None     # the stage in which it was seen last,
-        self._looks = 0                     # and at how many looks
+        self._looks = 0.0                   # at how many looks,
+        self._looked = clock()              # and when that was
         # Whose pictures the working directory holds or held last, None where this server has made
         # none, and whether it could not be removed when it had to be.
         self._whose: tuple[str, str] | None = None
@@ -621,6 +623,7 @@ class Pass:
         # the records are not asked whether a second go has to give way, and no words are removed
         # for their age.
         self._next = self._rests = self._asks = self._expires = clock()
+        self._left = 0.0            # what was left of that rest when the child was started
         self._idles = False         # whether no child is started because nothing was due
         self._arrived = False       # whether a recording has arrived since the last look
         # Who waits for the words of which recordings (`wait_for`), and whether the child was told
@@ -827,6 +830,7 @@ class Pass:
                 self._whose = due["client"], due["name"]
                 files.private_dir(self.work)
                 self._hurried = False
+                self._left = max(0.0, self._rests - self.clock())
                 self.child = start_child(self.work, {
                     "path": str(path), "reserve": self.archive.reserve, "settings": self.settings,
                     **{key: due[key] for key in ("start", "ended", "sha256", "go", "chosen")}})
@@ -867,7 +871,8 @@ class Pass:
         stage = files.read_json(self.work / STAGE, default={})
         if stage != self._stage or stage.get("until", 0) > self.clock():
             self._stage, self._looks = stage, 0
-        self._looks += self._pause() / LOOK
+        before, self._looked = self._looked, self.clock()
+        self._looks += min(LOOK, self._looked - before) / LOOK
         return self._looks > LOOKS
 
     def _take_over(self) -> bool:
@@ -975,8 +980,8 @@ class Pass:
         alone."""
         if self.child is not None:
             # What was left of a rest when this child was started is still owed.
-            left, owed = max(0.0, self._rests - self.clock()), self._owed()
-            self._rests = self.clock() + max(owed, min(LONGEST, left + owed))
+            owed = self._owed()
+            self._rests = self.clock() + max(owed, min(LONGEST, self._left + owed))
             for _, lines in self._taken["read"] if self._taken is not None else ():
                 self._counts["failed" if lines is None else "read"] += 1
                 if lines is not None:

@@ -171,6 +171,12 @@ class SomebodyWaits(Reading):
         self.reading.wait_for(who or self.who, {((client or self.studio).id, name)
                                                 for name in names})
 
+    def looks_soon(self, count: int) -> None:
+        """So many looks while somebody waits."""
+        for _ in range(count):
+            self.reading.look()
+            self.ticks.now += text_pass.SOON
+
     def goes(self, *read, owes: float = 0.0, chosen=ONE) -> None:
         """The process that runs reads the first picture, and its end is seen."""
         self.child.reads(*(read or ((0, "read"),)), chosen=chosen)
@@ -292,6 +298,37 @@ class SomebodyWaits(Reading):
             self.assertLess(self.ticks.now - since, 2000)
         self.assertAlmostEqual(self.ticks.now - since, 130, delta=3 * text_pass.LOOK)
 
+    def test_a_rest_does_not_pass_while_another_recording_is_read(self):
+        """The reading takes its share of the processor then as well."""
+        self.recorded(0)
+        self.looks()
+        self.goes(owes=100)
+        self.waits_for(self.recorded(1))
+        self.looks()
+        self.looks(30)                              # a minute
+        self.goes(owes=180)
+        self.waits_for()
+        self.recorded(2)
+        since = self.ticks.now
+        while len(self.started) == 2:
+            self.looks()
+            self.assertLess(self.ticks.now - since, 2000)
+        self.assertAlmostEqual(self.ticks.now - since, 280, delta=3 * text_pass.LOOK)
+
+    def test_a_rest_that_is_over_is_not_owed_again(self):
+        self.recorded(0)
+        self.looks()
+        self.goes(owes=100)
+        self.waits_for(self.recorded(1))
+        self.looks()                                # with nearly all of that left
+        self.goes(owes=10)
+        self.waits_for()
+        for period, looks in ((2, 60), (3, 12)):
+            self.recorded(period)
+            self.looks(looks)
+            self.assertEqual(len(self.started), period + 1)
+            self.goes(owes=10)
+
     def test_a_rest_does_not_grow_past_ten_minutes(self):
         for period in range(4):
             self.waits_for(self.recorded(period))
@@ -318,10 +355,35 @@ class SomebodyWaits(Reading):
         self.waits_for(self.recorded(0))
         self.looks()
         self.child.stage("engine")
-        self.looks(text_pass.LOOKS * int(text_pass.LOOK / text_pass.SOON))
+        self.looks_soon((text_pass.LOOKS - 1) * int(text_pass.LOOK / text_pass.SOON))
+        self.assertIsNone(self.child.returncode)
+        self.looks_soon(9)
+        self.assertTrue(self.started[0].was_ended)
+
+    def test_looks_that_were_woken_take_nothing_of_the_ten_minutes(self):
+        """A server that was away gets a hundred recordings at once, and looks at each arrival."""
+        self.recorded(0)
+        self.looks()
+        self.child.stage("engine")
+        self.looks()
+        for _ in range(3 * text_pass.LOOKS):
+            self.reading.wake()
+            self.reading.look()
+        self.assertIsNone(self.child.returncode)
+        self.looks(text_pass.LOOKS - 1)
         self.assertIsNone(self.child.returncode)
         self.looks(2)
         self.assertTrue(self.started[0].was_ended)
+
+    def test_a_computer_that_slept_has_lost_one_look(self):
+        self.recorded(0)
+        self.looks()
+        self.child.stage("engine")
+        self.looks()
+        for _ in range(9):
+            self.ticks.now += 8 * 3600
+            self.looks()
+        self.assertIsNone(self.child.returncode)
 
     def test_the_thread_looks_four_times_a_second(self):
         waited, stop = [], threading.Event()
