@@ -40,7 +40,8 @@ tools and nothing else. Do its steps in this order.
    call with an empty `work`, so that it is not given to you again. Where something is
    refused, put it right once in a second call, and leave out what is refused again. Then,
    where `open` names an earlier day, do the same for the latest one that it names, and for
-   no other. No times and no lengths are yours to write: JobOS counts them.
+   no other, also when nothing was recorded today. No times and no lengths are yours to
+   write: JobOS counts them.
 
 5. **Then write the record of the day.** First ask `jobos_recall` for the one that is there:
    kind `day`, `days` is 1, and of the notes it lists the note whose `day` is the date that

@@ -208,7 +208,7 @@ def _of_a_day(settings: dict, server: Server, clock: Clock, day: date) -> dict:
         "work", day=day.isoformat(), words=None if writer == "unattended" else WORDS))
     told = {"day": found["day"]}
     if not any(found["sums"].values()):
-        return told | {"note": _nothing(found)}
+        return told | ({"open": found["open"]} if found["open"] else {}) | {"note": _nothing(found)}
     to_name, say = _to_name(found, writer), _say(server, clock, found)
     note = _note(found, say)
     told["list"] = _fitting(_day(server.job, found, say, to_name), BESIDE if to_name else LIST,

@@ -2623,6 +2623,9 @@ day noted as left out, and be refused. The texts of the tool and of the skill as
 one call. What the server refused is not among that time until the next call, and neither is a
 stretch that had no words or for which the answer had no room.
 
+A day without any time of its own still says which earlier ones have something to name. So the pass
+of a free Saturday goes back to Friday.
+
 ### A job's settings and its clock
 
 A person can set four things that say what a job is: the time zone of its times, the job in one

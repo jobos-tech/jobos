@@ -103,17 +103,28 @@ class ADay(Case):
         self.assertEqual(answer["list"], BARE)
 
     def test_a_day_without_time(self):
-        self.now += 5 * 86400
-        self.assertEqual(self.work(day="2026-03-14"), {
-            **SAID, "today": "2026-03-15", "day": "2026-03-14",
-            "note": "Nothing was recorded on 2026-03-14."})
-        self.assertEqual(self.work()["note"], "Nothing was recorded on 2026-03-15 so far.")
+        self.now += 12 * 86400
+        self.assertEqual(self.work(day="2026-03-21"), {
+            **SAID, "today": "2026-03-22", "day": "2026-03-21",
+            "note": "Nothing was recorded on 2026-03-21."})
+        self.assertEqual(self.work()["note"], "Nothing was recorded on 2026-03-22 so far.")
 
     def test_a_day_that_was_deleted(self):
         self.delete(at("08:00"), at("18:00"))
         self.assertEqual(self.work(), {
             **SAID, "day": "2026-03-10",
             "note": "Nothing is left of 2026-03-10: what was recorded was deleted."})
+
+    def test_a_day_without_time_has_the_earlier_ones_that_have_something_to_name(self):
+        """Nothing else says it on a free Saturday, to a chat or to the pass."""
+        self.now += 4 * 86400
+        friday = [{"day": "2026-03-10", "minutes": 379}]
+        for run in (None, PASS):
+            with self.subTest(run=run):
+                self.assertEqual(self.work(run), {
+                    **SAID, "today": "2026-03-14", "day": "2026-03-14", "open": friday,
+                    "note": "Nothing was recorded on 2026-03-14 so far."})
+        self.assertNotIn("open", self.work(OTHER), "it can name nothing")
 
     def test_earlier_days_that_have_something_to_name_are_named(self):
         with mock.patch.object(server_work.Work, "_open", return_value=[

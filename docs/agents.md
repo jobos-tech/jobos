@@ -441,8 +441,8 @@ has the pass give the time of the day its names, before it writes the record of 
 your agent name it](work.md#having-your-agent-name-it)). This too is off until you turn it on. The
 pass then reads the words of the screens by the stretches of the day, in an answer of at most 17,000
 characters, and is told not to ask for the text above as well. It does the same for one earlier day
-of the last week that still has something to name. Its message is to begin with the list of the day,
-with the lengths as JobOS counted them.
+of the last week that still has something to name, also when nothing was recorded today. Its message
+is to begin with the list of the day, with the lengths as JobOS counted them.
 
 Where the reader of your chats is on ([Tasks](tasks.md#tasks)), the pass also looks at the messages
 that JobOS set aside in the last 24 hours because you wrote in that chat afterward, or because they
