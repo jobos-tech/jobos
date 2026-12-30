@@ -80,8 +80,10 @@ what answers your questions about them ([Giving an agent the recordings](agents.
   install it, and after a yes the setup runs that line in your terminal. Then it asks whether to
   sign the agent in to your ChatGPT, Claude or Grok plan, and whether the agent may look into the
   recordings. Enter is no at each of the three. On Linux and macOS the line needs `git` and `curl`.
-  On Debian 13 it took three minutes and 3.5 GB of the disk. The setup does not offer it where less
-  than 5 GB would stay free after that, because JobOS needs them for the recordings.
+  Where one of them is missing, the setup says so before it asks, with the command that installs it
+  if JobOS knows one, and looks again once you say that it is there. On Debian 13 it took three
+  minutes and 3.5 GB of the disk. The setup does not offer it where less than 5 GB would stay free
+  after that, because JobOS needs them for the recordings.
 
 What you leave out, and what fails, is named with its command, and the setup goes on. This computer
 records by then, and nothing of this ends that. Where the server is another computer, none of it is

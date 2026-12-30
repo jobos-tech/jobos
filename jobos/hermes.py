@@ -259,6 +259,31 @@ def installer(system: str) -> tuple[str, list[str]]:
     return INSTALL_LINES[""], ["bash", "-c", INSTALL_LINES[""]]
 
 
+def lacking(system: str) -> list[str]:
+    """What the installer of Hermes needs and would not find on this computer. It ends where `git`
+    or `curl` is missing. On Windows it brings a Git of its own.
+
+    A Mac has a `git` also without Apple's command line tools. That one opens a window of Apple's
+    that offers them, so none is started here to find out. Where Homebrew is there, the installer
+    has it install Git."""
+    if system == "win32":
+        return []
+    missing = [name for name in ("git", "curl") if shutil.which(name) is None]
+    if system == "darwin" and shutil.which("git") == "/usr/bin/git" and not shutil.which("brew"):
+        from jobos.client.recorder import macos_build
+
+        if not macos_build._has_tools():
+            missing.append("git")
+    return missing
+
+
+def what_brings(missing: list[str], system: str) -> str:
+    """The command that installs what `lacking` found missing. Empty where JobOS knows none."""
+    if system == "darwin":
+        return "xcode-select --install"
+    return f"sudo apt install {' '.join(missing)}" if shutil.which("apt") else ""
+
+
 def in_terminal(command: list[str]) -> int:
     """Run a program with the terminal of this command, and return its status. What it shows and
     what is typed is between it and the person. A Ctrl-C is meant for the program, which has it from

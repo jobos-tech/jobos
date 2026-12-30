@@ -1131,7 +1131,8 @@ class Setup:
                           f"{takes} of the disk:")
         self.terminal.say()
         self.terminal.say(f"    {line}")
-        if self.terminal.choose("Install it now?", ["Yes.", "No."], 1) != 0:
+        if not self.hermes_has_its_needs() \
+                or self.terminal.choose("Install it now?", ["Yes.", "No."], 1) != 0:
             return False
         # The shell tells how `bash` ended, and that ends well where `curl` has brought it nothing.
         if hermes.in_terminal(command) == 0 and hermes.program():
@@ -1139,6 +1140,23 @@ class Setup:
         self.terminal.say("Hermes Agent is not installed: its installer did not end well, and what "
                           "it said last stands above.")
         return False
+
+    def hermes_has_its_needs(self) -> bool:
+        """Whether the installer of Hermes will find what it needs. Where something is missing, the
+        person is told what installs it, and it is looked for again once they say that it is there.
+        A clean Debian has no Git, so the installer would end there right after its start."""
+        while missing := hermes.lacking(self.system):
+            one, line = len(missing) == 1, hermes.what_brings(missing, self.system)
+            said = (f"Hermes's installer needs {connect._in_a_row(missing, 'and')}, which "
+                    f"{'is' if one else 'are'} missing here")
+            if line:
+                said += f": `{line}`, in another terminal, installs {'it' if one else 'them'}"
+            dialog = (" Apple's dialog for that may open behind this window."
+                      if self.system == "darwin" else "")
+            if self.terminal.choose(f"{said}.{dialog}", ["It is installed now, go on.",
+                                                         "Not now."], 1) != 0:
+                return False
+        return True
 
     def hermes_signed_in(self) -> bool:
         """Offer to sign the new Hermes agent in to a plan. Whether it is signed in after that.

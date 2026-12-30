@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, connect, hermes, setup, talk, words
+from jobos.client.recorder import macos_build
 from tests import connect_support, test_setup
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
@@ -233,6 +234,9 @@ PAGE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
 INSTALL, SIGN_IN = "Install it now?", (
     "Hermes Agent is installed. Sign it in to your ChatGPT, Claude or Grok plan now? A key of a "
     "provider is set up with `hermes model` instead.")
+GO_ON = "It is installed now, go on."
+NEEDS_GIT = ("Hermes's installer needs git, which is missing here: `sudo apt install git`, in "
+             "another terminal, installs it.")
 LETS_LOOK = ("Hermes Agent is on this computer. Let it look into the recordings of Acme Ltd? "
              f"{PROVIDER}")
 WAYS = (f"Once Hermes Agent is installed on this computer ({PAGE}), this gives its agent the "
@@ -256,6 +260,7 @@ class WhereThereIsNone(Case):
                       mock.patch.object(hermes, "program", lambda: [
                           sys.executable, str(program)] if self.is_there else None),
                       mock.patch.object(words, "_free", lambda place: self.room),
+                      mock.patch.object(hermes, "lacking", self.looks),
                       mock.patch.object(hermes, "in_terminal", self.runs)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -266,6 +271,10 @@ class WhereThereIsNone(Case):
         shutil.rmtree(self.root, ignore_errors=True)
         self.root.mkdir()
         self.is_there, self.brings, self.ran, self.ends = False, brings, [], list(ends)
+        self.lacks = []         # what the installer needs and does not find, look by look
+
+    def looks(self, system):
+        return self.lacks.pop(0) if self.lacks else []
 
     def runs(self, command):
         self.ran.append(command)
@@ -307,6 +316,47 @@ class WhereThereIsNone(Case):
                 self.assertNotIn(LINE, out)
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(cli.main(["client", "leave"]), 0)
+
+    def test_what_the_installer_needs_is_looked_for_before_the_question(self):
+        """And again after each answer that it is there."""
+        self.lacks = [["git"], ["git"], []]
+        with self.apt():
+            out, err = self.setup(GO_ON, GO_ON, "Yes.", None, None)
+        self.assertEqual(err, "")
+        self.assertEqual(self.asked[:3], [NEEDS_GIT, NEEDS_GIT, INSTALL])
+        self.assertInOrder(out, [f"    {LINE}\n", NEEDS_GIT, "  2  Not now.\n", INSTALL, SIGN_IN])
+        self.assertEqual(self.ran, [["bash", "-c", LINE]])
+
+    def apt(self, has="/usr/bin/apt"):
+        """A Linux that has `apt`, or lacks it."""
+        which = shutil.which
+        return mock.patch.object(shutil, "which", lambda name, *more, **named: (
+            has if name == "apt" else which(name, *more, **named)))
+
+    def test_whoever_installs_nothing_for_it_goes_on_as_after_a_no(self):
+        def leaves():
+            raise KeyboardInterrupt
+
+        for answer in ("Not now.", None, leaves):
+            with self.subTest(answer=answer), self.apt():
+                self.lacks = [["git"]]
+                out = self.at_the_step(answer, system="linux")
+                self.assertEqual((self.ran, self.person.questions), ([], [NEEDS_GIT]))
+                self.assertTrue(out.endswith(f"\n{WAYS}"), out)
+
+    def test_what_brings_it_is_named_where_it_is_known(self):
+        both, git = "git and curl, which are missing here", "git, which is missing here"
+        for missing, system, has, said in (
+                (["git", "curl"], "linux", "/usr/bin/apt", (
+                    f"{both}: `sudo apt install git curl`, in another terminal, installs them.")),
+                (["git", "curl"], "linux", None, f"{both}."),
+                (["git"], "darwin", None, (
+                    f"{git}: `xcode-select --install`, in another terminal, installs it. Apple's "
+                    "dialog for that may open behind this window."))):
+            with self.subTest(missing=missing, system=system, has=has), self.apt(has):
+                self.lacks = [missing]
+                self.at_the_step(None, system=system)
+                self.assertEqual(self.person.questions, [f"Hermes's installer needs {said}"])
 
     def test_it_is_not_offered_where_the_recordings_would_lack_the_room(self):
         """A computer whose disk is full after that records no longer."""
@@ -458,6 +508,34 @@ class WhatToAsk(WhereThereIsNone):
 for _name in dir(WhereThereIsNone):     # which are run in their own class
     if _name.startswith("test_"):
         setattr(WhatToAsk, _name, None)
+
+
+class WhatTheInstallerNeeds(unittest.TestCase):
+    def lacks(self, system, tools=AssertionError, **found):
+        """What is missing where `found` has the programs. `tools` is whether Apple's command line
+        tools are there, for which nobody asks where it is an error."""
+        said = {"side_effect": tools} if tools is AssertionError else {"return_value": tools}
+        with mock.patch.object(shutil, "which", found.get), \
+                mock.patch.object(macos_build, "_has_tools", **said):
+            return hermes.lacking(system)
+
+    def test_git_and_curl_are_looked_for_by_name(self):
+        both = {"git": "/usr/bin/git", "curl": "/usr/bin/curl"}
+        self.assertEqual(self.lacks("linux", **both), [])
+        self.assertEqual(self.lacks("linux", curl="/usr/bin/curl"), ["git"])
+        self.assertEqual(self.lacks("linux", git="/usr/bin/git"), ["curl"])
+        self.assertEqual(self.lacks("linux"), ["git", "curl"])
+
+    def test_on_windows_the_installer_brings_its_own(self):
+        self.assertEqual(self.lacks("win32"), [])
+
+    def test_the_git_of_a_mac_is_one_only_with_apples_tools(self):
+        """Without them it opens a window of Apple's. The installer has Homebrew install one."""
+        mac = {"git": "/usr/bin/git", "curl": "/usr/bin/curl"}
+        self.assertEqual(self.lacks("darwin", tools=True, **mac), [])
+        self.assertEqual(self.lacks("darwin", tools=False, **mac), ["git"])
+        self.assertEqual(self.lacks("darwin", brew="/opt/homebrew/bin/brew", **mac), [])
+        self.assertEqual(self.lacks("darwin", **{**mac, "git": "/opt/homebrew/bin/git"}), [])
 
 
 class InTheTerminal(unittest.TestCase):
