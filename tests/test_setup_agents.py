@@ -551,18 +551,35 @@ class InTheTerminal(unittest.TestCase):
         self.assertEqual((done.stdout.split(), done.stderr), (["5", "7"], ""))
 
     def test_a_ctrl_c_is_the_programs_and_a_second_one_ends_it(self):
-        """It has the first from the terminal itself, and can have something to take back."""
-        for waits, status, ended in (([KeyboardInterrupt, 130], 130, 0),
-                                     ([KeyboardInterrupt, KeyboardInterrupt], -15, 1)):
+        """It has the first from the terminal itself, and can have something to take back. No wait
+        is without an end: Windows would let nobody hear a Ctrl-C until the program is over."""
+        class Child:
+            returncode, waits = None, ()
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, seconds):
+                happens, *self.waits = self.waits
+                if happens is None:
+                    raise subprocess.TimeoutExpired("a", seconds)
+                if happens is KeyboardInterrupt:
+                    raise happens
+                self.returncode = happens
+
+        def end(child):
+            child.returncode = -15
+
+        for waits, status, ended in (([None, KeyboardInterrupt, None, 130], 130, 0),
+                                     ([KeyboardInterrupt, None, KeyboardInterrupt], -15, 1)):
             with self.subTest(waits=waits):
-                child = mock.Mock(returncode=-15)
-                child.wait.side_effect = waits
+                child = Child()
+                child.waits = waits
                 with mock.patch.object(subprocess, "Popen", return_value=child) as started, \
-                        mock.patch.object(talk, "end_gently") as end:
+                        mock.patch.object(talk, "end_gently", side_effect=end) as ending:
                     self.assertEqual(hermes.in_terminal(["a", "b"]), status)
                 started.assert_called_once_with(["a", "b"])
-                self.assertEqual((child.wait.call_args_list, end.call_count),
-                                 ([mock.call(), mock.call()], ended))
+                self.assertEqual((child.waits, ending.call_count), ([], ended))
 
     def test_a_program_that_cannot_be_started_is_one_that_did_not_end_well(self):
         """The program is named, also where the system does not name it, as on Windows."""

@@ -284,6 +284,10 @@ def what_brings(missing: list[str], system: str) -> str:
     return f"sudo apt install {' '.join(missing)}" if shutil.which("apt") else ""
 
 
+HEARS = 0.2
+"""How many seconds a Ctrl-C can stay unheard while a program has the terminal."""
+
+
 def in_terminal(command: list[str]) -> int:
     """Run a program with the terminal of this command, and return its status. What it shows and
     what is typed is between it and the person. A Ctrl-C is meant for the program, which has it from
@@ -296,7 +300,11 @@ def in_terminal(command: list[str]) -> int:
         return 1
     for _ in range(2):
         with contextlib.suppress(KeyboardInterrupt):
-            return child.wait()
+            while child.poll() is None:
+                # On Windows Python hears no Ctrl-C while it waits without an end.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    child.wait(HEARS)
+            return child.returncode
     talk.end_gently(child)
     return child.returncode
 
