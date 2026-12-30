@@ -13,7 +13,8 @@ from tests.test_server_tasks import OTHER_CHAT
 
 TRY = looks.NUMBERS.try_seconds
 TASKS = "/v1/owner/jobs/acme/tasks"
-ALONE = "No agent asks for work{}. Replies are drafted while Hermes's gateway runs."
+ALONE = ("No agent asks for work{}. Replies are drafted while they are on and Hermes's gateway "
+         "runs.")
 
 
 class Standing(LooksCase):

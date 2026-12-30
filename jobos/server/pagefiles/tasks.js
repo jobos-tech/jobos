@@ -430,7 +430,7 @@ function used() {
 function stopped() {
   const day = dayOf(looks.asked_at);
   return "No agent asks for work since " + (day === dayOf() ? "" : nearDay(day) + " at ") +
-    minute(looks.asked_at) + ". Replies are drafted while Hermes's gateway runs.";
+    minute(looks.asked_at) + ". Replies are drafted while they are on and Hermes's gateway runs.";
 }
 
 /* Why nobody has looked at a task yet, in the words of the server. Only since when no agent asks is

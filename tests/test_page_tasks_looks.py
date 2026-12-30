@@ -45,7 +45,7 @@ def standings(looks, job, now):
 
 
 STOPPED = (r"No agent asks for work since \d\d:\d\d [AP]M\. "
-           r"Replies are drafted while Hermes's gateway runs\.")
+           r"Replies are drafted while they are on and Hermes's gateway runs\.")
 
 PASSING = """
     async function again() {

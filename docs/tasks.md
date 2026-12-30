@@ -219,9 +219,10 @@ With the others it does not:
   `jobos server job set acme --looks 30` sets another number for the day, up to 100. With 0 the
   agent looks at nothing by itself.
 - `Your agent looked twice and stored nothing.` The message is yours then. You can ask once more.
-- `No agent asks for work since 2026-03-14 09:12. Replies are drafted while Hermes's gateway runs.`
-  This stands under the list, in the place of the number of looks. Start the gateway of Hermes
-  again.
+- `No agent asks for work since 2026-03-14 09:12. Replies are drafted while they are on and
+  Hermes's gateway runs.` This stands under the list, in the place of the number of looks. `jobos
+  hermes status` says which of the two it is: start the gateway of Hermes again, or [switch the
+  replies on](agents.md#replies-that-come-by-themselves).
 - `The message about task 12 could not be sent. The command hermes send --list shows the places.`
   The reply to it is there, and the messenger to which JobOS wanted to send it did not take it.
 

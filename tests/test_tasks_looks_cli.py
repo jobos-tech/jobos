@@ -35,8 +35,8 @@ class Looked(Replied):
             self.store.looks._note(db, "acme", False, self.clock.now)
 
     def stopped(self, since):
-        return (f"No agent asks for work since {when(since)}. Replies are drafted while Hermes's "
-                "gateway runs.")
+        return (f"No agent asks for work since {when(since)}. Replies are drafted while they are "
+                "on and Hermes's gateway runs.")
 
     def below(self):
         """What the command says under the list."""
@@ -149,7 +149,8 @@ class Asks(Looked):
         task, ready = self.filed(), self.filed(6, chat=BEN, title="Ben Sample")
         self.settle(ready, text="It moves soon.")
         written = self.written()
-        never = "No agent asks for work. Replies are drafted while Hermes's gateway runs."
+        never = ("No agent asks for work. Replies are drafted while they are on and Hermes's "
+                 "gateway runs.")
         self.assertEqual(self.printed("task", "acme", str(task), "--draft"),
                          f"{never} Task {task} is looked at first once one does.\n")
         self.asks()

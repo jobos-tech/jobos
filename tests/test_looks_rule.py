@@ -196,10 +196,10 @@ class Rule(unittest.TestCase):
         self.assertEqual(said("limit", most=0),
                          "Your agent looks at nothing by itself, as you have set it.")
         self.assertEqual(said("nobody", since="09:12"),
-                         "No agent asks for work since 09:12. Replies are drafted while Hermes's "
-                         "gateway runs.")
-        self.assertEqual(said("nobody"), "No agent asks for work. Replies are drafted while "
-                                         "Hermes's gateway runs.")
+                         "No agent asks for work since 09:12. Replies are drafted while they are "
+                         "on and Hermes's gateway runs.")
+        self.assertEqual(said("nobody"), "No agent asks for work. Replies are drafted while they "
+                                         "are on and Hermes's gateway runs.")
         for word in ORDER:
             with self.subTest(word=word):
                 self.assertNotRegex(said(word, most=20, since="09:12"), "[{}]")

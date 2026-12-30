@@ -149,7 +149,8 @@ SENTENCES = {
     "away": "You are away. It is looked at when you are back.",
     "enough": "This chat has had six looks today.",
     "limit": "The {most} looks of today are used.",
-    "nobody": "No agent asks for work{since}. Replies are drafted while Hermes's gateway runs.",
+    "nobody": "No agent asks for work{since}. Replies are drafted while they are on and Hermes's "
+              "gateway runs.",
     "busy": "It waits for its turn.",
     "due": "It is looked at next.",
 }
