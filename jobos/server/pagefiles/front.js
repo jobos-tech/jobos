@@ -145,14 +145,15 @@ function covers(known, first, last) {
 
 /* The windows of a bar between two moments, in the order of time and cut at the two. The logs of
    two pairings of a computer can overlap by some seconds. Of two windows the later one counts then,
-   and one that lies within another is passed over, because that other goes on behind it. */
+   and one that lies within another is passed over, because that other goes on behind it. That goes
+   by where a window ended itself, because at the second moment both can be cut. */
 function windowsOf(bar, first, last) {
   const found = [];
   (state.known ? state.known.windows : []).forEach(function (one) {
     const before = found[found.length - 1];
     const start = Math.max(one.start, first);
     const until = Math.min(one.until, last);
-    if (state.view.bar(one.client) !== bar || before && until <= before.until) {
+    if (state.view.bar(one.client) !== bar || before && one.until <= before.until) {
       return;
     }
     if (before) {

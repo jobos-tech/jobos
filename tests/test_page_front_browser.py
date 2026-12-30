@@ -1115,6 +1115,7 @@ class Applications(Noted):
     seen.gap = (await named("8:35", "8:40", WHO.laptop), listing());
     seen.unknown = (await named("6:10", "6:20", WHO.twin), listing());
     seen.overlap = (await named("12:00", "12:10", WHO.studio), listing());
+    seen.within = (await named("11:50", "12:00:01", WHO.before + "," + WHO.studio), listing());
     byId("close").click();
     seen.taken = [listing(), shows(byId("stretch"))];
     seen.asked = questioned().length;
@@ -1187,8 +1188,12 @@ class Applications(Noted):
                                             "end": str(at("12:00"))}]])
 
     def test_a_window_that_another_pairing_has_taken_the_place_of_is_not_in_the_list(self):
-        """The log of the pairing that ended goes on for two seconds of this stretch."""
+        """The log of the pairing that ended goes on for two seconds of this stretch. So it is also
+        where a stretch ends within these."""
         self.assertEqual(self.seen["overlap"], [["Mail 10 min, once", False, []]])
+        self.assertEqual(self.seen["within"], [
+            ["Firefox 8 min, once", False, []], ["Files 2 min, once", False, []],
+            ["Mail 1 s, once", False, []]])
 
     def test_the_windows_of_a_stretch_in_the_range_are_known_and_not_asked_for(self):
         self.assertEqual(self.seen["asked"], 0)
