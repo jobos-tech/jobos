@@ -688,7 +688,6 @@ class Pass:
         threading.Thread(target=end, name="jobos-text-end", daemon=True).start()
         try:
             while not stop.is_set():
-                self._woken.clear()     # what comes from here on is for the next look
                 try:
                     self.look()
                     failed = None
@@ -698,9 +697,8 @@ class Pass:
                         log.error("reading the words on the screens failed (%s) and is tried "
                                   "again:\n%s", failed.__name__,
                                   "".join(traceback.format_tb(error.__traceback__)).rstrip())
-                # The wake of an end that came before the wakes were taken above went with them.
-                if not stop.is_set():
-                    self._woken.wait(self._pause() if every is None else every)
+                self._woken.wait(self._pause() if every is None else every)
+                self._woken.clear()     # the look that comes now is for whatever woke it
         finally:
             self.end()
 

@@ -185,6 +185,9 @@ class TheServer(Case):
         self.assertTrue(self.serving.ended())
         self.assertLess(time.monotonic() - began, 10)
         self.assertIsNone(self.serving.error)
+        while left := [one.name for one in threading.enumerate() if one.name.startswith("jobos-")]:
+            self.assertLess(time.monotonic() - began, WAIT, left)
+            time.sleep(0.02)
 
     def test_it_wakes_the_reading_and_answers_with_what_it_has(self):
         self.assertEqual(self.served.film_arrived.__name__, "wake")
