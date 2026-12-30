@@ -1481,10 +1481,10 @@ class Feeder(Desktop):
         self.program("gst-launch-1.0", "exec sleep 30")
         self.assertEqual(self.encode(0.1), (linux.NO_PICTURE, b""))
         # GStreamer does not stay behind, waiting for a source that never comes: the feeder
-        # killed it and saw it end. It was killed while its stream was open, so the feeder
+        # interrupted it and saw it end. That was while its stream was open, so the feeder
         # gave up at its deadline and not at the end of the stream, whatever time this
         # computer took to start the script and to end it.
-        self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
+        self.assertEqual(self.gstreamer.returncode, -signal.SIGINT)
         # The one wait of the feeder was for what was left of its tenth of a second.
         [wait] = self.waits
         self.assertLessEqual(wait, 0.1)
@@ -1519,7 +1519,7 @@ class Feeder(Desktop):
         # After its first picture the feeder gave the stream that long for the next, once,
         # and ended GStreamer while the stream was open: it did not wait for the end.
         self.assertEqual(self.waits[1:], [0.3])
-        self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
+        self.assertEqual(self.gstreamer.returncode, -signal.SIGINT)
 
     def passes(self, held_up=0.0, slept=0.0, said=1000.0, sets=0.0):
         """The feeder's exit code and what it wrote where that passes between two pictures. The

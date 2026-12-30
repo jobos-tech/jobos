@@ -1303,6 +1303,17 @@ anew, as the grabbing programs are, and GNOME draws the screen for the new reade
 long enough after the last look there: a window that is closed goes from the list at once and fades
 for 0.15 seconds, and one that is minimized stays on it until the last of it is gone.
 
+A desktop on Wayland has a few buffers for all readers of its stream, eight on GNOME, and passes over
+one that a reader still holds. A reader that is killed holds its buffer until nobody reads the stream
+any more. A film that is closed early has the next reader beside the one that ends, so there is
+always somebody who reads. After the seventh such film on GNOME no buffer was left, and the
+recording showed a screen that stood still. So both feeders on Wayland interrupt their GStreamer,
+which gives everything back as it stops, and kill it only where it has not ended within two seconds
+(`linux.interrupt`). It ends only while somebody takes what it still writes. So the feeder reads on
+until then, and passes nothing on. The recorder ends a feeder by SIGTERM, which GStreamer has no
+answer to but its end, and which a Python program has none to either. The feeder takes it as its own
+end (`linux.main`), with the GStreamers of all screens at the same time, and then ends by it.
+
 On X11 one ffmpeg reads the display and another encodes, so that the feeder has each picture in hand
 in between. Where the main screen is recorded alone, the first reads the part of the display that
 the X server names as that of the primary one (RandR 1.5, `front_x11.Display.monitors`), and all of

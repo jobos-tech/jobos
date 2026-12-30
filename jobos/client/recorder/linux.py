@@ -73,6 +73,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -1899,9 +1900,57 @@ def receive_remote(client) -> tuple[int, int]:
     return fd, streams[0].node
 
 
+GIVES_BACK_SECONDS = 2.0
+"""How long an interrupted GStreamer has to end before it is killed. A real one takes less than a
+tenth of a second. One that has no stream yet can wait for it for ever. The recorder gives all
+programs of a film five seconds together (`supervisor.STOP_SECONDS`)."""
+
+
+class Terminated(BaseException):
+    """SIGTERM has come to a feeder that has to end its GStreamer first (`main`)."""
+
+
+def interrupt(process: subprocess.Popen) -> float:
+    """Tell a GStreamer to end, once. Returns until when it has time for that, by `time.monotonic`.
+
+    A desktop has a few buffers for all readers of its stream. A reader marks the one that it holds,
+    and takes the mark away as it gives the buffer back. One that is killed never does. The desktop
+    drops every picture that would go into such a buffer, until nobody reads the stream any more.
+    So with a reader killed now and then beside another one, the recording came to stand still while
+    the screen went on: on GNOME after the seventh.
+
+    An interrupted `gst-launch-1.0` stops its pipeline first, and that gives everything back. But it
+    ends only while somebody takes what it still writes (`exhaust`). It waits before a full pipe for
+    ever, and one that is closed kills it."""
+    process.send_signal(signal.SIGINT)
+    return time.monotonic() + GIVES_BACK_SECONDS
+
+
+def exhaust(pipe) -> None:
+    """Take what still comes from `pipe`, up to its end, and forget it."""
+    while pipe.read(65536):
+        pass
+
+
+def see_it_end(process: subprocess.Popen, until: float) -> None:
+    """Wait for the end of an interrupted GStreamer, and kill it where that has not come by `until`.
+    A SIGTERM that comes meanwhile is told after that."""
+    told = None
+    while process.poll() is None:
+        try:
+            process.wait(max(0, until - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        except Terminated as exc:
+            told = exc
+    if told:
+        raise told
+
+
 def dies_with(parent: int):
     """What a feeder with the number `parent` gives `Popen` as the `preexec_fn` of its GStreamer.
-    The kernel then kills that one with the feeder, however the feeder ends."""
+    The kernel then kills that one with the feeder, where the feeder could not end it."""
     def before():
         # prctl(PR_SET_PDEATHSIG, SIGKILL). If the feeder died before this call, there is
         # nobody left whose death would be reported.
@@ -1946,10 +1995,10 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
     the first key frame that comes after a boundary. Where one was passed meanwhile, that is one of
     an earlier moment, and the whole new file would be late by as much. So the feeder ends then.
 
-    The pipeline is killed in every case, because an interrupted `gst-launch-1.0` can wait
-    for its source for ever. The kernel is asked to kill it with this process as well, which
-    holds even when the feeder itself is killed. ffmpeg then sees the end of its input and
-    can finish its file.
+    The pipeline is ended in every case, so that it gives back the pictures it holds
+    (`interrupt`). Nothing that it writes from then on is passed on. The kernel is asked to kill
+    it with this process, which holds even when the feeder itself is killed. ffmpeg then sees the
+    end of its input and can finish its file.
     """
     try:
         proc = subprocess.Popen(pipeline(fd, node, fps, gop, crf, preset),
@@ -1987,9 +2036,12 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
             data = os.read(proc.stdout.fileno(), 65536)
         return 0
     finally:
+        until = interrupt(proc)
+        rest = threading.Thread(target=exhaust, args=(proc.stdout,), daemon=True)
+        rest.start()
+        see_it_end(proc, until)
+        rest.join(5)        # it reads until the pipe ends, which it does with the process
         proc.stdout.close()
-        proc.kill()
-        proc.wait()
 
 
 def feed(address, fps, gop, crf, preset) -> int:
@@ -2081,13 +2133,27 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
         display.close()
 
 
-def main(module: str, programs: dict) -> int:
+def terminated(*_signal) -> None:
+    """What SIGTERM does to a feeder of a shared screen: once, so that no second one disturbs the
+    end that the first one began."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Terminated
+
+
+def main(module: str, programs: dict, in_order=()) -> int:
     """Run the one of `programs` that the command line names, for the `module` that has them.
-    Returns its exit code."""
+    Returns its exit code. SIGTERM ends those that `in_order` names as an exception does, so that
+    each lets go of what it holds, and then as it ends every program."""
     if len(sys.argv) < 2 or sys.argv[1] not in programs:
         sys.exit(f"usage: python -m {module} {'|'.join(programs)} ARGUMENT...")
+    if sys.argv[1] in in_order:
+        signal.signal(signal.SIGTERM, terminated)
     try:
         code = programs[sys.argv[1]](*sys.argv[2:])
+    except Terminated:
+        # Nothing that is still in the buffer is written: the film is over.
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.raise_signal(signal.SIGTERM)
     except KeyboardInterrupt:
         # Ctrl-C in the terminal that started the recorder reaches this program together
         # with the supervisor, which ends it in that same moment anyway. On the way here the
@@ -2106,4 +2172,5 @@ def main(module: str, programs: dict) -> int:
 
 if __name__ == "__main__":
     sys.exit(main("jobos.client.recorder.linux",
-                  {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size}))
+                  {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size},
+                  in_order=("feed",)))

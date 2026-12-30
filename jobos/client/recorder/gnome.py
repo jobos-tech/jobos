@@ -84,6 +84,7 @@ class Share(shared.Steady):
         and the height that the pictures have to have, where they are known, and with `scaled` they
         are brought to that. `changed` is as `shared.Grabber` has it."""
         self.shape, self.over, self.fault = shape, None, ""
+        self.closing, self.until = False, 0.0
         self.started = self.heard = self.looked = linux.awake()
         try:
             super().__init__(pipeline(fd, node, fps, shape if scaled else None), 0, changed,
@@ -123,13 +124,15 @@ class Share(shared.Steady):
         with self.changed:
             self.ended = True
             self.changed.notify()
+        linux.exhaust(self.process.stdout)
 
     def filled(self, room: bytearray) -> bytearray:
-        """`room`, once it is full of what the stream has next. Raises EOFError where that ends."""
+        """`room`, once it is full of what the stream has next. Raises EOFError where that ends, and
+        where GStreamer was told to end: what it writes from then on is no picture any more."""
         window, filled = memoryview(room), 0
         while filled < len(room):
             got = self.process.stdout.readinto(window[filled:])
-            if not got:
+            if not got or self.closing:
                 raise EOFError
             filled += got
         return room
@@ -195,6 +198,17 @@ class Share(shared.Steady):
     def why(self) -> str:
         return self.fault or super().why()
 
+    def interrupt(self) -> None:
+        """Tell GStreamer to end (`linux.interrupt`), for whoever closes several at a time."""
+        if not self.closing:
+            self.closing = True
+            self.until = linux.interrupt(self.process)
+
+    def close(self) -> None:
+        self.interrupt()
+        linux.see_it_end(self.process, self.until)
+        super().close()
+
 
 class Shares(shared.Together):
     """The pictures of several screens in a ScreenCast session, each through a `Share` of its own,
@@ -216,6 +230,11 @@ class Shares(shared.Together):
 
     def why(self) -> str:
         return next(one.grabber.why() for one in self.parts if one.grabber.over is not None)
+
+    def close(self) -> None:
+        for one in self.parts:
+            one.grabber.interrupt()     # so that they end at the same time
+        super().close()
 
     @property
     def complete(self) -> bool:
@@ -311,6 +330,8 @@ class Session:
                      scaled, changed)
 
     def close(self) -> None:
+        for one in self.first:
+            one.interrupt()
         while self.first:
             self.first.pop().close()
 
@@ -361,4 +382,5 @@ def desktop(address, directory, fps, patience=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(linux.main("jobos.client.recorder.gnome", {"desktop": desktop}))
+    sys.exit(linux.main("jobos.client.recorder.gnome", {"desktop": desktop},
+                        in_order=("desktop",)))

@@ -401,6 +401,16 @@ file came meanwhile, the feeder of the picture ends, because its film is over. T
 goes on and writes no silence: ffmpeg would put all of it at the beginning of the new file and move
 everything behind it. A feeder that stood still for more than a minute ends in any case.
 
+### A stream that several programs read
+
+The recorder ends a feeder by SIGTERM and kills what still runs after five seconds. Where the source
+is a PipeWire stream, as the picture of a desktop on Wayland is, the program that reads it has to
+stop in order and give back what it holds. A film that is closed early has a second reader beside
+the first, and each one that is killed takes a buffer from the desktop for as long as another reads,
+until none is left and no picture comes any more. `gst-launch-1.0` stops in order on SIGINT alone,
+and only while its output is still read. The feeders of JobOS's module for Linux do it in
+`linux.interrupt` and `linux.see_it_end`.
+
 ## The sound
 
 Another ffmpeg writes the sound. It takes two sides and encodes each as a stream of its own with
