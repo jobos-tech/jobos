@@ -469,7 +469,7 @@ class Feeders(unittest.TestCase):
                 Path(f"{program}.heard").touch()
                 feeder.communicate(timeout=60)
             finally:
-                with contextlib.suppress(ProcessLookupError):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(feeder.pid, signal.SIGKILL)
                 feeder.wait()
                 feeder.stdout.close()
@@ -492,7 +492,7 @@ class Feeders(unittest.TestCase):
                     feeder.send_signal(signal.SIGTERM)
                     self.assertEqual(feeder.wait(timeout=20), code)
                 finally:
-                    with contextlib.suppress(ProcessLookupError):
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
                         os.killpg(feeder.pid, signal.SIGKILL)
                     feeder.wait()
 
@@ -567,7 +567,7 @@ class Feeders(unittest.TestCase):
                 feeder.send_signal(signal.SIGINT)
                 code = feeder.wait(timeout=20)
             finally:
-                with contextlib.suppress(ProcessLookupError):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(feeder.pid, signal.SIGKILL)
                 feeder.wait()
                 feeder.stdout.close()

@@ -39,6 +39,7 @@ would cause, made by a script and not by the browser's own input.
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
@@ -338,22 +339,22 @@ class Chrome:
                     break
                 time.sleep(0.05)
             else:
-                try:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
         if process.poll() is None:
             process.kill()
         process.communicate()
 
 
 def _group_lives(group: int) -> bool:
+    """Whether a process of the group still runs. Where all that is left of it has ended and nobody
+    has waited for it yet, macOS answers that this is not permitted."""
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        return sys.platform != "darwin"
     return True
 
 
