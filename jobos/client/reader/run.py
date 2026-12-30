@@ -734,10 +734,10 @@ def _status(dirs: paths.Dirs) -> dict:
 
 
 def last_pass(dirs: paths.Dirs) -> dict | None:
-    """What the last pass of the reader was: `KEPT`. None where there was none, and where that
-    cannot be read or is not whole."""
+    """What the last pass of the reader was: `KEPT`, and not what the file has of the last plan.
+    None where there was none, and where that cannot be read or is not whole."""
     found = _status(dirs)
-    return found if found.keys() >= KEPT else None
+    return {name: found[name] for name in found if name in KEPT} if found.keys() >= KEPT else None
 
 
 class Yours(NamedTuple):

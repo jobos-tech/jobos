@@ -20,13 +20,19 @@ NOTHING = (0, ())
 
 
 class Case(worker.Case):
-    """A reader that is switched on, on a computer whose clock says `now`. The server answers as
-    it does, and with what the test has it say of the tasks (`says`) beside that."""
+    """A reader that is switched on, on a computer whose clock says `now`. The server's plan is the
+    one that it gives, but for what it says of the tasks, in the place of which the test has it say
+    something (`says`) or nothing."""
 
     def setUp(self):
         super().setUp()
-        self.now, self.more, plan = NOW, {}, self.tasks.plan
-        self.tasks.plan = lambda job, source: {**plan(job, "teams"), **self.more}
+        self.now, self.more, real = NOW, {}, Api.reader_plan
+
+        def plan(api, source):
+            found = real(api, "teams")
+            return {**{key: found[key] for key in found.keys() - {"front", "say"}}, **self.more}
+
+        self.enterContext(mock.patch.object(Api, "reader_plan", plan))
         self.enterContext(mock.patch.object(run, "time", Clock(time=lambda: self.now)))
 
     def says(self, **more):
@@ -92,7 +98,7 @@ class WhatTheServerSays(Case):
         self.says(front=2, say=[12])
         self.chrome.when["evaluate", len(self.chrome.of("evaluate")) + 1] = self.pauses
         self.minute()
-        self.assertEqual({name: self.status()[name] for name in run.KEPT}, before)
+        self.assertEqual(self.status(), before, "without the numbers, which are of no pass")
         self.assertEqual(self.yours(), (2, (12,)))
 
     def test_a_pass_that_gets_no_plan_leaves_what_the_last_one_said(self):
