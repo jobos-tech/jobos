@@ -268,6 +268,7 @@ class TheRecorder(recorders.Supervised):
             change()
             self.tick()
             self.assertEqual(self.feeders(), [["screen", self.app, *words]])
+            self.assertEqual(self.video.ended, "other screens are to be recorded")
             self.tick()
             self.assertEqual(self.feeders(), [], "and nothing begins without a change")
         self.assertIs(self.audio.feeder, sound)

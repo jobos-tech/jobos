@@ -495,7 +495,7 @@ class Capture(shared.Capture):
         if self.video.feeder and self.parts != self.given:
             # A screen has come or gone, or the person has chosen anew. The next feeder begins in
             # this pass. The one of a screen that is recorded alone sees another shape by itself.
-            self.video.stop()
+            self.video.stop("other screens are to be recorded")
         if self.consent != "granted":
             return "consent_needed"
         if self.microphone != "granted":

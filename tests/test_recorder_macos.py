@@ -45,14 +45,15 @@ class Process:
 
 class Writer:
     """What a capture module uses of one of the supervisor's writers: its name, its two
-    processes, when it was started, and stop()."""
+    processes, when it was started, and stop() with the reason for it."""
 
     def __init__(self, name):
         self.name, self.proc, self.feeder, self.started_at = name, None, None, 0.0
         self.encoder = None
 
-    def stop(self):
+    def stop(self, why=""):
         self.proc = self.feeder = None
+        self.ended = why
 
 
 class Until(io.BytesIO):
