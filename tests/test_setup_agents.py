@@ -460,22 +460,31 @@ class WhatToAsk(WhereThereIsNone):
         self.is_there = True
         out, _ = self.setup("Yes.")
         self.assertTrue(out.endswith(
-            "\n\nOnce a recording has arrived, you can ask in a new chat of Hermes Agent (`hermes` "
-            f"in a new terminal), for example:\n{self.HOUR}{self.CALL}"), out)
+            "\n\nOnce a recording has arrived, you can ask on JobOS's page, in its view Ask "
+            "(`jobos server page --open`), or in a new chat of Hermes Agent (`hermes` in a new "
+            f"terminal), for example:\n{self.HOUR}{self.CALL}"), out)
+
+    def test_the_page_is_named_for_hermes_alone_because_it_asks_no_other_agent(self):
+        flow = setup.Setup(test_setup.Person([]), self.starts)
+        for readers, page in ((["cursor", "hermes"], True), (["cursor", "vscode"], False)):
+            flow.readers = readers
+            with self.subTest(readers=readers):
+                self.assertEqual("its view Ask" in flow.where_to_ask(), page)
+                self.assertIn("a new chat of Cursor (Grok Build) or ", flow.where_to_ask())
 
     def test_a_hermes_that_is_not_signed_in_answers_once_it_is(self):
         self.shown = test_setup.NOW
         out, _ = self.setup("Yes.", "No.", "Yes.")
-        self.assertIn("\n\nOnce Hermes Agent is signed in (`jobos hermes sign-in`), you can ask in "
-                      "a new chat of Hermes Agent (`hermes` in a new terminal), for example:\n",
-                      out)
+        self.assertIn("\n\nOnce Hermes Agent is signed in (`jobos hermes sign-in`), you can ask on "
+                      "JobOS's page, in its view Ask (`jobos server page --open`), or in a new "
+                      "chat of Hermes Agent (`hermes` in a new terminal), for example:\n", out)
         flow = setup.Setup(self.person, self.starts)
         flow.readers, flow.signed_in = ["hermes"], False
         with contextlib.redirect_stdout(io.StringIO()) as out:
             flow.what_to_ask()
         self.assertTrue(out.getvalue().startswith(
             "\nOnce a recording has arrived and Hermes Agent is signed in (`jobos hermes "
-            "sign-in`), you can ask in a new chat of "), out.getvalue())
+            "sign-in`), you can ask on JobOS's page, "), out.getvalue())
 
     def test_they_come_behind_the_last_question_and_before_the_words(self):
         """On Windows the words go on in a window that waits for the end of the setup."""

@@ -1307,10 +1307,14 @@ class Setup:
             self.terminal.say(f"  {question}")
 
     def where_to_ask(self) -> str:
-        """Where a question about the recordings is asked, as a part of a sentence."""
+        """Where a question about the recordings is asked, as a part of a sentence. The server's
+        page hands one to Hermes alone."""
         agents = [_agent_name(word) + (" (`hermes` in a new terminal)" if word == _HERMES else "")
                   for word in self.readers]
-        return f"in a new chat of {connect._in_a_row(agents, 'or')}"
+        chats = f"in a new chat of {connect._in_a_row(agents, 'or')}"
+        if _HERMES not in self.readers:
+            return chats
+        return f"on JobOS's page, in its view Ask (`jobos server page --open`), or {chats}"
 
     # What the steps share
 
