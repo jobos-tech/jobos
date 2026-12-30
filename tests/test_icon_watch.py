@@ -563,6 +563,24 @@ class OneOfTheTwo(Desk):
         self.assertEqual(self.passes(HOUR), [])
         self.assertEqual(len(self.said), 1)
 
+    def test_what_begins_a_moment_later_after_a_gap_that_was_not_told_is_not_missing(self):
+        """The hour after the first gap keeps the second one from being told. Then the recorder
+        begins again, and one of its two writers is the first."""
+        for first, title in (("sound", "JobOS is not recording the picture"),
+                             ("picture", "JobOS is not recording the sound")):
+            with self.subTest(first):
+                self.watch, self.said = watch.Watch(self.dirs, self.SYSTEM), []
+                self.passes(60)
+                self.nothing(300)
+                self.passes(60)
+                self.assertEqual(self.nothing(600), [])
+                now = {"picture": first == "picture", "sound": first == "sound"}
+                self.assertIsNone(self.look(**now))
+                self.assertEqual(self.passes(60), [])
+                self.nothing(600)
+                self.assertIsNone(self.look(**now))
+                self.assertEqual(self.look(**now).title, title, "it stays away")
+
     def test_what_stays_away_alone_is_told_after_the_hour(self):
         self.passes(60)
         self.nothing(600)

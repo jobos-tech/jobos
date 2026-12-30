@@ -356,6 +356,10 @@ A notification says what is missing, why, and at its end what the person can do.
 cut it after four lines, so the watch holds each text to the room that its system has, and lets the
 least useful words go first.
 
+Two words of one kind are at least an hour at the computer apart, however often the recording ends
+and begins in it. The two writers of a recorder do not begin in one moment, so a look at which one
+of them has just begun again says nothing of the other.
+
 While the screen is recorded macOS shows no notification, unless the person has allowed that, and
 tells the program nothing of it. So on a Mac the icon says the words itself, in a bubble and at the
 head of its menu: what the watch says while the icon shows that JobOS records or where the person

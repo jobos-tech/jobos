@@ -98,6 +98,7 @@ class Watch:
         self.picture_at: float | None = None        # the last look at which there was a picture
         self.pause: tuple[int, int] | None = None   # the one in force: its end and its length
         self.over: int | None = None                # the length of one whose end is not said yet
+        self.gone: tuple[str, ...] = ()             # what was missing at the last look
         self.before: tuple | None = None            # what the last word has changed, as it was
 
     def look(self, now: float, there: bool) -> Word | None:
@@ -135,6 +136,9 @@ class Watch:
                 stretch.ends()
             return None
         gone = seen.missing()
+        # The two writers of a recorder that begins again do not begin in one moment. Whether the
+        # other one stays away shows the next look.
+        begins, self.gone = len(gone) < len(self.gone), gone
         for track, stretch in self.missing.items():
             if track not in gone and seen.written:
                 stretch.ends()
@@ -147,7 +151,7 @@ class Watch:
             (ring.AUDIO,): ("JobOS is not recording the sound", "No sound"),
         }.get(gone, ("JobOS is not recording", "Nothing"))
         stretches = [self.missing[track] for track in gone]
-        if not any(self._is_due(stretch, title) for stretch in stretches):
+        if begins or not any(self._is_due(stretch, title) for stretch in stretches):
             return None
         plain = seen.blind and gone == (ring.VIDEO,)        # its file grows all the same
         last = self.picture_at if plain else self.recordings.last(*gone)
