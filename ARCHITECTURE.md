@@ -1542,8 +1542,12 @@ plans as one, and is asked once. The question has the time for which the applica
 each computer, and from when to when the recordings go, for up to eight of these times. Two
 stretches can both take one recording, as the sound of five minutes in which the picture was begun
 anew, and it counts once. Where more would go of a stretch by then than was shown, the command stops
-there, and shows and asks again for what is left. A part of a name that several applications have
-deletes nothing.
+there, and shows and asks again for what is left. That is what the log has of the same application
+by then and what was shown and is not deleted yet. The log can have lost some of the latter: a
+recording of the sound takes the log of all its time with it, and another recording of the picture
+in that time can be one that is still to go. For the same reason a command that ends before all is
+deleted does not send the person to the same command again. It names a command for each stretch that
+is left. A part of a name that several applications have deletes nothing.
 
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
 them, the records that were written of them, and are looked for again in the sound that is left. One

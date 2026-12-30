@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
 from dataclasses import dataclass, replace
 
@@ -49,32 +50,45 @@ class _There:
 def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, last: int) -> int:
     """Show what goes between the two moments, ask, and have the server carry out what was shown.
     Where more would go of a stretch by then, the server deletes nothing of it, and the person is
-    shown what is left and asked again. The status is 0 where all of it is gone."""
-    cli, app, done = text_cli._cli(), args.app, []
+    shown what is left and asked again. The status is 0 where all of it is gone.
+
+    The log goes with the recordings, so what was shown and is not deleted yet is remembered here.
+    Where the command ends before that is gone, it says how to delete it."""
+    cli, app, done = text_cli._cli(), None, []
     meetings: set[str] = set()
-    while True:
-        store = Store(run.store_path(dirs))
-        try:
-            by = clock.of(store, args.job)
-            app, there, unnoted = _found(store, args, app, first, last, by)
-            asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
-                      "clients": one.pairings} for one in there for begins, ends in one.stretches]
-            plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
-            # After the plans, by which the server judges later whether more goes than was shown. So
-            # none goes unseen that arrives meanwhile.
-            there = [replace(one, recordings=_recordings(store, args.job, one)) for one in there]
-        finally:
-            store.close()
-        for line in _planned(app, _as_one(plans), there, unnoted, args, by):
-            terminal.say(line)
-        if args.yes:
-            terminal.say("It cannot be undone.")
-        elif not cli._agreed(terminal):
-            terminal.say("Nothing more was deleted." if done else "Nothing was deleted.")
-            if done:
-                terminal.say(_deleted(done, meetings, by))
-            return 1
-        try:
+    left: list[_There] = []
+    try:
+        while True:
+            store = Store(run.store_path(dirs))
+            try:
+                by = clock.of(store, args.job)
+                app, there, unnoted = _found(store, args, app, left, first, last, by)
+                asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
+                          "clients": one.pairings}
+                         for one in there for begins, ends in one.stretches]
+                plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
+                # After the plans, by which the server judges later whether more goes than was
+                # shown. So none goes unseen that arrives meanwhile.
+                there = [replace(one, recordings=_recordings(store, args.job, one))
+                         for one in there]
+            finally:
+                store.close()
+            if left:
+                terminal.say("By now more would go than you were shown, so this was stopped there. "
+                             + ("This is what goes now:" if there else
+                                f"Nothing is left of {tasks_cli._line(app)}."))
+            if not there:
+                break
+            for line in _planned(app, _as_one(plans), there, unnoted, args, by):
+                terminal.say(line)
+            if args.yes:
+                terminal.say("It cannot be undone.")
+            elif not cli._agreed(terminal):
+                terminal.say("Nothing more was deleted." if done else "Nothing was deleted.")
+                if done:
+                    terminal.say(_deleted(done, meetings, by))
+                return 1
+            left = there
             for one, plan in zip(asked, plans):
                 days = [note["id"] for note in plan["plan"]["day_notes"]
                         if args.day_notes and not note.get("near")]
@@ -85,25 +99,57 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                     break
                 done.append(answer)
                 meetings.update(meeting["id"] for meeting in plan["plan"]["meetings"])
-            else:
+                left = _after_the_first(left)
+            if not left:
                 break
-        except KeyboardInterrupt:
-            print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
-            raise ValueError("the command was ended before everything was deleted. The server goes "
-                             "on with what it was asked for: `jobos server deletions "
-                             f"{args.job}` says where it stands, and the same command deletes the "
-                             "rest") from None
-        terminal.say("By now more would go than you were shown, so this was stopped there. This is "
-                     "what goes now:")
-    terminal.say(_deleted(done, meetings, by))
+    except KeyboardInterrupt:
+        if not left:
+            raise
+        print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
+        raise ValueError("the command was ended before everything was deleted. The server goes on "
+                         f"with what it was asked for: `jobos server deletions {args.job}` says "
+                         f"where it stands. {_the_rest(left, args, by)}") from None
+    except ValueError as error:
+        if not left:
+            raise
+        raise ValueError(f"{error}. {_the_rest(left, args, by)}") from None
+    terminal.say(_deleted(done, meetings, by) if done else "Nothing was deleted.")
     cli._refuse_unfinished(sum(answer["unfinished"] for answer in done), args.job)
     return 0
 
 
-def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: int,
-           by: clock.Clock) -> tuple[str, list[_There], list[str]]:
+def _after_the_first(there: list[_There]) -> list[_There]:
+    """What is left of these when the first of their stretches is deleted."""
+    one, *others = there
+    return [replace(one, stretches=one.stretches[1:]), *others] if one.stretches[1:] else others
+
+
+def _the_rest(left: list[_There], args: argparse.Namespace, by: clock.Clock) -> str:
+    """How the person deletes what is left: a line for each stretch, which can be typed as it
+    stands. A computer is named by the pairings that brought the log of the stretch where its name
+    is not one word, or not its alone (`text_cli._names`)."""
+    more = [f"--{name}" for name in ("keep-notes", "day-notes", "yes")
+            if getattr(args, name.replace("-", "_"))]
+    lines = [" ".join(["  jobos server delete", args.job, "--from", by.at(first).isoformat(),
+                       "--to", by.at(last).isoformat(), "--client", client, *more])
+             for one in left for first, last in one.stretches
+             for client in ([one.name] if re.fullmatch(r"\w[\w.-]*", one.name) else dict.fromkeys(
+                 visit["client"] for visit in front.during(one.visits, first, last)))]
+    return "\n".join(["The same command may not find the rest any more, because the log goes with "
+                      "the recordings. These delete it:", *lines])
+
+
+def _found(store: Store, args: argparse.Namespace, app: str | None, left: list[_There], first: int,
+           last: int, by: clock.Clock) -> tuple[str, list[_There], list[str]]:
     """The whole name of the application that is meant, where it was in front, and the sentences
-    that say of which times nothing is noted."""
+    that say of which times nothing is noted.
+
+    The first time `app` is None, and nothing is `left`. After that the application is that of the
+    first time, and never another one that has the name in its own. `left` is what the person was
+    shown of it and what is not deleted yet. The log can have lost that: a recording of the sound
+    takes the log of all its time with it, and a recording of the picture in that time can be one
+    that is still to go. So each of these visits counts for as long as there is a recording of it,
+    beside those that the log has."""
     names, computers = text_cli._names(store, args.job), []
     for client, pairings in text_search._computers(store, args.job,
                                                    text_cli._asked_for(store, args)):
@@ -111,7 +157,7 @@ def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: i
         computers.append((names[client.id], pairings, windows))
     computers.sort(key=lambda one: one[0])
     noted = [window for *_, windows in computers for window in windows]
-    if not noted:
+    if not noted and app is None:
         raise ValueError(f"nothing is noted of the windows of {args.job} in that time, so nothing "
                          "can be found by the name of an application. Without --app a stretch is "
                          "deleted, whatever was in front")
@@ -119,18 +165,39 @@ def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: i
     # that it does not have can have been in front all the same.
     unnoted = [text_cli._without_a_log(name, without, by) for name, pairings, _ in computers
                if (without := text_search.unnoted(store, args.job, pairings, first, last))]
-    app, there = _meant(noted, app, args.job, unnoted), []
+    if app is None:
+        app = _meant(noted, args.app, args.job, unnoted)
     # The name can be written in two ways, and is one application all the same.
-    ways = {window["name"] for window in front.named(noted, app)
-            if notes.compared(window["name"]) == notes.compared(app)}
+    ways, there = {window["name"] for window in front.named(noted, app)
+                   if notes.compared(window["name"]) == notes.compared(app)}, []
     for name, pairings, windows in computers:
         visits = [turn for turn in front.turns(
                       {**window, "name": app} if window["name"] in ways else window
                       for window in windows) if turn["name"] == app]
+        shown = [visit for one in left if one.pairings == pairings for visit in one.visits
+                 if _held(store, args.job, pairings, *_seconds(visit))]
+        if shown:
+            visits = _as_visits([*visits, *shown])
         if visits:
             there.append(_There(name, pairings, visits,
                                 _stretches(store, args.job, pairings, visits), []))
     return app, there, unnoted
+
+
+def _seconds(visit: dict) -> tuple[int, int]:
+    """The whole seconds that hold a visit: the first, and the one after the last."""
+    return math.floor(visit["start"]), math.ceil(visit["until"])
+
+
+def _as_visits(visits: list[dict]) -> list[dict]:
+    """These visits to one application in the order of time, with those that overlap made one."""
+    found: list[dict] = []
+    for visit in sorted(visits, key=lambda one: one["start"]):
+        if found and visit["start"] <= found[-1]["until"]:
+            found[-1] = {**found[-1], "until": max(found[-1]["until"], visit["until"])}
+        else:
+            found.append(visit)
+    return found
 
 
 def _meant(windows: list[dict], asked: str, job: str, unnoted: list[str]) -> str:
@@ -166,7 +233,7 @@ def _stretches(store: Store, job: str, pairings: list[str],
     found: list[tuple[int, int]] = []
     goes: set[tuple[str, str]] = set()
     for visit in visits:
-        first, last = math.floor(visit["start"]), math.ceil(visit["until"])
+        first, last = _seconds(visit)
         rows = held(first, last)
         if found and (first // ring.PERIOD - (found[-1][1] - 1) // ring.PERIOD <= 1
                       and held(found[-1][0], last) <= goes | rows):

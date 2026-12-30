@@ -2,6 +2,7 @@
 log of the windows, with one plan and one question."""
 
 import unittest
+from datetime import datetime
 from unittest import mock
 
 from jobos import ring
@@ -17,6 +18,8 @@ MERGE = ("merge", "Mail Merge", "Letters")
 BESIDE = ("Only the window in front is noted. What was recorded of Signal beside another window "
           "stays")
 TIMES = "These are the times of the recordings that go:"
+REST = ("The same command may not find the rest any more, because the log goes with the "
+        "recordings. These delete it:")
 
 
 class Case(Log, CommandCase):
@@ -48,6 +51,17 @@ class Case(Log, CommandCase):
         computer and in seconds after `T0`."""
         return table(*((name, span(T0 + first, T0 + last, sure=True))
                        for name, first, last in rows))
+
+    def restarted(self) -> str:
+        """Have a period in which the recorder was started anew twice while the sound went on.
+        Signal was in front in the first recording of the picture and in the last. The name of the
+        one between them, which stays and keeps the two times apart."""
+        self.deliver(self.client, T0 + 12 * P, T0 + 13 * P - 1, ring.AUDIO, size=2_000_000)
+        _, between, _ = (self.deliver(self.client, T0 + 12 * P + begins, T0 + 12 * P + ends)
+                         for begins, ends in ((0, 90), (105, 195), (210, 299)))
+        self.noted((12 * P, SIGNAL), (12 * P + 50, SHEET), (12 * P + 220, SIGNAL),
+                   (12 * P + 230, SHEET), end=13 * P)
+        return between
 
     def stretches(self) -> list[tuple[int, int]]:
         """From when to when each deletion went, in seconds after `T0`, the oldest first."""
@@ -208,13 +222,8 @@ class Deleting(Case):
                                                        keyboard=Keyboard("n"))[1])
 
     def test_a_recording_that_two_of_the_times_share_counts_once(self):
-        """The recorder was started anew twice within a period, and the sound went on. The picture
-        between the two times stays, so they are two deletions, and both plans have the sound."""
-        self.deliver(self.client, T0 + 12 * P, T0 + 13 * P - 1, ring.AUDIO, size=2_000_000)
-        first, between, last = (self.deliver(self.client, T0 + 12 * P + begins, T0 + 12 * P + ends)
-                                for begins, ends in ((0, 90), (105, 195), (210, 299)))
-        self.noted((12 * P, SIGNAL), (12 * P + 50, SHEET), (12 * P + 220, SIGNAL),
-                   (12 * P + 230, SHEET), end=13 * P)
+        """The two times are two deletions, and the plans of both have the sound."""
+        between = self.restarted()
         _, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 12 * P, T0 + 13 * P),
                                  "--yes")
         self.assertEqual(out.count(": 3 recordings (2.0 MB) and the words read from them"), 2, out)
@@ -406,6 +415,70 @@ class InBetween(Case):
         self.assertTrue(out.endswith("Deleted: 3 recordings (0.0 MB) and the words read from them, "
                                      f"in 2 stretches from {span(T0 + P, T0 + 4 * P + 7)}.\n"), out)
 
+    def grown(self, meanwhile=lambda: None, after: int = 1):
+        """In the place of the request to the server: `after` so many deletions more would go,
+        once, and something else happens `meanwhile`."""
+        asked = []
+
+        def deletion(dirs, job, body):
+            if "within" in body:
+                asked.append(body)
+                if len(asked) == after + 1:
+                    meanwhile()
+                    return 409, {}
+            return 200, self.deletions.by_owner(job, body)
+        return mock.patch("jobos.server.cli._deletion", deletion)
+
+    def gone(self) -> None:
+        """Somebody deletes the second time at which the application was in front."""
+        self.deletions.by_owner("acme", {"from": T0 + 1000, "to": T0 + 1011,
+                                         "within": {"from": T0 + 3 * P, "to": T0 + 4 * P}})
+
+    def test_what_is_left_is_of_the_application_that_was_shown(self):
+        """And of no other one that has the name in its own."""
+        self.noted((0, SHEET), (400, MAIL), (500, SHEET), (1000, MAIL), (1010.5, MERGE),
+                   end=12 * P)
+        with self.grown(self.gone):
+            status, out, err = self.deletes("--app", "mail", "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(out.endswith(
+            "By now more would go than you were shown, so this was stopped there. Nothing is left "
+            "of Mail.\nDeleted: 1 recording (0.0 MB) and the words read from it, from "
+            f"{span(T0 + P, T0 + 2 * P - 1)}.\n"), out)
+        self.assertEqual(self.left(), [0, 2, *range(4, 12)])
+        self.assertIn("Mail Merge", self.windows())
+
+    def test_where_somebody_else_has_deleted_all_of_it_nothing_is(self):
+        with self.grown(self.gone, after=0):
+            status, out, err = self.deletes("--app", "signal", *self.stretch(T0 + 900, T0 + 1500),
+                                            "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(out.endswith("Nothing is left of Signal.\nNothing was deleted.\n"), out)
+
+    def test_what_was_shown_goes_also_where_the_log_has_it_no_longer(self):
+        """A recording of the sound takes the log of all its time with it, and a recording of the
+        picture in that time can go later than that."""
+        between = self.restarted()
+        with self.grown():
+            status, out, _ = self.deletes("--app", "signal", *self.stretch(
+                T0 + 12 * P, T0 + 13 * P), "--yes")
+        again = out.partition("This is what goes now:\n")[2]
+        self.assertTrue(again.startswith("Signal was in front of laptop for 10 s, once, from "),
+                        out)
+        self.assertEqual((status, self.names(self.client)[12:]), (0, [between]))
+
+    def test_what_the_log_has_since_goes_too(self):
+        """Also where it goes on from what was shown."""
+        def meanwhile():
+            self.noted((990, SHEET), (995.5, SIGNAL), (1005, SHEET), (1006, SIGNAL),
+                       (1008, SHEET), (3000, SIGNAL), (3005, SHEET), end=12 * P)
+
+        with self.grown(meanwhile):
+            _, out, _ = self.deletes("--app", "signal", "--yes")
+        self.assertIn("This is what goes now:\nSignal was in front of laptop for 20 s, 2 times, "
+                      f"from {span(T0 + 995, T0 + 3005, sure=True)}.\n", out)
+        self.assertEqual(self.left(), [0, 2, *range(4, 10), 11])
+
     def test_a_meeting_counts_once_however_often_it_was_asked(self):
         """At the first `y` more would go of the first stretch, so nothing is deleted, and both
         plans have the meeting."""
@@ -430,20 +503,95 @@ class InBetween(Case):
             "Nothing more was deleted.\nDeleted: 2 recordings (0.0 MB) and the words read from "
             f"them, from {span(T0 + P, T0 + 2 * P - 1)}.\n"), out[-300:])
 
-    def test_a_command_that_is_ended_says_that_the_rest_is_there(self):
-        def deletion(dirs, job, body):
-            """In the place of the request: Ctrl-C at the second one that deletes."""
-            if "within" in body and self.store.deletions():
-                raise KeyboardInterrupt
-            return 200, self.deletions.by_owner(job, body)
+    def ended(self, *words, by=KeyboardInterrupt, body=lambda body: "within" in body, client=None):
+        """Run the command, and have it end by Ctrl-C at the second request that deletes, or at the
+        first one after a deletion of which `body` says so. What it printed as an error."""
+        def deletion(dirs, job, asked):
+            if body(asked) and self.store.deletions():
+                raise by
+            return 200, self.deletions.by_owner(job, asked)
 
         with mock.patch("jobos.server.cli._deletion", deletion):
-            status, _, err = self.deletes("--app", "signal", "--yes")
-        self.assertEqual((status, err), (
-            1, "\njobos: the command was ended before everything was deleted. The server goes on "
-               "with what it was asked for: `jobos server deletions acme` says where it stands, "
-               "and the same command deletes the rest\n"))
+            status, _, err = self.deletes("--app", "signal", *words)
+        self.assertEqual(status, 1)
+        return err
+
+    def command_for(self, first: int, last: int, *more) -> str:
+        """The line that deletes a stretch, given in seconds after `T0`."""
+        begins, ends = (datetime.fromtimestamp(T0 + at).astimezone().isoformat()
+                        for at in (first, last))
+        return " ".join(["  jobos server delete acme --from", begins, "--to", ends, *more])
+
+    def run_the_lines(self, err: str) -> None:
+        for line in err.split("\n"):
+            if line.startswith("  jobos server delete "):
+                self.assertEqual(self.command(*line.split()[2:])[::2], (0, ""), line)
+
+    def test_a_command_that_is_ended_names_what_deletes_the_rest(self):
+        self.noted((0, SHEET), (400, SIGNAL), (500, SHEET), (1000, SIGNAL), (1010.5, MAIL),
+                   (2500, SIGNAL), (2800, SHEET), end=12 * P)
+        self.assertEqual(self.ended("--yes"), "\n".join([
+            "\njobos: the command was ended before everything was deleted. The server goes on with "
+            "what it was asked for: `jobos server deletions acme` says where it stands. " + REST,
+            self.command_for(1000, 1011, "--client laptop --yes"),
+            self.command_for(2500, 2800, "--client laptop --yes"), ""]))
         self.assertEqual(self.stretches(), [(400, 500)])
+
+    def test_they_delete_what_the_same_command_no_longer_finds(self):
+        """The sound that went took the log of all its time."""
+        between = self.restarted()
+        words = self.stretch(T0 + 12 * P, T0 + 13 * P)
+        err = self.ended(*words, "--yes")
+        self.assertEqual(len(self.names(self.client)), 12 + 2)
+        self.assertIn("jobos: nothing is noted of the windows of acme in that time",
+                      self.deletes("--app", "signal", *words, "--yes")[2])
+        self.run_the_lines(err)
+        self.assertEqual(self.names(self.client)[12:], [between])
+
+    def test_they_ask_and_keep_what_the_command_was_to_keep(self):
+        for words in ([], ["--keep-notes"], ["--day-notes"]):
+            with self.subTest(words=words):
+                self.noted((400, SIGNAL), (500, SHEET), end=600)
+                with mock.patch("jobos.server.cli._agreed", lambda terminal: True), \
+                        mock.patch("jobos.setup.Terminal.interactive", lambda _: True):
+                    err = self.ended(*words)
+                self.assertIn(self.command_for(1000, 1011, "--client laptop", *words) + "\n", err)
+
+    def test_they_name_a_computer_so_that_it_is_the_one_that_is_meant(self):
+        """By its name where that is one word for a shell and no other computer has it, and else by
+        the pairing that brought the log."""
+        for name in ("tower", "Anna's tower", "-tower", "$HOME", "laptop"):
+            with self.subTest(name=name):
+                other = self.paired(name)
+                self.period(1, other)
+                self.noted((400, SIGNAL), (500, SHEET), end=600, client=other)
+                err = self.ended("--yes")
+                self.assertIn(self.command_for(400, 500, "--client", "tower" if name == "tower"
+                                               else other.id, "--yes") + "\n", err)
+                self.run_the_lines(err)
+                self.assertEqual(self.names(other), [])
+
+    def test_an_error_in_between_names_them_too(self):
+        err = self.ended("--yes", by=ValueError("the server at 127.0.0.1:1 gave no answer"))
+        self.assertTrue(err.startswith("jobos: the server at 127.0.0.1:1 gave no answer. " + REST
+                                       + "\n" + self.command_for(1000, 1011)), err)
+
+    def test_so_does_one_that_is_ended_before_it_asks_again(self):
+        def deletion(dirs, job, body):
+            if not self.store.deletions():
+                return 200, self.deletions.by_owner(job, body)
+            if "within" in body:
+                return 409, {}      # more would go
+            raise KeyboardInterrupt
+
+        with mock.patch("jobos.server.cli._deletion", deletion):
+            _, _, err = self.deletes("--app", "signal", "--yes")
+        self.assertIn(REST + "\n" + self.command_for(1000, 1011), err)
+
+    def test_before_anything_is_deleted_there_is_no_rest(self):
+        with mock.patch("jobos.server.cli._deletion", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.deletes("--app", "signal", "--yes")
 
     def test_what_could_not_be_removed_yet_is_said(self):
         real = self.deletions.by_owner
