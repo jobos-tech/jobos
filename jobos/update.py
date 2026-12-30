@@ -66,8 +66,8 @@ import time
 from pathlib import Path
 from typing import Callable, Collection, Iterator, NamedTuple
 
-from jobos import (about, autostart, connect, files, hermes, newer, paths, programs, uninstall,
-                   update_window)
+from jobos import (about, autostart, connect, files, hermes, network, newer, paths, programs,
+                   uninstall, update_window)
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
@@ -1309,7 +1309,7 @@ def _ask_uv(words: list[str]) -> int:
     Where this command is ended meanwhile, uv comes to its own end: it takes the installed JobOS
     away before the newer one is in its place, and ended in between it would leave no `jobos`
     command. A Ctrl-C reaches it by itself."""
-    return subprocess.Popen(words, env={**os.environ, **about.tool_places()},
+    return subprocess.Popen(words, env={**os.environ, **network.for_uv(), **about.tool_places()},
                             **programs.of_the_person()).wait()
 
 
@@ -1480,7 +1480,8 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
 
     holds = (f"try {{ $mark = [IO.File]::Open({quoted(mark)}, 'Create', 'Write', 'Read') }} "
              f"catch {{ Set-Content -LiteralPath {quoted(mark)} -Value $PID }}")
-    places = "".join(f"\n{line}" for line in about.powershell_lines(about.tool_places()))
+    places = "".join(f"\n{line}" for line in about.powershell_lines(
+        {**about.tool_places(), **network.for_uv()}))
     install = "\n    ".join(f"Write-Host {quoted(line)}" for line in _with_install_line(
         "The install line installs it anew:",
         "install it anew, one after the other in PowerShell:").split("\n"))

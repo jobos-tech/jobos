@@ -95,11 +95,21 @@ main() {
             fail "uv was installed, but it is not found; try again in a new terminal"
     fi
 
+    # uv goes by authorities that it brings along. A company's proxy that opens encrypted
+    # connections closes them again with a certificate of another one, which this system trusts.
+    # uv has had three words for trusting that one as well, and passes over any that it does not
+    # know. On macOS it goes by the system alone by now. What the person has told it stays.
+    system=$(uname -s 2>/dev/null) || system=
+    if [ -z "${UV_TLS_CA_STORE:-}${UV_SYSTEM_CERTS:-}${UV_NATIVE_TLS:-}" ]; then
+        export UV_SYSTEM_CERTS=true UV_NATIVE_TLS=true
+        [ "$system" = Darwin ] || export UV_TLS_CA_STORE=system,bundled
+    fi
+
     # Whether this is a Mac without the command line tools. `xcode-select -p` fails on one, and
     # opens no dialog. A DEVELOPER_DIR that the person has set is passed on as it is. An empty
     # one names no directory and counts as none.
     no_tools=
-    if [ -z "${DEVELOPER_DIR:-}" ] && [ "$(uname -s 2>/dev/null)" = Darwin ] &&
+    if [ -z "${DEVELOPER_DIR:-}" ] && [ "$system" = Darwin ] &&
         ! xcode-select -p >/dev/null 2>&1; then
         no_tools=yes
     fi

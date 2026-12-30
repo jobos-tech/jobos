@@ -14,7 +14,7 @@ import sys
 import unittest
 from unittest import mock
 
-from jobos import update
+from jobos import network, update
 from tests.care_update_support import OLD, Computer
 from tests.test_about import receipt
 
@@ -81,6 +81,26 @@ class Place(Computer):
                                          "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "KEPT"])
             self.assertEqual(json.loads(notes.read_text()), [str(tools), "/opt/bin", "yes"])
             self.assertEqual(status, 3)
+
+    def test_uv_is_told_to_trust_what_the_system_trusts(self):
+        """In the terminal and in the window, unless the person has told it something else."""
+        code = ("import os, sys; sys.exit(0 if all(os.environ.get(name) == sys.argv[2] "
+                "for name in sys.argv[1].split()) else 3)")
+        with mock.patch.dict(os.environ):
+            for name in network.UV_STORE:
+                os.environ.pop(name, None)
+            with self.on("linux"):
+                self.assertEqual(update._ask_uv([
+                    sys.executable, "-c", code, "UV_SYSTEM_CERTS UV_NATIVE_TLS", "true"]), 0)
+                self.assertEqual(update._ask_uv([
+                    sys.executable, "-c", code, "UV_TLS_CA_STORE", "system,bundled"]), 0)
+            told = "$env:UV_SYSTEM_CERTS = 'true'"
+            with self.on("win32"):
+                lines = update._window_lines(["uv"], "python", self.tool, [1], self.tmp, False)
+                self.assertIn(told, lines.splitlines()[:5])
+                os.environ["UV_TLS_CA_STORE"] = "bundled"
+                lines = update._window_lines(["uv"], "python", self.tool, [1], self.tmp, False)
+                self.assertNotIn(told, lines)
 
     def test_the_window_tells_uv_the_place_right_after_its_mark(self):
         for tools in (self.tools, self.usual):

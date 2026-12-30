@@ -10,7 +10,7 @@ from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
 import jobos
-from jobos import paths, proof
+from jobos import network, paths, proof
 from jobos.client import pairing
 
 
@@ -239,8 +239,10 @@ class Api:
     def _send(self, method: str, path: str, body: bytes | None,
               headers: dict[str, str]) -> tuple[int, bytes]:
         if self._connection is None:
-            kind = http.client.HTTPSConnection if self._secure else http.client.HTTPConnection
-            connection = kind(self._host, self._port, timeout=self.timeout)
+            connection = (
+                http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout,
+                                            context=network.context()) if self._secure else
+                http.client.HTTPConnection(self._host, self._port, timeout=self.timeout))
             # A certificate shows whose server it is.
             token = None if self.own is None or self._secure else self.own()
             if token is not None:

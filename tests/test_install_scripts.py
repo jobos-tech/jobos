@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart
+from jobos import autostart, network
 from jobos.server import engines, text_engines
 from tests.account_names import NAMES
 from tests.documents import flat, guide, read
@@ -148,7 +148,8 @@ program's name that starts this one with the name in front.
 Every call is noted in the file STAND_IN_CALLS, a line each. A call that begins with
 STAND_IN_FAILS fails, and one whose answer a script reads has written a line by then, which
 counts for nothing. Where a program sees the variable DEVELOPER_DIR, that stands in front of
-its call, as a shell would have it.
+its call, as a shell would have it, and so do those of the variables that STAND_IN_TELLS names
+which it sees.
 
 As uv does, the stand-in keeps a tool in a directory of the tool's name, `jobos` in
 STAND_IN_TOOLS, with a receipt in it. A file `damaged` in it stands for an environment that uv
@@ -188,6 +189,8 @@ name, words = sys.argv[1], sys.argv[2:]
 call = " ".join([name] + words)
 directory = os.environ.get("DEVELOPER_DIR")
 seen = "" if directory is None else f"DEVELOPER_DIR={directory} "
+for each in os.environ.get("STAND_IN_TELLS", "").split():
+    seen += f"{each}={os.environ[each]} " if each in os.environ else ""
 with open(os.environ["STAND_IN_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(seen + call + "\\n")
 if os.environ.get("STAND_IN_READS_INPUT"):
@@ -360,6 +363,16 @@ class Stage(unittest.TestCase):
         """The environment for a run: the stage's own, with `changes`. None takes one out."""
         merged = dict(self.env, **changes)
         return {key: value for key, value in merged.items() if value is not None}
+
+    def told(self, *shell, **changes):
+        """What each call of uv is told of the authorities to trust, by the variables that it sees.
+        It is the same for every one."""
+        self.forget()
+        code, _, err = self.run_script(*shell, STAND_IN_TELLS=" ".join(network.UV_STORE), **changes)
+        self.assertEqual((code, err), (0, ""))
+        calls = [call.split("uv tool ")[0].split() for call in self.calls() if "uv tool " in call]
+        self.assertEqual(calls, [calls[0]] * 3)
+        return dict(word.split("=") for word in calls[0] if word.startswith("UV_"))
 
     def assertStopped(self, done, part, calls):
         """The script ended with status 1 and one line of its own, the last, that says
@@ -877,8 +890,27 @@ class InstallSh(SecondRun, Stage):
                                  ["uname -s", "xcode-select -p"] + self.installed)
                 self.assertEqual(self.first_run(shell, "Linux"), ["uname -s"] + self.installed)
 
+    def test_uv_is_told_to_trust_what_the_system_trusts(self):
+        """In the words with which JobOS tells it to later."""
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        for name, shell in SHELLS:
+            for computer, answers in COMPUTERS.items():
+                with self.subTest(name, computer=computer):
+                    self.assertEqual(self.told(shell, **answers), network.for_uv(
+                        "linux" if computer == "Linux" else "darwin"))
+
+    def test_what_the_person_has_told_uv_stays(self):
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        for name, value in (("UV_TLS_CA_STORE", "bundled"), ("UV_SYSTEM_CERTS", "false"),
+                            ("UV_NATIVE_TLS", "0")):
+            with self.subTest(name):
+                self.assertEqual(self.told(**COMPUTERS["Linux"], **{name: value}), {name: value})
+
     def test_a_directory_that_the_person_has_named_is_passed_on_as_it_is(self):
-        """To every program, as the rest of the environment is, and nothing is asked."""
+        """To every program, as the rest of the environment is, and nobody is asked for the
+        tools."""
         self.name_the_system()
         self.stand_in("uv", self.bin)
         theirs = "/Applications/Xcode-beta.app/Contents/Developer"
@@ -886,7 +918,7 @@ class InstallSh(SecondRun, Stage):
             for computer in COMPUTERS:
                 with self.subTest(name, computer=computer):
                     self.assertEqual(self.first_run(shell, computer, DEVELOPER_DIR=theirs),
-                                     seeing(self.installed, theirs))
+                                     seeing(["uname -s"] + self.installed, theirs))
 
     def test_an_empty_name_of_a_directory_counts_as_none(self):
         """It names no directory that the person wants to have used. So the Mac is asked for the
@@ -974,7 +1006,7 @@ class InstallPs1(SecondRun, Stage):
         # home is looked for are the test's, and no proxy stands before this computer.
         ours = ("PATH", "XDG_BIN_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
                 "XDG_STATE_HOME", "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", "DEVELOPER_DIR",
-                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", *network.UV_STORE)
         env = {key: value for key, value in os.environ.items() if key.upper() not in ours}
         env.update(self.env)
         env.update(NO_PROXY="127.0.0.1")
@@ -1470,6 +1502,25 @@ class InstallPs1(SecondRun, Stage):
         self.assertEqual(self.calls(), self.installed)
         self.assertIn(f'\n    & "{self.jobos}" setup\n', out)
 
+    def test_uv_is_told_to_trust_what_windows_trusts(self):
+        """As JobOS tells it to later, and what the person has told it stays."""
+        self.stand_in("uv", self.bin)
+        self.assertEqual(self.told(), network.for_uv("win32"))
+        for name, value in (("UV_TLS_CA_STORE", "bundled"), ("UV_SYSTEM_CERTS", "false"),
+                            ("UV_NATIVE_TLS", "0")):
+            with self.subTest(name):
+                self.assertEqual(self.told(**{name: value}), {name: value})
+
+    def test_the_powershell_of_the_person_keeps_none_of_the_words_for_uv(self):
+        self.stand_in("uv", self.bin)
+        for fails in (None, "uv tool install"):
+            for theirs in (None, "false"):
+                with self.subTest(fails=fails, theirs=theirs):
+                    _, out, _ = self.run_script(
+                        pasted=True, STAND_IN_FAILS=fails, UV_SYSTEM_CERTS=theirs,
+                        then="; \"left: [$env:UV_SYSTEM_CERTS]\"")
+                    self.assertIn(f"left: [{theirs or ''}]", out)
+
     def test_a_failure_does_not_end_the_powershell_its_text_was_pasted_into(self):
         self.stand_in("uv", self.bin)
         code, out, err = self.run_script(pasted=True, then="; 'It is still there.'",
@@ -1568,8 +1619,11 @@ class WhatTheScriptsAre(unittest.TestCase):
         """In front of a program it holds for that program alone. In front of a function of the
         script it stays set after the call in some shells, the `sh` of macOS among them, and
         every later program sees it. Other shells take it back, so a run shows this on some
-        systems only."""
-        code = " ".join(self.code("install.sh").replace("\\\n", " ").split())
+        systems only. The words for the authorities are exported, for every later program, and
+        nothing but uv reads them."""
+        code = "\n".join(line for line in self.code("install.sh").replace("\\\n", " ").split("\n")
+                         if " export UV_" not in line)
+        code = " ".join(code.split())
         self.assertEqual(re.findall(r"\b([A-Z][A-Z_]*)=(\S*) (\S+)", code),
                          [("DEVELOPER_DIR", EMPTY, '"$uv"')])
 
@@ -1577,7 +1631,7 @@ class WhatTheScriptsAre(unittest.TestCase):
         for name, text in self.texts.items():
             with self.subTest(name):
                 lines = text.splitlines()
-                self.assertLess(len(lines), 200)
+                self.assertLess(len(lines), 210)
                 self.assertLessEqual(max(map(len, lines)), 100)
                 self.assertTrue(text.isascii(), "plain text in every shell's encoding")
                 self.assertNotIn("\t", text)

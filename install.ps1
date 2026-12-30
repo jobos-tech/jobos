@@ -71,6 +71,11 @@
     }
 
     try {
+        # uv goes by the authorities that Windows trusts, and before 0.14 by a list of its own. That
+        # lacks the one of a company whose proxy opens encrypted connections, so it is told.
+        $told = -not ($env:UV_TLS_CA_STORE -or $env:UV_SYSTEM_CERTS -or $env:UV_NATIVE_TLS)
+        if ($told) { $env:UV_SYSTEM_CERTS = "true" }
+
         # The Python that uv installs JobOS on, and fetches where the computer has none of
         # it. The packages of the speech recognizer are built for it on every system.
         $python = "3.13"
@@ -195,5 +200,5 @@
     } catch {
         $Host.UI.WriteErrorLine("jobos: " + $_.Exception.Message)   # the ISE has no console
         if ($PSCommandPath) { exit 1 }
-    }
+    } finally { if ($told) { $env:UV_SYSTEM_CERTS = $null } }
 }

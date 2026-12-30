@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
 
 import jobos
-from jobos import about, autostart, files, paths, programs
+from jobos import about, autostart, files, network, paths, programs
 from jobos.client import pairing
 from jobos.server import clock, engines, memory, run, text_engines
 from jobos.server.store import Store, StoreError
@@ -494,7 +494,8 @@ class Install:
                 child = subprocess.Popen(
                     words, stdin=subprocess.PIPE if trial else subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=log if trial else subprocess.STDOUT,
-                    cwd=self.dirs.state, env=environment or {**os.environ, **about.tool_places()},
+                    cwd=self.dirs.state,
+                    env=environment or {**os.environ, **network.for_uv(), **about.tool_places()},
                     **_alone(), **({} if trial else programs.of_the_person()))
                 self._child = child if ends else None
             with child.stdout:

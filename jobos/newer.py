@@ -27,7 +27,7 @@ from calendar import timegm
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import about, files, paths
+from jobos import about, files, network, paths
 
 HOST = "api.github.com"
 NEWEST = "/repos/jobos-tech/jobos/commits?sha=main&per_page=1"
@@ -299,12 +299,14 @@ def _connection() -> http.client.HTTPSConnection:
     # Where the settings of a computer name one of SOCKS alone, only the name of the entry says so:
     # on a Mac Python gives it an address that begins with `http://`.
     address = named.get("https") or named.get("all") or (named.get("socks") and "socks://")
+    checks = network.context()
     if not address or request.proxy_bypass(HOST):
-        return http.client.HTTPSConnection(HOST, timeout=SECONDS)
+        return http.client.HTTPSConnection(HOST, timeout=SECONDS, context=checks)
     proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
     if proxy.scheme != "http" or not proxy.hostname:
         raise ValueError("a proxy to which Python cannot speak")
-    connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=SECONDS)
+    connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=SECONDS,
+                                             context=checks)
     word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
     connection.set_tunnel(HOST, headers={} if word == ":" else {
         "Proxy-Authorization": f"Basic {base64.b64encode(word.encode()).decode()}"})

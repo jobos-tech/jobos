@@ -25,7 +25,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import about, autostart, cli, files, own_files, paths, setup, update, words
+from jobos import (about, autostart, cli, files, network, own_files, paths, setup, update,
+                   words)
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
 from jobos.server import engines, memory, run, text_engines
@@ -45,6 +46,8 @@ with open(here / "asked", "a", encoding="utf-8") as asked:
 mode = json.loads((here / "mode").read_text(encoding="utf-8"))
 if os.environ.get("UV_TOOL_DIR") != str(here / "uv tools"):
     sys.exit("error: this is the JobOS of another directory")
+if os.environ.get("UV_SYSTEM_CERTS") != "true":
+    sys.exit("error: uv was not told to trust what the system trusts")
 
 
 def says(row):
@@ -248,7 +251,7 @@ class Case(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("STAND_IN_SCREENS", "STAND_IN_CALLS", "UV_TOOL_DIR", "XDG_CACHE_HOME",
-                     "HF_HOME", "HTTPS_PROXY"):
+                     "HF_HOME", "HTTPS_PROXY", *network.UV_STORE):
             os.environ.pop(name, None)
         origin = installed({"url": SOURCE, "archive_info": {}})
         origin.__enter__()
@@ -531,7 +534,7 @@ class Installs(Beside):
         self.assertEqual(self.run_command("install")[0], 0)
         there = sorted(path.name for path in self.site.iterdir())
         asked = subprocess.run([*update._uv(), *update.UPGRADE], capture_output=True, text=True,
-                               env={**os.environ, **about.tool_places()})
+                               env={**os.environ, **network.for_uv(), **about.tool_places()})
         self.assertEqual((asked.returncode, asked.stderr), (0, ""))
         self.assertEqual(sorted(path.name for path in self.site.iterdir()), there)
         self.assertEqual(self.run_command(), (0, f"{SCREENS}\n{CALLS}\n", ""))
