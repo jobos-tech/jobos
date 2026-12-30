@@ -69,10 +69,11 @@ recorded now can be asked for some minutes later.
 
 Both take the name of an application, or a part of it such as `calc`, and then answer for the times
 at which it was in front. So "What did I do in the spreadsheet on Tuesday?" is one question of one
-tool. That goes by the log which a recorded computer keeps of its windows. No recorder of JobOS
-keeps one yet, so an answer about an application has nothing today, and its `note` says that nothing
-is noted of the windows. A server that is older than the plugin cannot tell applications apart. The
-tools then say that, and do not give its answer for all of them.
+tool. That goes by the log which a recorded computer keeps of its windows ([What is noted of the
+windows](leave-out.md#what-is-noted-of-the-windows)). A Linux desktop on Wayland has none, and
+neither has what was recorded before JobOS kept this log. The `note` of an answer says so of such a
+time. A server that is older than the plugin cannot tell applications apart. The tools then say
+that, and do not give its answer for all of them.
 
 The log can say that something was open which the computer does not record. The agent then learns
 from when to when something was left out, and not what it was. The descriptions of `jobos_activity`

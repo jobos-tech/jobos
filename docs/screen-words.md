@@ -4,7 +4,8 @@
 
 This page is for whoever wants to find again what stood on a screen. After it you can have the
 server read the words on the recorded screens, search them, and keep a job or a computer out of the
-reading. It also says where these words are kept, for how long, and what is left out of them.
+reading. It also says where these words are kept, for how long, and what is left out of them. Its
+last part is about the applications that were in front, which needs no recognizer.
 
 The server reads the words that stood on the recorded screens and keeps them, so that you can find
 later when something was on a screen. It does so without being asked where the Python packages
@@ -280,8 +281,9 @@ stretch](../ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
 
 Where a computer keeps a log of its windows, the text begins with the applications that were in
 front and for how long, and the title in it is that of the window, behind the name of the
-application. No recorder of JobOS keeps this log yet. Until one does, `--app` finds nothing, and
-both commands say that nothing is noted of the windows.
+application. Where there is no such log ([Which application was in
+front](#which-application-was-in-front)), `--app` finds nothing, and both commands say that nothing
+is noted of the windows.
 
 The three commands read the records themselves, beside a server that runs and without one. With
 `--json` they print what the server answers a program that has the owner token, at
@@ -320,3 +322,32 @@ tried yet: a whole day of a real screen, macOS and Windows, and what the reading
 processor and of the disk over a day. [The words on the
 screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
+
+## Which application was in front
+
+While the screen is recorded, JobOS also notes which window is in front ([What is noted of the
+windows](leave-out.md#what-is-noted-of-the-windows)). That needs no recognizer.
+
+```
+jobos server front acme --day 2026-03-14
+```
+
+says for how long each application was in front on that day, and how often it came there:
+
+```
+laptop, 2026-03-14:
+  LibreOffice Calc  1 h 25 min  in front 2 times
+  Mail                  15 min  once
+  Text Editor             20 s  once
+  left out                30 s  once
+```
+
+`left out` is time in which something was open that is not recorded. `--app calc` lists the windows
+of the applications with that in their name, each with its time and its title. Without a day the
+command is about today, and `--last`, `--from`, `--to` and `--client` narrow it as they do the
+search. On the server's page the same applications stand in a row under the bar of the computer
+([Looking at a day](page.md#looking-at-a-day)).
+
+A Linux desktop on Wayland tells no program its windows, so nothing is noted there. Of what was
+recorded before JobOS kept this log nothing is noted either, and the command says for which times
+that is so.

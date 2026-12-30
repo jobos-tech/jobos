@@ -519,8 +519,9 @@ several do, nothing is deleted: the command lists them, and you give the whole n
 by the log that a recorded computer keeps of its windows. The log has the window in front and none
 beside it: what the application showed beside another window stays, unless it lies in one of these
 recordings. The command says of which times the log has nothing. What a computer has not delivered
-yet is not found either, so give the command again once a computer that was away has delivered. No
-recorder of JobOS keeps this log yet, so for now the command finds nothing by a name.
+yet is not found either, so give the command again once a computer that was away has delivered. A
+Linux desktop on Wayland has no such log, and neither has what was recorded before JobOS kept one:
+delete that by its time.
 
 A deletion without `--client` covers every computer of the job. One with `--client` covers the
 computer that has this name, across its pairings. A computer that is paired anew under another name,

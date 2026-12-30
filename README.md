@@ -86,6 +86,8 @@ now shows within about ten minutes.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
   find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
+- See [which applications were in front](docs/screen-words.md#which-application-was-in-front), and
+  for how long, on a Mac, on Windows and on Linux with X11.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
 - [Keep what was decided and promised](docs/memory.md), with the words that each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
