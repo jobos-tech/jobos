@@ -138,6 +138,8 @@ class Display:
         self.shell = Shell()
         self.known: dict[int, float] = {}   # since when a look knows each window, shown or not
         self.counter: bytes | None = None   # the question of `idle`, None until it is known
+        self.hears = False          # whether the server says which windows come up
+        self.came: set[int] = set()         # those that no window manager frames, since a look
 
     def library(self, name, result, *arguments):
         """Call a function of `libxcb`. Each argument is given with its kind."""
@@ -150,15 +152,15 @@ class Display:
         self.socket.close()
         self.library("xcb_disconnect", None, (c_void_p, self.connection))
 
-    def ask(self, questions: list[bytes]) -> list[bytes | None]:
+    def ask(self, questions: list[bytes], order: bytes = b"") -> list[bytes | None]:
         """The server's answers to `questions`. They are sent together, so all of them cost one way
-        to the server and back.
+        to the server and back. `order` goes before them: a request that has no answer.
 
         An answer is as the protocol has it. It is None where the server refused the question.
         Raises OSError once the server is gone."""
         answers, said, at = [], b"", 0
         with self.lock:
-            self.socket.sendall(b"".join(questions))
+            self.socket.sendall(order + b"".join(questions))
             while len(answers) < len(questions):
                 size = 32
                 if len(said) >= at + 32 and said[at] == 1:
@@ -172,10 +174,14 @@ class Display:
                         raise OSError("the X server has gone")
                     said, at = said[at:] + more, 0
                     continue
-                # 1 is an answer and 0 an error. Anything else is an event, as when somebody
-                # changes the keyboard, which every program is told.
+                # 1 is an answer and 0 an error. Anything else is an event. The server sends it
+                # behind what it answered before that and in front of what it answers afterward.
                 if said[at] < 2:
                     answers.append(said[at:at + size] if said[at] else None)
+                elif said[at] == 19 and said[at + 12]:
+                    # MapNotify, of a window that says that no window manager is to frame it. Every
+                    # other event is passed over, as the word that somebody changed the keyboard.
+                    self.came.add(struct.unpack_from("=I", said, at + 8)[0])
                 at += size
         return answers
 
@@ -246,28 +252,40 @@ class Display:
 
         While the desktop shows the windows in small (`in_small`), one that is minimized or covered
         can be seen in such a picture. Every window counts as shown on the whole display then, and
-        none hides another."""
+        none hides another. So it is once more where the desktop did that since the last look: a
+        picture can have been taken meanwhile."""
         root = self.root
+        # From the first look on the server says which windows come up on the display: the event
+        # mask (0x800) of its root window, with SubstructureNotify (0x80000). Who asks for the size
+        # alone does not hear of them, because the server would keep all that until the next
+        # question.
+        order = b"" if self.hears else question(2, root, 0x800, 0x80000)
         check, kept, active, desktop, place, tree = self.ask([
             self.held(root, "_NET_SUPPORTING_WM_CHECK"),
             self.held(root, "_NET_CLIENT_LIST_STACKING"), self.held(root, "_NET_ACTIVE_WINDOW"),
-            self.held(root, "_NET_CURRENT_DESKTOP"), question(14, root), question(15, root)])
+            self.held(root, "_NET_CURRENT_DESKTOP"), question(14, root), question(15, root)], order)
+        self.hears = True
+        with self.lock:
+            came, self.came = self.came, set()
         manager, windows, children = numbers(check), numbers(kept), inside(tree)
+        came.difference_update(manager)
+        asked = [*children, *came.difference(children)]
         own, name, *said = self.ask([
             *(self.held(manager[0] if manager else root, one)
               for one in ("_NET_SUPPORTING_WM_CHECK", "_NET_WM_NAME")),
-            *(question(3, child) for child in children),
+            *(question(3, child) for child in asked),
             *(question for window in windows for question in self.about(window))])
         own_ones = [(child, one) for child, one in zip(children, said) if one and one[26] == 2]
-        said = said[len(children):]
+        popups = [(child, one) for child, one in zip(asked, said) if child in came
+                  or one and one[26] == 2 and one[27] and child not in manager]
+        said = said[len(asked):]
         if kept is None or content(kept) is None or not manager or numbers(own) != manager:
             # Nobody keeps the list at this moment. One that a window manager has left there when
             # it ended does not have the windows that came since.
             windows = self.of_applications([child for child, one in own_ones if viewable(one)])
             said = self.ask([question for window in windows for question in self.about(window)])
         name = text(name).lower()
-        in_small = self.in_small([(child, one) for child, one in own_ones
-                                  if one[27] and child not in manager], name, extent(place))
+        in_small = self.in_small(popups, came, name, extent(place))
         apart = any(one in name for one in ONE_AT_A_TIME)
         now = time.monotonic()
         self.known = {window: self.known.get(window, now) for window in windows}
@@ -299,19 +317,31 @@ class Display:
                                             ahead, new=new), first, parts))
         return found
 
-    def in_small(self, popups, name, screen) -> bool:
-        """Whether the desktop shows its windows in small. `popups` are the windows that no window
-        manager frames, with their attributes, `name` that of the window manager.
+    def in_small(self, popups, came, name, screen) -> bool:
+        """Whether the desktop shows its windows in small, or did so since the last look. `popups`
+        are the windows that no window manager frames, with their attributes: those that are on the
+        display, and those that came up since then, whose numbers are `came`. `name` is that of the
+        window manager.
 
         Such a view is in a window of its own (`PREVIEWS`), or KDE draws it over everything. Then
         an invisible window lies over the whole screen and takes the mouse. GNOME and Cinnamon draw
-        theirs without any window, and their shell is asked (`SHELLS`)."""
+        theirs without any window, and their shell is asked (`SHELLS`).
+
+        A window that came up and has gone cannot be asked what it was. Xfce ends the one of its
+        switcher with each Alt+Tab. So it counts as such a view under a window manager that shows
+        its views in a window."""
         said = self.ask([one for child, _ in popups
                          for one in (self.held(child, WM_CLASS), question(14, child))])
-        return any(words(kind)[1].lower() in PREVIEWS if viewable(one) else
-                   "kwin" in name and place is not None and extent(place) == screen
-                   for (_, one), kind, place in zip(popups, said[::2], said[1::2])) \
-            or self.shell.shows_all(name)
+        for (child, one), kind, place in zip(popups, said[::2], said[1::2]):
+            if child in came and None in (one, kind, place):
+                shows = any(word in name for word in PREVIEWS)
+            elif one[12] == 1:          # It can be drawn. One that only takes the mouse cannot.
+                shows = words(kind)[1].lower() in PREVIEWS
+            else:
+                shows = "kwin" in name and place is not None and extent(place) == screen
+            if shows:
+                return True
+        return self.shell.shows_all(name)
 
     def about(self, window) -> list[bytes]:
         """The questions about a window whose answers `windows` takes together."""

@@ -390,8 +390,8 @@ class Hides(Case):
         self.assertEqual(self.left_out("second"), ["Second"])
 
 
-class InSmall(Case):
-    """While a desktop shows its windows in small, as for Alt+Tab."""
+class Kept(Case):
+    """A window that is minimized, one on another desktop, and one that covers the whole display."""
 
     def setUp(self):
         super().setUp()
@@ -400,6 +400,10 @@ class InSmall(Case):
             self.server.add("away", "Away", drawn=False, holds={"_NET_WM_DESKTOP": (1,)}),
             self.server.add("editor", "Editor", box=(0, 0, *SCREEN))]
         self.server.manage(*self.kept)
+
+
+class InSmall(Kept):
+    """While a desktop shows its windows in small, as for Alt+Tab."""
 
     def test_every_window_counts_as_shown_and_none_hides_another(self):
         """The classes are those of the switchers of Xfce, KDE and MATE."""
@@ -434,6 +438,172 @@ class InSmall(Case):
         self.server.add("xfwm4", "Xfwm4", popup=True, mouse_only=True)
         self.server.add("xfwm4", "Xfwm4")
         self.assertEqual(self.apps(), ["Editor"])
+
+
+class ForAMoment(Kept):
+    """A view that is there for less than the time between two looks, as with a short Alt+Tab. The
+    look after it counts as one that was made while it was there, and the next one does not."""
+
+    ALL, WITHOUT = ["Editor", "Away", "Vault"], ["Editor"]
+
+    def setUp(self):
+        super().setUp()
+        self.shown = self.display()
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def found(self):
+        return [one.window.app for one in self.shown.windows()]
+
+    def called(self, name):
+        """Have a window manager of this name."""
+        [own] = self.server.holds["_NET_SUPPORTING_WM_CHECK"]
+        self.server.windows[own].holds["_NET_WM_NAME"] = name
+
+    def flash(self, *words, end=None, **known):
+        """A window comes up and goes before the next look."""
+        (end or self.server.end)(self.server.add(*words, **{"popup": True, **known}))
+
+    def test_a_view_that_came_and_went_since_the_last_look_counts_once(self):
+        """Xfce ends the window of its switcher with every Alt+Tab. Others take it off and keep
+        it."""
+        for words in (("xfwm4", "Xfwm4"), ("kwin_x11", "kwin"), ("marco", "Marco")):
+            for end in (self.server.end, self.server.hide):
+                with self.subTest(words, end=end.__name__):
+                    self.flash(*words, end=end)
+                    self.assertEqual(self.shown.look(), [
+                        front.Window(app, app, "", (0, 0, *SCREEN), False, False)
+                        for app in self.ALL])
+                    self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_a_view_that_a_look_has_seen_does_not_count_again(self):
+        switcher = self.server.add("xfwm4", "Xfwm4", popup=True)
+        self.assertEqual(self.found(), self.ALL)
+        self.assertEqual(self.found(), self.ALL)
+        self.server.end(switcher)
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_one_that_comes_during_a_look_is_in_the_next(self):
+        """The look has its first answers by then, and they know nothing of it."""
+        ask, asked = self.shown.ask, []
+
+        def comes(questions, *more):
+            asked.append(questions)
+            if len(asked) == 2:
+                self.flash("xfwm4", "Xfwm4")
+            return ask(questions, *more)
+        with mock.patch.object(self.shown, "ask", comes):
+            self.assertEqual(self.found(), self.WITHOUT)
+        self.assertEqual(self.found(), self.ALL)
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_a_question_of_another_kind_in_between_loses_none(self):
+        """The feeder asks for the size of the display from another thread."""
+        self.flash("xfwm4", "Xfwm4", end=self.server.hide)
+        self.assertEqual(self.shown.size(), SCREEN)
+        self.assertEqual(self.found(), self.ALL)
+
+    def test_a_window_that_went_too_soon_to_be_asked_counts_where_it_can_be_such_a_view(self):
+        """Nobody can tell any more what it was. GNOME, Cinnamon and a desktop that shows no such
+        pictures have none in a window, so there it was something else."""
+        for name, found in (("Xfwm4", self.ALL), ("KWin", self.ALL),
+                            ("Metacity (Marco)", self.ALL), ("GNOME Shell", self.WITHOUT),
+                            ("Mutter (Muffin)", self.WITHOUT), ("Openbox", self.WITHOUT)):
+            self.called(name)
+            self.flash("editor", "Editor")
+            self.assertEqual(self.found(), found, name)
+            self.assertEqual(self.found(), self.WITHOUT, name)
+
+    def ends_within(self, window):
+        """`Display.ask`, but the window ends once a look knows its attributes and not its class,
+        which is after the second time that it asks."""
+        ask, asked = self.shown.ask, []
+
+        def ends(questions, *more):
+            said = ask(questions, *more)
+            asked.append(questions)
+            if len(asked) == 2:
+                self.server.end(window)
+            return said
+        return ends
+
+    def test_one_that_goes_between_the_questions_of_a_look_counts_as_well(self):
+        tip = self.server.add("editor", "Editor", popup=True)
+        with mock.patch.object(self.shown, "ask", self.ends_within(tip)):
+            self.assertEqual(self.found(), self.ALL)
+        self.assertNotIn(tip, self.server.windows)
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_one_that_a_look_has_asked_already_does_not_count_when_it_goes_during_the_next(self):
+        """It was known not to be such a view."""
+        tip = self.server.add("editor", "Editor", popup=True)
+        self.assertEqual(self.found(), self.WITHOUT)
+        with mock.patch.object(self.shown, "ask", self.ends_within(tip)):
+            self.assertEqual(self.found(), self.WITHOUT)
+        self.assertNotIn(tip, self.server.windows)
+
+    def test_what_came_is_taken_while_no_other_thread_can_add_to_it(self):
+        """The feeder asks for the size of the display while the judge looks, and the answer to that
+        brings word of the windows as well."""
+        taken, plain = [], vars(self.shown)
+
+        class Watched(X.Display):
+            @property
+            def came(self):
+                return plain["came"]
+
+            @came.setter
+            def came(self, value):
+                taken.append(self.lock.locked())
+                plain["came"] = value
+        self.shown.__class__ = Watched
+        self.flash("xfwm4", "Xfwm4")
+        self.assertEqual((self.found(), self.found()), (self.ALL, self.WITHOUT))
+        self.assertEqual(taken, [True, True])
+
+    def test_a_tooltip_that_came_and_went_is_no_view(self):
+        self.flash("editor", "Editor", end=self.server.hide)
+        self.flash(end=self.server.hide)        # one without a class
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_a_window_that_somebody_opens_is_none(self):
+        """The window manager puts a frame around it, and it can go at once."""
+        self.flash("editor", "Editor", popup=False)
+        self.flash("xfwm4", "Xfwm4", popup=False, end=self.server.hide)
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_the_view_of_all_windows_on_kde_is_a_window_that_only_takes_the_mouse(self):
+        for name, box, found in (("KWin", (0, 0, *SCREEN), self.ALL),
+                                 ("KWin", (0, 0, 36, 36), self.WITHOUT),
+                                 ("Mutter (Muffin)", (0, 0, *SCREEN), self.WITHOUT)):
+            self.called(name)
+            self.flash(box=box, mouse_only=True, end=self.server.hide)
+            self.assertEqual(self.found(), found, (name, box))
+            self.assertEqual(self.found(), self.WITHOUT)
+            # A window that is drawn is told by its class alone, however large it is.
+            self.flash("editor", "Editor", box=box, end=self.server.hide)
+            self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_the_window_of_a_window_manager_that_starts_is_none(self):
+        """It has one of its own from then on, of the same class as its switcher."""
+        [own] = self.server.holds["_NET_SUPPORTING_WM_CHECK"]
+        window = self.server.windows.pop(own)
+        self.assertEqual(self.found(), self.WITHOUT)
+        new = self.server.add("xfwm4", "Xfwm4", popup=True, box=window.box, holds=window.holds)
+        for holds in (self.server.holds, self.server.windows[new].holds):
+            holds["_NET_SUPPORTING_WM_CHECK"] = (new,)
+        self.assertEqual(self.found(), self.WITHOUT)
+
+    def test_nobody_is_told_of_the_windows_before_the_first_look(self):
+        """A program that asks for the size of the display alone reads nothing in between, and the
+        X server would keep all of that for it."""
+        display = self.display()
+        display.size()
+        self.assertEqual(len(self.server.hearing), 1)
+        before = len(self.server.asked)
+        display.windows()
+        display.windows()
+        self.assertEqual((len(self.server.hearing), self.server.asked.count(2)), (2, 2))
+        self.assertEqual(self.server.asked[before], 2, "before the first look asks what is there")
 
 
 class TheShell(Case):

@@ -154,6 +154,21 @@ class Film(Case):
         self.assertTrue(until(lambda: WITHOUT in pictures[gone:]))
         self.assertEqual(set(pictures), {WITHOUT, PLAIN})
 
+    def test_a_view_that_came_and_went_between_two_looks_is_in_no_picture(self):
+        """As with a short Alt+Tab on Xfce. The pictures of it arrive once it has gone."""
+        pictures = self.feed()
+        self.assertTrue(until(lambda: len(pictures) > 2))
+        for _ in range(3):
+            begun = len(pictures)
+            self.server.end(self.server.add("xfwm4", "Xfwm4", popup=True))
+            self.shown.touch()
+            time.sleep(0.05)
+            self.shown.unlink()
+            self.assertTrue(until(lambda: PLAIN in pictures[begun:]))
+            gone = len(pictures)
+            self.assertTrue(until(lambda: WITHOUT in pictures[gone:]))
+        self.assertEqual(set(pictures), {WITHOUT, PLAIN})
+
     def test_with_an_empty_list_the_window_is_on_the_film(self):
         self.list()
         self.restore()

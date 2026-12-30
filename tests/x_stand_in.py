@@ -74,13 +74,18 @@ class Server:
     no such extension. `monitors` has for each screen the part of the display that it shows and
     whether it is the main one. While it is None the server has not heard of them. `counters` has
     the values of its counters by their names, and is None on a server that has none. It names them
-    to nobody who has not said before which version of those requests they speak."""
+    to nobody who has not said before which version of those requests they speak.
+
+    A client that has asked for it hears of each window that comes up on the display and that goes
+    (`add`, `hide`, `end`), behind every answer that it has got until then and before every one that
+    it gets afterward."""
 
     def __init__(self, width=640, height=480):
         self.size, self.asked, self.lock = (width, height), [], threading.Lock()
         self.windows, self.holds, self.numbers = {}, {}, itertools.count(0x200000)
         self.atoms, self.events, self.before = {"WM_CLASS": WM_CLASS}, False, ()
         self.shapes, self.monitors, self.counters, self.version = True, None, None, None
+        self.hearing: dict[socket.socket, int] = {}     # and the last request of each
         self.listening = socket.socket()
         for number in itertools.count(100):
             try:
@@ -119,8 +124,31 @@ class Server:
         window, number = Window(**known), next(self.numbers)
         if words:
             window.holds = {"WM_CLASS": "".join(f"{word}\0" for word in words), **window.holds}
-        self.windows[number] = window
+        with self.lock:
+            self.windows[number] = window
+            if window.drawn and window.within == ROOT:
+                self.say(16, number, struct.pack("<hhHHHB", *window.box, 0, window.popup))
+                self.say(19, number, bytes([window.popup]))
         return number
+
+    def hide(self, number):
+        """Take a window off the display. Its program keeps it."""
+        with self.lock:
+            self.windows[number].drawn = False
+            self.say(18, number)
+
+    def end(self, number):
+        """Take a window off the display for good. From then on every question about it is
+        refused."""
+        self.hide(number)
+        with self.lock:
+            del self.windows[number]
+            self.say(17, number)
+
+    def say(self, event, number, more=b""):
+        """Tell of a window: CreateNotify is 16, DestroyNotify 17, UnmapNotify 18, MapNotify 19."""
+        for client, sequence in self.hearing.items():
+            client.sendall(struct.pack("<BxHII20s", event, sequence, ROOT, number, more))
 
     def manage(self, *windows, name="Xfwm4", **holds) -> int:
         """Have a window manager of this name with these windows, from back to front. Returns the
@@ -166,18 +194,27 @@ class Server:
                 body = read(4 * length - 4)
                 with self.lock:
                     self.asked.append(kind)
+                    # ChangeWindowAttributes: SubstructureNotify of the root window. No answer.
+                    if (kind, body) == (2, struct.pack("<III", ROOT, 0x800, 0x80000)):
+                        self.hearing[client] = sequence
+                        continue
+                    if client in self.hearing:
+                        self.hearing[client] = sequence
                     answer = self.answer(kind, detail, body)
-                if self.events:
-                    client.sendall(struct.pack("<BxH28x", 34, sequence))    # MappingNotify
-                if isinstance(answer, int):         # the number of an error
-                    client.sendall(struct.pack("<BBHIHB21x", 0, answer, sequence, 0, 0, kind))
-                else:
-                    extra, head, rest = answer
-                    rest = padded(rest)
-                    client.sendall(struct.pack("<BBHI", 1, extra, sequence, len(rest) // 4)
-                                   + head.ljust(24, b"\0") + rest)
+                    if self.events:
+                        client.sendall(struct.pack("<BxH28x", 34, sequence))    # MappingNotify
+                    if isinstance(answer, int):         # the number of an error
+                        client.sendall(struct.pack("<BBHIHB21x", 0, answer, sequence, 0, 0, kind))
+                    else:
+                        extra, head, rest = answer
+                        rest = padded(rest)
+                        client.sendall(struct.pack("<BBHI", 1, extra, sequence, len(rest) // 4)
+                                       + head.ljust(24, b"\0") + rest)
         except OSError:
             pass
+        finally:
+            with self.lock:
+                self.hearing.pop(client, None)
 
     def welcome(self):
         width, height = self.size
