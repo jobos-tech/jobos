@@ -539,6 +539,15 @@ class WordPlaced(Placed):
     seen.outside = outside();
     seen.low = all(".word button, .waits button, .waits input").filter(visible).filter(
       function (one) { return one.getBoundingClientRect().height < 43.5; }).length;
+    /* The room between a button and the one before it, where that stands in the row above. */
+    seen.between = all(".whole .controls").filter(visible).flatMap(function (place) {
+      const boxes = Array.from(place.children).filter(visible).map(function (one) {
+        return one.getBoundingClientRect();
+      });
+      return boxes.slice(1).map(function (box, index) {
+        return box.top > boxes[index].top + 1 ? box.top - boxes[index].bottom : null;
+      }).filter(function (room) { return room !== null; });
+    });
 """).replace("seen.low = all(", "seen.lower = all(", 1)
 
     @classmethod
@@ -550,7 +559,11 @@ class WordPlaced(Placed):
                    to_do="W" * 200, by="2026-12-24", waits_for="M" * 80)
 
     def test_the_form_and_the_buttons_can_be_met_with_a_finger(self):
+        """Rows of buttons do not touch each other. In the narrowest window there are some."""
         self.assertEqual(self.seen["lower"], 0)
+        self.assertEqual([gap for gap in self.seen["between"] if gap < 7.5], [])
+        if self.PAGE == 360:
+            self.assertGreater(len(self.seen["between"]), 2)
 
 
 class WordInAVeryNarrowWindow(WordPlaced):
