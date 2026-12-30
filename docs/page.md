@@ -257,10 +257,13 @@ answer. One question is answered at a time, for five minutes at the most. The ag
 questions before it, so you can ask on. Before the first one some stand there to press.
 
 Of an answer the page shows paragraphs, lists, bold words and code. Everything else stands there as
-text, also an address, which leads nowhere. One thing becomes a link: a time that the agent has
-given together with its day, by the clock of the job. It leads to that moment on the timeline, and
-the browser's Back button leads back to the answer. The questions and the answers are there again
-when you load the page anew, for a day at the longest and until the server ends.
+text, also an address, which leads nowhere. One thing becomes a link: words that the agent has given
+together with a day and a time, by the clock of the job. It leads to that moment on the timeline,
+whatever the words say, and shows the day and the time when you point at it. The browser's Back
+button leads back to the answer. The words stand there without a link where the moment is still to
+come, and where they are a time themselves and not the one that the agent gave with them. The
+questions and the answers are there again when you load the page anew, for a day at the longest and
+until the server ends.
 
 Tasks lists the messages of the job's chats under headings that say whose each of them is
 ([The list](tasks.md#the-list)), and its link says to how many a reply is ready. A click on a

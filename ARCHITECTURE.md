@@ -3745,9 +3745,11 @@ that is nothing for 45 seconds, the page says that the agent may not reach its m
 
 An answer is text that a model wrote out of what other people wrote. `answer.js` makes elements for
 paragraphs, lists, bold words and code, and puts everything into them as text. It makes a link of
-one form alone, that of a moment, where both times in it are the same and the day has that time. A
-page that only reads is refused the question and the stop, and has neither the buttons nor hidden
-ones.
+one form alone, that of a moment: words with a day and a time behind them. The words are its text,
+whatever they say, and it leads to the moment on the page's own timeline. Words that are a time and
+not the one behind them, and those before a moment that is still to come, stand there without a
+link. A page that only reads is refused the question and the stop, and has neither the buttons nor
+hidden ones.
 
 ### The page
 

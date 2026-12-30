@@ -58,7 +58,7 @@ SIZES = {
     "work.js": 55_000,
     "front.css": 5_000,
     "front.js": 29_000,
-    "answer.js": 4_000,
+    "answer.js": 5_000,
     "ask.css": 2_000,
     "ask.js": 12_000,
 }

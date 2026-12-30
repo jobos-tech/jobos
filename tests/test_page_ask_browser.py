@@ -281,16 +281,14 @@ class Asked(Asks):
     def test_the_answer_is_paragraphs_lists_bold_words_and_code(self):
         self.assertEqual(self.seen["parts"], [
             ["p", "You had one call and wrote pilot.txt.\nIt was short.", 0, "auto"],
-            ["ul", "20:17: the pilot" "20:17 and [20:20](jobos:2026-03-13T20:21)" "further in", 0,
-             "auto"],
+            ["ul", "20:17: the pilot" "20:17 and 20:20" "further in", 0, "auto"],
             ["ol", "firstsecond", 1, "auto"],
             ["p", "# A heading | a | table\n<b>bold</b> <img src=x onerror=alert(1)> "
                   "[here](https://example.com/a) **open `open", 0, "auto"],
             ["ol", "seventh", 7, "auto"],
             ["pre", f"**code** {LINK}\n\n  <i>stays</i>", 0, "auto"],
-            ["p", "[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) "
-                  "[now](jobos:2026-03-13T20:17)\n20:17:05 "
-                  "[20:17:05](jobos:2026-03-13T20:17:06)", 0, "auto"]])
+            ["p", "[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) now\n"
+                  "20:17:05 20:17:05", 0, "auto"]])
         self.assertEqual(self.seen["bold"], ["one call", "20:17"])
         self.assertEqual(self.seen["code"], ["pilot.txt", f"**code** {LINK}\n\n  <i>stays</i>"])
         self.assertEqual(self.seen["deeper"], ["further in"])
@@ -299,7 +297,7 @@ class Asked(Asks):
     def test_a_moment_is_a_link_to_the_timeline_and_nothing_else_is_one(self):
         self.assertEqual(self.seen["links"], [
             [text, f"#job=acme&view=timeline&at={at}", True]
-            for text, at in (("20:17", AT), ("20:17", AT), ("20:17:05", AT + 5))])
+            for text, at in (("20:17", AT), ("20:17", AT), ("now", AT), ("20:17:05", AT + 5))])
 
     def test_the_link_leads_to_that_moment_on_the_computer_that_recorded_it(self):
         moment, at, client = self.seen["moment"]
@@ -353,6 +351,114 @@ class Asked(Asks):
         [form] = re.findall(r"const MOMENT_OF = /(.*?)/;", read("answer.js"))
         [example] = re.findall(r"\[[^\]]*\]\(jobos:[^)]*\)", section.PAGE)
         self.assertIsNotNone(re.fullmatch(form, example))
+
+
+def link(words, at=AT, *behind):
+    """A piece of a line that is a link with these words, and what stands behind it."""
+    return [[words, f"#at={at}", 0], *behind]
+
+
+TOLD = "jobos:2026-03-13T20:17"
+BECOMES = {
+    # The words are those of the brackets, and the page's own timeline is where every one leads.
+    f"[The meeting]({TOLD})": link("The meeting"),
+    f"[20:17 update]({TOLD}), and": link("20:17 update", AT, ", and"),
+    f"[18:00 to 20:30]({TOLD})": link("18:00 to 20:30"),
+    f"[https://example.com/a]({TOLD})": link("https://example.com/a"),
+    f"[one] and [two]({TOLD})": ["[one] and ", *link("two")],
+    f"[one [two]({TOLD})": ["[one ", *link("two")],
+    # Nothing in them has a form of its own.
+    f"[**the** `call`]({TOLD}) `code`": [["**the** `call`", f"#at={AT}", 0], " ", "code"],
+    f"[<b>x</b> <img src=x onerror=alert(1)>]({TOLD})":
+        link("<b>x</b> <img src=x onerror=alert(1)>"),
+    # A time says no more than the moment behind it, or one says the second that the other has not.
+    f"[20:17]({TOLD}:45)": link("20:17", AT + 45),
+    f"[20:17:05]({TOLD})": link("20:17:05", AT + 5),
+    f"[20:17:05]({TOLD}:05)": link("20:17:05", AT + 5),
+    f"[ 20:17 ]({TOLD})": link(" 20:17 "),
+    "[8:17](jobos:2026-03-13T08:17)": link("8:17", AT - 12 * HOUR),
+    f"[8:17 PM]({TOLD})": link("8:17 PM"),
+    "[8:17 a.m.](jobos:2026-03-13T08:17)": link("8:17 a.m.", AT - 12 * HOUR),
+    "[12:17 am](jobos:2026-03-13T00:17)": link("12:17 am", AT - 20 * HOUR),
+    "[12:17pm](jobos:2026-03-13T12:17)": link("12:17pm", AT - 8 * HOUR),
+    # Two times that contradict each other are a text.
+    f"[20:20]({TOLD})": ["20:20"],
+    f"[ 20:20 ]({TOLD})": [" 20:20 "],
+    f"[20:17:05]({TOLD}:06)": ["20:17:05"],
+    f"[20:17:75]({TOLD})": ["20:17:75"],
+    f"[8:17]({TOLD})": ["8:17"],
+    f"[8:17 AM]({TOLD})": ["8:17 AM"],
+    f"[8:17 PM](jobos:2026-03-13T08:17)": ["8:17 PM"],
+    # So is a moment that is still to come.
+    "On [the drill](jobos:2999-01-19T10:00).": ["On the drill."],
+    "[10:00](jobos:2999-01-19T10:00)": ["10:00"],
+    # An address that is no moment, or is not one of the page's own, stays the signs that it is.
+    **{signs: [signs] for signs in (
+        "[the call](jobos:2026-02-31T10:17)", "[20:20](jobos:2026-03-13T25:17)",
+        "[the call](jobos:2026-03-13)", "[the call](jobos:2026-03-13T20)",
+        "[the call](jobos:2026-03-13T20:17:5)", "[the call](jobos:2026-03-13T20:17:75)",
+        "[the call](jobos:2026-03-13:20:17)", "[the call](https://example.com/2026-03-13T20:17)",
+        f"[the call](javascript:{TOLD})", f"[the call]({TOLD}", f"[the call] ({TOLD})",
+        f"[]({TOLD})", f"[ ]({TOLD})")}}
+"""What the page makes of a line: the texts, and in a list of its own each link with its words, its
+address and the number of the elements in it. Code is a text here."""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Moments(Asks):
+    """The words before a moment in an answer, and what they become."""
+
+    STEPS = """
+    await begun();
+    await chosen("Ask");
+    const { blocks } = await import("/page/answer.js");
+    const clock = await import("/page/clock.js");
+    function whole(text) {
+      return blocks(text, function (at) { return "#at=" + at; })[0];
+    }
+    function became(text) {
+      const line = whole(text);
+      line.normalize();
+      return Array.from(line.childNodes).map(function (one) {
+        return one.localName === "a"
+          ? [one.textContent, one.getAttribute("href"), one.childElementCount] : one.textContent;
+      });
+    }
+    seen.became = Object.fromEntries(/*LINES*/.map(function (line) {
+      return [line, became(line)];
+    }));
+    seen.bold = texts(whole("**[The meeting](jobos:2026-03-13T20:17)**"), "strong > a");
+    seen.title = [whole("[The meeting](jobos:2026-03-13T20:17)").querySelector("a").title,
+                  writes(/*AT*/, ZONE).when, writes(/*AT*/, "UTC").when];
+    /* The moment at which the page is, the second before it and the one after it. */
+    const present = Math.floor(Date.now() / 1000);
+    const goes = Date.now;
+    Date.now = function () { return present * 1000; };
+    seen.near = [present - 1, present, present + 1].map(function (at) {
+      return became("[this](jobos:" + clock.dayOf(at) + "T" + clock.wall(at) + ")")[0] === "this";
+    });
+    Date.now = goes;
+    """
+
+    @classmethod
+    def given(cls):
+        return {"LINES": [*BECOMES], "AT": AT}
+
+    def test_every_right_address_is_a_link_with_the_words_before_it(self):
+        for line, expected in BECOMES.items():
+            with self.subTest(line=line):
+                self.assertEqual(self.seen["became"][line], expected)
+
+    def test_a_link_can_stand_in_bold_words(self):
+        self.assertEqual(self.seen["bold"], ["The meeting"])
+
+    def test_its_title_is_the_day_and_the_time_by_the_clock_of_the_job(self):
+        title, by_the_job, by_the_browser = self.seen["title"]
+        self.assertEqual(title, by_the_job)
+        self.assertNotEqual(title, by_the_browser)
+
+    def test_a_moment_is_still_to_come_until_the_clock_shows_it(self):
+        self.assertEqual(self.seen["near"], [False, False, True], "a text alone")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -449,7 +555,8 @@ class Narrow(Asks):
         cls.instead(cls.store.tasks, "reader", lambda job: None)
         long = "w" * 300
         cls.asking.ask("acme", f"What is {long}?")
-        cls.asking.answers(asking.ANSWERED, f"{long}\n- {long}\n\n```\n{long}\n```\n`{long}`", "")
+        cls.asking.answers(asking.ANSWERED, f"{long}\n- {long}\n\n```\n{long}\n```\n`{long}` "
+                                            f"[{long}](jobos:2026-03-13T20:17)", "")
         cls.asking.ask("acme", "And then?")
 
     def test_nothing_is_wider_than_the_window(self):
