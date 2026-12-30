@@ -3,9 +3,10 @@ by which JobOS tells them of it (`jobos.server.telling`)."""
 
 import calendar
 import contextlib
+import json
 from unittest import mock
 
-from jobos.server import clock, drafts, forgetting, rests
+from jobos.server import clock, drafts, forgetting, rests, telling
 from tests.replies_case import RepliesCase
 from tests.test_server_tasks import CHAT, OTHER_CHAT, delivery, read
 
@@ -79,5 +80,98 @@ class TellingCase(RepliesCase):
             return self.settle(task, *others, rests_on=[{"from": "chat"}] * len(resting), **more)
 
 
-__all__ = ["CHAT", "COUNT", "MEETING", "OTHER_CHAT", "REPLY", "SCREEN", "TellingCase", "at",
-           "message", "thing"]
+LOOKS = """
+CREATE TABLE IF NOT EXISTS looks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    tasks        TEXT NOT NULL,
+    why          TEXT NOT NULL,
+    asked_at     REAL NOT NULL,
+    seen         TEXT NOT NULL DEFAULT '',
+    went_on      INTEGER NOT NULL DEFAULT 0,
+    tries        INTEGER NOT NULL DEFAULT 0,
+    began        REAL,
+    ended        REAL,
+    how          TEXT,
+    refused      TEXT NOT NULL DEFAULT '',
+    told_at      REAL,
+    told         TEXT,
+    tells        INTEGER NOT NULL DEFAULT 0
+)
+"""
+"""The table of `jobos.server.looks`, for a JobOS that does not have it yet."""
+
+
+class Looks:
+    """What `telling` asks `store.looks` for: how many looks the job had today, and may have."""
+
+    used, most = 3, 20
+
+    def today(self, job, now):
+        return {"used": self.used, "most": self.most, "asked_at": now, "tells": True}
+
+
+class LooksCase(TellingCase):
+    """The looks of an agent, as `jobos.server.looks` keeps them, and an agent that asks what is to
+    be told."""
+
+    def setUp(self):
+        super().setUp()
+        with self.store.transaction() as db:
+            db.execute(LOOKS)
+        self.store.looks = Looks()
+
+    def now(self, time, days=0):
+        self.clock.now = at(time, days)
+
+    def look(self, *tasks, why="rule", job="acme"):
+        """The number of a look at these tasks that begins now."""
+        with self.store.transaction() as db:
+            return db.execute(
+                "INSERT INTO looks (job, source, conversation, tasks, why, asked_at, tries, began) "
+                "VALUES (?, 'teams', ?, ?, ?, ?, 1, ?)",
+                (job, CHAT, json.dumps(tasks), why, self.clock.now, self.clock.now)).lastrowid
+
+    def ends(self, look, how="stored"):
+        """A look ends now. What it stored has its number."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE looks SET ended = ?, how = ? WHERE id = ?",
+                       (self.clock.now, how, look))
+        return look
+
+    def wrote(self, look, task):
+        """The reply that awaits the person was written by this look."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET look = ? WHERE task = ? AND state = 'ready'",
+                       (look, task))
+
+    def looked(self, number, time, why="rule", asked=None, **more):
+        """A look at a task that was asked at this time, which ends now with this result."""
+        look = self.look(self.asked(number, time, **asked or {}), why=why)
+        self.settled(number, **more if more.get("outcome", "reply") != "reply" or "choices" in more
+                     else {"text": REPLY, **more})
+        return self.ends(look)
+
+    def told(self, job="acme"):
+        """What an agent is given to tell now, noted as `Looks.next` notes it."""
+        with self.store.transaction() as db:
+            changed = db.total_changes
+            tell = telling.due(self.store, job, self.clock.now)
+            self.assertEqual(db.total_changes, changed, "`due` wrote something")
+            for look in tell["looks"] if tell else ():
+                db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
+                           "WHERE id = ?", (self.clock.now, look))
+        return tell
+
+    def reported(self, tell, told):
+        """The agent says whether a message was sent."""
+        with self.store.transaction() as db:
+            for look in tell["looks"]:
+                db.execute("UPDATE looks SET told = ?, told_at = ? WHERE id = ?",
+                           (told, self.clock.now, look))
+
+
+__all__ = ["CHAT", "COUNT", "MEETING", "OTHER_CHAT", "REPLY", "SCREEN", "LooksCase", "TellingCase",
+           "at", "message", "thing"]

@@ -1,9 +1,14 @@
-"""The message by which the person is told that a reply to a colleague is ready: what it says.
+"""The message by which the person is told that a reply to a colleague is ready: what it says, and
+when it goes.
 
 An agent writes the reply and stores it with what it rests on (`jobos.server.drafts`). What an agent
 says of that by itself can differ from what it stored: Friday, where the reply has Thursday. So no
 word of its own account ever reaches the person. The server writes the message (`text`) from the
 rows that the page shows too, and a program of the agent sends it as it is.
+
+`due` says which message goes now. It reads the looks of the agent (`jobos.server.looks`), whose
+rows also have what became of the message about each. It writes nothing: whoever hands the message
+out notes that.
 
 What somebody else wrote stands in the message under their name, on one line and in quotation marks
 (`_quoted`). A break in it begins no line, and no sign in it ends the quotation, so it is never
@@ -13,11 +18,25 @@ the closing line: the person has passed what it rests on when they reach it.
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import unicodedata
 from datetime import date, timedelta
 
-from jobos.server import digest, rests
+from jobos.server import clock, digest, rests
 from jobos.server.clock import Clock
+
+TOGETHER = 180
+"""For how many seconds at the most a message waits for a look that is still at work, so that the
+replies of a busy hour come together."""
+
+AGAIN = (60, 300)
+"""How many seconds after a message could not be sent it goes out again, the first time and the
+second. After that the list alone has what it said."""
+
+KEPT = 72 * 3600
+"""For how many seconds after its end a look is told of. An agent that asks for nothing over a
+weekend has on Monday what was ready on Friday, and nothing that is older."""
 
 ASKED = 600
 """How many characters of the messages that a reply answers stand in its message, all together. Of
@@ -36,6 +55,9 @@ word with which the person sent a reply back."""
 
 LISTED = 12
 """How many tasks a list has. What is over is one line with their number."""
+
+OWED = ("commitment", "action")
+"""The kinds of statements by which the person promised something, where they are the person's."""
 
 _SIDES = {"me": "you", "them": "the others"}
 """Who said something in a meeting, as the page names them (`pagefiles/tasks.js`)."""
@@ -184,7 +206,7 @@ def _sources(task: dict, things: list[dict], by: Clock, now: float) -> list[str]
     """What a reply rests on, or what is missing for one or to be done, by the numbers that the
     page has too. A promise that is said beside what is to be done is not repeated where it is
     all."""
-    if not things or task["to_do"] and all(thing.get("promised") for thing in things):
+    if not things or task["to_do"] and len(things) == 1 and things[0].get("promised"):
         return []
     said = [*task["earlier"], *filter(None, [task["asked"]]), *task["later"]]
     authors = {one["id"]: "you" if one["own"] else _line(one["author"], LINE) for one in said}
@@ -220,7 +242,7 @@ def _whole(job: dict, task: dict, by: Clock, now: float, again: str) -> list[lis
     if task["missing"] and not replies:
         blocks.append([f"I have no reply for this. Not known: {_sentence(task['missing'])}"])
     if task["to_do"]:
-        blocks.append([f"To do{_by(task, by, now)}: {_sentence(task['to_do'])}", *(
+        blocks.append([f"To do{_by(task, by, now)}: {_sentence(task['to_do'])}", *dict.fromkeys(
             f"You promised it in the meeting of {_when(thing['begins'], by, now)} too."
             for thing in things if thing.get("promised"))])
     blocks.append(_sources(task, things, by, now))
@@ -275,3 +297,118 @@ def text(job: dict, tasks: list[dict], by: Clock, now: float, again: str = "",
     if last:
         blocks.append([f"That was look {last} for today. More can be asked for on the page."])
     return "\n\n".join("\n".join(block) for block in blocks if block)
+
+
+# Which message goes now
+
+def _goes(look: sqlite3.Row, now: float) -> bool:
+    """Whether the message about a look that has ended can go: it was never given out, or it could
+    not be sent and its time has come again. One that was given out and never reported does not."""
+    if look["told"] is None:
+        return True
+    return look["tells"] <= len(AGAIN) and now - look["told_at"] >= AGAIN[look["tells"] - 1]
+
+
+def _about(store, job: str, looks: list[sqlite3.Row]) -> dict[int, sqlite3.Row]:
+    """The tasks of which these looks tell the person, by their numbers, each with its look. It is
+    the last one at the task, whose result is the one that holds."""
+    if not looks:
+        return {}
+    last: dict[int, int] = {}
+    for look in store._all("SELECT id, tasks FROM looks WHERE job = ? AND id >= ? ORDER BY id",
+                           (job, looks[0]["id"])):
+        last |= dict.fromkeys(json.loads(look["tasks"]), look["id"])
+    # A task that is part of another one is not listed. It is told with that one.
+    his = {task["id"]: task for task in store.tasks.tasks(job, "open") if task["who"] == "you"}
+    return {number: look for look in looks for number in json.loads(look["tasks"])
+            if number in his and last[number] == look["id"] and _stored(store, look, his[number])}
+
+
+def _stored(store, look: sqlite3.Row, task: dict) -> bool:
+    """Whether a look stored something of a task that the person is told of. One that was given up
+    can have written a reply all the same, to another of its tasks. What else such a task has can be
+    from before it."""
+    if look["how"] == "given_up":
+        return store._one("SELECT 1 FROM drafts WHERE task = ? AND look = ? AND state = 'ready'",
+                          (task["id"], look["id"])) is not None
+    return bool(task["draft"] or task["missing"] or task["to_do"])
+
+
+def _last(store, job: str, looks: list[sqlite3.Row], now: float) -> tuple[list[int], str]:
+    """The number of the look among these after which this day has none any more, unless the person
+    asks for one, and which it was, such as "20 of 20". Nothing twice where there is none. What an
+    agent wrote in a chat with the person is no look of the day."""
+    today = store.looks.today(job, now)
+    [newest] = store._one("SELECT MAX(id) FROM looks WHERE job = ? AND why != 'chat'", (job,))
+    if 0 < today["used"] == today["most"] and any(
+            look["id"] == newest and look["how"] == "stored" for look in looks):
+        return [newest], f"{today['used']} of {today['most']}"
+    return [], ""
+
+
+def _again(task: dict) -> str:
+    """What the person said of the reply that was there before, or "" where they said nothing."""
+    before = [draft for draft in task["drafts"] if draft["state"] != "ready"]
+    return next((draft["back"]["word"] for draft in before
+                 if draft["round"] == before[-1]["round"] and draft["back"]), "")
+
+
+def _with_meetings(store, job: str, task: dict) -> dict:
+    """A task whose things from a meeting have the two keys more that `text` can use."""
+    for one in (task, *task["drafts"]):
+        for thing in one["rests_on"]:
+            meeting = store._one("SELECT start FROM meetings WHERE job = ? AND client = ? "
+                                 'AND start <= ? AND "end" > ?',
+                                 (job, thing["client"], thing["at"], thing["at"])) \
+                if thing["side"] else None
+            if meeting is not None:
+                thing["begins"] = meeting["start"]
+                thing["promised"] = store._one(
+                    "SELECT 1 FROM statements WHERE job = ? AND id = ? AND whose = 'me' "
+                    f"AND kind IN {OWED} AND withdrawn IS NULL",
+                    (job, thing["statement"])) is not None
+    return task
+
+
+def _exact(message: str, task: dict) -> list[str]:
+    """The replies that stand whole in the message about a task, in their order. Whoever sends it
+    can set each off, for a messenger that takes a star or an underscore for a sign of its own, and
+    finds it by its lines. So one whose lines stand there a second time is left out."""
+    lines = message.split("\n")
+
+    def places(reply: str) -> int:
+        own = reply.split("\n")
+        return sum(lines[at:at + len(own)] == own for at in range(len(lines)))
+
+    return [reply["text"] for reply in _ready(task) if places(reply["text"]) == 1]
+
+
+def due(store, job: str, now: float) -> dict | None:
+    """The message that goes to the person now, for an agent that can send one, or None. It is asked
+    for within the transaction that hands it out, after that has handed out the look that is due.
+
+    `looks` are the numbers of the looks that it tells of, which are to be noted as told, `text` is
+    the message, and `exact` has the replies that stand in it, as they were stored.
+
+    A look is told of once it has ended, and of its tasks those that are the person's by then: not
+    one for which no reply is needed, and none that they have settled. A message waits while another
+    look is at work, `TOGETHER` at the most. What was given out is not given out again, also where
+    nobody reported whether it was sent: the same message twice would make the person doubt each
+    number. One that could not be sent comes again, twice (`AGAIN`)."""
+    looks = [look for look in store._all(
+        "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' "
+        "AND (told IS NULL OR told = 'failed') ORDER BY id", (job, now - KEPT))
+        if _goes(look, now)]
+    about = _about(store, job, looks)
+    if not about:
+        return None
+    if now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
+            "SELECT 1 FROM looks WHERE job = ? AND ended IS NULL", (job,)) is not None:
+        return None
+    tasks = [store.tasks.task(job, number) for number in sorted(about)]
+    alone = _with_meetings(store, job, tasks[0]) if len(tasks) == 1 else None
+    ended, last = _last(store, job, looks, now)
+    message = text(store.job(job), tasks, clock.of(store, job), now,
+                   again=_again(alone) if alone else "", last=last)
+    return {"looks": sorted({*(look["id"] for look in about.values()), *ended}), "text": message,
+            "exact": _exact(message, alone) if alone else []}

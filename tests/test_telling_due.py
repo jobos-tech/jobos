@@ -1,0 +1,362 @@
+"""Which message about the replies goes out now (`telling.due`): one for what came together, none
+for what needs nothing of the person, and none twice."""
+
+import unittest
+
+from jobos.server import telling
+from tests.telling_case import (COUNT, MEETING, OTHER_CHAT, REPLY, SCREEN, LooksCase, at, thing)
+from tests.test_telling_text import LAST, ONE, WORK
+
+BEN = {"text": "When are the shelves free?", "author": "Ben Sample", "chat": OTHER_CHAT}
+
+
+class DueCase(LooksCase):
+    def head(self, tell):
+        return tell["text"].splitlines()[0]
+
+
+class OneMessage(DueCase):
+    def test_a_reply_alone_is_told_at_once_and_once(self):
+        look = self.looked(12, "09:12")
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["exact"]), ([look], [REPLY]))
+        self.assertEqual(self.head(tell), "acme, task 12. Ada Example asks, 09:12:")
+        self.assertIsNone(self.told())
+
+    def test_what_is_ready_within_three_minutes_goes_in_one_message(self):
+        first = self.looked(12, "09:12", what="whether the count includes the returns")
+        second = self.look(self.asked(14, "09:14", **BEN))
+        self.assertIsNone(self.told())
+        self.now("09:17")
+        self.settled(14, text="On Thursday.")
+        self.ends(second)
+        self.assertEqual(self.told(), {"looks": [first, second], "exact": [], "text": "\n".join((
+            "acme: 2 tasks are yours.",
+            "12  Ada Example: whether the count includes the returns. A reply is ready.",
+            '14  Ben Sample: "When are the shelves free?". A reply is ready.',
+            "Read them on the page of JobOS under Tasks, or answer here with a number."))})
+        self.assertIsNone(self.told())
+
+    def test_a_message_waits_three_minutes_at_the_most(self):
+        """They count from the end of the first look that it tells of."""
+        first = self.looked(12, "09:12")
+        slow = self.look(self.asked(14, "09:14", **BEN))
+        self.now("09:16")
+        second = self.looked(15, "09:15")
+        self.clock.now = at("09:18") - 1
+        self.assertIsNone(self.told())
+        self.now("09:18")
+        self.assertEqual(self.told()["looks"], [first, second])
+        self.settled(14, text="On Thursday.")
+        self.ends(slow)
+        self.assertEqual(self.told()["looks"], [slow])
+
+    def test_a_look_without_a_message_does_not_end_the_waiting(self):
+        self.now("09:10")
+        self.looked(11, "09:09", outcome="nothing")
+        self.now("09:15")
+        look = self.looked(12, "09:12")
+        self.look(self.asked(14, "09:14", **BEN))
+        self.assertIsNone(self.told())
+        self.now("09:18")
+        self.assertEqual(self.told()["looks"], [look])
+
+    def test_a_look_of_another_job_is_neither_told_nor_waited_for(self):
+        self.asked(5, "09:12", job="globex")
+        self.look(5, job="globex")
+        look = self.looked(12, "09:12")
+        self.assertEqual(self.told()["looks"], [look])
+        self.settled(5, text=REPLY, job="globex")
+        self.assertIsNone(self.told())
+
+    def test_the_tasks_of_a_list_stand_in_the_order_of_their_numbers(self):
+        for number in (12, 14):
+            self.asked(number, "09:12", chat=f"19:{number}@x")
+        for number in (14, 12):
+            look = self.look(number)
+            self.settled(number, text=REPLY)
+            self.ends(look)
+        self.assertEqual([line[:2] for line in self.told()["text"].splitlines()[1:3]],
+                         ["12", "14"])
+
+
+class NotTwice(DueCase):
+    def test_a_message_that_nobody_reported_is_not_given_out_again(self):
+        self.looked(12, "09:12")
+        self.told()
+        for seconds in (1, 60, 300, 3600):
+            self.clock.now += seconds
+            self.assertIsNone(self.told())
+
+    def test_one_that_could_not_be_sent_comes_again_after_one_and_after_five_minutes(self):
+        self.looked(12, "09:12")
+        tell = self.told()
+        for seconds in (60, 300):
+            self.reported(tell, "failed")
+            self.clock.now += seconds - 1
+            self.assertIsNone(self.told())
+            self.clock.now += 1
+            self.assertEqual(self.told(), tell)
+        self.reported(tell, "failed")
+        self.clock.now += 24 * 3600
+        self.assertIsNone(self.told())
+
+    def test_one_that_was_sent_is_over(self):
+        self.looked(12, "09:12")
+        self.reported(self.told(), "sent")
+        self.clock.now += 3600
+        self.assertIsNone(self.told())
+
+    def test_what_comes_again_goes_with_what_is_ready_by_then(self):
+        first = self.looked(12, "09:12")
+        self.reported(self.told(), "failed")
+        self.clock.now += 30
+        second = self.looked(14, "09:14", asked=BEN)
+        self.assertEqual(self.told()["looks"], [second])
+        self.clock.now += 30
+        third = self.looked(15, "09:15")
+        self.assertEqual(self.told()["looks"], [first, third])
+
+    def test_the_last_look_at_a_task_tells_of_it_and_no_other(self):
+        first = self.looked(12, "09:12")
+        self.reported(self.told(), "failed")
+        second = self.look(12, why="asked")
+        self.settled(12, text="No, they are apart.", word="shorter")
+        self.ends(second)
+        self.now("09:20")
+        tell = self.told()
+        self.assertEqual((tell["looks"], self.head(tell)),
+                         ([second], "acme, task 12 again, after your 'shorter'."))
+        self.now("09:40")
+        self.assertIsNone(self.told())
+        self.assertLess(first, second)
+
+    def test_a_task_that_became_a_part_of_another_one_is_told_with_that(self):
+        self.looked(12, "09:12")
+        self.reported(self.told(), "failed")
+        self.now("09:20")
+        look = self.looked(14, "09:14", same_as=12, asked=BEN)
+        tell = self.told()
+        self.assertEqual((tell["looks"], self.head(tell)),
+                         ([look], "acme, tasks 14 and 12. Ben Sample asks, 09:14:"))
+
+    def test_what_was_ready_three_days_ago_is_told_no_more(self):
+        """An agent that asks for nothing over a weekend is given on Monday what was ready on
+        Friday."""
+        look = self.looked(12, "09:12")
+        self.now("09:15", 3)
+        self.assertIsNone(self.told())
+        self.clock.now -= 1
+        self.assertEqual(self.told()["looks"], [look])
+
+
+class NothingToTell(DueCase):
+    def test_no_reply_needed_is_no_message(self):
+        self.looked(12, "09:12", outcome="nothing", text="It thanks for a reply")
+        self.assertIsNone(self.told())
+
+    def test_what_the_person_settled_before_the_message_is_in_none(self):
+        """Also where there was something to do beside the reply."""
+        for number, (settle, more) in enumerate((
+                (lambda number: self.tasks.close("acme", number, "dismissed"), {}),
+                (lambda number: self.tasks.close("acme", number, "done"), {"to_do": "count"}),
+                (lambda number: self.tasks.mine("acme", number), {}),
+                (lambda number: self.settle(number, outcome="taken"), {"to_do": "count"}),
+                (lambda number: self.settle(number, outcome="waiting", waits_for="Ben Sample"),
+                 {"to_do": "count"}),
+                (lambda number: self.sends("They are not in it.", f"19:{number}@x"), {})), 1):
+            with self.subTest(number=number):
+                self.looked(number, "09:12", asked={"chat": f"19:{number}@x"}, **more)
+                settle(number)
+                self.assertIsNone(self.told())
+
+    def test_of_two_the_one_that_is_left_is_told_whole(self):
+        look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
+        for number in (12, 13):
+            self.settled(number, text=REPLY)
+        self.ends(look)
+        self.tasks.close("acme", 12, "dismissed")
+        self.assertEqual(self.head(self.told()), "acme, task 13. Ada Example asks, 09:13:")
+
+    def test_one_reply_to_two_messages_is_one_message(self):
+        look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
+        self.settled(12, 13, text=REPLY)
+        self.ends(look)
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["exact"], self.head(tell)),
+                         ([look], [REPLY], "acme, tasks 12 and 13. Ada Example asks, 09:12:"))
+
+    def test_a_look_that_the_person_overtook_is_told_nowhere(self):
+        self.settled(self.asked(12, "09:12"), outcome="missing", text="the number")
+        look = self.look(12, why="asked")
+        self.tasks.mine("acme", 12)
+        self.ends(look, "overtaken")
+        self.assertIsNone(self.told())
+
+    def test_of_a_look_that_was_given_up_the_replies_that_it_wrote_are_told(self):
+        """And no reply that was there before: the person sent that one back."""
+        first = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
+        self.settled(12, text=REPLY)
+        self.wrote(first, 12)
+        self.settled(13, outcome="missing", text="the number of the south ones")
+        self.ends(first, "given_up")
+        tell = self.told()
+        self.assertEqual((tell["looks"], self.head(tell)),
+                         ([first], "acme, task 12. Ada Example asks, 09:12:"))
+        self.now("09:40")
+        self.ends(self.look(12, why="asked"), "given_up")
+        self.assertIsNone(self.told())
+
+
+class TheLastOfTheDay(DueCase):
+    def test_its_message_says_so(self):
+        self.store.looks.used = self.store.looks.most = 20
+        self.looked(12, "09:12")
+        self.assertTrue(self.told()["text"].endswith(f"\n\n{LAST}"))
+        for used in (19, 21):       # before it, and one more that the person asked for
+            with self.subTest(used=used):
+                self.store.looks.used = used
+                self.looked(used, f"08:{used}", asked=BEN)
+                self.assertNotIn("That was look", self.told()["text"])
+
+    def test_where_it_needs_no_reply_the_message_of_the_one_before_says_so(self):
+        """Else a silence in the afternoon would look like a quiet one. It is said once."""
+        self.store.looks.used = self.store.looks.most = 20
+        first = self.look(self.asked(12, "09:12"))
+        last = self.looked(14, "09:14", asked=BEN, outcome="nothing")
+        self.settled(12, text=REPLY)
+        self.ends(first)
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["text"].endswith(LAST)), ([first, last], True))
+        self.looked(15, "09:15", why="chat")
+        self.assertNotIn(LAST, self.told()["text"])
+
+    def test_a_reply_that_was_written_in_a_chat_is_no_look_of_the_day(self):
+        self.store.looks.used = self.store.looks.most = 0
+        self.looked(12, "09:12", why="chat")
+        self.assertNotIn("That was look", self.told()["text"])
+        self.now("00:01", 1)        # one of yesterday, where none is made without being asked for
+        self.looked(13, "09:13", why="asked")
+        self.assertNotIn("That was look", self.told()["text"])
+
+    def test_one_that_was_given_up_says_nothing_of_it(self):
+        self.store.looks.used = self.store.looks.most = 20
+        first = self.looked(12, "09:12")
+        self.ends(self.look(self.asked(14, "09:14", **BEN)), "given_up")
+        tell = self.told()
+        self.assertEqual((tell["looks"], LAST in tell["text"]), ([first], False))
+
+
+class Exact(DueCase):
+    """Whoever sends a message sets each reply off by itself, for a messenger that takes a star or
+    an underscore for a sign of its own. So each stands in the message once as whole lines."""
+
+    def around(self, text, reply):
+        """The lines before and behind each place at which a reply stands in a message."""
+        lines, own = text.split("\n"), reply.split("\n")
+        return [(lines[at - 1], lines[at + len(own)]) for at in range(1, len(lines))
+                if lines[at:at + len(own)] == own]
+
+    def test_a_reply_stands_between_two_empty_lines(self):
+        """Also one whose words stand in the question, and one that has empty lines itself."""
+        for number, reply in enumerate((REPLY, COUNT, "*Yes.*\n\n> So \"it\" is:\n\n1. _no_",
+                                        "Your reply:\n\nYes."), 1):
+            with self.subTest(reply=reply):
+                self.looked(number, "09:12", text=reply, asked={"chat": f"19:{number}@x"})
+                tell = self.told()
+                self.assertEqual(tell["exact"], [reply])
+                self.assertEqual(self.around(tell["text"], reply), [("", "")])
+
+    def test_each_of_a_choice_stands_behind_its_label(self):
+        replies = ("Thursday at 14:00 works for me.", "Next week is better.\n\nTuesday morning?")
+        self.looked(12, "09:12", choices=[{"label": label, "text": text} for label, text
+                                          in zip(("this week", "next week"), replies)])
+        tell = self.told()
+        self.assertEqual(tell["exact"], list(replies))
+        self.assertEqual([self.around(tell["text"], reply) for reply in replies],
+                         [[("If this week:", "")], [("If next week:", "")]])
+
+    def test_one_whose_lines_stand_there_a_second_time_is_not_named(self):
+        """Nobody could tell which of the two is the reply."""
+        for number, reply in enumerate((f'"{COUNT}"', "It rests on nothing that is recorded."), 1):
+            with self.subTest(reply=reply):
+                self.looked(number, "09:12", text=reply, asked={"chat": f"19:{number}@x"})
+                tell = self.told()
+                self.assertEqual((tell["exact"], len(self.around(tell["text"], reply))), ([], 2))
+        self.looked(12, "09:12", choices=[{"label": "a", "text": "Yes."},
+                                          {"label": "b", "text": "No.\n\nYes."}])
+        self.assertEqual(self.told()["exact"], ["No.\n\nYes."])
+
+    def test_where_no_reply_is_ready_there_is_none(self):
+        self.looked(12, "09:12", outcome="missing", text="the number")
+        self.assertEqual(self.told()["exact"], [])
+
+
+class FromTheRecords(DueCase):
+    """What a message says beside the task itself stands in the records of the job."""
+
+    def setUp(self):
+        super().setUp()
+        with self.store.transaction() as db:
+            db.execute('INSERT INTO meetings (job, id, client, start, "end", sound, state, '
+                       "changed_at) VALUES ('acme', 'm_1', ?, ?, ?, '', 'ready', 0)",
+                       (self.client, at("10:02", -1), at("10:45", -1)))
+
+    def states(self, kind="commitment", whose="me", **more):
+        """A statement of the memory of the job, from that meeting."""
+        row = {"job": "acme", "id": "s_0123456789ab", "kind": kind, "whose": whose,
+               "source": "meeting", "meeting": "m_1", "client": self.client, "side": "me",
+               "at": at("10:31", -1), "writer": "chat", "recorded": 0, "changed": 0,
+               "text": "The person sends the report", "quote": "I'll send it by Friday", **more}
+        with self.store.transaction() as db:
+            db.execute("DELETE FROM statements")
+            db.execute(f"INSERT INTO statements ({', '.join(row)}) "
+                       f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+
+    def work(self, number, *resting):
+        """The message about a thing to do that rests on what was said on Monday at 10:31."""
+        self.now("14:25")
+        promise = thing("statement", at("10:31", -1), "I'll send you the report by Friday",
+                        side="me")
+        self.looked(number, "14:20", text="Will do, you have it by Friday.",
+                    to_do="the report on the returns", by="2026-03-13",
+                    resting=resting or [promise], asked={
+                        "text": "Please send me the report on the returns by Friday.",
+                        "author": "Ben Sample", "chat": f"19:{number}@x"})
+        return self.told()["text"]
+
+    def test_the_message_of_the_design_is_made_of_what_is_stored(self):
+        self.looked(12, "09:12", resting=(MEETING, SCREEN))
+        self.assertEqual(self.told()["text"], ONE)
+        self.states()
+        self.assertEqual(self.work(16), WORK)
+
+    def test_only_what_the_person_promised_is_called_so(self):
+        for number, more in enumerate(({"whose": "Ben Sample"}, {"whose": ""}, {"kind": "fact"},
+                                       {"withdrawn": 1.0}), 1):
+            with self.subTest(**more):
+                self.states(**more)
+                told = self.work(number)
+                self.assertNotIn("You promised", told)
+                self.assertIn("\n1. a statement from the meeting of Monday 10:02, at 10:31, you: ",
+                              told)
+
+    def test_two_promises_of_one_meeting_are_one_line_and_both_are_sources(self):
+        self.states(kind="action")
+        promise = thing("statement", at("10:31", -1), "I'll send you the report", side="me")
+        told = self.work(16, promise, {**promise, "quote": "and count on Thursday"})
+        self.assertEqual(told.count("You promised it in the meeting of Monday 10:02 too."), 1)
+        self.assertIn('\n2. a statement from the meeting of Monday 10:02, at 10:31, you: "and '
+                      'count on Thursday"\n', told)
+
+    def test_words_outside_a_meeting_that_is_known_have_their_own_time(self):
+        self.states()
+        with self.store.transaction() as db:
+            db.execute('UPDATE meetings SET "end" = ?', (at("10:31", -1),))
+        told = self.work(16)
+        self.assertIn("\n1. a statement from a meeting, Monday 10:31, you: ", told)
+        self.assertNotIn("You promised", told)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -89,6 +89,11 @@ class TextCase(TellingCase):
 
 
 class OfTheDesign(TextCase):
+    def test_no_word_of_ours_is_read_as_a_sign_by_a_messenger(self):
+        """One that takes a star or a backtick for a sign of its own shows other words."""
+        self.assertEqual(set("*_`~#<>[]|\\") & set(ONE + CHOICE + MISSING + WORK + LIST + LAST),
+                         set())
+
     def test_each_message_is_that_of_the_design(self):
         self.answered(resting=(MEETING, SCREEN), what="whether the count includes the returns")
         self.assertEqual(self.text(12, begins=at("10:02", -1)), ONE)
