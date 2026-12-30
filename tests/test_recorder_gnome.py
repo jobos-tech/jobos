@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -269,10 +270,9 @@ class Streams(unittest.TestCase):
 class Pipeline(unittest.TestCase):
     def test_it_reads_as_the_other_one_does_and_leaves_the_pictures_as_they_are(self):
         words, others = gnome.pipeline(7, 46, "15"), linux.pipeline(7, 46, "15", "3", "27", "fast")
-        # But for the words that KWin's times need. Here a picture has the time at which it comes.
-        others = " ".join(others).replace(
-            " stream-properties=props,stream.is-live=false ! identity drop-buffer-flags=discont",
-            "").replace(" skip-to-first=true max-duplication-time=1000000000", "").split()
+        # But for the first picture, which the other one leaves out. Here it can stay, because a
+        # picture has the time at which it comes, however many there are.
+        others = " ".join(others).replace(" ! identity drop-buffer-flags=discont", "").split()
         same = others.index("videoconvert") + 1
         self.assertEqual(words[:same], others[:same])
         self.assertEqual(words[same:], [
@@ -282,6 +282,39 @@ class Pipeline(unittest.TestCase):
             gnome.pipeline(7, 46, "15", (640, 480)),
             [*words[:same - 2], "!", "videoscale", "!", "video/x-raw,width=640,height=480",
              *words[same - 2:]])
+
+    def test_the_words_without_which_a_reader_can_stay_behind(self):
+        """As a live source it is late with every picture by the age of the first one, and begins
+        with minutes of copies where its own clock jumps."""
+        self.assertEqual(" ".join(gnome.pipeline(7, 46, "15")).split(" ! video/x-raw,")[0], (
+            "gst-launch-1.0 -q pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100 "
+            "stream-properties=props,stream.is-live=false "
+            "! videorate skip-to-first=true max-duplication-time=1000000000"))
+
+    def test_no_time_is_filled_with_copies_of_an_old_picture(self):
+        """With the real GStreamer: a picture, fifteen seconds of nothing, and two seconds of
+        pictures, on a clock that began a quarter of an hour before."""
+        if not shutil.which("gst-launch-1.0") or not shutil.which("gst-inspect-1.0"):
+            self.skipTest("needs GStreamer")
+        for element in ("concat", "videotestsrc", "videorate", "videoconvert", "gdppay"):
+            if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
+                self.skipTest(f"needs GStreamer's {element}")
+        after_the_source = gnome.pipeline(0, 0, 10)
+        parts = []
+        for count, seconds in ((1, 900), (20, 915)):
+            parts += ["videotestsrc", f"num-buffers={count}",
+                      f"timestamp-offset={seconds * 10 ** 9}",
+                      "!", "video/x-raw,width=16,height=16,framerate=10/1", "!", "both."]
+        stream = subprocess.check_output(
+            ["gst-launch-1.0", "-q", "concat", "name=both", "adjust-base=false",
+             *after_the_source[after_the_source.index("!"):], *parts],
+            stdin=subprocess.DEVNULL, timeout=120)
+        pictures = at = 0
+        while at < len(stream):
+            kind, length = gnome.PACKET.unpack_from(stream, at)
+            pictures += kind == gnome.PICTURE
+            at += gnome.PACKET.size + length
+        self.assertIn(pictures, (20, 21, 22))
 
 
 class Reader(Encoder):

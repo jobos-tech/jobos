@@ -1329,6 +1329,14 @@ picture. Such a change comes late there, by as much as the rest was longer than 
 and the film is behind by that. This was seen with a screen that gives the times as KWin does, and
 not with KWin itself.
 
+`gnome.pipeline` has the same source, because a live one can stay behind there as well. It is the
+clock of the pipeline then, made of the ticks of the stream's driver, and that clock can jump as a
+reader begins. `videorate` fills the time with copies of the first picture. On a virtual machine
+with GNOME that was so for about one in twenty of the readers that began beside a running one, a
+hundred copies came in a second, and one film showed its first picture for 85 seconds. The pictures
+are dated there as they come, so their number does not count and the first one can stay. No time
+that is longer than a second is filled there either, because nothing new passes while the copies do.
+
 On X11 one ffmpeg reads the display and another encodes, so that the feeder has each picture in hand
 in between. Where the main screen is recorded alone, the first reads the part of the display that
 the X server names as that of the primary one (RandR 1.5, `front_x11.Display.monitors`), and all of

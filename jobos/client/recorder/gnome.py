@@ -60,10 +60,20 @@ def pipeline(fd, node, fps, size=None) -> list[str]:
 
     Each picture goes into a packet of the GStreamer Data Protocol, and another packet says how
     large they are. The element for that comes in one package with `h264parse`, which
-    `linux.pipeline` needs."""
+    `linux.pipeline` needs.
+
+    A live source waits until the time of each picture has come, and one that begins with an old
+    picture waits as long with every later one. It also is the clock of the pipeline, which can jump
+    as a reader begins, and `videorate` fills that time with copies. Either way the film shows its
+    first picture for minutes, or stays behind by them. So the source is none (`stream.is-live`).
+    The times are those of the computer's own clock then, and `videorate` begins at that of the
+    first picture (`skip-to-first`). It fills no time that is longer than a second
+    (`max-duplication-time`): the copies of ten minutes would hold up all that is new."""
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
             "do-timestamp=true", "keepalive-time=100",
-            "!", "videorate", "!", f"video/x-raw,framerate={fps}/1",
+            "stream-properties=props,stream.is-live=false",
+            "!", "videorate", "skip-to-first=true", "max-duplication-time=1000000000",
+            "!", f"video/x-raw,framerate={fps}/1",
             *(["!", "videoscale", "!", "video/x-raw,width={},height={}".format(*size)]
               if size else []),
             "!", "videoconvert", "!", "video/x-raw,format=NV12,colorimetry=bt709",
