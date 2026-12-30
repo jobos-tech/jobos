@@ -1,5 +1,7 @@
 """The looks of a job's agents at the listener (`jobos.server.looks`).
 
+    GET  /v1/owner/jobs/<job>/looks/<id>   what whoever is at work on a look is given of the
+                                           conversation, as it is now (`drafts.for_look`)
     POST /v1/owner/jobs/<job>/looks/next   an agent asks for work, or reports something. The body is
                                            one of these:
 
@@ -12,18 +14,21 @@
         {"not_told": [56], "why": "2"}     it was not, and what the program ended with that was to
                                            send it
 
-It is asked by the plugin of the agent, with the owner token. No page key is let through to it. A
-report is answered with two nulls, also one about a look that there is not: whoever reports it can
-do nothing about it.
+Both are asked by the plugin of the agent, with the owner token. No page key is let through to them.
+A report is answered with two nulls, also one about a look that there is not: whoever reports it can
+do nothing about it. What comes of a look is stored with `POST .../tasks/settle`
+(`jobos.server.drafts`).
 """
 
 from __future__ import annotations
 
 import re
 
+from jobos.server import clock, drafts
 from jobos.server.refused import Refused
 
 _NEXT = re.compile(r"/v1/owner/jobs/([^/]+)/looks/next")
+_LOOK = re.compile(r"/v1/owner/jobs/([^/]+)/looks/([0-9]{1,18})")
 
 _TAKES = ("This request has an empty object or `tells`, true or false, to ask for work. To report "
           "something it has `not_made` with the number of a look, `told` with a list of such "
@@ -36,10 +41,15 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
     An agent asks many times a minute whether there is something to do. An answer that hands out
     nothing leaves no line in the server's log."""
+    store, match = handler.service.store, _LOOK.fullmatch(path)
+    if method == "GET" and match:
+        job = store.job(match.group(1))["slug"]
+        return 200, drafts.for_look(store, handler.service.archive.root, job, int(match.group(2)),
+                                    clock.of(store, job))
     match = _NEXT.fullmatch(path)
     if method != "POST" or not match:
         return None
-    body, store = handler._json(), handler.service.store
+    body = handler._json()
     job, now = store.job(match.group(1))["slug"], store.clock()
     what, given = _reported(body)
     if what == "tells":

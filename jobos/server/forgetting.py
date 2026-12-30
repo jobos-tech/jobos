@@ -217,7 +217,9 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
         db.execute("DELETE FROM draft_sources WHERE task = ?1 AND round >= ?2 OR round = 0 "
                    "AND task IN (SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)",
                    (task, first))
-        if db.execute("SELECT state FROM tasks WHERE id = ?", (task,)).fetchone()[0] == "ready":
+        # A look that is at work was given these words, and could store them once more.
+        [state] = db.execute("SELECT state FROM tasks WHERE id = ?", (task,)).fetchone()
+        if store.looks.moved(db, task, at) or state == "ready":
             store.tasks.put(db, task, "yours", at)
         # A task that was off the list can come back to where it stood (`was`), and there is no
         # reply any more that could await the person there.

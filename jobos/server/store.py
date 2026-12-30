@@ -506,7 +506,7 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered,
-                                 self._person)
+                                 self._person, lambda *moved: self.looks.moved(*moved))
         self.variables = variables.Variables(self)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock, self.variables)
         self.heard = hearing.Heard(self)

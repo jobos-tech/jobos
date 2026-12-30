@@ -604,7 +604,7 @@ class WhoStores(RepliesCase):
                                    outcome=outcome, **self.MORE.get(outcome, {}))
         self.assertIn("so nothing was stored", str(refused))
 
-    def test_a_look_is_none_as_long_as_nothing_starts_one(self):
+    def test_a_look_that_the_job_does_not_have_stores_nothing(self):
         task = self.filed()
         refused = self.refused(404, "no_look", self.settle, task, writer="look", look=57)
         self.assertEqual(str(refused), "This job has no look of that number.")

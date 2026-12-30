@@ -154,6 +154,8 @@ For the owner, with the owner token and from this computer only:
                                               is due, to one agent alone, with the message that it
                                               is to send to the person; or report what became of
                                               one (`jobos.server.looks_api`)
+    GET  /v1/owner/jobs/<job>/looks/<id>      what the agent at work on a look is given of the
+                                              conversation
     GET  /v1/owner/jobs/<job>/downloads       the stretches that are kept as files or are to be,
                                               newest first, and how much room all of them take
     POST /v1/owner/jobs/<job>/downloads       ask for a stretch as a file, or with `dry` say what

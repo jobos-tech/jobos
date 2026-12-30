@@ -27,6 +27,21 @@ messages in a row cost one look. They are `working` from then on, and the reader
 before others. One transaction asks the rule, chooses and notes, so two who ask at the same moment
 never get the same look, also from two processes.
 
+A look goes on until something is stored for each of its tasks. It is left to the one who got it for
+some minutes. After that it is handed out once more, as soon as the rule allows it, under its number
+and with what was asked there meanwhile. After the last try it is given up, and the tasks that it
+leaves are the person's: nobody else looks at them by itself. So a look ends in one of three ways,
+which its row says in `how`:
+
+    stored      something was stored for each task that was left to it
+    given_up    its last try was over before that
+    overtaken   no task was left to it before anything was stored
+
+A task leaves its look when anybody else brings it somewhere (`Looks.moved`): the person answers it,
+closes it, takes it or has it wait, its message is deleted, or an agent stores something for it in a
+chat. What the look has to say of it afterward is refused, so that nothing goes over what the person
+did.
+
 The table `looks` has a row for each look. It holds numbers and times, and no word of anybody. When
 an agent last asked is kept beside the form of the records (`meta`), because a command opens the
 records itself and has to say as well that no agent asks.
@@ -34,6 +49,7 @@ records itself and has to say as well that no agent asks.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -42,6 +58,7 @@ from dataclasses import dataclass
 
 from jobos import ring
 from jobos.server import clock
+from jobos.server.refused import Refused
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS looks (
@@ -55,7 +72,7 @@ CREATE TABLE IF NOT EXISTS looks (
     seen         TEXT NOT NULL DEFAULT '',   -- the conversation as whoever writes was given it
     went_on      INTEGER NOT NULL DEFAULT 0, -- how often it was refused because the talk went on
     tries        INTEGER NOT NULL DEFAULT 0, -- how often it was handed out
-    began        REAL,                       -- when the try that is at work began, else NULL
+    began        REAL,                       -- when its last try began, NULL while it waits
     ended        REAL,
     how          TEXT,                       -- stored, given_up or overtaken, else NULL
     refused      TEXT NOT NULL DEFAULT '',   -- the word of the last refusal of a result
@@ -137,6 +154,9 @@ SENTENCES = {
 }
 """What the person reads of each word of the rule, in the order of its rows. `sentence` fills in
 what two of them leave open."""
+
+OVER = "This look is over: something else came of its tasks, or its time was up."
+"""What is said to a run that begins too late, or that asks once more at its end."""
 
 NEVER = "Your agent looks at nothing by itself, as you have set it."
 ONE = "The one look of today is used."
@@ -241,19 +261,31 @@ def _to_tell(store, job: str, now: float) -> dict | None:
     return None
 
 
+def _place(row) -> tuple[str, str, str]:
+    """The conversation of a task or of a look."""
+    return row["job"], row["source"], row["conversation"]
+
+
 def _came(sent: float, filed: float | None) -> float:
     """When a message came: when it was sent by the application's clock, in milliseconds, and at the
     latest when it was filed. The application's clock can be ahead of the server's."""
     return sent / 1000 if filed is None else min(sent / 1000, filed)
 
 
+def _asked_at(task) -> float:
+    """When the message of a task came."""
+    return _came(int(task["message"]), task["filed_at"])
+
+
 class Looks:
     """The looks of one server. `store` is its records, whose connection and lock everything here
-    goes over, and `numbers` those of the rule."""
+    goes over, and `numbers` those of the rule. What takes `db` is a part of the transaction of its
+    caller."""
 
     def __init__(self, store, numbers: Numbers = NUMBERS):
         self._store = store
         self.numbers = numbers
+        self._moving = None     # the look that moves its tasks itself, while it does
 
     # Handing out
 
@@ -270,6 +302,7 @@ class Looks:
         at, so it hands out nothing that was there before."""
         with self._store.transaction() as db:
             asked = self._note(db, job, tells, now)
+            self._take_back(db, job, now)
             look = self._hand_out(db, job, now, asked)
             tell = _to_tell(self._store, job, now) if tells else None
             for told in tell["looks"] if tell else ():
@@ -304,36 +337,56 @@ class Looks:
                 "since": kept.get("looks_since")}
 
     def _hand_out(self, db, job: str, now: float, asked: dict) -> int | None:
-        """Hand out the look whose turn it is, within the transaction `db`. -> its number, or None
-        where none is due. `asked` is when agents asked for work, with the question that is
-        answered here."""
+        """Hand out the look whose turn it is. -> its number, or None where none is due. `asked` is
+        when agents asked for work, with the question that is answered here."""
         looks = self._today(db, job, now)
         whole = self._job(db, job, looks, now, asked)
         chats = {}
-        for task in db.execute("SELECT * FROM tasks WHERE job = ? AND state = 'new' "
-                               "AND part_of IS NULL ORDER BY message, id", (job,)):
-            chats.setdefault((job, task["source"], task["conversation"]), []).append(task)
-        fresh = {place: [task for task in tasks
-                         if not _old({"filed": task["filed_at"]}, whole, now, self.numbers)]
-                 for place, tasks in chats.items()}
-        for place, tasks in sorted(((place, tasks) for place, tasks in fresh.items() if tasks),
-                                   key=lambda one: _asked_at(one[1][0])):
-            chat = self._chat(db, place, tasks, looks, now)
-            due = [task for task in tasks
-                   if standing({"asked": False, "filed": task["filed_at"], "tries": 0}, chat,
-                               whole, now, self.numbers) == "due"]
-            if due:
-                return self._begin(db, place, due, now)
+        for task in self._waiting(db, job, now, asked):
+            chats.setdefault(_place(task), []).append(task)
+        for place, tasks in sorted(chats.items(), key=lambda chat: _asked_at(chat[1][0])):
+            # One that waits for its next try was counted when it began, and is no other look now.
+            again = next((look for look in looks if _place(look) == place
+                          and look["how"] is None and look["began"] is None), None)
+            others = [look for look in looks if look is not again]
+            if standing({"asked": False, "filed": tasks[0]["filed_at"], "tries": 0},
+                        self._chat(db, place, tasks, others, now),
+                        {**whole, "looks": self._counted(others)}, now, self.numbers) == "due":
+                return self._begin(db, place, tasks, now, again and again["id"])
         return None
 
-    def _begin(self, db, place: tuple, tasks: list, now: float) -> int:
-        """Begin a look at these tasks of a conversation. -> its number."""
-        for task in tasks:
-            self._store.tasks.put(db, task["id"], "working", now)
-        return db.execute(
-            "INSERT INTO looks (job, source, conversation, tasks, why, asked_at, tries, began) "
-            "VALUES (?, ?, ?, ?, 'rule', ?, 1, ?)",
-            (*place, json.dumps([task["id"] for task in tasks]), now, now)).lastrowid
+    def _waiting(self, db, job: str, now: float, asked: dict) -> list[sqlite3.Row]:
+        """The tasks of the job that nobody is at and that are looked at by themselves, in the order
+        in which their messages were sent. One that is part of another task goes where that one
+        goes."""
+        return [task for task in db.execute(
+            "SELECT * FROM tasks WHERE job = ? AND state = 'new' AND part_of IS NULL "
+            "ORDER BY message, id", (job,))
+            if not _old({"filed": task["filed_at"]}, asked, now, self.numbers)]
+
+    def _begin(self, db, place: tuple, tasks: list, now: float, again: int | None) -> int:
+        """Begin a look at these tasks of a conversation, or the next try of the look `again`, which
+        keeps its number. -> the number."""
+        look = again or db.execute(
+            "INSERT INTO looks (job, source, conversation, tasks, why, asked_at) "
+            "VALUES (?, ?, ?, '[]', 'rule', ?)", (*place, now)).lastrowid
+        self._take(db, look, tasks, now)
+        db.execute("UPDATE looks SET tries = tries + 1, began = ? WHERE id = ?", (now, look))
+        return look
+
+    def _take(self, db, look: int, tasks: list, now: float) -> None:
+        """Have these tasks, and what is part of them, belong to a look at which somebody is at
+        work, beside those that it has."""
+        numbers = {task["id"] for task in tasks}
+        with self.moving(look):
+            for task in numbers:
+                self._store.tasks.put(db, task, "working", now)
+        marks = ", ".join("?" * len(numbers))
+        numbers |= {row["id"] for row in db.execute(
+            f"SELECT id FROM tasks WHERE part_of IN ({marks})", (*numbers,))}
+        numbers |= set(json.loads(self._store._one("SELECT tasks FROM looks WHERE id = ?",
+                                                   (look,))["tasks"]))
+        db.execute("UPDATE looks SET tasks = ? WHERE id = ?", (json.dumps(sorted(numbers)), look))
 
     # What the rule is asked with
 
@@ -358,10 +411,9 @@ class Looks:
         return look["how"] is None and _less(look["began"], now, self.numbers.try_seconds)
 
     def _job(self, db, job: str, looks: list, now: float, asked: dict) -> dict:
-        """What `standing` asks of a job."""
+        """What `standing` asks of a job, but for how many `looks` it has had."""
         return {"there": self._there(db, job, now), "asked": asked["at"], "since": asked["since"],
-                "looks": self._counted(looks), "most": MOST,
-                "busy": sum(self._at_work(look, now) for look in looks)}
+                "most": MOST, "busy": sum(self._at_work(look, now) for look in looks)}
 
     def _there(self, db, job: str, now: float) -> float | None:
         """When the last picture of a computer of the job ended, of those that the rule asks for,
@@ -380,8 +432,7 @@ class Looks:
             "AS filed FROM messages m WHERE job = ? AND source = ? AND conversation = ? "
             "AND own = ? ORDER BY id DESC LIMIT 1", (*place, whose)).fetchone()
             for whose in (0, 1))
-        its = [look for look in looks if (look["job"], look["source"], look["conversation"])
-               == place]
+        its = [look for look in looks if _place(look) == place]
         return {"theirs": theirs and _came(theirs["sent"], theirs["filed"]),
                 "waits": _asked_at(tasks[0]), "own": own and _came(own["sent"], None),
                 "looks": self._counted(its), "busy": any(self._at_work(look, now) for look in its)}
@@ -393,19 +444,21 @@ class Looks:
         try, and what it was about waits again. A number that is none of a look of this job at work
         changes nothing: whoever reports it can do nothing about it."""
         with self._store.transaction() as db:
-            now, row = self._store.clock(), self._row(db, job, look)
+            now, row = self._store.clock(), self._row(job, look)
             if row is None or not self._at_work(row, now):
                 return
-            for task in self._left(db, row):
-                self._store.tasks.put(db, task, "new", now)
-            db.execute("DELETE FROM looks WHERE id = ?", (row["id"],))
+            self._wait(db, row, now)
+            if row["tries"] == 1:
+                db.execute("DELETE FROM looks WHERE id = ?", (look,))
+            else:
+                db.execute("UPDATE looks SET tries = tries - 1 WHERE id = ?", (look,))
 
     def told(self, job: str, looks: list[int], now: float, why: str | None = None) -> None:
         """Note what became of a message about these looks that was handed out: it was sent, or with
         `why` it was not, which is what the program ended with that was to send it. A look of which
         no message was handed out stays as it is, and one that is reported already."""
         with self._store.transaction() as db:
-            given = [look for look in looks if self._row(db, job, look, "told = 'given'")]
+            given = [look for look in looks if self._row(job, look, "told = 'given'")]
             for look in given:
                 db.execute("UPDATE looks SET told = ?, told_at = ? WHERE id = ?",
                            ("sent" if why is None else "failed", now, look))
@@ -414,25 +467,123 @@ class Looks:
                         ", ".join(map(str, given)), job,
                         why if _WHY.fullmatch(why) else "something else")
 
-    @staticmethod
-    def _row(db, job: str, look: int, where: str = "1") -> sqlite3.Row | None:
+    # The life of a look
+
+    def of(self, job: str, look: int) -> sqlite3.Row:
+        """The row of a look, or the refusal of a number that is none of this job."""
+        row = self._row(job, look)
+        if row is None:
+            raise Refused(404, "no_look", "This job has no look of that number.")
+        return row
+
+    def _row(self, job: str, look: int, where: str = "1") -> sqlite3.Row | None:
         """The look of the job of that number, where `where` is true of it. A number can be one that
         the records could not even ask for."""
         if not 0 < look < 2 ** 62:
             return None
-        return db.execute(f"SELECT * FROM looks WHERE job = ? AND id = ? AND {where}",
-                          (job, look)).fetchone()
+        return self._store._one(f"SELECT * FROM looks WHERE job = ? AND id = ? AND {where}",
+                                (job, look))
+
+    def left(self, look) -> list[int]:
+        """The tasks that a look still has to settle, by its row, in the order in which their
+        messages were sent. One that has ended has none. Those that it has settled are in another
+        state, and what anybody else has moved is none of its tasks any more (`moved`)."""
+        numbers = json.loads(look["tasks"]) if look["how"] is None else []
+        return [row["id"] for row in self._store._all(
+            f"SELECT id FROM tasks WHERE id IN ({', '.join('?' * len(numbers))}) "
+            "AND state IN ('working', 'new') ORDER BY message, id", numbers)]
+
+    def goes_on(self, db, job: str, look: int, seen: str) -> list[int]:
+        """Whoever is at work on a look is given its conversation as it is now, for which `seen`
+        stands. What was asked there since the look was handed out belongs to it from then on. ->
+        the tasks that it has to settle. Refused is a look at which nobody can be at work: one that
+        has ended, or whose try is over."""
+        row, now = self.of(job, look), self._store.clock()
+        if not self._at_work(row, now):
+            raise Refused(409, "closed", OVER)
+        self._take(db, look, [
+            task for task in self._waiting(db, job, now, self._questions(db, job))
+            if _place(task) == _place(row)], now)
+        db.execute("UPDATE looks SET seen = ? WHERE id = ?", (seen, look))
+        return self.left(self.of(job, look))
+
+    @contextlib.contextmanager
+    def storing(self, db, job: str, look: int | None, at: float):
+        """While something is stored for tasks of a look, or by somebody else, for whom `look` is
+        None. The list that it gives has afterward what the look has still to settle. The look ends
+        where that is nothing."""
+        left = []
+        with self.moving(look):
+            yield left
+        if look is not None:
+            left += self.left(self.of(job, look))
+            if not left:
+                self._end(db, look, "stored", at)
+
+    def refused(self, job: str, look: int | None, code: str) -> None:
+        """Keep the word with which a result of a look was refused, and how often that was because
+        the conversation went on. Nothing changes of a look that has ended."""
+        if look is not None and self._row(job, look, "how IS NULL"):
+            with self._store.transaction() as db:
+                db.execute("UPDATE looks SET refused = ?1, went_on = went_on + (?1 = 'went_on') "
+                           "WHERE id = ?2", (code, look))
+
+    @contextlib.contextmanager
+    def moving(self, look: int | None):
+        """While a look moves its tasks itself, within one transaction. They stay its own."""
+        self._moving = look
+        try:
+            yield
+        finally:
+            self._moving = None
+
+    def moved(self, db, task: int, at: float) -> bool:
+        """A task is brought into a state, with what is part of it. It leaves the look that has it,
+        unless it is that look which moves it, and a look that has nothing left to settle ends with
+        that. -> whether it left one."""
+        looks = [look for look in db.execute("SELECT * FROM looks WHERE how IS NULL").fetchall()
+                 if look["id"] != self._moving]
+        gone = {row["id"] for row in db.execute(
+            "SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1", (task,))} if looks else set()
+        had = [look for look in looks if gone & set(json.loads(look["tasks"]))]
+        for look in had:
+            rest = [number for number in json.loads(look["tasks"]) if number not in gone]
+            db.execute("UPDATE looks SET tasks = ? WHERE id = ?", (json.dumps(rest), look["id"]))
+            if not self.left(self.of(look["job"], look["id"])):
+                self._end(db, look["id"], "stored" if rest else "overtaken", at)
+        return bool(had)
+
+    def over(self, job: str) -> None:
+        """Take back the looks of a job whose try is over (`_take_back`). An agent that asks for
+        work has this done as well. Where none asks any more, somebody else has to."""
+        with self._store.transaction() as db:
+            self._take_back(db, job, self._store.clock())
+
+    def _take_back(self, db, job: str, now: float) -> None:
+        """Take back each look whose try is over before something was stored for every task. What is
+        left of it waits for the next try, by the rule like everything that waits. After the last
+        one the look is given up, and what is left is the person's."""
+        for look in db.execute("SELECT * FROM looks WHERE job = ? AND how IS NULL "
+                               "AND began IS NOT NULL", (job,)).fetchall():
+            if self._at_work(look, now):
+                continue
+            if look["tries"] < self.numbers.tries:
+                self._wait(db, look, now)
+            else:
+                self._leave(db, look, "yours", now)
+                self._end(db, look["id"], "given_up", now)
+
+    def _wait(self, db, look, now: float) -> None:
+        """Nobody is at work on a look any more, and what is left of it waits again."""
+        self._leave(db, look, "new", now)
+        db.execute("UPDATE looks SET began = NULL WHERE id = ?", (look["id"],))
+
+    def _leave(self, db, look, state: str, now: float) -> None:
+        """Bring what is left of a look into a state in which nobody is at it."""
+        with self.moving(look["id"]):
+            for task in self.left(look):
+                self._store.tasks.put(db, task, state, now)
 
     @staticmethod
-    def _left(db, look) -> list[int]:
-        """The tasks of a look at work that it still has to settle. Whoever settled one of the
-        others, or took it, has it in another state now."""
-        numbers = json.loads(look["tasks"])
-        return [row["id"] for row in db.execute(
-            f"SELECT id FROM tasks WHERE id IN ({', '.join('?' * len(numbers))}) "
-            "AND state = 'working' ORDER BY message, id", numbers)]
-
-
-def _asked_at(task) -> float:
-    """When the message of a task came."""
-    return _came(int(task["message"]), task["filed_at"])
+    def _end(db, look: int, how: str, at: float) -> None:
+        db.execute("UPDATE looks SET how = ?, ended = ? WHERE id = ?", (how, at, look))

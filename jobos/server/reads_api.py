@@ -159,6 +159,7 @@ def _tasks(store, job: str, query: dict, body: dict) -> tuple | None:
 GIVES = {
     "activity": _activity,
     "frame": _frame,
+    "looks": _tasks,
     "meetings": _meetings,
     "notes": _notes,
     # A search is told also where it found nothing.

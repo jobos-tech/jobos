@@ -44,7 +44,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Collection
 
-from jobos.server import changes, forgetting, rests, tasks
+from jobos.server import addressing, changes, forgetting, rests, tasks
 from jobos.server.clock import Clock
 from jobos.server.refused import Refused
 
@@ -129,6 +129,8 @@ _CLOSED = {
 """Why a task is closed, in the words of a refusal."""
 
 _WENT_ON = "The conversation went on meanwhile. What came since stands under `said`."
+_ASKED = ("The conversation went on meanwhile. What came since stands under `said` and, where it "
+          "is for the person, under `tasks`: this look settles that as well.")
 _CHANGED = ("The conversation is not as it was: a message of it was edited, deleted or read only "
             "now. `tasks` and `said` have it as it is.")
 
@@ -203,9 +205,6 @@ def _request(body: dict) -> dict:
                       f"{', '.join(f'`{one}`' for one in WRITERS[writer])}.")
     if (writer == "look") != ("look" in given) or type(given.get("look", 0)) is not int:
         raise _bad("`look` is the number of the look that writes, and nobody else has one")
-    if writer == "look":
-        # Nothing starts a look by itself yet, so no number is one.
-        raise Refused(404, "no_look", "This job has no look of that number.")
     numbers = given.get("tasks")
     if not isinstance(numbers, list) or not 1 <= len(numbers) <= TASKS \
             or not all(type(one) is int for one in numbers):
@@ -215,10 +214,10 @@ def _request(body: dict) -> dict:
         raise _bad("`same_as` is the number of another task, and goes with a reply, with what is "
                    "missing or with what is to be done")
     asked = {"writer": writer, "outcome": outcome, "tasks": list(dict.fromkeys(numbers)),
-             "same_as": same,
+             "same_as": same, "look": given.get("look"),
              "what": _line(given, "what"), "to_do": _line(given, "to_do"),
              "by": _text(given, "by"), "word": _text(given, "word"), "say": "", "replies": [],
-             "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None}
+             "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None, "read": None}
     if asked["whom"]:
         asked["whom"] = _whom(asked["whom"], "`waits_for`")
     if "rests_on" in given:
@@ -234,9 +233,10 @@ def _request(body: dict) -> dict:
     if outcome == "reply":
         asked["replies"] = _replies(given)
         read = given.get("seen")
-        if not isinstance(read, str) or not _SEEN.fullmatch(read):
+        # What a look was given the records know themselves (`_held_to_look`).
+        if writer != "look" and (not isinstance(read, str) or not _SEEN.fullmatch(read)):
             raise _bad("A reply names in `seen` the newest message that its writer was given")
-        asked["seen"] = read
+        asked["seen"] = asked["read"] = read
     elif outcome in ("missing", "nothing"):
         asked["say"] = _line(given, "text") or ""
     for needs, key, says in (("missing", "say", "`text` says what has to be known for a reply"),
@@ -317,6 +317,8 @@ def _hold(store, db, job: str, asked: dict) -> list:
             raise _bad("What rests on a chat is for tasks of that chat, and these are of several")
     if asked["same_as"] is not None:
         found.append(_found(store, job, asked["same_as"]))
+    if asked["look"] is not None:
+        _held_to_look(store, db, job, asked, found)
     by_pass = asked["writer"] == "pass"
     for task in found:
         if task["state"] == "closed" and (by_pass or asked["outcome"] != "open"
@@ -343,6 +345,39 @@ def _newer(db, task) -> int | None:
                       (*_place(task), task["message"], task["version"])).fetchone()[0]
 
 
+def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
+    """Hold a result of a look to what the look is for, before the checks that hold for everybody.
+
+    Each task is one that the look still has to settle, and not one that the person has seen to
+    meanwhile. What is the same thing (`same_as`) is open with somebody who asks in this look, as
+    `rests.given` names it there: the messages of one person could otherwise have what somebody else
+    asked taken off the list. The word that a person says of a reply is kept already when a look
+    begins, so none is taken from here.
+
+    What the look was given is held against the conversation for every outcome, once: a group that
+    never rests would get no reply otherwise. The second time it is taken as it is, and a reply says
+    up to which message it was written."""
+    look = store.looks.of(job, asked["look"])
+    left = store.looks.left(look)
+    its = [task for task in found if task["id"] != asked["same_as"]]
+    for task in its:
+        if task["state"] in ("aside", "closed"):
+            raise Refused(409, "closed", _closed(db, task))
+        if task["id"] not in left:
+            raise Refused(409, "not_yours",
+                          f"Task {task['id']} is none of those that this look still has to settle.")
+    for other in found[len(its):]:
+        if other["state"] in ("aside", "closed") or not any(
+                addressing.alike(task["author"], name) for task in its
+                for name in (other["author"], other["whom"])):
+            raise Refused(409, "not_yours", f"Task {other['id']} is not open with anybody who asks "
+                                            "something in this look.")
+    if not look["seen"]:
+        raise _bad("This look was not given its conversation yet")
+    asked["word"], asked["read"] = None, look["seen"]
+    asked["seen"] = None if look["went_on"] else look["seen"]
+
+
 def _closed(db, task) -> str:
     """The sentence on a task that is closed. Where its message was edited, it names the task that
     has the new words."""
@@ -356,14 +391,21 @@ def _closed(db, task) -> str:
 def _went_on(store, root: Path, job: str, asked: dict, by: Clock, was: _WentOn) -> Refused:
     """The refusal of a reply to a conversation that went on. It has what came since, and a new
     `seen` for the next one. That is taken before the words are, so that a message which comes
-    between the two refuses the next reply as well."""
+    between the two refuses the next reply as well.
+
+    To a look belongs from then on what was asked there meanwhile. It is told the number of each of
+    these messages, under `tasks`."""
     with store.transaction() as db:
-        now = seen(db, was.task)
-    given = rests.given(store, root, job, asked["tasks"], by)
+        now, tasks = seen(db, was.task), asked["tasks"]
+        if asked["look"] is not None:
+            tasks = store.looks.goes_on(db, job, asked["look"], now)
+    given = rests.given(store, root, job, tasks, by)
     if was.changed:
         return Refused(409, "went_on", _CHANGED, tasks=given["tasks"], said=given["said"], seen=now)
-    return Refused(409, "went_on", _WENT_ON, seen=now,
-                   said=[one for one in given["said"] if one["id"] > was.since])
+    said, new = ([one for one in given[key] if one["id"] > was.since] for key in ("said", "tasks"))
+    if new:
+        return Refused(409, "went_on", _ASKED, tasks=new, said=said, seen=now)
+    return Refused(409, "went_on", _WENT_ON, said=said, seen=now)
 
 
 # The checks of what is to be stored.
@@ -495,12 +537,15 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
                 raise Refused(400, "not_there", f"The {rests._ORDER[gone - 1]} thing that it rests "
                                                 "on is not there any more: it was deleted "
                                                 "meanwhile.", number=gone)
-            _store(store, db, asked, found, rows, loose, day, now)
-    except _WentOn as was:
-        raise _went_on(store, root, job, asked, by, was) from None
+            with store.looks.storing(db, job, asked["look"], now) as left:
+                _store(store, db, asked, found, rows, loose, day, now)
+    except (_WentOn, Refused) as no:
+        refused = no if isinstance(no, Refused) else _went_on(store, root, job, asked, by, no)
+        store.looks.refused(job, asked["look"], refused.code)
+        raise refused from None
     here = asked["outcome"] == "reply" and asked["writer"] in ("chat", "mcp")
-    return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]], "left": [],
-            "comes": "page" if here else None}
+    return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]],
+            "left": left, "comes": "page" if here else None}
 
 
 def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[list[str]],
@@ -554,11 +599,11 @@ def _drafted(db, task, asked: dict, loose: list[list[str]], now: float) -> int:
                           (task["id"],)).fetchone()
     for (label, text), words in zip(asked["replies"], loose):
         db.execute("INSERT INTO drafts (job, source, task, conversation, text, state, created_at, "
-                   "round, label, writer, loose, read) "
-                   "VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?)",
+                   "round, label, writer, look, loose, read) "
+                   "VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?)",
                    (task["job"], task["source"], task["id"], task["conversation"], text, now,
-                    number, label, asked["writer"], json.dumps(words, ensure_ascii=False),
-                    asked["seen"].partition(".")[0]))
+                    number, label, asked["writer"], asked["look"],
+                    json.dumps(words, ensure_ascii=False), asked["read"].partition(".")[0]))
     return number
 
 
@@ -576,12 +621,16 @@ def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
         if asked["say"]:
             db.execute("UPDATE tasks SET note = ? WHERE id = ?", (asked["say"], task["id"]))
             _rest(db, task, 0, rows, ("note",))
-        # What the daily pass finds to be answered keeps the word with which it was set aside, and
-        # what is closed together with the task that it is a part of stays with that one.
-        why = {} if asked["writer"] == "pass" else {
-            "why": {"nothing": "no_reply", "done": "done"}[outcome]}
+        why = {"nothing": "no_reply", "done": "done"}[outcome]
+        # What is closed together with the task that it is a part of stays with that one.
         leads = task["part_of"] if task["part_of"] in asked["tasks"] else None
-        kept.put(db, task["id"], "closed", now, part_of=leads, **why)
+        if asked["look"] is not None:
+            # Nobody has said so but a run that nobody watched, so it can be brought back.
+            kept.put(db, task["id"], "aside", now, part_of=leads, why=why)
+            return
+        # What the daily pass finds to be answered keeps the word with which it was set aside.
+        kept.put(db, task["id"], "closed", now, part_of=leads,
+                 **({} if asked["writer"] == "pass" else {"why": why}))
         changes.made(db, now, program, "task_closed", task["job"], str(task["id"]))
 
 
@@ -703,7 +752,6 @@ def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
         was = seen(db, row)
         whole = kept.task(job, row["id"])
     replies = whole["drafts"]
-    last = [one for one in replies if one["round"] == replies[-1]["round"] and one["back"]]
     numbers = [whole["id"], *(part["id"] for part in whole["parts"])]
     ready = [one for one in replies if one["state"] == "ready"]
     stands = {key: whole[key] for key in ("state", "why", "who", "whom", "what", "missing", "to_do",
@@ -711,10 +759,34 @@ def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
     own = {"stands": {**stands, "rests_on": _in_part(whole["rests_on"])},
            "drafts": [{key: one[key] for key in one if key != "rests_on"} for one in ready],
            "rests_on": _in_part(ready[0]["rests_on"]) if ready else [],
-           "word": {"word": last[0]["back"]["word"], "text": last[0]["text"]} if last else None,
-           "seen": was}
+           "word": _back(replies), "seen": was}
     room = rests.MOST - rests._size(own)
     return {**rests.given(store, root, job, numbers, by, room), **own}
+
+
+def for_look(store, root: Path, job: str, look: int, by: Clock) -> dict:
+    """What a look is given (`jobos.server.looks`): what `rests.given` gives of the tasks that it
+    has to settle, and `word` as in `for_chat`, where the person sent back the reply to one of them.
+    All of it has `rests.MOST` characters.
+
+    What was asked in the conversation since the look was handed out belongs to it from now on. The
+    records keep with the look what it was given, so the answer has no `seen`. Refused are 404
+    `no_look`, and 409 `closed` where the look is over."""
+    with store.transaction() as db:
+        was = seen(db, store.looks.of(job, look))
+        tasks = store.looks.goes_on(db, job, look, was)
+        words = [_back(store.tasks.task(job, task)["drafts"]) for task in tasks]
+    own = {"word": next(filter(None, words), None)}
+    given = rests.given(store, root, job, tasks, by, rests.MOST - rests._size(own))
+    del given["seen"]
+    return {**given, **own}
+
+
+def _back(replies: list[dict]) -> dict | None:
+    """Where the person sent the last reply back and none has come since, what they said and that
+    reply."""
+    last = [one for one in replies if one["round"] == replies[-1]["round"] and one["back"]]
+    return {"word": last[0]["back"]["word"], "text": last[0]["text"]} if last else None
 
 
 def _in_part(things: list[dict]) -> list[dict]:

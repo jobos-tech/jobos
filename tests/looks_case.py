@@ -6,9 +6,10 @@ import json
 import threading
 
 from jobos import ring
+from jobos.server import clock, drafts
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
-from tests.replies_case import ASKED, RepliesCase
+from tests.replies_case import ASKED, REPLY, RepliesCase
 from tests.test_server_tasks import CHAT, SINCE, own
 
 OWNER = "owner-token-for-tests"
@@ -69,6 +70,25 @@ class LooksCase(RepliesCase):
     def next(self, job="acme", tells=False):
         """The number of the look that is handed out to an agent that asks now."""
         return self.looks.next(job, tells, self.clock.now)["look"]
+
+    def given(self, look, job="acme"):
+        """What a look is given that asks now."""
+        return drafts.for_look(self.store, self.root, job, look, clock.of(self.store, job))
+
+    def at_work(self, *asked):
+        """A look at the messages of these texts, which was given its conversation. -> its number
+        and those of its tasks."""
+        tasks = [self.asks(text) for text in asked or (ASKED,)]
+        look = self.next()
+        self.assertEqual(self.about(look), tasks)
+        self.given(look)
+        return look, *tasks
+
+    def stores(self, look, *tasks, outcome="reply", job="acme", **more):
+        """One result of a look."""
+        words = {"text": REPLY} if outcome == "reply" and "choices" not in more else {}
+        return self.sent({"tasks": list(tasks), "outcome": outcome, "writer": "look",
+                          "look": look, **words, **more}, job)
 
     def rows(self, *keys):
         """What the records hold of the looks, the oldest first."""

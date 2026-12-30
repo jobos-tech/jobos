@@ -471,17 +471,22 @@ class Tasks:
 
     `names(job)` gives the names by which the settings of a job know the person. They count
     beside those that a delivery gives, where a message is held against who it is meant for.
+
+    `moved(db, task, at)` is called with each task that is to be brought into a state. It says
+    whether an agent was at a look at the task, which loses it with this (`jobos.server.looks`).
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
                  clock: Callable[[], float] = time.time,
                  answered: Callable[[dict, list, list], dict | None] | None = None,
-                 names: Callable[[str], Collection[str]] = lambda job: ()):
+                 names: Callable[[str], Collection[str]] = lambda job: (),
+                 moved: Callable[[sqlite3.Connection, int, float], bool] = lambda *task: False):
         self._connection = connection
         self._lock = lock
         self.clock = clock
         self._answered = answered
         self._names = names
+        self._moved = moved
 
     @contextlib.contextmanager
     def _write(self):
@@ -1182,6 +1187,8 @@ class Tasks:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
         if state == "closed":
             columns = {"part_of": None, **columns}
+        if self._moved(db, identifier, at) and columns.get("was") == "working":
+            columns["was"] = "new"      # nobody is at it any more when it comes back
         if state != "ready":
             self._retire(db, identifier, at)
         place = {"state": state, "was": None, "closed_at": at if state == "closed" else None,

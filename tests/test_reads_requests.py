@@ -227,6 +227,14 @@ class Given(Case):
             "the questions of colleagues 2 times"))
 
 
+    def test_what_a_look_is_given_of_a_chat(self):
+        self.store.tasks.file("acme", self.studio.id, chats.delivery(chats.read(chats.said(5))))
+        place = "acme", "teams", chats.CHAT
+        with self.store.transaction() as db:
+            look = self.store.looks._begin(db, place, self.store.tasks.tasks("acme"),
+                                           self.store.clock(), None)
+        self.assertEqual(self.left(f"looks/{look}"), ("tasks", None, None, None))
+
     def test_what_was_written_since_with_which_a_reply_is_refused(self):
         self.store.tasks.file("acme", self.studio.id, chats.delivery(chats.read(chats.said(5))))
         [task] = self.store.tasks.tasks("acme")

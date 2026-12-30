@@ -114,9 +114,13 @@ def delivery(handler, client) -> tuple[int, dict]:
 
     The body is the delivery as `Tasks.file` reads it: the records check every value they
     take, pass over a key they do not know, and file a delivery whole or refuse it whole.
+
+    A look whose time is over is taken back before that. An agent that asks for work has this
+    done several times a minute. Where none asks any more, the task would be said to be with one.
     """
-    body = handler._json(PASS_BYTES)
-    return 200, handler.service.store.tasks.file(client.job, client.id, body)
+    body, store = handler._json(PASS_BYTES), handler.service.store
+    store.looks.over(client.job)
+    return 200, store.tasks.file(client.job, client.id, body)
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
