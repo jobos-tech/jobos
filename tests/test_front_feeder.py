@@ -134,8 +134,8 @@ class Desk:
                 {"apps": self.apps, "titles": [], **self.listed}), encoding="utf-8")
             if judged:
                 with mock.patch.object(front.threading, "Thread"):
-                    self.judge = front.Judge(self.look, (640, 480), Path(directory), self.clock,
-                                             gone_seconds=self.gone)
+                    self.judge = front.Judge(self.look, [(0, 0, 640, 480)], Path(directory),
+                                             self.clock, gone_seconds=self.gone)
                 options |= {"judge": self.judge, "plain": PLAIN}
             return shared.feed_screen(["grab"], 9, self, clock=self.clock, sleep=self.sleep,
                                       **options)
@@ -560,7 +560,8 @@ class Programs(unittest.TestCase):
 
     def feed(self, command, **options):
         """Start the feeder in a thread of its own."""
-        judge = front.Judge(lambda: [VAULT] if self.shown.exists() else [], (WIDTH, HEIGHT),
+        judge = front.Judge(lambda: [VAULT] if self.shown.exists() else [],
+                            [(0, 0, WIDTH, HEIGHT)],
                             self.root, gone_seconds=0.5)
         self.addCleanup(judge.close)
 

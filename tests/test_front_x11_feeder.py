@@ -98,9 +98,9 @@ class Judged(Case):
             given = feeds.call_args
             judge = given.kwargs["judge"]
             self.assertIsInstance(judge.look.__self__, front_x11.Display)
-            self.assertEqual((judge.look.__func__, judge.screen, judge.directory, judge.clock,
+            self.assertEqual((judge.look.__func__, judge.screens, judge.directory, judge.clock,
                               judge.gone_seconds),
-                             (front_x11.Display.look, (1367, 769), self.front, linux.awake,
+                             (front_x11.Display.look, [(0, 0, 1367, 769)], self.front, linux.awake,
                               front_x11.GONE_SECONDS))
             # As large as the pictures that are read from the grabbing program.
             self.assertEqual(given.kwargs["plain"], front.plain(1366, 768))

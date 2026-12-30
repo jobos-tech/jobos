@@ -706,7 +706,7 @@ class WithTheList(unittest.TestCase):
         self.assertEqual(leave_out.look(self.dirs), (
             [front.Window(VAULT, "Vault", "", (1, 2, 3, 4), True, True),
              front.Window(EDITOR, "Editor", "notes", (0, 0, 1920, 1080), False, False)],
-            (3024, 1964)))
+            [(0, 0, 3024, 1964)]))
 
 
 class Process:

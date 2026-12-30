@@ -94,8 +94,8 @@ class Judged(Case):
                 self.assertEqual(self.main(size=("1081", "1921")), 0)
             given = feeds.call_args
             judge = given.kwargs["judge"]
-            self.assertEqual((judge.look, judge.screen, judge.directory, judge.gone_seconds),
-                             (front_windows.look, (1081, 1921), self.front,
+            self.assertEqual((judge.look, judge.screens, judge.directory, judge.gone_seconds),
+                             (front_windows.look, [(0, 0, 1081, 1921)], self.front,
                               front_windows.GONE_SECONDS))
             # As large as the pictures that are read from the grabbing program.
             self.assertEqual(given.kwargs["plain"], front.plain(1080, 1920))

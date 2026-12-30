@@ -339,8 +339,8 @@ def environment(printed: str) -> dict:
     return env
 
 
-def look(cfg: dict) -> tuple[list[front.Window], tuple[int, int]]:
-    """The windows on the X display, from front to back, and the width and the height of that
+def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
+    """The windows on the X display, from front to back, and the place of what is recorded of that
     display, for a command that has to say what is open. Raises OSError with a sentence where the
     display does not tell it.
 
@@ -351,7 +351,7 @@ def look(cfg: dict) -> tuple[list[front.Window], tuple[int, int]]:
     try:
         display = front_x11.Display()
         try:
-            there, screen = display.windows(), display.size()
+            there, screens_ = display.windows(), [(0, 0, *display.size())]
         finally:
             display.close()
     except OSError as error:
@@ -360,10 +360,10 @@ def look(cfg: dict) -> tuple[list[front.Window], tuple[int, int]]:
         listed = files.read_json(Path(cfg["state_dir"], "front", "list.json"))["apps"]
     except (OSError, LookupError, TypeError):
         listed = []
-    seen = front.seen(front_x11.rows(there), screen)
+    seen = front.seen(front_x11.rows(there), screens_)
     return [replace(one.window, app=one.first if one.first.lower() in listed else one.window.app,
                     box=one.window.box if any(one.window is each for each in seen) else NOWHERE)
-            for one in there], screen
+            for one in there], screens_
 
 
 def defaults() -> tuple[tuple[str, str], tuple[str, str]]:
@@ -1527,7 +1527,7 @@ def screen(directory, ffmpeg, encoder, fps) -> int:
             return False        # the X server is gone, and the screen with it
     width, height = (side & ~1 for side in shape)
     out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
-    judge = front.Judge(display.look, shape, Path(directory), awake,
+    judge = front.Judge(display.look, [(0, 0, *shape)], Path(directory), awake,
                         gone_seconds=front_x11.GONE_SECONDS)
     try:
         return shared.feed_screen(

@@ -628,13 +628,13 @@ class Asked(Case):
                   "screen_pixels": lambda: (3024, 1964)}
         with self.built_in(**module):
             self.assertEqual(leave_out.look(self.dirs), (
-                [Window(SIGNAL, "Signal", "", (1, 2, 3, 4), False, True)], (3024, 1964)))
+                [Window(SIGNAL, "Signal", "", (1, 2, 3, 4), False, True)], [(0, 0, 3024, 1964)]))
         self.assertEqual(asked, ["10 JobOS"])
         with self.built_in(app_program=lambda _cfg: "JobOS"):
             self.assertIsNone(leave_out.look(self.dirs), "a module without a look")
 
     def test_those_of_another_system_come_from_its_module(self):
-        answer = ([], (1920, 1080))
+        answer = ([], [(0, 0, 1920, 1080)])
         for system, kind in (("windows", None), ("linux", "x11")):
             self.on(system)
             with mock.patch.object(linux, "local_session", return_value=("2", kind, False)):

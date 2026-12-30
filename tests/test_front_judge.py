@@ -41,10 +41,10 @@ class Case(unittest.TestCase):
             raise self.windows
         return self.windows
 
-    def judge(self, screen=SCREEN, gone_seconds=0.5):
+    def judge(self, screens=((0, 0, *SCREEN),), gone_seconds=0.5):
         """A judge whose threads do nothing."""
         with mock.patch.object(front.threading, "Thread"):
-            return front.Judge(self.look, screen, self.directory, lambda: self.now,
+            return front.Judge(self.look, screens, self.directory, lambda: self.now,
                                gone_seconds=gone_seconds)
 
     def said(self):
@@ -89,7 +89,7 @@ class Rule(Case):
 
     def test_no_system_can_forget_to_say_it(self):
         with self.assertRaisesRegex(TypeError, "gone_seconds"):
-            front.Judge(self.look, SCREEN, self.directory)
+            front.Judge(self.look, [(0, 0, *SCREEN)], self.directory)
 
     def test_it_has_gone_half_a_second_after_the_last_look_that_saw_it(self):
         judge = self.judge()
@@ -125,7 +125,7 @@ class Rule(Case):
                                 for one in case["windows"]]
                 self.list(*case["list"]["apps"], **{name: value for name, value in
                                                     case["list"].items() if name != "apps"})
-                judge = self.judge(tuple(case["screen"]))
+                judge = self.judge([(0, 0, *case["screen"])])
                 judge.see()
                 names = [front.called(self.windows[place], case["list"])
                          for place in case["left_out"]]
@@ -383,7 +383,7 @@ class Threads(Case):
     """The judge as a feeder has it, with its threads and the real clock."""
 
     def judge(self):
-        judge = front.Judge(self.look, SCREEN, self.directory, gone_seconds=0.5)
+        judge = front.Judge(self.look, [(0, 0, *SCREEN)], self.directory, gone_seconds=0.5)
         self.addCleanup(judge.close)
         return judge
 

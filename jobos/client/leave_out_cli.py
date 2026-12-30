@@ -294,11 +294,11 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     there = leave_out.look(dirs)
     if there is None:
         return _refused("JobOS cannot look at the windows here.", *([] if how else said))
-    windows, screen = there
+    windows, screens = there
     listed = leave_out.in_force(leave_out.current(dirs))
     if not leave_out.browsers(how):
         listed["private"] = {}      # nobody goes by it there
-    seen, left_out = front.seen(windows, screen), front.left_out(windows, screen, listed)
+    seen, left_out = front.seen(windows, screens), front.left_out(windows, screens, listed)
     print("The windows from front to back:" if windows else "No window is open.")
     for one in windows:
         # By the object and not by its fields: two windows can be alike.

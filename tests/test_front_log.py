@@ -168,7 +168,7 @@ class TheJudge(Case):
         self.list("vault.exe")
         self.enterContext(mock.patch.object(front.threading, "Thread"))
         self.enterContext(mock.patch.object(front.time, "time", lambda: moment(self.passed)))
-        self.judge = front.Judge(self.look, (640, 480), self.directory,
+        self.judge = front.Judge(self.look, [(0, 0, 640, 480)], self.directory,
                                  lambda: 1000 + self.passed, gone_seconds=0.5)
 
     def list(self, *apps, titles=(), **more):
@@ -280,7 +280,7 @@ class TheJudge(Case):
     def test_while_the_list_cannot_be_read_nothing_is_written(self):
         (self.directory / "list.json").write_text("{", "utf-8")
         with mock.patch.object(front.threading, "Thread"):
-            self.judge = front.Judge(self.look, (640, 480), self.directory,
+            self.judge = front.Judge(self.look, [(0, 0, 640, 480)], self.directory,
                                      lambda: 1000 + self.passed, gone_seconds=0.5)
         self.goes_on(3, self.window(VAULT))
         self.goes_on(3, self.window(MAIL))
@@ -308,7 +308,7 @@ class TheThreads(Case):
     def judge(self, list_seconds):
         self.enterContext(mock.patch.object(front, "LIST_SECONDS", list_seconds))
         mail = front.Window(*MAIL, (0, 0, 64, 48), True, True)
-        judge = front.Judge(lambda: [mail], (64, 48), self.directory, gone_seconds=0.5)
+        judge = front.Judge(lambda: [mail], [(0, 0, 64, 48)], self.directory, gone_seconds=0.5)
         self.addCleanup(judge.close)
         return judge
 
@@ -341,7 +341,8 @@ class TheThreads(Case):
             "from pathlib import Path\n"
             "from jobos.client.recorder import front\n"
             "mail = front.Window('firefox', 'Firefox', 'Mail', (0, 0, 64, 48), True, True)\n"
-            "judge = front.Judge(lambda: [mail], (64, 48), Path(sys.argv[1]), gone_seconds=0.5)\n"
+            "judge = front.Judge(lambda: [mail], [(0, 0, 64, 48)], Path(sys.argv[1]),\n"
+            "                    gone_seconds=0.5)\n"
             "time.sleep(60)\n")
         root = Path(__file__).resolve().parent.parent
         began = time.time_ns() / 1e9

@@ -32,10 +32,16 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Sequence
 
 from jobos import files
 from jobos.client import front_log
 from jobos.client.recorder import shared
+
+
+Box = tuple[int, int, int, int]
+"""Left, top, width and height in pixels. On a desktop with several screens they are counted from
+the corner of the main one as a rule, and what lies left of it or above it is below zero."""
 
 
 @dataclass(frozen=True)
@@ -50,8 +56,8 @@ class Window:
     """What a person calls it."""
     title: str
     """What stands in the title of the window, empty where the system does not tell it."""
-    box: tuple[int, int, int, int]
-    """Left, top, width and height, in pixels of the recording."""
+    box: Box
+    """Its place on the desktop. On a Mac that is counted in pixels of the recorded screen."""
     solid: bool
     """Whether nothing behind it shows through it. This is said only of a window of which it is
     known: a mistake here puts a password into the recording."""
@@ -66,13 +72,14 @@ class Window:
     whether it is a private one."""
 
 
-def seen(windows: list[Window], screen: tuple[int, int]) -> list[Window]:
-    """Those of which some part lies on the recorded screen, `screen` wide and high, and is not
-    covered by solid windows before it. `windows` come from front to back."""
-    return [one for place, one in enumerate(windows) if _shows(one, windows[:place], screen)]
+def seen(windows: list[Window], screens: Sequence[Box]) -> list[Window]:
+    """Those of which some part lies on one of the recorded screens and is not covered by solid
+    windows before it. `windows` come from front to back, and `screens` are the places that the
+    recorded ones have on the desktop."""
+    return [one for place, one in enumerate(windows) if _shows(one, windows[:place], screens)]
 
 
-def left_out(windows: list[Window], screen: tuple[int, int], listed: dict) -> list[Window]:
+def left_out(windows: list[Window], screens: Sequence[Box], listed: dict) -> list[Window]:
     """Those that can be seen and that the list names: by the application, by a word that is
     anywhere in the title, or as a private window of a browser. `listed` is what `front/list.json`
     holds.
@@ -80,7 +87,7 @@ def left_out(windows: list[Window], screen: tuple[int, int], listed: dict) -> li
     The list is asked first. As a rule no window is on it, and this then costs next to nothing with
     each picture."""
     return [one for place, one in enumerate(windows)
-            if _is_listed(one, listed) and _shows(one, windows[:place], screen)]
+            if _is_listed(one, listed) and _shows(one, windows[:place], screens)]
 
 
 def _is_listed(window: Window, listed: dict) -> bool:
@@ -112,9 +119,9 @@ def is_private(window: Window, listed: dict) -> bool:
                for said in (window.title, window.mark or ""))
 
 
-def undecided(windows: list[Window], screen: tuple[int, int], listed: dict) -> bool:
+def undecided(windows: list[Window], screens: Sequence[Box], listed: dict) -> bool:
     """Whether a window can be seen of which nobody knows yet if it is a private one."""
-    return any(has_yet_to_say(one, listed) and _shows(one, windows[:place], screen)
+    return any(has_yet_to_say(one, listed) and _shows(one, windows[:place], screens)
                for place, one in enumerate(windows))
 
 
@@ -139,12 +146,14 @@ def called(window: Window, listed: dict) -> str:
         and is_private(window, listed) else name
 
 
-def _shows(window: Window, before: list[Window], screen: tuple[int, int]) -> bool:
-    """Whether a pixel of `window` is on the screen and under none of the solid windows `before`.
-    What is open of it is kept as rectangles, from which each of those takes its own away."""
+def _shows(window: Window, before: list[Window], screens: Sequence[Box]) -> bool:
+    """Whether a pixel of `window` is on one of the screens and under none of the solid windows
+    `before`. What is open of it is kept as rectangles, from which each of those takes its own away.
+    """
     left, top, width, height = window.box
-    rest = (max(left, 0), max(top, 0), min(left + width, screen[0]), min(top + height, screen[1]))
-    still_open = [rest] if rest[0] < rest[2] and rest[1] < rest[3] else []
+    parts = [(max(left, x), max(top, y), min(left + width, x + wide), min(top + height, y + high))
+             for x, y, wide, high in screens]
+    still_open = [part for part in parts if part[0] < part[2] and part[1] < part[3]]
     for one in before:
         if one.solid and still_open:
             still_open = [piece for part in still_open for piece in _without(part, one.box)]
@@ -236,18 +245,19 @@ class Judge:
     it says nothing.
     """
 
-    def __init__(self, look, screen: tuple[int, int], directory: Path, clock=time.monotonic, *,
+    def __init__(self, look, screens: Sequence[Box], directory: Path, clock=time.monotonic, *,
                  gone_seconds: float):
-        """`look()` gives the windows that are on the screen, from front to back, as a list of
-        `Window`. No two threads are in it at once. `screen` is the width and the height of what is
-        recorded, and `directory` the one that is called `front`. `clock` is the one by which
-        `allows` is told when a picture was taken.
+        """`look()` gives the windows that are on the desktop, from front to back, as a list of
+        `Window`. No two threads are in it at once. `screens` are the places of the recorded ones
+        there, and `directory` is the one that is called `front`. `clock` is the one by which
+        `allows` is told when a picture was taken. A window that is left out makes the whole
+        picture plain, on whichever of the screens it can be seen.
 
         `gone_seconds` is how long a picture can still show a window after the last look that had
         it. A system draws a window for a while after it has taken it off its list, as while it
         fades out. How long differs from system to system, and the film stays plain for that time,
         so the module that has the look says it."""
-        self.look, self.screen, self.directory = look, screen, Path(directory)
+        self.look, self.screens, self.directory = look, screens, Path(directory)
         self.clock, self.gone_seconds = clock, gone_seconds
         self.lock = threading.Lock()        # around a look and what it leaves in this object
         self.log = front_log.Log(self.directory)
@@ -328,8 +338,8 @@ class Judge:
             try:
                 windows = self.look()
                 names = list(dict.fromkeys(called(one, listed) for one in left_out(
-                    windows, self.screen, listed)))
-                held = undecided(windows, self.screen, listed)
+                    windows, self.screens, listed)))
+                held = undecided(windows, self.screens, listed)
                 front = next(({"app": one.app, "name": one.name} for one in windows if one.front),
                              None)
             except Exception as failed:         # whatever it is, the windows cannot be told

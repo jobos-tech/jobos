@@ -22,6 +22,9 @@ TABLE = json.loads(Path(__file__).with_name("front_cases.json").read_text("utf-8
 and `left_out` are the windows that can be seen and those that are left out, by their places from 0
 on."""
 
+SEVERAL = json.loads(Path(__file__).with_name("front_screens_cases.json").read_text("utf-8"))
+"""The same with several recorded screens: `screens` has the place of each on the desktop."""
+
 FFMPEG = shutil.which("ffmpeg")
 
 
@@ -32,13 +35,14 @@ def window(app="app", box=(0, 0, 100, 100), solid=True, title=""):
 class TheTable(unittest.TestCase):
     def test_every_case_has_its_answers(self):
         self.assertGreater(len(TABLE), 20)
-        for case in TABLE:
+        self.assertGreater(len(SEVERAL), 10)
+        for case in TABLE + SEVERAL:
             with self.subTest(case["case"]):
                 there = [Window(**{**one, "box": tuple(one["box"])}) for one in case["windows"]]
-                screen = tuple(case["screen"])
+                screens = case["screens"] if "screens" in case else [(0, 0, *case["screen"])]
                 for name, found in (
-                        ("seen", front.seen(there, screen)),
-                        ("left_out", front.left_out(there, screen, case["list"]))):
+                        ("seen", front.seen(there, screens)),
+                        ("left_out", front.left_out(there, screens, case["list"]))):
                     # By the object and not by its fields: two windows can be alike.
                     self.assertEqual([next(place for place, one in enumerate(there) if one is each)
                                       for each in found], case[name], name)
@@ -73,14 +77,15 @@ class TheTable(unittest.TestCase):
 class Seen(unittest.TestCase):
     WIDE, HIGH = 12, 9
 
-    def painted(self, there):
+    def painted(self, there, screens):
         """Which of the windows show a pixel, by painting them from the back to the front. A window
         that shows what is behind it takes no pixel from that one."""
         found = []
         for place, one in enumerate(there):
             left, top, width, height = one.box
-            pixels = {(x, y) for x in range(max(left, 0), min(left + width, self.WIDE))
-                      for y in range(max(top, 0), min(top + height, self.HIGH))}
+            pixels = {(x, y) for x0, y0, wide, high in screens
+                      for x in range(max(left, x0), min(left + width, x0 + wide))
+                      for y in range(max(top, y0), min(top + height, y0 + high))}
             for before in there[:place]:
                 if before.solid:
                     x0, y0, wide, high = before.box
@@ -92,18 +97,23 @@ class Seen(unittest.TestCase):
 
     def test_it_agrees_with_windows_that_are_painted_pixel_by_pixel(self):
         chance = random.Random(20261229)
-        for number in range(1500):
+        whole = 0, 0, self.WIDE, self.HIGH
+        for number in range(3000):
+            # Of several screens some lie over each other here, which no desktop has.
+            screens = [whole] if number % 2 else [
+                (chance.randint(-6, 6), chance.randint(-6, 6), chance.randint(1, 8),
+                 chance.randint(1, 8)) for _ in range(chance.randint(0, 3))]
             there = [window(str(place), (chance.randint(-4, 11), chance.randint(-4, 8),
                                          chance.randint(0, 9), chance.randint(0, 7)),
                             solid=chance.random() < 0.8)
                      for place in range(chance.randint(1, 9))]
-            self.assertEqual(front.seen(there, (self.WIDE, self.HIGH)), self.painted(there),
-                             (number, there))
+            self.assertEqual(front.seen(there, screens), self.painted(there, screens),
+                             (number, screens, there))
 
     def test_a_desktop_with_many_windows_is_judged_at_once(self):
         """Two hundred windows in steps, each of which leaves an edge of the next one open."""
         there = [window(str(place), (place, place, 900, 600)) for place in range(200)]
-        self.assertEqual(front.seen(there, (1920, 1080)), there)
+        self.assertEqual(front.seen(there, [(0, 0, 1920, 1080)]), there)
 
 
 class Plain(unittest.TestCase):

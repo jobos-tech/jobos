@@ -393,9 +393,10 @@ def asked(dirs: paths.Dirs) -> tuple[str, list[str]]:
     return answer if answer in front.PROMISED else "", said
 
 
-def look(dirs: paths.Dirs) -> tuple[list[front.Window], tuple[int, int]] | None:
-    """The windows that are on the screen at this moment, from front to back, and the size of that
-    screen, for a command. None where JobOS cannot look at them, or the desktop does not tell them.
+def look(dirs: paths.Dirs) -> tuple[list[front.Window], list[front.Box]] | None:
+    """The windows that are on the desktop at this moment, from front to back, and the places of the
+    recorded screens there, for a command. None where JobOS cannot look at them, or the desktop does
+    not tell them.
 
     Raises `OSError` with a sentence where there is no answer, and what `how` does."""
     from jobos.client.recorder import supervisor
@@ -409,7 +410,8 @@ def look(dirs: paths.Dirs) -> tuple[list[front.Window], tuple[int, int]] | None:
     if not hasattr(module, "windows"):
         return None
     return ([front.Window(**{**one, "box": tuple(one["box"])})
-             for one in module.windows(module.app_program(cfg))], module.screen_pixels())
+             for one in module.windows(module.app_program(cfg))],
+            [(0, 0, *module.screen_pixels())])
 
 
 def _settings(dirs: paths.Dirs) -> dict:

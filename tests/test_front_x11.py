@@ -49,7 +49,7 @@ class Case(unittest.TestCase):
         return [one.window.app for one in self.display().windows()]
 
     def left_out(self, *listed):
-        return [one.app for one in front.left_out(self.look(), SCREEN,
+        return [one.app for one in front.left_out(self.look(), [(0, 0, *SCREEN)],
                                                   {"apps": listed, "titles": ()})]
 
 
@@ -422,7 +422,8 @@ class TheShell(Case):
 
     def seen(self, display):
         """Whether the covered window counts as seen."""
-        return bool(front.left_out(display.look(), SCREEN, {"apps": ["vault"], "titles": ()}))
+        return bool(front.left_out(display.look(), [(0, 0, *SCREEN)],
+                                   {"apps": ["vault"], "titles": ()}))
 
     def test_every_window_counts_as_shown_while_the_shell_shows_all_of_them(self):
         for name, owner, path, views in (
@@ -577,7 +578,7 @@ class ForACommand(Case):
         editor = self.server.add("editor", "Editor", box=(0, 0, 1000, 1000))
         self.server.manage(covered, half, editor, _NET_ACTIVE_WINDOW=(editor,))
         there, screen = self.look()
-        self.assertEqual(screen, SCREEN)
+        self.assertEqual(screen, [(0, 0, *SCREEN)])
         self.assertEqual([(one.app, one.name, one.box, one.front) for one in there], [
             ("Editor", "Editor", (0, 0, 1000, 1000), True),
             ("thunderbird", "thunderbird", (900, 700, 800, 300), False),

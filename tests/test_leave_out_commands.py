@@ -98,7 +98,7 @@ class Computer(support.Computer):
     def look(self, _cfg):
         if isinstance(self.windows, Exception):
             raise self.windows
-        return self.windows, (1920, 1080)
+        return self.windows, [(0, 0, 1920, 1080)]
 
     def on(self, system, kind=None):
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", system))
@@ -314,7 +314,8 @@ class Adding(Computer):
         there = [window(app, name) for app, name in (
             ("com.apple.dock", "Dock"), ("Window Server", "Window Server"),
             ("com.apple.WindowManager", "WindowManager"), ("com.apple.finder", "Finder"))]
-        with mock.patch.object(leave_out, "look", return_value=(there, (1920, 1080))):
+        with mock.patch.object(leave_out, "look",
+                               return_value=(there, [(0, 0, 1920, 1080)])):
             self.assertIn(" These have a window now: Finder.\n", self.refuses("add", "Signl"))
 
     def test_where_the_windows_cannot_be_looked_at_it_says_how_else_to_name_it(self):
@@ -454,7 +455,7 @@ class PrivateWindows(Computer):
         self.assertEqual(json.loads(self.says("--json"))["browsers"], [])
         there = [window("org.mozilla.firefox", "Firefox", (0, 0, 9, 9),
                         "News \u2014 Private Browsing")]
-        with mock.patch.object(leave_out, "look", lambda dirs: (there, (1920, 1080))):
+        with mock.patch.object(leave_out, "look", lambda dirs: (there, [(0, 0, 1920, 1080)])):
             self.assertIn("(org.mozilla.firefox): can be seen\n", self.says("windows"))
             self.how = "cut"
             self.assertIn("(org.mozilla.firefox, private): can be seen and is left out\n",

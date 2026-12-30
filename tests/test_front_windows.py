@@ -207,7 +207,7 @@ class Case(unittest.TestCase):
 
     def seen(self, *windows):
         """The titles of those that can be seen."""
-        return [one.title for one in front.seen(self.look(*windows), SCREEN)]
+        return [one.title for one in front.seen(self.look(*windows), [(0, 0, *SCREEN)])]
 
 
 class Windows(Case):
@@ -525,6 +525,11 @@ QUESTIONS = dict(W.QUESTIONS)
 class ForACommand(Case):
     """`windows.look`, by which the commands print what is open."""
 
+    def on_a_screen(self, width, height):
+        """On a computer with one screen of this size, or without one that Windows names."""
+        there = [windows.Monitor("", (0, 0, width, height), True, 0)] if width else []
+        return mock.patch.object(windows, "monitors", return_value=there)
+
     def test_a_browser_gets_its_second_to_answer(self):
         waiting, looks = front.Window("fox.exe", "Fox", "Fox", (0, 0, 9, 9), True, True, None,
                                       True), []
@@ -533,25 +538,25 @@ class ForACommand(Case):
             looks.append(None)
             return [waiting if len(looks) < 4 else dataclasses.replace(waiting, mark="PRIVATE",
                                                                        new=False)]
-        with mock.patch.object(windows, "display_mode", return_value=(64, 48, 0)), \
-                mock.patch.object(windows.time, "sleep") as sleep, \
+        with self.on_a_screen(64, 48), mock.patch.object(windows.time, "sleep") as sleep, \
                 mock.patch.object(W, "look", look):
             [found], _screen = windows.look({})
         self.assertEqual((found.mark, sleep.call_count), ("PRIVATE", 3))
 
     def test_the_windows_and_the_screen_that_is_recorded(self):
         self.desktop.windows = [Made(20, "vault", (0, 0, 10, 10))]
-        with mock.patch.object(windows, "display_mode", return_value=(2560, 1440, 1)):
-            found, screen = windows.look({"fps": 15})
-        self.assertEqual(([one.app for one in found], screen), (["Vault.exe"], (2560, 1440)))
+        with self.on_a_screen(2560, 1440):
+            found, screens = windows.look({"fps": 15})
+        self.assertEqual(([one.app for one in found], screens),
+                         (["Vault.exe"], [(0, 0, 2560, 1440)]))
 
     def test_a_sentence_where_windows_does_not_tell(self):
         refused = OSError(5, "Access is denied.")
-        for mode, side_effect, sentence in (
-                ((1920, 1080, 0), refused,
+        for size, side_effect, sentence in (
+                ((1920, 1080), refused,
                  "Windows did not tell which windows are open: Access is denied."),
-                ((0, 0, 0), None, "Windows names no screen that could be recorded.")):
-            with mock.patch.object(windows, "display_mode", return_value=mode), \
+                ((0, 0), None, "Windows names no screen that could be recorded.")):
+            with self.on_a_screen(*size), \
                     mock.patch.object(W, "look", side_effect=side_effect, return_value=[]):
                 with self.assertRaises(OSError) as raised:
                     windows.look({})

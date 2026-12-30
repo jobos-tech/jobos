@@ -5,6 +5,7 @@ who is logged in. `Capture` decides when recording is allowed and gives each wri
 which is this module run as a program:
 
     python -m jobos.client.recorder.windows screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER
+    python -m jobos.client.recorder.windows screens FRONT FFMPEG FPS GRABBER SCREEN SCREEN...
     python -m jobos.client.recorder.windows sound
 
 The screen feeder writes NV12 pictures to its standard output, each with its time (`shared.Dated`),
@@ -13,6 +14,11 @@ the person has left out of the recording, a plain picture takes the place of eac
 screen feeder reads. The directory FRONT has the list of those applications
 (`jobos.client.recorder.front`). The sound feeder also looks every two seconds which programs use
 the sound, by which the recorder knows the end of a call (`jobos.client.recorder.calls_windows`).
+
+Several screens are in one picture, as `jobos.client.recorder.screens` arranges them. The feeder is
+then the one called `screens` and has a word for each, the main one first, by its place on the
+desktop: LEFT,TOP,WIDTH,HEIGHT,TURN. GDI reads all of them with one program. Where that gives no
+picture, the main screen is recorded alone until the others are tried again.
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -41,6 +47,7 @@ import ctypes
 import functools
 import hashlib
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -49,9 +56,10 @@ import time
 import uuid
 from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_ushort, c_void_p, c_wchar_p
 from pathlib import Path
+from typing import NamedTuple, Sequence
 
 from jobos.client import recorder
-from jobos.client.recorder import calls, shared
+from jobos.client.recorder import calls, screens, shared
 from jobos.client.recorder.shared import CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, feed_screen
 
 WINDOWS = sys.platform == "win32"
@@ -71,6 +79,18 @@ BELOW_NORMAL = 0x00004000
 TURNS = {0: "", 1: ",transpose=clock", 2: ",hflip,vflip", 3: ",transpose=cclock"}
 """The filter that sets a picture of `ddagrab` upright, by the quarter turns of the screen.
 Desktop Duplication hands over the picture of a turned screen as the panel has it."""
+
+MOST = 16384, 16384
+"""How large a picture x264 takes at the most, and so how large the one of all screens can be. The
+encoders of the graphics chips take less, 4,096 pixels each way as a rule. One that cannot do the
+size that is recorded fails its test (`Capture.encodes`) and gives way to the next."""
+
+AGAIN_SECONDS = 600
+"""How long the main screen is recorded alone before the others are tried again with it."""
+
+ALONE = ("Windows gives no picture of all your screens together, so your main screen is recorded "
+         "alone.")
+"""What the status says meanwhile."""
 
 ENCODERS = {
     "h264_qsv": ("-c:v", "h264_qsv", "-global_quality", "{crf}", "-bf", "0", "-forced_idr", "1"),
@@ -137,37 +157,90 @@ def session_state() -> tuple[bool, bool]:
     return True, state != 0 or flags == 0
 
 
+def mode_of(device: str | None) -> tuple[int, int, int, int, int]:
+    """The place on the desktop and the size in pixels of the screen of a display device (left, top,
+    width, height), and its quarter turns (0 to 3); without a name, of the main screen. All of them
+    are 0 when Windows names no mode. What Windows says here is the same for every program, whatever
+    the zoom of the screen is."""
+    mode = (ctypes.c_ubyte * 220)()         # DEVMODEW
+    ctypes.memmove(byref(mode, 68), (220).to_bytes(2, "little"), 2)     # dmSize
+    current = function("user32", "EnumDisplaySettingsW", c_int, c_wchar_p, c_uint32, c_void_p)
+    if not current(device, 0xFFFFFFFF, byref(mode)):    # ENUM_CURRENT_SETTINGS
+        return 0, 0, 0, 0, 0
+
+    def number(at):
+        return int.from_bytes(bytes(mode[at:at + 4]), "little", signed=True)
+    # dmPosition, dmPelsWidth, dmPelsHeight, dmDisplayOrientation.
+    return number(76), number(80), number(172), number(176), number(84)
+
+
 def display_mode() -> tuple[int, int, int]:
     """The width and the height of the main screen in pixels, and its quarter turns (0 to 3).
     All three are 0 when Windows names no mode."""
-    mode = (ctypes.c_ubyte * 220)()         # DEVMODEW
-    ctypes.memmove(byref(mode, 68), (220).to_bytes(2, "little"), 2)     # dmSize
-    current = function("user32", "EnumDisplaySettingsW", c_int, c_void_p, c_uint32, c_void_p)
-    if not current(None, 0xFFFFFFFF, byref(mode)):      # ENUM_CURRENT_SETTINGS
-        return 0, 0, 0
-
-    def number(at):
-        return int.from_bytes(bytes(mode[at:at + 4]), "little")
-    # dmPelsWidth, dmPelsHeight, dmDisplayOrientation.
-    return number(172), number(176), number(84)
+    return mode_of(None)[2:]
 
 
-def look(cfg: dict) -> tuple[list, tuple[int, int]]:
-    """The windows on the screen, from front to back (`front.Window`), and the width and the height
-    of the main screen, which is the one that is recorded. For a command that has to say what is
-    open. A browser that has yet to say what its windows are gets its second for that. Raises
-    OSError with a sentence where Windows does not tell it."""
+class Monitor(NamedTuple):
+    """A screen as Windows has it, with what `screens.Screen` has."""
+
+    name: str
+    """What Windows calls its display device, such as `\\\\.\\DISPLAY1`."""
+    box: tuple[int, int, int, int]
+    """Left, top, width and height on the desktop, in pixels."""
+    main: bool
+    turn: int
+    """Its quarter turns, as `TURNS` has them."""
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.box[2:]
+
+    def word(self) -> str:
+        """By which its feeder is told of it."""
+        return ",".join(map(str, (*self.box, self.turn)))
+
+
+def monitors() -> list[Monitor]:
+    """The screens of the desktop at this moment, the main one first. Two that show the same are
+    one. Empty when Windows names no mode of the main one."""
+    width, height, turn = display_mode()
+    if not width:
+        return []
+    ask = function("user32", "EnumDisplayDevicesW", c_int, c_void_p, c_uint32, c_void_p, c_uint32)
+    main, others = "", []
+    for number in range(64):        # more outputs than a computer has
+        device = (ctypes.c_ubyte * 840)()       # DISPLAY_DEVICEW
+        ctypes.memmove(device, (840).to_bytes(4, "little"), 4)      # cb
+        if not ask(None, number, byref(device), 0):
+            break
+        name = bytes(device[4:68]).decode("utf-16-le").partition("\0")[0]
+        state = int.from_bytes(bytes(device[324:328]), "little")
+        if state & 0x4:             # DISPLAY_DEVICE_PRIMARY_DEVICE
+            main = name
+        elif state & 0x1:           # DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+            *box, turned = mode_of(name)
+            if box[2]:
+                others.append(Monitor(name, tuple(box), False, turned))
+    # The corner of the main screen is the one from which Windows counts.
+    return [Monitor(main, (0, 0, width, height), True, turn), *others]
+
+
+def look(cfg: dict) -> tuple[list, list]:
+    """The windows on the desktop, from front to back (`front.Window`), and the places of the
+    recorded screens there (`front.Box`). For a command that has to say what is open. A browser that
+    has yet to say what its windows are gets its second for that. Raises OSError with a sentence
+    where Windows does not tell it."""
     from jobos.client.recorder import front_windows
 
-    width, height, _ = display_mode()
-    if not width:
+    there = [one.box for one in screens.recorded(monitors(), screens.chosen(cfg))]
+    if not there:
         raise OSError("Windows names no screen that could be recorded.")
     try:
         found = front_windows.look()
         while any(one.new for one in found):
             time.sleep(0.05)
             found = front_windows.look()
-        return found, (width, height)
+        return found, there
     except OSError as error:
         raise OSError(f"Windows did not tell which windows are open: {error.strerror}") from error
 
@@ -293,10 +366,17 @@ class Capture(shared.Capture):
 
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
-        self.mode = (0, 0, 0)       # the main screen: width, height, quarter turns
-        self.encoder = ""
+        # What is recorded now, the main screen first, and what the last feeder was started with.
+        self.screens = self.given = [Monitor("", (0, 0, 0, 0), True, 0)]
+        self.encoder, self.tested = "", (0, 0)      # the size for which it was chosen
+        self.gave_up = False        # whether an encoder of the graphics chip failed in the film
         self.grabber = "ddagrab"
         self.fed = False            # whether this run has started a screen feeder yet
+        # Several screens that a feeder was started for, and those that gave no picture together,
+        # with the moment at which they are tried again.
+        self.tried: list[Monitor] = []
+        self.refused: list[Monitor] = []
+        self.again_at = 0.0
         self.misses = self.failures = 0
         self.closed = threading.Event()
         self.users = calls.Handed.of_recorder(cfg["state_dir"])
@@ -338,6 +418,13 @@ class Capture(shared.Capture):
         stands in the place of those that it holds back is a plain gray one."""
         return "plain"
 
+    @classmethod
+    def every_screen(cls, cfg):
+        there = monitors()
+        if not there:
+            raise OSError("Windows names no screen that could be recorded")
+        return there
+
     @staticmethod
     def stop():
         """End the recorder the way the supervisor ends on a signal: it stops its writers,
@@ -362,24 +449,51 @@ class Capture(shared.Capture):
         return session_state()
 
     def ready(self):
-        self.mode = display_mode()
         self.error = "" if microphone_allowed() else (
             "Windows does not let desktop apps use the microphone (Settings, Privacy & "
             "security, Microphone). Your own voice is not recorded.")
-        return "recording" if self.mode[0] else "no_session"
+        self.screens = screens.recorded(monitors(), screens.chosen(self.cfg))
+        if self.refused and (self.screens != self.refused or time.time() >= self.again_at):
+            self.tried = self.refused = []
+        if self.refused:
+            self.screens, self.error = self.screens[:1], self.error or ALONE
+        if not self.screens:
+            return "no_session"
+        if self.video.feeder and self.others():
+            # A screen has come or gone, or the person has chosen anew. The next feeder begins in
+            # this pass.
+            self.video.stop()
+        return "recording"
+
+    def others(self) -> bool:
+        """Whether other screens are to be recorded than the running feeder was started for. One
+        that reads the main screen alone sees another shape of it by itself."""
+        now, given = self.screens, self.given
+        return now != given if len(now) > 1 or len(given) > 1 else now[0].name != given[0].name
+
+    def size(self) -> tuple[int, int]:
+        """The width and the height of the picture that is recorded."""
+        return screens.arrange(self.screens, MOST).size if len(self.screens) > 1 else \
+            self.screens[0].size
 
     def screen(self):
-        return f"{self.mode[0]}x{self.mode[1]}"
+        width, height = self.size()
+        return f"{width}x{height}"
+
+    def way(self) -> str:
+        """How the screens are read that are recorded now."""
+        return "gdigrab" if len(self.screens) > 1 else self.grabber
 
     def video_arguments(self):
         """The name of the encoder, and the arguments of the video writer from its input to
         its encoder."""
-        if not self.encoder:
-            # Once per run: the encoder that the settings name, or else the first one that
+        size = self.size()
+        if not self.encoder or size != self.tested and not self.gave_up:
+            # Once for each size: the encoder that the settings name, or else the first one that
             # passes its test.
             named = self.cfg.get("video_encoder")
-            self.encoder = named if named in ENCODERS else next(
-                name for name in ENCODERS if name == "libx264" or self.encodes(name))
+            self.encoder, self.tested = named if named in ENCODERS else next(
+                name for name in ENCODERS if name == "libx264" or self.encodes(name)), size
         return self.encoder, [*shared.COLORS, "-f", "matroska", "-i", "-",
                               *self.encoder_arguments(self.encoder)]
 
@@ -397,15 +511,18 @@ class Capture(shared.Capture):
                 *(word.format(**values) for word in ENCODERS[name] + QUALITY)]
 
     def encodes(self, name) -> bool:
-        """Whether this computer can use the encoder. ffmpeg lists an encoder whether or not
-        the computer has the chip for it, so a short test encode has to say.
+        """Whether this computer can use the encoder for a picture of the size that is recorded.
+        ffmpeg lists an encoder whether or not the computer has the chip for it, and a chip has a
+        size beyond which it does nothing, so a short test encode has to say.
 
         The encoder is asked for a second key frame half a second in and has to mark it: the server
         reads the words on a screen from key frames alone. The status of ffmpeg would not tell. It
         is 0 where this encoder lacks the option for that and another encoder of the build has it.
         """
+        width, height = (side & ~1 for side in self.size())
+        shape = f"{width}x{height}" if width else "1280x720"        # before a screen is known
         command = [self.cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
-                   "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=15", "-frames:v", "15",
+                   "-f", "lavfi", "-i", f"testsrc2=size={shape}:rate=15", "-frames:v", "15",
                    "-pix_fmt", "nv12", *self.encoder_arguments(name, 0.5), "-f", "framecrc", "-"]
         try:
             done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -420,13 +537,20 @@ class Capture(shared.Capture):
         python = self.cfg["python"]
         if writer == "audio":
             return recorder.helper("windows", "sound", python=python)
-        width, height, turn = self.mode
         # The first screen feeder of a run is told that it is the first, and gives up at once
-        # where its grabbing program cannot begin (`feeder_exit`). Every later one is patient.
-        first, self.fed = () if self.fed else ("first",), True
-        return recorder.helper("windows", "screen", os.path.join(self.cfg["state_dir"], "front"),
-                               self.cfg["ffmpeg"], width, height, turn, self.cfg["fps"],
-                               self.grabber, *first, python=python)
+        # where its grabbing program cannot begin (`feeder_exit`). Every later one is patient. The
+        # same holds for the first one that reads these screens together.
+        several = len(self.screens) > 1
+        first = ("first",) if not self.fed or several and self.screens != self.tried else ()
+        self.fed, self.given = True, self.screens
+        front, ffmpeg = os.path.join(self.cfg["state_dir"], "front"), self.cfg["ffmpeg"]
+        if several:
+            self.tried = self.screens
+            return recorder.helper("windows", "screens", front, ffmpeg, self.cfg["fps"], self.way(),
+                                   *(one.word() for one in self.screens), *first, python=python)
+        [one] = self.screens
+        return recorder.helper("windows", "screen", front, ffmpeg, *one.size, one.turn,
+                               self.cfg["fps"], self.grabber, *first, python=python)
 
     def set_environment(self, env):
         self.users.give(env)
@@ -440,9 +564,10 @@ class Capture(shared.Capture):
 
         A feeder whose grabbing program could not begin makes the next one read the screen
         the other way, and so does a feeder that got no picture twice in a row. Only the
-        first screen feeder of a run ends in the first of these ways. An encoder of the
-        graphics chip that failed within 20 seconds of its start three times in a row gives
-        way to x264 for the rest of the run.
+        first screen feeder of a run ends in the first of these ways. Where several screens
+        were read, the main one goes on alone. An encoder of the graphics chip that failed
+        within 20 seconds of its start three times in a row gives way to x264 for the rest of
+        the run.
         """
         if writer != "video":
             return
@@ -454,7 +579,12 @@ class Capture(shared.Capture):
             # of which no picture came in time gets a second feeder before the way changes.
             if code == CANNOT_GRAB or self.misses >= 2:
                 self.misses = 0
-                self.grabber = "gdigrab" if self.grabber == "ddagrab" else "ddagrab"
+                if len(self.given) > 1:
+                    # The main screen goes on alone, from the feeder on that starts next.
+                    self.refused, self.again_at = self.given, time.time() + AGAIN_SECONDS
+                    self.screens = self.given[:1]
+                else:
+                    self.grabber = "gdigrab" if self.grabber == "ddagrab" else "ddagrab"
             return
         self.misses = 0
         # Of the video writer: its encoder's process, and when the supervisor started it.
@@ -466,13 +596,21 @@ class Capture(shared.Capture):
             return
         self.failures += 1
         if self.failures >= 3:
-            self.encoder, self.failures = "libx264", 0
+            self.encoder, self.failures, self.gave_up = "libx264", 0, True
 
     def report(self, segments):
-        return dict(super().report(segments), grabber=self.grabber)
+        return dict(super().report(segments), grabber=self.way())
 
 
 # The screen feeder.
+
+SHAPE = "scale={}:{}:out_color_matrix=bt709:out_range=tv,format=nv12"
+"""The filters that make the picture of a screen one of the film, of this width and height."""
+
+RAW = {False: ("-fps_mode", "passthrough", "-f", "rawvideo", "-"),
+       True: ("-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-")}
+"""How a grabbing program writes its pictures, by whether it is to write one alone."""
+
 
 def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
     """The ffmpeg command that writes pictures of the main screen as NV12, or one picture with
@@ -481,7 +619,7 @@ def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
     Raw pictures carry no size, so every one is scaled to the size asked for, whatever the
     grabber hands over.
     """
-    shape = f",scale={width & ~1}:{height & ~1}:out_color_matrix=bt709:out_range=tv,format=nv12"
+    shape = f",{SHAPE.format(width & ~1, height & ~1)}"
     if grabber == "ddagrab":
         # Only pictures that differ from the one before; the feeder repeats them as needed.
         source = ["-f", "lavfi", "-i", f"ddagrab=framerate={fps}:dup_frames=0,hwdownload,"
@@ -492,9 +630,31 @@ def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
         source = ["-f", "gdigrab", "-framerate", str(min(fps, 10)), "-offset_x", "0",
                   "-offset_y", "0", "-video_size", f"{width}x{height}", "-i", "desktop",
                   "-vf", shape[1:]]
-    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *source,
-            "-fps_mode", "passthrough", *(["-frames:v", "1"] if once else []),
-            "-f", "rawvideo", "-"]
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *source, *RAW[once]]
+
+
+def grab_desktop(ffmpeg, there, fps, once=False):
+    """The ffmpeg command that writes the screens `there` through GDI as one NV12 picture, or once
+    with `once`. Each lies in it where `screens.arrange` puts it, and the rest is black.
+
+    The program reads the part of the desktop in which all of them are. That can begin left of the
+    main screen or above it, which is below zero.
+    """
+    left, top = (min(one.box[side] for one in there) for side in (0, 1))
+    right, bottom = (max(one.box[side] + one.box[side + 2] for one in there) for side in (0, 1))
+    places = screens.arrange(there, MOST).places
+    parts = range(len(there))
+    graph = ";".join((
+        f"split={len(there)}" + "".join(f"[s{part}]" for part in parts),
+        *(f"[s{part}]crop={one.box[2]}:{one.box[3]}:{one.box[0] - left}:{one.box[1] - top},"
+          f"{SHAPE.format(*place[2:])}[p{part}]"
+          for part, one, place in zip(parts, there, places)),
+        "".join(f"[p{part}]" for part in parts) + f"xstack=inputs={len(there)}:fill=black:layout="
+        + "|".join(f"{x}_{y}" for x, y, _, _ in places)))
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "gdigrab", "-framerate", str(min(fps, 10)), "-offset_x", str(left),
+            "-offset_y", str(top), "-video_size", f"{right - left}x{bottom - top}",
+            "-i", "desktop", "-vf", graph, *RAW[once]]
 
 
 # The sound feeder.
@@ -661,42 +821,85 @@ def feed_sound(out) -> int:
 USAGE = """\
 usage: python -m jobos.client.recorder.windows screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER \
 [first]
+       python -m jobos.client.recorder.windows screens FRONT FFMPEG FPS GRABBER SCREEN SCREEN... \
+[first]
        python -m jobos.client.recorder.windows sound"""
+
+
+class Asked(NamedTuple):
+    """What a screen feeder is to do."""
+
+    front: str              # the directory with the list of what is left out
+    ffmpeg: str
+    there: list[Monitor]    # what is recorded, the main screen first
+    fps: int
+    grabber: str
+    first: bool
+
+
+def _asked(argv: list[str]) -> Asked | None:
+    """What a feeder is asked for with these words, None where they ask for no picture."""
+    first = argv[-1:] == ["first"]      # the first screen feeder of a run
+    words = argv[:-1] if first else argv
+    if words[:1] == ["screen"] and len(words) == 8 and all(map(str.isdecimal, words[3:7])):
+        width, height, turn, fps = map(int, words[3:7])
+        return Asked(*words[1:3], [Monitor("", (0, 0, width, height), True, turn)], fps, words[7],
+                     first)
+    if words[:1] == ["screens"] and len(words) >= 7 and words[3].isdecimal():
+        found = [re.fullmatch(r"(-?\d+),(-?\d+),(\d+),(\d+),([0-3])", word) for word in words[5:]]
+        if all(found):
+            there = [tuple(map(int, one.groups())) for one in found]
+            return Asked(*words[1:3], [Monitor("", one[:4], not number, one[4])
+                                       for number, one in enumerate(there)],
+                         int(words[3]), words[4], first)
+    return None
+
+
+def _one_screen(asked: Asked) -> tuple:
+    """For the main screen alone: the program that grabs it, the one that takes one picture of it
+    where the first is silent before a still screen, and whether it still has the same shape."""
+    shape = *asked.there[0].size, asked.there[0].turn
+
+    def command(grabber, **more):
+        return grab_command(asked.ffmpeg, *shape, asked.fps, grabber, **more)
+    return (command(asked.grabber),
+            command("gdigrab", once=True) if asked.grabber == "ddagrab" else None,
+            lambda: display_mode() == shape)
+
+
+def _several(asked: Asked) -> tuple:
+    """The same for several screens."""
+    def places(there: Sequence[Monitor]) -> list:
+        return [(one.box, one.turn) for one in there]
+    return (grab_desktop(asked.ffmpeg, asked.there, asked.fps), None,
+            lambda: places(monitors()) == places(asked.there))
 
 
 def main(argv=None) -> int:
     """Run one feeder, as `Capture.feeder_command` asks for it."""
     argv = sys.argv[1:] if argv is None else list(argv)
-    # The word `first` makes this the first screen feeder of a run.
-    first = argv[8:] == ["first"]
-    screen = (len(argv) == 8 + first and argv[0] == "screen"
-              and all(number.isdecimal() for number in argv[3:7]))
-    if not screen and argv != ["sound"]:
+    asked = _asked(argv)
+    if not asked and argv != ["sound"]:
         print(USAGE, file=sys.stderr)
         return 2
     # The supervisor ends a feeder without a warning. The grabbing program must end with it.
     own_job()
     out = sys.stdout.buffer
     try:
-        if not screen:
+        if not asked:
             return feed_sound(out)
         from jobos.client.recorder import front, front_windows
 
-        ffmpeg, grabber = argv[2], argv[7]
-        width, height, turn, fps = map(int, argv[3:7])
-        shape = (width, height, turn)
-        still = None
-        if grabber == "ddagrab":
-            still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
-        size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
+        _, ffmpeg, there, fps, grabber, first = asked
+        width, height = screens.arrange(there, MOST).size
+        command, still, same_screen = (_one_screen if len(there) == 1 else _several)(asked)
         # Before Python 3.13 `time.monotonic` counts in steps of 16 milliseconds here.
-        out = shared.Dated(out, width & ~1, height & ~1, b"NV12", fps, time.perf_counter)
-        judge = front.Judge(front_windows.look, (width, height), Path(argv[1]),
+        out = shared.Dated(out, width, height, b"NV12", fps, time.perf_counter)
+        judge = front.Judge(front_windows.look, [one.box for one in there], Path(asked.front),
                             gone_seconds=front_windows.GONE_SECONDS)
         try:
-            return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
-                               lambda: display_mode() == shape, strict=first, judge=judge,
-                               plain=front.plain(width & ~1, height & ~1))
+            return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
+                               strict=first, judge=judge, plain=front.plain(width, height))
         finally:
             judge.close()
     except KeyboardInterrupt:

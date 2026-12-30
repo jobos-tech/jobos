@@ -21,7 +21,7 @@ from jobos.client.recorder.front import Window
 
 ROOT = Path(__file__).parent.parent
 FILE = ROOT / "jobos" / "client" / "recorder" / "private_windows.json"
-SCREEN = 1920, 1080
+SCREENS = [(0, 0, 1920, 1080)]
 EDGE = "Microsoft\u200b Edge"
 
 SEEN = (
@@ -141,15 +141,15 @@ class TheRule(unittest.TestCase):
         "fox.exe": {"ends": [" - Fox (Private)"], "first": ["", "Fox"]}}}
 
     def undecided(self, *windows):
-        return front.undecided(list(windows), SCREEN, self.LISTED)
+        return front.undecided(list(windows), SCREENS, self.LISTED)
 
     def test_a_list_without_browsers_leaves_no_private_window_out(self):
         """As the one of an older JobOS, or where the person wants them recorded."""
         one = window("fox.exe", "Shelves - Fox (Private)", new=True)
         for listed in ({"apps": [], "titles": []}, {"apps": [], "titles": [], "private": {}}):
             self.assertFalse(front.is_private(one, listed))
-            self.assertFalse(front.undecided([one], SCREEN, listed))
-            self.assertEqual(front.left_out([one], SCREEN, listed), [])
+            self.assertFalse(front.undecided([one], SCREENS, listed))
+            self.assertEqual(front.left_out([one], SCREENS, listed), [])
 
     def test_a_new_window_is_undecided_until_its_browser_has_said_something(self):
         for title, mark, waits in (("", "", True), ("Fox", "", True), ("Shelves - Fox", "", False),
