@@ -95,14 +95,15 @@ class TheRecorder(recorders.Case):
 
     launcher = recorders.CaptureSeam.launcher
 
-    BROWSER, NOBODY = ({"chrome"}, {"chrome"}), (set(), set())
+    # A program that JobOS names nowhere: `front/list.json` has browsers and password managers.
+    CALLER, NOBODY = ({"softphone"}, {"softphone"}), (set(), set())
 
     def setUp(self):
         super().setUp()
         self.launcher()
         Path(self.cfg["bound_path"]).touch()
         self.made = self.capturing_ring()
-        self.t, self.users, self.far, self.script = T0 + 100.0, self.BROWSER, TALK, {}
+        self.t, self.users, self.far, self.script = T0 + 100.0, self.CALLER, TALK, {}
         self.asked, self.sent, self.said = [], [], {}
         self.made.capture.sound_users = self.sound_users
         self.made.wake = lambda: self.sent.append(self.t - T0)
@@ -192,13 +193,13 @@ class TheRecorder(recorders.Case):
         self.assertEqual({"since": 151, "ended": None}, self.said[199])
 
     def test_a_quiet_far_side_ends_the_call_of_a_program_that_plays_on(self):
-        self.run_until(250, {130: {"users": (set(), {"chrome"}), "far": listened.SILENCE}})
+        self.run_until(250, {130: {"users": (set(), {"softphone"}), "far": listened.SILENCE}})
         ended = [at for at, call in self.said.items() if call.get("ended")]
         self.assertTrue(175 <= ended[0] <= 185, ended[0])
         self.assertEqual({"since": 100, "ended": 128}, self.call())
 
     def test_a_program_that_plays_on_and_is_heard_ends_it_after_two_minutes(self):
-        self.run_until(290, {130: {"users": (set(), {"chrome"})}})
+        self.run_until(290, {130: {"users": (set(), {"softphone"})}})
         ended = [at for at, call in self.said.items() if call.get("ended")]
         self.assertTrue(250 <= ended[0] <= 253, ended[0])
 
@@ -219,7 +220,7 @@ class TheRecorder(recorders.Case):
         for directory, _names, files in os.walk(self.tmp):
             for name in files:
                 if name != S.LOCK:      # it is empty, and on Windows a file with a lock is not read
-                    self.assertNotIn(b"chrome", Path(directory, name).read_bytes(), name)
+                    self.assertNotIn(b"softphone", Path(directory, name).read_bytes(), name)
 
     def test_a_clock_that_is_set_back_does_not_keep_it_from_looking(self):
         self.made.looked_at = self.t + 3600
