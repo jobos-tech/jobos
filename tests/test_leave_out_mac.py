@@ -317,6 +317,97 @@ STORIES = [
 ]
 
 
+# -- stories: a browser whose private windows are left out -----------------------------------------
+
+FOX = "com.example.fox"
+WATCHED = {**LISTED, "private": {FOX: {"ends": ["Private Browsing"], "first": ["", "Fox"]}}}
+
+
+def fox(title, number, **more):
+    """A window of the browser, with the number by which the filter knows it."""
+    return {**window(FOX, [100, 100, 900, 600], title=title, **more), "number": number}
+
+
+PAGE, HIDDEN = fox("News", 1), fox("Mail \u2014 Private Browsing", 2, front=True)
+LETS_THROUGH = {"cut": [FOX], "keeps": {FOX: [1]}}
+
+
+def browses(*windows, listed=WATCHED):
+    return begin(listed, [FOX, EDITOR], [*windows])
+
+
+STORIES += [
+    story("the ordinary windows of a browser cost looks and no picture",
+          [browses(PAGE), *stream(0.05, 1.95), (1.0, {"windows": [fox("", 3), PAGE]})],
+          written(0.05, 1.95), 1.99, wants=False, looks=40),
+    story("a new window that never says what it is holds the film for a second and no longer",
+          [browses(PAGE), *stream(0.05, 3.05), (1.0, {"windows": [fox("Fox", 2), PAGE]})],
+          written(0.05, 0.95) + written(2.05, 3.05), 3.09, wants=False),
+    story("one that says soon that it is an ordinary one holds it until then",
+          [browses(PAGE), *stream(0.05, 2.05), (1.0, {"windows": [fox("Fox", 2), PAGE]}),
+           (1.22, {"windows": [fox("Letter", 2), PAGE]})],
+          written(0.05, 0.95) + written(1.25, 2.05), 2.09, wants=False),
+    story("on a screen that stands still a single picture brings the film back after that",
+          [browses(PAGE), (0.05, {"picture": 0.04}), (1.0, {"windows": [fox("Fox", 2), PAGE]}),
+           (1.05, {"picture": 1.04}), (1.22, {"windows": [fox("Letter", 2), PAGE]})],
+          [[0.05, 0.04], [1.35, "single"]], 9.0),
+    story("a private window holds the film until the filter leaves it out, and nothing is plain",
+          [browses(PAGE), *stream(0.05, 3.05), (1.0, {"windows": [fox("Fox", 2), PAGE]}),
+           (1.1, {"windows": [HIDDEN, PAGE]}), (1.32, LETS_THROUGH)],
+          written(0.05, 0.95) + written(1.45, 3.05), 3.09, wants=False, cut=1,
+          now={"at": 3.09, "front": {"app": FOX, "name": "Fox"}, "left_out": ["Fox (private)"],
+               "how": "cut", "since": 1.1, "seen": None, "error": ""}),
+    story("where the filter does not leave it out within a second it is covered",
+          [browses(PAGE), *stream(0.05, 2.55), (1.0, {"windows": [HIDDEN, PAGE]})],
+          written(0.05, 0.95) + [[2.0, "plain"]], 2.59, wants=True,
+          now={"at": 2.59, "front": {"app": FOX, "name": "Fox"}, "left_out": ["Fox (private)"],
+               "how": "plain", "since": 1.0, "seen": 2.55, "error": ""}),
+    story("one that the filter lets through by mistake is covered as well, and wants another one",
+          [browses(HIDDEN, PAGE), (0.0, {"cut": [FOX], "keeps": {FOX: [1, 2]}}),
+           *stream(0.05, 1.55)], [[1.0, "plain"]], 1.59, wants=True),
+    story("and one that is left out later is not in a picture that is older than that",
+          [browses(HIDDEN, PAGE), (0.0, {"cut": [FOX], "keeps": {FOX: [1, 2]}}),
+           *stream(0.05, 2.05), (1.32, LETS_THROUGH)],
+          [[1.0, "plain"]] + written(1.45, 2.05), 2.09, wants=False),
+    story("a browser that has ended and is there again wants the filter once more",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH),
+           (1.0, {"running": [EDITOR], "windows": WORK}),
+           (2.0, {"running": [FOX, EDITOR]}), (2.5, {"windows": [HIDDEN, PAGE]})],
+          [[0.25, "single"]], 2.95, wants=True),
+    story("the next private window of the browser costs nothing",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), *stream(0.05, 2.05),
+           (1.0, {"windows": [fox("Fox", 3), HIDDEN, PAGE]}),
+           (1.1, {"windows": [fox("Bank \u2014 Private Browsing", 3), HIDDEN, PAGE]})],
+          written(0.15, 2.05), 2.09, wants=False),
+    story("the next ordinary one wants another filter",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), *stream(0.05, 2.05),
+           (1.0, {"windows": [fox("Letter", 3), HIDDEN, PAGE]})],
+          written(0.15, 2.05), 2.09, wants=True),
+    story("and none any more once the filter lets it through",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), *stream(0.05, 2.05),
+           (1.0, {"windows": [fox("Letter", 3), HIDDEN, PAGE]}),
+           (1.2, {"cut": [FOX], "keeps": {FOX: [1, 3]}})], written(0.15, 2.05), 2.09, wants=False),
+    story("a menu of the browser wants none",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), (1.0, {"windows": [
+              fox("", 3), HIDDEN, PAGE]})], [[0.25, "single"]], 2.0, wants=False),
+    story("after the last private window has gone the browser is left out half a second longer",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), (1.0, {"windows": [PAGE]})],
+          [[0.25, "single"]], 1.35, wants=False),
+    story("and then the filter is to let it through",
+          [browses(HIDDEN, PAGE), (0.0, LETS_THROUGH), (1.0, {"windows": [PAGE]})],
+          [[0.25, "single"]], 1.65, wants=True),
+    story("a browser of the list itself is left out as a whole, also from such a filter",
+          [browses(PAGE), (0.0, LETS_THROUGH), (1.0, {"list": {**WATCHED, "apps": [FOX]}})],
+          [[0.25, "single"], [1.0, "plain"]], 2.0, wants=True),
+    story("where private windows are recorded nothing waits for one",
+          [browses(PAGE, listed=LISTED), *stream(0.05, 1.95),
+           (1.0, {"windows": [fox("Fox", 2), PAGE]}), (1.2, {"windows": [HIDDEN, PAGE]})],
+          written(0.05, 1.95), 1.99, wants=False),
+    {**story("the sound of a browser is left out for no window of it",
+             [browses(HIDDEN, PAGE)], [], 0.95, wants=False, looks=1), "sound": True},
+]
+
+
 # -- stories: what gets into the log of the windows ----------------------------------------------
 
 TITLED = {**LISTED, "keep_titles": True}
@@ -359,6 +450,13 @@ LOGGED = [
             (3.0, {"windows": [window(BROWSER, WHOLE, front=True, title="My Pension")]})],
            None, 6.0),
      [(0, LETTER), (3, LEFT_OUT)]),
+    (story("a private window is not named, and a new one is noted once it has said what it is",
+           [begin({**WATCHED, "keep_titles": True}, [FOX], [{**PAGE, "front": True}]),
+            (3.0, {"windows": [fox("Fox", 2, front=True), PAGE]}),
+            (3.3, {"windows": [HIDDEN, PAGE]}), (3.5, LETS_THROUGH),
+            (6.0, {"windows": [fox("Fox", 3, front=True), PAGE]}),
+            (6.3, {"windows": [fox("Letter", 3, front=True), PAGE]})], None, 9.0),
+     [(0, (FOX, "Fox", "News")), (3.3, LEFT_OUT), (6.3, (FOX, "Fox", "Letter"))]),
     (story("where the look fails nothing is noted",
            [begin(TITLED, windows=WRITING), *stream(0.05, 9.05), (3.0, {"windows": None}),
             (5.0, {"windows": NEWS})], None, 9.09),
@@ -499,7 +597,7 @@ class TheHelperItself(unittest.TestCase):
     def test_its_state_says_that_it_knows_the_list(self):
         done = subprocess.run([self.program, "state"], capture_output=True, check=True,
                               stdin=subprocess.DEVNULL, timeout=60)
-        self.assertEqual(json.loads(done.stdout)["leaves_out"], 1)
+        self.assertEqual(json.loads(done.stdout)["leaves_out"], 2)
 
     def test_the_windows_of_this_mac_are_told_with_the_fields_of_a_window(self):
         done = subprocess.run([self.program, "windows"], capture_output=True,
@@ -582,7 +680,7 @@ class WithTheList(unittest.TestCase):
         program = Path(tmp.name, macos.BUNDLE, macos.PROGRAM)
         program.parent.mkdir(parents=True)
         program.touch()
-        self.answers = {"state": {"screen": True, "microphone": "granted", "leaves_out": 1},
+        self.answers = {"state": {"screen": True, "microphone": "granted", "leaves_out": 2},
                         "windows": [window(VAULT, [1, 2, 3, 4], front=True),
                                     window(EDITOR, WHOLE, solid=False, title="notes")]}
 
@@ -712,7 +810,8 @@ class TheRecorder(unittest.TestCase):
             self.assertIn("front", self.capture.feeder_command("video"))
 
     def test_what_is_left_out_is_promised_by_the_application_that_is_there(self):
-        for answer, how in (({**self.older, "leaves_out": 1}, "cut"), (self.older, "older"),
+        for answer, how in (({**self.older, "leaves_out": 2}, "cut"),
+                            ({**self.older, "leaves_out": 1}, "apps"), (self.older, "older"),
                             ({}, "older"), (["leaves_out"], "older"), (7, "older"),
                             (OSError("broken"), "older")):
             with self.subTest(answer):

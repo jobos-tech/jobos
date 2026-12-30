@@ -442,6 +442,24 @@ class PrivateWindows(Computer):
         self.assertIn("Private windows of Firefox are left out from now on. Those of every other "
                       "browser are recorded,", " ".join(self.says("private", "on").split()))
 
+    def test_an_older_helper_application_promises_none_and_says_what_to_do(self):
+        self.on_a_mac()
+        self.how = "apps"
+        older = " ".join(front.OLDER_PRIVATE.split())
+        for word in ("off", "on"):
+            self.assertEqual(" ".join(self.says("private", word).split()),
+                             f"Private windows are {word} the list. {older}")
+        self.assertIn(older, " ".join(self.says().split()))
+        self.assertNotIn("private windows  ", self.says())
+        self.assertEqual(json.loads(self.says("--json"))["browsers"], [])
+        there = [window("org.mozilla.firefox", "Firefox", (0, 0, 9, 9),
+                        "News \u2014 Private Browsing")]
+        with mock.patch.object(leave_out, "look", lambda dirs: (there, (1920, 1080))):
+            self.assertIn("(org.mozilla.firefox): can be seen\n", self.says("windows"))
+            self.how = "cut"
+            self.assertIn("(org.mozilla.firefox, private): can be seen and is left out\n",
+                          self.says("windows"))
+
     def test_where_nothing_is_left_out_nothing_is_promised(self):
         self.how = ""
         for word in ("on", "off"):

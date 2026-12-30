@@ -116,9 +116,17 @@ def _browsers() -> tuple[dict, ...]:
     return tuple(json.loads(held.read_text("utf-8"))["browsers"])
 
 
-def browsers() -> list[str]:
-    """The names of the browsers whose private windows are left out on this system."""
-    return sorted(one["name"] for one in _browsers() if SYSTEM in one)
+def browsers(how: str) -> list[str]:
+    """The names of the browsers whose private windows are left out on this system, where the
+    capture module answers `how`. A helper application that does not know them leaves none out."""
+    return [] if how == "apps" else sorted(one["name"] for one in _browsers() if SYSTEM in one)
+
+
+def whose(how: str) -> str:
+    """The same in the words of the list and of the icon's menu. Without the names, whoever uses
+    another browser would take it for a promise."""
+    names = browsers(how)
+    return f"of {front.named(names)}, and of no other browser" if names else ""
 
 
 def _merged(person: dict) -> List:

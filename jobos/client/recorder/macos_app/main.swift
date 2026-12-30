@@ -174,10 +174,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         SCShareableContent.getExcludingDesktopWindows(
             false, onScreenWindowsOnly: judge == nil) { content, error in
             guard let content else { self.refused(error) }
-            guard let (filter, out) = self.leavingOut(content) else {
+            guard let (filter, out, kept) = self.leavingOut(content) else {
                 fail("The main screen cannot be recorded.")
             }
-            self.judge?.cuts(Set(out.keys), since: -.infinity)
+            self.judge?.cuts(Set(out.keys), keeping: kept, since: -.infinity)
             let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
             do {
                 for output in outputs {
@@ -373,7 +373,8 @@ func microphoneState() -> String {
 }
 
 func state() -> [String: Any] {
-    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 1]
+    // 1 stands for the applications of the list alone, 2 for the private windows of browsers too.
+    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the

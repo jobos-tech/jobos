@@ -130,10 +130,12 @@ class Sentences(unittest.TestCase):
     def test_the_promise_is_made_where_something_is_left_out_and_nowhere_else(self):
         """What the capture module answers decides alone, also on a desktop that tells no other
         program its windows."""
-        for how, sound in (("plain", "sound"), ("cut", "sound_mac")):
+        for how, sound, more in (("plain", "sound", []), ("cut", "sound_mac", []),
+                                 ("apps", "sound_mac", [front.OLDER_PRIVATE])):
             for tells in (True, False):
                 self.assertEqual(front.sentences(how, tells), [
-                    front.PROMISE["picture"], front.PROMISE[sound], front.PROMISE["window"]])
+                    front.PROMISE["picture"], front.PROMISE[sound], front.PROMISE["window"],
+                    *more])
         self.assertEqual(front.sentences("", True), [front.NOT_YET])
         self.assertEqual(front.sentences("", False), [front.NO_WINDOWS])
 

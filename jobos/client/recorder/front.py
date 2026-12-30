@@ -453,8 +453,13 @@ OLDER = ("The helper application is older than this JobOS and leaves nothing out
          "`jobos client helper build` builds it anew.")
 """What is said on a Mac where the application that has the pictures does not know the list."""
 
-PROMISED = ("cut", "plain")
-"""The answers of a capture module by which something is left out."""
+OLDER_PRIVATE = ("The helper application is older than this JobOS and records the private windows "
+                 "of browsers. `jobos client helper build` builds it anew.")
+"""What is said besides where it knows the list, and not by what a private window is known."""
+
+PROMISED = ("cut", "apps", "plain")
+"""The answers of a capture module by which something is left out. "apps" is "cut" without the
+private windows of browsers."""
 
 
 def sentences(how: str, tells: bool) -> list[str]:
@@ -468,8 +473,8 @@ def sentences(how: str, tells: bool) -> list[str]:
         return [OLDER]
     if how in PROMISED:
         # Where the picture is cut, the system leaves out the application, with its sound.
-        return [PROMISE["picture"], PROMISE["sound_mac" if how == "cut" else "sound"],
-                PROMISE["window"]]
+        return [PROMISE["picture"], PROMISE["sound" if how == "plain" else "sound_mac"],
+                PROMISE["window"], *([OLDER_PRIVATE] if how == "apps" else [])]
     return [NOT_YET if tells else NO_WINDOWS]
 
 

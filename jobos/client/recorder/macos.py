@@ -318,11 +318,15 @@ class Capture(shared.Capture):
     @classmethod
     def leaves_out(cls, cfg):
         """How the helper application that is there leaves something out: "cut", because macOS takes
-        an application out of the picture and its sound out of the sound for it, and "older" where
-        it was built before it knew the list. Where there is none, the one that this JobOS builds
-        counts: nothing is recorded without one."""
+        an application out of the picture and its sound out of the sound for it, "apps" where it
+        was built before it knew the private windows of browsers, and "older" where it does not
+        know the list. Where there is none, the one that this JobOS builds counts: nothing is
+        recorded without one."""
         app = app_program(cfg)
-        return "older" if os.path.exists(app) and "leaves_out" not in state(app) else "cut"
+        if not os.path.exists(app):
+            return "cut"
+        known = state(app).get("leaves_out", 0)
+        return "older" if not known else "apps" if known == 1 else "cut"
 
     def login(self):
         return session_state()

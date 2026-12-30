@@ -366,9 +366,10 @@ class Capture:
         its windows out of the picture and its sound out of the sound, "plain" where a plain picture
         stands in the place of every one in which such a window can be seen, and "" where nothing is
         left out. On a Mac "older" stands for "" where the helper application that is there does not
-        know the list. Asked of the class, with the settings that a recorder would have. What a
-        person is told goes by this answer (`jobos.client.recorder.front.sentences`), so it promises
-        no more than the module does on this desktop at this moment."""
+        know the list, and "apps" for "cut" where it does not know private windows. Asked of the
+        class, with the settings that a recorder would have. What a person is told goes by this
+        answer (`jobos.client.recorder.front.sentences`), so it promises no more than the module
+        does on this desktop at this moment."""
         return ""
 
     @classmethod

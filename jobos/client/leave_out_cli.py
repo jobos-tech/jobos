@@ -114,34 +114,33 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
             "error": now.get("error") or "", "titles": found.titles, "private": found.private,
-            "browsers": leave_out.browsers(),
+            "browsers": leave_out.browsers(how),
             **{part: [asdict(one) for one in getattr(found, part)]
                for part in ("added", "brought", "taken_off")}}, indent=2))
         return 0
     if how:
         print("Left out of what this computer records:")
-        _print_the_list(found)
+        _print_the_list(found, how)
         _print(*_at_this_moment(now))
         print()
         _print(*said, NOTED[found.titles])
     else:
         _print(*said)
         print("\nOn the list for when it does:")
-        _print_the_list(found)
+        _print_the_list(found, how)
     print()
     _print("`jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes "
            "one off.")
     return 0
 
 
-def _print_the_list(found: leave_out.List) -> None:
+def _print_the_list(found: leave_out.List, how: str) -> None:
     for one in dict.fromkeys((one.name, one.since) for one in found.added):
         _print_entry(one[0], f"you put it on the list{_on(one[1])}")
     if found.brought:
         _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
-    if found.private:
-        _print_entry("private windows", f"of {front.named(leave_out.browsers())}, and of no other "
-                                        "browser")
+    if found.private and leave_out.browsers(how):
+        _print_entry("private windows", leave_out.whose(how))
     if found.taken_off:
         names = _names(found.taken_off)
         _print(f"{front.named(names)} {'is' if len(names) == 1 else 'are'} recorded, because you "
@@ -273,14 +272,15 @@ def _titles(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
-    out, of = args.out == "on", front.named(leave_out.browsers())
+    out, names = args.out == "on", leave_out.browsers(how)
     leave_out.leave_private_out(dirs, out)
-    if not how:
-        _print(f"Private windows are {'on' if out else 'off'} the list.", *said)
+    if not how or not names:
+        # The last sentence says why none is left out.
+        _print(f"Private windows are {'on' if out else 'off'} the list.", said[-1])
     elif out:
-        _print(f"Private windows of {of} are left out from now on. Those of every other browser "
-               "are recorded, because JobOS cannot tell them from ordinary ones here. `jobos "
-               "client leave-out private off` undoes this.")
+        _print(f"Private windows of {front.named(names)} are left out from now on. Those of every "
+               "other browser are recorded, because JobOS cannot tell them from ordinary ones "
+               "here. `jobos client leave-out private off` undoes this.")
     else:
         _print("Private windows are recorded from now on, like every other window. `jobos client "
                "leave-out private on` undoes this.")
@@ -296,6 +296,8 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         return _refused("JobOS cannot look at the windows here.", *([] if how else said))
     windows, screen = there
     listed = leave_out.in_force(leave_out.current(dirs))
+    if not leave_out.browsers(how):
+        listed["private"] = {}      # nobody goes by it there
     seen, left_out = front.seen(windows, screen), front.left_out(windows, screen, listed)
     print("The windows from front to back:" if windows else "No window is open.")
     for one in windows:

@@ -282,7 +282,9 @@ class InForce(Case):
                     {"name": "Fox", "mac": ["org.example.fox"], "ends": [" - Private"]},
                     {"name": "Cat", "windows": ["cat.exe"], "ends": [" [Private]"]})):
             self.put()
-            self.assertEqual(leave_out.browsers(), ["Cat", "Fox"])
+            self.assertEqual(leave_out.browsers("plain"), ["Cat", "Fox"])
+            self.assertEqual(leave_out.whose("plain"), "of Cat and Fox, and of no other browser")
+            self.assertEqual((leave_out.browsers("apps"), leave_out.whose("apps")), ([], ""))
         fox = {"ends": [" (Private)"], "first": [""]}
         self.assertEqual(self.in_force(), {
             "apps": ["keepassxc.exe", "signal.exe"], "titles": [], "keep_titles": True,
@@ -319,7 +321,7 @@ class InForce(Case):
                 leave_out.leave_private_out(self.dirs, True)
                 self.assertIn(app, self.in_force()["private"])
                 self.assertEqual(self.names("added"), ["Signal"])
-        self.assertEqual(leave_out.browsers(), ["Edge", "Firefox"])
+        self.assertEqual(leave_out.browsers("plain"), ["Edge", "Firefox"])
 
     def test_a_list_that_says_the_same_is_left_alone(self):
         """Whoever goes by it reads another file anew."""
@@ -544,8 +546,8 @@ class Asked(Case):
                 return answer
             return SimpleNamespace(leaves_out=leaves_out)
 
-        for answer, how in (("cut", "cut"), ("plain", "plain"), ("", ""), (None, ""), (True, ""),
-                            ("Plain", ""), (OSError("no answer"), "")):
+        for answer, how in (("cut", "cut"), ("apps", "apps"), ("plain", "plain"), ("", ""),
+                            (None, ""), (True, ""), ("Plain", ""), (OSError("no answer"), "")):
             with self.subTest(answer):
                 self.settings()
                 with self.built_in(Capture=answers(answer)):
@@ -553,7 +555,7 @@ class Asked(Case):
                 self.settings(capture="pattern")
                 with mock.patch.object(modules, "load", return_value=answers(answer)):
                     self.assertEqual(leave_out.how(self.dirs), how)
-        self.assertEqual(asked, ["auto", "pattern"] * 7)
+        self.assertEqual(asked, ["auto", "pattern"] * 8)
 
     def test_a_recorder_without_a_module_leaves_nothing_out(self):
         with self.built_in(Capture=SimpleNamespace(leaves_out=lambda _cfg: "plain")):
@@ -571,6 +573,7 @@ class Asked(Case):
     def test_a_person_is_told_what_is_so_on_this_desktop(self):
         for system, kind, how, capture, said in (
                 ("mac", None, "cut", "auto", front.sentences("cut", True)),
+                ("mac", None, "apps", "auto", front.sentences("apps", True)),
                 ("mac", None, "", "auto", [front.NOT_YET]),
                 ("windows", None, "", "auto", [front.NOT_YET]),
                 ("linux", "wayland", "", "auto", [front.NO_WINDOWS]),
