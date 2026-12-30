@@ -379,10 +379,10 @@ Of two times the server keeps nothing, and a stretch of them counts as taken all
 
 - the time around a stretch that a person [had deleted](#what-was-deleted-stays-deleted). It is
   whole periods, from the beginning of the first to 10 seconds past the end of the last one of which
-  a recording can hold a moment of the deleted stretch. Where this client [asked for the
-  deletion](#post-v1delete) itself and the stretch that it sends began after the deleted one, it is
-  the time of the recordings alone that went on the server. So before a client asks, it lets go of
-  each file of its log that goes over a recording which it removes;
+  a recording can hold a moment of the deleted stretch. What began after this client itself had
+  [asked for the deletion](#post-v1delete) is taken all the same: before a client asks, it ends each
+  recording that holds a moment of the deleted stretch, and the log that goes with it. The two
+  clocks can differ, so up to 10 seconds before that count as after it;
 - what is longer ago than the server keeps the words that it reads on the screens. It keeps them for
   good unless its owner has set a number of days.
 

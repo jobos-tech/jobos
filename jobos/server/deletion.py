@@ -235,22 +235,17 @@ def passed_over(store: Store, client: str) -> Callable[[float], list[tuple[int, 
     pairing `client` began it, the times of which nothing is taken of it: what lies `around` each
     stretch that a person had deleted of its computer.
 
-    Nothing in the records says which recordings of that time were turned away. So this can pass
-    over some minutes whose recordings stay. It does not where the computer itself asked for the
-    deletion and began the file after the stretch, because its recorder went on with new files.
-    Before a computer asks it lets go of each file of its log that goes over a recording which it
-    removes. So nothing but the time of what went here counts then: of that it may have had no copy
-    any more."""
+    Nothing in the records says which recordings of that time were turned away, and which ones the
+    computer itself has removed. So this can pass over some minutes whose recordings stay. It does
+    not for a file that was begun once the computer itself had asked for the deletion: that closes
+    its files before it asks, so the new ones have nothing of a recording that went. Its clock and
+    the one here can differ, so up to `ring.LATE_SECONDS` before that count as after it."""
     made, _ = _covering(store, store.client(client).job, client)
 
     def spans(begun: float) -> list[tuple[int, int]]:
-        found = []
-        for one in made:
-            if one["asked_by"] is not None and one["last"] <= begun:
-                found += [_held(*removed) for removed in one["removed"].values()]
-            else:
-                found.append(around(one["first"], one["last"]))
-        return found
+        return [around(one["first"], one["last"]) for one in made
+                if one["asked_by"] is None
+                or begun < max(one["last"], one["asked_at"] - ring.LATE_SECONDS)]
 
     return spans
 

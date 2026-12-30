@@ -1531,10 +1531,11 @@ computer.
 A log of these periods that comes after the deletion is passed over, by computer and not by pairing
 as for a delivery, and is answered like any other. Nothing in the records says which recordings of
 that time were turned away, so the log can lack some minutes whose recordings are there. It does not
-where the computer itself asked for the deletion and began the file after the stretch, because its
-recorder went on with new files. Before it asks it lets go of each file of its log that goes over a
-recording which it removes. So nothing but the time of the recordings that went on the server is
-passed over of such a file. A recording that is turned away takes the log of its time with it.
+where the computer itself asked for the deletion and began the file after that. By then it has ended
+each recording of the stretch, and the file of its log that goes with it, so a new one has nothing
+of them. A file that it began earlier can have something of them, and can be on its way while the
+computer asks. The two clocks can differ, so up to ten seconds before the request count as after it.
+A recording that is turned away takes the log of its time with it.
 
 `jobos server delete --app` deletes what was recorded while one application was in front
 (`jobos/server/front_delete.py`). It reads in the log when that was, and asks the running server for

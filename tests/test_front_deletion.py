@@ -247,38 +247,38 @@ class TheLogComesLate(Case):
         self.assertEqual((self.kept(anew), self.kept(other)),
                          ([], [(300, 500, S), (500, 602, M)]))
 
-    def test_what_a_computer_began_after_a_stretch_that_it_had_deleted_is_taken(self):
-        """Its recorder went on with new files. Before it asks it has removed the files of its log
-        that go over a recording which it removes. Of what the owner has deleted it knows nothing
-        then, and nothing says whether its recorder began a new file for the rest of a recording
-        that is turned away."""
-        for began, asks, kept in ((343, True, [(343, 400, S), (400, 602, M)]),
-                                  (338, True, [(338, 400, S), (400, 602, M)]),
-                                  (337, True, []), (343, False, [])):
-            with self.subTest(began=began, asks=asks):
-                client = self.paired(f"computer {began} {asks}")
-                if asks:
-                    self.asks(client, T0 + 218, T0 + 338)
-                else:
+    def test_what_a_computer_begins_once_it_has_asked_for_a_deletion_is_taken(self):
+        """It has closed its files by then, and its recorder goes on with new ones. Its clock and
+        the server's can differ by some seconds. Of what the owner has deleted it knows nothing."""
+        now = self.now
+        for began, asked, is_kept in ((343, 340, True), (338, 340, True), (337, 340, False),
+                                      (343, 353, True), (343, 354, False), (343, None, False)):
+            with self.subTest(began=began, asked=asked):
+                client = self.paired(f"computer {began} {asked}")
+                self.now = T0 + (asked or 340)
+                if asked is None:
                     self.delete(T0 + 218, T0 + 338, clients=[client.id])
+                else:
+                    self.asks(client, T0 + 218, T0 + 338)
+                self.now = now
                 self.post(self.log((began, SHEET), (400, MAIL), start=began, end=602),
                           client=client)
-                self.assertEqual(self.kept(client), kept)
+                self.assertEqual(self.kept(client),
+                                 [(began, 400, S), (400, 602, M)] if is_kept else [])
 
-    def test_but_nothing_of_the_time_of_a_recording_that_went_on_the_server(self):
-        """The computer can have no copy of it any more, and does not know how far it reached.
-        That is so for each of its pairings, and not for another computer."""
-        self.recorded((300, 449), (450, 599))
-        other = self.paired("desk")
-        self.recorded((300, 599), client=other)
+    def test_and_nothing_that_it_had_begun_before(self):
+        """Such a file can have the windows of a recording that went with the stretch. The computer
+        removes it, but it can be on its way by then. That is so for each of its pairings."""
+        now, self.now = self.now, T0 + 620
         self.asks(self.client, T0 + 310, T0 + 320)
-        self.asks(other, T0 + 310, T0 + 320)
+        self.now, file = now, self.log((400, SHEET), start=400, end=600)
+        self.post(file)
+        self.assertEqual(self.kept(), [])
         self.store.leave(self.client.id)
         self.now += 1
-        anew, file = self.paired(), self.log((400, SHEET), start=400, end=600)
-        for client, kept in ((anew, [(450, 600, S)]), (other, [])):
-            self.post(file, client=client)
-            self.assertEqual(self.kept(client), kept)
+        anew = self.paired()
+        self.post(file, client=anew)
+        self.assertEqual(self.kept(anew), [])
 
     def test_a_deletion_of_the_whole_job_covers_a_computer_that_is_paired_later(self):
         self.store.add_job("globex", "Globex")
@@ -301,53 +301,62 @@ class TheLogComesLate(Case):
     def test_in_whatever_order_all_of_it_comes_no_window_of_a_time_that_went_is_left(self):
         """Neither one of the stretch nor one that was in front in the time of a recording that the
         deletion took or that was turned away. A computer removes a recording by itself that the
-        server has not got: of its time a window is left where another picture stays. Before it
-        asks it has removed the files of its log that go over the stretch or over a recording that
-        it removes."""
-        rng = random.Random(11)
+        server has not got: of its time a window is left where another picture stays. It closes its
+        files before it asks, and of those that it begins afterward every window is taken."""
+        rng, now = random.Random(11), self.now
         turned_away = came_after = 0
-        for number in range(60):
-            client, asks = self.paired(f"computer {number}"), number % 4 == 1
+        for number in range(80):
+            client, asks = self.paired(f"computer {number}"), number % 2 == 1
             first = rng.randrange(900)
             last = first + rng.choice((1, 10, 100, 400))
-            events: list = [None]       # the deletion
+            asked = last + rng.choice((0, 3, 100, 250)) if asks else math.inf
+            goes_on = asked + rng.randrange(1, 5)
+
+            def files(period, begins, ends):
+                """What a file is that is closed when the computer asks: that one and the next."""
+                return [(begin, end) for begin, end in ((begins, min(ends, asked)),
+                                                        (max(begins, goes_on), ends))
+                        if begin < min(end, period + P)]
+
+            events: list = []
             for period in range(0, 900, P):
                 for track in (ring.VIDEO, ring.AUDIO):
                     start = period + rng.randrange(60)
-                    events.append((start, rng.choice((
-                        None, rng.randrange(start, period + P), period + P + rng.randrange(LATE))),
-                        track))
-                # The recorder can begin another file within a period and within a recording.
-                for begins, ends in pairwise((period, *sorted(rng.sample(
-                        range(period + 5, period + P), rng.choice((0, 0, 1, 2)))),
+                    ended = rng.choice((None, rng.randrange(start, period + P),
+                                        period + P + rng.randrange(LATE)))
+                    events += ([(start, None, track)] if ended is None and not asks else
+                               [(*file, track) for file in files(period, start,
+                                                                 ended or period + P)])
+                # The recorder can begin another file of the log within a recording.
+                for one in pairwise((period, *sorted(rng.sample(
+                        range(period + 5, period + P), rng.randrange(4))),
                         period + P + rng.randrange(5))):
-                    events.append(self.log(
+                    events += [self.log(
                         (begins, SHEET), *((at + rng.random(), rng.choice((MAIL, NOTES, OUT)))
                                            for at in range(begins + 20, ends - 1, 25)),
-                        start=begins, end=ends))
+                        start=begins, end=ends) for begins, ends in files(period, *one)]
             rng.shuffle(events)
-            if number % 3 == 0:
-                events.append(events.pop(events.index(None)))
-            # The seconds that went, those of recordings that never came, and those of the pictures
-            # that the server has in the end.
-            went, lost, stays = set(range(first, last)), set(), set()
-            # What the computer that asks takes out of its own log. It may have no copy any more of
-            # a recording that the server has.
-            here = went.union(*(self.seconds(event) for event in events[events.index(None):]
-                                if self.goes(event, first, last)))
+            early = [one for one in events if self.begun(one) < goes_on]
+            before = len(early) if number % 3 == 0 else rng.randrange(len(early))
+            late = [one for one in events if one not in early[:before]]
+            # The seconds that went, those of recordings that never came, those of the pictures
+            # that the server has in the end, and those that were noted once it was asked.
+            went, lost, stays, noted = set(range(first, last)), set(), set(), set()
             deleted = False
-            for event in events:
+            for event in (*early[:before], None, *late):
                 if event is None:
                     deleted = True
                     if asks:
+                        self.now = T0 + asked
                         self.asks(client, T0 + first, T0 + last)
+                        self.now = now
                     else:
                         self.delete(T0 + first, T0 + last, clients=[client.id])
                 elif isinstance(event, Stretch):
-                    time = range(int(event.first - T0), math.ceil(event.last - T0))
-                    if not (deleted and asks and here.intersection(time)):
-                        self.take(event, client=client)
-                        came_after += deleted and asks
+                    self.take(event, client=client)
+                    if self.begun(event) >= goes_on:
+                        noted |= set(range(int(event.first - T0), int(event.last - T0)))
+                        came_after += 1
                 else:
                     start, ended, track = event
                     goes, seconds = self.goes(event, first, last), self.seconds(event)
@@ -362,17 +371,22 @@ class TheLogComesLate(Case):
                         stays |= seconds
             left = {second for begins, ends, _ in self.kept(client)
                     for second in range(int(begins), math.ceil(ends))}
-            with self.subTest(number=number, first=first, last=last, asks=asks):
+            with self.subTest(number=number, first=first, last=last, asked=asked):
                 self.assertEqual(left & (went | lost - stays), set())
-                if events[-1] is None:
+                self.assertEqual(noted - left, set())
+                if not late:
                     self.assertEqual((stays - went) & set(range(900)) - left, set())
         self.assertGreater(turned_away, 10)
         self.assertGreater(came_after, 10)
 
+    def begun(self, event) -> float:
+        """The second after `T0` in which this recording or this file of the log began."""
+        return event.first - T0 if isinstance(event, Stretch) else event[0]
+
     def goes(self, event, first: int, last: int) -> bool:
-        """Whether this is a recording that may hold a moment of the stretch."""
-        return event is not None and not isinstance(event, Stretch) and ring.may_hold(
-            T0 + event[0], None if event[1] is None else T0 + event[1], T0 + first, T0 + last)
+        """Whether this recording may hold a moment of the stretch."""
+        return ring.may_hold(T0 + event[0], None if event[1] is None else T0 + event[1],
+                             T0 + first, T0 + last)
 
     def seconds(self, recording) -> set[int]:
         """Those that it may hold, counted from `T0`."""
@@ -383,6 +397,7 @@ class TheLogComesLate(Case):
         section = " ".join(protocol.requests()["POST /v1/front"].split())
         self.assertIn("from the beginning of the first to 10 seconds past the end of the last one "
                       "of which a recording can hold a moment of the deleted stretch", section)
+        self.assertIn(f"up to {ring.LATE_SECONDS} seconds before that count as after it", section)
         begins, ends = deletion.around(T0 + 450, T0 + 700)
         self.assertEqual((begins, ends), (T0 + 300, T0 + 900 + 10 + 1))
         self.assertTrue(ring.may_hold(begins, None, T0 + 450, T0 + 700))
