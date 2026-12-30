@@ -15,6 +15,7 @@ setup and those commands cannot come to differ.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import math
 import os
@@ -55,15 +56,17 @@ reaches the server within about a minute and a half of that: once the recorder h
 its next file, or once the closed one has been still for a minute, the upload loop sends it
 on its next look at the ring. Two minutes cover that with room to spare.
 
-The setup names two ends before it waits for the first recording, because a recorder whose
-first picture comes after the first of them closes its first recording at the second. The
-wait lasts until this long after the second, by the clock. Measured from its beginning it
-would run out before that recording has arrived whenever it began early in a period."""
+Where the short first film has not come, the setup names two ends and waits on, because a
+recorder whose first picture comes after the first of them closes its first recording at the
+second. The wait lasts until this long after the second, by the clock. Measured from its
+beginning it would run out before that recording has arrived whenever it began early in a
+period."""
 
 ON_ITS_WAY_SECONDS = 30
-"""For how long after the end of a period the wait for the first recording says that the
-recording of that period is on its way to the server. After that it counts down to the next
-end."""
+"""For how long after its end the wait for the first recording says that one is on its way to
+the server: the short first film, and after that the recording of a period. Then it counts
+down to the next end of a period. The film needs three to eight seconds of it on a usual
+computer."""
 
 ASKED_EVERY_SECONDS = 10
 """How often the wait for the first recording asks the server whether it still answers. The wait
@@ -203,6 +206,12 @@ class Starter:
         except autostart.Failed as error:
             raise Failed(str(error)) from None
 
+    def icon_shown(self) -> bool:
+        """Whether the person sees JobOS's icon: it runs, and the desktop has a place for it."""
+        icon = importlib.import_module("jobos.client.icon")
+        dirs = paths.dirs()
+        return icon.runs(dirs) and icon.told(dirs).get("place") is not False
+
     def installed(self, role: str) -> bool:
         """Whether the entry that starts `role` at login is installed. A system that cannot
         be asked reads as one without the entry."""
@@ -285,9 +294,28 @@ class Terminal:
         sys.stdout.flush()
         self._progress = len(text)
 
+    @staticmethod
+    def _forget_what_was_typed() -> None:
+        """Drop what was typed before the question that comes now. It answers none: an Enter while
+        the first recording is waited for would open the browser, and a second one would let an
+        agent read the recordings."""
+        if sys.stdin is None or not sys.stdin.isatty():
+            return
+        if os.name == "nt":
+            import msvcrt
+
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+            return
+        import termios
+
+        with contextlib.suppress(OSError, ValueError, termios.error):
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+
     def choose(self, question: str, choices: list[str], default: int = 0) -> int:
         """Ask `question` and return the index of the choice that was taken. Enter takes the
         one at `default`."""
+        self._forget_what_was_typed()
         self.say()
         self.say(question)
         for number, choice in enumerate(choices, 1):
@@ -304,6 +332,7 @@ class Terminal:
     def line(self, question: str) -> str:
         """Ask `question` and return the line that is typed behind it, without the blanks
         around it."""
+        self._forget_what_was_typed()
         self.say()
         *above, last = self._rows(question)
         for row in above:
@@ -375,11 +404,12 @@ def _shown(seconds: float, form: str) -> str:
     return time.strftime(form, time.localtime(seconds))
 
 
-def _recorded_time(start: int) -> str:
+def _recorded_time(start: int, ended: int | None = None) -> str:
     """A time of day at which the recording that began at `start` has a picture: its first whole
-    minute, or the second at which it began where it ends before one."""
+    minute, or the second at which it began where it ends before one. `ended` is what the server
+    knows of its end, and without that it is the end of its period."""
     minute = math.ceil(start / 60) * 60
-    return (_shown(minute, "%H:%M") if minute < ring.period_end(start)
+    return (_shown(minute, "%H:%M") if minute < (ended or ring.period_end(start))
             else _shown(start, "%H:%M:%S"))
 
 
@@ -393,12 +423,19 @@ def _browser_has_a_window(system: str) -> bool:
     return not os.environ.get("SSH_CONNECTION")
 
 
+def _first_film(left: float) -> str:
+    """What the wait for the short first film says `left` seconds before its end, and after it."""
+    return (f"The first recording is closed in {math.ceil(left)} s." if left > 0 else
+            "The first recording is on its way to the server.")
+
+
 def _waiting(now: float) -> str:
-    """What the wait for the first recording says at the moment `now`, which is no more than
-    the clock tells. A recording is closed at every end of a period. Whether this computer
-    made one in a period is not known here before it has arrived, so nothing is said of the
-    first recording: for half a minute after an end, that the recording of that period is on
-    its way if there is one, and otherwise how long it is to the next end.
+    """What the wait for the first recording says at the moment `now` where the short film has
+    not come (`_first_film`), which is no more than the clock tells. A recording is closed at
+    every end of a period. Whether this computer made one in a period is not known here before it
+    has arrived, so nothing is said of the first recording: for half a minute after an end, that
+    the recording of that period is on its way if there is one, and otherwise how long it is to
+    the next end.
 
     The line is replaced every second, so it has to fit into one row of the terminal
     (`Terminal.progress`). Neither sentence is longer than 79 characters at any time of day,
@@ -455,7 +492,9 @@ class Setup:
         self.new_job: str | None = None     # its name, if the server does not have it yet
         self.words_work: Install | None = None     # fetches what reads the words
         self.words_left: tuple[str, str] | None = None      # the command for them, for the end
-        self.shown: int | None = None       # when the recording began of which a picture was shown
+        self.first_picture = 0.0            # when the recorder was seen to have one
+        # When the recording began of which a picture was shown, and its end, where that is known.
+        self.shown: tuple[int, int | None] | None = None
         self.readers: list[str] = []        # the agents that can look into the recordings now
         self.signed_in = True               # False where the setup knows that Hermes is not
 
@@ -829,11 +868,13 @@ class Setup:
         if not records(self.status(), self.clock(), self.held(), self.paused()):
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
+            self.ask_for_a_first_film()
             asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
                 status, now = self.status(), self.clock()
                 if records(status, now, self.held(), self.paused()):
+                    self.first_picture = now
                     break
                 if not asked and _gate(status) == "consent_needed":
                     asked = True
@@ -855,6 +896,26 @@ class Setup:
             self.terminal.say("`jobos client status` says later how it stands, and `jobos "
                               "client check` whether something that it needs is missing.")
         return recording
+
+    def ask_for_a_first_film(self) -> None:
+        """Have the recorder that runs now close its first film after twenty seconds, so that the
+        person sees their screen from it soon (`first_recording`), or finds it on the page of a
+        server on another computer. They pass while the setup says what the recorder does and asks
+        about the words. A recorder whose settings cannot be read records nothing."""
+        from jobos.client.recorder import supervisor
+
+        with contextlib.suppress(OSError, ValueError):
+            supervisor.ask_for_a_first_film(supervisor.load_config(supervisor.settings_path()),
+                                            self.clock())
+
+    def first_ends(self) -> float:
+        """When the recorder closes that film, which is counted from its first picture. Close to
+        the end of a period it leaves it to that (`supervisor.Ring.first_film`)."""
+        from jobos.client.recorder import supervisor
+
+        ends = self.first_picture + supervisor.FIRST_SECONDS
+        closes = ring.period_end(int(self.first_picture))
+        return closes if closes - ends <= supervisor.NEAR_A_CUT_SECONDS else ends
 
     def icon(self) -> None:
         """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.
@@ -956,9 +1017,9 @@ class Setup:
 
     def ask_for_words(self, local: bool) -> None:
         """After step 9: whether the words on the screens and in calls shall be read, which needs
-        what `jobos words install` brings. It is asked here because the first recording is waited
-        for next: in those minutes the computer fetches it, and nobody waits for it a second time.
-        Before the recorder ran it would have kept the first recording waiting.
+        what `jobos words install` brings. It is asked here because the computer fetches it while
+        the setup goes on: the first recording is waited for next, and questions follow. Before
+        the recorder ran it would have kept the first recording waiting.
 
         It is not asked where the server is another computer, because the words are read there, nor
         where nothing is missing, where the command could not install it, or where the disk has too
@@ -1043,8 +1104,14 @@ class Setup:
         left in this computer's ring is delivered under the new one: neither shows that this
         setup records.
 
-        The recorder may have begun its first recording before the next end of a period or,
-        on a slow computer, after it. So two ends are named before the wait, which lasts
+        The recorder was asked to close its first film after twenty seconds
+        (`ask_for_a_first_film`), which are counted down here from the first picture on
+        (`_first_film`). Often they are over by now, and the film is there: then nothing is
+        said of a wait. It has `ON_ITS_WAY_SECONDS` to arrive.
+
+        Where it does not, as from a recorder of an older JobOS or on a slow computer, the
+        end of a period is waited for. The recorder may have begun its first recording before
+        the next one or after it. So two ends are named before that wait, which lasts
         until a recording that was closed at the second of them has had the time to arrive
         (`DELIVERY_SECONDS`), and the sentence that ends a wait in which none arrived names
         that moment. The wait itself says what `_waiting` gives for the moment. How the
@@ -1053,35 +1120,47 @@ class Setup:
 
         No recording arrives at a server that has ended. So the wait ends too once the server
         does not answer (`gone`)."""
-        closes = ring.period_end(int(self.clock()))
-        second = closes + ring.PERIOD
-        until = second + DELIVERY_SECONDS
         later = (f"Once a recording has arrived, `jobos server frame {self.slug}` saves a "
                  "picture of the screen as it was recorded.")
-        self.terminal.say(f"A recording is closed and delivered every {ring.PERIOD // 60} "
-                          "minutes on the clock. The first one arrives shortly after "
-                          f"{_shown(closes, '%H:%M')} or after {_shown(second, '%H:%M')}.")
+        short, minutes = "JobOS makes a short first recording now", ring.PERIOD // 60
         if not self.wait:
+            self.terminal.say(f"{short}, and closes one every {minutes} minutes on the clock "
+                              "after that.")
             self.terminal.say(later)
             return
-        self.terminal.say("Ctrl-C ends the waiting, and the recorder goes on.")
+        ends, closes = self.first_ends(), ring.period_end(int(self.clock()))
+        second = closes + ring.PERIOD
+        waits = ((f"{short}, to show you your screen as it is recorded.",
+                  ends + ON_ITS_WAY_SECONDS, lambda now: _first_film(ends - now)),
+                 (f"A recording is closed and delivered every {minutes} minutes on the clock. The "
+                  f"first one arrives shortly after {_shown(closes, '%H:%M')} or after "
+                  f"{_shown(second, '%H:%M')}.", second + DELIVERY_SECONDS, _waiting))
         store = Store(run.store_path(self.dirs))
-        asked = self.clock()
+        asked, how = self.clock(), "Ctrl-C ends the waiting, and the recorder goes on."
+
+        def arrived() -> list[dict]:
+            return [segment for segment in store.segments(self.slug, track=ring.VIDEO)
+                    if segment["client"] == self.known.client and segment["start"] >= self.began]
+
         try:
             try:
-                while True:
-                    mine = [segment for segment in store.segments(self.slug, track=ring.VIDEO)
-                            if segment["client"] == self.known.client
-                            and segment["start"] >= self.began]
+                mine = arrived()
+                for said, until, row in waits:
                     if mine or self.clock() >= until:
-                        break
-                    if self.clock() - asked >= ASKED_EVERY_SECONDS:
-                        asked = self.clock()
-                        if not self.answers():
-                            self.gone()
-                            return
-                    self.terminal.progress(self.words_behind(_waiting(self.clock())))
-                    self.sleep(1)
+                        continue
+                    self.terminal.say(said)
+                    if how:
+                        self.terminal.say(how)
+                        how = ""
+                    while not mine and self.clock() < until:
+                        if self.clock() - asked >= ASKED_EVERY_SECONDS:
+                            asked = self.clock()
+                            if not self.answers():
+                                self.gone()
+                                return
+                        self.terminal.progress(self.words_behind(row(self.clock())))
+                        self.sleep(1)
+                        mine = arrived()
             except KeyboardInterrupt:
                 self.terminal.say("The waiting has ended. The recorder goes on recording.")
                 self.terminal.say(later)
@@ -1103,7 +1182,7 @@ class Setup:
                 return
         finally:
             store.close()
-        self.shown = start
+        self.shown = start, mine[0]["ended"]
         taken = f"This is your screen as it was recorded at {_shown(start, '%H:%M:%S')}"
         if self.looked_at(start, taken):
             return
@@ -1359,6 +1438,9 @@ class Setup:
         width = max(len(command) for command, _ in commands)
         for command, use in commands:
             self.terminal.say(f"  {command:{width}}  {use}")
+        if local and self.starter.icon_shown():
+            self.terminal.say("The page opens from JobOS's icon as well: click on it and choose "
+                              "\"Open the page of today\".")
         if not local:
             self.terminal.say(f"On the server, `jobos server timeline {slug}` shows when the "
                               "job was recorded, and `jobos server page` shows the recordings "
@@ -1386,7 +1468,7 @@ class Setup:
         when = f"Once {' and '.join(first)}," if first else "Now"
         questions = ["What did I do in the last hour?", "What was said in my last call?"]
         if self.shown is not None:
-            questions.append(f"What stood on my screen at {_recorded_time(self.shown)}?")
+            questions.append(f"What stood on my screen at {_recorded_time(*self.shown)}?")
         self.terminal.say()
         self.terminal.say(f"{when} you can ask {self.where_to_ask()}, for example:")
         for question in questions:

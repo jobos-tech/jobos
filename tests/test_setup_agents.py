@@ -43,7 +43,7 @@ class Case(test_setup.Computer):
 
         def first_recording(flow):
             print(SHOWN)
-            flow.shown = self.shown
+            flow.shown = self.shown and (self.shown, None)      # its end is not known
 
         for patch in (
                 mock.patch.dict(os.environ, {

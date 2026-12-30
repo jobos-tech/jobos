@@ -29,6 +29,11 @@ class Starts(stand_ins.Starts):
             raise self.refuses["icon"]
         return "The icon is there, says the stand-in."
 
+    shown = False
+
+    def icon_shown(self):
+        return self.shown
+
 
 class TheSetup(stand_ins.Computer):
     def setUp(self):
@@ -38,6 +43,18 @@ class TheSetup(stand_ins.Computer):
     def recorder_ends(self):
         self.recorder_says = None
         (pairing.ring_dir(self.dirs) / "status.json").unlink()
+
+    def test_the_last_lines_name_it_as_the_way_to_the_page_where_it_can_be_seen(self):
+        """For somebody who uses no terminal. A desktop can have no place for it."""
+        self.starts.shown = True
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertInOrder(out, [
+            "  jobos server page --open", "\nThe page opens from JobOS's icon as well: click on it "
+            "and choose \"Open the page of today\".\n"])
+
+    def test_and_not_where_it_cannot(self):
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertNotIn("Open the page of today", out)
 
     def test_the_icon_comes_once_the_recorder_runs(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
@@ -116,6 +133,14 @@ class TheStarter(unittest.TestCase):
                 mock.patch.object(autostart, "on", lambda role: "It is switched off."), \
                 mock.patch.object(icon, "_stands", lambda: False):
             self.assertEqual(setup.Starter().icon(), "It is switched off.")
+
+    def test_the_person_sees_one_that_runs_and_has_a_place(self):
+        for runs, told, shown in ((True, {"place": True}, True), (True, {}, True),
+                                  (True, {"place": False}, False), (False, {"place": True}, False)):
+            with self.subTest(runs=runs, told=told), \
+                    mock.patch.object(icon, "runs", lambda dirs, runs=runs: runs), \
+                    mock.patch.object(icon, "told", lambda dirs, told=told: told):
+                self.assertIs(setup.Starter().icon_shown(), shown)
 
     def test_a_system_without_an_icon_has_nothing_to_say(self):
         with mock.patch.object(icon, "has_face", lambda: False), \

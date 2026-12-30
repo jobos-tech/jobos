@@ -41,6 +41,7 @@ import importlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -124,6 +125,13 @@ and a recording has one every `gop_seconds`. Every packet of the sound is a key 
 file of the sound that is begun within this time after a boundary is ended at once, and the next
 file has its name and replaces it: what it held of the sound, less than a tenth of a second, is in
 no file."""
+
+FIRST_SECONDS = 20
+"""How long the film is that `jobos setup` asks for, to show the person their screen from it
+(`Ring.first_film`)."""
+
+FIRST_ASKED_SECONDS = 600
+"""How long such a request waits for a film. Whoever made it is no longer there after that."""
 
 BEGINS_SECONDS = 3
 """How long the old programs of a writer go on at a change of files while the next ones have not
@@ -797,6 +805,20 @@ def person_paused(cfg: dict) -> bool:
         return False
 
 
+def first_request(cfg: dict) -> Path:
+    return Path(cfg["state_dir"], "first-film.request")
+
+
+def ask_for_a_first_film(cfg: dict, at: float) -> None:
+    """Have the recorder with these settings close its film once it has `FIRST_SECONDS`, and not at
+    the end of its period. `jobos setup` asks for it, and nothing else.
+
+    The request is a file, as the one for a pass is (`run.ask_for_a_pass`), with a word made for it
+    and the moment `at`. A request that cannot be written is done without."""
+    with contextlib.suppress(OSError):
+        files.write_json(first_request(cfg), {"id": secrets.token_hex(8), "at": at})
+
+
 class Writer:
     """One track's writer: an ffmpeg process, and its feeder where it has one.
 
@@ -831,7 +853,8 @@ class Writer:
         # although the present one is not over: the capture module asks for it here.
         self.renew = False
         # The same for a new file alone. The recorder asks for it where the others in a call have
-        # fallen silent (`Ring.listen`), and a feeder that can go on does.
+        # fallen silent (`Ring.listen`) and for the first film (`Ring.first_film`), and a feeder
+        # that can go on does.
         self.cut = False
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
@@ -1448,6 +1471,11 @@ class Ring:
         self.calls = Calls()
         self.looked_at = 0.0                # when the module was last asked who uses the sound
         self.sound: str | None = None       # the last file of the sound that was begun
+        # The request for a first film that waits: its word, the film that is to be closed once
+        # that has a picture, and since when it has one (`first_film`).
+        self.first: tuple[str, str | None, float] = ("", None, 0.0)
+        self.first_done = ""                # the word of the last one that waits no longer
+        self.first_closed: str | None = None        # its film, which nobody has sent yet (`ask`)
 
     def place(self) -> str:
         """The directory for the lock and the status at this moment, which is where
@@ -1846,25 +1874,77 @@ class Ring:
         """Have the uploader look for a file of the sound that is closed. It takes one for finished
         when the next one is there and the status, which has just been written, names that as the
         open one (`jobos.ring.closed`)."""
-        name = status["writing"][ring.AUDIO]
-        if name and name != self.sound and os.path.exists(os.path.join(self.cfg["root"], name)):
-            if self.sound:
-                self.wake()
-            self.sound = name
+        begun = {prefix: name for prefix, name in status["writing"].items()
+                 if name and os.path.exists(os.path.join(self.cfg["root"], name))}
+        name, film, sends = begun.get(ring.AUDIO), begun.get(ring.VIDEO), False
+        if name and name != self.sound:
+            sends, self.sound = bool(self.sound), name
+        if self.first_closed and film and film != self.first_closed:
+            sends, self.first_closed = True, None
+        if sends:
+            self.wake()
+
+    def first_film(self) -> bool:
+        """Follow a request for a first film (`ask_for_a_first_film`): once the film that runs has
+        `FIRST_SECONDS`, both writers are to begin a new file. Returns whether they are, which is
+        for the next pass to do.
+
+        The seconds count from the first picture where that came after the request, and otherwise
+        from the second in the name of the film. What closes the film before that has done what was
+        asked for: a pause, or the end of its period. Close to that end the film is left to it,
+        because files that ffmpeg names could get one name there (`Writer.may_overlap`).
+
+        The request goes with the film, and one that is too old goes without. Where it cannot be
+        removed it is known by its word."""
+        path = first_request(self.cfg)
+        try:
+            asked = files.read_json(path)
+        except OSError:
+            return False
+        word, at = (asked.get("id"), asked.get("at")) if isinstance(asked, dict) else (None, None)
+        if not isinstance(word, str) or not isinstance(at, (int, float)) or word == self.first_done:
+            return False
+        writer, listing, t = self.writers[0], self.listing(), now()
+        name, began = writer.writing(listing), writer.began(listing)
+        new = self.first[0] != word
+        film, since = (None, 0.0) if new else self.first[1:]
+        if film is None and any(size for found, size, _mtime in listing.segments(writer.prefix)
+                                if os.path.basename(found) == name):
+            film, since = name, began if new else t
+        self.first = word, film, since
+        closed, old = film is not None and film != name, not 0 <= t - at <= FIRST_ASKED_SECONDS
+        if not (closed or old):
+            period = self.cfg["segment_seconds"]
+            if (film is None or t - since < FIRST_SECONDS
+                    or (began // period + 1) * period - t <= NEAR_A_CUT_SECONDS):
+                return False
+        self.first_done = word
+        with contextlib.suppress(OSError):
+            files.remove(path)
+        if old:
+            return False
+        self.first_closed = film
+        if not closed:
+            log(self.logfh, "a new file of each, because the setup waits for the first one")
+            for writer in self.writers:
+                # The sound can have begun its file a moment ago, whose name the next one would get.
+                writer.cut = (writer.began(listing) or t) < int(t)
+        return not closed
 
     def rest(self, seconds: float) -> None:
         """Wait for the next pass, or until the process is told to end, and look in the meantime who
         uses the sound (`look`). The next pass comes as soon as a call is over. While the sound's
         writer has not begun its file, it comes as soon as it has, so that the file before it is
         sent soon (`ask`). And it comes as soon as the person has paused what is recorded or has
-        written the settings anew: the menu and the commands tell them at once what is recorded."""
+        written the settings anew: the menu and the commands tell them at once what is recorded.
+        The end of the first film comes in time as well (`first_film`)."""
         sound = self.writers[1]
         awaited = sound.alive() and not sound.begun()
         for _ in range(int(seconds * 4)):
             if self.stop_flag or awaited and sound.begun() or self.look():
                 return
             time.sleep(0.25)
-            if self.signal_text and (self.stopped_since() or self.settings
+            if self.signal_text and (self.stopped_since() or self.first_film() or self.settings
                                      and _written(self.settings) != self.settings_met):
                 return
 

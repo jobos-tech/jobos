@@ -174,7 +174,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced("(?:paired|paused)", Class.WORKING),
         _replaced(r"(?:recorded-for|recorder-ring|uploaded|unanswered|untaken)\.json",
                   Class.WORKING),
-        _replaced(r"deliver-now\.request", Class.WORKING),
+        _replaced(r"(?:deliver-now|first-film)\.request", Class.WORKING),
         _replaced(r"reader-status\.json", Class.WORKING),
         _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
         _replaced(r"(?:capture|several-screens)\.json", Class.WORKING),

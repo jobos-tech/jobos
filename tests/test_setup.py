@@ -197,6 +197,9 @@ class Starts:
         """This computer has none. One that has is in `tests/test_icon_setup.py`."""
         return ""
 
+    def icon_shown(self):
+        return False
+
 
 class Computer(unittest.TestCase):
     """This computer: a temporary JOBOS_HOME, a port for its server, and stand-ins for all
@@ -483,8 +486,10 @@ class OnOneComputer(Computer):
         self.assertIn("This is your screen as it was recorded at "
                       f"{clock_time(NOW + 3, '%H:%M:%S')}: {picture}", out)
         self.assertEqual(self.clock.now, NOW + 200, "the waiting ends when the file is there")
+        # No short first film comes, for which it waits fifty seconds before that
+        # (`tests/test_setup_first_minute.py`).
         said = self.person.progressed
-        self.assertEqual(said[0], "The next recording is closed in 3 min 13 s.")
+        self.assertEqual(said[50], "The next recording is closed in 2 min 23 s.")
         self.assertEqual(said[192], "The next recording is closed in 0 min 01 s.")
         # The period has ended. Whether this computer made a recording in it is not known
         # before the recording is there.
@@ -513,7 +518,7 @@ class OnOneComputer(Computer):
         def closes_in(minutes, seconds):
             return f"The next recording is closed in {minutes} min {seconds:02d} s."
 
-        self.assertEqual(said[0], closes_in(3, 13))
+        self.assertEqual(said[50], closes_in(2, 23), "after the wait for a short first film")
         self.assertEqual(said[192], closes_in(0, 1))
         self.assertEqual(said[193:223], [closed_at(first)] * 30, "for half a minute")
         self.assertEqual(said[223:493], [closes_in(left // 60, left % 60)
@@ -730,9 +735,8 @@ class OnOneComputer(Computer):
         self.assertEqual(self.clock.now, NOW)
         self.assertEqual(self.person.progressed, [])
         self.assertInOrder(out, [
-            f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')} or after "
-            f"{clock_time(T0 + 600, '%H:%M')}.",
-            "`jobos server frame acme-ltd`", "jobos client status"])
+            "JobOS makes a short first recording now, and closes one every 5 minutes on the clock "
+            "after that.", "`jobos server frame acme-ltd`", "jobos client status"])
 
     def test_without_autostart_the_two_commands_are_named_and_waited_for(self):
         # A person needs longer to start a program than the system does: more than a minute.
@@ -1592,6 +1596,41 @@ class TheTerminal(unittest.TestCase):
             self.assertEqual(setup.Terminal().line("Its name:"), "Acme Ltd")
         self.assertEqual(self.prompts, ["Its name: "])
         self.assertEqual(out.getvalue(), "\n", "a blank line sets the question apart")
+
+    @unittest.skipUnless(os.name == "posix", "a terminal of POSIX")
+    def test_what_was_typed_before_a_question_is_there_answers_none(self):
+        """As an Enter, or two of them, while the first recording is waited for."""
+        import pty
+
+        screen, keys = pty.openpty()
+        self.addCleanup(os.close, screen)
+        with open(keys, encoding="utf-8") as typed, mock.patch.object(sys, "stdin", typed), \
+                contextlib.redirect_stdout(io.StringIO()):
+
+            def read(_prompt=""):
+                os.write(screen, b"2\n")
+                return typed.readline()
+
+            terminal = setup.Terminal()
+            for asks in (lambda: terminal.choose("Which one?", ["The first.", "The second."]),
+                         lambda: terminal.line("Its number:")):
+                os.write(screen, b"\n\n1")
+                with mock.patch("builtins.input", read):
+                    self.assertIn(asks(), (1, "2"))
+
+    def test_the_same_on_windows(self):
+        waiting = ["\r", "\r", "1"]
+        console = types.SimpleNamespace(kbhit=lambda: bool(waiting), getwch=lambda: waiting.pop(0))
+        with mock.patch.dict(sys.modules, {"msvcrt": console}), \
+                mock.patch.object(setup.os, "name", "nt"), mock.patch.object(sys, "stdin", Tty()):
+            setup.Terminal()._forget_what_was_typed()
+        self.assertEqual(waiting, [])
+
+    def test_an_input_that_is_no_terminal_or_does_not_answer_ends_nothing(self):
+        for stdin in (None, io.StringIO("1\n"), Tty("1\n")):
+            with self.subTest(stdin), mock.patch.object(sys, "stdin", stdin):
+                setup.Terminal()._forget_what_was_typed()
+                self.assertEqual(stdin and stdin.read(), stdin and "1\n")
 
     def test_only_a_terminal_can_be_asked(self):
         for stdin, asked in ((Tty(), True), (io.StringIO(), False), (None, False)):
