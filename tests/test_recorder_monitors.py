@@ -125,6 +125,20 @@ class PipeWire(unittest.TestCase):
         self.assertEqual(self.says(self.node("kwin-screencast-DP-3")), "DP-3")
         self.assertEqual(self.says(self.node("kwin-screencast-0,0 3048x1029")), "0,0 3048x1029")
 
+    def test_another_object_that_has_the_number_as_its_serial_one_is_not_the_stream(self):
+        """`pw-dump` prints that as well. After a login the two kinds of numbers lie close
+        together."""
+        client = {"id": 41, "type": "PipeWire:Interface:Client",
+                  "info": {"props": {"object.serial": 46, "application.name": "a player"}}}
+        other = {"id": 44, "info": {"props": {"object.serial": 46,
+                                              "media.name": "kwin-screencast-HDMI-A-1"}}}
+        [stream] = json.loads(self.node("kwin-screencast-DP-3"))
+        for one in client, other:
+            for printed in [one, stream], [stream, one]:
+                with self.subTest(printed):
+                    self.assertEqual(self.says(json.dumps(printed)), "DP-3")
+            self.assertIsNone(self.says(json.dumps([one])))
+
     def test_any_other_answer_tells_nothing(self):
         for printed in ("", "[]", "{}", "[{}]", '[{"info": null}]', '[{"info": {"props": {}}}]',
                         "no JSON", self.node("a camera"), self.node(None),

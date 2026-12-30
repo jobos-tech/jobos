@@ -55,7 +55,9 @@ def shown(node: int) -> str | None:
     try:
         done = subprocess.run(["pw-dump", str(node)], capture_output=True, encoding="utf-8",
                               errors="replace", stdin=subprocess.DEVNULL, timeout=ASK_SECONDS)
-        name = json.loads(done.stdout)[0]["info"]["props"]["media.name"]
+        # What has this as its serial number is printed too, and can stand in front of the stream.
+        [name] = [one["info"]["props"]["media.name"] for one in json.loads(done.stdout)
+                  if one["id"] == node]
         return name.removeprefix(STREAM) or None if name.startswith(STREAM) else None
     except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError,
             AttributeError):
