@@ -76,7 +76,8 @@ class Answers(Case):
     def test_the_question_is_given_on_the_standard_input_and_stands_in_no_command_line(self):
         self.answered('tell "$(id)" `id` \u00e9\n--toolsets terminal')
         [call] = self.calls()
-        self.assertEqual(call["said"], 'tell "$(id)" `id` \u00e9\n--toolsets terminal')
+        self.assertEqual(call["said"],
+                         asking.BEFORE + 'tell "$(id)" `id` \u00e9\n--toolsets terminal')
         self.assertEqual(call["words"], [
             "-p", "default", "chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
             ",".join(evening.TOOLSETS)])
@@ -108,6 +109,17 @@ class Answers(Case):
         self.answered("tell a")
         [call] = self.calls()
         self.assertEqual((call["words"][:2], call["home"]), (["-p", "work"], str(self.home)))
+
+    def test_nothing_that_is_typed_is_a_command_of_hermes(self):
+        """Hermes runs a text that begins with `/` as one of its commands and asks no model. Where
+        the person's settings have a quick command of that name, it runs in a shell."""
+        self.assertRegex(asking.BEFORE, r"^[A-Z][A-Za-z' ]+: $")
+        for typed in ("/ping", "  /ping now", "\n/ping", "!ping", "/", "/ping\n/ping"):
+            with self.subTest(typed=typed):
+                self.ask(typed)
+                self.assertEqual(self.over()["question"], typed.strip(), "the page shows no more")
+                self.assertEqual(self.calls()[-1]["said"], asking.BEFORE + typed.strip())
+        self.assertFalse((self.place / "ran").exists())
 
     def test_a_second_question_goes_on_in_the_same_chat(self):
         """Hermes keeps the toolsets of a chat, and takes the same ones again."""

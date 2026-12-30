@@ -10,7 +10,8 @@ In such a chat the agent has the tools of JobOS and no others, as in its runs th
 and a page that starts something is to be no way to a terminal or to a file. The chat works in a
 directory of its own (`place`), which is empty, so that no file of wherever the server was started
 is read into it. By that directory the plugin also knows that an answer is for the page
-(`jobos.hermes_plugin.section`).
+(`jobos.hermes_plugin.section`). What was typed reaches the agent as a question and never as a
+command of Hermes (`BEFORE`).
 
 Hermes keeps the chat, as it keeps every other one, and the next question goes on in it, by the
 identifier that Hermes says at the end of an answer. A chat with a name cannot be used: Hermes makes
@@ -72,6 +73,12 @@ MOST = 40
 
 CHARACTERS = 4000
 """How many characters a question has at the most."""
+
+BEFORE = "Asked on JobOS's page: "
+"""What the server writes before each question. Hermes takes a text that begins with `/` for one of
+its commands, and a quick command of the person's settings then runs in a shell of its gateway,
+whatever tools the chat has. So nothing that was typed stands at the beginning, whichever signs mean
+something to Hermes there."""
 
 ANSWER_BYTES = 64 * 1024
 """How much of an answer is taken, and as much of what Hermes says beside it."""
@@ -403,7 +410,8 @@ class Asking:
                     ",".join(evening.TOOLSETS)]
         while True:
             goes_on = ["--resume", chat.session] if chat.session else []
-            ended = _run([*_apart(), *command, *goes_on], one.text, env, where, until, one.stop)
+            ended = _run([*_apart(), *command, *goes_on], BEFORE + one.text, env, where, until,
+                         one.stop)
             if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
                 break
             chat.session = ""       # the person has deleted it

@@ -3,8 +3,9 @@ it plays.
 
 The stand-in answers `hermes chat -Q --query-file -` and `hermes config get plugins --json` as
 Hermes Agent 1.1.2 does, with its refusals: a chat keeps the toolsets with which it began, and one
-that Hermes makes for a name has all of them. What it does with a question is said by the question
-itself, by its first word. Hermes keeps the chats, and so does the stand-in: `recall` gives every
+that Hermes makes for a name has all of them. A text that begins with `/` is a command there and
+reaches no model. What the stand-in does with a question is said by the question itself, by the
+first word that was typed. Hermes keeps the chats, and so does the stand-in: `recall` gives every
 question of its chat.
 """
 
@@ -101,9 +102,10 @@ if began != tools:
     fail("Error: Resume retains gateway session policy; creation overrides are unsupported on "
          "resume. -t/--toolsets differs from this session's launch: resume without it, or start a "
          "new session to use it.", 2)
-asked.append(said)
+typed = said.partition("page: ")[2]
+asked.append(typed)
 chat.write_text(json.dumps([began, asked]))
-does, _, rest = said.partition(" ")
+does, _, rest = typed.partition(" ")
 
 
 def answer(text):
@@ -117,6 +119,9 @@ def interrupted(*_):
     sys.exit(130)
 
 
+if said.lstrip()[:1] in ("/", "!"):
+    (place / "ran").write_text(said)
+    answer("Command returned no output.")
 if does == "tell":
     answer(rest)
 if does == "recall":

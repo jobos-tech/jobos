@@ -294,8 +294,10 @@ In such a chat the agent has JobOS's tools and no others, as in the daily pass. 
 screen or in a message can hold a sentence that somebody wrote for an agent, and with these tools it
 leads to no terminal, no file and no address. With them the agent can still write to the job, as in
 every chat: a note, a statement, a reply. It knows the words that stood on a screen and cannot look
-at the picture, because the tool for that is one of Hermes's own. For whatever needs other tools,
-ask in a chat of Hermes.
+at the picture, because the tool for that is one of Hermes's own. What you type is a question there
+and never one of Hermes's commands, also where it begins with `/`: JobOS puts `Asked on JobOS's
+page:` before it, which you also see where Hermes lists the chat. For whatever needs other tools or
+a command, ask in a chat of Hermes.
 
 JobOS calls no model itself. An answer takes from the plan or the credit of your agent as one in a
 terminal does, and counts under Your chats in the view AI usage ([What the agent's models
