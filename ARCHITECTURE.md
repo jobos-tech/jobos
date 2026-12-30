@@ -2429,7 +2429,8 @@ line in the server's log. The proof that a program asks for before each request 
 Somebody asks the person something in a work chat, and an agent can have a reply ready before the
 person has read it. One run of an agent over one conversation is a *look* (`jobos/server/looks.py`).
 It costs the person money, and what sets it off was written by somebody else. So the server alone
-says when one is due, and hands it to an agent that asks. This is the server's half.
+says when one is due, and hands it to an agent that asks. This is the server's half. [A reply that
+comes by itself](#a-reply-that-comes-by-itself) has the plugin's.
 
 An agent asks with `POST /v1/owner/jobs/<job>/looks/next`. In the answer `look` is the number of the
 look that it is to make, or null, and `tell` is a message that it is to send to the person, or null.
@@ -2488,6 +2489,31 @@ Whatever the look stores for it afterward is refused, so nothing goes over what 
 
 What the person asked for waits for an agent as long as it takes. The rule that gives them back what
 an agent took in a chat a day ago does not hold for it.
+
+### The message about a reply
+
+What an agent says of a reply can differ from what it stored. So no word of its own account reaches
+the person: the server writes the message from the rows that the page shows as well
+(`jobos/server/telling.py`), and the plugin has it sent as it is. It holds the question, what the
+reply rests on, and then the reply, whole.
+
+The words of somebody else stand there under their name, on one line and in quotation marks that
+nothing in them can end, so they are never taken for words of JobOS. What is secret is left out of
+the question, of the talk and of the reply, as it is in what an agent is given (`rests.py`): a
+messenger keeps what goes through it. The page has all of it as it was written.
+
+| What holds | Why |
+|---|---|
+| A look is told of once it has ended, with those of its tasks that are the person's by then | of what they have settled they need no message |
+| A message waits for another look that is at work, for three minutes at the most | the replies of a busy hour come together |
+| What an agent wrote in a chat with the person does not wait | they are there and wait for it |
+| A message that was handed out is not handed out again, also where nobody reported what became of it | the same message twice would have the person doubt each number |
+| One that could not be sent goes out again after one minute and after five | after that the list alone has it, and `jobos hermes status` says so |
+| Three looks one after the other that stored nothing are told, and so are chats of which nothing was read for half an hour, each once and only while the person is at work | a silence would look like a quiet day |
+
+An agent that can send says so with each question (`tells`). Where none does, the computer that
+reads the chats is given the numbers of the tasks to which a reply is ready, with the plan that its
+reader asks for each minute. Its icon shows a notification that has no word of the chat.
 
 ### Statements
 
@@ -4251,14 +4277,61 @@ The server answers the last with a status that a wrong token has too, and so it 
 or a look asks for more than it may store. Neither is a failure of JobOS, and the plugin hands both
 on as a no: an agent counts failures against all of the tools together.
 
-A look is a run that finds out what one conversation asks of the person. Nothing starts one yet, and
-the server has no address for it. The plugin knows such a run by the name of its job, which is
-`jobos-reply-` and a number, and by the file in which Hermes keeps the jobs: the job has to be one
-that this plugin made, with the skill `jobos:reply` and no other. In a look `jobos_tasks` gives what
-the look is about, whatever its model asks for, and `jobos_settle` sends its number with each
-result. `jobos_remember`, `jobos_add_statements` and `jobos_name_work` refuse in every run of that
-name, whoever made its job. What a look reads was written by others, and a message can ask a model
-for anything. So this is held around the tools, and not by a sentence of the skill.
+A look is a run that finds out what one conversation asks of the person. The plugin starts it ([A
+reply that comes by itself](#a-reply-that-comes-by-itself)) and knows it by the name of its job,
+which is `jobos-reply-` and a number, and by the file in which Hermes keeps the jobs: the job has to
+be one that this plugin made, with the skill `jobos:reply` and no other. In a look `jobos_tasks`
+gives what the look is about, whatever its model asks for, and `jobos_settle` sends its number with
+each result. `jobos_remember`, `jobos_add_statements` and `jobos_name_work` refuse in every run of
+that name, whoever made its job. What a look reads was written by others, and a message can ask a
+model for anything. So this is held around the tools, and not by a sentence of the skill.
+
+### A reply that comes by itself
+
+The plugin asks the server for the look that is due ([When a chat is looked
+at](#when-a-chat-is-looked-at)), has Hermes run one job for it at once, and has the message sent
+that the server holds for the person (`jobos/hermes_plugin/replies.py`). A thread of its own does
+that, beside the one that asks for the records of meetings and of the same kind ([The record of a
+meeting that comes by itself](#the-record-of-a-meeting-that-comes-by-itself)), so that neither waits
+for the other. It asks every 20 seconds, and only while Hermes's own sign is fresh that a scheduler
+looks at the jobs of this agent.
+
+| Setting | Holds |
+|---|---|
+| `replies` | `on`, or the true value that Hermes's command makes of it; `here`, with which the agent writes the replies and none is sent; every other value means off, and so does a missing one |
+| `replies_to` | the chat to which a message about a reply goes |
+| `deliver` | the place of the records of meetings, which has the replies too as long as `replies_to` is empty |
+
+The place is a setting of its own because the records of meetings often go to a chat that others
+read, and a message about a reply has the words of a colleague and what JobOS found in the
+recordings.
+
+The job is called `jobos-reply-` and the number of the look, and has the skill `jobos:reply` and no
+tools but the plugin's. Its prompt names the look and the job of JobOS and holds no word of a
+colleague. Hermes keeps the prompt of a job in a file and prints it, and it makes no job of a prompt
+that reads like an attack, so with such a word somebody could stop the look at their own message.
+What the run answers goes into a file in the agent's home and to nobody. Where Hermes makes no job,
+the look is given back, which counts as no try. Hermes keeps a finished job for seven days and there
+can be twenty of them in a day, so the plugin leaves the newest five in the list and removes the
+others.
+
+A message goes out through the program `hermes send`, once for each place. It is given the text on
+its standard input, because every user of a computer can read the arguments of a program. What it
+prints can hold the text, so nobody reads that. The message counts as sent once it has reached one
+of its places.
+
+`hermes send` acts on some words in the text, and has no switch against it. At `media:` with a path
+it attaches that file of the person's computer, and a colleague can write such a line. So the plugin
+puts a sign that nobody sees, U+2060, into every form of that kind, and into a link whose address a
+messenger would hide. On a messenger that shows blocks of code the reply stands in one: a tap copies
+it, and no star or underscore in it is taken for a mark.
+
+`jobos hermes install` takes `--replies` and writes `replies_to` before `replies`
+(`jobos/hermes_replies.py`), because the plugin can read the settings in between and no reply is to
+go to an earlier place. It never changes `deliver` for them. `jobos hermes status` says where a
+message goes and by which of the settings, when an agent last asked, which message could not be sent
+and how the last look ended. A question for the setup is written and not asked yet (`OFFERED` in
+`jobos/replies_place.py`).
 
 ### Counting what the agent asks of a model
 
@@ -4289,12 +4362,12 @@ two agents and both chat and run their daily pass at the same moment, so the set
 request of an agent whose setting names no job has no line and is counted as such.
 
 `what` is what the request was for, by the run of a cron job that Hermes names where the hook is
-called: `chats` where none executes, `daily_pass` for a run of the plugin's own job, also one that
-`hermes cron run` set off, and `scheduled` for every other run and where Hermes cannot be asked. A
-helper asks in a session of its own, and Hermes tells it of no run. So when a helper is sent off,
-its session is noted with the chat and the purpose of whoever sent it, and the helper of a helper
-takes what was noted for the first. Its requests then count to that chat or run. An entry goes
-when its helper has ended and not before.
+called: `chats` where none executes, `daily_pass` for a run of the plugin's job for that, also one
+that `hermes cron run` set off, `replies` for a look at a chat, and `scheduled` for every other run
+and where Hermes cannot be asked. A helper asks in a session of its own, and Hermes tells it of no
+run. So when a helper is sent off, its session is noted with the chat and the purpose of whoever
+sent it, and the helper of a helper takes what was noted for the first. Its requests then count to
+that chat or run. An entry goes when its helper has ended and not before.
 
 `ended` is `answered`, or one of six words for a failure:
 
@@ -4656,8 +4729,8 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Signing an agent in to a plan | built: `jobos hermes sign-in`, `account` and `sign-out` for ChatGPT, Claude and Grok; tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan, each sign-in approved in a browser on another computer: for ChatGPT and Grok without a terminal, as a program runs the command, after which the agent answered on the plan with `gpt-6-sol` and with `grok-4.6`; for Claude with its program installed by the line that the command names, the plugin installed by the command and the code of Claude's page typed into it, after which the agent answered with the model sonnet; for ChatGPT and Claude `account` named the plan, the model and what was used of the limit of the week, and for Grok the model; `sign-out` left the agent without an account; an older sign-in with the same ChatGPT and the same Grok account, in the Hermes of another computer, still answered seven hours later; in an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one that nobody approved ended after fifteen minutes; changed since the trial with accounts, and tested with stand-ins for Hermes and for Claude's program alone: the names of the plans, what is said of whose account it is, and the reason where the limits could not be asked; not yet tried: an approved sign-in in a person's own terminal, an approval on a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, and anything on macOS or Windows |
 | Counting what the agent's models take | built: the plugin's hooks leave a line for each request in the directory `usage` of the state directory, the server and the command `jobos server usage` take the lines into the table `usage`, and `GET /v1/owner/jobs/<job>/usage` answers with the sums; tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the agent: in each of 14 chats and runs the answered requests and their four numbers of tokens were those that Hermes keeps, in a gateway that ran as a service and in one that Hermes had started for the chat, with a helper, in the daily pass at its time and by `hermes cron run`, in another scheduled job, and for two agents in one gateway at the same moment; the server took in what waited at its start and an hour after it, and what an agent had left while the server was stopped; not yet tried: another provider or a plan that a person signed in to, a server that runs for days beside an agent, and macOS or Windows |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the eight newer ones through it, `jobos_activity`, `jobos_search`, `jobos_said`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and `jobos_settle`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent's model; `jobos connect` and `jobos disconnect` enter it into the settings of six agents and take it out, `jobos update` brings the entries along, and the program offers three prepared requests; these were tried on Debian 13 with Xfce with Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI 0.74.1, as their makers install them, not signed in and with a stand-in for their models: each started the program from its entry and had the eleven tools, and Claude Code and Gemini CLI sent the text of a prepared request as the person's words; what the models of these agents do with the tools is not known, in which revision they spoke was not recorded, the entries for the Claude application, Cursor and VS Code have not been tried, and nothing of all this has been tried on macOS or Windows |
-| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and thirteen for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; what is not meant for the person, what asks nothing and what they may have answered is set aside with its reason, by rules that were tested with written messages and not yet with those of a real account; the server's page and `jobos server tasks` list a job's tasks under headings that say whose they are, and what was set aside with the reason; the page shows a ready draft with a button that copies it, opens a task in place, closes it, makes it the person's own, also when it was set aside, and says which messages of its chat are for the person; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; an agent reads the tasks with `jobos_tasks` and stores what comes of one with `jobos_settle`, by a skill that the plugin ships, and the daily pass says once what became of a message that was set aside by a guess; a reply that an agent stores is held to what it rests on; all of that was tested with replies written by hand and with no model; nothing asks an agent for a reply by itself |
-| Looks at the chats | the server's half is built and tested: the rule that says when a conversation is to be looked at, the handout to one agent, what a look is given and may store, a second try, and the person's request for a reply or for another one; the numbers of the rule are guesses, and no chat of a real account has gone through it |
+| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and thirteen for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; what is not meant for the person, what asks nothing and what they may have answered is set aside with its reason, by rules that were tested with written messages and not yet with those of a real account; the server's page and `jobos server tasks` list a job's tasks under headings that say whose they are, and what was set aside with the reason; the page shows a ready draft with a button that copies it, opens a task in place, closes it, makes it the person's own, also when it was set aside, and says which messages of its chat are for the person; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; an agent reads the tasks with `jobos_tasks` and stores what comes of one with `jobos_settle`, by a skill that the plugin ships, and the daily pass says once what became of a message that was set aside by a guess; a reply that an agent stores is held to what it rests on; all of that was tested with replies written by hand and with no model; an agent is asked for a reply by itself where the person has switched that on (Looks at the chats, below) |
+| Looks at the chats | built, and off until the person switches it on: the rule that says when a conversation is to be looked at, the handout to one agent, what a look is given and may store, a second try, and the person's request for a reply or for another one; the plugin's thread that asks, its job in Hermes, and the message about a reply; `--replies` of `jobos hermes install`, what `jobos hermes status` says of it, and the notification of the icon; tried on Debian 13 with a stock Hermes Agent 1.1.2 whose gateway ran as a service, with programs in the place of the JobOS server, of the model, of an ntfy server and of Telegram's Bot API: two agents of one gateway each got their own look and message, two looks ran at the same moment, a reply with stars and underscores arrived sign for sign, and the path of a file behind `media:` in a colleague's words attached no file; the whole way from a message in a chat to the notification or the message has run in tests alone; the numbers of the rule are guesses; not yet tried: a real model, a real messenger, a chat of a real account, and any of it on macOS or Windows |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page closes a task, makes one the person's own, says what counts in a chat, sets a job's settings, and adds, changes and removes its variables; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, a variable added, changed and removed with the mouse, and changed in one tab after it was changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
 | Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; a copy of the view with the same field for a value was used by a script in windows on macOS 27.2, in Safari 27.2, Chrome 159 and Firefox 162: what was typed or pasted was hidden from the first character on, none of them offered to keep it, nothing of it came back when the browser was started again, and runs of two to six blanks arrived as they were typed, in Safari not always when no time lay between the keys; with a field for passwords each of the three offered to keep the value; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, and the view in the hands of a person, on Windows and in a browser that does not know the style; no tool of an agent reads a value |
