@@ -58,9 +58,18 @@ about your terminal instead.
 Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
 starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
 Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give notifications
-([macOS asks first](icon.md#macos-asks-first)). Then it sums up whether this computer records now,
-and why where it does not, what starts at login, and the commands you may need afterward, among
-them `jobos server timeline` and `jobos server page` for the server's computer.
+([macOS asks first](icon.md#macos-asks-first)).
+
+Where this computer is the server, a question follows: whether the words on your screens and what is
+said in your calls shall be read, both, one of the two, or neither for now ([What reads the
+words](#what-reads-the-words)). Enter is both. What that needs is fetched while the first recording
+is waited for, and the line of that wait says how far it is where the terminal has room for it. At
+its end the setup waits until it is installed. Ctrl-C there ends the install and nothing else. Where
+the server is another computer, the setup says that the words are read there.
+
+After the first recording the setup sums up whether this computer records now, and why where it does
+not, what starts at login, and the commands you may need afterward, among them `jobos server
+timeline` and `jobos server page` for the server's computer.
 
 One question comes last: whether JobOS may ask GitHub once a day for a newer one ([Being told of a
 newer JobOS](update.md#being-told-of-a-newer-jobos)). Enter is a yes. The computer is set up by
@@ -92,14 +101,16 @@ jobos setup --join "http://192.0.2.10:8760 K5K7-A72W-8KGN"
 ```
 
 `--join` takes the line that `jobos server invite` printed, or its address and its code alone.
-`--yes` asks nothing and takes every offer as its default, `--no-autostart` installs nothing that
-starts at login, and `--no-wait` does not wait for the first recording. A job has a name and a
-short name, which is made from the name and is what the other commands take: `Acme` gives `acme`,
-and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of the names that Windows keeps for
-its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's
-recordings are kept in a directory of its short name, and Windows makes no directory of such a
-name, so the server refuses these names on every system and says why. The setup refuses a name
-that gives such a short name and asks for another; with `--yes` it ends there and names `--job`.
+`--words` has both kinds of words read, also on a computer that was set up before. `--yes` asks
+nothing and takes every offer as its default, but fetches nothing for the words without `--words`
+and names the command that does it later. `--no-autostart` installs nothing that starts at login,
+and `--no-wait` does not wait for the first recording. A job has a name and a short name, which is
+made from the name and is what the other commands take: `Acme` gives `acme`, and `Acme Ltd` gives
+`acme-ltd`. A short name cannot be one of the names that Windows keeps for its devices: `con`,
+`prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's recordings are kept in a
+directory of its short name, and Windows makes no directory of such a name, so the server refuses
+these names on every system and says why. The setup refuses a name that gives such a short name and
+asks for another; with `--yes` it ends there and names `--job`.
 
 ## The same by hand
 
@@ -306,6 +317,81 @@ entry had started it.
 
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.
+
+## What reads the words
+
+To find again [what stood on a screen](screen-words.md) and [what was said in a call](meetings.md),
+the computer that has the server needs a recognizer for each. JobOS does not bring them. The setup
+asks for them, and this installs them at any time later, on that computer:
+
+```
+jobos words install
+```
+
+With `screens` or `calls` behind it the command installs one of the two, and `jobos words` says how
+both stand. The recognizers work on that computer alone, and nothing of your recordings leaves it.
+
+The command says first how much it fetches and how much of the disk that takes: for both about 700
+MB and 1 GB, of which 490 MB are the model for calls. It fetches nothing where less than 5 GB would
+stay free beside that, because the recordings need the disk too.
+
+Everything is laid out in a directory of its own first. There each recognizer is tried, the one for
+the screens on a picture whose words JobOS knows, and the one for calls on a second of silence. One
+that does not work is not installed, and the command says why and ends with status 1. What works is
+then put beside JobOS, which takes a moment. So an install that fails, or that you end with Ctrl-C
+while it fetches, changes nothing of JobOS, and the recorder goes on. Run it again then: what uv had
+fetched whole is not fetched twice. What uv said is in the file `words.log` in the `state` directory
+that `jobos paths` prints.
+
+A server that runs finds a new recognizer within half a minute and begins with the newest
+recordings. `jobos update` keeps the recognizers.
+
+On Windows nothing can be put beside a JobOS that runs. So the command opens a window for its last
+step, which ends the server and the recorder where an entry for the login had started them, and
+starts them again some seconds later. Leave the window open until it asks for Enter. What you
+started yourself, and an AI agent that was given `jobos mcp`, you have to end before, and the
+command says so before it fetches anything.
+
+Both recognizers also need Microsoft's Visual C++ runtime on Windows, which a new Windows lacks. The
+command and the setup ask whether winget shall install it. That is a question of its own, and Enter
+is no, because the runtime is installed for the whole computer. After a yes winget works in your
+terminal, and Windows asks for your consent. Without it nothing is fetched, and Microsoft's line is
+named, for you to run:
+
+```
+winget install Microsoft.VCRedist.2015+.x64 --source winget
+```
+
+All of this was tried on Debian 13 with Xfce, on macOS 27.2 on Apple silicon and on Windows 11, each
+in a virtual machine. On the first two the server and the recorder went on running, and on Windows
+the recorder stopped for six and for nine seconds. Not tried: Windows on ARM, for which not all of
+the packages for the screens are built, and a Mac with an Intel processor.
+
+### A JobOS that uv did not install
+
+The command needs a JobOS that uv installed, as the install scripts do. For another one `jobos
+words` says why it cannot be done and prints the line that you run instead. Where the Python that
+runs JobOS has pip, that is `PYTHON -m pip install` with the path of that Python and the names of
+the packages. Otherwise it is a line for uv:
+
+```
+uv tool install --python 3.13 --with rapidocr==3.10.1 --with onnxruntime --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
+```
+
+End the recorder and the server before you run it, with `jobos client stop` and `jobos server stop`,
+and start them again afterward. uv can remove the environment of JobOS for such a line and make a
+new one, and **an install that breaks off there can leave no JobOS.** The [install
+line](install.md#installing) brings it back then. Your recordings, records and settings are
+not touched.
+
+Leave the version of `rapidocr` in the line: JobOS is made for that one. uv installs what the line
+names beside JobOS and removes every other package, so the line that JobOS prints also names what uv
+holds beside it already, such as a package with an engine or a pass. Where JobOS cannot read that, a
+sentence after the line says that such a package has to be added. The line ends with what JobOS was
+installed from: the address of an archive or its path, the path of a clone, or `git+` and the
+address of a Git repository. Where JobOS cannot tell, it ends as above. Where uv keeps JobOS
+elsewhere than usual, as after an install with `UV_TOOL_DIR` set, the line begins with that variable
+and `UV_TOOL_BIN_DIR`: copy it whole.
 
 ## More computers
 

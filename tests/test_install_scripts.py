@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import engines
+from jobos.server import engines, text_engines
 from tests.account_names import NAMES
 from tests.documents import flat, guide, read
 
@@ -1548,12 +1548,15 @@ class WhatTheScriptsAre(unittest.TestCase):
 
     def test_the_guide_gives_its_two_lines_for_uv_with_that_python(self):
         """The line for an install by hand from a clone, and the line that JobOS prints for
-        the recognizer after an install script."""
+        the recognizers where `jobos words install` cannot run it. The guide has it once."""
         self.assertIn(f"\nuv tool install --python {PYTHON} ./jobos\n```\n",
                       read("docs/install.md"))
         with mock.patch.object(engines, "_importable", lambda name: False), \
                 mock.patch.object(engines, "_source", lambda: REPOSITORY):
-            self.assertIn(f"\n```\n{engines.install_line()}\n```\n", read("docs/meetings.md"))
+            line = engines.line_for(*text_engines.PACKAGES, engines.PACKAGE)
+        self.assertIn(f"\n```\n{line}\n```\n", read("docs/setup.md"))
+        self.assertEqual([name for name in guide() if " --with " in read(name)],
+                         ["docs/setup.md"])
 
     def test_the_guide_names_the_accounts_of_windows_for_which_it_was_tried(self):
         self.assertIn("On Windows the install line was tried for accounts whose names have "

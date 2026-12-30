@@ -13,8 +13,7 @@ setting or a program that this file does not name.
 
 - **The yes to being recorded.** Ask for it in plain words, and wait for it, before you install
   anything and before you run the command that starts the recording.
-- **Passwords.** Never type one and never ask for one. A command that needs one is for the person
-  to run, in a terminal of their own.
+- **Passwords.** Never type one and never ask for one. The person runs a command that needs one.
 - **The system's questions about the screen and the microphone.** The person answers them.
 - **The sign-in of a model's provider,** where the person wants an agent to use the recordings.
 
@@ -51,16 +50,16 @@ Tell the person this, in their own language:
 
 The guide says more under [What is recorded, and where it goes](privacy.md). Add that the setup
 below makes this computer its own server, so the recordings stay on it until the person deletes
-them, and that JobOS starts at every login. The missing encryption matters where the server is
-another computer.
+them, and that JobOS starts at every login. The missing encryption matters for a server elsewhere.
 
 Then ask, and wait for the answers:
 
 1. Do they want this computer to be recorded? Without a plain yes, stop here.
-2. What is the job called? A job is a customer, an employer or a project whose recordings are kept
-   apart from the others.
+2. What is the job called? A job is a customer, an employer or a project, kept apart from others.
 3. Are the recordings to stay on this computer? If they are to go to a JobOS server that the person
    has on another one, steps 5 and 6 differ.
+4. Shall JobOS read the words on their screens and those said in their calls, so that they can be
+   searched? This computer does it alone, with about 700 MB to fetch and 1 GB on the disk.
 
 ## 3. Install JobOS
 
@@ -119,9 +118,12 @@ The command waits some minutes for the answer, so let it run for ten. After a no
 not wait for the answers when it has no terminal, and says what the person has to answer. Once JobOS
 records, macOS also asks at the top right of the screen whether it may give notifications.
 
+If they want the words read, run `jobos words install` next, for one of the two with `screens` or
+`calls` behind it. On Windows it opens a window, which stays until it asks for Enter. If it names a
+line with `winget`, the person runs it, because Windows asks for consent, and then you begin again.
+
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
-It asks for a line with a code that is not for you to read
-([More computers](setup.md#more-computers)).
+It asks for a code that is not for you to read ([More computers](setup.md#more-computers)).
 
 ## 6. Have the person see that it records
 

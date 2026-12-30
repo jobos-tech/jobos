@@ -103,8 +103,9 @@ now shows within about ten minutes.
 - [Leave applications out of the recording](docs/leave-out.md). On a Mac, on Windows and on Linux
   with X11 the password managers that JobOS knows are left out from the start.
 
-For the words of a meeting and for those on the screens you install a recognizer each: JobOS prints
-the line that does it. The chats have not been read with a real account yet.
+The words of a meeting and those on the screens need a recognizer each, about 700 MB for both. The
+setup offers them, and `jobos words install` fetches them later. The chats have not been read with a
+real account yet.
 
 ## What is recorded, and where it goes
 

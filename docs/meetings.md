@@ -116,44 +116,17 @@ how many minutes are missing, and is asked to say so in what it writes of the me
 could not be made into words. The words that were there go at once, and the new ones come one
 recording after the other.
 
-A transcript needs a speech recognizer on the server's computer, and JobOS runs without one:
-the meetings are then listed with the line that installs it in the place of a transcript. JobOS
-uses the Python package `faster-whisper` where it is installed for the Python that runs JobOS.
-Where that Python has pip, the line is `PYTHON -m pip install faster-whisper`, with the path of
-that Python. For a JobOS that uv installed, uv installs JobOS again with the packages that the line
-names beside it and removes every other. So the line names what JobOS was installed from and, each
-with a `--with` of its own, every package that uv holds beside JobOS, such as one with an engine or
-a pass. Where JobOS cannot read what uv holds, a sentence after the line says that such a package
-has to be added to it. The line also names the Python to install on, 3.13, for which the
-recognizer's packages are built on every system and on which the install scripts install JobOS.
-Where JobOS runs on another Python, as after an install by hand, uv then installs JobOS anew on
-Python 3.13. There, and always on Windows, which cannot replace a program that runs, a sentence
-follows the line: end the recorder and the server before you run it, with `jobos client stop` and
-`jobos server stop`, and start them again afterward. After an install script, with nothing else
-beside JobOS, the line is
+A transcript needs a speech recognizer on the server's computer, the Python package
+`faster-whisper`, and JobOS runs without one: the meetings are then listed with the command that
+installs it in the place of a transcript. The setup asks for it, and `jobos words install` brings it
+later, with its model ([What reads the words](setup.md#what-reads-the-words)).
 
-```
-uv tool install --python 3.13 --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
-```
-
-The line ends with what JobOS was installed from. After an install from another archive that is
-the address of the archive, or its path where the archive is a file on the computer; after an
-install from a clone, the path of the clone; and after an install from a Git repository, `git+`
-and its address, with `@` and the revision where one was asked for. A path that has a space
-stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
-above, with the archive of this repository.
-
-Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, JobOS itself
-puts that variable and `UV_TOOL_BIN_DIR` at the start of the line, on Windows as PowerShell sets
-them: copy the line whole, because without them uv works on the JobOS in its usual directory, or
-installs one there.
-
-The first transcript downloads the recognizer's model from Hugging Face, where it is published,
-about 490 MB for `small`. If that is cut off, the next transcript downloads what is missing. What
-had arrived of the large file is not used again and not removed: a file of up to 480 MB, whose name
-ends in `.incomplete`, stays in the package's cache, `~/.cache/huggingface/hub`, until you delete
-it. JobOS does not look for a newer model. To have one fetched anew, remove the model's directory
-from that cache.
+The model comes from Hugging Face, where it is published, about 490 MB for `small`. One that is not
+there, as after a change of the setting `model`, is downloaded for the first transcript. If that is
+cut off, the next transcript downloads what is missing. What had arrived of the large file then is
+not used again and not removed: a file of up to 480 MB, whose name ends in `.incomplete`, stays in
+the package's cache, `~/.cache/huggingface/hub`, until you delete it. JobOS does not look for a
+newer model. To have one fetched anew, remove the model's directory from that cache.
 
 One recording is heard at a time, in a process of its own at the lowest priority. Those of meetings
 that go on or have ended within the last hour come first, in the order in which they arrived. Every
@@ -170,20 +143,14 @@ beside it under the same account, and without one it holds nothing back. A recor
 heard when a call begins is heard to its end as it was begun. Where the setting `during_calls` is
 `false`, nothing is heard beside a call.
 
-On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
-lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
-
-```
-winget install Microsoft.VCRedist.2015+.x64 --source winget
-```
-
-Nothing says that the runtime is missing before the first transcript is tried. That transcript
-then fails, and `jobos server meetings` says why in its place: that the speech recognition is
-installed and could not be loaded, the words of the error, that Microsoft's Visual C++ runtime is
-usually what is missing, and the line above. After the install, `jobos server transcribe JOB
-MEETING` has the transcript made, and the server does not have to be started again. Where the
-recognizer cannot be loaded for another reason, the runtime is not named, and the words of the
-error are what says why.
+On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, for which `jobos words
+install` asks. Where it is missing all the same, as after an install by hand, the first transcript
+fails, and `jobos server meetings` says why in its place: that the speech recognition is installed
+and could not be loaded, the words of the error, that Microsoft's Visual C++ runtime is usually what
+is missing, and the line that installs it. After the install, `jobos server transcribe JOB MEETING`
+has the transcript made, and the server does not have to be started again. Where the recognizer
+cannot be loaded for another reason, the runtime is not named, and the words of the error are what
+says why.
 
 `transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
 the settings. `server.json` is one JSON object, and the settings that this guide shows one at a

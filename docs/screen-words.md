@@ -10,8 +10,9 @@ last part is about the applications that were in front, which needs no recognize
 The server reads the words that stood on the recorded screens and keeps them, so that you can find
 later when something was on a screen. It does so without being asked where the Python packages
 `rapidocr` and `onnxruntime` are installed for the Python that runs JobOS: for every job and every
-recorded computer, and also for what was recorded in the seven days before. JobOS brings no
-recognizer, so after an install script nothing is read until you install one. This in
+recorded computer, and also for what was recorded in the seven days before. JobOS does not bring
+them: the setup asks for them, and `jobos words install screens` installs them later ([What reads
+the words](setup.md#what-reads-the-words)). This in
 `server.json`, in the `config` directory that `jobos paths` prints, switches the reading off:
 
 ```
@@ -49,18 +50,14 @@ laptop  84 recordings in the last 7 days: 81 read, 1 read in part, 2 waiting
 ```
 
 `rapidocr` is the recognizer that is used where the settings name none. Where it is missing, `jobos
-server text` prints the line that installs it. The line is made as the one for the speech
-recognizer is, and what is said of that one holds for it ([Meetings and
-transcripts](meetings.md#meetings-and-transcripts)). After an install script, with nothing else beside JobOS,
-it has `--with rapidocr==3.10.1 --with onnxruntime` in the place of `--with faster-whisper`. Leave
-the version in it: JobOS is made for that one. A server that runs looks for the recognizer again
-every ten minutes.
+server text` names the command that installs it. A server that runs looks every twenty seconds
+whether it is there by now, and every ten minutes for one that is there and cannot be used.
 
-With what they need, the two packages take about 380 MB on the disk, and they took up to 590 MB of
+With what they need, the two packages take about 400 MB on the disk, and they took up to 590 MB of
 memory while they read, both measured on Debian 13. Not all of them are built for Windows on ARM.
 The models come in the package. JobOS holds them against the package's own checksums first: where
-one is missing or damaged, nothing is read and none is fetched, and `jobos server text acme` prints
-the line that installs the package again.
+one is missing or damaged, nothing is read and none is fetched, and `jobos server text acme` names
+the command that installs the package again.
 
 Tesseract, a program, is the other recognizer that JobOS knows. It needs about a quarter of that
 memory and less of the processor, and reads small type and names less well. It is used only where
@@ -315,11 +312,12 @@ goes](privacy.md#what-is-recorded-and-where-it-goes)).
 The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of plain pages of text
 that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
 start, a deletion ended the reading of its recording, and the pictures of the places that a search
-found were those that had been read. On Debian 13 with Xfce `rapidocr` was installed beside JobOS by
-the line above and read half an hour of a recorded desktop for a server in five minutes. The search
-led to a word on it at the right second, and found nothing of a time that had been deleted. Not
-tried yet: a whole day of a real screen, macOS and Windows, and what the reading takes of the
-processor and of the disk over a day. [The words on the
+found were those that had been read. On Debian 13 with Xfce `rapidocr` was installed beside JobOS
+and read half an hour of a recorded desktop for a server in five minutes. The search led to a word
+on it at the right second, and found nothing of a time that had been deleted. On macOS 27.2 and on
+Windows 11 a server began to read the recordings of a desktop within a minute after `jobos words
+install`. Not tried yet: a whole day of a real screen, and what the reading takes of the processor
+and of the disk over a day. [The words on the
 screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
 
