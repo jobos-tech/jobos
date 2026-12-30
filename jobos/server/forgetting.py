@@ -269,11 +269,6 @@ def forget_words(store: Any, job: str, task: int | None, now: float, way: str) -
     return {key: gone[key] for key in ("replies", "of", "tasks")}
 
 
-def forget(store: Any, job: str, task: int | None, now: float, way: str) -> int:
-    """`forget_words` for a request whose answer has the replies alone. -> how many replies."""
-    return forget_words(store, job, task, now, way)["replies"]
-
-
 def age(store: Any, now: float) -> int:
     """Take the words out of the replies, and what was said of their tasks, where the task was
     closed `KEEP_DAYS` days ago or longer, in every job. -> how many replies."""

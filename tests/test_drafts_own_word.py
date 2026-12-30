@@ -172,16 +172,18 @@ class TheRequests(served.OwnerCase):
         other = self.filed(9)
         self.tasks.draft("acme", other, REPLY)
         for body, left in (({"task": other}, [REPLY, ""]), ({"all": True}, ["", ""])):
-            self.assertEqual(self.ask("POST", FORGET, body), (200, {"forgotten": 1}))
+            self.assertEqual(self.ask("POST", FORGET, body), (200, {"forgotten": 1, "tasks": 0}))
             self.assertEqual([self.one(task)["drafts"][0]["text"]
                               for task in (self.task, other)], left)
         self.assertEqual(changes.WHAT["drafts_forgotten"].format(1),
                          "forgot the words of 1 replies")
 
     def test_who_forgets_is_told_the_task_or_that_it_is_every_one(self):
-        with mock.patch.object(forgetting, "forget", return_value=3, create=True) as asked:
+        gone = {"replies": 3, "of": [12], "tasks": [14, 15]}
+        with mock.patch.object(forgetting, "forget_words", return_value=gone) as asked:
             for body, which in (({"task": 12}, 12), ({"all": True}, None)):
-                self.assertEqual(self.ask("POST", FORGET, body), (200, {"forgotten": 3}))
+                self.assertEqual(self.ask("POST", FORGET, body),
+                                 (200, {"forgotten": 3, "tasks": 2}))
                 asked.assert_called_with(self.store, "acme", which, self.clock.now, "program")
             for body in ({}, {"task": 12, "all": True}, {"task": None}, {"task": "12"},
                          {"task": True}, {"task": 1.0}, {"all": False}, {"all": 1}, {"all": None},
@@ -223,10 +225,9 @@ class FromThePage(signed_in.PageCase):
         self.assertEqual(self.change(self.task, "wrong", {}, **self.sends)[0], 200)
         self.assertEqual(self.change(self.task, "wait", {"whom": "Ben Sample"}, **self.sends)[0],
                          200)
-        self.assertEqual(self.ask("POST", FORGET, {"task": self.task}, **self.sends),
-                         (200, {"forgotten": 1}))
-        self.assertEqual(self.ask("POST", FORGET, {"all": True}, **self.sends),
-                         (200, {"forgotten": 0}))
+        for body, forgotten in (({"task": self.task}, 1), ({"all": True}, 0)):
+            self.assertEqual(self.ask("POST", FORGET, body, **self.sends),
+                             (200, {"forgotten": forgotten, "tasks": 0}))
         self.assertEqual({line["way"] for line in self.store.changes.listed()}, {"page"})
 
     def test_it_sends_no_other_body_and_a_key_that_looks_sends_none(self):

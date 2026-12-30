@@ -19,7 +19,7 @@ class Forgets(Case):
         self.asked, self.other = self.task(1), self.task(2)
 
     def forget(self, task: int | None, job: str = "acme") -> int:
-        return forgetting.forget(self.store, job, task, self.now, "page")
+        return forgetting.forget_words(self.store, job, task, self.now, "page")["replies"]
 
     def lines(self) -> list[tuple]:
         """What the record of changes has."""

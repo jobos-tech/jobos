@@ -41,7 +41,9 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
     POST /v1/owner/jobs/<job>/tasks/<id>/wrong   say that its reply was wrong, `{}` (`drafts.wrong`)
     POST /v1/owner/jobs/<job>/drafts/forget      take out the words of the replies to one task,
                                                  `{"task"}`, or of every one, `{"all": true}`. The
-                                                 answer says how many (`forgetting.forget`)
+                                                 answer says how many, and under `tasks` of how
+                                                 many others what an agent said is forgotten
+                                                 (`forgetting.forget_words`)
     POST /v1/owner/jobs/<job>/tasks/<id>/chat    say which messages of its conversation are
                                                  meant for the person, `{"follow"}`
                                                  (`Tasks.follow`)
@@ -147,8 +149,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     match = _FORGET.fullmatch(path)
     if method == "POST" and match:
         job = store.job(match.group(1))["slug"]
-        return 200, {"forgotten": forgetting.forget(store, job, _forgets(handler._json()),
-                                                    store.clock(), handler.way)}
+        gone = forgetting.forget_words(store, job, _forgets(handler._json()), store.clock(),
+                                       handler.way)
+        return 200, {"forgotten": gone["replies"], "tasks": len(gone["tasks"])}
     match = _CHANGE.fullmatch(path)
     if method == "POST" and match:
         change = match.group(3)
