@@ -42,6 +42,19 @@ class TheDocument(commands.Computer):
         in_force = leave_out.list_file(self.dirs.state).relative_to(self.dirs.state)
         self.assertIn(f"`{in_force.as_posix()}` in the client's state directory", architecture)
 
+    def test_what_it_says_of_the_words_of_a_title_is_what_the_program_does(self):
+        text = flat("docs/leave-out.md")
+        self.assertIn("a window stays left out for two seconds after the words have gone", text)
+        self.assertEqual(front.TITLE_SECONDS, 2)
+        self.assertIn("refuses words with fewer than three characters", text)
+        self.assertEqual(leave_out.SHORTEST, 3)
+        for words in re.findall(r"such as `(\S+)`: while a page has no title yet", text):
+            leave_out.add_words(self.dirs, words)
+        page = commands.window("chrome.exe", "Chrome",
+                               title="www.examplebank.com/next - Google Chrome")
+        listed = leave_out.in_force(leave_out.current(self.dirs))
+        self.assertEqual(front.caught_by(page, listed), ["examplebank.com"])
+
     def test_what_it_says_of_an_older_helper_application_names_the_command(self):
         [command] = re.findall("`(.*?)`", front.OLDER)
         self.assertIn(f"`{command}` builds it anew", DOCUMENT)

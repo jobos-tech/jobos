@@ -3,7 +3,8 @@
 [All pages of the guide](README.md)
 
 JobOS can leave applications out of what it records. The password managers that it knows are on the
-list from the start, and you can put any other application on it. Look whether yours is there.
+list from the start, and you can put any other application on it. Look whether yours is there. A
+website or a document is left out by [words in its title](#a-website-or-a-document).
 
 It also leaves out the private windows of browsers, wherever the browser tells it which windows are
 private. On a Mac that is Firefox from the start, Chrome, Edge and Brave once macOS lets JobOS ask
@@ -22,7 +23,8 @@ It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayla
 | other desktops with Wayland | it is recorded like everything else. JobOS does not ask these desktops for their windows, and [supports](install.md#what-it-needs) none of them |
 
 Where the whole picture is gray, that goes for all screens in it. One such window on any of them is
-enough.
+enough. A window that is left out by its title is treated in the same way, but on a Mac that window
+alone is missing from the picture, and what its application plays is recorded.
 
 Where nothing is left out, `jobos setup`, `jobos client status` and `jobos client leave-out` say so.
 Pause the recording before you open your password manager there. A pause can end by itself:
@@ -32,6 +34,7 @@ jobos client pause --for 5m
 ```
 
 - [The list](#the-list)
+- [A website or a document](#a-website-or-a-document)
 - [Private windows of browsers](#private-windows-of-browsers)
 - [Chrome, Edge and Brave on a Mac](#chrome-edge-and-brave-on-a-mac)
 - [Safari on a Mac](#safari-on-a-mac)
@@ -82,9 +85,8 @@ So these things are recorded although the application is on the list:
 
 - **What a password manager shows in the browser,** such as the window of its extension or the list
   under a field. That window is the browser's. Look passwords up in the application, or pause.
-- **A website,** such as your bank's, in an ordinary window of a browser. Open it in a private
-  window that [JobOS knows](#private-windows-of-browsers), or keep one browser for such pages and
-  put that browser on the list.
+- **A website,** such as your bank's, in an ordinary window of a browser, unless [words in its
+  title](#a-website-or-a-document) are on the list as well.
 - **A notification** with a code or a message. That window is the system's, and it does not say
   whose text it shows. The settings of your system can switch the text off.
 - **A window that you minimize on a Mac.** It leaves a small picture of itself in the Dock, and that
@@ -100,6 +102,67 @@ So these things are recorded although the application is on the list:
 - **Some small pictures and menus on Linux,** which are named below, for
   [X11](#what-the-recording-of-linux-with-x11-shows) and for [GNOME with
   Wayland](#gnome-with-wayland).
+
+## A website or a document
+
+No system tells JobOS the address of a page. What every system tells is the title of a window, and
+in a browser that is the title of the page in front. So a website is left out by words that stand
+there, such as the name of your bank:
+
+```
+jobos client leave-out add --title "Example Bank"
+jobos client leave-out windows
+jobos client leave-out remove --title "Example Bank"
+```
+
+From the first line on every window is left out that has these words in its title, in whichever
+browser and whichever application: the bank's pages, a document of that name, a chat with that name
+above it. Capital and small letters are the same, and the words have to stand there one after the
+other as you give them, also inside of longer ones.
+
+**Open the page and call the second line.** It shows each open window with the words that catch it.
+Where it shows none behind your browser, the title of that page does not have the words. Look into
+some more pages of the site then, and put other words on the list besides.
+
+While the page is in front in a window that can be seen, the picture is plain gray on Windows and on
+Linux. On a Mac this window is missing from the picture, with the menus of its application, and the
+rest of the screen is recorded. JobOS notes for that time that something was left out, and not the
+title.
+
+These things are recorded all the same, the ones first that matter most:
+
+- **A page whose title does not have the words.** Every page has a title of its own, and nothing
+  says that all pages of a site have the name of the site there. The page on which you sign in can
+  have another one, and a statement that you open as a PDF file mostly has the name of the file.
+- **The page until its title is there.** In trials with Chrome, Edge and Firefox on Linux with X11
+  the title came in time: nothing of a page was in the recording, whether it was opened in the same
+  tab, in a new one or in a new window, or its tab was chosen. But some sites write their title only
+  once the page is there, with a script. Such a page is recorded until then.
+- **What the page plays, and what is said in a call on it.** The sound goes on, on a Mac as well: a
+  browser's sound belongs to no page. Pause JobOS for such a call.
+- **The name of the page where the browser itself shows it:** on its tab, also behind the one in
+  front, in the history, and in the task bar. A tab behind the one in front catches nothing.
+- **What leaves the page,** such as a text that you copy, or a file that you save from it and open.
+  The window of the file has a title of its own.
+
+On the way from one page of a site to the next a browser can show the old page for as long as the
+new one takes, with the address of the new one in the title. So a window stays left out for two
+seconds after the words have gone from its title. When you leave the site, you miss the first two
+seconds of what comes then. Where a site is slower than that, put a part of its address on the list
+as well, such as `examplebank.com`: while a page has no title yet, Chrome and Edge write its address
+there.
+
+JobOS refuses words with fewer than three characters. It also refuses the name of a browser, which
+can stand in the title of all of its windows, and what stands in the title of JobOS's own page.
+
+JobOS tells your words to no server and to no agent. The status and the icon say that a window is
+left out by its title, and not by which words.
+
+A desktop that tells JobOS no windows tells it no titles either. The first line says so there.
+
+If you want a whole site left out for sure, open it in a private window that [JobOS
+knows](#private-windows-of-browsers), or keep one browser for such pages and put that browser on the
+list.
 
 ## Private windows of browsers
 
@@ -260,13 +323,15 @@ missing from it. If the picture stays gray, `jobos client status` says why.
 With several screens only those turn gray on which a window of the application can be seen, and the
 others are recorded meanwhile. `jobos client status` says that too.
 
-A [private window](#private-windows-of-browsers) turns nothing gray. While a browser has one open,
-its menus are missing from the picture as well, because a menu does not say to which window it
-belongs, and a new ordinary window of that browser comes into the picture a moment late. In Firefox
-an ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same words
-of another language, counts as a private one: Firefox puts nothing behind the title of a page there.
-So does Safari, where the title ends in `, Private Browsing`, and there it does so until the window is
-closed, because JobOS asks each window of Safari once.
+A window that comes to be left out [by its title](#a-website-or-a-document) turns the picture gray
+for such a moment as well. After that the picture has the rest of the screen. A [private
+window](#private-windows-of-browsers) turns nothing gray. While an application has a window of one
+of these two kinds open, its menus are missing from the picture as well, because a menu does not say
+to which window it belongs, and a new ordinary window comes into the picture a moment late. In
+Firefox an ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same
+words of another language, counts as a private one: Firefox puts nothing behind the title of a page
+there. So does Safari, where the title ends in `, Private Browsing`, and there it does so until the
+window is closed, because JobOS asks each window of Safari once.
 
 ## What the recording of a Windows computer shows
 
@@ -395,6 +460,8 @@ jobos client leave-out remove Signal
 jobos client leave-out windows
 ```
 
+`add --title` and `remove --title` do the same for [words in a title](#a-website-or-a-document).
+
 `add` takes the name by which you know the application, in capital or in small letters. JobOS looks
 for it in its own list, among the windows that are open now and among the applications that are
 installed. Where it finds none, it says which applications have a window now, or how else you can
@@ -418,15 +485,17 @@ until you [delete that stretch](privacy.md#deleting-a-stretch).
 manager of JobOS's own list off as well, and says what that means. `add` puts it back.
 
 `windows` shows the windows that are open now, from front to back: what each application is called,
-by you and by the system, whether it is a private window that JobOS knows, whether some of the
-window can be seen, and whether it is left out. It shows no titles.
+by you and by the system, whether it is a private window that JobOS knows, which words of your list
+stand in its title, whether some of the window can be seen, and whether it is left out. It shows no
+titles.
 
 ## What is noted of the windows
 
 Where JobOS leaves something out, it also notes which window is in front while the screen is
 recorded: the application, and what stands in the title of its window ([What is
 recorded](privacy.md)). Of an application on the list it notes that something was left out, and
-neither its name nor its title, and of a private window that it knows the same. On Windows and on
+neither its name nor its title, and the same of a private window that it knows and of a window that
+is left out by its title. On Windows and on
 Linux that is so for as long as the picture is gray, whichever window is in front. On a Mac, where
 the rest of the screen is recorded, it is so while such a window is in front.
 
@@ -471,8 +540,8 @@ the file is damaged, the list that was in force goes on, and `jobos client leave
 and says what is wrong with it.
 
 The list stays on this computer. The server is told that something is left out at a moment, and not
-what. The file also says whether private windows are left out and whether the titles of the other
-windows are noted.
+what. The file also has the words of titles, and says whether private windows are left out and
+whether the titles of the other windows are noted.
 
 ## Where the helper application is older
 
