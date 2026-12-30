@@ -53,6 +53,7 @@ STATE = {
     "the last report of the capture module": "capture.json",
     "a request to ask for the screen": "allow-screen.request",
     "the desktop's permission to go on without asking": "portal-token",
+    "one for each set of screens": "portal-tokens.json",
     "a token that was not written to its end": "portal-token.ab_9xy01.tmp",
     "the journal of an update": "update.json",
 }

@@ -357,6 +357,10 @@ class SeveralScreens(Gnome, commands.Computer):
                 session_type=kind, screens={"recorded": 2, "says": "Both of them."})
             [said] = screens_cli.in_the_status(self.dirs, status, self.clock.now)
             self.assertTrue(said.startswith(f"Both of them. {says}"), said)
+        told = linux.PARTLY.format(2, 3, "are")         # which names the command itself
+        status = commands.described.status(session_type="wayland",
+                                           screens={"recorded": 2, "says": told})
+        self.assertEqual(screens_cli.in_the_status(self.dirs, status, self.clock.now), [told])
 
 
 @on_linux

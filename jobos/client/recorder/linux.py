@@ -53,6 +53,7 @@ The state directory holds three files of this module:
 
     capture.json           the last `Capture.report`, for programs that wait for an answer
     portal-token           the restore token
+    portal-tokens.json     one for each set of screens (`permissions`)
     allow-screen.request   `{"id": "<text>"}`, written by a program that asks for the dialog on
                            the person's behalf. `capture.json` answers with the same id as
                            `consent_request`, and the request file is removed.
@@ -81,6 +82,7 @@ from jobos import files, paths
 from jobos.client import pairing
 from jobos.client.recorder import (calls_linux, front, front_gnome, front_x11, helper,
                                    helper_environment, screens, shared)
+from jobos.client.recorder.permissions import Permissions
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -89,6 +91,10 @@ DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNA
 SCREENS = "screens.json"
 """The file in the directory `front` in which the feeder of an X display notes for the recorder what
 there is to say of the screens (`screens.told`)."""
+
+PARTLY = ("{} of your {} screens {} recorded. `jobos client allow` has your desktop ask again "
+          "which ones JobOS may see.")
+"""What a person is told while a permission is in force that has fewer screens than there are."""
 
 X11_SOCKETS = Path("/tmp/.X11-unix")
 """Where a local X server listens: display `:N` on the socket `X<N>`."""
@@ -137,6 +143,9 @@ unlock and the end of a pause try it at once."""
 LIGHT_SECONDS = 2
 """How long a screen that was dark has to be back before a session is opened."""
 
+SCREENS_SECONDS = 2
+"""How often it is looked whether the screens of a saved permission have come."""
+
 EXTENSION_SECONDS = 10
 """How often the desktop is asked whether it tells its windows by now, while a feeder runs to which
 it did not."""
@@ -145,9 +154,9 @@ DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
 has just gone dark, before it answers as for any other refusal."""
 
-UNFINISHED_TOKEN = re.compile(r"portal-token\.[a-z0-9_]{8}\.tmp")
-"""The name under which `files.write_atomic` writes the restore token before it moves the file
-into the token's place."""
+UNFINISHED_TOKEN = re.compile(r"portal-token(s\.json)?\.[a-z0-9_]{8}\.tmp")
+"""The name under which `files.write_atomic` writes the restore token, or those for each set of
+screens (`permissions.LIST`), before it moves the file into its place."""
 
 ENCODERS = {
     "libx264": (
@@ -521,10 +530,12 @@ class Capture:
         self.closed_at = 0.0
         self.why = ""
         self.waiting = ""       # what the holder waits for: "dark" is a dark screen to come back,
-        #                         "answer" that of a desktop which has been given the saved token
-        self.waits_since = 0.0  # monotonic time at which it began to be the latter
+        #                         "answer" that of a desktop which has been given the saved token,
+        #                         "screens" are those of a saved permission
+        self.waits_since = 0.0  # monotonic time at which it began to wait
         self.failures = 0       # how many openings from the saved token came to nothing in a row
         self.again_at = 0.0     # monotonic time from which the next one is tried
+        self.partly = {}        # what there is to say where not every screen was allowed
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
@@ -537,7 +548,8 @@ class Capture:
         # from the previous run. X11's "not_needed" says nothing about a token.
         before = _read(self.status)
         self.consent = before.get("consent", "unknown")
-        if self.consent == "not_needed":
+        if self.consent == "not_needed" or (
+                self.consent == "needed" and Permissions(self.token, several=False).several):
             self.consent = "unknown"
         self.answered = before.get("consent_request", "")
         self.last_picture = before.get("last_picture_at")
@@ -785,7 +797,7 @@ class Capture:
             self.holder = None
             self.socket.unlink(missing_ok=True)
         self.asking = ""
-        self.waiting = ""
+        self.waiting, self.partly = "", {}
         self.portal = "closed"
         return said
 
@@ -840,6 +852,8 @@ class Capture:
             self._failed("the portal holder gave no answer", self.asking)
             return
         self.waiting = answer.get("waiting", "")
+        if self.waiting == "screens":
+            self.consent = "needed"
         if self.waiting:
             self.waits_since = time.monotonic()
             # How the opening went comes after the wait, and may have been said since.
@@ -862,6 +876,14 @@ class Capture:
             self.error = ""
             self.open_failed = False
             self.failures = 0
+            shown, there = answer.get("streams", 0), answer.get("screens", 0)
+            self.partly = {"screens": {"recorded": shown, "says": PARTLY.format(
+                "One" if shown == 1 else shown, there, "is" if shown == 1 else "are")}} \
+                if shown < there else {}
+            if there:
+                # What the feeder before has said of several screens need not hold for this share.
+                with contextlib.suppress(OSError):
+                    os.unlink(self.front / SCREENS)
         else:
             self.close()
             self.open_failed = True
@@ -921,7 +943,7 @@ class Capture:
             # `_closed_by_whom` looks.
             if ended and self.gate == "paused" and not self.locked:
                 self._outside_close(ended[0].get("why", ""))
-        if self.waiting == "dark" and request:
+        if self.waiting in ("dark", "screens") and request:
             # Somebody asks for the dialog and is at the screen, so it is not waited for.
             self.close()
         pending = self.holder
@@ -993,7 +1015,8 @@ class Capture:
             elif self.gate == "recording" and self.portal != "open":
                 if self.waiting == "dark":
                     self.gate = "dark"
-                elif self.holder and not self._asks() and not self.open_failed:
+                elif self.holder and self.waiting != "screens" and not self._asks() \
+                        and not self.open_failed:
                     self.gate = "opening"
                 else:
                     self.gate = ("consent_needed" if self.env.get("WAYLAND_DISPLAY")
@@ -1108,8 +1131,9 @@ class Capture:
                 "portal": "asks" if self._asks() else self.portal,
                 "last_picture_at": self.last_picture, "gate": self.gate,
                 "share_ended": bool(self.closed_at),
-                **(shared.read(self.front / SCREENS)
-                   if kind == "x11" or kind == "wayland" and self.tells else {}),
+                **(shared.read(self.front / SCREENS) if kind == "x11" else
+                   self.partly or shared.read(self.front / SCREENS)
+                   if kind == "wayland" and self.tells else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
@@ -1386,9 +1410,25 @@ class Portal:
         self.glib.timeout_add(int(1000 * seconds), loop.quit)
         self._run(loop)
 
-    def serve(self, server, streams) -> str:
+    def screens(self) -> list[tuple[tuple[int, int], str]]:
+        """The screens that GNOME has switched on: where each begins on the desktop, and its maker,
+        model and serial number, by which GNOME knows the screens of a permission. Empty where the
+        desktop does not tell them."""
+        try:
+            found = self.bus.call_blocking(DISPLAY_CONFIG, DISPLAY_CONFIG_PATH, DISPLAY_CONFIG,
+                                           "GetCurrentState", "", (), timeout=2)[2]
+        except self.dbus.DBusException:
+            return []
+        return [((int(left), int(top)), "\n".join(str(word) for word in monitors[0][1:]))
+                for left, top, _scale, _turned, _primary, monitors, *_ in found]
+
+    def serve(self, server, streams, more=lambda: False) -> str:
         """Give every feeder that connects to `server` a connection of its own to the `streams`,
         until something ends the session.
+
+        GNOME ends a session when one of its screens goes, and not when one comes. `more` says
+        whether a saved permission has more screens by now. The session is ended after such a
+        change then, as if the desktop had done it.
 
         Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
         after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
@@ -1413,6 +1453,11 @@ class Portal:
         def displays(*_):
             nonlocal changed
             changed = time.monotonic()
+            glib.timeout_add(1000, compare)     # a change comes in several steps
+
+        def compare():
+            if outcome is None and more():
+                closed()
 
         def closed(*_):
             nonlocal outcome, ended
@@ -1491,6 +1536,20 @@ class Portal:
             self.session = None
 
 
+def wait_for_screens(portal, token) -> None:
+    """Return when a session can be opened from a saved permission: at once where `token()` has one
+    for the screens that are there, and otherwise when it has.
+
+    The supervisor is told once that a permission is needed. It ends the holder where a person asks
+    for the dialog.
+    """
+    if token():
+        return
+    print(json.dumps({"consent": "needed", "waiting": "screens"}), flush=True)
+    while not token():
+        portal.rest(SCREENS_SECONDS)
+
+
 def wait_for_light(portal) -> None:
     """Return when a session can be opened from the saved token: at once where nobody says that
     the screen is dark, and otherwise when it has been back for `LIGHT_SECONDS`.
@@ -1519,18 +1578,27 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
     With a saved token the portal opens the screens of that permission and shows no dialog. Where
     several can be chosen, whoever asks for the dialog wants to choose anew, so it is asked for
-    without one, and after a refusal the earlier permission counts no more.
+    without one, and after a refusal no earlier permission counts any more.
 
     An opening that comes to nothing although no person has refused it is answered with "needed".
     The supervisor tries again later, with the token that is saved.
     """
+    kept = Permissions(token_path, portal.several)
+
+    def there() -> list[str]:
+        return [name for _, name in portal.screens()] if kept.several else []
+
+    def saved() -> str:
+        return kept.token(there())
     refusals = 0
     while True:
         anew = interactive and portal.several
         try:
             if not interactive:
                 wait_for_light(portal)
-            token = token_path.read_text().strip() if token_path.exists() and not anew else ""
+                if kept.several:
+                    wait_for_screens(portal, saved)
+            token = "" if anew else saved()
             try:
                 streams, replacement = portal.open(token, interactive)
             except Exception:
@@ -1541,12 +1609,19 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                         or not portal.dark()):
                     raise
                 continue
+            answer = {"consent": "granted"}
+            if kept.several:
+                places = dict(portal.screens())
+                names = [places.get(one.box and one.box[:2]) for one in streams]
+                answer |= {"streams": len(streams), "screens": len(places)}
             if replacement:
-                files.write_atomic(token_path, replacement, private=True)
+                kept.save(replacement, names if kept.several and None not in names else None, token)
+                token = replacement
             if portal.let_go():
                 return
-            print(json.dumps({"consent": "granted"}), flush=True)
-            outcome = portal.serve(server, streams)
+            print(json.dumps(answer), flush=True)
+            outcome = portal.serve(
+                server, streams, lambda: kept.several and saved() not in ("", token))
             if outcome == "closed":
                 print(json.dumps({"closed": True, "why": portal.why}), flush=True)
             if outcome != "reopen":
@@ -1554,12 +1629,15 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             # The person granted this share once; its replacement must not ask again.
             interactive = False
         except TimeoutError:
-            if not portal.stopping:
-                print(json.dumps({"consent": "needed"}), flush=True)
+            if portal.stopping:
+                return
+            if kept.several and portal.keeps and kept.give_way(token, there()):
+                continue        # nobody has answered the dialog, and another one may open at once
+            print(json.dumps({"consent": "needed"}), flush=True)
             return
         except PermissionError:
             if anew:
-                token_path.unlink(missing_ok=True)
+                kept.forget()
             print(json.dumps({"consent": "denied"}), flush=True)
             return
         finally:

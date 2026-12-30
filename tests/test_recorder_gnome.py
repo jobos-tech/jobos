@@ -23,6 +23,7 @@ from unittest import mock
 from jobos import files
 from jobos.client import front_log, recorder
 from jobos.client.recorder import front, front_gnome, gnome, gnome_extension, linux, shared
+from tests import test_recorder_linux as stand_ins
 from tests import test_recorder_wayland as passes
 from tests import x_stand_in
 from tests.test_front_gnome import told, window
@@ -833,6 +834,59 @@ class Passes(passes.Passes):
             self.assertEqual(before.args[-1], "restore" if wanted == "all" else "main")
             self.capture.close()
             self.capture.answered = ""
+
+    def waits_for_screens(self):
+        """A recorder whose permission is for screens that are not there. Returns its state."""
+        self.tick()
+        self.capture.holder.say(consent="needed", waiting="screens")
+        return self.tick()
+
+    def test_a_person_is_asked_while_the_screens_of_no_permission_are_there(self):
+        status = self.waits_for_screens()
+        for _ in range(2):
+            self.assertEqual((status["gate"], status["consent"], status["portal"]),
+                             ("consent_needed", "needed", "closed"))
+            status = self.tick()
+        self.assertEqual(len(self.holders), 1)          # it waits on
+        self.capture.holder.say(consent="granted", streams=2, screens=2)
+        status = self.tick()
+        self.assertEqual((status["gate"], status["consent"]), ("recording", "granted"))
+
+    def test_the_dialog_that_a_person_asks_for_then_comes_at_once(self):
+        self.waits_for_screens()
+        files.write_json(self.capture.request, {"id": "again", "at": time.time()})
+        self.tick()
+        self.assertEqual([holder.args[-1] for holder in self.holders], ["restore", "ask"])
+        self.assertEqual(self.holders[0].signals, [signal.SIGTERM])
+
+    def test_a_pause_ends_the_wait_and_the_next_holder_waits_anew(self):
+        self.waits_for_screens()
+        self.capture.pause.touch()
+        self.tick()
+        self.capture.pause.unlink()
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertEqual([holder.args[-1] for holder in self.holders], ["restore"] * 2)
+
+    def feeder_says(self, says):
+        files.write_json(Path(self.capture.front, linux.SCREENS),
+                         {"screens": {"recorded": 2, "says": says}})
+
+    def test_it_is_said_where_fewer_screens_are_allowed_than_there_are(self):
+        self.there = True
+        for streams, there, says in (
+                (1, 2, "One of your 2 screens is recorded. `jobos client allow` has your desktop "
+                       "ask again which ones JobOS may see."),
+                (2, 3, "2 of your 3 screens are recorded. `jobos client allow` has your desktop "
+                       "ask again which ones JobOS may see."), (1, 1, None), (2, 2, None)):
+            self.feeder_says("Both.")       # of the share before
+            self.tick()
+            self.capture.holder.say(consent="granted", streams=streams, screens=there)
+            self.assertEqual(self.tick().get("screens"),
+                             says and {"recorded": streams, "says": says})
+            self.capture.close()
+            self.assertNotIn("screens", self.capture.report([]))
+        self.feeder_says("Both of these.")
+        self.assertEqual(self.capture.report([])["screens"]["says"], "Both of these.")
 
     def test_the_recorder_tells_what_the_feeder_has_noted_of_several_screens(self):
         said = {"screens": {"recorded": 2, "says": "Both."}}

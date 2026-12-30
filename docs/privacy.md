@@ -46,7 +46,12 @@ a call goes on or went on, and when it ended.
 
 With GNOME on Wayland you can choose several screens in the dialog once [JobOS's
 extension](leave-out.md#gnome-with-wayland) is installed. Each of them is recorded from the next
-login on, all in one picture, as they stand beside each other.
+login on, all in one picture, as they stand beside each other. Your permission is kept for each set
+of screens that you have allowed, so a laptop is recorded by itself as well as at its dock once you
+have allowed both. Of screens that you have not allowed together the largest set is recorded that
+you have, and `jobos client status` says how many that is. Where you have allowed none of them,
+nothing is recorded, and the status says so until `jobos client allow` has your desktop ask. When a
+screen comes or goes, about twenty seconds are missing from the recording.
 
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. On GNOME with Wayland that begins with the

@@ -86,7 +86,8 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
     said = str(told.get("says"))
     try:
         since = shared.read(leave_out.kept_in(dirs) / screens.SINCE).get("at")
-        if told.get("recorded") != 1 and "screens" not in _read(dirs.config / "recorder.json") \
+        if told.get("recorded") != 1 and "`jobos client" not in said \
+                and "screens" not in _read(dirs.config / "recorder.json") \
                 and isinstance(since, (int, float)) and now - since < ASKED_SECONDS:
             said += " " + (ASKED_AGAIN if status["capture"].get("session_type") == "wayland"
                            else CHANGED_BY[screens.ALL])

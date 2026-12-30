@@ -184,7 +184,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
                    Row(rf"w-{_SECOND}\.jsonl", Class.RECORDINGS),
                    Row(r"icon\.lock", Class.WORKING), _replaced(r"icon\.png", Class.WORKING)),
         _replaced(r"allow-screen\.request", Class.WORKING),
-        _replaced("portal-token", Class.WORKING),
+        _replaced(r"portal-token(?:s\.json)?", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),
         _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
         _replaced(r"(?:update|helper|newer)\.json", Class.WORKING),

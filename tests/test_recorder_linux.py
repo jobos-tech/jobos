@@ -28,6 +28,7 @@ from unittest import mock
 from jobos import files, ring
 from jobos.client import recorder
 from jobos.client.recorder import gnome_extension, linux, supervisor
+from jobos.client.recorder.permissions import Permissions
 
 GIVEN = {"waiting": "answer"}
 """What a holder says before it gives the desktop the saved token."""
@@ -1067,6 +1068,9 @@ class PortalSession(Desktop):
         self.dbus.Dictionary.side_effect = lambda values, signature: values
         self.bus = self.dbus.SessionBus.return_value
         self.bus.get_unique_name.return_value = ":1.23"
+        # GNOME's answer about the screens that are on: one, at the left end of the desktop.
+        self.bus.call_blocking.return_value = 1, [], [
+            (0, 0, 1.0, 0, True, [("DP-1", "maker", "model", "0x01")], {})], {}
         self.glib = mock.Mock()
         self.loop = self.glib.MainLoop.return_value
         # The `GLibUnix` of a newer binding, for the tests that give it to the holder.
@@ -1216,11 +1220,14 @@ class PortalSession(Desktop):
         for there, mode, given in ((True, "ask", None), (True, "restore", "old"),
                                    (False, "ask", "old")):
             with self.subTest(there=there, mode=mode):
+                Permissions(self.token, True).forget()
                 self.token.write_text("old")
                 said, [options] = self.several(there, *self.opening("next"), mode=mode)
                 self.assertEqual(options.get("restore_token"), given)
-                self.assertEqual((said, self.token.read_text()),
-                                 ([{"consent": "granted"}], "next"))
+                self.assertEqual([answer["consent"] for answer in said], ["granted"])
+                self.assertEqual(self.token.read_text(), "next")
+                # The desktop has not said which screen that is, so the permission has no name.
+                self.assertEqual(Permissions(self.token, there).kept(), [(None, "next")])
 
     def test_a_no_in_that_dialog_ends_the_earlier_permission(self):
         for there, kept in ((True, False), (False, True)):

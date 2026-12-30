@@ -109,7 +109,8 @@ RING_FILES = ("status.json", "tracks.json", "recorder.lock")
 """What the recorder keeps beside the recordings: how it does, how much sound each side of a
 recording has, and the file of its lock."""
 
-CAPTURE_FILES = ("capture.json", "portal-token", "allow-screen.request", "several-screens.json")
+CAPTURE_FILES = ("capture.json", "portal-token", "portal-tokens.json", "allow-screen.request",
+                 "several-screens.json")
 """What the recorder and its capture module keep in the directory that the setting `state_dir`
 names: the module's last report, the desktop's permission to go on without asking, a request to ask,
 and since when several screens are recorded."""
