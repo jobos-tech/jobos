@@ -32,14 +32,15 @@ tools and nothing else. Do its steps in this order.
    and nothing is done about it.
 
 4. **Give the work of the day its names.** Ask `jobos_work` for today, with the date that
-   `jobos_meetings` gave as `today`. Where its `note` tells you to leave this step out, or it
-   answers that the pass is set to work without the screens, go on with step 5. Otherwise
-   name what stands under `without_a_name` as `how` says, in one call of `jobos_name_work`.
-   Where you can name none of it, make that call with an empty `work`, so that it is not
-   given to you again. Where something is refused, put it right once in a second call, and
-   leave out what is refused again. Then, where `open` names an earlier day, do the same for
-   the latest one that it names, and for no other. No times and no lengths are yours to
-   write: JobOS counts them.
+   `jobos_meetings` gave as `today`. Where its `note` says that the daily pass does not
+   name the work of this job, or it answers that the pass is set to work without the
+   screens, go on with step 5 and leave that out of your message: it is a setting of the
+   person and no fault of this pass. Otherwise name what stands under `without_a_name` as
+   `how` says, in one call of `jobos_name_work`. Where you can name none of it, make that
+   call with an empty `work`, so that it is not given to you again. Where something is
+   refused, put it right once in a second call, and leave out what is refused again. Then,
+   where `open` names an earlier day, do the same for the latest one that it names, and for
+   no other. No times and no lengths are yours to write: JobOS counts them.
 
 5. **Then write the record of the day.** First ask `jobos_recall` for the one that is there:
    kind `day`, `days` is 1, and of the notes it lists the note whose `day` is the date that

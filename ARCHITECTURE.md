@@ -2591,9 +2591,10 @@ An agent has two tools for all of this (`jobos/hermes_plugin/work.py`). `jobos_w
 the day as `jobos server work` prints it. The plugin is copied into Hermes and cannot import the
 code of that command, so it has a copy of the print, and tests hold the two to each other. Beside
 the list stand the stretches without a name with what was on their screens, the pieces with which
-the day can go on, and how a piece is named. An answer for a day has at most 17,000 characters.
-Where that is too little, rows of the screens go first, out of the middle of the stretches that have
-the most, and whole stretches only when one row for each is still too much.
+the day can go on, and how a piece is named, which the description of `jobos_name_work` says in
+short as well. An answer for a day has at most 17,000 characters. Where that is too little, rows of
+the screens go first, out of the middle of the stretches that have the most, and whole stretches
+only when one row for each is still too much.
 
 `jobos_name_work` takes a stretch by the time at which it begins. The agent says no end and no
 length, so it can say no wrong one, and a time at which no stretch begins is refused with those at
@@ -3900,8 +3901,8 @@ Between the records of the meetings and that of the day the pass gives the time 
 ([The names of a day's work](#the-names-of-a-days-work)), where the job's setting `name_work` is on.
 It comes after the first because it goes by the titles of the meetings, and before the second, which
 goes by the names. In a run of the pass `jobos_work` asks the server for that setting first. While
-it is off the answer is one sentence that tells the run to leave the step out, and nothing of the
-day.
+it is off the answer is one sentence that says so, and nothing of the day, and the skill has the run
+go on without the names.
 
 Each time Hermes loads the plugin, `register` registers the skill and starts a thread,
 `jobos-evening`, that brings the job in line with the settings `evening`, `evening_screens` and

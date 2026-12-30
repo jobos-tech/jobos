@@ -26,8 +26,9 @@ class Skill(unittest.TestCase):
         self.in_order(
             self.step(4), "Give the work of the day its names.",
             "Ask `jobos_work` for today, with the date that `jobos_meetings` gave as `today`.",
-            "Where its `note` tells you to leave this step out, or it answers that the pass is set "
-            "to work without the screens, go on with step 5.",
+            "Where its `note` says that the daily pass does not name the work of this job, or it "
+            "answers that the pass is set to work without the screens, go on with step 5 and leave "
+            "that out of your message: it is a setting of the person and no fault of this pass.",
             "Otherwise name what stands under `without_a_name` as `how` says, in one call of "
             "`jobos_name_work`.",
             "Where you can name none of it, make that call with an empty `work`, so that it is not "
@@ -101,9 +102,11 @@ class AsTheSkillSays(work_plugin_case.Case):
         self.assertEqual(self.work(PASS)["open"], [])
 
     def test_with_the_switch_as_it_is_shipped_the_step_is_left_out(self):
+        """The note has the words by which the skill has the run go on."""
         self.store.job_settings.change("acme", {"name_work": None}, "command")
         answer = self.work(PASS)
-        self.assertTrue(answer["note"].endswith("Leave this step out."))
+        self.assertEqual(answer["note"], "The daily pass does not name the work of this job, "
+                                         "because the person has not turned that on.")
         self.assertEqual({*answer}, {"today", "clock", "job", "note"})
 
     def test_the_pass_without_the_screens_gets_neither_tool(self):

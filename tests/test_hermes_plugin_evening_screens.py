@@ -494,7 +494,7 @@ class TheJob(unittest.TestCase):
             "message: it is a setting of the server or of the person and no fault of this pass.",
             said[asks:].partition(" Write the day's record with ")[0])
         self.assertIn("or it answers that the pass is set to work without the screens, go on with "
-                      "step 5.", said)
+                      "step 5 and leave that out of your message:", said)
         # The words by which the skill tells the refusal are the refusal's own.
         for refusal in (REFUSED["error"], NOT_TOLD):
             self.assertIn("set to work without the screens", refusal)

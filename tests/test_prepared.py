@@ -256,7 +256,9 @@ class Descriptions(unittest.TestCase):
         "jobos_screen": ("stood on a screen", "wrote"),
         "jobos_said": ("was said in a meeting", "said"),
         "jobos_transcript": ("was said in a meeting", "said"),
-        "jobos_recall": ("a note or a statement says", "wrote")}
+        "jobos_recall": ("a note or a statement says", "wrote"),
+        "jobos_work": ("stood on a screen", "wrote"),
+        "jobos_name_work": ("stood on a screen", "wrote")}
 
     NONE = {"jobos_computers", "jobos_timeline", "jobos_meetings", "jobos_remember",
             "jobos_add_statements"}
@@ -350,7 +352,29 @@ class Requests(unittest.TestCase):
             "up to twenty notes are listed", "jobos_recall"),
         "Give a refused one again with the words as they stand there, or leave it out": (
             "Give one that is refused again with the words as they stand there, or leave it out",
-            "jobos_add_statements")}
+            "jobos_add_statements"),
+        "Give each stretch that you can tell to a piece of work, all of them in one call": (
+            "to pieces of work, all of them in one call", "jobos_name_work"),
+        "Look first whether it goes on with one of `pieces`": (
+            "Look first whether a stretch goes on with one of `pieces`", "jobos_name_work"),
+        "Begin a new piece only where none fits": (
+            "begin a new piece only where none fits", "jobos_name_work"),
+        "Its title is two to eight words for what was worked on": (
+            "two to eight words for what was worked on, without a person's name",
+            "jobos_name_work"),
+        "Put short things of one kind into one piece": (
+            "Put short things of one kind into one piece", "jobos_name_work"),
+        "The sentence says what was done of it on this day and where it stood at the end": (
+            "What was done of it on this day, and where it stood at the end, without a time or a "
+            "length", "jobos_name_work"),
+        "Leave out what was private, what has no words, and what its words do not explain": (
+            "Leave out what was private, what has no words, and what its words do not explain",
+            "jobos_name_work"),
+        "ask for fewer": (
+            "Where the list has no room for all of them, ask for fewer", "jobos_work"),
+        "Ask for one by its number": (
+            "Where several fit, the answer lists them: ask again with the number of one",
+            "jobos_work")}
     """Each request, with the words that ask the same before the answer is there, and the tools
     whose answers can have it."""
 

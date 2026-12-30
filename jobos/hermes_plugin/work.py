@@ -95,14 +95,17 @@ HOW = (
     "stood on the screens and nothing else, without a time or a length. Leave out what was "
     "private, what has no words, and what its words do not explain: it stays without a name, and "
     "that is right.")
-"""How an agent names the stretches of a day. It stands beside them, so that a chat that names
-nothing does not carry it."""
+"""How an agent names the stretches of a day. It stands beside them in full, so that a chat that
+names nothing does not carry it. What it asks for stands in the description of `jobos_name_work` in
+short as well: a model does that more often than what an answer asks for."""
 
 NONE_YET = "None yet: every piece of this job is a new one."
 """What stands in the place of the pieces on the first evening."""
 
-SWITCHED_OFF = "The daily pass does not name the work of this job. Leave this step out."
-"""What the pass is told while the person has not turned the naming on, and nothing else."""
+SWITCHED_OFF = ("The daily pass does not name the work of this job, because the person has not "
+                "turned that on.")
+"""What the pass is told while that is so, and nothing else. What it does then is said in its
+skill."""
 
 OLDER = ("This JobOS server does not know pieces of work yet. `jobos update` on its computer "
          "brings it up to date.")
@@ -450,8 +453,8 @@ def _note(found: dict, say: _Say) -> str | None:
     if sentence is None:
         waits = [one for one in unread if say.waits.intersection(one["clients"])]
         if waits:
-            said.append(f"The words {_when(waits, say)} are not read yet. Ask again later for that "
-                        "time.")
+            said.append(f"The words {_when(waits, say)} are not read yet. They come once their "
+                        "recording is read.")
         if len(waits) < len(unread):
             never = [one for one in unread if one not in waits]
             said.append(f"The words {_when(never, say)} are not read, and JobOS does not read them "

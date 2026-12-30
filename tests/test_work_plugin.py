@@ -396,7 +396,8 @@ class Notes(Case):
     def test_the_end_of_the_day_is_not_read_yet(self):
         self.forget("15:50", "16:30")
         self.assertEqual(self.work()["note"], (
-            "The words from 15:50 to 16:30 are not read yet. Ask again later for that time.\n"
+            "The words from 15:50 to 16:30 are not read yet. They come once their recording is "
+            "read.\n"
             "From 15:50 to 16:30 nobody can say whether the screen stood still, so all of it "
             "counts."))
         self.assertEqual([what for _, what, _ in self.asked()], ["work", "text"])
@@ -445,13 +446,13 @@ class Notes(Case):
 
 
 class WhoAsks(Case):
-    def test_the_pass_is_told_to_leave_it_out_while_the_switch_is_off(self):
+    def test_the_pass_is_told_that_the_switch_is_off_and_nothing_else(self):
         """As the setting is shipped. Nothing of the day is asked for then."""
         for args in ({}, {"days": 7}, {"piece": "14"}):
             with self.subTest(args=args):
                 self.assertEqual(self.work(PASS, **args), {
-                    **SAID, "note": "The daily pass does not name the work of this job. Leave this "
-                                    "step out."})
+                    **SAID, "note": "The daily pass does not name the work of this job, because "
+                                    "the person has not turned that on."})
                 self.assertEqual(self.asked(), [("GET", "settings", {})])
         self.store.job_settings.change("acme", {"name_work": True}, "command")
         self.assertIn("how", self.work(PASS))
