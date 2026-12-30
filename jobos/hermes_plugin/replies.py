@@ -1,11 +1,17 @@
 """The replies that an agent writes by itself: a thread that asks the JobOS server for the
-conversation that is due for a look, and has Hermes run one job for it at once.
+conversation that is due for a look, and has Hermes run one job for it at once. What came of a look
+the server puts into a message, and the thread has Hermes send that to the person.
 
 Somebody has asked the person something in a work chat. When that is due for a look, how often one
 is tried and how many there are in a day is the server's to say (`jobos/server/looks.py`). Nothing
 of that rule is here. The run reads the conversation, looks up what a reply rests on, and stores
 what comes of it, as the skill `jobos:reply` says. It sends nothing to anybody: the person reads
 the reply, changes it, and sends it.
+
+The message is the server's, written from what is stored and never by a model. `hermes send` takes
+it to the place that the setting `deliver` names, as a program of its own that is given the text on
+its standard input: the system shows the arguments of a program to every user. What that program
+prints can hold the text, so nobody reads it.
 
 The thread is one as `following` has it, beside the one for the records of meetings, so that neither
 waits for the other. It asks for nothing until the setting `replies` holds a value that means on
@@ -17,6 +23,10 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
+import subprocess
+import sys
+from typing import Iterable
 
 from . import following, tasks, tools
 
@@ -45,6 +55,36 @@ KEPT = 5
 """How many of its finished jobs the plugin leaves in the list of the person's jobs. Hermes keeps
 one for seven days, and there can be twenty in a day."""
 
+NO_PLACES = ("inbox", "local")
+"""Deliveries of a job, which `hermes send` does not know. Who has named one of them finds the
+replies on the page of JobOS."""
+
+SEND_SECONDS = 60
+"""How long the sending of a message may take."""
+
+BLOCKS = ("telegram", "discord", "slack", "matrix", "whatsapp", "whatsapp_cloud")
+"""The messengers that show what stands between two lines of ``` as a block, sign for sign. These
+are the ones whose adapter has `supports_code_blocks` in Hermes Agent 1.1.2. A trial has seen what
+it sends to Telegram, and to no other. There a text is read as Markdown, so that `3*4*5` would reach
+the person as 345."""
+
+SIGN = "\u2060"
+"""A word joiner. It is not seen, and it keeps what stands around it from being read as a mark."""
+
+FORMS = re.compile(r"media(?=:)|\[(?=\[(?:as_document|audio_as_voice)\]\])", re.IGNORECASE)
+"""What `hermes send` takes out of a text and acts on, wherever it stands. For `media:` with a path
+or with words in quotation marks it attaches that file of the person's computer, and a colleague can
+write that. It has no switch against this. The function is `BasePlatformAdapter.extract_media` in
+`gateway/platforms/base.py`, read in Hermes Agent 1.1.2."""
+
+HIDES = re.compile(r"\](?=\()|<(?=[a-z/])", re.IGNORECASE)
+"""Where a link begins whose address a messenger does not show, `[your bank](https://...)` or
+`<a href="https://...">`. A tag also makes Hermes send the whole message to Telegram as HTML, where
+``` is no mark."""
+
+FENCE = re.compile(r"([`~])(?=\1\1)")
+"""What would open a block or close one."""
+
 
 def is_on(setting: object) -> bool:
     """Whether a value of the setting `replies` has the agent write them: one that turns the records
@@ -61,16 +101,91 @@ def finished(home) -> list[str]:
     return [job["id"] for job in sorted(over, key=lambda job: str(job.get("created_at")))]
 
 
+def places(read: dict) -> list[str]:
+    """Where a message about a reply goes by these settings, each place as `hermes send --to` takes
+    it. There is none where `replies` is `here` and where `deliver` names nothing that this program
+    knows."""
+    if not following.is_on(read["replies"]):
+        return []
+    named = [one.strip() for one in following.place(read["deliver"]).split(",")]
+    return [one for one in named if one and _messenger(one) not in NO_PLACES]
+
+
+def _messenger(place: str) -> str:
+    return place.partition(":")[0].strip().lower()
+
+
+def handed_over(text: str, exact: Iterable[str], blocks: bool) -> str:
+    """A message of the server as `hermes send` is given it, so that every word of it arrives and
+    nothing in it is acted on. `exact` are the replies that stand in it, each once and as whole
+    lines. Where the messenger shows `blocks`, each of them stands in one, which one tap copies on a
+    telephone. One that has a block itself stays as it is."""
+    framed, spans = f"\n{text}\n", []
+    for reply in exact if blocks else ():
+        at = framed.find(f"\n{reply}\n")
+        if reply and "```" not in reply and at >= 0:
+            spans.append((at, at + len(reply)))
+    parts, done = [], 0
+    for begin, end in sorted(spans):
+        if begin >= done:
+            parts += [_quiet(text[done:begin], True),
+                      f"```\n{_signed(FORMS, text[begin:end])}\n```"]
+            done = end
+    return "".join(parts) + _quiet(text[done:], bool(parts))
+
+
+def _quiet(text: str, beside_a_block: bool) -> str:
+    """What stands outside of the blocks. A lone line of ``` in a colleague's words would turn the
+    block of a reply inside out."""
+    text = _signed(HIDES, _signed(FORMS, text))
+    return _signed(FENCE, text) if beside_a_block else text
+
+
+def _signed(marks: re.Pattern, text: str) -> str:
+    return marks.sub(lambda mark: mark[0] + SIGN, text)
+
+
+def send(profile: str, place: str, text: str) -> str | None:
+    """Have the program `hermes send` take a text to a place, for the agent of this profile. Gives
+    None where it did, and else in a word or two what came of it.
+
+    The program is that of the Hermes which runs here. With `-P` it takes no module out of the
+    directory in which Hermes was started. It has a session of its own and the whole text at once,
+    so it goes on where the process that started it ends. systemd ends it all the same with the
+    gateway that it runs as a service."""
+    more = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} \
+        if sys.platform == "win32" else {"start_new_session": True}
+    try:
+        program = subprocess.Popen(
+            [sys.executable, "-P", "-m", "hermes_cli.main", "--profile", profile, "send",
+             "--to", place],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **more)
+    except OSError:
+        return "no start"
+    try:
+        program.communicate(text.encode("utf-8", "replace"), timeout=SEND_SECONDS)
+    except subprocess.TimeoutExpired:
+        # It could send the text later, and the server gives the message out once more.
+        program.kill()
+        program.communicate()
+        return "no end"
+    return str(program.returncode) if program.returncode else None
+
+
 class Replies(following.Looks):
     """What the thread asks for replies, one time after the other."""
 
     THREAD, SKILL, SKILLS = "jobos-replies", tasks.SKILL, tasks.SKILLS
     DUE = "the replies that are due"
 
+    def __init__(self, ctx, settings):
+        super().__init__(ctx, settings)
+        self.ctx = ctx
+
     def once(self) -> float:
-        """Ask for the look that is due, and have Hermes make a job for it, where the person wants
-        replies and somebody runs the job. Gives the seconds until the next time, and never
-        raises."""
+        """Ask for the look and for the message that are due, where the person wants replies and
+        somebody runs the job. Have Hermes make the job for the one and send the other. Gives the
+        seconds until the next time, and never raises."""
         doing = "read its settings for the replies"
         try:
             read = self.settings()
@@ -82,16 +197,19 @@ class Replies(following.Looks):
             if not following.has_scheduler(following.HOME):
                 return following.EVERY_SECONDS
             doing = f"ask for {self.DUE}"
-            server = tools.Server(read)
-            look = json.loads(server.to_job("looks/next", {}))["look"]
+            server, to = tools.Server(read), places(read)
+            answer = json.loads(server.to_job("looks/next", {"tells": True} if to else {}))
+            look, tell = answer["look"], answer["tell"]
             self.warned.clear()
-            if look is None:
-                return following.EVERY_SECONDS
-            if not self._made(server, look):
-                return following.AGAIN_SECONDS
-            doing = "remove its finished jobs for replies"
-            self._tidy()
-            return following.EVERY_SECONDS
+            # The job first: the sending can take a minute.
+            made = look is None or self._made(server, look)
+            if tell is not None:
+                doing = "send the message about a reply"
+                self._tell(server, tell, to)
+            if look is not None:
+                doing = "remove its finished jobs for replies"
+                self._tidy()
+            return following.EVERY_SECONDS if made else following.AGAIN_SECONDS
         except Exception as error:
             return self._after(doing, error)
 
@@ -106,6 +224,17 @@ class Replies(following.Looks):
             with contextlib.suppress(tools.Failed):     # the try then ends by its time
                 server.to_job("looks/next", {"not_made": look})
             return False
+
+    def _tell(self, server: tools.Server, tell: dict, to: list[str]) -> None:
+        """Have a message sent to each place, and tell the server what came of it. One that has
+        reached the person at one place counts as told, or he would get it there once more."""
+        ended = [send(self.ctx.profile_name, place, handed_over(
+            tell["text"], tell.get("exact") or (), _messenger(place) in BLOCKS))
+            for place in to] or ["no place"]
+        said = {"told": tell["looks"]} if None in ended else \
+            {"not_told": tell["looks"], "why": ended[0]}
+        with contextlib.suppress(tools.Failed):     # the server then never learns of it
+            server.to_job("looks/next", said)
 
     def _tidy(self) -> None:
         """Remove its own finished jobs but for the newest."""
