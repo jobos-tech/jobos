@@ -81,6 +81,7 @@ _ENDING = re.compile(r"(?<=\w)\.[a-z][a-z0-9]{1,4}(?!\w)")
 _NO_LETTER = re.compile(r"[\W\d_]+")
 _NO_SIGN = re.compile(r"[\W_]+")
 _DIGIT = re.compile(r"\d")
+_NO_DIGIT = re.compile(r"\D+")
 
 
 @dataclass(frozen=True)
@@ -644,10 +645,14 @@ def _same(one: _Letters, other: _Letters, alike: float) -> bool:
     """Whether two lines at one place have nearly the same letters. Of a line that lacks something
     only the letters that are left have to stand in the other one. When more is left out than
     before, the records are gone over one recording after the other (`screen_text.Texts.renew`), and
-    until that is done one line can have its secret in a recording and lack it in the next."""
+    until that is done one line can have its secret in a recording and lack it in the next.
+
+    Where the digits count (`_figures`), each has to be the same: one of them can be all that
+    somebody changes in a long row."""
     matches = SequenceMatcher(None, one.text, other.text, autojunk=False)
     if not (one.lacks or other.lacks):
-        return matches.ratio() >= alike
+        return (_NO_DIGIT.sub("", one.text) == _NO_DIGIT.sub("", other.text)
+                and matches.ratio() >= alike)
     left = min(len(each.text) for each in (one, other) if each.lacks)
     return sum(block.size for block in matches.get_matching_blocks()) >= alike * left
 

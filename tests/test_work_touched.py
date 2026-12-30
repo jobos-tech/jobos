@@ -229,10 +229,13 @@ class WhichFigures(Case):
         for before, then, tells in (("Shelf 4", "Shelf 7", [1]), ("Shelf 4", "Shelf", []),
                                     ("Shelf", "Shelf 4", [1]), ("4", "4", []), ("4", "4.", []),
                                     ("the 12 parcels of the north", "the 13 parcels of the north",
+                                     [1]),
+                                    ("North 12 14 18 22 31 40", "North 12 14 18 22 31 40 7", [1]),
+                                    ("the 12 parcels of the north", "tne 12 parcels of the north",
                                      [])):
             with self.subTest(before=before, then=then):
                 self.assertEqual(self.happened([line(before)], [line(then)]), tells,
-                                 "in a letter of ten a line may be read otherwise")
+                                 "a letter of ten may be read otherwise, and no digit")
 
     def test_one_that_stood_there_within_the_hour_does_not_tell(self):
         for minutes, tells in ((29, [29]), (30, [30, 60]), (31, [31, 62])):

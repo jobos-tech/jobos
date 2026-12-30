@@ -2424,7 +2424,8 @@ Everything goes by whole minutes, so that lengths add up.
   for that and not the pictures, because on a busy screen the clock is another one in one picture of
   many.
 - A line with nine tenths of its letters at the same place is the same line, because a recognizer
-  reads a line that stands still in two ways now and then. Of a line from which something secret was
+  reads a line that stands still in two ways now and then. Where the digits count, every one of them
+  has to be the same, because one can be all that somebody changes in a long row. Of a line from which something secret was
   left out only the letters around the mark have to be the same. Otherwise a screen that stood still
   would change while the server goes over the words that it has ([The words on the
   screens](#the-words-on-the-screens)), at the place between a recording that is done and one that
