@@ -369,8 +369,8 @@ function did(steps, undone) {
       }), then: undone });
     }));
   }
-  /* The style sheet leaves so much room below what the keyboard brings into sight. */
-  parts.list.style.setProperty("--done", parts.done.offsetHeight + "px");
+  /* The one before can have been read to its end. */
+  parts.done.scrollTop = 0;
 }
 
 /* What other pieces `lost` by a step, a sentence for each. Somebody else can have named a part of

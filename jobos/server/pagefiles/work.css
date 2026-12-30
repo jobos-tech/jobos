@@ -123,20 +123,31 @@
 }
 
 /* What was done stays in sight at the lower edge of the window, because the list can be long. What
-   the keyboard brings into sight comes to stand above it, however high it is (`--done`). */
+   the keyboard brings into sight comes to stand above it, in a room that is higher than the line
+   ever is. A longer text moves within the line, beside the button. */
 #work-done {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
+  gap: 0.75rem;
   position: sticky;
   bottom: 0;
   max-width: 60rem;
+  max-height: 5.5rem;
   margin-top: 1.5rem;
-  padding-block: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0;
   border-top: 1px solid var(--ink);
   background: var(--paper);
   overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+/* In the middle where there is room, and otherwise from the top on, so that its first words are in
+   sight. */
+#work-done > * {
+  margin-block: auto;
+}
+
+#work-done > button {
+  flex: none;
 }
 
 #work-done:empty {
@@ -144,7 +155,7 @@
 }
 
 #view-work .worked * {
-  scroll-margin-bottom: max(6rem, var(--done, 0px) + 1rem);
+  scroll-margin-bottom: 6rem;
 }
 
 /* In a window that is wide and not high `page.css` has lower buttons, and so has this view. */

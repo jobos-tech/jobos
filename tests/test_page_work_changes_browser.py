@@ -1056,12 +1056,29 @@ class LongLine(Elsewhere):
 
     STEPS = """
     const WHEN = /*TIMES*/;
+    const line = byId("work-done");
+    /* Where a part of the line lies in what is shown of it: how far its upper edge is below that of
+       the line, and its lower edge above that of the line. */
+    function lies(one) {
+      const its = one.getBoundingClientRect();
+      const all = line.getBoundingClientRect();
+      return [its.top - all.top, all.bottom - its.bottom];
+    }
+    async function names(text) {
+      await presses("Name it", plain(byId("work-" + WHEN[text]).innerText));
+      types("Piece of work", "Reading");
+      return comes(function () { return presses("Save"); });
+    }
     document.body.style.width = "360px";
     await does("many");
-    await presses("Name it", plain(byId("work-" + WHEN["09:02"]).innerText));
-    types("Piece of work", "Reading");
-    seen.several = await comes(function () { return presses("Save"); });
-    seen.height = byId("work-done").offsetHeight;
+    seen.several = await names("09:02");
+    seen.first = Array.from(line.children).map(lies);
+    seen.button = [line.lastChild.textContent, line.lastChild.offsetHeight];
+    line.scrollTop = 1000;
+    seen.last = lies(line.firstChild);
+    await does("calls");
+    seen.next = await names("14:10");
+    seen.again = lies(line.firstChild);
     document.body.style.paddingBlock = "2000px";
     seen.behind = buttons().filter(function (one) {
       document.activeElement.blur();
@@ -1072,9 +1089,26 @@ class LongLine(Elsewhere):
     """
 
     def test_what_has_the_keyboards_place_is_in_sight_above_it(self):
-        self.assertGreater(self.seen["height"], 150)
         self.assertTrue(self.seen["several"]["sight"])
         self.assertEqual(self.seen["behind"], [])
+
+    def test_its_text_moves_within_it_from_the_first_word_to_the_last(self):
+        above, below = self.seen["first"][0]
+        self.assertGreaterEqual(above, 0)
+        self.assertLess(below, -100, "the text is much longer than the line")
+        self.assertGreaterEqual(self.seen["last"][1], 0)
+
+    def test_its_button_is_in_sight_beside_the_first_words(self):
+        """And as high as any other: its word is not broken."""
+        self.assertEqual(self.seen["button"], ["Undo", 44])
+        self.assertGreaterEqual(min(self.seen["first"][1]), 5, "with the mark of the focus")
+
+    def test_the_next_one_begins_with_its_first_word(self):
+        """Whoever has read the one before to its end has moved its text."""
+        self.assertIn(self.CALL, self.seen["next"]["done"][0])
+        above, below = self.seen["again"]
+        self.assertGreaterEqual(above, 0)
+        self.assertLess(below, 0)
 
 
 class Opened(Changed, Sized):
