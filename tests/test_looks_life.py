@@ -414,8 +414,8 @@ class Tries(LooksCase):
         self.looks.numbers = looks.Numbers(each=1)
         look, _ = self.at_work()
         self.later(TRY)
-        with mock.patch.object(looks, "MOST", 1):
-            self.assertEqual(self.next(), look)
+        self.store.job_settings.change("acme", {"looks": 1}, "command")
+        self.assertEqual(self.next(), look)
 
     def test_while_it_waits_a_question_writes_nothing(self):
         self.at_work()

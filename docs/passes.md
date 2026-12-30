@@ -286,6 +286,11 @@ deletion of one of them finds the reply by that. Each says under `from` what it 
 | `note` | the `id` of the note, and the `quote` |
 | `statement` | the `id` of the statement, which has a quote of its own |
 
+Where the person's agent drafts replies by itself, the state of a task that it is at work on is
+`working`. What a pass stores for such a task goes before what the agent makes of it. `standing` of
+a task that is `new` says in a `word` and a `sentence` why the agent has not begun yet, such as
+`away` or `limit`. A pass needs neither, and its replies count for none of the agent's looks.
+
 Beside `reply`, a pass can store the `outcome` `missing`, where `text` says what has to be known for
 a reply, and `done`. The others are the word of the person.
 

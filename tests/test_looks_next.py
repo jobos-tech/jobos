@@ -245,7 +245,7 @@ class Known(LooksCase):
             self.looked()
         self.asks()
         self.due(False)
-        self.assertEqual(looks.MOST, 20)
+        self.assertEqual(self.store.job_settings.all("acme")["looks"], 20)
 
     def test_what_was_written_in_a_chat_with_the_agent_is_no_look_of_the_day(self):
         with self.store.transaction() as db:

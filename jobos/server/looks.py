@@ -85,8 +85,8 @@ CREATE INDEX IF NOT EXISTS looks_by_job ON looks (job, asked_at);
 CREATE INDEX IF NOT EXISTS looks_that_go_on ON looks (job) WHERE how IS NULL;
 """
 
-MOST = 20
-"""How many looks a job has a day where the person has set no number."""
+GIVEN_OUT = 3
+"""How often a message is given out that nobody could send."""
 
 NOTED_SECONDS = 60
 """How many seconds lie between two questions of an agent that are written down. It asks more often,
@@ -258,7 +258,9 @@ def _within(moment: float | None, now: float, seconds: float) -> bool:
 def _to_tell(store, job: str, now: float) -> dict | None:
     """What an agent is to send to the person now: `text`, and in `looks` the numbers of the looks
     that it is about, with whatever else whoever sends it has to know. None where there is nothing.
-    It writes nothing. No part of this server has a text for the person yet."""
+    A text about no look has under `fault` a whole number that stands for what it is about. It is
+    kept (`looks_fault:<job>` in `meta`), so that the same thing is not told again. This writes
+    nothing. No part of this server has a text for the person yet."""
     return None
 
 
@@ -306,6 +308,11 @@ class Looks:
             self._take_back(db, job, now)
             look = self._hand_out(db, job, now, asked)
             tell = _to_tell(self._store, job, now) if tells else None
+            if tell and "fault" in tell:
+                # There is no look of which it could be noted that this was told.
+                db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                           (f"looks_fault:{job}", json.dumps(tell["fault"])))
+                tell = {key: value for key, value in tell.items() if key != "fault"}
             for told in tell["looks"] if tell else ():
                 db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
                            "WHERE job = ? AND id = ?", (now, job, told))
@@ -315,7 +322,7 @@ class Looks:
         """Note that an agent asks for work. -> what `_questions` gives, with this question. When
         one asked that can send something is kept by itself, so that another agent beside it which
         cannot does not take its place."""
-        asked = self._questions(db, job)
+        asked = self._questions(job)
         if not _less(asked["at"], now, NOTED_SECONDS) \
                 or tells and not _less(asked["tells"], now, NOTED_SECONDS):
             asked["tells"] = now if tells else asked["tells"]
@@ -327,11 +334,11 @@ class Looks:
             asked["since"] = now
         return {**asked, "at": now}
 
-    def _questions(self, db, job: str) -> dict:
+    def _questions(self, job: str) -> dict:
         """When agents have asked for work in a job, each None where there was none: `at`, when one
         asked last, `tells`, when one did that can send something to the person, and `since`, when
         one asked for the first time. The first two are to the minute (`NOTED_SECONDS`)."""
-        kept = {key.partition(":")[0]: json.loads(value) for key, value in db.execute(
+        kept = {key.partition(":")[0]: json.loads(value) for key, value in self._store._all(
             "SELECT key, value FROM meta WHERE key IN (?, ?)",
             (f"looks_asked:{job}", f"looks_since:{job}"))}
         return {"at": None, "tells": None, **kept.get("looks_asked", {}),
@@ -340,23 +347,28 @@ class Looks:
     def _hand_out(self, db, job: str, now: float, asked: dict) -> int | None:
         """Hand out the look whose turn it is. -> its number, or None where none is due. `asked` is
         when agents asked for work, with the question that is answered here."""
-        looks = self._today(db, job, now)
-        whole = self._job(db, job, looks, now, asked)
+        looks = self._today(job, now)
+        whole = self._job(job, looks, now, asked)
         chats = {}
-        for task in self._waiting(db, job, now, asked):
+        for task in self._waiting(job, now, asked):
             chats.setdefault(_place(task), []).append(task)
-        waits = [look for look in looks if look["how"] is None and look["began"] is None]
+        waits = self._that_wait(looks)
         by_word = [look for look in waits if look["why"] == "asked"]
         for look in sorted(by_word, key=lambda look: look["asked_at"]):
-            if self._stands(db, _place(look), [], look, looks, whole, now) == "asked":
+            if self._stands(_place(look), [], look, looks, whole, now) == "asked":
                 return self._begin(db, _place(look), chats.get(_place(look), []), now, look)
         for place, tasks in sorted(chats.items(), key=lambda chat: _asked_at(chat[1][0])):
             again = next((look for look in waits if _place(look) == place), None)
-            if self._stands(db, place, tasks, again, looks, whole, now) == "due":
+            if self._stands(place, tasks, again, looks, whole, now) == "due":
                 return self._begin(db, place, tasks, now, again)
         return None
 
-    def _stands(self, db, place: tuple, tasks: list, look, looks: list, whole: dict,
+    @staticmethod
+    def _that_wait(looks: list) -> list:
+        """Those of these looks that wait for a try."""
+        return [look for look in looks if look["how"] is None and look["began"] is None]
+
+    def _stands(self, place: tuple, tasks: list, look, looks: list, whole: dict,
                 now: float) -> str:
         """The word of the rule for a conversation in which these `tasks` wait, the oldest first.
         `look` is the one there that waits for a try, or None, `looks` those of the job today and
@@ -366,14 +378,14 @@ class Looks:
         return standing(
             {"asked": look is not None and look["why"] == "asked", "tries": 0,
              "filed": tasks[0]["filed_at"] if tasks else None},
-            self._chat(db, place, tasks, others, now),
+            self._chat(place, tasks, others, now),
             {**whole, "looks": self._counted(others)}, now, self.numbers)
 
-    def _waiting(self, db, job: str, now: float, asked: dict) -> list[sqlite3.Row]:
+    def _waiting(self, job: str, now: float, asked: dict) -> list[sqlite3.Row]:
         """The tasks of the job that nobody is at and that are looked at by themselves, in the order
         in which their messages were sent. One that is part of another task goes where that one
         goes."""
-        return [task for task in db.execute(
+        return [task for task in self._store._all(
             "SELECT * FROM tasks WHERE job = ? AND state = 'new' AND part_of IS NULL "
             "ORDER BY message, id", (job,))
             if not _old({"filed": task["filed_at"]}, asked, now, self.numbers)]
@@ -413,14 +425,14 @@ class Looks:
 
     # What the rule is asked with
 
-    def _today(self, db, job: str, now: float) -> list[sqlite3.Row]:
+    def _today(self, job: str, now: float) -> list[sqlite3.Row]:
         """The looks of the job that began today by its clock, and every one that goes on."""
         by = clock.of(self._store, job)
         midnight, _ = by.day(by.date(now))
         # Two questions, each with an index of its own: an agent asks this many times a minute.
         those = "SELECT *, asked_at >= ?2 AS today FROM looks WHERE job = ?1 AND"
-        return db.execute(f"{those} asked_at >= ?2 UNION {those} how IS NULL ORDER BY id",
-                          (job, midnight)).fetchall()
+        return self._store._all(f"{those} asked_at >= ?2 UNION {those} how IS NULL ORDER BY id",
+                                (job, midnight))
 
     @staticmethod
     def _counted(looks: list) -> int:
@@ -433,34 +445,99 @@ class Looks:
         """Whether somebody can be at work on a look: it goes on, and its try is not over."""
         return look["how"] is None and _less(look["began"], now, self.numbers.try_seconds)
 
-    def _job(self, db, job: str, looks: list, now: float, asked: dict) -> dict:
+    def _job(self, job: str, looks: list, now: float, asked: dict) -> dict:
         """What `standing` asks of a job, but for how many `looks` it has had."""
-        return {"there": self._there(db, job, now), "asked": asked["at"], "since": asked["since"],
-                "most": MOST, "busy": sum(self._at_work(look, now) for look in looks)}
+        return {"there": self._there(job, now), "asked": asked["at"], "since": asked["since"],
+                "most": self._store.job_settings.all(job)["looks"],
+                "busy": sum(self._at_work(look, now) for look in looks)}
 
-    def _there(self, db, job: str, now: float) -> float | None:
+    def _there(self, job: str, now: float) -> float | None:
         """When the last picture of a computer of the job ended, of those that the rule asks for,
         and at the latest when it arrived: the clock of a computer can be ahead."""
         since = int(now) - self.numbers.there - 2 * ring.PERIOD
         return max((min(ring.period_end(row["start"]) if row["ended"] is None else row["ended"],
-                        row["received_at"]) for row in db.execute(
+                        row["received_at"]) for row in self._store._all(
             "SELECT start, ended, received_at FROM segments WHERE job = ? AND track = ? "
             "AND start > ?", (job, ring.VIDEO, since))), default=None)
 
-    def _chat(self, db, place: tuple, tasks: list, looks: list, now: float) -> dict:
+    def _chat(self, place: tuple, tasks: list, looks: list, now: float) -> dict:
         """What `standing` asks of a conversation in which these `tasks` wait, the oldest first.
         There can be none where the person asked for a look, and then only `busy` counts."""
-        theirs, own = (db.execute(
+        theirs, own = (self._store._one(
             "SELECT sent, (SELECT MIN(filed_at) FROM tasks t WHERE t.job = m.job "
             "AND t.source = m.source AND t.conversation = m.conversation AND t.message = m.id) "
             "AS filed FROM messages m WHERE job = ? AND source = ? AND conversation = ? "
-            "AND own = ? ORDER BY id DESC LIMIT 1", (*place, whose)).fetchone()
+            "AND own = ? ORDER BY id DESC LIMIT 1", (*place, whose))
             for whose in (0, 1))
         its = [look for look in looks if _place(look) == place]
         return {"theirs": theirs and _came(theirs["sent"], theirs["filed"]),
                 "waits": _asked_at(tasks[0]) if tasks else None,
                 "own": own and _came(own["sent"], None),
                 "looks": self._counted(its), "busy": any(self._at_work(look, now) for look in its)}
+
+    # What the person is shown
+
+    def today(self, job: str, now: float) -> dict:
+        """The looks of a job today: how many are `used` of how many (`most`), those that the person
+        asked for among them, `asked_at`, when an agent last asked for work, or None, and `tells`,
+        whether one does that can send the person a message. It begins no transaction."""
+        asked = self._questions(job)
+        return {"used": self._counted(self._today(job, now)),
+                "most": self._store.job_settings.all(job)["looks"], "asked_at": asked["at"],
+                "tells": self.way(job, now) == "message"}
+
+    def standing(self, job: str, task: int, now: float) -> dict | None:
+        """How things stand with a look at one task, as `standings` has it."""
+        return self.standings(job, now).get(task)
+
+    def standings(self, job: str, now: float) -> dict[int, dict]:
+        """How things stand with a look at the open tasks of a job that have no reply, by their
+        numbers: the `word` of the rule and its `sentence`. That is of the tasks that nobody has
+        looked at, of what the person asked for until somebody begins, and as `tried` of those that
+        are the person's because nothing was stored for them. Nothing is said of the others."""
+        asked, looks = self._questions(job), self._today(job, now)
+        whole, words, chats = self._job(job, looks, now, asked), {}, {}
+        for look in self._store._all("SELECT tasks, ended FROM looks WHERE job = ? "
+                                     "AND how = 'given_up'", (job,)):
+            words |= {task: "tried" for task in json.loads(look["tasks"]) if self._store._one(
+                "SELECT 1 FROM tasks t WHERE id = ? AND state = 'yours' AND part_of IS NULL "
+                "AND missing || to_do = '' AND NOT EXISTS (SELECT 1 FROM drafts "
+                "WHERE task = t.id AND created_at >= ?)", (task, look["ended"]))}
+        for task in self._store._all("SELECT * FROM tasks WHERE job = ? AND state = 'new' "
+                                     "AND part_of IS NULL ORDER BY message, id", (job,)):
+            words[task["id"]] = "old"
+            if not _old({"filed": task["filed_at"]}, asked, now, self.numbers):
+                chats.setdefault(_place(task), []).append(task)
+        waits = self._that_wait(looks)
+        for place, tasks in chats.items():
+            again = next((look for look in waits if _place(look) == place), None)
+            words |= dict.fromkeys([task["id"] for task in tasks],
+                                   self._stands(place, tasks, again, looks, whole, now))
+        for look in waits:
+            if look["why"] == "asked":
+                words |= dict.fromkeys(self.left(look), self._stands(
+                    _place(look), [], look, looks, whole, now))
+        since = self._written(job, asked["at"], now)
+        return {task: {"word": word, "sentence": sentence(word, whole["most"], since)}
+                for task, word in words.items()}
+
+    def _written(self, job: str, at: float | None, now: float) -> str:
+        """When something was, as the person reads it by the clock of the job: the time of today,
+        and with its day where that is another one."""
+        by = clock.of(self._store, job)
+        if at is None:
+            return ""
+        return by.written(at, "%H:%M" if by.date(at) == by.date(now) else "%Y-%m-%d %H:%M")
+
+    def not_sent(self, job: str) -> list[int]:
+        """The open tasks of whose reply no message reached the person, although it was given out
+        as often as it is."""
+        found = {task for row in self._store._all(
+            "SELECT tasks FROM looks WHERE job = ? AND told = 'failed' AND tells >= ?",
+            (job, GIVEN_OUT)) for task in json.loads(row["tasks"])}
+        return [task for task in sorted(found) if self._store._one(
+            "SELECT 1 FROM tasks WHERE id = ? AND part_of IS NULL "
+            "AND state NOT IN ('aside', 'closed')", (task,))]
 
     # What is reported
 
@@ -522,13 +599,13 @@ class Looks:
 
     def asks(self, job: str, now: float) -> bool:
         """Whether an agent asks for work."""
-        return _within(self._questions(self._store._connection, job)["at"], now,
+        return _within(self._questions(job)["at"], now,
                        self.numbers.asked)
 
     def way(self, job: str, now: float) -> str:
         """How a reply that was written in a chat comes to the person: `message` where an agent asks
         for work that can send one, else `page`."""
-        tells = self._questions(self._store._connection, job)["tells"]
+        tells = self._questions(job)["tells"]
         return "message" if _within(tells, now, self.numbers.asked) else "page"
 
     def asked(self, db, task, now: float, anew: bool) -> None:
@@ -573,7 +650,7 @@ class Looks:
         if not self._at_work(row, now):
             raise Refused(409, "closed", OVER)
         self._take(db, look, [
-            task["id"] for task in self._waiting(db, job, now, self._questions(db, job))
+            task["id"] for task in self._waiting(job, now, self._questions(job))
             if _place(task) == _place(row)], now)
         db.execute("UPDATE looks SET seen = ? WHERE id = ?", (seen, look))
         return self.left(self.of(job, look))

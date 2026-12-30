@@ -496,7 +496,8 @@ class OwnerCase(AddressCase):
 
     def listing(self, query="", job="acme"):
         status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks{query}")
-        self.assertEqual((status, set(answer)), (200, {"tasks", "aside", "last"}), answer)
+        self.assertEqual((status, set(answer)),
+                         (200, {"tasks", "aside", "looks", "not_sent", "last"}), answer)
         return answer["tasks"]
 
     def one(self, identifier, job="acme"):
@@ -518,13 +519,18 @@ class OwnerCase(AddressCase):
 
 class Listing(OwnerCase):
     def test_the_tasks_of_a_job_are_answered_as_the_records_give_them(self):
-        self.assertEqual(self.ask("GET", TASKS), (200, {"tasks": [], "aside": {}, "last": None}))
+        looks = {"used": 0, "most": 20, "asked_at": None, "tells": False}
+        self.assertEqual(self.ask("GET", TASKS), (200, {
+            "tasks": [], "aside": {}, "looks": looks, "not_sent": [], "last": None}))
         first = self.filed(5)
         self.clock.now += 60
         second = self.filed(6, "And the chart, please.", OTHER_CHAT)
         self.tasks.draft("acme", second, "Both are attached.")
         found = self.listing()
         self.assertEqual([task["id"] for task in found], [second, first], "newest first")
+        stands = [task.pop("standing") for task in found]
+        self.assertEqual([one and one["word"] for one in stands], [None, "old"])
+        found = [{**task, "standing": None} for task in found]
         self.assertEqual(found, self.tasks.tasks("acme"))
         self.assertEqual(found[1], {
             "id": first, "state": "new", "why": None, "note": "", "card": None,

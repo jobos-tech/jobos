@@ -22,8 +22,14 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
     GET  /v1/owner/jobs/<job>/tasks              the tasks, newest first (`Tasks.tasks`);
                                                  `state` narrows them. Beside them `aside`,
                                                  how many are set aside for each reason
-                                                 (`Tasks.aside`), and `last`, when messages
-                                                 of the job were last read (`Tasks.last`).
+                                                 (`Tasks.aside`), `looks`, how many looks of
+                                                 the job's agent are used today
+                                                 (`Looks.today`), `not_sent`, of which tasks
+                                                 the message could not be sent, and `last`,
+                                                 when messages of the job were last read
+                                                 (`Tasks.last`). `standing` of a task says
+                                                 why no reply is there yet
+                                                 (`Looks.standings`), as it does of one task.
                                                  With `as=chat` they are for an agent, without
                                                  what is secret in their texts (`rests.listed`),
                                                  and the answer says `as` as well: an older server
@@ -137,9 +143,12 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if method == "GET":
         match = _TASKS.fullmatch(path)
         if match:
-            job, for_chat = store.job(match.group(1))["slug"], _for_chat(query)
-            found = kept.tasks(job, _asked(query, "state"))
-            beside = {"aside": kept.aside(job), "last": kept.last(job)}
+            job, now = store.job(match.group(1))["slug"], store.clock()
+            for_chat, stands = _for_chat(query), store.looks.standings(job, now)
+            found = [{**task, "standing": stands.get(task["id"])}
+                     for task in kept.tasks(job, _asked(query, "state"))]
+            beside = {"aside": kept.aside(job), "looks": store.looks.today(job, now),
+                      "not_sent": store.looks.not_sent(job), "last": kept.last(job)}
             if for_chat:
                 return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
                              "as": "chat"}
@@ -148,7 +157,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         if match:
             job = store.job(match.group(1))["slug"]
             if not _for_chat(query):
-                return 200, {"task": kept.task(job, match.group(2))}
+                task = kept.task(job, match.group(2))
+                standing = store.looks.standing(job, task["id"], store.clock())
+                return 200, {"task": {**task, "standing": standing}}
             return 200, drafts.for_chat(store, handler.service.archive.root, job, match.group(2),
                                         clock.of(store, job))
         match = _READER.fullmatch(path)

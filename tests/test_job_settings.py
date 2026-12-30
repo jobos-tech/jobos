@@ -16,7 +16,7 @@ from jobos.server.refused import Refused
 from jobos.server.store import SCHEMA, Store
 from tests.test_server_tasks import Clock
 
-NONE = {"zone": None, "description": "", "person": "", "others": [], "style": ""}
+NONE = {"zone": None, "description": "", "person": "", "others": [], "style": "", "looks": 20}
 SET = {"zone": "Nowhere/Town", "description": "A made-up job", "person": "Sam Example",
        "others": ["Sam", "S. Example"]}
 
@@ -228,7 +228,7 @@ class WhatIsRefused(SettingsCase):
         for name in ("name", "Zone", ""):
             self.refused({"person": "Sam", name: None}, f"there is no setting {name}; there are "
                                                         "zone, description, person, others, "
-                                                        "style, read_meetings, name_work, "
+                                                        "style, looks, read_meetings, name_work, "
                                                         "agent_pictures")
 
 
@@ -406,8 +406,9 @@ class TheWordsOfASetting(unittest.TestCase):
             self.assertEqual(len(set(said)), len(KINDS), said)
         self.assertEqual({name: kind.option for name, kind in KINDS.items()}, {
             "zone": "--zone", "description": "--description", "person": "--person",
-            "others": "--also", "style": "--style", "read_meetings": "--read-meetings",
-            "name_work": "--name-work", "agent_pictures": "--agent-pictures"})
+            "others": "--also", "style": "--style", "looks": "--looks",
+            "read_meetings": "--read-meetings", "name_work": "--name-work",
+            "agent_pictures": "--agent-pictures"})
         self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, UNSET)
         self.assertEqual([name for name, kind in KINDS.items() if kind.switch],
                          ["read_meetings", "name_work", "agent_pictures"])

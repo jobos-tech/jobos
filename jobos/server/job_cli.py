@@ -26,6 +26,9 @@ _TAKES = {
                        "than once, and the names that are given replace those that were there"),
     "style": ("TEXT", "how you write, in your words on one line, such as: short, no greeting. The "
                       "agent goes by it when it drafts a reply"),
+    "looks": ("NUMBER", "how often in a day the agent looks at a conversation of your work chats "
+                        "by itself, to draft a reply, from 0 to 100. What you ask for is looked at "
+                        "all the same"),
 }
 """What the option of a setting takes, unless the setting is on or off, and what it is for."""
 
@@ -82,7 +85,7 @@ def _show(args: argparse.Namespace) -> int:
     labels = {name: KINDS[name].words.removeprefix("the ") for name in found["settings"]}
     wide = max(map(len, labels.values()))
     for name, value in found["settings"].items():
-        if not value:
+        if value in (None, "", []):
             option = f"{KINDS[name].option} {_TAKES[name][0]}"
             value = f"not set: jobos server job set {args.job} {option}"
         elif name == "zone":
@@ -120,7 +123,7 @@ def _set(args: argparse.Namespace) -> int:
     finally:
         store.close()
     cleared = [name for name in differ
-               if asked[name] is None or not KINDS[name].switch and not now[name]]
+               if asked[name] is None or not KINDS[name].switch and now[name] == KINDS[name].empty]
     for what, names in (("Set", [name for name in differ if name not in cleared]),
                         ("Cleared", cleared)):
         if names:

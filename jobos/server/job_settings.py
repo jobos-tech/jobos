@@ -1,9 +1,9 @@
 """What a person set for a job: the time zone of its times, the job in one line, what the person is
-called there and how they write.
+called there and how they write, and how often its agent looks at their chats in a day.
 
 `KINDS` has an entry for each setting and is the one place that knows them. The command, the
 requests of the page and the record of changes take the words, the option and the rule of a setting
-from there. None of them has a value at first, and JobOS makes none up.
+from there. No text has a value at first, and JobOS makes none up.
 
 Each change leaves a line in the record of changes (`jobos.server.changes`), whichever way it was
 made. The line names the setting and never its value; of a switch alone it says which way it went.
@@ -34,13 +34,17 @@ TABLES = """
 CREATE TABLE IF NOT EXISTS job_settings (
     job        TEXT NOT NULL REFERENCES jobs(slug),
     name       TEXT NOT NULL,      -- a key of `job_settings.KINDS`
-    value      TEXT NOT NULL,      -- the text, for `others` a JSON list of texts, for a switch `on`
-                                   -- or `off`; empty where the setting was cleared
+    value      TEXT NOT NULL,      -- the text, for `others` a JSON list of texts, a number in
+                                   -- digits, for a switch `on` or `off`; empty where the setting
+                                   -- was cleared
     changed_at REAL NOT NULL,
     revision   INTEGER NOT NULL,   -- the number of its last line in the record of changes
     PRIMARY KEY (job, name)
 );
 """
+
+LOOKS, MOST_LOOKS = 20, 100
+"""How many looks the agent of a job has a day where the person has set none, and at the most."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/(settings|clock)")
 
@@ -55,8 +59,8 @@ class Kind:
 
     words: str                          # in a sentence: "the time zone"
     option: str                         # of `jobos server job set`: "--zone"
-    empty: object                       # what a job has without it: None, "", [], or for a switch
-                                        # its state
+    empty: object                       # what a job has without it: None, "", [], a number, or for
+                                        # a switch its state
     read: Callable[[object], object]    # gives what was given as it is kept, or raises `ValueError`
     about: str                          # the sentence under it on the page
     switch: bool = False
@@ -101,6 +105,16 @@ def _others(given: object) -> list[str]:
     return names
 
 
+def _looks(given: object) -> int:
+    """A number of looks, also in digits, as a command and a field of the page have it."""
+    text = str(given).strip()
+    if not text:
+        return LOOKS
+    if not re.fullmatch(r"[0-9]{1,3}", text) or int(text) > MOST_LOOKS:
+        raise ValueError(f"the looks a day are a whole number from 0 to {MOST_LOOKS}")
+    return int(text)
+
+
 KINDS = {
     "zone": Kind("the time zone", "--zone", None, _zone,
                  "Every time of this job is read and written by this clock: on this page, in the "
@@ -116,6 +130,10 @@ KINDS = {
     "style": Kind("how you write", "--style", "", partial(_line, "how you write", 500),
                   "In your words, on one line of 500 characters, such as: short, no greeting, "
                   "English also to Germans. Your agent goes by it before anything else."),
+    "looks": Kind("the looks a day", "--looks", LOOKS, _looks,
+                  "How often in a day your agent looks at a conversation of your work chats by "
+                  "itself, to draft a reply. Each look takes some of its model. With 0 it looks at "
+                  "none by itself. What you ask for is looked at all the same."),
     "read_meetings": Kind(
         "the reading of meetings for statements", "--read-meetings", False, bool,
         "The daily pass then reads each new meeting of this job that lasts two hours at most for "
@@ -174,7 +192,7 @@ class JobSettings:
             elif kind.switch:
                 found[name] = text == _state(True)
             else:
-                found[name] = json.loads(text) if isinstance(kind.empty, list) else text
+                found[name] = json.loads(text) if isinstance(kind.empty, list | int) else text
         return found
 
     def revision(self, job: str) -> int:
@@ -234,7 +252,7 @@ class JobSettings:
                 number = changes.made(db, at, way, "setting_cleared" if cleared else "setting_set",
                                       job, kind.told(value))
                 text = ("" if cleared else _state(value) if kind.switch
-                        else json.dumps(value) if isinstance(value, list) else value)
+                        else json.dumps(value) if isinstance(value, list | int) else value)
                 db.execute("INSERT OR REPLACE INTO job_settings VALUES (?, ?, ?, ?, ?)",
                            (job, name, text, at, number))
         return differ
