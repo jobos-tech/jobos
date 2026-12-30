@@ -235,11 +235,11 @@ It has the name of the job and the number of the task, and says neither who wrot
 because everybody who looks at your screen sees it, also while you share it. The replies themselves
 are on the server's page, under Tasks.
 
-You are told of each task once, and only while you are at the computer. What becomes ready while you
-are away waits for you, and so does what comes while a program fills the whole screen of Windows.
-All that has waited is one notification, such as "acme: 3 replies are ready". JobOS does not learn
-of "Do not disturb", so one that comes while that is on can be lost. The number in the menu is right
-all the same.
+You are told of each reply once, and only while you are at the computer. What becomes ready while
+you are away waits for you, and so does what comes while a program fills the whole screen of
+Windows. All that has waited is one notification, such as "acme: 3 replies are ready". JobOS does
+not learn of "Do not disturb", so one that comes while that is on can be lost. The number in the
+menu is right all the same.
 
 On a Mac you have to allow the notifications first ([macOS asks first](#macos-asks-first)). Until
 then nothing is said of a reply.

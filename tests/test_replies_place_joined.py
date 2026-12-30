@@ -18,7 +18,7 @@ class Joined(worker.Case):
     def named(self):
         """The number of the person's tasks and the replies that are ready, as the reader has them
         for the icon."""
-        return run.yours(self.dirs, int(run.time.time()))
+        return run.yours(self.dirs, int(run.time.time()))[:2]
 
     def looked_at(self, task):
         """An agent that can send no message looks at a task by itself, because the person asked for

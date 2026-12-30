@@ -67,7 +67,7 @@ class ANotice(Case):
         self.plan_says(12, what=WORDS[1], detail=" ".join(WORDS), chats=list(WORDS))
         self.assertEqual(self.said(), [(READY, "Task 12")])
 
-    def test_each_number_is_said_once(self):
+    def test_each_plan_is_said_once(self):
         self.plan_says(12)
         self.assertEqual(self.said(300), [(READY, "Task 12")])
         self.plan_says()
@@ -75,19 +75,21 @@ class ANotice(Case):
         self.plan_says(13)
         self.assertEqual(self.said(300), [(READY, "Task 13")])
         self.plan_says(12)
-        self.assertEqual(self.said(), [], "also where the server names it again")
+        self.assertEqual(self.said(300), [(READY, "Task 12")],
+                         "the server names a reply once, so this is another one to that task")
 
     def test_an_icon_that_starts_anew_does_not_say_it_again(self):
         self.plan_says(12)
         self.said()
-        self.plan_says(12, 13)
         self.icon = icon.Icon(self.dirs, self.face)
+        self.assertEqual(self.said(), [])
+        self.plan_says(13)
         self.assertEqual(self.said(), [(READY, "Task 13")])
 
     def test_several_in_one_plan_are_one_notice(self):
         for numbers, title, text in (
                 ((12, 13), "acme: 2 replies are ready", "Tasks 12 and 13"),
-                ((13, 14, 15, 16), "acme: 3 replies are ready", "Tasks 14, 15 and 16"),
+                ((14, 15, 16), "acme: 3 replies are ready", "Tasks 14, 15 and 16"),
                 (range(20, 32), "acme: 12 replies are ready", "Tasks 20, 21 and 10 more")):
             with self.subTest(text):
                 self.plan_says(*numbers)
@@ -235,12 +237,13 @@ class WhatItKeeps(Case):
         self.said()
         self.plan_says(14)
         self.said()
-        self.assertEqual(self.kept(), {"client": "c_0123456789ab", "tasks": [12, 13, 14],
-                                       "waits": []})
+        self.assertEqual({**self.kept(), "plan": self.kept()["plan"][1:]},
+                         {"client": "c_0123456789ab", "plan": [14], "waits": []})
         self.locked = True
-        self.plan_says(15)
-        self.said()
-        self.assertEqual((self.kept()["tasks"], self.kept()["waits"]), ([12, 13, 14, 15], [15]))
+        for number in (15, 16, 15):
+            self.plan_says(number)
+            self.said()
+        self.assertEqual((self.kept()["plan"][1:], self.kept()["waits"]), ([15], [15, 16]))
 
     def test_a_plan_with_very_many_is_said_once_as_well(self):
         """As the first one after a month without a reader can be."""
@@ -253,9 +256,9 @@ class WhatItKeeps(Case):
         self.said()
         pairing.save(self.dirs, pairing.Pairing(
             server=case.HERE, client="c_ba9876543210", token="a-token", job={"slug": "globex"}))
+        self.plan_says(12)
         for made_anew in (False, True):
             with self.subTest(made_anew=made_anew):
-                self.plan_says(12)
                 self.assertEqual(self.said(), [] if made_anew else
                                  [("globex: a reply is ready", "Task 12")])
                 self.icon = icon.Icon(self.dirs, self.face)
@@ -269,15 +272,15 @@ class WhatItKeeps(Case):
     def test_a_file_that_is_damaged_counts_as_none(self):
         path = files.private_dir(self.dirs.state / "front") / icon.SAID
         for text in ("", "[]", "{", '{"client": "c_0123456789ab"}',
-                     '{"client": "c_0123456789ab", "tasks": 12, "waits": []}',
-                     '{"client": "c_0123456789ab", "tasks": [12], "waits": 12}',
-                     '{"client": "c_0123456789ab", "tasks": [12]}'):
+                     '{"client": "c_0123456789ab", "plan": 12, "waits": []}',
+                     '{"client": "c_0123456789ab", "plan": [12], "waits": 12}',
+                     '{"client": "c_0123456789ab", "plan": [12]}'):
             with self.subTest(text), self.assertNoLogs("jobos.icon"):
                 path.write_text(text, encoding="utf-8")
                 self.icon = icon.Icon(self.dirs, self.face)
                 self.plan_says(12)
                 self.assertEqual(self.said(), [(READY, "Task 12")])
-                self.assertEqual(self.kept()["tasks"], [12])
+                self.assertEqual(self.kept()["plan"][1:], [12])
 
     def test_a_fault_ends_nothing(self):
         def fault(*words):

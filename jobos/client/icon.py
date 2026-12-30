@@ -83,10 +83,11 @@ LOCK, NOTE = "icon.lock", "icon.json"
 as long as it runs, and what it says of itself."""
 
 SAID = "replies.json"
-"""The file beside these two that stays when the icon ends: the pairing, the numbers of all the
-`tasks` that the server has named to it because a reply is ready, and those of them that no
-notification has named yet (`waits`). An icon that starts later goes on from there. None of the
-numbers is dropped: the last plan can name it still, and it would be said again."""
+"""The file beside these two that stays when the icon ends: the pairing, the last `plan` of the
+server that named tasks because a reply is ready, as its moment and their numbers, and those that no
+notification has named yet (`waits`). An icon that starts later goes on from there. The server names
+a reply once. So a number in the next plan is of another reply, such as one that the person asked
+for because the first was too long, and is said again."""
 
 JOB_MOST = 40
 """How much of the name of the job the title of such a notification has. Windows takes 63 characters
@@ -390,15 +391,15 @@ class Icon:
         if self.said.get("client") != known.client:
             said = autostart._wrote(kept)
             whole = said.get("client") == known.client and all(
-                isinstance(said.get(name), list) for name in ("tasks", "waits"))
-            self.said = said if whole else {"client": known.client, "tasks": [], "waits": []}
+                isinstance(said.get(name), list) for name in ("plan", "waits"))
+            self.said = said if whole else {"client": known.client, "plan": [], "waits": []}
         yours = reader.yours(self.dirs, time.time())
-        new = [one for one in yours.say if one not in self.said["tasks"]]
-        waits = self.said["waits"] + new
+        plan = [yours.at, *yours.say]
+        new = yours.say if plan != self.said["plan"] else ()
+        waits = [*dict.fromkeys((*self.said["waits"], *new))]
         says = bool(waits and yours.count and self.there and _shows_words())
         if new or says:
-            self.said = {"client": known.client, "tasks": self.said["tasks"] + new,
-                         "waits": [] if says else waits}
+            self.said = {"client": known.client, "plan": plan, "waits": [] if says else waits}
             with contextlib.suppress(OSError):  # a full disk, on which it is said once all the same
                 files.write_json(kept, self.said)
         if not says:

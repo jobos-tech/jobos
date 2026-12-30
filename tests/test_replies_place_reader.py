@@ -46,7 +46,7 @@ class Case(worker.Case):
         return files.read_json(run.status_file(self.dirs))
 
     def yours(self):
-        return tuple(run.yours(self.dirs, self.now))
+        return tuple(run.yours(self.dirs, self.now))[:2]
 
 
 class WhatTheServerSays(Case):

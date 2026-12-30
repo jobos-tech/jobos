@@ -741,11 +741,12 @@ def last_pass(dirs: paths.Dirs) -> dict | None:
 
 
 class Yours(NamedTuple):
-    """The tasks that are the person's: how many there are, and the numbers of those of whose ready
-    reply this computer is to tell them."""
+    """The tasks that are the person's: how many there are, the numbers of those of whose ready
+    reply this computer is to tell them, and when the plan came that said so."""
 
     count: int = 0
     say: tuple[int, ...] = ()
+    at: int = 0
 
 
 def yours(dirs: paths.Dirs, now: float) -> Yours:
@@ -760,7 +761,7 @@ def yours(dirs: paths.Dirs, now: float) -> Yours:
     if (not said or not isinstance(at, int) or abs(now - at) > COUNT_SECONDS
             or not switch(dirs).on):
         return Yours()
-    return Yours(said["front"], tuple(said["say"]))
+    return Yours(said["front"], tuple(said["say"]), at)
 
 
 def _numbers(said: dict) -> dict:
