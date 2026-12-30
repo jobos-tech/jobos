@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import byref, c_int, c_uint32, c_void_p, c_wchar_p
 
+from jobos.client import front_log
 from jobos.client.recorder import front
 from jobos.client.recorder.windows import function, last_error
 
@@ -79,11 +80,11 @@ def look() -> list[front.Window]:
     exists = function("user32", "IsWindow", c_int, c_void_p)
     ask = function("dwmapi", "DwmGetWindowAttribute", c_int, c_void_p, c_uint32, c_void_p,
                    c_uint32)
-    room = ctypes.create_unicode_buffer(512)
+    room = ctypes.create_unicode_buffer(front_log.TITLE_LONGEST + 1)
 
     def words(name, handle):
         room.value = ""
-        function("user32", name, c_int, c_void_p, c_wchar_p, c_int)(handle, room, 512)
+        function("user32", name, c_int, c_void_p, c_wchar_p, c_int)(handle, room, len(room))
         return room.value
 
     def cloaked(handle):

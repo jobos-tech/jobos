@@ -285,6 +285,32 @@ class WhatHappens(Case):
         self.assertEqual([one["from"] for one in self.server.stretches_kept][-10:],
                          [*range(T0, T0 + 10)])
 
+    def noted(self, *windows, first=T0):
+        """What the program that judges the pictures writes where each of these windows is in front
+        for a second and a half."""
+        noted = front_log.Log(self.front)
+        for place, window in enumerate(windows):
+            for at in (first + 2 * place, first + 2 * place + 1.5):
+                noted.look(at, window)
+        noted.write()
+
+    def test_a_title_arrives_whole_so_that_the_server_can_take_out_what_is_secret(self):
+        """The server takes the number of a card out of a title and shortens it after that. Nobody
+        can tell the half of a number, so half of one would be kept."""
+        title = "x" * 285 + " 4111" + " 1111" * 3
+        self.noted(("firefox", "Firefox", title))
+        self.loop().step()
+        self.assertEqual(self.server.stretches_kept[0]["rows"], [[T0, "firefox", "Firefox", title]])
+
+    def test_the_longest_titles_are_sent_as_well(self):
+        """Each of these characters takes twelve bytes in a file and in a request."""
+        name, title = "\U0001f511" * 300, "\U0001f511" * 4000
+        self.noted(*[(f"{place}{name[1:]}", name, title) for place in range(3)])
+        self.loop().step()
+        self.assertEqual([len(row[3]) for one in self.server.stretches_kept for row in one["rows"]],
+                         [4000] * 3)
+        self.assertEqual(self.there(), [])
+
     def test_a_server_whose_disk_is_full_gets_them_again_as_it_gets_recordings(self):
         name, self.server.refusal = self.log(T0, MAIL), FULL
         loop = self.loop(report_every=60.0)
@@ -411,11 +437,12 @@ class TheMeasure(unittest.TestCase):
             from jobos.server import front_api
         except ImportError:
             self.skipTest("this server does not take the log yet")
-        self.assertEqual((client_run.FRONT_STRETCHES, client_run.FRONT_BYTES),
-                         (front_api.STRETCHES, front_api.BODY_BYTES))
+        self.assertEqual(
+            (client_run.FRONT_STRETCHES, client_run.FRONT_BYTES, front_log.TITLE_LONGEST),
+            (front_api.STRETCHES, front_api.BODY_BYTES, front_api.BOUND))
 
-    def test_a_full_file_fits_into_a_request(self):
-        self.assertLess(len(encoded({"stretches": []})) + 2 * front_log.FILE_BYTES,
+    def test_the_largest_file_fits_into_a_request(self):
+        self.assertLess(len(encoded({"stretches": []})) + front_log.LARGEST_BYTES,
                         client_run.FRONT_BYTES)
 
 

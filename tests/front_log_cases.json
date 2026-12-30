@@ -125,6 +125,10 @@
    "looks": [[0, 3, "sent with marks"]],
    "files": [["101500", 2.9, [[0, "kept without marks"]]]]},
 
+  {"says": "4,000 characters of a title are kept, and 300 of an application and of its name",
+   "looks": [[0, 2, "sent too long"]],
+   "files": [["101500", 1.9, [[0, "kept of too long"]]]]},
+
   {"says": "an application without a name has the one of its file",
    "looks": [[0, 3, "sent by its file"]],
    "files": [["101500", 2.9, [[0, "kept by its file"]]]]},

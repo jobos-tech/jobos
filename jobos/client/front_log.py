@@ -58,11 +58,21 @@ LATE_SECONDS = 5.0
 longer one, or could not tell what was in front."""
 
 LONGEST = 300
-"""How many characters of a title are kept, and of an application."""
+"""How many characters are kept of an application, and of its name."""
+
+TITLE_LONGEST = 4000
+"""How many characters of a title are kept and sent, which is as many as the server reads. It is the
+server that shortens a title, after it has taken keys, the numbers of cards and passwords out of
+it. Nobody can tell half a key for one, so of a title that was cut in the middle of a key here the
+server would keep that half."""
 
 FILE_BYTES = 64 * 1024
 """The size at which a file is full and another one begins. One request to the server holds several
 of them."""
+
+LARGEST_BYTES = 3 * FILE_BYTES
+"""A larger file is not one of the log. One that is nearly full can still get the lines of a second,
+and a line with the longest title has up to 56 KB."""
 
 QUIET_SECONDS = 10.0
 """How long ago a file was written last that nobody writes any more. That another one was begun
@@ -126,7 +136,7 @@ def entry(file: Written) -> dict:
 
     Raises `ValueError` where the file holds anything else than such lines, or more than a file of
     the log ever does, and `OSError` where it cannot be read."""
-    if file.path.stat().st_size > 2 * FILE_BYTES:
+    if file.path.stat().st_size > LARGEST_BYTES:
         raise ValueError("it is too large")
     try:
         said = [json.loads(line) for line in file.path.read_bytes().split(b"\n")[:-1]]
@@ -290,14 +300,15 @@ def _kept(shown: tuple) -> tuple:
     can be one that is left out, so its title is not kept."""
     if shown == LEFT_OUT:
         return LEFT_OUT
-    app, name, title = (text and _words(text) for text in shown)
+    app, name, title = (text and _words(text, longest) for text, longest in
+                        zip(shown, (LONGEST, LONGEST, TITLE_LONGEST)))
     return app, name or app, title if app else None
 
 
-def _words(text: str) -> str:
+def _words(text: str, longest: int) -> str:
     """A text without what has no width, such as the mark that Edge has in its own name, with a
-    blank in the place of each line feed, and no longer than `LONGEST`."""
+    blank in the place of each line feed, and with no more than `longest` characters."""
     kinds = ((one, unicodedata.category(one)) for one in text)
     return "".join(" " if kind[0] == "Z" or one in "\t\n\v\f\r\x85" else one
                    for one, kind in kinds
-                   if kind not in ("Cc", "Cf", "Cs") or one in "\t\n\v\f\r\x85")[:LONGEST]
+                   if kind not in ("Cc", "Cf", "Cs") or one in "\t\n\v\f\r\x85")[:longest]

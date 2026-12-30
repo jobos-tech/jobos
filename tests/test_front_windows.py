@@ -13,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+from jobos.client import front_log
 from jobos.client.recorder import front, windows
 from jobos.client.recorder import front_windows as W
 
@@ -208,6 +209,10 @@ class Windows(Case):
                          True),
             front.Window("Editor.exe", "Example Editor", "Untitled", (-8, 0, 1936, 1040), True,
                          False)])
+
+    def test_a_look_has_a_title_as_long_as_the_log_keeps_it(self):
+        title = "x" * front_log.TITLE_LONGEST
+        self.assertEqual(self.look(Made(10, title))[0].title, title)
 
     def test_a_minimized_a_hidden_and_a_cloaked_window_are_not_in_a_look(self):
         """A window on another virtual desktop is cloaked: there, and drawn nowhere."""

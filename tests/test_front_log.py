@@ -21,6 +21,10 @@ from jobos.client import front_log
 from jobos.client.recorder import front
 
 TABLE = json.loads(Path(__file__).with_name("front_log_cases.json").read_text("utf-8"))
+TABLE["shown"] |= {
+    "sent too long": ["a" * 299 + "bc", "d" * 301, "\u200b" + "\u00e9" * 4001],
+    "kept of too long": ["a" * 299 + "b", "d" * 300, "\u00e9" * 4000]}
+"""What is too long to be written into the table, where a case names it."""
 START = 1773483300
 MAIL, COUNT = (tuple(TABLE["shown"][one]) for one in ("mail", "count"))
 VAULT = "vault.exe", "Secret Vault", "Bank and pension - Secret Vault"
@@ -84,11 +88,6 @@ class TheCases(Case):
     def test_no_two_cases_have_one_name(self):
         said = [case["says"] for case in TABLE["cases"]]
         self.assertEqual(len(set(said)), len(said))
-
-    def test_a_title_is_cut_after_300_characters(self):
-        self.looks(0, 2, ("a" * 299 + "bc", "d" * 301, "\u200b" + "\u00e9" * 400))
-        self.assertEqual(self.files()[0][2],
-                         [line(0, ("a" * 299 + "b", "d" * 300, "\u00e9" * 300))])
 
 
 class TheFiles(Case):
