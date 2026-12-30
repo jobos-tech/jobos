@@ -269,10 +269,11 @@ class Front:
                    for at, app, name, title in rows])
                  for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first)]
         with self._store.transaction() as db:
-            passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
+            passed = deletion.passed_over(self._store, client)
             for first, last, rows in taken:
-                later = self._begun_later(db, client, first, last)
-                for begins, ends in without(first, last, [*passed, *later]):
+                for begins, ends in without(first, last, [
+                        (-math.inf, self._ago(keep_days)), *passed(first),
+                        *self._begun_later(db, client, first, last)]):
                     self.take_out(db, client, begins, ends)
                     for at, *window in reversed(rows):
                         start = max(at, begins)
