@@ -1,0 +1,8 @@
+{
+  "uuid": "tech.jobos.windows",
+  "name": "JobOS",
+  "description": "Tells JobOS the open windows, so that it can leave out the ones of your choice.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/jobos-tech/jobos"
+}

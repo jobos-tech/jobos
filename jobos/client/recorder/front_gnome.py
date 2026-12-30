@@ -1,0 +1,130 @@
+"""The look at the windows of a GNOME desktop on Wayland (`jobos.client.recorder.front` says what a
+look is for).
+
+GNOME tells no program which windows are open. JobOS brings an extension of its shell that does
+(`gnome_shell/extension.js`), and that one is asked here on the session bus. GNOME takes a new
+extension up at the next login.
+
+The compositor knows by itself which windows can be seen, and the extension passes that on for each:
+whether some of it is drawn where no other window covers it, and whether a copy of it is on the
+screen, as in the overview, with Alt+Tab or while one workspace slides away for another. So no
+window hides another in this look, and one of which nothing can be seen has no place.
+
+Without the extension, with one that GNOME has switched off or that has failed, and on every other
+desktop, the look raises `OSError`.
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import time
+from dataclasses import dataclass, replace
+
+from jobos.client.recorder import front
+from jobos.client.recorder.front_x11 import Bus
+
+LIST = "org.gnome.Shell", "/tech/jobos/Windows", "tech.jobos.Windows1", "List"
+"""Whom the question goes to, the object, its interface and the method, as the extension has them.
+Its answer is a text: a list of the windows in JSON, from front to back."""
+
+ABSENT = "the extension of GNOME that JobOS brings gives no answer"
+"""How the reason begins with which a look fails."""
+
+ANSWER_SECONDS = 1.0
+"""How long the shell gets for an answer. It gives one between two pictures that it draws, and a
+busy computer can take its time for a picture."""
+
+GONE_SECONDS = 0.5
+"""How long a picture can still show a window after the last look that had it (`front.Judge`). GNOME
+takes a window off its list when it is closed, and lets it fade out for 0.15 seconds after that. A
+window that is minimized stays on the list until the last of it is gone."""
+
+NOWHERE = 0, 0, 0, 0
+"""The place of a window of which nothing can be seen."""
+
+EVERYWHERE = -(1 << 20), -(1 << 20), 1 << 21, 1 << 21
+"""The place of a window of which a copy is on the screen. Where that is, nobody asks."""
+
+
+@dataclass(frozen=True)
+class Shown:
+    """What the extension tells of a window."""
+
+    window: front.Window
+    """The application is the first name that the desktop has for it."""
+    names: tuple[str, ...]
+    """The other names, each once and without regard to case."""
+
+
+class Desktop:
+    """A GNOME desktop with the extension of JobOS. Several threads may use it."""
+
+    def __init__(self) -> None:
+        self.bus = Bus(ANSWER_SECONDS)
+        self.known: dict[int, float] = {}       # since when a look knows each window, seen or not
+
+    def close(self) -> None:
+        self.bus.close()
+
+    def look(self) -> list[front.Window]:
+        """The windows that are on the desktop at this moment, from front to back. One with several
+        names has a row for each, because a list can name it by any of them, and one row alone says
+        that it is in front. Raises OSError where the extension does not tell them."""
+        return [row for one in self.windows() for row in (
+            *(replace(one.window, app=name, front=False) for name in one.names), one.window)]
+
+    def windows(self) -> list[Shown]:
+        """What is known of each window, once each."""
+        with self.bus.lock:
+            said = self.ask()
+            now = time.monotonic()
+            try:
+                self.known = {one["id"]: self.known.get(one["id"], now) for one in said}
+                return [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS)
+                        for one in said]
+            except (LookupError, TypeError, ValueError, AttributeError) as error:
+                raise OSError(f"{ABSENT} that can be read") from error
+
+    def ask(self) -> list:
+        """The answer of the extension."""
+        try:
+            if self.bus.socket is None:
+                self.bus.connect()
+            [said] = self.bus.ask([LIST])
+            [length] = struct.unpack_from("=I", said)
+            text = said[4:4 + length].decode("utf-8", "replace")
+            if self.bus.refused:
+                raise OSError(text)
+            return json.loads(text)
+        except (OSError, ValueError, struct.error) as error:
+            # The next look opens a new connection, so an answer that comes late is lost.
+            self.bus.close()
+            raise OSError(f"{ABSENT}: {error}") from error
+
+
+def shown(one: dict, new: bool) -> Shown:
+    """A window from what the extension says of it."""
+    names: dict[str, str] = {}
+    for name in one["apps"]:
+        # The shell gives a window without a desktop file a number for a name.
+        if name and not name.startswith("window:"):
+            name = name.removesuffix(".desktop")
+            names.setdefault(name.lower(), name)
+    app, *others = names.values() or [""]
+    left, top, width, height = one["box"]
+    box = EVERYWHERE if one["copied"] else (left, top, width, height) if one["shows"] else NOWHERE
+    return Shown(front.Window(app, one["name"] or app, one["title"] or "", box, False,
+                              one["front"], new=new), tuple(others))
+
+
+def there() -> bool:
+    """Whether the extension answers on this desktop at this moment."""
+    desktop = Desktop()
+    try:
+        desktop.windows()
+        return True
+    except OSError:
+        return False
+    finally:
+        desktop.close()

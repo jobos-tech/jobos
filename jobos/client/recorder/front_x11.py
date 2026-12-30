@@ -371,39 +371,20 @@ class Display:
         return [one for window in windows for one in those(window)]
 
 
-class Shell:
-    """The shell of GNOME or of Cinnamon, asked on the session bus (D-Bus).
+class Bus:
+    """A connection to the session bus (D-Bus), for questions to the desktop. `seconds` is how long
+    an answer may take. Everything here raises OSError where the bus or whoever is asked does not
+    answer, and the connection is of no more use then."""
 
-    The shell also sends word when its view opens. But GNOME's does that when it has nothing else to
-    do, which was up to a quarter of a second after the first windows could be seen, and Cinnamon's
-    does not do it at all. A question is answered before the view is drawn."""
-
-    def __init__(self):
+    def __init__(self, seconds: float):
+        self.seconds = seconds
         self.socket, self.stream, self.lock = None, None, threading.Lock()
         self.serials = itertools.count(1)
-
-    def shows_all(self, name: str) -> bool:
-        """Whether the shell whose window manager has this name shows all windows at this moment.
-        One that does not answer in time counts as doing so. One that is not on the bus does not,
-        and neither does one that has no such view."""
-        asked = next((asked for word, asked in SHELLS.items() if word in name), None)
-        if asked is None:
-            return False
-        owner, path, views = asked
-        with self.lock:
-            try:
-                if self.socket is None:
-                    self.connect()
-                return YES in self.ask([(owner, path, "org.freedesktop.DBus.Properties", "Get",
-                                         owner, view) for view in views])
-            except OSError as error:
-                # The next look opens a new connection, so an answer that comes late is lost.
-                self.close()
-                return isinstance(error, TimeoutError)
+        self.refused = False        # whether the last answer was an error
 
     def connect(self) -> None:
         self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(ANSWER_SECONDS)
+        self.socket.settimeout(self.seconds)
         self.socket.connect(bus_place())
         self.stream = self.socket.makefile("rb")
         self.socket.sendall(f"\0AUTH EXTERNAL {str(os.getuid()).encode().hex()}\r\n".encode())
@@ -434,7 +415,38 @@ class Shell:
             # 2 is what a call returned and 3 an error. Anything else is something that nobody
             # asked for, as the name that the bus gives this program.
             if head[1] in (2, 3):
+                self.refused = head[1] == 3
                 return rest[len(rest) - length:]
+
+
+class Shell(Bus):
+    """The shell of GNOME or of Cinnamon, asked on the session bus.
+
+    The shell also sends word when its view opens. But GNOME's does that when it has nothing else to
+    do, which was up to a quarter of a second after the first windows could be seen, and Cinnamon's
+    does not do it at all. A question is answered before the view is drawn."""
+
+    def __init__(self):
+        super().__init__(ANSWER_SECONDS)
+
+    def shows_all(self, name: str) -> bool:
+        """Whether the shell whose window manager has this name shows all windows at this moment.
+        One that does not answer in time counts as doing so. One that is not on the bus does not,
+        and neither does one that has no such view."""
+        asked = next((asked for word, asked in SHELLS.items() if word in name), None)
+        if asked is None:
+            return False
+        owner, path, views = asked
+        with self.lock:
+            try:
+                if self.socket is None:
+                    self.connect()
+                return YES in self.ask([(owner, path, "org.freedesktop.DBus.Properties", "Get",
+                                         owner, view) for view in views])
+            except OSError as error:
+                # The next look opens a new connection, so an answer that comes late is lost.
+                self.close()
+                return isinstance(error, TimeoutError)
 
 
 @dataclass(frozen=True)

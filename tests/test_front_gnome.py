@@ -1,0 +1,220 @@
+"""The look at the windows of a GNOME desktop on Wayland, with a stand-in for its session bus."""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import files
+from jobos.client import leave_out
+from jobos.client.recorder import front, front_gnome
+from tests import x_stand_in
+
+SCREEN = [(0, 0, 640, 480)]
+PLACE = [100, 90, 300, 200]
+
+
+def window(*apps, number=1, name="", title="a title", box=PLACE, shows=True, copied=False,
+           front=False):
+    """A window as the extension tells of it."""
+    return {"id": number, "apps": [*apps, None], "name": name or None, "title": title,
+            "box": list(box), "shows": shows, "copied": copied, "front": front}
+
+
+@unittest.skipUnless(sys.platform == "linux", "GNOME is a desktop of Linux")
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ))
+        self.bus = self.new_bus()
+        self.desktop = front_gnome.Desktop()
+        self.addCleanup(self.desktop.close)
+
+    def new_bus(self):
+        bus = x_stand_in.Bus()
+        self.addCleanup(bus.close)
+        ends = threading.Timer(20, bus.close)
+        ends.start()
+        self.addCleanup(ends.cancel)
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.address
+        return bus
+
+    def look(self, *windows):
+        self.bus.windows = json.dumps(windows)
+        return self.desktop.look()
+
+    def left_out(self, listed, *windows, screens=SCREEN):
+        """Which of the applications `listed` is left out while these windows are there."""
+        return [one.app for one in front.left_out(self.look(*windows), screens,
+                                                  {"apps": listed, "titles": ()})]
+
+
+class Windows(Case):
+    def test_they_come_from_front_to_back_with_what_is_known_of_each(self):
+        self.assertEqual(
+            self.look(window("editor", number=7, name="Text Editor", title="a.txt", front=True),
+                      window("files", number=8, box=(-5, 0, 20, 30))),
+            [front.Window("editor", "Text Editor", "a.txt", tuple(PLACE), False, True),
+             front.Window("files", "files", "a title", (-5, 0, 20, 30), False, False)])
+        self.assertEqual(self.bus.asked, [("org.gnome.Shell", "/tech/jobos/Windows")])
+        self.assertEqual(self.look(), [])
+        self.assertEqual(len(self.bus.clients), 1)      # one connection for all looks
+
+    def test_one_that_the_compositor_does_not_show_has_no_place(self):
+        """It is minimized, on another workspace or wholly behind other windows. A command still
+        names it."""
+        [found] = self.look(window("vault", shows=False))
+        self.assertEqual((found.app, found.box), ("vault", front_gnome.NOWHERE))
+        self.assertEqual(self.left_out({"vault"}, window("vault", shows=False)), [])
+        self.assertEqual(self.left_out({"vault"}, window("vault")), ["vault"])
+
+    def test_no_window_hides_another_because_the_compositor_has_told_that_already(self):
+        self.assertEqual(self.left_out({"vault"}, window("editor", box=(0, 0, 640, 480)),
+                                       window("vault", number=2)), ["vault"])
+
+    def test_one_beside_the_recorded_screen_is_not_left_out(self):
+        there = window("vault", box=(700, 0, 300, 200))
+        self.assertEqual(self.left_out({"vault"}, there), [])
+        self.assertEqual(self.left_out({"vault"}, there, screens=[(640, 0, 640, 480)]), ["vault"])
+
+    def test_a_copy_of_it_can_be_on_every_screen(self):
+        """The overview draws a window where it likes, also a minimized one."""
+        for screens in (SCREEN, [(-3000, -2000, 640, 480)], [(9000, 5000, 640, 480)]):
+            self.assertEqual(self.left_out({"vault"}, window("vault", shows=False, copied=True),
+                                           screens=screens), ["vault"])
+
+    def test_a_window_is_new_for_a_second_whatever_becomes_of_it(self):
+        now = time.monotonic()
+        with mock.patch.object(front_gnome.time, "monotonic", side_effect=lambda: now):
+            self.assertEqual([one.new for one in self.look(window("a", number=1))], [True])
+            now += front.HOLD_SECONDS - 0.01
+            self.assertEqual([one.new for one in self.look(window("a", number=1, shows=False),
+                                                           window("a", number=2))], [True, True])
+            now += 0.02
+            self.assertEqual([one.new for one in self.look(window("a", number=1),
+                                                           window("a", number=2))], [False, True])
+            now += 5
+            self.look()
+            self.assertEqual([one.new for one in self.look(window("a", number=2))], [True])
+
+
+class Names(Case):
+    def apps(self, *apps, **known):
+        return [(one.app, one.name, one.front) for one in self.look(window(*apps, **known))]
+
+    def test_it_is_left_out_by_each_name_that_the_desktop_has_for_it(self):
+        self.assertEqual(self.apps("one", "two", "three", name="One", front=True),
+                         [("two", "One", False), ("three", "One", False), ("one", "One", True)])
+        for listed in ("one", "two", "three"):
+            self.assertEqual(self.left_out({listed}, window("one", "two", "three")), [listed])
+
+    def test_a_name_that_says_the_same_is_there_once(self):
+        self.assertEqual(self.apps("Code", "code", "code.desktop", name="Code"),
+                         [("Code", "Code", False)])
+
+    def test_the_number_of_a_window_without_a_desktop_file_is_no_name(self):
+        self.assertEqual(self.apps("tool", "window:12"), [("tool", "tool", False)])
+        self.assertEqual(self.apps("window:12"), [("", "", False)])
+
+    def test_a_window_of_which_nothing_is_said_is_there_without_a_name(self):
+        self.bus.windows = json.dumps([{**window(), "title": None}])
+        self.assertEqual(self.desktop.look(),
+                         [front.Window("", "", "", tuple(PLACE), False, False)])
+
+    def test_the_password_managers_of_jobos_s_own_list_are_found(self):
+        """KeePassXC and Bitwarden say this on Debian 13, the first as a program for Wayland, the
+        second through the X server that GNOME has for older programs."""
+        with mock.patch.object(leave_out, "SYSTEM", "linux"):
+            listed = {one.app for one in leave_out._merged({"add": [], "remove": []}).brought}
+        for apps in (("org.keepassxc.KeePassXC",), ("keepassxc", "KeePassXC"),
+                     ("Bitwarden", "bitwarden"), ("bitwarden",)):
+            self.assertEqual(len(self.left_out(listed, window(*apps))), 1, apps)
+
+
+class NoAnswer(Case):
+    def fails(self):
+        with self.assertRaises(OSError) as caught:
+            self.desktop.look()
+        self.assertFalse(front_gnome.there())
+        return str(caught.exception)
+
+    def test_an_extension_that_answers_is_there(self):
+        self.bus.windows = "[]"
+        self.assertTrue(front_gnome.there())
+
+    def test_without_the_extension_the_look_says_so(self):
+        self.assertEqual(self.fails(), front_gnome.ABSENT + ": No such object")
+        self.bus.windows = "[]"         # it can come later, with the next login
+        self.assertEqual(self.desktop.look(), [])
+
+    def test_without_a_session_bus_the_look_says_so(self):
+        self.bus.close()
+        self.assertIn(front_gnome.ABSENT, self.fails())
+        self.new_bus().windows = "[]"
+        self.assertEqual(self.desktop.look(), [])
+
+    def test_an_answer_that_cannot_be_read_is_none(self):
+        for said in ("", "{", "7", "null", '["x"]', "[{}]", json.dumps([{**window(), "box": [1]}]),
+                     json.dumps([{**window(), "box": None}])):
+            with self.subTest(said):
+                self.bus.windows = said
+                self.assertIn(front_gnome.ABSENT, self.fails())
+
+    def test_a_shell_that_is_busy_gets_a_second_and_the_next_look_asks_anew(self):
+        self.bus.windows, self.bus.silent = "[]", True
+        began = time.monotonic()
+        self.assertRaises(OSError, self.desktop.look)
+        self.assertTrue(0.9 < time.monotonic() - began < 5)
+        self.bus.silent = False
+        self.assertEqual(self.look(window("late"))[0].app, "late")
+        self.assertEqual(len(self.bus.clients), 2)
+
+    def test_two_threads_look_at_once(self):
+        self.bus.windows = json.dumps([window("editor")])
+        found = []
+        threads = [threading.Thread(target=lambda: found.extend(
+            self.desktop.look()[0].app for _ in range(60))) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual((found, len(self.bus.clients)), (["editor"] * 180, 1))
+
+    def test_the_connection_ends_with_the_look(self):
+        self.look()
+        self.desktop.close()
+        self.assertTrue(self.bus.left())
+
+
+class WithTheJudge(Case):
+    """What the look cannot tell is left out, as on every system."""
+
+    def setUp(self):
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        files.write_json(self.directory / "list.json", {"apps": ["vault"], "titles": []})
+
+    def test_a_listed_window_and_an_extension_that_fails_both_hold_a_picture_back(self):
+        self.bus.windows = json.dumps([window("editor")])
+        judge = front.Judge(self.desktop.look, SCREEN, self.directory,
+                            gone_seconds=front_gnome.GONE_SECONDS)
+        self.addCleanup(judge.close)
+        self.assertTrue(judge.allows(time.monotonic()))
+        for said in (json.dumps([window("editor"), window("vault")]), OSError("it broke")):
+            self.bus.windows = said
+            self.assertFalse(judge.allows(time.monotonic()))
+            self.bus.windows = json.dumps([window("editor")])
+            deadline = time.monotonic() + 10
+            while not judge.allows(time.monotonic()) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(judge.allows(time.monotonic()))
+
+
+if __name__ == "__main__":
+    unittest.main()

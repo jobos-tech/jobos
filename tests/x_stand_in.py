@@ -313,6 +313,9 @@ class Bus:
     is for, the path, and what is asked for. While it is `silent`, nobody gets an answer. With
     `leaves` it ends the connection at a question.
 
+    `windows` is what JobOS's extension of GNOME's shell gives (`gnome_shell`), a text, or an
+    `Exception` whose text it answers as an error. Without it nobody has such an object.
+
     It takes only what is in the form of the protocol, and closes the connection otherwise, as a
     real one does."""
 
@@ -321,6 +324,7 @@ class Bus:
     def __init__(self):
         self.says, self.asked, self.clients = {}, [], []
         self.silent = self.leaves = False
+        self.windows = OSError("No such object")
         self.listening = socket.socket(socket.AF_UNIX)
         self.listening.bind("")             # The system gives it a name, and there is no file.
         self.address = f"unix:abstract={self.listening.getsockname()[1:].decode()},guid=0"
@@ -360,12 +364,19 @@ class Bus:
                     client.sendall(self.message(2, serial, b"s", self.held(":1.5"))
                                    + self.message(4, 0, b"s", self.held(":1.5")))
                     continue
-                if (fields[2], fields[3], fields[8]) != (
+                listed = (fields[2], fields[3]) == ("tech.jobos.Windows1", "List") and not words
+                if not listed and (fields[2], fields[3], fields[8]) != (
                         "org.freedesktop.DBus.Properties", "Get", "ss"):
                     raise ConnectionError
                 self.asked.append((fields[6], fields[1], *words))
                 if self.leaves:
                     raise ConnectionError
+                if listed:
+                    if not self.silent:
+                        client.sendall(self.message(
+                            3 if isinstance(self.windows, Exception) else 2, serial, b"s",
+                            self.held(str(self.windows))))
+                    continue
                 yes = self.says.get(words[1])
                 if not self.silent:
                     client.sendall(

@@ -36,9 +36,10 @@ include = ["jobos*"]
 "jobos" = ["commit.txt"]
 # The manifest of the Hermes plugin, which `jobos hermes install` copies with the code.
 "jobos.hermes_plugin" = ["plugin.yaml", "skills/*/SKILL.md"]
-# The sources of the helper application for macOS, which `jobos client helper build` builds, and
-# what is left out of the recording from the start: applications, and the private windows of
-# browsers (`jobos/client/leave_out.py`).
-"jobos.client.recorder" = ["macos_app/*", "password_managers.json", "private_windows.json"]
+# The sources of the helper application for macOS, which `jobos client helper build` builds, the
+# extension that tells JobOS the windows of a GNOME desktop, and what is left out of the recording
+# from the start: applications, and the private windows of browsers (`jobos/client/leave_out.py`).
+"jobos.client.recorder" = ["macos_app/*", "gnome_shell/*", "password_managers.json",
+                           "private_windows.json"]
 # The page that `jobos server page` opens: one HTML file, its style sheet and its script.
 "jobos.server" = ["pagefiles/*", "probe.jpg"]
