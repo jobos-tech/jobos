@@ -36,8 +36,8 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.WORK, work.tell), (schemas.NAME_WORK, work.name),
          (schemas.TASKS, tasks.tell), (schemas.SETTLE, tasks.settle))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
-given the settings, with `scheduled`, `writer`, `follows`, `no_screens`, `chat` and `agent` beside
-them, and the arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS
+given the settings, with `scheduled`, `writer`, `follows`, `no_screens`, `look`, `chat` and `agent`
+beside them, and the arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS
 `jobos mcp` offers the same ones to any agent, with `mcp` beside the settings."""
 
 AGENT = "Hermes"
@@ -81,6 +81,13 @@ def register(ctx) -> None:
         except Exception:
             return ""
 
+    def look() -> int:
+        # The number of the look for which the run was started in which a tool is called, if it was.
+        try:
+            return tasks.look_of(ctx.current_cron_execution(), following.HOME)
+        except Exception:
+            return 0
+
     def tool(schema: dict, handler) -> None:
         def handle(args: dict, **kwargs) -> str:
             try:
@@ -93,14 +100,19 @@ def register(ctx) -> None:
             no_screens = evening.refusal(ctx, read["evening_screens"])
             if no_screens is not None and schema["name"] in evening.SCREENS:
                 return json.dumps({"error": no_screens})
+            refused = tasks.refusal(ctx, schema["name"])
+            if refused is not None:
+                return json.dumps({"error": refused})
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
             # cron job, and a tool can refuse there what it does in a chat. `chat` is the session
             # that Hermes names, so that the chats of one gateway are told apart. `follows` is the
             # meeting of a run that writes the record of one, which it does also of the words so
             # far. `no_screens` says why this run is given nothing of a screen, where that is so:
             # a tool that is not in `evening.SCREENS` can have a passage of one beside the rest.
+            # `look` is the number of the look that is running. For every other tool than those of
+            # the tasks it is a run that nobody watches, and `writer` says so.
             return handler(read | {"scheduled": scheduled(), "writer": writer(), "agent": AGENT,
-                                   "follows": follows(), "no_screens": no_screens,
+                                   "follows": follows(), "no_screens": no_screens, "look": look(),
                                    "chat": str(kwargs.get("session_id") or "")}, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)

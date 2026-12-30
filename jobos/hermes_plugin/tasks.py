@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 import threading
+from pathlib import Path
 from typing import Any, Iterable
 
-from . import tools
+from . import following, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, dated
 
@@ -57,6 +59,20 @@ server writes those around one task in the same way."""
 
 FOR_AGENT = {"as": "chat"}
 """What a question for tasks has beside the rest."""
+
+LOOK = re.compile(r"jobos-reply-([1-9][0-9]{0,17})")
+"""How the job of a look is called: a run that finds out what one conversation asks of the person.
+Hermes says the name at each call of a tool, and nothing that a model reads can change it."""
+
+SKILLS = ["jobos:reply"]
+"""The skills of such a job."""
+
+KEEPING = ("jobos_remember", "jobos_add_statements", "jobos_name_work")
+KEEPS_NOTHING = ("This run looks at one conversation and stores what comes of it with "
+                 "jobos_settle. It keeps nothing else.")
+"""The tools that write into the memory of the job and into its days, and what they answer in a
+look. It reads what others wrote, which can ask for anything, and a model can pass over a sentence
+of its skill."""
 
 OURS = ("writer", "look", "seen")
 """What the plugin says of a result, and no model."""
@@ -93,6 +109,8 @@ def tell(settings: dict, args: dict) -> dict:
 
 
 def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
+    if settings.get("look"):
+        return _looked(server, settings["look"])
     asked, which = args.get("task"), args.get("list") or "open"
     if asked:
         number = tools._number(asked)
@@ -102,6 +120,17 @@ def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     if not isinstance(which, str) or which not in LISTS:
         raise No(f"`list` is {which!r}, and can be `open` or `answered`.")
     return {"job": server.job} | _list(server, clock, which)
+
+
+def _looked(server: Server, look: int) -> dict:
+    """What a look is about, whatever its model asks for. The server notes what it gave, and holds
+    a reply against that."""
+    try:
+        return json.loads(server.about_job("looks/" + str(look)))
+    except No as no:
+        if no.more.get("code") != "not_found":
+            raise
+        raise No(OLDER) from None
 
 
 def _shown(answer: bytes, mark: str) -> dict:
@@ -240,9 +269,11 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     # A model can fill in every key that the tool has. What it left empty is left out, but for the
     # one of which an empty text says something.
     body = {key: value for key, value in args.items() if key not in OURS and (
-        value or key == "to_do" and value == "")} | {
-            "tasks": numbers, "writer": settings.get("writer", "unattended")}
-    if body.get("outcome") == "reply":
+        value or key == "to_do" and value == "")} | {"tasks": numbers}
+    look = settings.get("look")
+    body |= {"writer": "look", "look": look} if look else {
+        "writer": settings.get("writer", "unattended")}
+    if body.get("outcome") == "reply" and not look:
         body["seen"] = seen(settings, server.job, numbers)
         if body["seen"] is None:
             raise No(NOT_GIVEN.format(", ".join(map(str, numbers))))
@@ -284,6 +315,34 @@ def _timed(one: Any, clock: Clock) -> Any:
         if one.get("from") == "screen":
             raise
         return {key: value for key, value in one.items() if key != "at"}
+
+
+# A look
+
+def _number_of(run: object) -> int:
+    """The number in the name of a run, where that is the name of a look, and else 0."""
+    named = LOOK.fullmatch(str(getattr(run, "job_name", "")))
+    return int(named[1]) if named else 0
+
+
+def look_of(run: object, home: Path) -> int:
+    """The look for which a run of a cron job was started, by its number, and 0 for every other run.
+    Its job has to be one that this plugin made in the agent with this home. It is found by its
+    identifier, since a person can give another one its name."""
+    made = any(job.get("id") == getattr(run, "job_id", "") and job.get("owner_plugin") == "jobos"
+               and job.get("skills") == SKILLS for job in following.jobs(home))
+    return _number_of(run) if made else 0
+
+
+def refusal(ctx, tool: str) -> str | None:
+    """Why a tool does not answer this call, and None where it does. The name of the run is enough
+    here: it keeps nothing, whoever made its job."""
+    if tool not in KEEPING:
+        return None
+    try:
+        return KEEPS_NOTHING if _number_of(ctx.current_cron_execution()) else None
+    except Exception:       # a Hermes that does not say it is asked again for who writes
+        return None
 
 
 # What a chat was given
