@@ -513,8 +513,9 @@ A module that goes by the choice answers with a list. What it needs for that is 
 | `told(there, wanted)` | what the module adds to its `report`, so that `jobos client status` says which screens are recorded. It is empty for a single one |
 
 Where the system gives no answer, `every_screen` raises `OSError` with a sentence without its full
-stop. Of the built-in modules those for Windows and for Linux with X11 go by the choice. On X11 the
-screens lie in the picture as the desktop has them.
+stop. Of the built-in modules those for macOS, for Windows and for Linux with X11 go by the choice.
+The one for macOS raises `screens.Unknown` where the helper application is older and records the
+main screen alone. On X11 the screens lie in the picture as the desktop has them.
 
 ## Programs of the module's own
 

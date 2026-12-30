@@ -1,11 +1,10 @@
 # The helper application for macOS
 
 macOS grants the screen and the microphone to an application. `JobOS.app` is the small application
-that holds these permissions for JobOS. It captures the main screen, the sound the Mac plays and
-the microphone with ScreenCaptureKit and writes them to its standard output. The recorder's
-capture module ([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/macos.py)) starts
-it, puts the pictures and the samples on the clock and hands them to `ffmpeg`, which writes the
-segments.
+that holds these permissions for JobOS. It captures the screens, the sound the Mac plays and the
+microphone with ScreenCaptureKit and writes them to its standard output. The recorder's capture
+module ([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/macos.py)) starts it, puts
+the pictures and the samples on the clock and hands them to `ffmpeg`, which writes the segments.
 
 The application is written in Swift and uses nothing but the frameworks of macOS. Its sources are
 part of the JobOS package, in
@@ -18,8 +17,9 @@ recordings by a recorder that starts at login and by one that was started in a t
 Sharing in the menu bar, and builds that differ from the one before them, signed ad hoc and signed
 with the certificate that JobOS makes. macOS asked once more at the first build with that
 certificate and nothing at the next ones, one of them after a restart, by an update over SSH with
-nobody at the screen. The microphone heard nothing there. A Mac that is not a virtual machine has
-not been tried, and neither has a second screen.
+nobody at the screen. The microphone heard nothing there. The second screen that it recorded there
+was a virtual one. A Mac that is not a virtual machine has not been tried, and neither has a monitor
+on a cable or a MacBook whose lid is closed.
 
 ## Building
 
@@ -212,18 +212,21 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 |---|---|
 | `JobOS` | asks for the permissions that are missing, as described above |
 | `JobOS agent PLIST` | prints whether macOS starts the launchd agent of that file at login: `on`, `off` where it is switched off under Login Items in System Settings, or `unknown` |
-| `JobOS state` | prints what macOS allows, for example `{"leaves_out":1,"microphone":"granted","screen":true}` |
+| `JobOS state` | prints what macOS allows, for example `{"every_screen":true,"leaves_out":2,"microphone":"granted","screen":true}` |
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |
+| `JobOS screen WIDTH HEIGHT FPS SCREEN SCREEN...` | the same with all of these screens in one picture |
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
 | `JobOS run PROGRAM ARGUMENT...` | runs a program as its child and passes a request to stop on to it |
 | `JobOS face PROGRAM ARGUMENT...` | the same for the program of JobOS's icon, for which it shows the icon and gives the notifications |
 | `JobOS windows` | prints the windows on the screen, from front to back, with their titles |
 | `JobOS judge FILE` | answers the cases in a file, for the tests |
 
-`screen` and `sound` are for the capture module; the head of `main.swift` describes what they
-write and how they end. With `front DIRECTORY` as their last words they leave out the applications
-that `list.json` in that directory names, and `screen` writes into `now.json` beside it what it
-sees. A build whose `state` has no `leaves_out` does not know these words.
+`screen` and `sound` are for the capture module; the head of `main.swift` describes what they write
+and how they end. A `SCREEN` is `DISPLAY,LEFT,TOP,WIDTH,HEIGHT`: the number by which macOS knows the
+screen, and its place in the picture. With `front DIRECTORY` as their last words they leave out the
+applications that `list.json` in that directory names, and `screen` writes into `now.json` beside it
+what it sees. A build whose `state` has no `leaves_out` does not know these words, and one without
+`every_screen` knows no `SCREEN`.
 
 `run` is for a launchd agent that starts the recorder through the application, so that macOS counts
 everything the recorder starts as JobOS. `PROGRAM` is a path; the `PATH` is not searched.
@@ -245,7 +248,10 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
 
 ## What does not work
 
-- Only the main screen is recorded. A second screen is not.
+- The one picture of several screens has 4,096 by 2,304 pixels at most, because the H.264 encoder of
+  macOS takes no more. Larger ones are made smaller together: two monitors of 2,560 by 1,440 pixels
+  side by side to 2,048 by 1,152 each, in which small text is harder to read. `jobos client screens
+  main` records the main one alone, in its own size.
 - The application is written for Macs with Apple silicon. `build.sh` builds for the processor of
   the Mac it runs on, but an Intel Mac has not been tried.
 - It does not run on macOS before 15.

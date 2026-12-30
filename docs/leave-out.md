@@ -152,6 +152,9 @@ gray for a moment, mostly for less than a third of a second. macOS needs that lo
 application out, and JobOS records no picture of which it does not know that the application is
 missing from it. If the picture stays gray, `jobos client status` says why.
 
+With several screens only those turn gray on which a window of the application can be seen, and the
+others are recorded meanwhile. `jobos client status` says that too.
+
 A [private window](#private-windows-of-browsers) of Firefox turns nothing gray. While one is open,
 the menus of Firefox are missing from the picture as well, because a menu does not say to which
 window it belongs, and a new ordinary window of Firefox comes into the picture a moment late. An
@@ -296,4 +299,5 @@ windows are noted.
 
 On a Mac a helper application takes the pictures. One that an earlier JobOS built may not know the
 list, so that nothing is left out, or not know private windows, so that those of Firefox are
-recorded. The commands say so. `jobos client helper build` builds it anew.
+recorded, or not know several screens, so that the main one is recorded alone. The commands say so.
+`jobos client helper build` builds it anew.

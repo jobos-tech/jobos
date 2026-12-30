@@ -16,9 +16,9 @@ anyone but that server. If you have agreed to it, JobOS also asks GitHub once a 
 a newer one, and that request holds nothing about you ([What JobOS asks
 GitHub](#what-jobos-asks-github)).
 
-With several screens, Windows and Linux with X11 record all of them, in one picture. macOS records
-the main one alone, and Wayland the one that you share in the dialog. `jobos client screens` says
-what is recorded on your computer:
+With several screens, macOS, Windows and Linux with X11 record all of them, in one picture, and
+Wayland the one that you share in the dialog. `jobos client screens` says what is recorded on your
+computer:
 
 ```
 Both of your screens are recorded, side by side in one picture.
@@ -28,14 +28,15 @@ Both of your screens are recorded, side by side in one picture.
 After `jobos client screens main` the other screens are in no picture, and `jobos client screens
 all` has them recorded again. The recorder takes up either within some seconds, without a new start,
 and what was recorded before stays. The main screen is the one that your system's settings call the
-main or the primary one. An earlier JobOS recorded that one alone on Windows. So for a week after
-several screens were first recorded, `jobos client status` names the command that changes it, unless
-you have chosen by then.
+main or the primary one. An earlier JobOS recorded that one alone on a Mac and on Windows. So for a
+week after several screens were first recorded, `jobos client status` names the command that changes
+it, unless you have chosen by then.
 
 Where the picture gets another size because a screen is plugged in or taken away, the recorder
-begins a new file. Some seconds are missing before it, in a trial on Windows 11 about seven at the
-most. Where Windows gives no picture of all screens together, the recorder records the main one
-alone and tries all of them again after ten minutes. `jobos client status` says so meanwhile.
+begins a new file. Some seconds are missing before it, in trials about seven at the most on Windows
+11 and about four on macOS 27.2. Where Windows gives no picture of all screens together, the
+recorder records the main one alone and tries all of them again after ten minutes. `jobos client
+status` says so meanwhile.
 
 So that it knows when a call is over, the recorder looks every two seconds which programs use the
 microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
@@ -112,26 +113,26 @@ Where another desktop ends a share and does not say why, the recorder takes it f
 delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
 On macOS the menu bar shows a purple sign while the screen and the sound are recorded. Its menu
-names JobOS, or the terminal in which you started the recorder, and has a page for each of the two.
-Stop Sharing ends the one whose page is on show, and that pauses the whole recording: the recorder
-ends the other within some seconds, and nothing is recorded until `jobos client resume`. A second
-click does no harm.
+names JobOS, or the terminal in which you started the recorder, and has a page for the sound and one
+for each screen that is recorded. Stop Sharing ends the one whose page is on show, and that pauses
+the whole recording: the recorder ends the others within some seconds, and nothing is recorded until
+`jobos client resume`. A second click does no harm.
 
 JobOS has an icon of its own beside that sign. The sign of macOS says that something records, and
 the icon says whether JobOS does. Its menu has the pause, and more that would otherwise take a
 terminal ([JobOS's icon](icon.md)). The same icon stands beside the clock of Windows, and in the
 panel of a Linux desktop that has a place for it.
 
-Every five minutes the recorder begins new files. Both streams go on meanwhile, so nothing is
-missing between two files, and Stop Sharing works at that moment as at any other. When a call has
-fallen silent, the recorder begins a new file of the sound before that. Stop Sharing works then too,
-but about a tenth of a second of what you say at that moment is missing. JobOS still ends a stream
-by itself where it stops recording, as for a locked or a dark screen, a pause or a deletion, and
-where it has to begin a new one: both after the Mac has slept, that of the picture when the screen
-gets another size, and that of the sound when the Mac gets another microphone or when you allow or
-forbid JobOS the microphone. The open menu can close then, and a click in that moment can be lost.
-`jobos client status` says whether the computer records, and `jobos client pause` stops the
-recording whatever the menu shows.
+Every five minutes the recorder begins new files. The streams go on meanwhile, so nothing is missing
+between two files, and Stop Sharing works at that moment as at any other. When a call has fallen
+silent, the recorder begins a new file of the sound before that. Stop Sharing works then too, but
+about a tenth of a second of what you say at that moment is missing. JobOS still ends a stream by
+itself where it stops recording, as for a locked or a dark screen, a pause or a deletion, and where
+it has to begin a new one: all of them after the Mac has slept, those of the picture when a screen
+comes, goes or gets another size or place, and that of the sound when the Mac gets another
+microphone or when you allow or forbid JobOS the microphone. The open menu can close then, and a
+click in that moment can be lost. `jobos client status` says whether the computer records, and
+`jobos client pause` stops the recording whatever the menu shows.
 
 macOS can go on showing its sign, or a dot beside the clock, for a recording that is over. It does
 so where a program that records crashes, or is ended by force, in the first moments of its
