@@ -132,6 +132,7 @@ def register(ctx) -> None:
     # After the tools and the section, so that whatever comes of it both are registered.
     evening.arrange(ctx)
     following.arrange(ctx, settings)
+    tasks.arrange(ctx)
 
     # Last, and guarded by itself: a Hermes that takes no hook has all of the above.
     try:

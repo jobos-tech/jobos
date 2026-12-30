@@ -16,7 +16,8 @@ from jobos.hermes_plugin import evening
 
 SOURCE = Path(hermes_plugin.__file__).parent
 SKILL = SOURCE / "skills" / "evening" / "SKILL.md"
-SKILLS = {"jobos:evening": SKILL, "jobos:meeting": SOURCE / "skills" / "meeting" / "SKILL.md"}
+SKILLS = {"jobos:evening": SKILL, "jobos:meeting": SOURCE / "skills" / "meeting" / "SKILL.md",
+          "jobos:reply": SOURCE / "skills" / "reply" / "SKILL.md"}
 """The skills that a load registers: that of the daily pass, and that of one meeting's record."""
 PROJECT = Path(__file__).parent.parent / "pyproject.toml"
 
@@ -693,8 +694,8 @@ class Skill(unittest.TestCase):
         for words in ("the last fourteen days", "`transcript` is `ready`",
                       "`record` is `none` or `older`", "the oldest first", "every part",
                       "kind `meeting`", "about 600 words", "in two lines", "kind `day`",
-                      "the names of step 4, notes of the kinds `meeting` and `day`, and the "
-                      "statements of step 6 only",
+                      "the names of step 4, notes of the kinds `meeting` and `day`, the "
+                      "statements of step 6 and what step 7 says of a task only",
                       "a few lines", "in one line"):
             with self.subTest(words=words):
                 self.assertIn(words, self.said)
@@ -743,7 +744,8 @@ class Shipped(unittest.TestCase):
             target = hermes.copy_plugin(Path(tmp))
             copied = sorted(path.relative_to(target).as_posix()
                             for path in target.rglob("*") if path.is_file())
-        self.assertLessEqual({"skills/evening/SKILL.md", "skills/meeting/SKILL.md"}, set(copied))
+        self.assertLessEqual({"skills/evening/SKILL.md", "skills/meeting/SKILL.md",
+                              "skills/reply/SKILL.md"}, set(copied))
         project = tomllib.loads(PROJECT.read_text(encoding="utf-8"))
         patterns = project["tool"]["setuptools"]["package-data"]["jobos.hermes_plugin"]
         shipped = {path.relative_to(SOURCE).as_posix()
