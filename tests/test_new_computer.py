@@ -22,6 +22,11 @@ CALL = (1_152_681, 1_184_763)
 CHIME = 145_118
 """Five minutes of silence with a chime of 0.3 seconds in them."""
 
+APPLAUSE = 131_743
+"""What a sound of four seconds left above silence. Most of that is the silence after it, on which
+the encoder goes on spending until the recorder takes a new one. Of some fifty chimes and other
+short sounds of a desktop none left more."""
+
 COSTLY = (630_042, 630_168)
 """From what to what silence takes after a sound, where a recorder keeps its encoder."""
 
@@ -88,8 +93,8 @@ class WhatSilenceHolds(unittest.TestCase):
 
 class AFileThatIsShorterThanItsPeriod(unittest.TestCase):
     """The first one after a start and the last one before a stop are held against what silence of
-    their own length takes, and not of five minutes. While more of the period is awaited nobody
-    knows its length, and it is a whole one."""
+    their own length takes, and not of five minutes. One of less than three minutes is held against
+    three. While more of the period is awaited nobody knows its length, and it is a whole one."""
 
     HELD = 6 * meetings.SILENCE
     END = T0 + P
@@ -97,16 +102,37 @@ class AFileThatIsShorterThanItsPeriod(unittest.TestCase):
     def sounds(self, seconds, far, late=0, now=END + meetings.DELIVERY):
         return bool(meetings.sounding([row(0, far=far, seconds=seconds, late=late)], now))
 
+    @staticmethod
+    def holds(seconds, talk=0, more=0):
+        """What the far side holds of a file with so many seconds of a call, else silence, and
+        `more` bytes for another sound."""
+        return round(CALL[0] * talk / P + SILENT[0] * (seconds - talk) / P) + more
+
+    def test_a_chime_is_no_sound_of_a_period_however_little_of_it_was_recorded(self):
+        """Nor is another short sound. A period of which 108 seconds were recorded, because the
+        person had paused the recorder, listed a meeting for one."""
+        for seconds in (30.0, 60.0, 108.0, 146.128, 160.0, 179.0, 181.0, 240.0, 300.0):
+            for more in (CHIME - SILENT[0], APPLAUSE):
+                with self.subTest(seconds=seconds, more=more):
+                    self.assertFalse(self.sounds(seconds, self.holds(seconds, more=more)))
+
+    def test_a_call_that_begins_or_ends_in_a_short_file_is_sound(self):
+        """Also where forty-five seconds of it are all that was recorded."""
+        for seconds in (45.0, 60.0, 108.0, 146.128, 160.0):
+            for late in (0, P - seconds):
+                with self.subTest(seconds=seconds, late=late):
+                    self.assertTrue(self.sounds(seconds, self.holds(seconds, 45), int(late)))
+
     def test_the_first_and_the_last_file_are_held_against_their_own_seconds(self):
-        for seconds in (30.0, 100.0, 146.128):
-            held = self.HELD * seconds / P
+        for seconds in (30.0, 100.0, 146.128, 180.0, 212.5, 280.0):
+            held = self.HELD * max(180.0, seconds) / P
             for late in (0, P - seconds):
                 with self.subTest(seconds=seconds, late=late):
                     self.assertEqual([self.sounds(seconds, far, int(late))
                                       for far in (held - 1, held + 1)], [False, True])
 
     def test_a_file_that_was_closed_early_is_held_against_the_whole_period_until_that_is_over(self):
-        for far, now, sound in ((100_000, self.END + 119, False), (100_000, self.END + 120, True),
+        for far, now, sound in ((170_000, self.END + 119, False), (170_000, self.END + 120, True),
                                 (self.HELD, self.END - 190, False),
                                 (self.HELD + 1, self.END - 190, True)):
             with self.subTest(far=far, now=now - self.END):
@@ -186,6 +212,18 @@ class TheFirstDay(PassCase):
         self.segment(self.one, 0, far=7_500, seconds=50.0, late=250)
         self.files(SILENT[4], CHIME, SILENT[0], first=1)
         self.assertEqual(self.store.meetings("acme", open=True), [])
+        self.assertEqual(self.words(), ["quiet"])
+
+    def test_a_chime_in_each_of_two_periods_that_were_mostly_paused_lists_nothing(self):
+        """The recorder was paused but for the end of the one and the beginning of the other."""
+        chime = CHIME - SILENT[0]
+        for number, seconds, late in ((0, 108.0, 192), (1, 160.0, 0)):
+            self.segment(self.one, number, late=late, seconds=seconds,
+                         far=round(SILENT[0] * seconds / P) + chime)
+        for self.now in (T0 + P + 165, T0 + 2 * P + 5, T0 + 2 * P + 120, T0 + 9 * P):
+            self.watch.once()
+            with self.subTest(now=self.now - T0):
+                self.assertEqual(self.store.meetings("acme", open=True), [])
         self.assertEqual(self.words(), ["quiet"])
 
     def test_a_video_or_music_counts_as_it_does_on_every_other_day(self):

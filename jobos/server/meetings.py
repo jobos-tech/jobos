@@ -9,11 +9,12 @@ found in the sound it delivers, in three steps:
    archived segment is measured once with `ffprobe`: the bytes of each side, and how long it
    is. The records keep the result.
 2. **Judge.** A period of five minutes has sound when its far side holds more than `FACTOR`
-   times what a silent stream of its length holds, or of a whole period for as long as more of
-   it is awaited (`sounding`). Only the far side is judged: a person who talks in the room with
-   nothing playing fills the microphone's side and the file, and is not in a meeting. What
-   silence holds is taken from the measurements themselves, because it depends on the encoder
-   and the device, and from what Opus spends on silence until they can say it (`floor`).
+   times what a silent stream of its length holds, and of `LEAST` seconds at the least, or of
+   a whole period for as long as more of it is awaited (`sounding`). Only the far side is
+   judged: a person who talks in the room with nothing playing fills the microphone's side and
+   the file, and is not in a meeting. What silence holds is taken from the measurements
+   themselves, because it depends on the encoder and the device, and from what Opus spends on
+   silence until they can say it (`floor`).
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
    until the periods that end the run are over (`found`). Nobody is told of a time of it that was
@@ -79,6 +80,15 @@ sizes say nothing about silence."""
 GAP_PERIODS = 1
 """How many periods without sound a run may hold in a row. A conversation has pauses, and
 a period that straddles one can fall under the factor; two such periods end the run."""
+
+LEAST = 180
+"""A period of which fewer seconds than this were recorded is held against what silence of this many
+holds. A short sound costs more than itself: in the silence after it Opus goes on with some 2,100
+bytes a second, instead of 150, until the recorder takes a new encoder 45 seconds later. Of some
+fifty chimes and other sounds of up to four seconds each left up to 131,743 bytes more than silence.
+Held against two minutes one of them would be a meeting, where the recorder was paused for the rest
+of the period. Forty-five seconds of a call leave some 173,000 bytes. That is enough here, however
+little was recorded beside them. So can two short sounds be that lie 25 seconds apart."""
 
 PAD_PERIODS = 1
 """A meeting is its run and this many periods before and after it: people greet each other
@@ -249,12 +259,13 @@ def sounding(rows: list[dict], now: float) -> list[int]:
     """The periods that have sound, as their numbers (the start divided by the period), in
     order, judged at the moment `now`. The segments of one period are judged together.
 
-    A period that is over is held against what silence of the length of its segments holds, and of
-    one whole period at the most: segments that follow each other overlap, and their lengths can
-    come to more. A period of which more is awaited is held against a whole one. Some talk in a
-    file that was closed early is no sound of the period then, which the quiet rest of it would
-    take away again. And a period that has sound while it goes on keeps it for as long as silence
-    is found to hold the same: its bytes grow, and what they are held against does not."""
+    A period that is over is held against what silence of the length of its segments holds: of
+    `LEAST` seconds at the least, and of one whole period at the most, because segments that follow
+    each other overlap and their lengths can come to more. A period of which more is awaited is
+    held against a whole one. Some talk in a file that was closed early is no sound of the period
+    then, which the quiet rest of it would take away again. And a period that has sound while it
+    goes on keeps it for as long as silence is found to hold the same: its bytes grow, and what they
+    are held against does not."""
     level, reaches = floor(rows), _reaches(rows)
     heard: dict[int, list[float]] = {}
     for row in _measured(rows):
@@ -265,7 +276,7 @@ def sounding(rows: list[dict], now: float) -> list[int]:
         total[1] += row["seconds"]
 
     def length(period: int, seconds: float) -> float:
-        return min(seconds, PERIOD) if _is_over(period, reaches, now) else PERIOD
+        return min(max(seconds, LEAST), PERIOD) if _is_over(period, reaches, now) else PERIOD
 
     return sorted(period for period, (far, seconds) in heard.items()
                   if far * PERIOD > level * FACTOR * length(period, seconds))

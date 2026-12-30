@@ -26,9 +26,12 @@ from tests.test_server_store import SCHEMA_1
 ASKED = 270_000
 """Six times the 45,000 bytes of a silent period: a whole period that holds more has sound."""
 
-TALK = 120_000
-"""What forty seconds of talk leave in a file of a hundred seconds: more than six times what silence
-of that length holds, and less than a whole period is asked for."""
+SHORT = 162_000
+"""What is asked of a file of less than three minutes: six times what three silent ones hold."""
+
+TALK = 170_000
+"""What forty-two seconds of talk leave in a file of a hundred seconds: more than is asked of so
+short a file, and less than a whole period is asked for."""
 
 
 def files(period, *given):
@@ -59,7 +62,7 @@ class OnePeriod(unittest.TestCase):
     def test_a_short_file_with_talk_does_not_list_a_meeting_that_the_rest_of_its_period_takes_back(
             self):
         talk, rest = (0, 100.0, TALK), (100, 200.0, 30_000)
-        self.assertGreater(TALK, ASKED * 100 / 300, "above what is asked of its own length")
+        self.assertGreater(TALK, SHORT, "above what is asked of a file of its length")
         self.assertFalse(self.sounds(talk, at=-190))
         self.assertFalse(self.sounds(talk, rest, at=5))
 
@@ -84,7 +87,7 @@ class OnePeriod(unittest.TestCase):
         for begins, seconds, over in ((0, 290.0, True), (0, 289.9, False), (7, 283.0, True),
                                       (7, 282.9, False), (200, 90.0, True), (200, 89.9, False)):
             with self.subTest(begins=begins, seconds=seconds):
-                holds = round(ASKED * seconds / 300) + 100
+                holds = round(max(SHORT, ASKED * seconds / 300)) + 100
                 self.assertEqual(self.sounds((begins, seconds, holds), at=5), over)
 
     def test_a_period_is_over_two_minutes_after_its_end_whatever_arrived_of_it(self):

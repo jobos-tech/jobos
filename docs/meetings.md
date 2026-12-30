@@ -18,7 +18,8 @@ all the time can show as a meeting too.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for
-one, is listed as a meeting; sound without pauses is listed after less than that.
+one, is listed as a meeting; sound without pauses is listed after less than that. A chime is none,
+also where the recording was paused for most of the five minutes around it.
 
 The server cannot tell when a call has ended. So a meeting is listed with `so far` behind its times,
 which says that it may still be going on, until two periods without sound have followed its last one

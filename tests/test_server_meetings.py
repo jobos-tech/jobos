@@ -195,11 +195,15 @@ class Judging(unittest.TestCase):
         self.assertEqual(meetings.found(rows, T0 + 86400), ([], None))
 
     def test_a_short_segment_is_judged_by_what_silence_of_its_length_holds(self):
-        """A recording that began within a period is as long as what is left of the period."""
-        for far, expected in ((2 * QUIET, []), (2 * QUIET + 1, [9])):
-            with self.subTest(far=far):
-                rows = quiet_hours(periods=8) + [row(9, far=far, seconds=100.0, late=200)]
-                self.assertEqual(heard(rows), expected)
+        """A recording that began within a period is as long as what is left of the period. One of
+        less than three minutes is held against what silence of three minutes holds."""
+        for seconds, held in ((200.0, 4 * QUIET), (180.0, 3.6 * QUIET), (100.0, 3.6 * QUIET),
+                              (1.0, 3.6 * QUIET)):
+            for far, expected in ((held, []), (held + 1, [9])):
+                with self.subTest(seconds=seconds, far=far):
+                    rows = quiet_hours(periods=8) + [row(9, far=far, seconds=seconds,
+                                                         late=int(P - seconds))]
+                    self.assertEqual(heard(rows), expected)
 
     def test_the_segments_of_one_period_are_judged_together(self):
         halves = [row(9, far=QUIET, seconds=100.0), row(9, far=3 * QUIET + 1, seconds=100.0,
