@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, dialog, leave_out, pairing, private_mac, told
+from jobos.client import describe, dialog, leave_out, pairing, plasma, private_mac, told
 from jobos.client.api import Api, Refused, Stranger, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -541,6 +541,7 @@ class Setup:
         if not self.pair(remote):
             return 1
         self.extension()
+        self.notifications()
         self.record()
         recording = self.recording()
         self.other_private_windows(recording)
@@ -610,6 +611,7 @@ class Setup:
             if not self.check():
                 return 1
             self.extension()
+            self.notifications()
             self.record()
             self.recording()
             self.icon()
@@ -900,6 +902,32 @@ class Setup:
             return
         self.terminal.say(said or "GNOME tells JobOS the open windows from now on.")
         self.terminal.say("`jobos client leave-out extension off` takes the extension away again.")
+
+    def notifications(self) -> None:
+        """Before step 7 as well, on a KDE Plasma whose rule hides notifications while the screen is
+        shared: whether JobOS may switch it off. The desktop reads the rule when the share opens. It
+        is the person's own setting, and nothing that is recorded hangs on it, so where nobody can
+        be asked it is only said."""
+        if not plasma.hides():
+            return
+        self.terminal.say(plasma.HIDDEN)
+        if not self.asks:
+            self.terminal.say(f"{plasma.COMMAND} ends that, and then {plasma.IN_A_CALL}. "
+                              f"{plasma.ANEW}")
+            return
+        self.terminal.say(f"JobOS can switch that one rule off. Then {plasma.IN_A_CALL}.")
+        if self.offer("Switch the rule off?",
+                      ["Yes.", "No. The desktop shows no notifications while JobOS records."]) != 0:
+            self.terminal.say(f"{plasma.COMMAND} does it later. {plasma.ANEW}")
+            return
+        try:
+            plasma.switch_off(self.dirs)
+        except OSError as error:
+            self.terminal.say(f"The rule is still on. {error}. In the System Settings it stands "
+                              "under Notifications, as \"During screen sharing\".")
+            return
+        self.terminal.say("The rule is off, and the desktop shows notifications while JobOS "
+                          "records. `jobos uninstall` switches it on again.")
 
     def record(self) -> None:
         """Step 7: start the recorder, or say how the person starts it. Where it runs and

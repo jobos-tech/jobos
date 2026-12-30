@@ -104,6 +104,10 @@ recorded like everything else, and with it JobOS also notes which window is in f
 your next login on, and until then the recording is as before. With `--yes`, or where nobody can
 answer, the setup installs it and says so.
 
+On KDE Plasma the setup asks whether JobOS may have the desktop show you notifications while it
+records, which it does not do by itself ([KDE Plasma](#kde-plasma)). With `--yes` it changes nothing
+there, and names the command.
+
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
 setup says what will appear and has the system asked, as `jobos client allow` does. The dialog of a
 Wayland desktop covers the terminal, so the setup waits for Enter before it has the desktop open it.
@@ -353,6 +357,22 @@ you again, and until then nothing is recorded.
 
 To choose another entry, run `jobos client allow`, also while JobOS records. The dialog comes up
 again, and after you close it without an answer nothing is recorded until you have given one.
+
+While a program shares the screen, Plasma switches "Do Not Disturb" on, and shows critical
+notifications alone. JobOS shares the screen for as long as it records, so you would see none of
+your mail, your chats and your calendar. No program can tell Plasma that nobody looks at its share.
+So the setup asks whether JobOS may switch that one rule off, and Enter is a yes. Then notifications
+are also seen in a call in which you show your screen. In the System Settings the rule stands under
+Notifications, in the part "Do Not Disturb mode", as "During screen sharing", and this command
+switches it off as well:
+
+```
+kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key WhenScreenSharing false
+```
+
+Plasma reads the rule when a share opens. So a change counts after `jobos client pause` and `jobos
+client resume`, or from your next login. While the rule is on and JobOS records, `jobos client
+status` says so. `jobos uninstall` switches it on again where JobOS had switched it off.
 
 ## Starting at login
 

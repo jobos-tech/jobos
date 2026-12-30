@@ -21,8 +21,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jobos import about, autostart, files, logfile, newer, own_files, paths, proof, ring
-from jobos.client import (deletions, describe, dialog, icon, leave_out_cli, leaving, pairing, run,
-                          screens_cli)
+from jobos.client import (deletions, describe, dialog, icon, leave_out_cli, leaving, pairing,
+                          plasma, run, screens_cli)
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
@@ -827,7 +827,8 @@ def _status(args: argparse.Namespace) -> int:
                                installed=installed, paused=whose is not None,
                                left_out=(
                                    *screens_cli.in_the_status(dirs, found["recorder"], now),
-                                   *leave_out_cli.in_the_status(dirs, found["recorder"], now)),
+                                   *leave_out_cli.in_the_status(dirs, found["recorder"], now),
+                                   *plasma.in_the_status(found["recorder"])),
                                unheard=unheard, paired=known is not None):
         print(line)
     # Of one that goes on as it is it is said where the next login does not start it.

@@ -19,7 +19,7 @@ from unittest import mock
 from jobos import about, autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
-from jobos.client import deletions, dialog, leave_out_cli, pairing
+from jobos.client import deletions, dialog, leave_out_cli, pairing, plasma
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
 from jobos.client.recorder import AlreadyRunning, gnome_extension, helper_environment, linux
@@ -1340,6 +1340,16 @@ class TwoComputers(unittest.TestCase):
         self.recorder_status(video={"state": "stopped"}, audio={"state": "stopped"})
         self.assertEqual(self.client("status", "--json")[0], 0)
         self.assertEqual(self.asked, [])
+
+    def test_status_says_what_the_desktop_hides_while_jobos_records(self):
+        self.enterContext(mock.patch.object(leave_out_cli, "in_the_status", return_value=[]))
+        with mock.patch.object(plasma, "in_the_status", return_value=["This is hidden."]) as asks:
+            self.recorder_status()
+            self.assertIn("The recorder is recording the screen and the sound.\nThis is hidden.\n",
+                          self.client("status")[1])
+            self.assertEqual(asks.call_args.args[0]["capture"]["gate"], "recording")
+            self.recorder_status(capture={"gate": "locked", "error": ""})
+            self.assertNotIn("This is hidden.", self.client("status")[1])
 
     def test_status_says_of_a_recorder_that_runs_where_the_next_login_does_not_start_it(self):
         """A person can switch its entry off in the settings of macOS and of Windows, and alone

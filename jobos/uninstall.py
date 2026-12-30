@@ -67,8 +67,8 @@ from urllib.parse import urlsplit
 
 from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring, words
 from jobos.client import cli as client_cli
-from jobos.client import deletions, describe, front_log, icon, icon_windows, leaving, pairing
-from jobos.client import private_mac
+from jobos.client import (deletions, describe, front_log, icon, icon_windows, leaving, pairing,
+                          plasma, private_mac)
 from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
@@ -400,7 +400,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     sessions = _sessions(dirs, known if on else None)
     shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
               *([] if unheld or held & {"client", "icon"} else
-                (*_about_application(settings), *_about_extension())),
+                (*_about_application(settings), *_about_extension(), *_about_rule(dirs))),
               *([] if stuck or held else _about_temporary(agents)))
     return Plan(
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
@@ -470,6 +470,7 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
               *(Thing(f"the plugin in the Hermes agent at {one['home']}") for one in agents),
               *_about_reader(dirs, on, _sessions(dirs, known if on else None)),
               *_about_name(), *_about_application(settings), *_about_extension(),
+              *_about_rule(dirs),
               *_about_temporary(agents))
     notes = [f"The {role.noun} ends with this JobOS. `{_jobos(*_switch(role.name), 'on')}` of the "
              "other one starts it again." for role in own if role.entry or role.runs is not False]
@@ -1536,6 +1537,7 @@ LOGS = "logs and working files"
 WINDOWS = "the log of the windows that were in front"
 CERTIFICATE = "the certificate of the helper application and its key"
 EXTENSION = "the extension of GNOME that tells JobOS the open windows"
+RULE = "the rule of KDE Plasma that hides notifications while the screen is shared"
 
 
 def _working(found: Iterable[Entry]) -> list[Group]:
@@ -2442,6 +2444,11 @@ def _about_extension() -> list[Thing]:
                   _size(_files_in(place)), EXTENSION)] if place else []
 
 
+def _about_rule(dirs: paths.Dirs) -> list[Thing]:
+    return [Thing(f"JobOS's change to {RULE}: it is on again then")] \
+        if plasma.switched_off(dirs) else []
+
+
 def _other_applications(settings: dict | None) -> list[Path]:
     """The helper applications that JobOS did not put where they are, or that are not its own. No
     step of this command touches one, wherever it is."""
@@ -2916,6 +2923,7 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         _end_reader(plan, report)
         _remove_application(plan, report, still)
         _remove_extension(plan, report, still)
+        _put_rule_back(plan, report, still)
         _leave_agents(plan, report, terminal)
         _take_entries_out(plan, report, terminal)
         if has_left and not still:
@@ -3852,9 +3860,7 @@ def _remove_extension(plan: Plan, report: Report, still: set[str]) -> None:
     place = _extension()
     if place is None:
         return
-    stays = "with the recorder" if "client" in still else \
-        f"for {shared_with}" if (shared_with := _shared_with(plan, report)) else ""
-    if stays:
+    if stays := _stays(plan, report, still):
         report.kept.append(f"{_capital(EXTENSION)} stays {stays}.")
         return
     try:
@@ -3865,6 +3871,32 @@ def _remove_extension(plan: Plan, report: Report, still: set[str]) -> None:
     else:
         report.removed.append(f"{_capital(EXTENSION)} is removed, and its entry in GNOME's "
                               "settings.")
+
+
+def _put_rule_back(plan: Plan, report: Report, still: set[str]) -> None:
+    """Switch the rule of KDE Plasma on again where JobOS has switched it off."""
+    if not plasma.switched_off(plan.dirs):
+        return
+    if stays := _stays(plan, report, still):
+        report.kept.append(f"{_capital(RULE)} stays off {stays}.")
+        return
+    try:
+        plasma.put_back(plan.dirs)
+    except OSError as error:
+        report.left.append(_sentence(f"{_capital(RULE)} is still off: {_why(error)}")
+                           + " In the System Settings it stands under Notifications, as \"During "
+                             "screen sharing\".")
+    else:
+        report.removed.append(f"{_capital(RULE)} is on again.")
+
+
+def _stays(plan: Plan, report: Report, still: set[str]) -> str:
+    """For what a change to the desktop stays that JobOS has made: for a recorder that goes on, or
+    for another JobOS of this account. Empty where it goes."""
+    if "client" in still:
+        return "with the recorder"
+    shared_with = _shared_with(plan, report)
+    return f"for {shared_with}" if shared_with else ""
 
 
 def _remove_preferences(report: Report, again: str) -> None:

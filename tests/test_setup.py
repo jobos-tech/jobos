@@ -29,7 +29,8 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, dialog, icon, leave_out, pairing, private_mac, told, uploader
+from jobos.client import (describe, dialog, icon, leave_out, pairing, plasma, private_mac, told,
+                          uploader)
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -48,6 +49,7 @@ ASKS = setup.Setup.answers      # how the setup asks whether a server answers, u
 OTHER = setup.Setup.other       # how it asks what else answers at the port, unreplaced
 LACKS = leave_out.lacks_extension       # how it asks for the extension of GNOME, unreplaced
 TOLD = told.now                 # and for what there is to say of the windows, unreplaced
+HIDES = plasma.hides            # and for KDE's rule for notifications, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names the home of its agent,
 which has no plugin and no settings."""
@@ -254,6 +256,8 @@ class Computer(unittest.TestCase):
                 # And what is asked on a Mac for the private windows of some browsers in
                 # `tests/test_private_mac.py`.
                 mock.patch.object(private_mac, "at_the_setup", lambda *_: None),
+                # And of KDE's rule for notifications in `tests/test_plasma.py`.
+                mock.patch.object(plasma, "hides", lambda: False),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)
