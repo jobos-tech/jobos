@@ -127,9 +127,12 @@ JobOS sets a message aside for one of three reasons:
 
 - **You are not named.** In a chat with more than one other person, a message is for you where it
   mentions you with `@`, where one of your names stands in it or in what it quotes, or where it
-  quotes a message of yours. Every other one is set aside. In a chat with one person every message
-  is for you, and so is every message of a chat of which the reader cannot tell whether it has two
-  people or more.
+  quotes a message of yours. `@Everyone` is not your name. Every other one is set aside. In a chat
+  with one person every message is for you, and so is every message of a chat of which the reader
+  cannot tell whether it has two people or more. The chat of a meeting counts as one with one person
+  until a second one writes there. A group never does, also where only one other person is left in
+  it: `--chat all` makes every message there one for you ([What counts in one
+  chat](#what-counts-in-one-chat)).
 - **It is only a word or two.** A message of fewer than three words without a question mark asks
   nothing, and neither does a picture alone. One that is nothing but your name calls you, and stays
   on the list.
@@ -158,6 +161,9 @@ list goes aside like any other when you write there.
 
 After two days, what is set aside is closed. A message is closed at once when your answer quotes it
 and when its author deletes it.
+
+A message in which the reader finds no words, no quote, no file and no picture becomes no task, and
+nothing counts it. A GIF is such a message, and a voice message or the card of an app can be one.
 
 ### What counts in one chat
 

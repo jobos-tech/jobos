@@ -26,22 +26,24 @@ SHORT = 3
 ASIDE_DAYS = 2
 """After how many days a task that was set aside is closed."""
 
-_ASKS = re.compile("[?\uff1f\u061f]")
-"""The question mark, that of the scripts of East Asia, and that of the Arabic script."""
+_ASKS = re.compile("[?\uff1f\u061f\u037e]|(?<=[\u0370-\u03ff\u1f00-\u1fff]);")
+"""The question mark, that of the scripts of East Asia, that of the Arabic script, and that of
+Greek, which looks like a semicolon and is typed as one: behind a Greek letter that asks."""
 
 
 def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str]) -> str:
     """Why a message is not to wait for the person: `not_named`, `short`, or "" where it is.
 
     `message` is `{"author", "text", "quote", "mentions"}`, with the names that it mentions, and
-    `chat` is `{"title", "kind", "follow"}`, where `follow` is the person's own word on the chat:
-    `all`, `named` or None. `names` are the person's, and `his` the words of the person's own
-    messages in this chat, which are looked at only where the message quotes something.
+    `chat` is `{"title", "kind", "follow", "others"}`, where `follow` is the person's own word on
+    the chat, `all`, `named` or None, and `others` is how many other people have written in the chat
+    of a meeting, as far as it is known. `names` are the person's, and `his` the words of the
+    person's own messages in this chat, which are looked at only where the message quotes something.
 
     A message is for the person where one of these holds:
 
     - the person wants every message of the chat;
-    - the chat has two people, or the reader cannot tell what kind of chat it is, and the person
+    - the chat has two people, or nothing tells that it has more (`_can_be_two`), and the person
       does not want to be named there. What somebody asks in a chat of two is missed where it is
       set aside, and a message of a group that waits too much costs a glance;
     - it mentions somebody who can be the person (`mentions`);
@@ -54,14 +56,21 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
     calls them.
     """
     quote = message["quote"]
-    everything = chat["follow"] == "all" or (
-        chat["follow"] != "named" and chat["kind"] in ("two", ""))
+    everything = chat["follow"] == "all" or chat["follow"] != "named" and _can_be_two(chat)
     if not (everything or mentions(message["mentions"], names)
             or any(stands(name, text) for name in names for text in (message["text"], quote))
             or quote and any(matching.shows(quote, text) for text in his)):
         return "not_named"
     text = message["text"]
     return "" if _count(text) >= SHORT or _ASKS.search(text) or _calls(text, names) else "short"
+
+
+def _can_be_two(chat: dict) -> bool:
+    """Whether a chat has two people, or nothing tells that it has more. The reader cannot always
+    tell the kind of a chat. And a talk of two that stands in a calendar has the chat of a meeting,
+    which is taken for one of two while one other person alone has written there. A group is not,
+    because in many of them a single program reports what it did."""
+    return chat["kind"] in ("two", "") or chat["kind"] == "meeting" and chat["others"] < 2
 
 
 def two(chat: dict, author: str) -> bool:
@@ -80,14 +89,14 @@ def mentions(mentioned: Iterable[str], names: Collection[str]) -> bool:
 
 def alike(one: str, other: str) -> bool:
     """Whether two ways to write a name can be one person: each word of the shorter one stands in
-    the longer one, without regard to case. "Ben" and "Ben Sample" are alike."""
+    the longer one, without regard to case and accents. "Ben" and "Ben Sample" are alike."""
     shorter, longer = sorted((set(_words(one)), set(_words(other))), key=len)
     return bool(shorter) and shorter <= longer
 
 
 def stands(name: str, text: str) -> bool:
-    """Whether a name stands in a text, whole and without regard to case. In a quote the name of
-    whoever is quoted does.
+    """Whether a name stands in a text, whole and without regard to case and accents. In a quote the
+    name of whoever is quoted does.
 
     A name in letters that have no capitals is found within a word as well. Scripts with such
     letters put no spaces between words, or write what belongs to a name together with it.
@@ -118,5 +127,20 @@ def _uncased(text: str) -> int:
 
 
 def _words(text: str) -> list[str]:
-    """The words of a text in their order, case set aside."""
-    return re.findall(r"\w+", text.casefold())
+    """The words of a text in their order, case and accents set aside."""
+    return re.findall(r"\w+", _plain(text))
+
+
+def _plain(text: str) -> str:
+    """A text without the case of its letters and without their accents, because many people leave
+    both out where they write to somebody. A Turkish name has an i with a dot and one without in
+    either case, and here they are one letter. In a script without capitals a mark can make another
+    letter of the one that it stands on, so there it stays."""
+    signs, stays = [], False
+    for sign in unicodedata.normalize("NFD", text.casefold().replace("\u0131", "i")):
+        if not unicodedata.combining(sign):
+            stays = unicodedata.category(sign) == "Lo"
+        elif not stays:
+            continue
+        signs.append(sign)
+    return unicodedata.normalize("NFC", "".join(signs))

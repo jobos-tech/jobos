@@ -905,8 +905,16 @@ class Tasks:
         his = (row["text"] for row in (db.execute(
             "SELECT text FROM messages WHERE job = ? AND source = ? AND conversation = ? "
             "AND own = 1 AND waiting = 0 ORDER BY id DESC", key) if message["quote"] else ()))
-        why = addressing.meant(message, chat, chat["names"], his)
+        others = self._others(db, key) if chat["kind"] == "meeting" else 0
+        why = addressing.meant(message, {**chat, "others": others}, chat["names"], his)
         self.put(db, identifier, "aside" if why else "new", at, why=why or None)
+
+    def _others(self, db, key: tuple) -> int:
+        """How many other people have written in a conversation, as far as it is known. A message
+        that was deleted before it was read has no author, and tells of nobody."""
+        return db.execute("SELECT COUNT(DISTINCT author) FROM messages WHERE job = ? "
+                          "AND source = ? AND conversation = ? AND own = 0 AND author != ''",
+                          key).fetchone()[0]
 
     def _edited(self, db, key: tuple, chat: dict, message: dict, at: float) -> tuple[int, int]:
         """Take an edit of somebody else's message to the tasks of that message. -> how many

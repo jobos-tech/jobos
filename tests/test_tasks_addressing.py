@@ -45,6 +45,19 @@ class Filing(records.TasksCase):
                          {5: ("new", None), 6: ("aside", "short"), 7: ("aside", "short"),
                           8: ("new", None)})
 
+    def test_in_the_chat_of_a_meeting_all_is_for_him_until_a_second_one_writes(self):
+        """The first read has messages of him and of one other person, as a weekly talk of two has.
+        The second one tells of a third person before any message of it is judged."""
+        weekly, him = {"title": "Weekly", "kind": "meeting"}, ("new", None)
+        other = ("aside", "not_named")
+        deleted = said(2, "", author="", gone=True)
+        self.assertEqual(self.settle(deleted, own(3, LONG), said(4, ASK), said(5, ASK), **weekly),
+                         {4: him, 5: him})
+        self.assertEqual(self.settle(said(6, ASK), said(7, ASK, author="Ada Example"), **weekly),
+                         {4: him, 5: him, 6: other, 7: other})
+        self.deliver(read(said(1, ASK), chat=OTHER_CHAT, **weekly))
+        self.assertEqual(self.tasks.tasks("acme")[-1]["state"], "new", "each chat for itself")
+
     def test_a_mention_is_held_against_each_of_his_names(self):
         mentions = {"mentions": ["Ada Example"]}
         self.assertEqual(self.settle(said(5, ASK, **mentions),

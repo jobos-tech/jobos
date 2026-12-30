@@ -11,10 +11,10 @@ LONG = "The count of the north shelves is done, returns are counted apart."
 
 
 def meant(text="Please look at the build.", author="Ada Example", quote="", mentions=(),
-          title="Release", kind="group", follow=None, names=NAMES, his=()):
+          title="Release", kind="group", follow=None, others=2, names=NAMES, his=()):
     return addressing.meant(
         {"author": author, "text": text, "quote": quote, "mentions": list(mentions)},
-        {"title": title, "kind": kind, "follow": follow}, names, iter(his))
+        {"title": title, "kind": kind, "follow": follow, "others": others}, names, iter(his))
 
 
 class ForThePerson(unittest.TestCase):
@@ -27,6 +27,14 @@ class ForThePerson(unittest.TestCase):
     def test_every_message_of_a_chat_of_two_people(self):
         self.assertEqual(meant(kind="two", title="Ada Example"), "")
         self.assertEqual(meant(kind="two", title="Builds"), "", "the reader has said it")
+
+    def test_every_message_in_the_chat_of_a_meeting_while_one_other_person_writes_there(self):
+        """A weekly talk of two that stands in the calendar has such a chat."""
+        self.assertEqual(meant(kind="meeting", title="Weekly", others=1), "")
+        self.assertEqual(meant(kind="meeting", title="Weekly", others=2), "not_named")
+        self.assertEqual(meant(kind="meeting", others=1, follow="named"), "not_named")
+        self.assertEqual(meant(kind="group", others=1), "not_named",
+                         "it can be a program that reports each build")
 
     def test_a_chat_of_two_in_which_only_a_name_counts(self):
         """As one with a program that reports each build."""
@@ -48,6 +56,23 @@ class ForThePerson(unittest.TestCase):
         for text in ("Can Ben look at this?", "The Bennys look at this.",
                      "Ben and Ada Sample look at this.", "Sample Ben is not his name."):
             self.assertEqual(meant(text), "not_named", text)
+
+    def test_his_name_with_and_without_its_accents(self):
+        for name, text in (("Ren\u00e9", "Rene, can you look at it?"),
+                           ("Rene", "REN\u00c9, can you look at it?"),
+                           ("Ren\u00e9", "Rene\u0301, can you look at it?"),
+                           ("\u0130pek", "ipek, can you look at it?"),
+                           ("\u0130PEK", "\u0130pek, can you look at it?"),
+                           ("I\u015f\u0131l", "\u0131\u015f\u0131l, can you look at it?"),
+                           ("I\u015f\u0131l", "ISIL, can you look at it?")):
+            with self.subTest(name=name, text=text):
+                self.assertEqual(meant(text, names=[name]), "")
+        self.assertEqual(meant("Reno, can you look at it?", names=["Ren\u00e9"]), "not_named")
+
+    def test_a_mark_that_makes_another_letter_parts_two_names(self):
+        """In Japanese ga is ka with a mark."""
+        self.assertEqual(meant("\u304b\u304d\u3055\u3093", names=["\u304c\u304d"]), "not_named")
+        self.assertEqual(meant("\u304b\u3099\u304d\u3055\u3093", names=["\u304c\u304d"]), "")
 
     def test_a_name_without_capitals_is_found_where_no_space_parts_it_from_other_words(self):
         for name, text in (("\u7530\u4e2d", "\u7530\u4e2d\u3055\u3093\u3001\u898b\u3066\u304f"
@@ -113,13 +138,16 @@ class WhereTheReaderCannotTell(unittest.TestCase):
 
 class TooShort(unittest.TestCase):
     def test_one_or_two_words_that_ask_nothing(self):
-        for text in ("Thanks!", "ok", "Call me", "", "   ", "\U0001f44d", "+1", "\u8c22\u8c22"):
+        for text in ("Thanks!", "ok", "ok;", "Call me", "", "   ", "\U0001f44d", "+1",
+                     "\u8c22\u8c22"):
             with self.subTest(text=text):
                 self.assertEqual(meant(text, kind="two"), "short")
 
     def test_a_question_mark_is_a_question_whatever_stands_beside_it(self):
         for text in ("Ben?", "Any news?", "?", "\u5728\u5417\uff1f",
-                     "\u0647\u0644 \u0627\u0646\u062a\u0647\u064a\u062a\u061f"):
+                     "\u0647\u0644 \u0627\u0646\u062a\u0647\u064a\u062a\u061f",
+                     "\u03a0\u03bf\u03cd \u03b5\u03af\u03c3\u03b1\u03b9;",
+                     "\u03a0\u03bf\u03cd \u03b5\u03af\u03c3\u03b1\u03b9\u037e"):
             with self.subTest(text=text):
                 self.assertEqual(meant(text, kind="two"), "")
 
