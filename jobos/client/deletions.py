@@ -363,6 +363,8 @@ class Cleared:
     unknown: str | None = None
     """Why nobody can tell what is still here, where the ring is not found
     (`pairing.ring_unknown`)."""
+    log: bool = False
+    """Whether something of the log of the windows went as well."""
     paused: bool = False
     """Whether recording was paused for it. That pause goes on where something is kept, and has
     ended otherwise. The person can have ended it before, or made it their own."""
@@ -598,7 +600,7 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     closed = closed or entry.shut
     removed, failed = [], []
     going = [one for one in held_for(dirs, entry, closed) if one.ended is not None or closed]
-    log = windows(dirs, entry, going)
+    log, gone = windows(dirs, entry, going), False
     for one in going:
         try:
             if files.remove(one.path):
@@ -606,8 +608,8 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
         except OSError as error:
             failed.append((one, error))
     for one in log:
-        with contextlib.suppress(OSError):
-            files.remove(one.path)      # or else at the next pass, if it is of the stretch itself
+        with contextlib.suppress(OSError):  # or else at the next pass, if it is of the stretch
+            gone = files.remove(one.path) or gone
     _forget_the_gone(dirs)
     left, unknown = held_for(dirs, entry, closed), pairing.ring_unknown(dirs)
     beyond = out_of_reach(dirs, entry.first, entry.last, entry.shut)
@@ -615,7 +617,7 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     entry = note(dirs, entry,
                  here=bool(left or beyond or windows(dirs, entry)) or unknown is not None,
                  shut=entry.shut or not kept and not beyond and unknown is None)
-    return Cleared(entry, removed, kept, failed, beyond, unknown)
+    return Cleared(entry, removed, kept, failed, beyond, unknown, gone)
 
 
 def remove_named(dirs: paths.Dirs, name: str) -> bool:

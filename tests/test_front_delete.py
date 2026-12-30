@@ -22,6 +22,7 @@ MERGE = ("merge", "Mail Merge", "Letters")
 BESIDE = ("Only the window in front is noted. What was recorded of Signal beside another window "
           "stays")
 TIMES = "These are the times of the recordings that go:"
+LOG_WENT = "; the log of the windows of that time is deleted"
 REST = ("The same command may not find the rest any more, because the log goes with the "
         "recordings. These delete it:")
 
@@ -102,7 +103,7 @@ class Deleting(Case):
         self.assertEqual((status, err), (0, ""))
         self.assertTrue(out.endswith(
             "Go on? [y/N] Deleted: 4 recordings (0.0 MB), in 3 "
-            f"stretches from {span(T0 + P, T0 + 10 * P - 1)}.\n"), out[-300:])
+            f"stretches from {span(T0 + P, T0 + 10 * P - 1)}{LOG_WENT}.\n"), out[-300:])
         self.assertEqual(self.left(), [0, 2, 4, 5, 6, 7, 10, 11])
         self.assertEqual(self.windows(), {"LibreOffice Calc", "Mail"})
         self.assertEqual(self.stretches(), [(400, 500), (1000, 1011), (2500, 2800)])
@@ -474,14 +475,15 @@ class InBetween(Case):
                         again)
         self.assertTrue(again.endswith(
             "Go on? [y/N] Nothing more was deleted.\nDeleted: 1 recording (0.0 MB), "
-            f"from {span(T0 + P, T0 + 2 * P - 1)}.\n"), again[-300:])
+            f"from {span(T0 + P, T0 + 2 * P - 1)}{LOG_WENT}.\n"), again[-300:])
         self.assertEqual(self.stretches(), [(400, 500)])
 
     def test_at_the_second_y_the_rest_goes_and_all_of_it_is_counted(self):
         status, out, err = self.deletes("--app", "signal", keyboard=Keyboard(self.later, "y"))
         self.assertEqual((status, err), (0, ""))
         self.assertTrue(out.endswith("Deleted: 3 recordings (0.0 MB), "
-                                     f"in 2 stretches from {span(T0 + P, T0 + 4 * P + 7)}.\n"), out)
+                                     f"in 2 stretches from {span(T0 + P, T0 + 4 * P + 7)}"
+                                     f"{LOG_WENT}.\n"), out)
 
     def grown(self, meanwhile=lambda: None, after: int = 1):
         """In the place of the request to the server: `after` so many deletions more would go,
@@ -512,7 +514,7 @@ class InBetween(Case):
         self.assertTrue(out.endswith(
             "By now more would go than you were shown, so this was stopped there. Nothing is left "
             "of Mail.\nDeleted: 1 recording (0.0 MB), from "
-            f"{span(T0 + P, T0 + 2 * P - 1)}.\n"), out)
+            f"{span(T0 + P, T0 + 2 * P - 1)}{LOG_WENT}.\n"), out)
         self.assertEqual(self.left(), [0, 2, *range(4, 12)])
         self.assertIn("Mail Merge", self.windows())
 
@@ -569,7 +571,7 @@ class InBetween(Case):
         self.assertEqual(out.count("The transcripts of these meetings are deleted:\n"), 2)
         self.assertTrue(out.endswith(
             "Nothing more was deleted.\nDeleted: 2 recordings (0.0 MB), "
-            f"from {span(T0 + P, T0 + 2 * P - 1)}.\n"), out[-300:])
+            f"from {span(T0 + P, T0 + 2 * P - 1)}{LOG_WENT}.\n"), out[-300:])
 
     def ended(self, *words, by=KeyboardInterrupt, body=lambda body: "within" in body, client=None):
         """Run the command, and have it end by Ctrl-C at the second request that deletes, or at the

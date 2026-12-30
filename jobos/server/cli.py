@@ -774,10 +774,7 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
                            for one in plan["statements"]])
     if leaving := plan.get("promises"):
-        lines.append(("1 promise leaves the list of tasks with its statement: "
-                      if len(leaving) == 1 else
-                      f"{len(leaving)} promises leave the list of tasks with their statements: ")
-                     + f"{engines._and([str(number) for number in leaving])}.")
+        lines.append(f"{_promises_leave(leaving)}.")
     lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
     replies, tasks = plan["replies"]["unnamed"], plan["replies"]["unnamed_tasks"]
     if answer["removed"] is not None and (replies or tasks):
@@ -807,6 +804,14 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
             "A recording of that time that a computer has not delivered yet is turned away when it "
             "comes. It can hold up to five minutes before or after the time you asked for as well.",
             *filter(None, [by.said()])]
+
+
+def _promises_leave(numbers: list[int]) -> str:
+    """That the promises with these numbers leave the list of tasks, as a part of a sentence."""
+    return (f"{_counted(len(numbers), 'promise')} "
+            + ("leaves the list of tasks with its statement: " if len(numbers) == 1 else
+               "leave the list of tasks with their statements: ")
+            + engines._and([str(number) for number in numbers]))
 
 
 def _unnamed(replies: int, tasks: int, job: str) -> str:
@@ -875,15 +880,18 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     """What was deleted, as the server counted it, in so many stretches. Where something could not
     be removed yet, only the records have lost it, and that is what is said."""
     begins = "Removed from the records" if answer["unfinished"] else "Deleted"
+    # A server that still runs an older JobOS names neither these windows nor the promises.
+    log = ["the log of the windows of that time"] if answer["plan"].get("windows") else []
     replied = _replies_lost(answer)
     if answer["removed"] is None:
         records = [_counted(answer["notes"], "record")] if answer["notes"] else []
         return f"{begins}: " + "; ".join([
-            *records, *replied, "the server had no recording of that time, and turns away what "
-                                "comes of it later."])
+            *log, *records, *replied, "the server had no recording of that time, and turns away "
+                                      "what comes of it later."])
     said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'], answer['plan'])}, "
             f"{f'in {stretches} stretches ' if stretches > 1 else ''}from "
-            f"{by.span(answer['removed']['from'], answer['removed']['to'])}"]
+            f"{by.span(answer['removed']['from'], answer['removed']['to'])}",
+            *(f"{what} is deleted" for what in log)]
     if answer["meetings"]:
         said.append("1 meeting loses the words of that time" if answer["meetings"] == 1 else
                     f"{answer['meetings']} meetings lose the words of that time")
@@ -897,6 +905,8 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
         said.append(f"{_counted(answer['downloads'], 'download')} "
                     f"{'is' if answer['downloads'] == 1 else 'are'} deleted: "
                     + engines._and([str(one["number"]) for one in answer["plan"]["downloads"]]))
+    if leaving := answer["plan"].get("promises"):
+        said.append(_promises_leave(leaving))
     said += replied
     said += _work_lost(answer["plan"]["work"])
     return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])

@@ -331,6 +331,20 @@ class ADeletion(support.Computer):
                          "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
                          "1 meeting loses its transcript; 1 record of a meeting is deleted.")
 
+    def test_the_words_and_the_log_of_a_recording_are_a_part_of_what_was_recorded(self):
+        """The command counts them. The icon has room for a few words, and nobody was asked."""
+        out = ("Deleted here: 2 recordings and the log of the windows, from 14:05:00 to 14:21:09.\n"
+               "Deleted on the server: 1 recording, the words read from it and the log of the "
+               "windows, from 14:05:00 to 14:10:00; 1 promise leaves the list of tasks.\n")
+        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
+                         "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
+                         "1 promise leaves the list of tasks.")
+        out = ("Deleted here: the log of the windows of that time.\n"
+               "The server had nothing of that time.\nRecording goes on.\n")
+        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
+                         "Deleted here: the log of the windows of that time. The server had "
+                         "nothing of that time.")
+
     def test_a_computer_without_a_server_has_deleted_it_here(self):
         pairing.clear(self.dirs)
         title, text = self.word()

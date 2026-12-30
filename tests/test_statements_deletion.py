@@ -211,7 +211,9 @@ class WhatIsTold(DeletionCase):
         self.now += 60
         for count in (1, 0):
             answer = self.asks(self.client, *whole)
-            self.assertEqual((sorted(answer), answer["statements"]), (sorted(self.NUMBERS), count))
+            # What leaves the list of tasks with its statement is counted by the first answer alone.
+            names = self.NUMBERS + ("promises",) * count
+            self.assertEqual((sorted(answer), answer["statements"]), (sorted(names), count))
         self.assertEqual([one["statements"] for one in deletion.listed(self.store, "acme")],
                          [0, 1, 1])
 

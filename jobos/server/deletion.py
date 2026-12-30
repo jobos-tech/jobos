@@ -562,7 +562,8 @@ class Deletions:
                 return self._beforehand(client, first, last)
             made, plan = self._delete(client.job, first, last, [client.id], asked_by=client,
                                       request=request)
-            return {**_answer(made), **_out_of_reach(plan), **_being_written(plan)}
+            return {**_answer(made), **_went_beside(plan), **_out_of_reach(plan),
+                    **_being_written(plan)}
         return _answer(made)
 
     def _beforehand(self, client: Client, first: int, last: int) -> dict:
@@ -574,9 +575,7 @@ class Deletions:
         others = [one for one, computer in stands.items()
                   if computer == stands[client.id] and one != client.id]
         left = self._delete(client.job, first, last, others, dry=True)[1].rows if others else []
-        return {**_looked(plan), "windows": plan.windows, "tasks": len(plan.replied["tasks"]),
-                "promises": len(plan.replied["promises"]), "with_words": plan.with_words,
-                **_out_of_reach(plan),
+        return {**_looked(plan), **_beside(plan), **_out_of_reach(plan),
                 **({"earlier": len(left)} if left else {})}
 
     def by_owner(self, job: str, body: dict) -> dict:
@@ -1139,6 +1138,19 @@ def _looked(plan: _Plan) -> dict:
     """The answer to a request that only looks: that of a deletion, with no number."""
     return {"number": None, "removed": _whole(plan.removed), **plan.counted(), "unfinished": 0,
             **_being_written(plan)}
+
+
+def _beside(plan: _Plan) -> dict:
+    """What a deletion takes beside what its entry counts, in numbers alone."""
+    return {"windows": plan.windows, "promises": len(plan.replied["promises"]),
+            "tasks": len(plan.replied["tasks"]), "with_words": plan.with_words}
+
+
+def _went_beside(plan: _Plan | None) -> dict:
+    """The same in the first answer to a deletion, where there was any. Nothing to a request that
+    was made before: these can be counted only while they are there."""
+    return {} if plan is None else {
+        what: number for what, number in _beside(plan).items() if number}
 
 
 def _out_of_reach(plan: _Plan | None) -> dict:

@@ -1,5 +1,5 @@
 """What the questions before a deletion name, of `jobos server delete` and of `jobos client delete`:
-everything that goes, and nothing of which there is none."""
+everything that goes, and nothing of which there is none. What is said after it names the same."""
 
 import os
 import re
@@ -8,7 +8,7 @@ from unittest import mock
 
 from jobos import ring
 from jobos.client import cli as client_cli
-from jobos.client import deletions, front_log, pairing, run
+from jobos.client import deletions, describe, front_log, pairing, run
 from jobos.server import deletion
 from tests import test_delete_beforehand as beforehand
 from tests.care_records_case import P, T0
@@ -78,6 +78,44 @@ class AtTheServer(CommandCase, Told):
         self.assertEqual(self.deletes(*self.stretch(self.first, self.last), "--yes")[0], 0)
         self.assertEqual(self.open(), [])
 
+    def after(self, *words) -> str:
+        """What the command says once it has deleted."""
+        status, out, err = self.deletes(*self.stretch(self.first, self.last), *words, "--yes")
+        self.assertEqual((status, err), (0, ""))
+        return out.rpartition("It cannot be undone.\n")[2]
+
+    def test_afterward_it_names_the_promises_and_the_log_as_well(self):
+        self.log_of_it()
+        first, second = self.promise(), self.promise(PLAN)
+        said = self.after()
+        self.assertRegex(said, r"\ADeleted: \d+ recordings \(.* MB\), from [^;]*; the log of the "
+                               r"windows of that time is deleted; 1 meeting loses ")
+        self.assertIn("; 2 statements are deleted; 2 promises leave the list of tasks with their "
+                      f"statements: {first} and {second}.\n", said)
+
+    def test_afterward_it_names_nothing_of_which_there_was_none(self):
+        said = self.after()
+        self.assertNotIn("the list of tasks", said)
+        self.assertNotIn("log of the windows", said)
+
+    def test_afterward_it_names_the_log_of_a_time_without_a_recording(self):
+        self.first = int(self.first) + 40 * P
+        self.last = self.first + P
+        nothing = "the server had no recording of that time, and turns away what comes of it later."
+        self.noted((self.first - self.began, NOTES), end=self.first - self.began + 60)
+        self.assertEqual(self.after(),
+                         f"Deleted: the log of the windows of that time; {nothing}\n")
+        self.assertEqual(self.after(), f"Deleted: {nothing}\n", "once it is gone")
+
+    def test_afterward_the_log_of_an_application_is_named_once(self):
+        self.log_of_it()
+        line = self.promise()
+        status, out, _ = self.deletes("--app", SHEET[1], "--yes")
+        self.assertEqual(status, 0)
+        said = out.rpartition("It cannot be undone.\n")[2]
+        self.assertEqual(said.count("; the log of the windows of that time is deleted; "), 1, said)
+        self.assertIn(f"; 1 promise leaves the list of tasks with its statement: {line}.\n", said)
+
     def test_a_promise_that_is_closed_is_on_no_list_that_it_could_leave(self):
         self.tasks.close("acme", self.promise(), "done")
         self.assertNotIn("the list of tasks", self.shown())
@@ -139,8 +177,10 @@ class AtTheServer(CommandCase, Told):
 
         with mock.patch.object(deletion._Plan, "shown", older):
             out = self.shown()
+            said = self.after()
         self.assertIn("These statements from the meetings are deleted:", out)
-        self.assertNotIn("the list of tasks", out)
+        self.assertNotIn("the list of tasks", out + said)
+        self.assertNotIn("log of the windows", said)
         self.assertIn(f" and {READ}.\n", out, "what it does not count can be there")
 
 
@@ -334,6 +374,55 @@ class AtTheComputer(beforehand.Case, Told):
         self.api().delete("0" * 32, int(self.first), int(self.last))
         self.assertEqual((self.noted_of_it(), sorted(self.open())), (0, [task, other]))
 
+    def after(self) -> list[str]:
+        """What is said of the deletion at `y`: what went here, and what went on the server."""
+        status, out = self.asked(first=int(self.first), last=int(self.last), types="y")
+        self.assertEqual((status, self.error), (0, ""))
+        return out.partition("Go on? [y/N] ")[2].splitlines()[:2]
+
+    def test_afterward_everything_that_was_named_is_named_again(self):
+        self.meets()
+        self.log_of_it()
+        self.promise(), self.promise(PLAN)
+        self.written("meeting", "The plan", meeting=self.meeting["id"],
+                     input=self.meeting["sound"])
+        rests = {"kind": "statement", "statement": self.noted["id"], "quote": "x"}
+        self.reply(self.task(1), rests)
+        self.rests(self.task(2), 0, rests)
+        here, there = self.after()
+        self.assertEqual(here, "Nothing of that time was on this computer.")
+        self.assertRegex(there, r"\ADeleted on the server: \d+ recordings and the log of the "
+                                r"windows, from \S.* to [^;]*; 1 meeting loses the words of that "
+                                r"time; 1 record of a meeting is deleted; 2 statements from "
+                                r"meetings are deleted; 2 promises leave the list of tasks; "
+                                r"1 reply loses its words; what was said of 1 task goes\.\Z")
+
+    def test_a_server_that_had_the_log_alone_is_not_said_to_have_had_nothing(self):
+        self.first, self.last = T0 + 13 * P, T0 + 14 * P
+        self.noted((13 * P, NOTES), end=14 * P)
+        self.assertEqual(self.after()[1],
+                         "Deleted on the server: the log of the windows of that time.")
+        self.assertEqual(self.after()[1], "The server had nothing of that time.")
+
+    def test_the_server_counts_what_there_was_for_the_first_answer_alone(self):
+        """Once they are gone nobody can count them any more."""
+        self.meets()
+        self.log_of_it()
+        self.promise()
+        would, sent = self.would(), ("0" * 32, int(self.first), int(self.last))
+        first, again = self.api().delete(*sent), self.api().delete(*sent)
+        self.assertEqual(would, {"windows": first["windows"], "promises": 1, "tasks": 0,
+                                 "with_words": 0})
+        self.assertEqual({*first} - {*again}, {"windows", "promises"})
+        # One that comes at the same moment finds the entry of the other only as it begins.
+        real, looks = deletion.Deletions._asked_before, []
+
+        def late(service, *asked):
+            looks.append(asked)
+            return real(service, *asked) if len(looks) > 1 else None
+        with mock.patch.object(deletion.Deletions, "_asked_before", late):
+            self.assertEqual((self.api().delete(*sent), len(looks)), (again, 2))
+
     def test_it_is_told_numbers_alone(self):
         self.meets()
         self.log_of_it()
@@ -389,6 +478,36 @@ class TheWords(unittest.TestCase):
             with self.subTest(counts):
                 self.assertIn(words, self.said(**counts))
 
+    def test_each_kind_that_went_is_named_by_itself(self):
+        begins, when = "Deleted on the server: 2 recordings", "from {} to {}".format(
+            *(describe.moment(second, T0 + 2 * P) for second in (T0, T0 + P - 1)))
+        log = "the log of the windows"
+        for counts, words in (
+                ({}, f"{begins} {when}."),
+                ({"with_words": 1}, f"{begins} and {READ}, {when}."),
+                ({"windows": 4}, f"{begins} and {log}, {when}."),
+                ({"with_words": 2, "windows": 1}, f"{begins}, {READ} and {log}, {when}."),
+                ({"promises": 1}, f"{begins} {when}; 1 promise leaves the list of tasks."),
+                ({"promises": 3}, f"{begins} {when}; 3 promises leave the list of tasks."),
+                ({"tasks": 1}, f"{begins} {when}; what was said of 1 task goes."),
+                ({"tasks": 2}, f"{begins} {when}; what was said of 2 tasks goes."),
+                ({"recordings": 1, "with_words": 1}, "Deleted on the server: 1 recording and the "
+                                                     f"words read from it, {when}."),
+                ({"removed": None, "recordings": 0, "windows": 2},
+                 f"Deleted on the server: {log} of that time."),
+                ({"removed": None, "recordings": 0}, "The server had nothing of that time.")):
+            with self.subTest(counts):
+                answer = {"recordings": 2, "bytes": 2000, "unfinished": 0,
+                          "removed": {"from": T0, "to": T0 + P - 1}, **dict.fromkeys(COUNTS, 0)}
+                self.assertEqual(client_cli._what_went_there({**answer, **counts}, T0 + 2 * P),
+                                 words)
+
+    def test_what_an_older_server_does_not_count_is_not_said_to_have_gone(self):
+        said = client_cli._what_went_there(
+            {"recordings": 2, "bytes": 2000, "meetings": 0, "notes": 0, "unfinished": 0,
+             "removed": {"from": T0, "to": T0 + P - 1}}, T0 + 2 * P)
+        self.assertRegex(said, r"\ADeleted on the server: 2 recordings from [^;,]+\.\Z")
+
     def test_what_nobody_has_counted_is_named(self):
         """By the server of an older JobOS, or by one that does not answer."""
         everything = ("the words read from them, the downloads made from them, the transcripts of "
@@ -429,8 +548,23 @@ class TheLogOfThisComputer(beforehand.Case):
         os.utime(file, (beforehand.FIRST + 60,) * 2)
         _, out = self.asked()
         self.assertIn(LOG_HERE, out)
-        self.assertEqual(self.asked(types="y")[0], 0)
+        status, out = self.asked(types="y")
+        self.assertEqual(status, 0)
         self.assertFalse(file.exists())
+        self.assertIn("Go on? [y/N] Deleted here: the log of the windows of that time.\n", out)
+        self.assertNotIn("Nothing of that time", out)
+
+    def test_it_stands_beside_the_recordings_that_went_here(self):
+        there, root = run.windows_dir(self.dirs), pairing.ring_dir(self.dirs)
+        for directory in (there, root):
+            directory.mkdir(parents=True, exist_ok=True)
+        name = ring.segment_name(ring.VIDEO, beforehand.FIRST)
+        for file in (there / front_log.file_name(beforehand.FIRST + 10), root / name):
+            file.write_text("{}\n", "utf-8")
+            os.utime(file, (beforehand.FIRST + 60,) * 2)
+        _, out = self.asked(types="y")
+        self.assertRegex(out, r"Go on\? \[y/N\] Deleted here: 1 recording and the log of the "
+                              r"windows, from \S.* to [^;]*\.\n")
 
 
 if __name__ == "__main__":

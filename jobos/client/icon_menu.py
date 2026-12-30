@@ -483,14 +483,15 @@ server."""
 
 _MINUTE = r"((?:\d{4}-\d\d-\d\d )?\d\d:\d\d):\d\d"
 
-_DELETED = re.compile(
-    rf"Deleted (?:here|on the server): \d+ recordings? from {_MINUTE} to {_MINUTE}(.*)\.")
+_DELETED = re.compile(rf"Deleted (?:here|on the server): \d+ recordings?(?:,? [^;]*,)? "
+                      rf"from {_MINUTE} to {_MINUTE}(.*)\.")
 
 
 def _in_one_sentence(came: list[str]) -> str:
     """What a deletion that is complete has deleted, from the first to the last minute of what went
-    here and on the server. Behind it stands what the command says of meetings. Empty where nothing
-    was deleted."""
+    here and on the server. The words that were read from the recordings and the log of the windows
+    are not named, because they are a part of what was recorded. Behind it stands what the command
+    says of meetings. Empty where nothing was deleted."""
     found = [match.groups() for line in came if (match := _DELETED.fullmatch(line))]
     if not found:
         return ""

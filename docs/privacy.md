@@ -542,7 +542,7 @@ that rest on it lose their words as well.
 What you promised in a meeting stands on the list of your tasks in the words of its statement and
 has none of its own. Its line is closed when the statement goes, and what your agent said of it goes
 as well, with the reply to a message that is one line with it. The command says which promises leave
-the list before it asks.
+the list before it asks, and once more when it has deleted.
 
 The words of a reply and what was said of a task also go by themselves, 90 days after the task was
 closed. The server looks for such tasks when it starts and once an hour.
@@ -636,7 +636,8 @@ what stays there: everything, where the server leaves the deletion to its owner,
 computer delivered under an earlier pairing, which only the owner deletes. The server is given five
 seconds. Where it does not answer in that time, or has an older JobOS that does not say it
 beforehand, the question tells you so. It then says how far a recording on the server can reach,
-which can be some minutes more on each side.
+which can be some minutes more on each side. When it has deleted, the command says what went here
+and what went on the server, each kind that the question named with its number.
 
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 

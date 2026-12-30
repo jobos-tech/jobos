@@ -617,9 +617,11 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     then and that there is no server to ask. Returns the status of the command."""
     now, trouble, whose = time.time(), [], pairing.whose_pause(dirs)
     if done.removed:
-        print(f"Deleted here: {_number(done.removed)} from "
+        print(f"Deleted here: {_with_them(len(done.removed), done.log)} "
               f"{describe.moment(min(one.start for one in done.removed), now)} to "
               f"{describe.moment(max(one.until for one in done.removed), now)}.")
+    elif done.log:
+        print("Deleted here: the log of the windows of that time.")
     elif not done.entry.here:
         print("Nothing of that time was on this computer.")
     if done.kept:
@@ -702,13 +704,28 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     return 1 if trouble else 0
 
 
+def _with_them(recordings: int, log: object, words: object = None) -> str:
+    """So many recordings that were deleted and what went with them, up to the word before their
+    time: the `words` that were read from them, and the `log` of the windows."""
+    went = [_counted_only(recordings)]
+    if words:
+        went.append(f"the words read from {'it' if recordings == 1 else 'them'}")
+    if log:
+        went.append("the log of the windows")
+    return (f"{went[0]} from" if len(went) == 1 else
+            f"{', '.join(went[:-1])} and {went[-1]}, from")
+
+
 def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
     """What a server has deleted, as its answer to the request counts it. `job` is what the job is
-    called in the commands that show more of it."""
+    called in the commands that show more of it. The server of an older JobOS counts neither the
+    `windows` nor the `promises`, the `tasks` or the recordings `with_words`."""
     span = answer.get("removed")
     if not isinstance(span, dict):
-        return "The server had nothing of that time."
-    said = [f"Deleted on the server: {_counted_only(answer['recordings'])} from "
+        return ("Deleted on the server: the log of the windows of that time."
+                if answer.get("windows") else "The server had nothing of that time.")
+    beside = _with_them(answer["recordings"], answer.get("windows"), answer.get("with_words"))
+    said = [f"Deleted on the server: {beside} "
             f"{describe.moment(span['from'], now)} to {describe.moment(span['to'], now)}"]
     meetings, notes = answer.get("meetings"), answer.get("notes")
     if meetings:
@@ -724,10 +741,15 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
     if downloads := answer.get("downloads"):        # an older server counts none
         said.append("1 download made from them is deleted" if downloads == 1 else
                     f"{downloads} downloads made from them are deleted")
+    if promises := answer.get("promises"):
+        said.append("1 promise leaves the list of tasks" if promises == 1 else
+                    f"{promises} promises leave the list of tasks")
     replies = answer.get("replies")             # as `statements`
     if isinstance(replies, int) and replies:
         said.append("1 reply loses its words" if replies == 1 else
                     f"{replies} replies lose their words")
+    if tasks := answer.get("tasks"):
+        said.append(f"what was said of {tasks} task{'' if tasks == 1 else 's'} goes")
     work = answer.get("work")                   # as `statements`
     if isinstance(work, int) and work:
         said.append("1 piece of work loses the time of these recordings" if work == 1 else

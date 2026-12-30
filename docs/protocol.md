@@ -478,9 +478,12 @@ tells of the meeting may still arrive. The first answer has `being_written` then
 and `to` of each such record: when its first word was said and when its last one ended, in whole
 seconds since 1970. Every other answer leaves the field out.
 
-Two more numbers are in the first answer where they are not 0, and say what the deletion does not
-reach: `titles_left` counts the pieces of work that keep a title which was given for time that is
-gone, and `read_by` the agents that have read some of that time.
+Four more numbers are in the first answer where they are not 0, and count what went beside the rest:
+`windows`, `promises`, `tasks` and `with_words`, as [the answer
+beforehand](#asking-before-a-deletion) has them. Two others, which are left out as well where they
+are 0, say what the deletion does not reach: `titles_left` counts the pieces of work that keep a
+title which was given for time that is gone, and `read_by` the agents that have read some of that
+time.
 
 A client that got no answer sends the request again with the same `id`, `from` and `to`. So does one
 that was told of something unfinished, until nothing is. Where the server has carried the deletion
@@ -505,14 +508,14 @@ fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
 
 The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
 `null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
-answer to a deletion. Four numbers are in this answer alone: `windows` counts what the server would
-delete of [the log of the windows](#post-v1front), the windows and the times in which nobody touched
-the computer, `promises` the promises that would leave the list of the person's tasks, `tasks` the
-tasks that stay and lose what was said of them, without a reply that `replies` counts, and
-`with_words` the recordings of which words on the screen were read. The server of an older JobOS
-leaves the four out. Another field is `earlier`, where it is not 0: how many recordings of the
-stretch the server has that this computer delivered under an earlier pairing. They stay when this
-client deletes the stretch, and the server's owner can delete them.
+answer to a deletion. Four numbers are always in this answer, also where they are 0: `windows`
+counts what the server would delete of [the log of the windows](#post-v1front), the windows and the
+times in which nobody touched the computer, `promises` the promises that would leave the list of the
+person's tasks, `tasks` the tasks that stay and lose what was said of them, without a reply that
+`replies` counts, and `with_words` the recordings of which words on the screen were read. The server
+of an older JobOS leaves the four out. Another field is `earlier`, where it is not 0: how many
+recordings of the stretch the server has that this computer delivered under an earlier pairing. They
+stay when this client deletes the stretch, and the server's owner can delete them.
 
 The server refuses the question with the same errors as the deletion. Every JobOS that knows `POST
 /v1/delete` refuses a field that it does not know, so an older one answers `bad_request` and deletes
