@@ -28,17 +28,27 @@ it, and asks where the recordings are kept:
   open a window: on Linux without a display, and on a Mac and on Windows over SSH. The picture is
   written for your account alone.
 
-  A recording is closed every five minutes on the clock and reaches the server shortly after. The
-  setup names the next two ends of a period: a recorder that begins its first recording only after
-  the first of them, as on a slow computer, closes it at the second. While it waits, one line of the
-  terminal counts down to the next end, and what the setup says when the wait is over takes the
-  place of that line. Ctrl-C ends the waiting and not the recorder, and two minutes after the second
-  end the setup stops waiting by itself, which is seven to twelve minutes after it began to wait. It
-  stops as well where the server no longer answers, and names the command that starts the server
-  again. Where the recorder does not record within a minute of its start or of your answer to the
-  system's question, for one because no picture of the screen has been written yet, and where you
-  did not allow the recording, the setup says what the recorder is doing, names `jobos client
-  status` and `jobos client check` for later, and does not wait for a first recording.
+  The first recording is a short one. At the request of the setup the recorder closes it twenty
+  seconds after its first picture and goes on with the next one. These seconds pass while you read
+  what the setup says and answer its question about the words. What is left of them one line of the
+  terminal counts down, and what the setup says when the wait is over takes the place of that line.
+  Until the first picture is there, for one while the system still asks you, the setup says that it
+  waits for the recorder to record. What you type before a question is there answers none.
+
+  Where the short recording has not reached the server within half a minute, as on a slow computer
+  or on Wayland while nothing on the screen changes, the setup waits for the end of a period: a
+  recording is closed every five minutes on the clock and reaches the server shortly after. The
+  setup names the next two ends: a recorder that begins its first recording only after the first of
+  them closes it at the second. The line of the terminal then counts down to the next end. Two
+  minutes after the second end the setup stops waiting by itself, which is seven to twelve minutes
+  after it began to wait.
+
+  Ctrl-C ends the waiting and not the recorder. The setup stops waiting as well where the server no
+  longer answers, and names the command that starts the server again. Where the recorder does not
+  record within a minute of its start or of your answer to the system's question, for one because no
+  picture of the screen has been written yet, and where you did not allow the recording, the setup
+  says what the recorder is doing, names `jobos client status` and `jobos client check` for later,
+  and does not wait for a first recording.
 - **On a JobOS server on another computer.** The setup asks for the line that `jobos server
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and offers to start the recorder.
@@ -82,10 +92,10 @@ Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give
 
 Where this computer is the server, a question follows: whether the words on your screens and what is
 said in your calls shall be read, both, one of the two, or neither for now ([What reads the
-words](#what-reads-the-words)). Enter is both. What that needs is fetched while the first recording
-is waited for, and the line of that wait says how far it is where the terminal has room for it. At
-its end the setup waits until it is installed. Ctrl-C there ends the install and nothing else. Where
-the server is another computer, the setup says that the words are read there.
+words](#what-reads-the-words)). Enter is both. What that needs is fetched while the setup goes on,
+and the line of the wait for the first recording says how far it is where the terminal has room for
+it. At its end the setup waits until it is installed. Ctrl-C there ends the install and nothing
+else. Where the server is another computer, the setup says that the words are read there.
 
 Where this computer is the server, the setup then offers the recordings to an AI agent, which is
 what answers your questions about them ([Giving an agent the recordings](agents.md)):

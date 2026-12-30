@@ -129,9 +129,9 @@ It asks for a code that is not for you to read ([More computers](setup.md#more-c
 
 1. `jobos client status` says `The recorder is recording the screen and the sound.` If it says
    anything else, tell the person what, and go on once it records.
-2. A recording is closed every five minutes on the clock and delivered shortly after. Two minutes
-   after the next such time, run this on the computer that has the server, in the person's home
-   directory, where they find the picture, with the job's short name, which the setup printed:
+2. The first recording has twenty seconds and is delivered shortly after. A minute after the end of
+   the setup, run this on the computer that has the server, in the person's home directory, where
+   they find the picture, with the job's short name, which the setup printed:
 
    ```
    jobos server frame acme -o screen.jpg

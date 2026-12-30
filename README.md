@@ -66,9 +66,9 @@ This says what will be recorded and how to stop it. Then it asks:
 On macOS, and on a Linux desktop with Wayland, the system asks you as well, and nothing is recorded
 before you allow it there.
 
-A recording is closed every five minutes. The setup waits for the first one, twelve minutes at the
-most, and offers to open your screen from it in your browser, so that you see that it works. Later
-this command opens the page, on the computer that keeps the recordings:
+The setup makes a first recording of twenty seconds and offers to open your screen from it in your
+browser, so that you see that it works. Later JobOS's icon opens that page (*Open the page of
+today*), or this command, on the computer that keeps the recordings:
 
 ```
 jobos server page --open
