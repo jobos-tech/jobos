@@ -15,6 +15,7 @@ have read](#what-your-agents-have-read) what it was.
   - [The daily pass](#the-daily-pass)
   - [A reply to a colleague](#a-reply-to-a-colleague)
   - [Replies that come by themselves](#replies-that-come-by-themselves)
+  - [How good are the replies?](#how-good-are-the-replies)
   - [What comes by itself, and what stands in the
     way](#what-comes-by-itself-and-what-stands-in-the-way)
   - [What the agent's models took](#what-the-agents-models-took)
@@ -712,6 +713,91 @@ where something was asked in five or six chats at once. Such a trial finds fault
 how good the replies are in life. A small model did worse: it named a day that a later meeting had
 changed. Not tried: a real messenger, for which a program stood in; the messages of a real account;
 and macOS and Windows.
+
+### How good are the replies?
+
+```
+jobos server drafts acme
+```
+
+This counts what became of the replies that your agent drafted in the last 14 days. One that you do
+not use has cost you the time to read it, so look first at how many you sent.
+
+```
+acme, 2026-03-02 to 2026-03-15, 10 days with messages
+
+Messages                        1,012   meant for you 341
+Looks                             148   a reply 91, something missing or to do 24,
+                                        not needed 27, no result 2, overtaken 4
+  asked for by you                  9
+Replies                           104   sent as written 42, changed 25, sent back 12,
+                                        not used 17, overtaken 4, not used so far 4
+  written in a chat                 8
+  changed                               half of them in 22% of their words or less
+  sent back                             sent in a later version 9
+No reply needed                    33   you answered 1 within an hour and brought back 1
+Only a word or two                 52   you answered 6 within an hour
+In a group, without your name     671   you answered 9 within an hour
+A word in none of its sources      12   of 104, and you changed 8 of them
+Said to be wrong                    1   you sent 0 of them
+Sent before they could be read      7   of 67
+From the message to the reply           half within 3:10, nine of ten within 5:40
+Taken by the agent's model              14,200 tokens a look
+```
+
+The numbers here are invented. What the command prints has no word of a chat in it and no name but
+the short name of the job, so you can hand it to somebody else as it is. It does say how much is
+written to you and how many replies you sent without reading them, so look at it before you do. This
+is what the lines count:
+
+- **Messages**: what others wrote in the chats that JobOS reads. `meant for you` are those that it
+  did not take for somebody else's ([What is set aside, and the way
+  back](tasks.md#what-is-set-aside-and-the-way-back)).
+- **Looks**: how often the agent looked at a chat, and what came of it. One look can answer several
+  messages. `something missing or to do` is one number, because the two cannot be told apart
+  afterward. `no result` is a look that the agent did not finish at its second try either, and
+  `overtaken` is one whose messages were settled or deleted before it had stored anything. **asked
+  for by you** are the looks that you asked for, for a reply or for another one.
+- **Replies**: what became of each. `sent as written` is also one in which you changed no more than
+  blanks, line breaks or capitals. `changed` is one of which at least seven of ten words stand in
+  what you sent, `sent back` one in whose place you wanted another, and `not used` one whose task
+  you settled in another way, such as with an answer in your own words. `not used so far` is one
+  that is still there to be sent. `overtaken` is one whose message was edited or deleted, or whose
+  words were taken out, before you used it: it says nothing for the replies and nothing against
+  them. Two or three replies to choose from count as one.
+- **written in a chat**: the replies among them that you asked the agent for in a chat. **changed**
+  says how much of a changed reply you took out or put in other words, and **sent back** how many of
+  those that you sent back were sent in a later version.
+- **No reply needed**: the messages of which the agent said so. `you answered` are those behind
+  which the next message of the chat was yours and came within an hour, and those that one of yours
+  quotes, whenever it came. `brought back` are those that you made yours again. Either can mean that
+  the agent was wrong.
+- **Only a word or two** and **In a group, without your name**: the messages that JobOS set aside
+  for these reasons, and how many of them you answered all the same.
+- **A word in none of its sources**: the replies with a number, a day or a name for which JobOS
+  found no source ([The reply](tasks.md#the-reply)).
+- **Said to be wrong**: the replies that you called wrong, with `jobos server task acme 12 --wrong`
+  or on the page.
+- **Sent before they could be read**: the replies that you sent sooner than anybody can read them.
+  That is within 2 seconds and one more for each 25 characters.
+- **From the message to the reply**: how long it took until you were told of a reply. Only the looks
+  that came by themselves count here, and only messages that were sent while you were there.
+- **Taken by the agent's model**: new input and output together, for one look. JobOS knows no prices
+  ([What the agent's models took](#what-the-agents-models-took)).
+
+A message counts by when it was sent, a look by when it was handed out and a reply by when it was
+written. What became of them counts also where that was later. A line is missing where its number
+cannot be known, and a 0 is one that was counted. What a number is made of stands behind it without
+the parts that are 0. With fewer than 20 replies the last line says that they are too few to judge
+by.
+
+`--days 30` takes another number of days, up to 90, by the clock of the job. When the words of a
+reply go, its numbers stay, but for two: whether it had a word in none of its sources, and whether
+it was sent before it could be read. These are counted of the replies that still have their words,
+and the line says of how many. `--json` prints the numbers for a program.
+
+This was tested with two weeks that were made up for the test and written through the functions of
+JobOS's server. Not tried: the records of a real account.
 
 ### What comes by itself, and what stands in the way
 

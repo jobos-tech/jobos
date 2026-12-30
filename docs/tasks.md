@@ -174,8 +174,10 @@ Where the answer is yours to choose, there are two or three replies, each with a
 The task then says what is missing, or what you have to do and by which day, and on what that rests.
 
 When the reader finds in the chat what you sent, the task leaves the list, and `jobos server task`
-says whether you sent the reply as it was written or with changes. The words of a reply go by
-themselves 90 days after the task was closed ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+says whether you sent the reply as it was written or with changes. How often each was so, `jobos
+server drafts acme` counts ([How good are the replies?](agents.md#how-good-are-the-replies)). The
+words of a reply go by themselves 90 days after the task was closed ([Deleting a
+stretch](privacy.md#deleting-a-stretch)).
 
 With three options of the same command you say what became of a task, or of its reply:
 

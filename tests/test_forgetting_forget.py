@@ -331,7 +331,6 @@ class TheCommand(CommandCase, Forgets):
                     1, "", "jobos: --forget takes the number of a task, or all\n"))
         self.assertEqual(self.command("drafts", "acme", "--forget", "1000"),
                          (1, "", "jobos: the job acme has no task 1000\n"))
-        self.assertEqual(self.command("drafts", "acme")[0], 2)
 
     def test_words_that_can_still_be_read_are_said_to_be(self):
         for says in (self.quoted, lambda task: self.says(task, "yours", to_do="Ask Ada")):
