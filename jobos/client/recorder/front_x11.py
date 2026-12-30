@@ -336,7 +336,9 @@ class Display:
             if child in came and None in (one, kind, place):
                 shows = any(word in name for word in PREVIEWS)
             elif one[12] == 1:          # It can be drawn. One that only takes the mouse cannot.
-                shows = words(kind)[1].lower() in PREVIEWS
+                # MATE keeps a window of that class beside the display, where nobody sees it.
+                shows = words(kind)[1].lower() in PREVIEWS and (place is None or common(
+                    struct.unpack_from("=hhHH", place, 12), (0, 0, *screen)) is not None)
             else:
                 shows = "kwin" in name and place is not None and extent(place) == screen
             if shows:

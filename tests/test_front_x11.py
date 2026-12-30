@@ -432,6 +432,31 @@ class InSmall(Kept):
             catcher.box, catcher.drawn = box, drawn
             self.assertEqual(self.apps(), found, (name, box, drawn))
 
+    def test_a_window_of_that_class_that_nobody_sees_is_none(self):
+        """MATE's window manager keeps one at (-200, -200) for as long as it runs."""
+        width, height = SCREEN
+        kept = self.server.windows[self.server.add("marco", "Marco", popup=True)]
+        for box, found in (((-200, -200, 1, 1), ["Editor"]), ((-9, 40, 9, 9), ["Editor"]),
+                           ((width, 40, 9, 9), ["Editor"]), ((40, height, 9, 9), ["Editor"]),
+                           ((-8, 40, 9, 9), ["Editor", "Away", "Vault"]),
+                           ((width - 1, height - 1, 9, 9), ["Editor", "Away", "Vault"])):
+            kept.box = box
+            self.assertEqual(self.apps(), found, box)
+
+    def test_a_view_that_goes_before_it_is_asked_for_its_place_counts(self):
+        """Its class was known by then."""
+        self.server.add("marco", "Marco", popup=True)
+        shown = self.display()
+        ask, asked = shown.ask, []
+
+        def goes(questions, *more):
+            said = ask(questions, *more)
+            asked.append(questions)
+            return [*said[:-1], None] if len(asked) == 3 else said
+        with mock.patch.object(shown, "ask", goes):
+            self.assertEqual([one.window.app for one in shown.windows()],
+                             ["Editor", "Away", "Vault"])
+
     def test_other_windows_beside_the_list_are_no_such_pictures(self):
         """A menu, one that only takes the mouse, and one that a window manager frames."""
         self.server.add("editor", "Editor", popup=True)
