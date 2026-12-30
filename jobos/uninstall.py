@@ -2324,19 +2324,12 @@ IDENTIFIER = "tech.jobos.recorder"
 """By which macOS knows the helper application."""
 
 
-
 def _forget() -> list[tuple[str, ...]]:
     """What has macOS forget which permissions it gave the helper application. Without the
     identifier, or with an empty one in its place, `tccutil` takes the permission from every
-    application of the account.
-
-    From 27.3 on macOS has a word of its own for a permission that counts for single applications,
-    as JobOS asks for Safari's (`private_mac.OVERRIDE`). `Accessibility` leaves that one in force, and
-    an older `tccutil` does not know the new word."""
-    services = ["ScreenCapture", "Microphone", "Accessibility", "AppleEvents"]
-    if private_mac.permission() is private_mac.OVERRIDE:
-        services.append("AccessibilityPerTarget")
-    return [("tccutil", "reset", service, IDENTIFIER) for service in services]
+    application of the account."""
+    return [("tccutil", "reset", service, IDENTIFIER) for service in (
+        "ScreenCapture", "Microphone", "AppleEvents", *private_mac.permission().kept)]
 
 
 FORGET_NOTES = ("defaults", "delete", IDENTIFIER)

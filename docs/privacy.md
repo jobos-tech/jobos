@@ -60,9 +60,9 @@ the start, and so is every application that you name. On GNOME with Wayland that
 first login after its extension was installed. The private windows of some browsers are left out as
 well. On a Mac those of Firefox are. Those of Chrome, Edge and Brave are once you have let JobOS ask
 these browsers which of their windows are private, for which macOS asks you once for each ([Chrome,
-Edge and Brave on a Mac](leave-out.md#chrome-edge-and-brave-on-a-mac)). JobOS asks them for the place
-and the title of each window too, and keeps neither from there. Safari's are recorded unless you
-give JobOS a permission that reaches much further ([Safari on a
+Edge and Brave on a Mac](leave-out.md#chrome-edge-and-brave-on-a-mac)). JobOS asks them for the
+place and the title of each window too, and keeps neither from there. Safari's are recorded unless
+you give JobOS a permission that reaches much further ([Safari on a
 Mac](leave-out.md#safari-on-a-mac)). [What is left out of the recording](leave-out.md) says what all
 this covers, and what is recorded all the same.
 

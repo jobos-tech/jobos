@@ -384,7 +384,8 @@ class TheSources(unittest.TestCase):
     def test_an_event_goes_to_a_process_and_so_starts_no_browser(self):
         """One that goes to the name of an application has macOS start it."""
         self.assertEqual(self.events.count("NSAppleEventDescriptor(processIdentifier: "), 2)
-        self.assertNotRegex(self.whole, r"NSAppleEventDescriptor\((bundleIdentifier|applicationURL)")
+        self.assertNotRegex(self.whole,
+                            r"NSAppleEventDescriptor\((bundleIdentifier|applicationURL)")
 
     def test_macos_asks_the_person_only_for_the_recording_and_for_the_command(self):
         """Both ask for the browsers that the list has under `events` alone, which it has once the

@@ -314,9 +314,10 @@ def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
         subprocess.run(["defaults", "delete", identifier, "asked"], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not same and not failed:
-            subprocess.run(["tccutil", "reset", "Accessibility", identifier],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
+            for service in private_mac.permission().kept:
+                subprocess.run(["tccutil", "reset", service, identifier],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
     except OSError as error:
         failed = str(error)
     if failed:

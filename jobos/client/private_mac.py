@@ -55,6 +55,8 @@ class Permission(NamedTuple):
     """What macOS does once JobOS has had it ask, and what the person has to do."""
     done: str
     """What the person sees there once it is done."""
+    kept: tuple[str, ...] = ("Accessibility",)
+    """The words by which `tccutil` takes it back."""
 
 
 def _with_a_window(name: str, says: str, asks: str) -> Permission:
@@ -90,9 +92,11 @@ OVERRIDE = Permission(
     "password of the account. At last choose Always in the menu beside Safari, give the password "
     "once more and press Done. With Ask First, which stands there before, macOS lets JobOS hear "
     "Safari only until the next day.",
-    "Safari stands there with Always")
+    "Safari stands there with Always",
+    ("Accessibility", "AccessibilityPerTarget"))
 """As macOS 27.3 has it. It shows no window of its own. The person can give the permission for
-single applications there."""
+single applications there, and macOS keeps that apart: the first of the two words leaves it in
+force. An older `tccutil` ends with an error for the second."""
 
 
 def permission() -> Permission:

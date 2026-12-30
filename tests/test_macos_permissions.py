@@ -38,7 +38,7 @@ from unittest import mock
 
 from jobos import cli, paths
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon_menu, leave_out, pairing
+from jobos.client import describe, icon_menu, leave_out, pairing, private_mac
 from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
@@ -429,7 +429,8 @@ if tool == "tccutil" and words[0] == "reset":
     # macOS knows the identifier of an application once it has opened it.
     if words[2] != IDENTIFIER or not mac["known"]:
         end(64, complaint=f'tccutil: No such bundle identifier "{words[2]}"')
-    kept = {"ScreenCapture": "screen", "Microphone": "microphone", "Accessibility": "titles"}
+    kept = {"ScreenCapture": "screen", "Microphone": "microphone", "Accessibility": "titles",
+            "AccessibilityPerTarget": "titles of one application"}
     mac.setdefault(kept[words[1]], {}).pop("JobOS", None)
     end(0, f"Successfully reset {words[1]} approval status for {words[2]}")
 if tool == "defaults" and words == ["delete", IDENTIFIER, "asked"]:
@@ -907,6 +908,7 @@ class AnotherBuild(Building):
     def setUp(self):
         super().setUp()
         os.environ["JOBOS_SIGN_IDENTITY"] = "-"
+        self.enterContext(mock.patch.object(private_mac.platform, "mac_ver", lambda: ("27.2",)))
         self.assertEqual(self.client("allow")[0], 0)
         self.mac.change(asked=[], calls=[])
 
@@ -927,15 +929,22 @@ class AnotherBuild(Building):
                          "for the microphone macOS asks anew by itself")
         self.assertNotIn("Safari", out, "the person had not said yes to that")
 
+    def test_macos_27_3_forgets_what_it_allowed_for_single_applications_too(self):
+        """`Accessibility` leaves that in force there, and Safari's is one of these."""
+        self.enterContext(mock.patch.object(private_mac.platform, "mac_ver", lambda: ("27.3.1",)))
+        self.build()
+        self.assertEqual([words[1] for words in self.mac.calls("tccutil")],
+                         ["ScreenCapture", "Accessibility", "AccessibilityPerTarget"])
+
     def test_whoever_had_allowed_the_titles_of_safari_hears_that_it_is_over(self):
         """macOS shows the switch as on for the new build and refuses it. Nobody is asked for that
         by a build, so it is said what holds now and which command asks."""
         leave_out.ask_safari(paths.dirs())
         _, out, err = self.build()
         self.assertEqual(err, "")
-        self.assertIn(f"{self.FORGOTTEN}\nThat includes the titles of Safari's windows: its private "
-                      "windows are recorded like any other window from now on. `jobos client "
-                      "leave-out private on` asks about it again.\n", out)
+        self.assertIn(f"{self.FORGOTTEN}\nThat includes the titles of Safari's windows: its "
+                      "private windows are recorded like any other window from now on. `jobos "
+                      "client leave-out private on` asks about it again.\n", out)
         self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
                                                   [APPLICATION, "screen"]])
         self.mac.change(screen={}, noted=False)

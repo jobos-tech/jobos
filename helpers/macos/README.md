@@ -147,8 +147,8 @@ about the others before macOS does:
 | System & App Protection Override, on macOS 27.0 to 27.2 Device Control and Data Access, before that Accessibility | which windows of Safari are private |
 
 Neither `jobos client allow` nor a build asks for the last two. [The page on what is left
-out](../../docs/leave-out.md#chrome-edge-and-brave-on-a-mac) says what JobOS does with them and which
-command asks.
+out](../../docs/leave-out.md#chrome-edge-and-brave-on-a-mac) says what JobOS does with them and
+which command asks.
 
 The third is for Apple Events. In the application `Events.swift` alone sends them: it asks these
 browsers for the mode, the place and the title of their windows. They go to the process of a browser
@@ -316,14 +316,14 @@ By hand, run these while the application is still there, because macOS looks it 
 ```
 tccutil reset ScreenCapture tech.jobos.recorder
 tccutil reset Microphone tech.jobos.recorder
-tccutil reset Accessibility tech.jobos.recorder
 tccutil reset AppleEvents tech.jobos.recorder
+tccutil reset Accessibility tech.jobos.recorder
 tccutil reset AccessibilityPerTarget tech.jobos.recorder
 defaults delete tech.jobos.recorder
 ```
 
 The fifth is for macOS 27.3 and later, which keeps the permission for single applications apart: the
-third leaves that one in force. An older macOS does not know the word.
+fourth leaves that one in force. An older macOS does not know the word.
 
 Write the identifier into each of them: without it `tccutil` takes the permission from every
 application of the account. Then delete the application, `~/Applications/JobOS.app`, if it is

@@ -345,8 +345,8 @@ class Application(Shared):
 
     RESETS = [["tccutil", "reset", "ScreenCapture", "tech.jobos.recorder"],
               ["tccutil", "reset", "Microphone", "tech.jobos.recorder"],
-              ["tccutil", "reset", "Accessibility", "tech.jobos.recorder"],
-              ["tccutil", "reset", "AppleEvents", "tech.jobos.recorder"]]
+              ["tccutil", "reset", "AppleEvents", "tech.jobos.recorder"],
+              ["tccutil", "reset", "Accessibility", "tech.jobos.recorder"]]
     NOTES = ["defaults", "delete", "tech.jobos.recorder"]
 
     def setUp(self):
@@ -589,7 +589,7 @@ class Application(Shared):
         said = (f"What macOS allows JobOS's application, and what that has noted, stays, because "
                 f"{other} has the same identifier. `tccutil reset ScreenCapture "
                 "tech.jobos.recorder`, `tccutil reset Microphone tech.jobos.recorder`, `tccutil "
-                "reset Accessibility tech.jobos.recorder`, `tccutil reset AppleEvents "
+                "reset AppleEvents tech.jobos.recorder`, `tccutil reset Accessibility "
                 "tech.jobos.recorder` and `defaults delete tech.jobos.recorder` take it back from "
                 "each of them.")
         plan = uninstall.look(self.dirs)
