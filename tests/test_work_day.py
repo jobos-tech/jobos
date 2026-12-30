@@ -382,11 +382,22 @@ class OpenDays(Tuesday):
         self.assertEqual(len(self.open(DAY + timedelta(days=7))), 1)
         self.assertEqual(self.open(DAY + timedelta(days=8)), [])
 
-    def test_nothing_is_open_for_a_day_that_has_a_name_everywhere(self):
-        with mock.patch.object(work_cut, "cut", return_value={"stretches": [], "small": [],
-                                                              "aside": []}) as cut:
-            self.assertEqual(self.open(), [])
-        self.assertEqual(cut.call_count, 1)
+    def test_a_day_that_has_nothing_to_name_tells_of_the_earlier_ones_too(self):
+        """Neither one without any time nor one that has a name everywhere hides them."""
+        cut = work_cut.cut
+
+        def bare(asked, *more):
+            return cut(asked, *more) if asked["start"] < at("24:00") else {
+                "stretches": [], "small": [], "aside": []}
+
+        with mock.patch.object(work_cut, "cut", bare):
+            for minutes in (0, 10):
+                if minutes:
+                    self.piece(RULES, "33:00 33:10")
+                with self.subTest(minutes=minutes):
+                    self.assertEqual(self.day(self.today)["sums"], {
+                        "work": minutes, "no_work": 0, "unnamed": 0, "out": 0})
+                    self.assertEqual(self.open(), [{"day": str(DAY), "minutes": 379}])
 
     def test_only_who_asks_for_words_is_told_of_them(self):
         """They are for whoever gives names, and each takes as long as the day itself."""

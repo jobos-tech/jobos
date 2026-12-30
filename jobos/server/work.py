@@ -492,7 +492,8 @@ class Work:
         and `out`. `aside` is what does not count and lies outside of all these stretches.
 
         `known` are the pieces that the day can go on with (`_known`), and `open` the earlier days
-        that still have something to name (`_open`), none where this day has nothing without a name.
+        that still have something to name (`_open`). They are told also where this day has nothing
+        without a name: on a free Saturday nothing else says that Friday has something left.
         `naming` is whether the daily pass may give names, and `reading` how far the words of the
         day are read (`text_search.reading`).
 
@@ -547,8 +548,7 @@ class Work:
                                      for begins, ends in inside)],
                 "known": [{**piece, "out": self._heads(job, piece["out"], settings, now)
                            if words else []} for piece in known],
-                "open": self._open(job, week, by, every, settings, now)
-                        if words and sums["unnamed"] else [],
+                "open": self._open(job, week, by, every, settings, now) if words else [],
                 "naming": naming,
                 "reading": text_search.reading(self._store, job, settings, first, last)}
 
