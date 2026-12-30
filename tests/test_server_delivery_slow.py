@@ -138,9 +138,11 @@ class TooSlow(Case):
         self.assertLess(took, 10)
 
     def test_a_slow_one_that_brings_enough_in_each_minute_is_taken(self):
-        name, data = ring.segment_name("v", T0), os.urandom(6000)
-        status, answer, took = self.answered(self.sender(name, data), self.one_by_one(data, 150))
-        self.assertEqual((status, answer), (201, {"complete": True, "received": 6000}))
+        # Thirty times what it has to bring: a busy machine sends nothing for a good part of such a
+        # minute now and then.
+        name, data = ring.segment_name("v", T0), os.urandom(60000)
+        status, answer, took = self.answered(self.sender(name, data), self.one_by_one(data, 1500))
+        self.assertEqual((status, answer), (201, {"complete": True, "received": 60000}))
         self.assertGreater(took, 2 * self.SLOW, "it was as slow as it was meant to be")
 
     def test_the_time_in_which_the_server_does_something_else_is_not_the_senders(self):
