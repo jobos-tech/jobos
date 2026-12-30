@@ -27,8 +27,10 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  (`Tasks.aside`), `looks`, how many looks of
                                                  the job's agent are used today
                                                  (`Looks.today`), `not_sent`, of which tasks
-                                                 the message could not be sent, and `last`,
-                                                 when messages of the job were last read
+                                                 the message could not be sent, `told`, which
+                                                 the last message was about
+                                                 (`Looks.told_last`), and `last`, when
+                                                 messages of the job were last read
                                                  (`Tasks.last`). `standing` of a task says
                                                  why no reply is there yet
                                                  (`Looks.standings`), as it does of one task.
@@ -153,7 +155,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             found = [{**task, "standing": stands.get(task["id"])}
                      for task in kept.tasks(job, _asked(query, "state"))]
             beside = {"aside": kept.aside(job), "looks": store.looks.today(job, now),
-                      "not_sent": store.looks.not_sent(job), "last": kept.last(job)}
+                      "not_sent": store.looks.not_sent(job), "told": store.looks.told_last(job),
+                      "last": kept.last(job)}
             if for_chat:
                 return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
                              "as": "chat"}

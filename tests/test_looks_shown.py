@@ -207,7 +207,67 @@ class NotSent(LooksCase):
         self.assertEqual(self.looks.not_sent("acme"), [other], "nobody waits for it any more")
 
 
+class ToldLast(LooksCase):
+    def told(self, *looks, how="sent", ago=0):
+        """That the person was told of these looks in one message."""
+        for look in looks:
+            self.store._connection.execute("UPDATE looks SET told = ?, told_at = ? WHERE id = ?",
+                                           (how, self.clock.now - ago, look))
+
+    def two(self):
+        """Two looks that have ended, each with its tasks."""
+        first, *its = self.at_work(ASKED, "And the south ones?")
+        for task in its:
+            self.stores(first, task)
+        other = self.asks(chat=OTHER_CHAT)
+        second = self.next()
+        self.given(second)
+        self.stores(second, other)
+        return first, its, second, other
+
+    def test_the_tasks_of_the_last_message_and_of_no_other(self):
+        """What the person answers without a number is about one of these."""
+        first, its, second, other = self.two()
+        self.assertEqual(self.looks.told_last("acme"), [])
+        self.told(first, ago=60)
+        self.assertEqual(self.looks.told_last("acme"), its)
+        for how, expected in (("given", [other]), ("here", [other]), ("sent", [other]),
+                              ("failed", its)):
+            with self.subTest(how=how):
+                self.told(second, how=how)
+                self.assertEqual(self.looks.told_last("acme"), expected)
+        self.told(first, second)
+        self.assertEqual(self.looks.told_last("acme"), [*its, other])
+        self.told(first, how="failed")
+        self.assertEqual(self.looks.told_last("acme"), [other])
+
+    def test_a_message_about_another_job_is_none(self):
+        first, its, second, _ = self.two()
+        self.store._connection.execute("UPDATE looks SET job = 'globex' WHERE id = ?", (second,))
+        for ago in (0, 60):
+            with self.subTest(ago=ago):
+                self.told(first, ago=ago)
+                self.told(second)
+                self.assertEqual(self.looks.told_last("acme"), its)
+
+    def test_one_that_is_settled_or_a_part_of_another_is_none(self):
+        look, first, second = self.at_work(ASKED, "And the south ones?")
+        self.stores(look, first, second)
+        self.told(look)
+        self.assertEqual(self.looks.told_last("acme"), [first])
+        self.tasks.close("acme", first, "done")
+        self.assertEqual(self.looks.told_last("acme"), [])
+
+
 class Requests(Served):
+    def test_the_list_says_which_tasks_the_person_was_told_of_last(self):
+        look, task = self.at_work()
+        self.stores(look, task)
+        for told in ([], [task]):
+            _, answer = self.ask("GET", "/v1/owner/jobs/acme/tasks")
+            self.assertEqual(answer["told"], told)
+            self.store._connection.execute("UPDATE looks SET told = 'sent', told_at = 1")
+
     def test_the_list_and_a_task_say_it(self):
         self.asked()
         task = self.asks(ago=59)

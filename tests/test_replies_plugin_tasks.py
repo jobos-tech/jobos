@@ -337,6 +337,18 @@ class AnOlderServer(replies_plugin_case.Case):
                 self.assertEqual({key: given[key] for key in given
                                   if key not in ("today", "clock")}, {"error": OLDER})
 
+    def test_one_that_does_not_say_what_the_person_was_told_of_last(self):
+        task, about = self.filed(), tools.Server.about_job
+
+        def without(server, what, **query):
+            answer = json.loads(about(server, what, **query))
+            return json.dumps({key: answer[key] for key in answer if key != "told"}).encode()
+
+        with mock.patch.object(tools.Server, "about_job", without):
+            given = self.tasks()
+        self.assertEqual(([one["task"] for one in given["tasks"]], "last" in given),
+                         ([task], False))
+
     def test_one_that_has_no_tasks_at_all(self):
         with mock.patch.object(app, "OWNERS", app.OWNERS[1:]):
             for args in ({}, {"list": "answered"}, {"task": 12}):

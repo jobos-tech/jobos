@@ -500,7 +500,7 @@ class OwnerCase(AddressCase):
     def listing(self, query="", job="acme"):
         status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks{query}")
         self.assertEqual((status, set(answer)),
-                         (200, {"tasks", "aside", "looks", "not_sent", "last"}), answer)
+                         (200, {"tasks", "aside", "looks", "not_sent", "told", "last"}), answer)
         return answer["tasks"]
 
     def one(self, identifier, job="acme"):
@@ -524,7 +524,7 @@ class Listing(OwnerCase):
     def test_the_tasks_of_a_job_are_answered_as_the_records_give_them(self):
         looks = {"used": 0, "most": 20, "asked_at": None, "tells": False}
         self.assertEqual(self.ask("GET", TASKS), (200, {
-            "tasks": [], "aside": {}, "looks": looks, "not_sent": [], "last": None}))
+            "tasks": [], "aside": {}, "looks": looks, "not_sent": [], "told": [], "last": None}))
         first = self.filed(5)
         self.clock.now += 60
         second = self.filed(6, "And the chart, please.", OTHER_CHAT)

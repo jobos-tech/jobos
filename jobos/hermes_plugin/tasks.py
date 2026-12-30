@@ -170,12 +170,15 @@ def _list(server: Server, clock: Clock, which: str) -> dict:
         told.append(one)
     if found["last"] is None:
         return {"tasks": told, "note": NEVER_READ}
+    # What the person answers to a message of JobOS can leave its number out. An older server does
+    # not say what that was about.
+    last = {"last": found["told"]} if found.get("told") else {}
     said = [f"The chats were last read on {clock.written(found['last'], TIME)}."]
     if len(told) < len(ones):
         said.insert(0, f"There is no room here for {len(ones) - len(told)} more.")
     elif not ones:
         said.insert(0, LISTS[which])
-    return {"tasks": told, "note": " ".join(said)}
+    return {"tasks": told, **last, "note": " ".join(said)}
 
 
 def _entry(one: dict, clock: Clock) -> dict:

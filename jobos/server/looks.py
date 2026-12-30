@@ -534,9 +534,21 @@ class Looks:
     def not_sent(self, job: str) -> list[int]:
         """The open tasks of whose reply no message reached the person, although it was given out
         as often as it is."""
-        found = {task for row in self._store._all(
+        return self._still_open(self._store._all(
             "SELECT tasks FROM looks WHERE job = ? AND told = 'failed' AND tells >= ?",
-            (job, GIVEN_OUT)) for task in json.loads(row["tasks"])}
+            (job, GIVEN_OUT)))
+
+    def told_last(self, job: str) -> list[int]:
+        """The open tasks that the last message to the person was about, or the last notice. What
+        they answer without a number can be about these. A message of which nobody reported anything
+        counts, because it can have arrived."""
+        return self._still_open(self._store._all(
+            "SELECT tasks FROM looks WHERE job = ?1 AND told != 'failed' AND told_at = "
+            "(SELECT MAX(told_at) FROM looks WHERE job = ?1 AND told != 'failed')", (job,)))
+
+    def _still_open(self, looks: list) -> list[int]:
+        """The tasks of these looks that are on the list, each by itself."""
+        found = {task for look in looks for task in json.loads(look["tasks"])}
         return [task for task in sorted(found) if self._store._one(
             "SELECT 1 FROM tasks WHERE id = ? AND part_of IS NULL "
             "AND state NOT IN ('aside', 'closed')", (task,))]
