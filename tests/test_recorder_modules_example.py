@@ -269,7 +269,8 @@ class TheWholeWay(unittest.TestCase):
         self.command("client", "join", f"http://127.0.0.1:{port}", store.invite("acme"),
                      "--name", "pattern")
         (self.dirs["client"].config / "recorder.json").write_text(json.dumps(
-            {"capture": "pattern", "pattern": {"size": "320x180"}}), encoding="utf-8")
+            {"capture": "pattern", "pattern": {"size": "320x180"}, "min_free_bytes": 0}),
+            encoding="utf-8")
 
         process = self.recorder()
         kept = pairing.ring_dir(self.dirs["client"])
