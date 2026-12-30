@@ -744,16 +744,17 @@ class Together:
     a program that is silent although its screen does change, here ever more seldom and by a thread,
     because the other screens can be at work.
 
-    The first picture is handed over once every screen has one, or after `WHOLE_SECONDS`. The place
-    of a screen without one is black then."""
+    The first picture is handed over once every screen has one, or after `patience` seconds, which
+    are `WHOLE_SECONDS` where nobody says them. The place of a screen without one is black then."""
 
     def __init__(self, parts: Sequence[Part], size: tuple[int, int], still=None, pause=0.0,
-                 clock=time.monotonic) -> None:
+                 clock=time.monotonic, patience: float | None = None) -> None:
         """`size` is the width and the height of the whole picture, both even. `pause` is the least
         time in seconds from one to the next. What the screens hand over within it is in one, so
         two that both change do not make twice the pictures."""
         self.width, self.height = size
         self.clock, self.still = clock, still
+        self.patience = WHOLE_SECONDS if patience is None else patience
         self.pause, self.next_at = pause, float("-inf")
         light = self.width * self.height
         self.whole = bytearray(b"\x10" * light + b"\x80" * (light // 2))
@@ -790,7 +791,7 @@ class Together:
         self.mend()
         shown = [one.shown for one in self.parts]
         if any(shown) and (news or not self.count) and (
-                all(shown) or self.clock() - self.began >= WHOLE_SECONDS):
+                all(shown) or self.clock() - self.began >= self.patience):
             self.count, self.next_at = self.count + 1, self.clock() + self.pause
         return self.whole if self.count else None, self.count
 

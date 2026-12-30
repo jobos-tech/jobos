@@ -194,12 +194,12 @@ class Shares(shared.Together):
     in one picture. They are all of one session. So where one of them cannot go on the whole does
     not, and the next session begins a file of its own."""
 
-    def __init__(self, starts, whole: screens.Arranged, fps) -> None:
+    def __init__(self, starts, whole: screens.Arranged, fps, patience) -> None:
         """`starts` has a function for each screen that starts its `Share`, and `whole` is how the
         screens lie in the picture."""
         self.started = linux.awake()
         super().__init__([shared.Part(*one) for one in zip(starts, whole.places)], whole.size,
-                         pause=1 / float(fps), clock=linux.awake)
+                         pause=1 / float(fps), clock=linux.awake, patience=patience)
 
     def mend(self) -> None:
         for one in self.parts:
@@ -235,10 +235,11 @@ def connected(address) -> tuple[int, list[linux.Stream]]:
 
 class Session:
     """The screens of the ScreenCast session whose holder listens at the socket `address`, in one
-    picture. Every `Share` has a connection of its own, because only one program can use one."""
+    picture. Every `Share` has a connection of its own, because only one program can use one.
+    `patience` is how long the first picture of several waits for each (`shared.Together`)."""
 
-    def __init__(self, address, fps) -> None:
-        self.address, self.fps = address, fps
+    def __init__(self, address, fps, patience: float | None = None) -> None:
+        self.address, self.fps, self.patience = address, fps, patience
         self.fd, streams = connected(address)
         self.streams = [one for number, one in enumerate(streams)
                         if one.box is None or one.box not in [
@@ -286,7 +287,8 @@ class Session:
             as_it_is = [side & ~1 for side in shape] == size
             starts.append(functools.partial(self.start, number, shape if as_it_is else tuple(size),
                                             not as_it_is))
-        return Shares(starts, self.whole, self.fps)
+        patience, self.patience = self.patience, None
+        return Shares(starts, self.whole, self.fps, patience)
 
     def start(self, number: int, shape: tuple[int, int], scaled: bool, changed=None) -> Share:
         return Share(connected(self.address)[0], self.streams[number].node, self.fps, shape,
@@ -297,14 +299,15 @@ class Session:
             self.first.pop().close()
 
 
-def desktop(address, directory, fps) -> int:
+def desktop(address, directory, fps, patience=None) -> int:
     """The program `desktop`: write the pictures of the session whose holder listens at the socket
     `address` to standard output, each new one, and the last one again once a second. In the place
     of those in which a window can be seen that is left out, a plain one is written; `directory` has
-    the list, and gets what there is to say of several screens. Returns the exit code."""
+    the list, and gets what there is to say of several screens. The first picture of those waits for
+    each of them for `patience` seconds, where that is said. Returns the exit code."""
     session = look = judge = None
     try:
-        session = Session(address, fps)
+        session = Session(address, fps, patience and float(patience))
         look = front_gnome.Desktop()
         judge = front.Judge(look.look, session.boxes, Path(directory), linux.awake,
                             gone_seconds=front_gnome.GONE_SECONDS, idle=lambda: look.idle)

@@ -634,9 +634,11 @@ seconds (`first_picture_seconds` of the capture): the clock of the desktop chang
 minute. New programs that end meanwhile are started again, as the feeder does that gives itself
 twenty seconds for its first picture. After the 65 seconds they are given up, and so they are twelve
 seconds before the end of the period, in whose second the clock changes and both could begin a file.
-The end of the period closes the film then. Programs that are started because something else is to
-be left out from now on do not wait for this: what the person has just asked not to record is not
-recorded for another minute.
+The end of the period closes the film then. Of several screens the next film waits for a picture of
+each, because the one that runs has them all. A film that begins alone waits five seconds, and the
+place of a screen without a picture is black in it. Programs that are started because something else
+is to be left out from now on do not wait for this: what the person has just asked not to record is
+not recorded for another minute.
 
 A request is followed once. The recorder knows it by its word where it cannot remove it. While
 nothing is recorded, as before the person has allowed it, the one of the setup waits, and after ten

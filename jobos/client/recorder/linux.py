@@ -820,7 +820,12 @@ class Capture:
             return self._program("screen", self.front, cfg["ffmpeg"], self.video.video_encoder(),
                                  cfg["fps"], *([self.given] if self.given == screens.MAIN else []))
         if self.tells:
+            # A film that is to take over from one that still runs waits for a picture of each
+            # screen. GNOME gives a second reader none before something changes there, and the one
+            # that runs has them all.
+            runs = self.video.feeder is not None and self.video.feeder.poll() is None
             return helper("gnome", "desktop", self.socket, self.front, cfg["fps"],
+                          *([self.first_picture_seconds] if runs else []),
                           python=cfg.get("python"))
         return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
                              cfg["video_crf"], cfg["video_preset"])

@@ -310,19 +310,19 @@ class Program(Case):
     def said(self):
         return shared.read(self.front / "now.json")
 
-    def run_it(self, pipe=None):
+    def run_it(self, pipe=None, *more):
         """Run the feeder until it ends. Returns its exit code. What it says is in `complaints`."""
         self.complaints = io.StringIO()
         with mock.patch.object(gnome.sys, "stdout", mock.Mock(buffer=pipe or io.BytesIO())), \
                 contextlib.redirect_stderr(self.complaints):
-            return gnome.desktop(self.address, str(self.front), "10")
+            return gnome.desktop(self.address, str(self.front), "10", *more)
 
-    def feed(self):
+    def feed(self, *more):
         """Run it beside the test. The pictures that it writes, as they come; its exit code is in
         `code` at the end."""
         self.encoder, self.code = Reader(), []
         self.feeder = threading.Thread(
-            target=lambda: self.code.append(self.run_it(self.encoder)), daemon=True)
+            target=lambda: self.code.append(self.run_it(self.encoder, *more)), daemon=True)
 
         def end():
             self.encoder.over = True
@@ -553,6 +553,33 @@ class Several(Program):
                                     "time.sleep(1); form(24, 32); time.sleep(600)")
         self.assertEqual(self.ends(), linux.NEW_FILE)
         self.assertIn("the pictures have another size now", self.complaints.getvalue())
+
+    def test_the_first_picture_waits_for_each_as_long_as_the_command_says(self):
+        """Where another film runs that has them all."""
+        self.commands[47] = streams("form(32, 24); time.sleep(7)\nwhile True:\n"
+                                    "    picture(90, 32 * 24 * 3 // 2); time.sleep(0.02)")
+        for more, seen in (("30",), 90), ((), 16):
+            pictures = self.feed(*more)
+            self.assertTrue(self.comes(lambda pictures=pictures: pictures))
+            self.assertEqual(self.light(pictures[0], 96, (64, 0), 32, 24), {seen})
+            self.encoder.over = True
+            self.feeder.join(10)
+
+    def test_after_a_window_that_was_left_out_it_waits_no_longer_than_ever(self):
+        waits = []
+
+        class Shares(gnome.Shares):
+            def __init__(self, *args):
+                super().__init__(*args)
+                waits.append(self.patience)
+        with mock.patch.object(gnome, "Shares", Shares):
+            pictures = self.feed("30")
+            self.assertTrue(self.comes(lambda: pictures))
+            self.show()
+            self.assertTrue(self.comes(lambda: front.plain(96, 48) in pictures))
+            self.hide()
+            self.assertTrue(self.comes(lambda: len(waits) > 1))
+        self.assertEqual(waits, [30, shared.WHOLE_SECONDS])
 
     def test_one_that_shows_nothing_is_not_left_black(self):
         self.commands[47] = streams("form(32, 24); time.sleep(600)")
@@ -804,6 +831,16 @@ class Passes(passes.Passes):
         self.tick()
         self.assertIs(self.video.feeder, feeder)
         self.assertEqual(self.asked, before)        # it is the feeder that notices the end
+
+    def test_a_film_that_takes_over_from_another_waits_for_each_screen(self):
+        """Where that one still runs, and for as long as it does."""
+        self.there = True
+        self.recording()
+        command = self.video.feeder.args
+        self.assertEqual(self.capture.feeder_command(), [*command, "65"])
+        self.assertEqual(self.capture.first_picture_seconds, 65)
+        self.video.feeder.returncode = 0
+        self.assertEqual(self.capture.feeder_command(), command)
 
     def test_an_extension_that_comes_later_is_taken_up(self):
         self.recording()

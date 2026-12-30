@@ -73,12 +73,12 @@ class Case(unittest.TestCase):
         self.said = io.StringIO()
         self.enterContext(redirect_stderr(self.said))
 
-    def begin(self, *parts, still=False, pause=0.0):
+    def begin(self, *parts, still=False, pause=0.0, **more):
         """With `still`, the program that takes one picture of all screens writes `self.still`. Its
         thread is not started: `asks` does what that does."""
         with mock.patch.object(shared.threading, "Thread"):
             self.both = Together(parts or (LEFT, RIGHT), WHOLE, ["still"] if still else None,
-                                 pause, lambda: self.now)
+                                 pause, lambda: self.now, **more)
         self.addCleanup(self.both.close)
         return Program.made[-2:]
 
@@ -162,6 +162,14 @@ class Putting(Case):
         self.assertEqual(self.newest(), (whole(50), 1))
         right.writes(picture(200, RIGHT))
         self.assertEqual(self.newest(), (whole(50, 200), 2))
+
+    def test_how_long_the_first_picture_waits_can_be_said(self):
+        left, _ = self.begin(patience=65)
+        left.writes(picture(50))
+        self.now += 64.9
+        self.assertEqual(self.newest(), (None, 0))
+        self.now += 0.1
+        self.assertEqual(self.newest(), (whole(50), 1))
 
     def test_without_any_picture_there_is_none_however_long_it_takes(self):
         self.begin()
