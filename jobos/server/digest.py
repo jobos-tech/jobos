@@ -31,9 +31,9 @@ The text is made of these:
   the title of a window, and on a Mac the bar of menus, which begins with the name of the
   application.
 - An *entry* is what the text has under one title: a scene, with those of the same title that
-  follow it (`_entries`). Its rows are told in the order in which they were first seen (`_share`),
-  first those that stood in its first picture, with the mark `=`, and then those that came later,
-  with a `+`.
+  follow it (`_entries`). It ends where something was left out and where the log has nothing. Its
+  rows are told in the order in which they were first seen (`_share`), first those that stood in its
+  first picture, with the mark `=`, and then those that came later, with a `+`.
 - Beside the words stand the times for which there are none, and the meetings (`_aside`). A time in
   which something was left out is one of them, and the plain pictures of it are no scene
   (`plain`).
@@ -133,12 +133,13 @@ class _Part:
 @dataclass
 class _Entry:
     """What the text has under one title. `window` is the title of its window by the log, as it is
-    compared, and None without a log. `seen` are the entry's pictures, each with its rows, and
-    `rows` is what is told of them. `told` has the places in `rows` by the texts of the rows as
-    they are compared."""
+    compared, and None without a log. `run` tells the time in which the entry can go on from any
+    other (`_entries`). `seen` are the entry's pictures, each with its rows, and `rows` is what is
+    told of them. `told` has the places in `rows` by the texts of the rows as they are compared."""
 
     title: str
     window: str | None
+    run: tuple[bool, int]
     begins: float
     ends: float
     seen: list[tuple[dict, list[_Row]]] = field(default_factory=list)
@@ -298,7 +299,8 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
         for span, own in zip(spans, titles)]
     if not (room and each):
         return [{"head": head, "rows": []} for head in heads]
-    entries = [_Entry("", None, 0, 0, [(picture, view.rows(picture)) for view, picture, *_ in those])
+    entries = [_Entry("", None, (False, 0), 0, 0,
+                      [(picture, view.rows(picture)) for view, picture, *_ in those])
                for those in seen]
     _share([entries])
     told = [([f"  {int(seconds + 30) // 60} min  {_cut(title, TITLE)}"
@@ -483,6 +485,9 @@ def _entries(computer: dict, start: float, end: float, application: str | None) 
     told of them. What a scene has of one turn of an application goes into the entry before it where
     it has the same title and begins no more than `APART` seconds later.
 
+    No entry goes over a time that was left out, over one of which the log has nothing or, in the
+    text about one application, over a visit to another one. What lies between these is a run.
+
     The desktop's own lines come from the scenes of the stretch and of the time around it, in one
     order of time: a window that stood there before the stretch began is one scene with what the
     stretch shows of it. A plain picture has none of these lines and teaches nothing.
@@ -494,6 +499,8 @@ def _entries(computer: dict, start: float, end: float, application: str | None) 
     shown = [picture for picture in pictures if not plain(picture, left_out)]
     desktop = _desktop(_scenes(sorted([*(computer.get("around") or ()), *shown],
                                       key=lambda picture: picture["from"])))
+    runs = front.joined(({**turn, "told": turn["name"] is not None and (
+        its is None or its(turn["name"]))} for turn in turns), "told")
     entries: list[_Entry] = []
     # A plain picture looks like that of a film as far as its words go, so a scene can have both.
     for scene in _scenes(pictures):
@@ -501,17 +508,18 @@ def _entries(computer: dict, start: float, end: float, application: str | None) 
                  for picture in scene if not plain(picture, left_out)
                  for part in _times(picture, turns, its)
                  if max(start, part.begins) < min(end, part.ends)]
-        for _, those in itertools.groupby(parts, key=lambda part: id(part.turn)):
+        for (_, run), those in itertools.groupby(parts, key=lambda part: (
+                id(part.turn), (part.turn is None, front.begun(runs, part.begins)))):
             those = list(those)
             seen = [(picture, _rows(picture["lines"], desktop)) for picture, _ in
                     itertools.groupby(part.picture for part in those)]
             begins, window = those[0].begins, _window(windows, those)
             title = (_title(seen[0][1]) if window is None else
                      ": ".join(filter(None, (window["name"], window["title"]))))
-            if (not entries or begins - entries[-1].ends > APART
+            if (not entries or run != entries[-1].run or begins - entries[-1].ends > APART
                     or notes.compared(title) != notes.compared(entries[-1].title)):
-                entries.append(_Entry(title, window and notes.compared(window["title"]), begins,
-                                      begins))
+                entries.append(_Entry(title, window and notes.compared(window["title"]), run,
+                                      begins, begins))
             entries[-1].seen += seen
             entries[-1].ends = those[-1].ends
     return entries

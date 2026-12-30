@@ -93,14 +93,18 @@ def install(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def begun(windows: list[dict], at: float) -> int:
+    """How many of these windows, or of these turns, had come to the front by a moment. They are in
+    the order of time, so a long list is not gone through for each question."""
+    return bisect.bisect_right(windows, at, key=operator.itemgetter("start"))
+
+
 def during(windows: list[dict], first: float, last: float) -> list[dict]:
     """Those of these windows, or of these turns, that were in front at a moment from `first` up to
-    `last`. They are one computer's and in the order of time, so a long list is not gone through
-    for each question. Where the logs of two pairings overlap, the window that came later counts."""
-    begins = operator.itemgetter("start")
-    there = windows[max(0, bisect.bisect_right(windows, first, key=begins) - 1):
-                    bisect.bisect_left(windows, last, key=begins)]
-    return [window for window in there if first < window["until"]]
+    `last`. They are one computer's and in the order of time. Where the logs of two pairings
+    overlap, the window that came later counts."""
+    there = windows[max(0, begun(windows, first) - 1):begun(windows, last)]
+    return [window for window in there if window["start"] < last and first < window["until"]]
 
 
 def cut(windows: Iterable[dict], first: float, last: float) -> list[dict]:

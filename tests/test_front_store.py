@@ -179,6 +179,23 @@ class Without(unittest.TestCase):
                 self.assertTrue(all(begins < ends for begins, ends in left))
 
 
+class During(unittest.TestCase):
+    def test_it_finds_what_going_through_all_of_them_finds(self):
+        """Windows that follow each other, with and without a time between them."""
+        rng = random.Random(3)
+        for _ in range(1500):
+            ends = sorted(rng.choices(range(20), k=2 * rng.randrange(6)))
+            windows = [{"start": start, "until": until}
+                       for start, until in zip(ends[::2], ends[1::2]) if start < until]
+            first, last = sorted(rng.sample(range(-1, 21), 2))
+            with self.subTest(windows=windows, first=first, last=last):
+                wanted = [one for one in windows if one["start"] < last and first < one["until"]]
+                self.assertEqual(front.during(windows, first, last), wanted)
+                self.assertEqual(front.cut(windows, first, last), [
+                    {"start": max(first, one["start"]), "until": min(last, one["until"])}
+                    for one in wanted])
+
+
 class Joined(unittest.TestCase):
     def window(self, start: float, until: float, name: str | None, title: str = "") -> dict:
         return {"client": "c_1", "start": start, "until": until, "name": name, "title": title}

@@ -2181,6 +2181,8 @@ front](#which-window-was-in-front)), the text goes by it:
   the one that was in front for longer.
 - The title of a scene is the application and the title of the window that was in front for most of
   these times. The topmost row is told as the other rows are, unless the title has all of it.
+- No window goes over a time that was left out or one of which the log has nothing. Where the same
+  one is in front afterward, it is told a second time.
 - A time in which something was left out stands between the windows, and the plain pictures of it
   are no scene. A picture is one of these where it has no words and was taken in such a time, or
   stands for a time that is such a one for the most part, because the log and the film can differ by
