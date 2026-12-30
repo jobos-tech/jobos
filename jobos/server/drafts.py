@@ -82,6 +82,10 @@ WRITERS = {
 an agent in a chat with the person, one that asks over MCP, a pass of another maker, and any other
 run, which nobody watches."""
 
+WITH_THEM = ("chat", "mcp")
+"""Who writes while the person is there. What they say of a reply (`word`) is taken from these
+alone: any other run reads what others wrote, and could take that for the person's own word."""
+
 GUESSES = ("own_words", "short")
 """Why a task was set aside where the daily pass says whether that was right."""
 
@@ -221,7 +225,8 @@ def _request(body: dict) -> dict:
     asked = {"writer": writer, "outcome": outcome, "tasks": list(dict.fromkeys(numbers)),
              "same_as": same, "look": given.get("look"),
              "what": _line(given, "what"), "to_do": _line(given, "to_do"),
-             "by": _text(given, "by"), "word": _text(given, "word"), "say": "", "replies": [],
+             "by": _text(given, "by"), "say": "", "replies": [],
+             "word": _text(given, "word") if writer in WITH_THEM else None,
              "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None, "read": None}
     if asked["whom"]:
         asked["whom"] = _whom(asked["whom"], "`waits_for`")
@@ -367,9 +372,8 @@ def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
     Each task is one that the look still has to settle, and not one that the person has seen to
     meanwhile. What is the same thing (`same_as`) is open with somebody who asks in this look, as
     `rests.given` names it there: the messages of one person could otherwise have what somebody else
-    asked taken off the list. A promise that is part of no other task is open with anybody, and no
-    look takes one off the list (`Tasks.put`). The word that a person says of a reply is kept
-    already when a look begins, so none is taken from here.
+    asked taken off the list. A promise is open with anybody, unless it is part of another task, and
+    no look takes one off the list (`Tasks.put`).
 
     What the look was given is held against the conversation for every outcome, once: a group that
     never rests would get no reply otherwise. The second time it is taken as it is, and a reply says
@@ -392,7 +396,7 @@ def _held_to_look(store, db, job: str, asked: dict, found: list) -> None:
                                             "something in this look.")
     if not look["seen"]:
         raise _bad("This look was not given its conversation yet")
-    asked["word"], asked["read"] = None, look["seen"]
+    asked["read"] = look["seen"]
     asked["seen"] = None if look["went_on"] else look["seen"]
 
 
@@ -544,7 +548,7 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     `not_there`; 400 `too_long`; 400 `secret`; 400 `bad_day`.
     """
     asked = _request(body)
-    here = asked["outcome"] == "reply" and asked["writer"] in ("chat", "mcp")
+    here = asked["outcome"] == "reply" and asked["writer"] in WITH_THEM
     try:
         with store.transaction() as db:
             first = _hold(store, db, job, asked)[0]
