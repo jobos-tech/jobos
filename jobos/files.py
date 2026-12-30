@@ -99,6 +99,18 @@ def _umask() -> int:
     return umask
 
 
+def write_out(path: Path | str) -> None:
+    """Have the system write a file to the disk as it is now.
+
+    What a program has written is in the memory of the system at first, for half a minute and
+    longer, and a loss of power takes it from there. Another program can have the file open and go
+    on writing it. Raises `OSError` where the file is gone or the system does not do this.
+    """
+    # For writing, because Windows writes no other to the disk. Nothing is written to it here.
+    with open(path, "r+b") as file:
+        os.fsync(file.fileno())
+
+
 def move(source: Path | str, target: Path | str, keep_free: int = 0) -> None:
     """Move a file to `target`, which can be on another volume. A reader never sees half of it.
 

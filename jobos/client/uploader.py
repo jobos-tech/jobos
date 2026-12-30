@@ -255,6 +255,11 @@ class Uploader:
         this computer, and `_Unread` where the file cannot be read. A piece that is on its way at
         that moment still arrives."""
         path = self.ring_dir / segment.name
+        # A loss of power leaves this file as the disk has it, and the server has it whole by then.
+        # A shorter one would count as changed and be sent into the place of the whole one. One
+        # that the system does not write out is sent all the same.
+        with contextlib.suppress(OSError):
+            files.patiently(files.write_out, path)
         try:
             with _reading(path):
                 before = os.stat(path)
