@@ -53,6 +53,10 @@ Left out of what this computer records:
   NordPass, Passwords, Proton Pass, RoboForm
                           password managers, which JobOS brings
   private windows         of Firefox, and of no other browser
+Private windows of Safari, Chrome, Edge and Brave are recorded like any other window. To know
+them, JobOS would have to read the titles of these browsers' windows, which takes the
+permission that macOS calls "Device Control and Data Access".
+`jobos client leave-out private on` shows what macOS says of it, and asks you.
 KeePassXC is left out of the picture now, and the rest is recorded.
 
 An application on this list is in no picture and in no word that JobOS takes from your screen,

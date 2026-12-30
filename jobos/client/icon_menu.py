@@ -92,6 +92,7 @@ class Menu:
         self._count = 0                     # of the person's tasks, as the menu has it
         self._opened: float | None = None   # when, until something is chosen, which closes it
         self._names: dict[str, str] = {}
+        self._heard: list[str] = []
         self._at_work: dict[str, _Program] = {}
 
     def choose(self, key: str) -> None:
@@ -236,12 +237,19 @@ class Menu:
         items = [item for one in _once(listed.added)
                  if (item := self._again(one, listed)) is not None]
         items += [_item(_brought(names))] * bool(names)
-        whose = leave_out.whose(how) if listed.private else ""
+        whose = leave_out.whose(how, self._hears(front)) if listed.private else ""
         items += [_item(f"Private windows {whose}")] * bool(whose)
         items += [_item("")] * bool(items and said) + said
         looked = state in ("recording", "left_out")     # nobody looks while nothing is recorded
         return [self._in_front(front, listed) if looked else None,
                 _item("What is left out", items=items)]
+
+    def _hears(self, front: dict) -> list:
+        """The browsers whose windows macOS lets JobOS ask whether they are private, as a look at
+        the windows has last told it (`leave_out.seen_now`). Nobody looks during a pause."""
+        if isinstance(front.get("hears"), list):
+            self._heard = front["hears"]
+        return self._heard
 
     def _in_front(self, front: dict, listed):
         """The item for the application in front, None where nobody knows which it is."""

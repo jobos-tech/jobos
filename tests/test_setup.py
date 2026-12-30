@@ -29,7 +29,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon, leave_out, pairing, told, uploader
+from jobos.client import describe, icon, leave_out, pairing, private_mac, told, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -251,6 +251,9 @@ class Computer(unittest.TestCase):
                 mock.patch.object(told, "now", lambda _dirs: told.Now([], [], [])),
                 # And of the extension of GNOME in `tests/test_gnome_extension.py`.
                 mock.patch.object(leave_out, "lacks_extension", lambda _dirs: False),
+                # And what is asked on a Mac for the private windows of some browsers in
+                # `tests/test_private_mac.py`.
+                mock.patch.object(private_mac, "at_the_setup", lambda *_: None),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)

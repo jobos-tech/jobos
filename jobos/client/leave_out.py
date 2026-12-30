@@ -28,7 +28,7 @@ import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Iterator
+from typing import Collection, Iterator
 from xml.parsers.expat import ExpatError
 
 from jobos import files, paths
@@ -69,6 +69,11 @@ class List:
     """Whether the log of the windows (`front_log`) keeps their titles."""
     private: bool = True
     """Whether the private windows of the browsers that JobOS knows are left out (`browsers`)."""
+
+
+ASKED = ("Safari", "Chrome", "Edge", "Brave")
+"""The browsers that say to a screen reader alone on a Mac which of their windows are private
+(`asked_windows`), in the order in which a person is told of them."""
 
 
 class Unreadable(ValueError):
@@ -119,16 +124,19 @@ def _browsers() -> tuple[dict, ...]:
     return tuple(json.loads(held.read_text("utf-8"))["browsers"])
 
 
-def browsers(how: str) -> list[str]:
+def browsers(how: str, hears: Collection[str] | None = ()) -> list[str]:
     """The names of the browsers whose private windows are left out on this system, where the
-    capture module answers `how`. A helper application that does not know them leaves none out."""
-    return [] if how == "apps" else sorted(one["name"] for one in _browsers() if SYSTEM in one)
+    capture module answers `how`. A helper application that does not know them leaves none out. On a
+    Mac `hears` is what `hears` below answers: the browsers that macOS lets JobOS ask as well."""
+    return [] if how == "apps" else sorted(
+        one["name"] for one in _browsers()
+        if SYSTEM in one or not set(one.get("mac_asked", ())).isdisjoint(hears or ()))
 
 
-def whose(how: str) -> str:
+def whose(how: str, hears: Collection[str] | None = ()) -> str:
     """The same in the words of the list and of the icon's menu. Without the names, whoever uses
     another browser would take it for a promise."""
-    names = browsers(how)
+    names = browsers(how, hears)
     return f"of {front.named(names)}, and of no other browser" if names else ""
 
 
@@ -262,6 +270,15 @@ def asked_windows() -> dict:
             for one in _browsers() for app in one.get("mac_asked", ())}
 
 
+def with_asked(listed: dict) -> dict:
+    """What `in_force` answers, for windows that `look` has found: `private` has the browsers of
+    `asked` too. A window of theirs is known by its `mark` alone, which is what it says to a screen
+    reader. It has none where macOS does not let JobOS hear that."""
+    asked = {app: {**one, "first": [], "asked": True}
+             for app, one in listed.get("asked", {}).items()}
+    return {**listed, "private": {**listed["private"], **asked}}
+
+
 def seen_now(state: Path, now: float) -> dict:
     """What was seen at the last look at the windows, as whoever judges the pictures has written it
     into `front/now.json` in the directory `state`: `left_out`, the names of the applications on the
@@ -270,7 +287,7 @@ def seen_now(state: Path, now: float) -> dict:
 
     `how` is "cut" where all but these windows is recorded and "plain" where no picture is. It is
     "part" where one or more of several screens show such a window and are not recorded, and the
-    others are."""
+    others are. On a Mac `hears` has the browsers of `asked` that macOS lets the recorder ask."""
     try:
         found = files.read_json(state / "front" / "now.json")
     except OSError:
@@ -428,10 +445,41 @@ def lacks_extension(dirs: paths.Dirs) -> bool:
         and gnome_extension.state() == "missing"
 
 
-def look(dirs: paths.Dirs) -> tuple[list[front.Window], list[front.Box]] | None:
+def hears(dirs: paths.Dirs, now: float) -> list[str] | None:
+    """The browsers on a Mac whose windows macOS lets JobOS ask whether they are private, by what
+    macOS calls them (`asked_windows`): as the recorder has found it at its last look, and where it
+    does not look now, as the helper application is told. None where that is no question: on another
+    system, where the person has private windows recorded, and with a recorder or an application
+    that does not know it.
+
+    Raises what `how` and `current` do."""
+    if SYSTEM != "mac" or not current(dirs).private:
+        return None
+    seen = seen_now(kept_in(dirs), now).get("hears")
+    if isinstance(seen, list):
+        return [app for app in asked_windows() if app in seen]
+    from jobos.client.recorder import macos
+
+    cfg = _settings(dirs)
+    if not _built_in(cfg):
+        return None
+    app = macos.app_program(cfg)
+    allowed = macos.allowed(app).get("hears_titles") if os.path.exists(app) else False
+    return None if allowed is None else list(asked_windows()) if allowed else []
+
+
+def unheard(hears: Collection[str] | None) -> list[str]:
+    """The names of the browsers on a Mac whose private windows are recorded because macOS does not
+    let JobOS hear which they are. None where `hears` answers that it is no question."""
+    return [] if hears is None else [one for one in ASKED if one not in browsers("cut", hears)]
+
+
+def look(dirs: paths.Dirs,
+         marks: bool = False) -> tuple[list[front.Window], list[front.Box]] | None:
     """The windows that are on the desktop at this moment, from front to back, and the places of the
     recorded screens there, for a command. None where JobOS cannot look at them, or the desktop does
-    not tell them.
+    not tell them. With `marks` those of the browsers of `hears` on a Mac come with what they say to
+    a screen reader, for which macOS starts the helper application.
 
     Raises `OSError` with a sentence where there is no answer, and what `how` does."""
     from jobos.client.recorder import supervisor
@@ -444,8 +492,10 @@ def look(dirs: paths.Dirs) -> tuple[list[front.Window], list[front.Box]] | None:
         return module.look(cfg) if hasattr(module, "look") else None
     if not hasattr(module, "windows"):
         return None
-    return ([front.Window(**{**one, "box": tuple(one["box"])})
-             for one in module.windows(module.app_program(cfg))],
+    app = module.app_program(cfg)
+    found = (module.heard_windows(app, list_file(kept_in(dirs)).parent) if marks
+             else module.windows(app))
+    return ([front.Window(**{**one, "box": tuple(one["box"])}) for one in found],
             module.recorded_boxes(cfg))
 
 

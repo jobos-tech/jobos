@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, pairing, told
+from jobos.client import describe, leave_out, pairing, private_mac, told
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -543,6 +543,7 @@ class Setup:
         self.extension()
         self.record()
         recording = self.recording()
+        self.other_private_windows(recording)
         self.icon()
         self.with_words(local, recording)
         return 0
@@ -982,6 +983,17 @@ class Setup:
         ends = self.first_picture + supervisor.SHORTEST_SECONDS
         closes = ring.period_end(int(self.first_picture))
         return closes if closes - ends <= supervisor.NEAR_A_CUT_SECONDS else ends
+
+    def other_private_windows(self, recording: bool) -> None:
+        """After step 8, on a Mac: whether JobOS may read by what Safari, Chrome, Edge and Brave
+        tell a private window. macOS has a permission for that which reaches much further, so Enter
+        is a no here, and `private_mac` says what it is before anybody is asked. Where nobody is
+        asked, or nothing is recorded yet, the command that asks is named.
+
+        A recorder that the person started in a terminal has the terminal's permissions, and nothing
+        is said there."""
+        if self.system == "darwin" and self.started.get("client") != "hand":
+            private_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording)
 
     def icon(self) -> None:
         """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.

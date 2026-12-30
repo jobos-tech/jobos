@@ -111,7 +111,7 @@ def bundle(app: str) -> Path | None:
 # macOS asks about, and allows, the application that it holds responsible for a program. A program
 # that a terminal started is the terminal's, and so is all that this program starts. An application
 # that macOS itself starts is responsible for itself, as the one is that the entry at login starts:
-# what such a one is told, the recorder is told. So the two functions below have macOS open the
+# what such a one is told, the recorder is told. So the functions below have macOS open the
 # application, with `open`, and never start its program themselves.
 
 ANSWER_SECONDS = 300.0
@@ -133,19 +133,35 @@ def ask(app: str, wait: bool = True) -> None:
         _open(app, ["-W"] if wait else [], [], timeout=ANSWER_SECONDS if wait else None)
 
 
+def ask_for_titles(app: str) -> None:
+    """Have the application ask for the permission with which it hears what windows say to a screen
+    reader. The question belongs to macOS, and stays on the screen when the application has ended.
+
+    `ask` does not do that, and nothing but a person's word is to (`private_mac.ask`). Raises what
+    `ask` does."""
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        _open(app, ["-W"], ["titles"], timeout=20)
+
+
 def allowed(app: str) -> dict:
     """What macOS allows the application whose program is `app`, as the application itself is told:
-    `screen` is true or false, and `microphone` is "granted", "denied" or "unknown". Nothing where
-    it gave no answer."""
+    `screen` is true or false, and `microphone` is "granted", "denied" or "unknown". `hears_titles`
+    is whether it may hear what windows say to a screen reader, and is not there where it was built
+    before it knew that. Nothing where it gave no answer."""
+    found = _answered(app, ["state"])
+    return found if isinstance(found, dict) else {}
+
+
+def _answered(app: str, words: list[str]):
+    """What the application prints for these words in its own name. None where it gave no answer."""
     try:
         # A new directory for every answer: `open` writes at the end of a file that is there.
         with tempfile.TemporaryDirectory(prefix="jobos-") as directory:
-            answer = Path(directory, "state")
-            _open(app, ["-W", "-g", "-o", str(answer)], ["state"], timeout=20)
-            found = json.loads(answer.read_bytes())
+            answer = Path(directory, "answer")
+            _open(app, ["-W", "-g", "-o", str(answer)], words, timeout=20)
+            return json.loads(answer.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError):
-        return {}
-    return found if isinstance(found, dict) else {}
+        return None
 
 
 def state(app: str) -> dict:
@@ -368,6 +384,18 @@ def windows(app: str) -> list[dict]:
     if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
         raise OSError(said)
     return found
+
+
+def heard_windows(app: str, directory: Path) -> list[dict]:
+    """The same for an application that hears what windows say to a screen reader. A window of a
+    browser that the list in `directory` has under `asked` has that as its `mark`. macOS lets the
+    application hear it, and not the terminal in which a command runs, so macOS opens it for this.
+
+    Where it gives no such answer the windows come without marks."""
+    found = _answered(app, ["windows", "front", str(directory)])
+    if isinstance(found, list) and all(isinstance(one, dict) for one in found):
+        return found
+    return windows(app)
 
 
 def recorded_size(wide, high, scale) -> tuple[int, int]:

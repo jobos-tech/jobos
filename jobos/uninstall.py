@@ -68,6 +68,7 @@ from urllib.parse import urlsplit
 from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring, words
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, front_log, icon, icon_windows, leaving, pairing
+from jobos.client import private_mac
 from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
@@ -2324,7 +2325,8 @@ IDENTIFIER = "tech.jobos.recorder"
 
 
 FORGET = (("tccutil", "reset", "ScreenCapture", IDENTIFIER),
-          ("tccutil", "reset", "Microphone", IDENTIFIER))
+          ("tccutil", "reset", "Microphone", IDENTIFIER),
+          ("tccutil", "reset", "Accessibility", IDENTIFIER))
 """What has macOS forget which permissions it gave the helper application. Without the identifier,
 or with an empty one in its place, `tccutil` takes the permission from every application of the
 account."""
@@ -3797,7 +3799,8 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
                 _sentence(f"{application} stays, because macOS did not forget what it allowed it: "
                           f"{refused}")
                 + " In System Settings, under Privacy & Security, select JobOS in the lists of "
-                  "Screen & System Audio Recording and of Microphone and press the minus sign, "
+                  "Screen & System Audio Recording, of Microphone and of "
+                f"{private_mac.permission().name} and press the minus sign, "
                 f"then `{_by_hand(application, whole=True)}` removes it.")
             application = None
     if application is not None:

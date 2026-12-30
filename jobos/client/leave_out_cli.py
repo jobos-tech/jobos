@@ -9,6 +9,7 @@ their password manager on a list would trust in it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import shutil
@@ -20,7 +21,7 @@ from datetime import date
 from typing import Callable
 
 from jobos import paths
-from jobos.client import describe, leave_out
+from jobos.client import describe, leave_out, private_mac
 from jobos.client.recorder import front
 
 WIDTH = 95
@@ -79,7 +80,8 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     titles.set_defaults(run=_answers(_titles))
 
     private = verbs.add_parser("private", help="leave the private windows of browsers out, or "
-                                               "have them recorded")
+                                               "have them recorded; on a Mac `on` also asks you "
+                                               "about the browsers that need a permission of macOS")
     private.add_argument("out", choices=("on", "off"))
     private.set_defaults(run=_answers(_private))
 
@@ -120,17 +122,18 @@ def _refused(*sentences: str) -> int:
 def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     found, (how, said) = leave_out.current(dirs), leave_out.asked(dirs)
     now = leave_out.seen_now(leave_out.kept_in(dirs), time.time())
+    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
     if args.json:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
             "error": now.get("error") or "", "titles": found.titles, "private": found.private,
-            "browsers": leave_out.browsers(how),
+            "browsers": leave_out.browsers(how, hears),
             **{part: [asdict(one) for one in getattr(found, part)]
                for part in ("added", "brought", "taken_off")}}, indent=2))
         return 0
     if how:
         print("Left out of what this computer records:")
-        _print_the_list(found, how)
+        _print_the_list(found, how, hears)
         _print(*_at_this_moment(now))
         print()
         _print(*said, f"{NOTED[found.titles]} {NOTED_OF_THE_LISTED}")
@@ -144,13 +147,14 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     return 0
 
 
-def _print_the_list(found: leave_out.List, how: str) -> None:
+def _print_the_list(found: leave_out.List, how: str, hears: list[str] | None = None) -> None:
     for one in dict.fromkeys((one.name, one.since) for one in found.added):
         _print_entry(one[0], f"you put it on the list{_on(one[1])}")
     if found.brought:
         _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
     if found.private and leave_out.browsers(how):
-        _print_entry("private windows", leave_out.whose(how))
+        _print_entry("private windows", leave_out.whose(how, hears))
+    _print(*private_mac.how_it_is(hears))
     if found.taken_off:
         names = _names(found.taken_off)
         _print(f"{front.named(names)} {'is' if len(names) == 1 else 'are'} recorded, because you "
@@ -283,8 +287,10 @@ def _titles(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
-    out, names = args.out == "on", leave_out.browsers(how)
+    out = args.out == "on"
     leave_out.leave_private_out(dirs, out)
+    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
+    names = leave_out.browsers(how, hears)
     if not how or not names:
         # The last sentence says why none is left out.
         _print(f"Private windows are {'on' if out else 'off'} the list.", said[-1])
@@ -292,6 +298,7 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print(f"Private windows of {front.named(names)} are left out from now on. Those of every "
                "other browser are recorded, because JobOS cannot tell them from ordinary ones "
                "here. `jobos client leave-out private off` undoes this.")
+        private_mac.at_the_command(dirs, leave_out.unheard(hears))
     else:
         _print("Private windows are recorded from now on, like every other window. `jobos client "
                "leave-out private on` undoes this.")
@@ -331,13 +338,16 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
-    there = leave_out.look(dirs)
+    hears = leave_out.hears(dirs, time.time()) if how == "cut" else None
+    there = leave_out.look(dirs, marks=True) if hears else leave_out.look(dirs)
     if there is None:
         return _refused("JobOS cannot look at the windows here.", *([] if how else said))
     windows, screens = there
     listed = leave_out.in_force(leave_out.current(dirs))
     if not leave_out.browsers(how):
         listed["private"] = {}      # nobody goes by it there
+    else:
+        listed = leave_out.with_asked(listed)
     seen, left_out = front.seen(windows, screens), front.left_out(windows, screens, listed)
     named = [one for one in windows if one.app]         # without the desktop and the task bar
     print("The windows from front to back:" if named else "No window is open.")
@@ -367,11 +377,21 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
         seen = leave_out.seen_now(leave_out.kept_in(dirs), now)
         if seen:
             names = seen.get("left_out")
-            return [describe.can_be_seen(names, seen.get("how"))] if names else []
+            return [*([describe.can_be_seen(names, seen.get("how"))] if names else []),
+                    *private_mac.in_the_status(_heard_now(dirs, seen, now))]
         how, said = leave_out.asked(dirs)
     except ValueError:          # `jobos client check` says what is wrong with the settings
         return []
     return [] if how else said
+
+
+def _heard_now(dirs: paths.Dirs, seen: dict, now: float) -> list[str] | None:
+    """What `leave_out.hears` answers, by the word of the recorder that looks now alone: a status
+    starts no application. None also where the list cannot be read, which is said elsewhere."""
+    if isinstance(seen.get("hears"), list):
+        with contextlib.suppress(ValueError):
+            return leave_out.hears(dirs, now)
+    return None
 
 
 # -- rows ------------------------------------------------------------------------------------------
