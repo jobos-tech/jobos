@@ -81,8 +81,9 @@ something was open that is not recorded. Where the row is empty, nobody noted an
 While the pointer is on the row, the line under the bars says which window was in front there and
 from when to when, with the title of the window. A click chooses the moment under the pointer. On
 the row an arrow key leads to the next window or the one before, with Shift to the tenth from there,
-and Home and End lead to the first and the last one. When the log could not be read, a sentence
-under the bars says so, and all else on the page works without it.
+and Home and End lead to the first and the last one. A moment is chosen by the second, so the keys
+pass over a window that was in front for less than one and holds no full second. When the log could
+not be read, a sentence under the bars says so, and all else on the page works without it.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one

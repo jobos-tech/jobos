@@ -59,7 +59,8 @@ const state = {
                            label, its element, its drawing and the line of the chosen moment */
   known: null,          /* what the server answered: the windows, and between which two moments */
   turn: 0,              /* a request that is answered after a later one was made is dropped */
-  pointed: null,        /* what is under the pointer: the row, the moment, and the window or null */
+  pointed: null,        /* what is under the pointer: the row, where in the window of the browser,
+                           the moment, and the window or null */
   place: null,          /* the pairing whose row has the keyboard's place */
   stretch: null,        /* the chosen stretch, as `{ clients, from, to }`, or null */
   items: new Map(),     /* what the list of its applications has, by their names (`itemOf`) */
@@ -101,13 +102,12 @@ export function chosen(stretch) {
 
 /* Ask for the windows of the range and of a chosen stretch, which can go on behind it. The timeline
    chooses the stretch of an address right after it has drawn the bars, so this looks at both when
-   it is through with that. A server that has no windows is asked once for a range that is opened,
-   although the bars of the last hours are drawn anew whenever a recording comes in. As long as a
-   range is being opened no moment of it is chosen. */
+   it is through with that. It draws the bars of an open range anew when the server has something
+   new of it. That can be the first log of a computer, so a server that had no windows is asked
+   again. */
 async function ask() {
-  const { page, range, at, bars } = state.view;
+  const { page, range, bars } = state.view;
   const turn = ++state.turn;
-  const before = state.known;
   if (!bars.length) {
     state.known = null;
     put(byId("unread"), "");
@@ -117,8 +117,7 @@ async function ask() {
   const { from, to } = state.stretch || { from: Infinity, to: 0 };
   const first = Math.min(range().first, from);
   const last = Math.max(range().last, to);
-  if (turn !== state.turn ||
-      at !== null && before && !before.windows.length && covers(before, first, last)) {
+  if (turn !== state.turn) {
     return;
   }
   let answer = null;
@@ -308,7 +307,7 @@ function called(name) {
 /* Make the rows for the bars of the computers that have a log, and draw them. Until the windows
    of a range are here, its rows have those of the range before that lie in it. A row whose bar
    is still there stays, and where the bars were drawn anew the new one gets the keyboard's
-   place. */
+   place. What is under the pointer is looked at anew, because it can be another window by now. */
 function laid() {
   const { first, last } = state.view.range();
   const before = state.rows;
@@ -326,8 +325,9 @@ function laid() {
     one.element.remove();
   });
   state.rows.forEach(draw);
-  if (state.pointed && !state.rows.includes(state.pointed.row)) {
-    state.pointed = null;
+  if (state.pointed) {
+    const { row, x } = state.pointed;
+    state.pointed = state.rows.includes(row) ? pointed(row, x) : null;
   }
   const place = state.place !== null && rowOf(state.place);
   if (place && place.element !== document.activeElement) {
@@ -474,15 +474,22 @@ function pointed(row, x) {
       found = one;
     }
   });
-  if (found) {
+  if (found && leads(found)) {
     at = Math.max(begins(found), Math.min(at, Math.ceil(found.until) - 1));
   }
-  return { row: row, at: at, window: found };
+  return { row: row, x: x, at: at, window: found };
 }
 
 /* The first full second of a window. A moment is chosen by the second. */
 function begins(one) {
   return Math.ceil(one.start);
+}
+
+/* Whether a window leads to a moment of it, which is so where it holds a full second. Where it does
+   not, the keys pass it over, its time in the list leads nowhere, and a click on it chooses the
+   moment under the pointer, as where nothing is noted. */
+function leads(one) {
+  return begins(one) < one.until;
 }
 
 /* The window that was in front of the computer of a row at a moment, or null. */
@@ -557,8 +564,7 @@ function stepped(event, row) {
     return;
   }
   const { client, at, look } = state.view;
-  /* A window that holds no full second cannot be chosen. */
-  const windows = row.windows.filter(function (one) { return begins(one) < one.until; });
+  const windows = row.windows.filter(leads);
   const last = windows.length - 1;
   const chosen = at !== null && rowOf(client) === row;
   /* The window that was the last to come to the front by the chosen moment. */
@@ -571,9 +577,9 @@ function stepped(event, row) {
     const to = Math.min(last, Math.max(0, from + way * (event.shiftKey ? 10 : 1)));
     moment = to === from ? null : begins(windows[to]);
   } else if (event.key === "Home" || event.key === "End") {
-    moment = begins(windows[event.key === "Home" ? 0 : last]);
+    moment = windows.length ? begins(windows[event.key === "Home" ? 0 : last]) : null;
   } else if (event.key === "Enter" || event.key === " ") {
-    moment = chosen ? at : begins(windows[0]);
+    moment = chosen ? at : windows.length ? begins(windows[0]) : null;
   } else {
     return;
   }
@@ -666,6 +672,7 @@ function opened(item) {
     }
     put(entry.button, dated(one.start, time(one.start)) + " to " +
       (one.start < range().last ? dated(one.until, time(one.until)) : time(one.until)));
+    entry.button.disabled = !leads(one);
     put(entry.title, line(one.title || ""));
     return [one.start, entry];
   }));

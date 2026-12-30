@@ -2419,8 +2419,8 @@ application, name and title are one where no more than ten seconds lie between t
 rule for two recordings as well. In the same way an application came to the front once for as long
 as its windows follow each other. That is counted among all windows, also where one application is
 asked for, so two visits with another application between them are two, however short that one was
-in front. The page asks for the windows with every range that it shows (`front.js`): for the row
-under the bar of each computer, a chosen moment and a chosen stretch.
+in front. The page asks for the windows whenever it draws the bars (`front.js`), also where it had
+none before: for the row under the bar of each computer, a chosen moment and a chosen stretch.
 
 ### Notes
 

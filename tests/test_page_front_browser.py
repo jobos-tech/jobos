@@ -136,6 +136,26 @@ FRONTS = """
     function questioned() {
       return asked.splice(0).filter(function (one) { return one[0] === "front"; });
     }
+    /* Have the next answer about the windows wait until the function that this gives is called. */
+    function waits() {
+      let answer = null;
+      late.front = new Promise(function (resolve) { answer = resolve; });
+      return function () {
+        answer();
+        return sleep(300);
+      };
+    }
+    /* Have the server get windows of a computer: of each its two moments, its application with the
+       name of that, and its title. */
+    async function noted(key, windows) {
+      const answer = await real.call(window, "/v1/owner/noted", {
+        method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" },
+        body: JSON.stringify({ key: key, windows: windows })
+      });
+      if (!answer.ok) {
+        throw new Error("the log was refused: " + await answer.text());
+      }
+    }
     let refuse = false;
     const answers = window.fetch;
     window.fetch = async function (address, more) {
@@ -161,6 +181,14 @@ class Noted(Stretched):
     @classmethod
     def noted(cls, key, windows):
         cls.store.front.take(cls.who[key], front_day.files(windows))
+
+    @classmethod
+    def commanded(cls, handler, method, path, query):
+        """The request of `noted` in the steps."""
+        if path == "/v1/owner/noted":
+            cls.noted(**handler._json())
+            return 200, {}
+        return super().commanded(handler, method, path, query)
 
     def near(self, row, found, *wanted):
         """That these parts of a row begin and end at these moments, to the pixel."""
@@ -653,15 +681,6 @@ class Asks(Noted):
     function on(day) {
       return opened("job=acme&view=timeline&day=" + day);
     }
-    /* Have the next answer about the windows wait until the function that this gives is called. */
-    function waits() {
-      let answer = null;
-      late.front = new Promise(function (resolve) { answer = resolve; });
-      return function () {
-        answer();
-        return sleep(300);
-      };
-    }
     await begun();
     await sleep(500);
     seen.opened = questioned();
@@ -763,10 +782,10 @@ class Asks(Noted):
 
     def test_the_last_hours_ask_again_when_their_bars_are_drawn_anew(self):
         """The row stays meanwhile, and the keyboard's place on it. What was under the pointer goes
-        with the drawing."""
+        with the drawing, and the line says what it says without the pointer."""
         self.assertEqual(self.seen["again"], self.seen["opened"])
         self.assertEqual(self.seen["kept"], [4, True, 1])
-        self.assertNotIn("Mail", self.seen["under"])
+        self.assertTrue(self.seen["under"].startswith("To see the screen, "), self.seen["under"])
         self.assertEqual(self.seen["let go"], [1, True], "it does not take the place back")
 
     def test_the_last_hours_go_on_with_what_is_known_of_them_until_the_answer_comes(self):
@@ -814,11 +833,102 @@ class Asks(Noted):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
-class WithoutALog(Stretched):
+class ALogThatChanges(Noted):
+    """A row on which the pointer rests while another answer comes, and one that has nothing but a
+    window that holds no full second: it was left when the first one began."""
+
+    BUDGET = 200_000
+    LOGS = {"laptop": [window("8:00", "8:10", MAIL), window("8:10", "8:20", SHEET)],
+            "studio": [(at("12:10") + 0.2, at("12:10") + 1, None, None, None)]}
+    STEPS = """
+    await begun();
+    await sleep(500);
+    /* A recording comes in. Its bars have what was known until the answer comes, by which a part of
+       that was left out. */
+    const sheet = ["calc", "LibreOffice Calc", "orders-march.ods"];
+    await noted("laptop", [[at("8:10"), at("8:13"), ...sheet],
+                           [at("8:13"), at("8:17"), null, null, null],
+                           [at("8:17"), at("8:20"), ...sheet]]);
+    await record("9:00", "9:20");
+    const answer = waits();
+    await sleep(60000);
+    seen.rests = [rests(LAPTOP, at("8:15"))];
+    late = {};
+    await answer();
+    seen.rests.push(byId("under").textContent, byId("under").title);
+    seen.times = times("8:10", "8:13", "8:17", "8:20", "12:10", "12:10:01");
+    pointer(front(LAPTOP), "pointerleave", 0);
+
+    async function chooses(act) {
+      await after(act);
+      return Number(words().at);
+    }
+    async function keys() {
+      const found = {};
+      for (const sign of ["Home", "End", "ArrowLeft", "ArrowRight", "Enter", " "]) {
+        front(STUDIO).focus();
+        found[sign] = [key(sign), await chooses(function () { })];
+      }
+      return found;
+    }
+    /* With the chosen moment on another row and on this one. */
+    await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at("8:05"));
+    seen.elsewhere = await keys();
+    await opened("job=acme&view=timeline&client=" + WHO.studio + "&at=" + at("12:05"));
+    seen.here = await keys();
+    /* The pixel that shows the window, at both of its ends. */
+    seen.clicks = [];
+    const mark = front(STUDIO);
+    const left = mark.querySelector("svg").getBoundingClientRect().left;
+    const pixel = left + Math.floor(place(mark, at("12:10") + 0.5) - left);
+    for (const x of [pixel + 0.02, pixel + 0.98]) {
+      pointer(mark, "pointermove", x, { buttons: 0 });
+      const says = byId("under").textContent;
+      seen.clicks.push([says, await chooses(function () { click(mark, x); }),
+                        DAWN + (x - left) * fronts()[STUDIO].pixel]);
+    }
+    pointer(mark, "pointerleave", 0);
+    /* Its time in the list of a stretch. */
+    await named("12:05", "12:20", WHO.studio, "&client=" + WHO.studio + "&at=" + at("12:05"));
+    await turned(0);
+    const time = byId("applications").querySelector(".when");
+    seen.list = [listing(), time.disabled, await chooses(function () { time.click(); })];
+    """
+
+    def test_the_line_says_what_is_under_the_pointer_by_the_newest_answer(self):
+        """A title that was taken out of the log does not stay on the page."""
+        times = {text: said["time"] for text, said in self.seen["times"].items()}
+        before, then, title = self.seen["rests"]
+        self.assertEqual(before, f"{times['8:10']} to {times['8:20']}, LibreOffice Calc: "
+                                 "north-shelves-count.ods")
+        self.assertEqual((then, title), (f"{times['8:13']} to {times['8:17']}, left out",) * 2)
+
+    def test_a_key_passes_over_a_window_that_holds_no_full_second(self):
+        """Where there is no other one it leads nowhere. The two that show the chosen moment anew
+        have none on this row where another one has it."""
+        signs = ("Home", "End", "ArrowLeft", "ArrowRight", "Enter", " ")
+        for seen, stays in (("elsewhere", at("8:05")), ("here", at("12:05"))):
+            self.assertEqual(self.seen[seen], {sign: [True, stays] for sign in signs}, seen)
+
+    def test_a_click_on_it_chooses_the_moment_under_the_pointer(self):
+        """As where nothing is noted. The line names the window all the same."""
+        for says, chosen, moment in self.seen["clicks"]:
+            self.assertEqual(says, f"{self.its_times()}, left out")
+            self.assertAlmostEqual(chosen, math.floor(moment), delta=1)
+
+    def test_its_time_in_the_list_leads_nowhere(self):
+        self.assertEqual(self.seen["list"], [
+            [["left out 1 s, once", True, [self.its_times()]]], True, at("12:05")])
+
+    def its_times(self):
+        return " to ".join(self.seen["times"][text]["time"] for text in ("12:10", "12:10:01"))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WithoutALog(Noted):
     """A server that has no log of any computer, as every one is until a computer sends one."""
 
-    BEGIN = Noted.BEGIN
-    BUDGET = 300_000
+    BUDGET = 500_000
     STEPS = """
     await begun();
     await sleep(500);
@@ -849,15 +959,28 @@ class WithoutALog(Stretched):
                  byId("front-keys").hidden, shows(byId("unread")), shows(byId("in-front"))];
     pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
     seen.under = byId("under").textContent;
+    pointer(bar(LAPTOP), "pointerleave", 0);
+    /* The first log comes, with a recording. */
+    questioned();
+    await noted("laptop", [[at("8:10"), at("8:20"), "mail", "Mail", "Inbox"]]);
+    await sleep(60000);
+    seen.come = [[questioned().length, fronts().filter(Boolean).length]];
+    await record("9:40", "9:50");
+    await sleep(60000);
+    seen.come.push([questioned().length, fronts().filter(Boolean).length]);
     """
 
-    def test_it_is_asked_once_for_each_range_that_is_opened_and_nothing_is_shown_of_it(self):
+    def test_it_is_asked_whenever_the_bars_are_drawn_and_nothing_is_shown_of_it(self):
         self.assertEqual(len(self.seen["opened"]), 1)
         self.assertEqual(self.seen["stretches"][1], 100 * 60, "the bars were drawn anew meanwhile")
-        self.assertEqual(self.seen["meanwhile"], [])
+        self.assertEqual(self.seen["meanwhile"], self.seen["opened"] * 2)
         self.assertEqual([self.seen[name] for name in ("before", "last", "back", "later")], [1] * 4,
                          "another day, the last hours again, the view again, and an hour later")
         self.assertEqual(self.seen["page"], [0, True, False, False])
+
+    def test_the_first_log_is_shown_when_the_bars_are_drawn_anew(self):
+        """They are when the server has something new of the time that is shown."""
+        self.assertEqual(self.seen["come"], [[0, 0], [1, 1]])
 
     def test_a_chosen_stretch_has_no_list_and_is_not_asked_about_on_its_own(self):
         """One that goes on behind its day is asked about together with that day."""
