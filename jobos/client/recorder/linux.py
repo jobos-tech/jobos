@@ -114,10 +114,23 @@ has been read. The rest comes with the next read."""
 FIRST_PICTURE_SECONDS = 20
 """How long a feeder waits for the first bytes of its stream."""
 
-RESTORE_SECONDS = 2
-"""How long opening a session from a saved token may take. A token that still holds is honored
-at once; a portal that takes longer is showing its dialog, which nobody asked for. A screen that
-was dark has to be back for as long before a session is opened."""
+ANSWER_SECONDS = 120
+"""How long the desktop has for each of its answers while a session is opened from a saved token.
+GNOME's portal deletes the token when it is given it, and gives the next one with its last answer.
+So whoever ends the request in between has lost the permission. The answer comes within half a
+second, and on a busy computer it can take many. Where the token does not hold any more the desktop
+shows its dialog, and the person can answer that in this time."""
+
+ASKS_SECONDS = 10
+"""After how long without an answer the desktop is taken to be asking the person."""
+
+AGAIN_SECONDS, MOST_AGAIN_SECONDS = 5, 900
+"""How long after an opening from the saved token that came to nothing, although no person refused
+it, the next one is tried: twice as long after each further one, and no longer than the second. An
+unlock and the end of a pause try it at once."""
+
+LIGHT_SECONDS = 2
+"""How long a screen that was dark has to be back before a session is opened."""
 
 DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
@@ -472,7 +485,11 @@ class Capture:
         # found to explain it.
         self.closed_at = 0.0
         self.why = ""
-        self.waiting = False    # whether the holder waits for a dark screen to come back
+        self.waiting = ""       # what the holder waits for: "dark" is a dark screen to come back,
+        #                         "answer" that of a desktop which has been given the saved token
+        self.waits_since = 0.0  # monotonic time at which it began to be the latter
+        self.failures = 0       # how many openings from the saved token came to nothing in a row
+        self.again_at = 0.0     # monotonic time from which the next one is tried
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
@@ -481,8 +498,8 @@ class Capture:
         self._holder_python = None  # the interpreter that runs it, once it has been looked for
         self.socket = None      # where the holder gives out PipeWire connections
         self.asking = ""        # the request whose dialog is open
-        # A restart must not try a token again that last time needed the dialog, so the answers
-        # are taken over from the previous run. X11's "not_needed" says nothing about a token.
+        # A restart must not ask again where the person has said no, so the answers are taken over
+        # from the previous run. X11's "not_needed" says nothing about a token.
         before = _read(self.status)
         self.consent = before.get("consent", "unknown")
         if self.consent == "not_needed":
@@ -548,6 +565,7 @@ class Capture:
             self.env = {}
             self.error = ""
             self.open_failed = False
+            self.failures, self.again_at = 0, 0.0
         # During the first passes after a login the service manager may not know the display
         # yet, and on Wayland it can know an X display before the compositor's own.
         if sid and (not self.env or self.wayland and not self.env.get("WAYLAND_DISPLAY")):
@@ -696,7 +714,7 @@ class Capture:
             self.holder = None
             self.socket.unlink(missing_ok=True)
         self.asking = ""
-        self.waiting = False
+        self.waiting = ""
         self.portal = "closed"
         return said
 
@@ -750,8 +768,9 @@ class Capture:
         except ValueError:
             self._failed("the portal holder gave no answer", self.asking)
             return
-        self.waiting = "waiting" in answer
+        self.waiting = answer.get("waiting", "")
         if self.waiting:
+            self.waits_since = time.monotonic()
             # How the opening went comes after the wait, and may have been said since.
             self._answer()
             return
@@ -771,8 +790,25 @@ class Capture:
             self.portal = "open"
             self.error = ""
             self.open_failed = False
+            self.failures = 0
         else:
             self.close()
+            self.open_failed = True
+            self.again_at = time.monotonic() + min(AGAIN_SECONDS * 2 ** self.failures,
+                                                   MOST_AGAIN_SECONDS)
+            self.failures += 1
+
+    def _has_the_token(self) -> bool:
+        """Whether the desktop has been given the saved token and has not answered yet. The holder
+        is left alone then, whatever recording is allowed: with it the permission would be lost."""
+        if self.holder and self.portal != "open" and not self.asking:
+            self._answer()
+        return self.holder is not None and self.waiting == "answer"
+
+    def _asks(self) -> bool:
+        """Whether the desktop is likely to be showing its dialog."""
+        return bool(self.asking) or (self.waiting == "answer" and
+                                     time.monotonic() - self.waits_since >= ASKS_SECONDS)
 
     def _outside_close(self, why: str) -> None:
         """The desktop ended the share, and `why` is what the holder found to explain it:
@@ -804,7 +840,9 @@ class Capture:
         if self.asking and self.asking != request:
             # The request was withdrawn or replaced while its dialog was open.
             self.close()
-        if self.holder and not wanted and not self.asking:
+        if not wanted:
+            self.failures, self.again_at = 0, 0.0
+        if self.holder and not wanted and not self.asking and not self._has_the_token():
             ended = [answer for answer in self.close() if answer.get("closed")]
             # The person can have ended the share a moment before a pause that ends by itself, as
             # that of a deletion does, or one for a time. Unheard, the share would be opened again
@@ -812,7 +850,7 @@ class Capture:
             # `_closed_by_whom` looks.
             if ended and self.gate == "paused" and not self.locked:
                 self._outside_close(ended[0].get("why", ""))
-        if self.waiting and request:
+        if self.waiting == "dark" and request:
             # Somebody asks for the dialog and is at the screen, so it is not waited for.
             self.close()
         pending = self.holder
@@ -835,12 +873,12 @@ class Capture:
             # starts it, and a portal started before the desktop has set XDG_CURRENT_DESKTOP
             # offers no screen sharing to any program until the next login.
             return
-        elif wanted and self.consent not in ("needed", "denied"):
-            if self.token.is_file():
-                self._start("")
-            else:
+        elif wanted and self.consent != "denied":
+            if not self.token.is_file():
                 # A first share needs a person, and the dialog is shown only on request.
                 self.consent = "needed"
+            elif time.monotonic() >= self.again_at:
+                self._start("")
 
     def signal(self, desktop_signal) -> str:
         """One pass: the name of the display to record, or "" while recording is not allowed.
@@ -876,9 +914,9 @@ class Capture:
             if self.gate == "recording" and self.closed_at:
                 self.gate = "share_ended"
             elif self.gate == "recording" and self.portal != "open":
-                if self.waiting:
+                if self.waiting == "dark":
                     self.gate = "dark"
-                elif self.holder and not self.asking and not self.open_failed:
+                elif self.holder and not self._asks() and not self.open_failed:
                     self.gate = "opening"
                 else:
                     self.gate = ("consent_needed" if self.env.get("WAYLAND_DISPLAY")
@@ -934,12 +972,14 @@ class Capture:
             seat              whether the session is a login on a seat; None without a session
             consent           "not_needed" on X11; else "unknown", "needed", "granted", "denied"
             consent_request   the id of the last request for the dialog that was answered
-            portal            "closed", "open" or "error"
+            portal            "closed", "open", "error", or "asks" while the desktop does not
+                              answer, most likely because it shows its dialog
             last_picture_at   when the newest video segment that holds anything was written to
             gate              "recording", or why not: "unbound" (this computer is not paired),
                               "no_session", "paused", "locked", "share_ended", "dark" (the
                               screen is off, and the share is opened again when it is back),
-                              "opening" (the share is being opened from the saved token),
+                              "opening" (the share is being opened from the saved token, for a
+                              few seconds),
                               "consent_needed" (a person has to allow the share, or its last
                               opening failed, as `error` says; the word then stays until an
                               opening succeeds)
@@ -961,7 +1001,8 @@ class Capture:
         seat = None if kind == "none" else not self.session[0].startswith(OWN_DISPLAY)
         return {"session_type": kind, "seat": seat,
                 "consent": "not_needed" if kind == "x11" else self.consent,
-                "consent_request": self.answered, "portal": self.portal,
+                "consent_request": self.answered,
+                "portal": "asks" if self._asks() else self.portal,
                 "last_picture_at": self.last_picture, "gate": self.gate,
                 "share_ended": bool(self.closed_at),
                 **(shared.read(self.front / SCREENS) if kind == "x11" else {}),
@@ -1007,9 +1048,10 @@ end no share, as when a second monitor is plugged in, and none of those may excu
 the person makes soon after."""
 
 LAST_LOOK_SECONDS = 2
-"""How long a holder that is told to stop may still look for what explains the end of its session.
-A look takes a second, and another one where a witness does not answer. The supervisor kills a
-holder that has not ended after three (`Capture.close`)."""
+"""How long a holder that is told to stop may still look for what explains the end of its session,
+or wait for a desktop that has been given the saved token. A look takes a second, and another one
+where a witness does not answer. The supervisor kills a holder that has not ended after three
+(`Capture.close`)."""
 
 
 class Portal:
@@ -1032,7 +1074,9 @@ class Portal:
                                    "org.freedesktop.portal.ScreenCast")
         self.counter = 0
         self.session = None
-        self.deadline = None    # monotonic time by which `open` must have its answers
+        self.patience = None    # how many seconds the desktop has for each answer to `open`
+        self.keeps = None       # the source by which SIGTERM waits for an answer (`_keep`)
+        self.stopping = False   # whether SIGTERM has come meanwhile
         self.why = ""           # what explains that the desktop ended the last session
         self.running = None     # the main loop that runs, or ran last
         self.interrupted = False
@@ -1068,8 +1112,9 @@ class Portal:
     def _call(self, method, *arguments, **options):
         """Call a portal method and wait for its response; return the results.
 
-        Raises TimeoutError when `deadline` passes first, after withdrawing the request, and
-        PermissionError when the person or the portal refuses.
+        Raises PermissionError when the person refuses, which every portal tells with code 1, and
+        TimeoutError when it comes to nothing although nobody has: the desktop has another code, it
+        ends the session, or `patience` runs out. The request is withdrawn then.
         """
         self.counter += 1
         token = f"jobos{os.getpid()}n{self.counter}"
@@ -1086,24 +1131,34 @@ class Portal:
             answer["error"] = error
             loop.quit()
 
+        def closed(*_):
+            # What the person has said comes before this, or with it.
+            self.glib.timeout_add(1000, loop.quit)
+
+        def late():
+            nonlocal timer
+            timer = None        # it is gone by itself
+            loop.quit()
+
         # The path of the request follows from the token, so the signal can be awaited before
         # the call is made: a restore may answer at once.
-        match = self.bus.add_signal_receiver(response, signal_name="Response",
-                                             dbus_interface=REQUEST, bus_name=BUS, path=path)
+        matches = [self.bus.add_signal_receiver(whom, signal_name=name, dbus_interface=interface,
+                                                bus_name=BUS, path=where)
+                   for whom, name, interface, where in (
+                       (closed, "Closed", SESSION, self.session),
+                       (response, "Response", REQUEST, path)) if where]
         timer = None
         try:
-            if self.deadline is not None:
-                left = int(1000 * (self.deadline - time.monotonic()))
-                if left <= 0:
-                    raise TimeoutError
-                timer = self.glib.timeout_add(left, loop.quit)
+            if self.patience is not None:
+                timer = self.glib.timeout_add(1000 * self.patience, late)
+            # Without `timeout` the binding gives up after 25 seconds, and the portal goes on.
             method(*arguments, self.dbus.Dictionary(options, signature="sv"),
-                   reply_handler=lambda handle: None, error_handler=failed)
+                   reply_handler=lambda handle: None, error_handler=failed, timeout=ANSWER_SECONDS)
             self._run(loop)
         finally:
-            match.remove()
-            # A timer that has fired is gone already.
-            if timer and answer:
+            for match in matches:
+                match.remove()
+            if timer:
                 self.glib.source_remove(timer)
         if not answer:
             # Closing the request takes the dialog off the screen.
@@ -1112,17 +1167,34 @@ class Portal:
         if "error" in answer:
             raise answer["error"]
         if answer["code"]:
-            raise PermissionError
+            raise PermissionError if answer["code"] == 1 else TimeoutError
         return answer["results"]
+
+    def _keep(self) -> None:
+        """From here on the desktop has the saved token, and nobody has the next one yet. A holder
+        that is told to stop now waits for it, as long as the supervisor lets a holder wait."""
+        def stop():
+            self.stopping = True
+            self.glib.timeout_add(1000 * LAST_LOOK_SECONDS, lambda: self.running.quit())
+            return True
+        self.keeps = self.on_signal(self.glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+
+    def let_go(self) -> bool:
+        """The next token is saved, or there is none. Returns whether the holder has to stop."""
+        if self.keeps:
+            self.glib.source_remove(self.keeps)
+            self.keeps = None
+        return self.stopping
 
     def open(self, token: str, interactive: bool) -> tuple[int, str]:
         """Open a session on one monitor; return the stream's PipeWire node and a new restore
         token, "" if the portal gave none.
 
-        With `interactive` the person has as long as they like. Without it the whole opening
-        has `RESTORE_SECONDS`.
+        With `interactive` the person has as long as they like. Without it the desktop has
+        `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on, and
+        the supervisor hears of that first: whoever ends the holder then loses the permission.
         """
-        self.deadline = None if interactive else time.monotonic() + RESTORE_SECONDS
+        self.patience = None if interactive else ANSWER_SECONDS
         dbus = self.dbus
         created = self._call(self.cast.CreateSession,
                              session_handle_token=f"jobos{os.getpid()}s{self.counter}")
@@ -1131,7 +1203,11 @@ class Portal:
         # permission that lasts until the person takes it back (persist mode 2).
         options = {"types": dbus.UInt32(1), "multiple": False,
                    "cursor_mode": dbus.UInt32(2), "persist_mode": dbus.UInt32(2)}
+        if not interactive and self.dark():
+            raise TimeoutError      # since `wait_for_light`, while a busy desktop took its time
         if token:
+            print(json.dumps({"waiting": "answer"}), flush=True)
+            self._keep()
             options["restore_token"] = token
         self._call(self.cast.SelectSources, self.session, **options)
         started = self._call(self.cast.Start, self.session, "")
@@ -1291,7 +1367,7 @@ class Portal:
 
 def wait_for_light(portal) -> None:
     """Return when a session can be opened from the saved token: at once where nobody says that
-    the screen is dark, and otherwise when it has been back for `RESTORE_SECONDS`.
+    the screen is dark, and otherwise when it has been back for `LIGHT_SECONDS`.
 
     The supervisor is told once that the holder waits. It ends a holder that is to wait no
     longer.
@@ -1300,7 +1376,7 @@ def wait_for_light(portal) -> None:
         return
     print(json.dumps({"waiting": "dark"}), flush=True)
     back = None     # since when nobody has said that the screen is dark
-    while back is None or time.monotonic() < back + RESTORE_SECONDS:
+    while back is None or time.monotonic() < back + LIGHT_SECONDS:
         portal.rest(1)
         back = None if portal.dark() else back or time.monotonic()
 
@@ -1314,6 +1390,9 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
     good for one use: the next opening needs the one this opening returned.
 
     Only the dialog is asked for while the screen is dark: whoever wants it is at the screen.
+
+    An opening that comes to nothing although no person has refused it is answered with "needed".
+    The supervisor tries again later, with the token that is saved.
     """
     refusals = 0
     while True:
@@ -1327,11 +1406,14 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 # A desktop whose screen has gone dark since the last look refuses as well, and
                 # that is no person's refusal.
                 refusals += 1
-                if interactive or refusals == DARK_TRIES or not portal.dark():
+                if (interactive or portal.stopping or refusals == DARK_TRIES
+                        or not portal.dark()):
                     raise
                 continue
             if replacement:
                 files.write_atomic(token_path, replacement, private=True)
+            if portal.let_go():
+                return
             print(json.dumps({"consent": "granted"}), flush=True)
             outcome = portal.serve(server, node)
             if outcome == "closed":
@@ -1341,12 +1423,14 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             # The person granted this share once; its replacement must not ask again.
             interactive = False
         except TimeoutError:
-            print(json.dumps({"consent": "needed"}), flush=True)
+            if not portal.stopping:
+                print(json.dumps({"consent": "needed"}), flush=True)
             return
         except PermissionError:
             print(json.dumps({"consent": "denied"}), flush=True)
             return
         finally:
+            portal.let_go()
             portal.close()
 
 

@@ -156,7 +156,7 @@ the menu of the icon, or run `jobos client autostart on`.
 ```
 
 Where macOS or your desktop lets JobOS record the screen no more, it comes after one minute, because
-that ends only once you allow it again.
+as a rule that ends only once you allow it again.
 
 It says since when, why, and what you can do. JobOS goes by the recordings on this computer: they
 grow every second while it records, also while the screen stands still and nobody speaks. So it

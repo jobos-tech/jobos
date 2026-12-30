@@ -40,7 +40,7 @@ GAP_SECONDS = 300
 
 LOST_SECONDS = 60
 """The same where the system lets JobOS record the screen no more, although it has recorded before.
-Nobody but the person ends that, so more patience would only make the gap longer."""
+As a rule nobody but the person ends that, so more patience would only make the gap longer."""
 
 HOUR = 3600
 """After how long a pause without an end counts as forgotten, and how far apart two words of the

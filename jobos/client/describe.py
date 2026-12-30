@@ -63,6 +63,11 @@ _LOCKED_AND_NOT_ALLOWED = (
 which the recorder reports behind a lock too. macOS's questions stand behind the lock, so whoever
 is away from the Mac, as an agent over SSH is, would hear of the lock alone and wait for it."""
 
+ASKS = ("The recorder runs and waits for the desktop's answer. If it asks which screen to share, "
+        "choose the screen there and allow it.")
+"""What is said while the desktop does not answer an opening of its share. Most likely its dialog is
+on the screen. A busy computer can take as long without one."""
+
 LIST = "the list of what you asked to be deleted"
 """What the file of the deletions is called to a person."""
 
@@ -390,7 +395,9 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
             f"Nothing is recorded until the disk has {size(lack.again)} free.")
     if gate == "consent_needed":
         missing = ("macOS does not let JobOS record the screen" if system == "darwin"
-                   else "The desktop has not been allowed to share the screen")
+                   else "JobOS waits for the desktop. If it asks which screen to share, allow it"
+                   if capture.get("portal") == "asks" else
+                   "The desktop has not been allowed to share the screen")
         return "cannot", f"{missing}. Nothing is recorded."
     if gate == "paused":
         return "paused", _not_taken_up("end of the pause")
@@ -484,6 +491,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
                     "yet."]
         else:
             said = ["The recorder is recording the screen and the sound.", *left_out]
+    elif gate == "consent_needed" and capture.get("portal") == "asks":
+        said = [ASKS]
     elif gate == "consent_needed":
         missing = ("macOS does not let it record the screen" if system == "darwin"
                    else "the desktop has not been allowed to share the screen")

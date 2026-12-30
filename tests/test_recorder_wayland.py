@@ -118,6 +118,8 @@ class World:
         # How the portal refuses a share in the dark, by the exception that the holder makes of
         # it. GNOME's never answers.
         self.refusal = TimeoutError
+        self.takes = {}         # how many seconds the portal takes for an answer: call -> seconds
+        self.dialog = {}        # the options of the last request to `Start`
 
     # -- GLib
 
@@ -258,26 +260,27 @@ class Portal:
     def __init__(self, world, path):
         self.world, self.path = world, path
 
-    def _respond(self, options, code=0, **results):
+    def _respond(self, call, options, code=0, **results):
         path = f"{linux.DESKTOP}/request/1_23/{options['handle_token']}"
-        self.world.later(0.01, self.world.emit, linux.BUS, path, linux.REQUEST, "Response",
-                         code, results)
+        self.world.later(self.world.takes.get(call, 0.01), self.world.emit, linux.BUS, path,
+                         linux.REQUEST, "Response", code, results)
 
-    def CreateSession(self, options, reply_handler, error_handler):
+    def CreateSession(self, options, reply_handler, error_handler, timeout):
         self.world.requested.append(self.world.seconds)
-        self._respond(options, session_handle="/session")
+        self._respond("CreateSession", options, session_handle="/session")
 
-    def SelectSources(self, _session, options, reply_handler, error_handler):
+    def SelectSources(self, _session, options, reply_handler, error_handler, timeout):
         self.world.requested.append(self.world.seconds)
-        self._respond(options)
+        self._respond("SelectSources", options)
 
-    def Start(self, _session, _parent, options, reply_handler, error_handler):
+    def Start(self, _session, _parent, options, reply_handler, error_handler, timeout):
         self.world.requested.append(self.world.seconds)
+        self.world.dialog = options
         if not self.world.dark:
             self.world.opened.append(round(self.world.seconds + 0.01, 6))
-            self._respond(options, streams=[(46, {})], restore_token="next")
+            self._respond("Start", options, streams=[(46, {})], restore_token="next")
         elif self.world.refusal is PermissionError:
-            self._respond(options, code=2)
+            self._respond("Start", options, code=1)
         elif self.world.refusal is World.DBusException:
             self.world.later(0.01, error_handler,
                              World.DBusException("Session creation inhibited"))
@@ -287,16 +290,20 @@ class Portal:
 
 
 class Said(io.TextIOBase):
-    """What a holder writes to its standard output, with the second of each line."""
+    """What a holder writes to its standard output, with the second of each line. At which seconds
+    it said that the desktop is given the saved token is in `given` alone."""
 
     def __init__(self, world):
-        self.world, self.text, self.lines = world, "", []
+        self.world, self.text, self.lines, self.given = world, "", [], []
 
     def write(self, text):
         self.text += text
         while "\n" in self.text:
             line, self.text = self.text.split("\n", 1)
-            self.lines.append((self.world.seconds, json.loads(line)))
+            if json.loads(line) == stand_ins.GIVEN:
+                self.given.append(self.world.seconds)
+            else:
+                self.lines.append((self.world.seconds, json.loads(line)))
         return len(text)
 
 
@@ -316,7 +323,7 @@ class Holding(unittest.TestCase):
         """The holder until it ends by itself: what it wrote, as `[(seconds, answer), ...]`. By
         then it listens to nothing any more but an interrupt."""
         said = Said(self.world)
-        self.said = said.lines
+        self.said, self.given = said.lines, said.given
         with mock.patch.object(time, "monotonic", lambda: self.world.now), redirect_stdout(said):
             linux.hold(linux.Portal(self.world, self.world), self.server, self.token,
                        interactive)
@@ -541,7 +548,7 @@ class DarkScreens(Holding):
 
     def test_a_share_is_asked_for_at_once_where_the_screen_is_on(self):
         self.assertEqual(self.restore(), [(0.03, self.GRANTED)])
-        self.assertEqual(self.questions(), [0])
+        self.assertEqual(self.questions(), [0, 0.01])       # and before the token is given
 
     def test_a_dark_screen_is_waited_for_and_the_share_opened_two_seconds_after_it(self):
         """The portal is asked for nothing before that. With a request that GNOME refuses the
@@ -549,8 +556,8 @@ class DarkScreens(Holding):
         self.dark((0, 5.5))
         self.assertEqual(self.restore(), [(0, self.WAITING), (8.03, self.GRANTED)])
         self.assertEqual(self.world.requested, [8, 8.01, 8.02])
-        # Every second, from the start until the moment before the request.
-        self.assertEqual(self.questions(), [0, 1, 2, 3, 4, 5, 6, 7, 8])
+        # Every second, from the start until the moment before the request, and once in it.
+        self.assertEqual(self.questions(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 8.01])
 
     def test_a_screen_that_goes_dark_again_in_those_two_seconds_is_waited_for_anew(self):
         self.dark((0, 3.5), (5.5, 7.5))
@@ -563,8 +570,8 @@ class DarkScreens(Holding):
         said = self.restore()
         # Each round of questions takes the second in which this one does not answer. The rounds
         # begin at 0, 2, 4 and 6, and the one of 6 hears at 7 that nobody says dark any more.
-        self.assertEqual(self.questions(), [0, 2, 4, 6, 8])
-        self.assertEqual(said, [(1, self.WAITING), (9.03, self.GRANTED)])
+        self.assertEqual(self.questions(), [0, 2, 4, 6, 8, 9.01])
+        self.assertEqual(said, [(1, self.WAITING), (10.03, self.GRANTED)])
 
     def test_a_holder_that_is_told_to_stop_while_it_waits_has_asked_for_nothing(self):
         self.dark((0, 100))
@@ -577,8 +584,7 @@ class DarkScreens(Holding):
         """Somebody who asked for the dialog is at the screen."""
         self.dark((0, 100))
         self.world.at(5, self.world.signal, signal.SIGTERM)
-        with self.assertRaises(Killed):
-            self.hold(interactive=True)
+        self.hold(interactive=True)
         self.assertEqual(self.world.requested, [0, 0.01, 0.02])
         self.assertEqual((self.world.asked, self.said), ([], []))
 
@@ -596,13 +602,13 @@ class DarkScreens(Holding):
 
     def test_a_share_refused_as_the_screen_went_dark_is_asked_for_again(self):
         """The screen is on when the holder looks and dark before it has asked for all."""
-        for refusal, at in ((TimeoutError, 2.0), (PermissionError, 0.03),
+        for refusal, at in ((TimeoutError, 120.02), (PermissionError, 0.03),
                             (World.DBusException, 0.03)):
             with self.subTest(refusal):
                 self.setUp()
                 self.world.refusal = refusal
                 self.dark((0.015, at + 3.5))
-                self.assertEqual(self.restore(), [(at, self.WAITING),
+                self.assertEqual(self.restore(until=150), [(at, self.WAITING),
                                                   (round(at + 6.03, 2), self.GRANTED)])
                 self.assertEqual(len(self.world.requested), 6)
 
@@ -617,16 +623,16 @@ class DarkScreens(Holding):
                 # It is dark again in the middle of each of the three requests.
                 opens, nights = 0.0, []
                 for _ in range(3):
-                    refused = opens + (1.999 if refusal is TimeoutError else 0.03)
+                    refused = opens + (120.02 if refusal is TimeoutError else 0.03)
                     nights.append((opens + 0.015, refused + 1.5))
                     opens = refused + 4
                 self.dark(*nights)
                 if answer is None:
                     # It ends the program, which says it to the supervisor.
                     with self.assertRaisesRegex(World.DBusException, "inhibited"):
-                        self.restore(until=60)
+                        self.restore(until=600)
                 else:
-                    self.restore(until=60)
+                    self.restore(until=600)
                 said = [line for _, line in self.said]
                 self.assertEqual(said, [self.WAITING] * 2 + (answer or []))
                 self.assertEqual(len(self.world.requested), 9)
@@ -635,8 +641,8 @@ class DarkScreens(Holding):
     def test_a_refusal_with_the_screen_on_again_is_answered_at_once(self):
         """The holder of a portal that wants its dialog, which nobody asked for."""
         self.dark((0.015, 1))
-        self.assertEqual(self.restore(), [(2, {"consent": "needed"})])
-        self.assertEqual(self.questions(), [0, 2])
+        self.assertEqual(self.restore(until=150), [(120.02, {"consent": "needed"})])
+        self.assertEqual(self.questions(), [0, 0.01, 120.02])
 
     def test_a_person_who_cancels_the_dialog_is_not_asked_again_for_a_dark_screen(self):
         self.world.refusal = PermissionError
@@ -796,7 +802,7 @@ class DarkScreenProgram(unittest.TestCase):
         self.dark.unlink()
         back = time.monotonic()
         self.assertEqual(self.says(holder), {"consent": "granted"})
-        self.assertGreaterEqual(time.monotonic() - back, linux.RESTORE_SECONDS)
+        self.assertGreaterEqual(time.monotonic() - back, linux.LIGHT_SECONDS)
         holder.send_signal(signal.SIGTERM)
         said, complaints = holder.communicate(timeout=60)
         self.assertEqual((said, complaints), (b"", b""))
@@ -1126,18 +1132,17 @@ class Openings(Passes):
         self.assertEqual(holder.args[-1], "ask")
 
     def test_an_opening_that_does_not_end_is_one_until_its_time_has_run_out(self):
-        for _ in range(4):
-            self.assertEqual(self.tick()["gate"], "opening")
         for answer in ("needed", "denied"):
             with self.subTest(answer):
-                self.assertEqual(self.tick()["gate"], "opening")
+                for _ in range(4):
+                    self.assertEqual(self.tick()["gate"], "opening")
                 self.capture.holder.say(consent=answer)
                 for _ in range(2):
                     self.assertEqual(self.tick()["gate"], "consent_needed")
                 self.assertEqual(len(self.holders), 1)
-                # As a recorder that starts without that answer.
-                self.capture.consent = "unknown"
                 self.holders.clear()
+                self.capture, self.writers = stand_ins.recorder_of(self.cfg)
+                self.addCleanup(self.capture.close)
 
     def test_an_opening_that_fails_needs_a_person_and_is_tried_again(self):
         for before, fail, error in (

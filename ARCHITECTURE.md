@@ -896,8 +896,21 @@ which explains an end up to two seconds after the change. Where one of these exp
 logind has the session locked, idle or over, the recorder opens the share again from the permission
 that the portal saved, without the dialog. Where none does, the end counts as `jobos client pause`.
 The same becomes of a share on another desktop that ends it by itself and answers none of these
-questions. While the screen is dark the holder asks for no share: GNOME refuses one then, and the
+questions. While the screen is dark the holder asks for no share: GNOME casts nothing then, and the
 saved permission is lost with the request.
+
+A portal deletes a saved permission as soon as it is given it for a new session, and gives the next
+one with the answer that opens the session. Whoever ends the request in between has lost the
+permission. A busy computer can take many seconds for that answer, as at an unlock while a call is
+being written down, so the holder waits two minutes for each one. Right before it gives the
+permission away it looks once more whether the screen is dark, and tells the recorder, which leaves
+it alone from then on, also through a lock and a pause. A holder that is told to stop at that time
+waits two seconds more. Where GNOME shows its dialog, because the permission does not hold any more
+or a lock came in between, the dialog stays for the person, and after ten seconds without an answer
+the status says that the desktop may be asking. A refusal by the person, which every portal tells
+with the code 1, is final. An opening that came to nothing in any other way is tried again with the
+saved permission: after five seconds, after twice as long each further time up to a quarter of an
+hour, and at once when the screen is unlocked, a pause ends or the recorder starts.
 
 macOS gives the permission to record to the application that it holds responsible for a program. For
 all that is started in a terminal, that is the terminal. An application that macOS opens or that

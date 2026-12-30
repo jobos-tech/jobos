@@ -29,6 +29,9 @@ from jobos import files, ring
 from jobos.client import recorder
 from jobos.client.recorder import linux, supervisor
 
+GIVEN = {"waiting": "answer"}
+"""What a holder says before it gives the desktop the saved token."""
+
 linux_only = unittest.skipUnless(
     sys.platform == "linux", "capture on Linux is put to work on Linux only")
 needs_ffmpeg = unittest.skipUnless(
@@ -760,13 +763,13 @@ class Recording(Desktop):
             self.capture.signal(self.desktop_signal)
         self.assertEqual(looks, [900, 930])
 
-    def test_a_token_that_needs_the_dialog_is_tried_once_even_across_a_restart(self):
+    def test_a_person_who_says_no_is_not_asked_again_even_after_a_restart(self):
         self.wayland()
         self.capture.token.write_text("expired")
         self.tick()
         self.assertEqual(self.capture.holder.args[-1], "restore")
-        status = self.answer(consent="needed")
-        self.assertEqual((status["gate"], status["consent"]), ("consent_needed", "needed"))
+        status = self.answer(consent="denied")
+        self.assertEqual((status["gate"], status["consent"]), ("consent_needed", "denied"))
         self.tick()
         self.start_recorder()
         self.tick()
@@ -1095,7 +1098,8 @@ class PortalSession(Desktop):
         said = io.StringIO()
         with redirect_stdout(said):
             result = holder()
-        return result, [json.loads(line) for line in said.getvalue().splitlines()]
+        said = [json.loads(line) for line in said.getvalue().splitlines()]
+        return result, [line for line in said if line != GIVEN]
 
     def hold(self, *events, interactive=False):
         return self.happening(events, lambda: linux.hold(
@@ -1139,11 +1143,12 @@ class PortalSession(Desktop):
                 (options["types"], options["cursor_mode"], options["persist_mode"]), (1, 2, 2))
             self.assertIs(options["multiple"], False)
 
-    def test_a_restore_that_wants_the_dialog_is_withdrawn_after_two_seconds(self):
-        with mock.patch.object(time, "monotonic", return_value=50):
-            said = self.hold(*self.opening("unused")[:2], "timeout")
+    def test_a_restore_whose_dialog_nobody_answers_is_withdrawn_after_two_minutes(self):
+        said = self.hold(*self.opening("unused")[:2], "timeout")
         self.assertEqual(said, [{"consent": "needed"}])
-        self.assertEqual(self.glib.timeout_add.call_args.args[0], 2000)
+        self.assertEqual({call.args[0] for call in self.glib.timeout_add.call_args_list}, {120000})
+        # The binding has a time of its own for a call, which would be shorter.
+        self.assertEqual(self.cast.Start.call_args.kwargs["timeout"], 120)
         # Each call had its timer. Those of the two that were answered are taken back; the
         # one that fired is gone by itself.
         self.assertEqual(self.glib.timeout_add.call_count, 3)
@@ -1599,7 +1604,7 @@ class Interface:
         return Remote()
 
     def __getattr__(self, method):
-        def call(*arguments, reply_handler=None, error_handler=None):
+        def call(*arguments, reply_handler=None, error_handler=None, timeout=None):
             asks = os.environ.get("PORTAL_ASKS")
             if asks:
                 Path(asks).touch()
@@ -1655,10 +1660,13 @@ class HolderProgram(unittest.TestCase):
 
     def serving(self):
         """A holder that has opened its session and serves it."""
+        saved = (self.root / "portal-token").exists()
         holder = self.holder(PORTAL, python=self.with_glib())
-        ready = select.select([holder.stdout], [], [], 20)[0]
-        said = holder.stdout.readline() if ready else b""
-        if said != b'{"consent": "granted"}\n':
+        for expected in (*[GIVEN] * saved, {"consent": "granted"}):
+            ready = select.select([holder.stdout], [], [], 20)[0]
+            said = holder.stdout.readline() if ready else b""
+            if said == json.dumps(expected).encode() + b"\n":
+                continue
             holder.kill()
             self.fail(f"the holder does not serve: {said!r} {holder.stderr.read()!r}")
         # It says so before it serves. A feeder that got its connection was served from
