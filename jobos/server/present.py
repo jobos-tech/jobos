@@ -5,7 +5,8 @@ after that. So what is on a screen now would reach an agent after five to ten mi
 agent that is asked about the last minutes, or for the screen as it is now, sends this request first
 and reads the records after it, as it always does:
 
-    POST /v1/owner/jobs/<job>/now    {"wait": 30, "for": "words", "clients": null}
+    POST /v1/owner/jobs/<job>/now
+    {"wait": 30, "for": "words", "clients": null, "from": 1773483150}
 
     {"now": 1773483450.7, "computers": [
         {"client": "c_5f3a...", "up_to": 1773483449, "why": null},
@@ -16,6 +17,11 @@ Then it waits until what was recorded up to the request has arrived (`picture`),
 go at its words has been made as well (`words`), for `wait` seconds at the most. It can do that on
 its own computer alone, where the recorder of the same account and the same home records for the job
 (`Present._own`). No other computer is asked for anything.
+
+`from` is the moment from which on the words are asked for. The words of a film that has nothing of
+the time since then are not waited for, are not read before others for this request, and do not put
+`up_to` back. It is `BACK` seconds ago where the request does not say it, as the tools from before
+do not, and where it says an earlier one.
 
 `computers` has the pairings of the job that are in force, or those of them that `clients` names.
 Where the server's own is none of these, nothing is asked for. `up_to` is the moment up to which the
@@ -70,7 +76,8 @@ LOOK = 0.25
 """Seconds between two looks at the records while a request waits."""
 
 BACK = 15 * 60
-"""How many seconds back the words are waited for. For a longer time no tool asks this."""
+"""How many seconds back the words are waited for at the most. No tool asks this for a longer
+time."""
 
 _ADDRESS = re.compile("/v1/owner/jobs/([^/]+)/now")
 
@@ -97,19 +104,20 @@ class Present:
         if own is not None and self._against(own, PICTURE) is None:
             self._request(own)
 
-    def told(self, job: str, what: str, wait: float,
-             clients: Collection[str] | None = None) -> dict:
+    def told(self, job: str, what: str, wait: float, clients: Collection[str] | None = None,
+             since: float | None = None) -> dict:
         """The answer to a request of a tool. `what` is `PICTURE` or `WORDS`, and `wait` is for how
         many seconds it waits at the most. `clients` are the pairings that it asks about, None for
-        all."""
-        own, said = self._own(job), {}
+        all, and `since` is the moment from which on it asks for words, None for `BACK`."""
+        own, said, since = self._own(job), {}, self._from(since)
         for client in self._store.clients():
             if (client.job == job and client.revoked_at is None and client.left_at is None
                     and (clients is None or client.id in clients)):
                 said[client.id] = {} if client.id == own else {
-                    "up_to": self._up_to(self._lately(client.id), what), "why": ELSEWHERE}
+                    "up_to": self._up_to(self._lately(client.id), what, since),
+                    "why": ELSEWHERE}
         if own in said:     # last, because the server can end while this waits
-            up_to, why = self._waited(own, what, wait)
+            up_to, why = self._waited(own, what, wait, since)
             said[own] = {"up_to": up_to, "why": why}
         return {"now": self._store.clock(),
                 "computers": [{"client": client, **one} for client, one in said.items()]}
@@ -168,7 +176,8 @@ class Present:
                                                 supervisor.QUESTION)
             return self._asked[2]
 
-    def _waited(self, own: str, what: str, wait: float) -> tuple[int | None, str | None]:
+    def _waited(self, own: str, what: str, wait: float,
+                since: float) -> tuple[int | None, str | None]:
         """Have what was recorded up to now closed, and wait until it is there. Returns `up_to` and
         `why`. As soon as nothing is recorded any more, nothing is waited for."""
         until, why, who = self._clock() + wait, self._against(own, what), object()
@@ -176,10 +185,10 @@ class Present:
         try:
             while True:
                 films = self._lately(own)
-                up_to = self._up_to(films, what)
+                up_to = self._up_to(films, what, since)
                 if why:
                     return up_to, why
-                unread = self._unread(films, asked) if what == WORDS else []
+                unread = self._unread(films, asked, since) if what == WORDS else []
                 if films and films[0]["end"] >= int(asked) and not unread:
                     return up_to, None
                 left = until - self._clock()
@@ -197,19 +206,23 @@ class Present:
     def _lately(self, client: str) -> list[dict]:
         return self._store.screen_text.lately(client)
 
-    @staticmethod
-    def _unread(films: list[dict], moment: float) -> list[dict]:
-        """Those of the films up to this moment, as far back as anybody asks this, that wait for the
-        first go at their words."""
-        return [one for one in films
-                if one["waits"] and moment - BACK < one["start"] <= moment]
+    def _from(self, since: float | None) -> float:
+        return max(since or 0, self._store.clock() - BACK)
 
-    def _up_to(self, films: list[dict], what: str) -> int | None:
+    @staticmethod
+    def _unread(films: list[dict], moment: float, since: float) -> list[dict]:
+        """Those of the films with anything between `since` and this moment that wait for the first
+        go at their words."""
+        return [one for one in films
+                if one["waits"] and one["end"] > since and one["start"] <= moment]
+
+    def _up_to(self, films: list[dict], what: str, since: float) -> int | None:
         """The moment up to which the pictures of a computer are there, or the words of them. Of
-        these nothing counts that lies behind a film which waits to be read."""
+        these nothing counts that lies behind a film which waits to be read, where that has anything
+        of the time after `since`."""
         now = self._store.clock()
         if what == WORDS:
-            unread = self._unread(films, now)
+            unread = self._unread(films, now, since)
             films = [one for one in films if not one["waits"]
                      and (not unread or one["start"] < unread[-1]["start"])]
         return int(min(now, films[0]["end"])) if films else None
@@ -224,10 +237,13 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         return None
     job, body = handler.service.store.job(match[1])["slug"], handler._json()
     what, wait, clients = body.get("for"), body.get("wait", 0), body.get("clients")
-    if (what not in (PICTURE, WORDS) or type(wait) not in (int, float) or not wait >= 0
-            or not isinstance(clients, list | None)):
+    since = body.get("from")
+    numbers = (wait,) if since is None else (wait, since)
+    if (what not in (PICTURE, WORDS) or not isinstance(clients, list | None)
+            or any(type(one) not in (int, float) or not one >= 0 for one in numbers)):
         raise Refused(400, "bad_request", f"`for` is `{PICTURE}` or `{WORDS}`, `wait` a number of "
-                                          "seconds from 0 on, and `clients` a list")
+                                          "seconds from 0 on, `clients` a list, and `from` a "
+                                          "moment in seconds since 1970")
     if what == PICTURE:
         job_settings.give_a_picture(handler.service.store, job)     # no agent is given one then
-    return 200, asked.told(job, what, min(wait, LONGEST), clients)
+    return 200, asked.told(job, what, min(wait, LONGEST), clients, since)

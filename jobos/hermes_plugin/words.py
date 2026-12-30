@@ -96,7 +96,7 @@ def activity(settings: dict, args: dict) -> dict:
     clients = [client["id"] for client in chosen] if chosen else None
     said = {}
     if args.get("minutes") and ends - begins <= tools.LATELY:
-        said = tools.up_to_now(server, tools.FOR_THE_WORDS, clients)
+        said = tools.up_to_now(server, tools.FOR_THE_WORDS, clients, begins)
     parts = [_about(app, server.about_job(
         "activity", start=_asked(first), end=_asked(last), offset=clock.offset(first) // 60,
         client=clients, app=app))

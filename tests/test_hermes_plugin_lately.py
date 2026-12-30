@@ -92,7 +92,8 @@ class WhatWasDone(Case):
     def test_a_few_minutes_are_sent_and_read_before_they_are_asked_for(self):
         for minutes in (1, 15, "15"):
             answer = self.activity(minutes=minutes)
-            self.assertEqual(self.sent, [(NOW, {"wait": 30, "for": "words", "clients": None})])
+            self.assertEqual(self.sent, [(NOW, {"wait": 30, "for": "words", "clients": None,
+                                                "from": T - 60 * int(minutes)})])
             self.assertEqual(self.paths(), ["now", "activity"])
             self.assertEqual((answer["from"], answer["to"], answer["now"], answer["text"]),
                              (local(T - 60 * int(minutes)), local(T), local(T + 5), TEXT))

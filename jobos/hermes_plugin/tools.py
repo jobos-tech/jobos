@@ -757,15 +757,21 @@ def screen(settings: dict, args: dict) -> dict:
     return answer
 
 
-def up_to_now(server: Server, what: str, clients: list[str] | None) -> dict:
+def up_to_now(server: Server, what: str, clients: list[str] | None,
+              since: float | None = None) -> dict:
     """Have what was recorded up to this moment sent to the server, and with `FOR_THE_WORDS` read as
-    well, and wait until it is there. Returns what the server says of each of these pairings, of all
-    of the job where none is given: up to when it is there, and why no more is (`behind`).
+    well, and wait until it is there. `since` is the moment from which on the words are asked for:
+    those of an earlier recording are not waited for. A server that does not know it waits for the
+    last 15 minutes. Returns what the server says of each of these pairings, of all of the job where
+    none is given: up to when it is there, and why no more is (`behind`).
 
     It is empty where the server is one from before, which does not know the address, and where it
     fails. The question itself comes after this, and has the words for whatever is wrong."""
+    asked = {"wait": WAIT, "for": what, "clients": clients}
+    if since is not None:
+        asked["from"] = since
     try:
-        return json.loads(server.to_job("now", {"wait": WAIT, "for": what, "clients": clients}))
+        return json.loads(server.to_job("now", asked))
     except Failed:
         return {}
 

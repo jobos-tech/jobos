@@ -69,11 +69,27 @@ class Requests(Case):
         self.assertEqual(self.ticks.now, before)
         self.assertTrue(self.asked_for.exists())
 
+    def test_it_says_from_when_on_it_asks(self):
+        """The film of the period before is not read, and lies before the last minute."""
+        self.film, self.runs = None, False
+        self.recorded(-1)
+        name = self.recorded(0, ended=100)
+        self.texts.write(self.texts.due(1, 7), "hooked 1.0", size=[1, 1],
+                         chosen=[[0, 0, 1000, 1]], read=[[0, []]])
+        self.assertIsNotNone(self.read(name))
+        for more, up_to in (({"from": T0 + 40}, T0 + 100), ({"from": T0 + 40.5}, T0 + 100),
+                            ({"from": T0 - 10}, None), ({"from": None}, None), ({}, None)):
+            with self.subTest(more=more):
+                status, told = self.ask({"for": "words", **more})
+                self.assertEqual((status, told["computers"][0]["up_to"]), (200, up_to))
+
     def test_what_is_no_such_question_is_refused_and_asks_nobody(self):
         for body in ({}, {"for": "sound"}, {"for": ["words"]}, {"for": "words", "wait": "30"},
                      {"for": "words", "wait": -1}, {"for": "words", "wait": True},
                      {"for": "words", "wait": None}, {"for": "words", "wait": float("nan")},
-                     {"for": "words", "clients": self.studio.id}, {"for": "words", "clients": 7}):
+                     {"for": "words", "clients": self.studio.id}, {"for": "words", "clients": 7},
+                     {"for": "words", "from": "1773483400"}, {"for": "words", "from": -1},
+                     {"for": "words", "from": True}, {"for": "words", "from": float("nan")}):
             with self.subTest(body=body):
                 status, told = self.ask(body)
                 self.assertEqual((status, told["error"]), (400, "bad_request"))

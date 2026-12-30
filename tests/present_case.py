@@ -147,10 +147,11 @@ class Case(Reading):
 
     # What is asked
 
-    def asks(self, what: str = present.PICTURE, wait: float = 30, job: str = "acme") -> dict:
+    def asks(self, what: str = present.PICTURE, wait: float = 30, job: str = "acme",
+             since: float | None = None) -> dict:
         """The answer, and in `self.waited` for how many seconds it was waited."""
         before = self.ticks.now
-        told = self.present.told(job, what, wait)
+        told = self.present.told(job, what, wait, since=since)
         self.waited = self.ticks.now - before
         return told
 

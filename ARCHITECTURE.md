@@ -2808,10 +2808,12 @@ agent, and every pass, leaves the recorder alone.
 
 The server writes the request by which the recorder closes its film ([Store and
 forward](#store-and-forward)). Then it waits until what was recorded up to the question has arrived,
-and for words until the first go at them is made, for 30 seconds at the most. Its answer has for
-each computer up to when it is there, and a word for what stands against more. The tool then asks
-the records as it always does, and its own answer names that time of day. While nothing is recorded,
-or for words while nothing reads them, there is no request and no wait.
+and for words until the first go at them is made, for 30 seconds at the most. The request says from
+when on it asks for words: a film with nothing of that time is not waited for, goes before no other
+one, and does not put back the time up to which the words are there. Its answer has for each
+computer up to when it is there, and a word for what stands against more. The tool then asks the
+records as it always does, and its own answer names that time of day. While nothing is recorded, or
+for words while nothing reads them, there is no request and no wait.
 
 It works on the server's own computer alone. The server knows that by the pairing in its own home,
 whose token is one of its records, and reads in the recorder's own status what is recorded at that

@@ -257,13 +257,42 @@ class TheWords(Case):
         self.assertEqual(self.own(WORDS, wait=1), (-1, "late"))
         self.assertEqual(self.own(PICTURE, wait=0), (P + 3, None))
 
-    def test_what_began_longer_ago_than_a_quarter_of_an_hour_is_not_waited_for(self):
+    def test_what_is_waited_for_has_something_of_the_time_that_was_asked_for(self):
         """Nor is what began after the question. A film that was read is none to wait for."""
-        films = [{"name": str(start), "start": T0 + start, "waits": waits}
-                 for start, waits in ((1, True), (0, True), (-1, False), (-899, True),
-                                      (-900, True), (-5000, True))]
-        self.assertEqual([one["name"] for one in self.present._unread(films, T0 + 0.5 - 0.5)],
-                         ["0", "-899"])
+        films = [{"name": str(start), "start": T0 + start, "end": T0 + start + 100, "waits": waits}
+                 for start, waits in ((1, True), (0, True), (-1, False), (-400, True),
+                                      (-501, False), (-599, True), (-600, True), (-5000, True))]
+        self.assertEqual([one["name"] for one in self.present._unread(films, T0, T0 - 500)],
+                         ["0", "-400", "-599"])
+
+    def test_a_question_about_the_last_minute_waits_for_no_film_from_before_it(self):
+        """Nor is the time up to which the words are there put back by such a film."""
+        older = [self.recorded(period) for period in (-3, -2, -1)]
+        self.reader_works(3)
+        self.assertEqual(self.own(WORDS, since=T0 + 40.0), (100, None))
+        self.assertIsNotNone(self.read("v-20260314T101500.mkv"))
+        self.assertEqual([self.read(name) for name in older[:2]], [None, None])
+        self.assertLess(self.waited, 17, "the one that was begun before it came, and its own")
+
+    def test_a_film_that_reaches_into_the_time_that_was_asked_for_is_waited_for(self):
+        before, reaches, _ = [self.recorded(period) for period in (-3, -2, -1)]
+        self.reader_works(1)
+        self.assertEqual(self.own(WORDS, since=T0 - P - 10.0), (100, None))
+        self.assertIsNotNone(self.read(reaches))
+        self.assertIsNone(self.read(before))
+
+    def test_no_question_puts_what_is_older_than_a_quarter_of_an_hour_before_the_rest(self):
+        """A film that began before that and reaches into it is waited for. A tool from before does
+        not say from when on it asks, and has the quarter of an hour."""
+        before, reaches, *_ = [self.recorded(period) for period in (-4, -3, -2, -1)]
+        self.reader_works(1)
+        for since in (None, 0, T0 + 100 - 5000.0):
+            with self.subTest(since=since):
+                self.assertEqual(self.present._from(since), T0 + 100 - 900)
+        self.assertEqual(self.present._from(T0 + 40.0), T0 + 40)
+        self.assertEqual(self.own(WORDS), (100, None))
+        self.assertIsNotNone(self.read(reaches))
+        self.assertIsNone(self.read(before))
 
     def test_a_film_that_was_closed_after_the_question_is_not_waited_for(self):
         def another():
