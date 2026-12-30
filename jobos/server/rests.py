@@ -417,11 +417,11 @@ def loose(text: str, texts: Iterable[str], moments: Iterable[datetime] = (),
     A word with a digit goes from blank to blank, and all of it has to stand in one of the texts:
     `14:30` does not stand where `14:00` and `30 boxes` do. Words are compared as those of a quote
     are, and beyond that `1,204` is `1204`, `13th` is `13`, `5pm` is `5 pm`, `Friday's` is
-    `Friday`, and `the twenty-first` has a `21`. A mark at a word that only looks different would
-    teach the person to pass over all of them. For the same reason the days and times of the
-    `moments` count, which are those of what the reply rests on by the clock of the job, and with
-    `year`, the one in which it is written, this year or the next behind a month. Where more than
-    `LOOSE` words are left, only those with a digit are given."""
+    `Friday`, `the twenty-first` has a `21`, and `three hundred and eighty` is `380`. A mark at a
+    word that only looks different would teach the person to pass over all of them. For the same
+    reason the days and times of the `moments` count, which are those of what the reply rests on by
+    the clock of the job, and with `year`, the one in which it is written, this year or the next
+    behind a month. Where more than `LOOSE` words are left, only those with a digit are given."""
     if year is not None:
         text = _without(text, moments, year)
     held = [_compared(one) for one in texts]
@@ -459,19 +459,44 @@ def _compared(text: str) -> list[str]:
 
 
 def _in_digits(words: list[str]) -> list[str] | None:
-    """The words of a text with each number up to 99 in digits, None where it has none in words."""
+    """The words of a text with each number below a million in digits, None where it has none in
+    words."""
     found: list[str] = []
-    tens = False        # whether the last one can still get its ones, as `twenty` of `twenty-first`
-    for word in words:
-        number = _NUMBERS.get(word)
-        if tens and number in range(1, 10) and word not in _TENS:
-            found[-1] = str(int(found[-1]) + number)
-        elif number is not None:
-            found.append(str(10 * number if word in _TENS else number))
-        else:
-            found.append(word)
-        tens = word in _TENS
+    at = 0
+    while at < len(words):
+        number, behind = _number(words, at, "thousand", 1000)
+        found.append(words[at] if number is None else str(number))
+        at = behind if number is not None else at + 1
     return found if found != words else None
+
+
+def _number(words: list[str], at: int, large: str, size: int) -> tuple[int | None, int]:
+    """The number in words that begins at this place of a text, None where none does, and the place
+    behind it. `large` is the word for `size`, `thousand` or `hundred`: before it stands how many
+    of them there are, and behind it what is over, with an `and` between them or without."""
+    if words[at:at + 2] == ["a", large]:
+        many, behind = 1, at + 1
+    elif large == "thousand":
+        many, behind = _number(words, at, "hundred", 100)
+    else:
+        many, behind = _below_a_hundred(words, at)
+    if many is None or words[behind:behind + 1] != [large]:
+        return many, behind
+    behind += 1
+    over = behind + (words[behind:behind + 1] == ["and"])
+    rest, after = (_number(words, over, "hundred", 100) if large == "thousand" else
+                   _below_a_hundred(words, over))
+    return (many * size + rest, after) if rest else (many * size, behind)
+
+
+def _below_a_hundred(words: list[str], at: int) -> tuple[int | None, int]:
+    """As `_number`, of a number up to 99, as in `twenty-first`."""
+    word, *more = words[at:at + 2] or [""]
+    number = _NUMBERS.get(word)
+    if word not in _TENS:
+        return number, at + 1
+    ones = _NUMBERS.get(more[0], 0) if more and more[0] not in _TENS else 0
+    return (10 * number + ones, at + 2) if 0 < ones < 10 else (10 * number, at + 1)
 
 
 def _has_digit(text: str) -> bool:

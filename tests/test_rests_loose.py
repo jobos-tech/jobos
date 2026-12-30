@@ -74,12 +74,23 @@ class Loose(unittest.TestCase):
                            ("all 45", "forty five of them"), ("on 30 March", "March the thirtieth"),
                            ("all 20", "twenty of them"), ("all 90", "ninety"), ("all 0", "zero"),
                            ("the 12th at 3", "the twelfth, at three"), ("all 13", "THIRTEEN"),
-                           ("20 to 0", "twenty zero")):
+                           ("20 to 0", "twenty zero"),
+                           ("all 380", "three hundred and eighty pieces"), ("all 100", "a hundred"),
+                           ("all 125", "one hundred twenty-five"), ("all 1,200", "twelve hundred"),
+                           ("all 1,204", "one thousand two hundred and four"),
+                           ("in 2027", "in two thousand and twenty-seven"),
+                           ("all 5000", "five thousand of them"), ("all 1000", "A thousand"),
+                           ("all 120,000", "a hundred and twenty thousand"),
+                           ("300 and 5", "three hundred, and then five")):
             with self.subTest(text=text, held=held):
                 self.assertEqual(self.loose(f"it is {text}", held), [])
         for text, held in (("8", "eighteen of them"), ("21", "twenty, and then one"),
                            ("5", "forty-five"), ("40", "forty-five"), ("25", "twenty fifteen"),
-                           ("30", "twenty ten"), ("23", "twenty thirty"), ("6", "sixty")):
+                           ("30", "twenty ten"), ("23", "twenty thirty"), ("6", "sixty"),
+                           ("300", "three hundred and eighty"), ("80", "three hundred and eighty"),
+                           ("3", "three hundred"), ("100", "some hundred of them"),
+                           ("1000", "ten hundreds"), ("5000", "five or a thousand"),
+                           ("300", "three, a hundred")):
             with self.subTest(text=text, held=held):
                 self.assertEqual(self.loose(f"it is {text}", held), [text])
 
