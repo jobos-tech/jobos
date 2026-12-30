@@ -223,10 +223,11 @@ starts both again where their entries had started them.
 
 On Windows, do not run a command that makes uv build the installation anew while the server or the
 recorder runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names
-another Python than JobOS runs on. uv then removes the installation in part and stops. No `jobos`
-command is left, and a recorder that still runs records nothing. The way out is to end both, as the
-`pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and to run the
-install line again, which then installs JobOS anew.
+another Python than JobOS runs on. `uv tool install --python 3.13` can be one of these also where
+JobOS runs on 3.13. uv then removes the installation in part and stops. No `jobos` command is left,
+and a recorder that still runs records nothing. The way out is to end both, as the `pythonw.exe`
+tasks in Task Manager where the `jobos` command no longer answers, and to run the install line
+again, which then installs JobOS anew.
 
 ## Being told of a newer JobOS
 

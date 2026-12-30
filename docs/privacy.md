@@ -182,12 +182,13 @@ looks for the values of passwords, tokens and keys among the words on the screen
 leaves them out there.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
-`faster-whisper` works on that computer's processor. The first transcript fetches the model from
-hosts of its publisher, Hugging Face. The publisher learns from that the computer's address, which
-model is wanted, the versions of Python and of the package that asks, the AI agent whose shell the
-server was started from, where that shell names one, and your account there, if this computer's
-account is signed in to one. Nobody is asked for the model after that as long as its files are
-there, and it stays as it was fetched.
+`faster-whisper` works on that computer's processor. The setup or `jobos words install` fetches the
+model from hosts of its publisher, Hugging Face, and where neither has done it the first transcript
+does. The publisher learns from that the computer's address, which model is wanted, the versions of
+Python and of the package that asks, the AI agent whose shell the command or the server was started
+from, where that shell names one, and your account there, if this computer's account is signed in to
+one. Nobody is asked for the model after that as long as its files are there, and it stays as it was
+fetched.
 
 The words on the screens are read on the server's computer as well, by the recognizer that is
 installed there ([The words on the screens](screen-words.md#the-words-on-the-screens)). JobOS sends no picture
