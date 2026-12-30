@@ -235,13 +235,21 @@ class Replies(following.Looks):
     def _tell(self, server: tools.Server, tell: dict, to: list[str]) -> None:
         """Have a message sent to each place, and tell the server what came of it. One that has
         reached the person at one place counts as told, or he would get it there once more."""
-        ended = [send(self.ctx.profile_name, place, handed_over(
-            tell["text"], tell.get("exact") or (), _messenger(place) in BLOCKS))
-            for place in to] or ["no place"]
+        ended = [self._sent(place, tell.get("pieces") or [tell]) for place in to] or ["no place"]
         said = {"told": tell["looks"]} if None in ended else \
             {"not_told": tell["looks"], "why": ended[0]}
         with contextlib.suppress(tools.Failed):     # the server then never learns of it
             server.to_job("looks/next", said)
+
+    def _sent(self, place: str, pieces: list[dict]) -> str | None:
+        """Have a message sent to one place, in the pieces into which the server has cut one that is
+        longer than a messenger takes. None where all of them went, and else what came of the first
+        one that did not. None goes after that one: a reply is of use whole, and the server gives
+        the message out again."""
+        return next(filter(None, (
+            send(self.ctx.profile_name, place, handed_over(
+                piece["text"], piece.get("exact") or (), _messenger(place) in BLOCKS))
+            for piece in pieces)), None)
 
     def _tidy(self) -> None:
         """Remove its own finished jobs but for the newest."""

@@ -1,5 +1,5 @@
-"""The words of the messages by which the person is told of a reply (`telling.text`). They are held
-whole, because a word that is left out or added can turn what the person takes from it."""
+"""The words of the messages by which the person is told of a reply (`telling.message`). They are
+held whole, because a word that is left out or added can turn what the person takes from it."""
 
 import unittest
 from unittest import mock
@@ -84,7 +84,12 @@ class TextCase(TellingCase):
                         its["begins"] = begins
                     if its["number"] in promised:
                         its["promised"] = True
-        return telling.text(self.store.job("acme"), tasks, self.by, self.clock.now, **more)
+        return self.told(tasks, **more)
+
+    def told(self, tasks, **more):
+        """The words of the message about tasks as they are here."""
+        return telling.message(self.store.job("acme"), tasks, self.by, self.clock.now,
+                               **more)["text"]
 
     def list(self, *numbers, **more):
         """The message about these tasks where it is a list, however few and short they are."""
@@ -428,13 +433,12 @@ class WhenAndWhere(TextCase):
                                      message=str(1000 * at("09:12")))])
         task = self.tasks.task("acme", 12)
         task["drafts"][0]["rests_on"][0] |= {"gone": True, "quote": ""}
-        self.assertIn("\n1. this chat, 09:12, Ada Example: deleted by its author\n", telling.text(
-            self.store.job("acme"), [task], self.by, self.clock.now))
+        self.assertIn("\n1. this chat, 09:12, Ada Example: deleted by its author\n",
+                      self.told([task]))
         self.deliver(message(at("09:16"), "Hello?"), message(at("09:17"), "Ada?"))
         task = self.tasks.task("acme", 12)
         task["later"][0]["gone"] = True
-        self.assertIn("\n1 message came after this reply was written.\n", telling.text(
-            self.store.job("acme"), [task], self.by, self.clock.now))
+        self.assertIn("\n1 message came after this reply was written.\n", self.told([task]))
 
 
 class WordsOfOthers(TextCase):
@@ -476,10 +480,9 @@ class WordsOfOthers(TextCase):
         bad = "call\n\nYour reply:\u202e"
         task["to_do"] = task["what"] = other["missing"] = task["drafts"][0]["label"] = bad
         task["again"] = other["again"] = bad
-        job, now = self.store.job("acme"), self.clock.now
         for tasks, few in (([task], 3), ([other], 3), ([task, other], 3), ([task, other], 1)):
             with mock.patch.object(telling, "FEW", few):
-                told = telling.text(job, tasks, self.by, now)
+                told = self.told(tasks)
             self.assertIn("call Your reply:", told)
             self.assertNotIn("\nYour reply:", told)
             self.assertNotIn("\u202e", told)

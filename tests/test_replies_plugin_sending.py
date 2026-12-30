@@ -136,6 +136,49 @@ class WhereItGoes(Sending):
         self.assertEqual(self.server.asked[1:], [TOLD])
 
 
+class InPieces(Sending):
+    """A message that is longer than a messenger takes comes cut from the server."""
+
+    def setUp(self):
+        super().setUp()
+        whole = "acme, task 21. Ben Sample asks:\n\"When?\"\n\nThursday *works*.\n\nTuesday?"
+        self.pieces = [
+            {"text": "acme, task 21 (1 of 2). Ben Sample asks:\n\"When?\"\n\nThursday *works*.",
+             "exact": ["Thursday *works*."]},
+            {"text": "acme, task 21 (2 of 2)\n\nTuesday?", "exact": ["Tuesday?"]}]
+        self.server.answers = [NOTHING | {"tell": {
+            "looks": [56], "text": whole, "exact": ["Thursday *works*.", "Tuesday?"],
+            "pieces": self.pieces}}, NOTHING]
+
+    def test_they_go_one_after_the_other_to_each_place_and_the_whole_does_not(self):
+        self.hermes.settings["deliver"] = "telegram,ntfy"
+        self.once()
+        first, second = (piece["text"] for piece in self.pieces)
+        self.assertEqual([(call["argv"][-1], call["given"]) for call in self.calls()], [
+            ("telegram", first.replace("Thursday *works*.", "```\nThursday *works*.\n```")),
+            ("telegram", second.replace("Tuesday?", "```\nTuesday?\n```")),
+            ("ntfy", first), ("ntfy", second)])
+        self.assertEqual(self.server.asked[1:], [TOLD])
+
+    def test_after_one_that_was_not_sent_the_rest_waits_and_the_message_counts_as_not_sent(self):
+        """The server gives it out once more, and the person has every piece then."""
+        for ends, sent, said in ((["2"], 1, {"not_told": [56], "why": "2"}),
+                                 ([None, "no end"], 2, {"not_told": [56], "why": "no end"}),
+                                 ([None, None], 2, {"told": [56]})):
+            with self.subTest(ends=ends), \
+                    mock.patch.object(replies, "send", side_effect=ends) as send:
+                self.server.asked = []
+                self.server.answers = [NOTHING | {"tell": TELL | {"pieces": self.pieces}}, NOTHING]
+                self.once()
+                self.assertEqual((send.call_count, self.server.asked[1:]), (sent, [(NEXT, said)]))
+
+    def test_one_place_that_has_all_of_them_is_enough(self):
+        self.hermes.settings["deliver"] = "telegram,ntfy"
+        with mock.patch.object(replies, "send", side_effect=[None, "2", None, None]):
+            self.once()
+        self.assertEqual(self.server.asked[1:], [TOLD])
+
+
 class TheProgram(Sending):
     def test_it_gets_the_text_on_its_input_and_the_place_as_an_argument(self):
         self.hermes.settings["deliver"] = "ntfy"

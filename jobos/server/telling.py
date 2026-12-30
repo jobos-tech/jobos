@@ -3,7 +3,7 @@ when it goes.
 
 An agent writes the reply and stores it with what it rests on (`jobos.server.drafts`). What an agent
 says of that by itself can differ from what it stored: Friday, where the reply has Thursday. So no
-word of its own account ever reaches the person. The server writes the message (`text`) from the
+word of its own account ever reaches the person. The server writes the message (`message`) from the
 rows that the page shows too, and a program of the agent sends it as it is.
 
 Who has no messenger has JobOS's icon on the computer that reads the chats. `for_the_icon` gives it
@@ -61,7 +61,11 @@ several long ones each is cut to an equal share."""
 
 RESTS = 1200
 """The same of the passages on which a reply rests. Together with a reply as long as one may be, a
-usual message then stays below the 4,096 characters that a messenger sends in one piece."""
+usual message then goes in one piece."""
+
+PIECE = 3800
+"""How many characters one piece of a message has at the most, as `_size` counts them. Telegram
+takes 4,096, and whoever sends a piece sets the replies in it off with signs of its own."""
 
 FIRST = 80
 """How many characters of a message a list has, where nobody said what is asked in it."""
@@ -224,12 +228,20 @@ def _chat(task: dict) -> str:
     return f" in {_quoted(title, LINE)}"
 
 
+def _title(job: dict, tasks: list[dict]) -> str:
+    """How a message about these tasks begins: with the one that it tells whole and the messages
+    that are part of it, or with how many a list has."""
+    if len(tasks) > 1:
+        return f"{job['slug']}: {len(tasks)} tasks are yours"
+    [task] = tasks
+    numbers = [str(one["id"]) for one in (task, *task["parts"]) if not promises.is_one(one)]
+    return f"{job['slug']}, task {numbers[0]}" if len(numbers) == 1 else \
+        f"{job['slug']}, tasks {', '.join(numbers[:-1])} and {numbers[-1]}"
+
+
 def _head(job: dict, task: dict, by: Clock, now: float) -> list[str]:
     """Which task it is, and what was asked, by whom and when."""
-    asked, again = _asked(task, by, now), task.get("again")
-    numbers = [str(number) for number, *_ in asked]
-    which = f"{job['slug']}, task {numbers[0]}" if len(numbers) == 1 else \
-        f"{job['slug']}, tasks {', '.join(numbers[:-1])} and {numbers[-1]}"
+    asked, again, which = _asked(task, by, now), task.get("again"), _title(job, [task])
     said = []
     for (_, name, when, _), words in zip(asked, _shared([one[-1] for one in asked], ASKED)):
         said += [f"{name}{'' if said else f' asks{_chat(task)}'}{when and f', {when}'}:", words]
@@ -296,12 +308,12 @@ def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
         blocks.append(_to_know(task, replies, things))
     with_me = f"To work on it with me, answer \"let's do {task['id']}\"."
     if len(replies) > 1:
-        blocks += [[f"If {_line(reply['label'])}:", reply["text"]] for reply in replies]
+        blocks += [[f"If {_line(reply['label'])}:", _Reply(reply["text"])] for reply in replies]
         blocks.append([("" if things else f"{_NOTHING} ")
                        + "Copy one of them into the chat yourself, or answer here."])
     elif replies:
-        blocks += [["Your reply until then:" if task["to_do"] and task["by"] else "Your reply:"],
-                   [replies[0]["text"]]]
+        blocks.append(["Your reply until then:" if task["to_do"] and task["by"] else "Your reply:",
+                       "", _Reply(replies[0]["text"])])
         blocks.append(["Copy it into the chat yourself. " + (with_me if task["to_do"] else (
             f"Or answer here: \"{task['id']} shorter\", \"{task['id']} no reply\", or what is "
             "wrong."))])
@@ -314,7 +326,7 @@ def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
 
 def _listed(job: dict, tasks: list[dict], by: Clock, now: float) -> list[str]:
     """The message about several tasks: a line for each."""
-    lines = [f"{job['slug']}: {len(tasks)} tasks are yours."]
+    lines = [f"{_title(job, tasks)}."]
     for task in tasks[:LISTED]:
         ready, says = _ready(task), task["what"] or task["to_do"]
         lines.append(" ".join(filter(None, (
@@ -328,7 +340,20 @@ def _listed(job: dict, tasks: list[dict], by: Clock, now: float) -> list[str]:
     return [*lines, "Read them on the page of JobOS under Tasks, or answer here with a number."]
 
 
-def text(job: dict, tasks: list[dict], by: Clock, now: float, last: str = "") -> str:
+class _Reply(str):
+    """The words of a reply in the block of a message: the last thing in it."""
+
+
+def message(job: dict, tasks: list[dict], by: Clock, now: float, last: str = "") -> dict:
+    """The message about these tasks of a job (`_blocks`), as whoever sends it is given it: `text`
+    and `exact`, as `_as_sent` has them, and in `pieces` the same of each piece where the message is
+    longer than a messenger takes."""
+    blocks = _blocks(job, tasks, by, now, last)
+    pieces = [_as_sent(piece) for piece in _pieces(_title(job, tasks), blocks)]
+    return {**_as_sent(blocks), **({"pieces": pieces} if len(pieces) > 1 else {})}
+
+
+def _blocks(job: dict, tasks: list[dict], by: Clock, now: float, last: str) -> list[list[str]]:
     """The message about these tasks of a job, each as `Tasks.task` gives it. One is told whole, a
     few short ones are too, one after the other (`FEW`, `SHORT`), and otherwise they are a list. The
     times are those of the clock `by`, as somebody names them at the moment `now`. `last`, such as
@@ -338,15 +363,79 @@ def text(job: dict, tasks: list[dict], by: Clock, now: float, last: str = "") ->
     the reply before this one back. A thing on which it rests can have two: `begins`, when its
     meeting began, and beside that `promised`, where the person promised in it what is to be done.
     Without them the message says less, and nothing that is wrong."""
-    message = f"\n\n{APART}\n\n".join(_joined(_whole(job, task, by, now)) for task in tasks[:FEW])
-    if len(tasks) > FEW or len(tasks) > 1 and len(message) > SHORT:
-        message = _joined([_listed(job, tasks, by, now)])
-    return _joined([[message], [f"That was look {last} for today. More can be asked for on the "
-                                "page."] if last else []])
+    _, *blocks = (block for task in tasks[:FEW]
+                  for block in ([APART], *_whole(job, task, by, now)) if block)
+    if len(tasks) > FEW or len(tasks) > 1 and _size(_joined(blocks)) > SHORT:
+        blocks = [_listed(job, tasks, by, now)]
+    if last:
+        blocks.append([f"That was look {last} for today. More can be asked for on the page."])
+    return blocks
 
 
 def _joined(blocks: list[list[str]]) -> str:
-    return "\n\n".join("\n".join(block) for block in blocks if block)
+    return "\n\n".join("\n".join(block) for block in blocks)
+
+
+# What a messenger takes
+
+def _size(text: str) -> int:
+    """How long a text is for a messenger. Telegram counts a sign for which UTF-16 needs two units,
+    such as a smiley, as two."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _pieces(title: str, blocks: list[list[str]]) -> list[list[list[str]]]:
+    """A message that begins with this title, in as many pieces as `PIECE` makes necessary. Each one
+    says in its first line which it is of how many. A reply stands whole in one with what introduces
+    it, and only one that no piece could hold goes over two."""
+    if _size(_joined(blocks)) <= PIECE:
+        return [blocks]
+    room = max(PIECE - _size(f"{title} (99 of 99)\n\n"), PIECE // 2)
+    pieces: list[list[list[str]]] = [[]]
+    for block in blocks:
+        for part in _within(block, room):
+            if pieces[-1] and _size(_joined([*pieces[-1], part])) > room:
+                pieces.append([])
+            pieces[-1].append(part)
+    which = [f"{title} ({number} of {len(pieces)})" for number in range(1, len(pieces) + 1)]
+    [head, *more], *others = pieces
+    first = [f"{which[0]}{head[0].removeprefix(title)}", *head[1:]]
+    return [[first, *more], *([[line], *piece] for line, piece in zip(which[1:], others))]
+
+
+def _within(block: list[str], room: int) -> list[list[str]]:
+    """A block as pieces with so much room can have it: whole, or cut at the ends of its lines."""
+    *before, last = block if isinstance(block[-1], _Reply) else ["\n".join(block)]
+    first, *more = _cut(last, room - _size("\n".join([*before, ""])))
+    return [[*before, type(last)(first)], *([type(last)(part)] for part in more)]
+
+
+def _cut(text: str, room: int) -> list[str]:
+    """A text in parts of so much room, cut at the end of a line, else between two words, and within
+    one that is longer than that."""
+    parts = []
+    while _size(text) > room:
+        fits = len(text.encode("utf-16-le")[:2 * room].decode("utf-16-le", "ignore"))
+        at = max(text.rfind("\n", 0, fits + 1), 0) or max(text.rfind(" ", 0, fits + 1), 0)
+        parts.append(text[:at or fits])
+        text = text[at + 1 if at else fits:]
+    return [*parts, text]
+
+
+def _as_sent(blocks: list[list[str]]) -> dict:
+    """A message, or one piece of it, as whoever sends it is given it: its `text`, and in `exact`
+    the replies that stand in it, in their order, of which a list has none. Whoever sends it can set
+    each off, for a messenger that takes a star or an underscore for a sign of its own, and finds it
+    by its lines. So one whose lines stand there a second time is left out."""
+    text = _joined(blocks)
+    lines = text.split("\n")
+
+    def places(reply: str) -> int:
+        own = reply.split("\n")
+        return sum(lines[at:at + len(own)] == own for at in range(len(lines)))
+
+    return {"text": text, "exact": [block[-1] for block in blocks if isinstance(block[-1], _Reply)
+                                    and places(block[-1]) == 1]}
 
 
 # Which message goes now
@@ -406,7 +495,7 @@ def _clean(store, job: str, task: dict) -> dict:
 
 
 def _with_more(store, job: str, task: dict) -> dict:
-    """A task with the keys more that `text` can use."""
+    """A task with the keys more that its message can use."""
     task["again"] = _again(task)
     for one in (task, *task["drafts"]):
         for thing in one["rests_on"]:
@@ -423,27 +512,14 @@ def _with_more(store, job: str, task: dict) -> dict:
     return task
 
 
-def _exact(message: str, tasks: list[dict]) -> list[str]:
-    """The replies that stand whole in the message about these tasks, in their order, of which a
-    list has none. Whoever sends it can set each off, for a messenger that takes a star or an
-    underscore for a sign of its own, and finds it by its lines. So one whose lines stand there a
-    second time is left out."""
-    lines = message.split("\n")
-
-    def places(reply: str) -> int:
-        own = reply.split("\n")
-        return sum(lines[at:at + len(own)] == own for at in range(len(lines)))
-
-    return [reply["text"] for task in tasks for reply in _ready(task)
-            if places(reply["text"]) == 1]
-
-
 def due(store, job: str, now: float) -> dict | None:
     """The message that goes to the person now, for an agent that can send one, or None. It is asked
     for within the transaction that hands it out, after that has handed out the look that is due.
 
     `looks` are the numbers of the looks that it tells of, which are to be noted as told, `text` is
-    the message, and `exact` has the replies that stand in it, as they were stored.
+    the message, and `exact` has the replies that stand in it, as they were stored. Where the
+    message is longer than a messenger takes, `pieces` has it cut (`PIECE`), each piece with a
+    `text` and an `exact` of its own, to be sent one after the other in the place of the whole.
 
     A look is told of once it has ended, and of its tasks those that are the person's by then: not
     one for which no reply is needed, and none that they have settled. A reply that is ready while
@@ -492,9 +568,8 @@ def _news(store, job: str, now: float) -> dict | None:
     tasks = [_with_more(store, job, _clean(store, job, store.tasks.task(job, number)))
              for number in sorted(about)]
     ended, last = _last(store, job, looks, now)
-    message = text(store.job(job), tasks, clock.of(store, job), now, last=last)
-    return {"looks": sorted({*(look["id"] for look in about.values()), *ended}), "text": message,
-            "exact": _exact(message, tasks)}
+    return {"looks": sorted({*(look["id"] for look in about.values()), *ended}),
+            **message(store.job(job), tasks, clock.of(store, job), now, last)}
 
 
 # What is wrong
