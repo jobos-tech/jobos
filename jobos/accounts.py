@@ -265,18 +265,8 @@ def hint(asked: hermes.Hermes, profile: str | None) -> None:
 
 
 def hermes_command() -> list[str] | None:
-    """The `hermes` command of this computer, or None where there is none.
-
-    It is looked for on the `PATH` first, and then where Hermes's installers put it: a server
-    that is started at login has a short `PATH`, without the directories of the person."""
-    found = hermes.program()
-    if found:
-        return found
-    places = [Path.home() / ".local/bin"]
-    if WINDOWS and os.environ.get("LOCALAPPDATA"):
-        places.append(Path(os.environ["LOCALAPPDATA"], "hermes", "bin"))
-    at = shutil.which("hermes", path=os.pathsep.join(map(str, places)))
-    return [at] if at else None
+    """The `hermes` command of this computer, or None where there is none."""
+    return hermes.program()
 
 
 def _environment() -> dict[str, str]:

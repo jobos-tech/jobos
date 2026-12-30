@@ -1074,29 +1074,76 @@ class Setup:
         The commands work beside the server only. Where the server is another computer, they are
         named for that computer and nothing is offered on this one."""
         if not local:
-            self.terminal.say("An AI agent looks into the recordings on the server's computer, with "
-                              f"`jobos hermes install {self.slug}` for Hermes Agent, and with "
+            self.terminal.say("An AI agent looks into the recordings on the server's computer, "
+                              f"with `jobos hermes install {self.slug}` for Hermes Agent, and with "
                               f"`jobos connect {self.slug}` for another one.")
             return
         here = [_HERMES] if hermes.program() else []
         here += [agent.word for agent in connect.able()]
-        if not here:
-            self.terminal.say("Once Hermes Agent is installed on this computer, this gives "
-                              "its agent the recordings of the job: "
-                              f"jobos hermes install {self.slug}")
-            return
-        given = []
+        given, signed_in = [], True
         try:
+            if not here and self.hermes_installed():
+                here, signed_in = [_HERMES], False
+                signed_in = self.hermes_signed_in()
             for word in self.agents_wanted(here):
                 if self.agent_reads(word):
                     given.append(word)
         except (KeyboardInterrupt, EOFError):
             print()     # below the question
+        if not here:
+            self.agents_to_get()
+            return
+        if not signed_in and not given:     # what gives it the recordings says that too
+            self.terminal.say("To sign it in to your plan later: jobos hermes sign-in")
         self.agents_for_later([word for word in here if word not in given])
+
+    def hermes_installed(self) -> bool:
+        """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
+        the person reads before they answer. Whether it is there after that."""
+        if not self.asks:
+            return False
+        line, command = hermes.installer(self.system)
+        self.terminal.say("JobOS answers questions through an AI agent, and it found none on this "
+                          "computer. Hermes Agent is one that is free and open source; it takes a "
+                          "ChatGPT, Claude or Grok plan, or a key of a provider. This line of its "
+                          f"makers installs it ({hermes.GUIDE}):")
+        self.terminal.say()
+        self.terminal.say(f"    {line}")
+        if self.terminal.choose("Install it now?", ["Yes.", "No."], 1) != 0:
+            return False
+        # The shell tells how `bash` ended, and that ends well where `curl` has brought it nothing.
+        if hermes.in_terminal(command) == 0 and hermes.program():
+            return True
+        self.terminal.say("Hermes Agent is not installed: its installer did not end well, and what "
+                          "it said last stands above.")
+        return False
+
+    def hermes_signed_in(self) -> bool:
+        """Offer to sign the new Hermes agent in to a plan. Whether it is signed in after that.
+
+        `jobos hermes sign-in` runs as a program of its own. It starts others in a way that is safe
+        only where no second thread runs, and here one can be fetching what reads the words."""
+        if self.terminal.choose(
+                "Hermes Agent is installed. Sign it in to your ChatGPT, Claude or Grok plan now? A "
+                "key of a provider is set up with `hermes model` instead.",
+                ["Yes.", "No."], 1) != 0:
+            return False
+        own = importlib.import_module("jobos.autostart").command("server")[:-2]     # no role
+        return hermes.in_terminal([*own, "hermes", "sign-in"]) == 0
+
+    def agents_to_get(self) -> None:
+        """Name what gives an agent the recordings once one is there: Hermes, or one of those that
+        `jobos connect` can serve on this system."""
+        self.terminal.say(f"Once Hermes Agent is installed on this computer ({hermes.GUIDE}), this "
+                          "gives its agent the recordings of the job: "
+                          f"jobos hermes install {self.slug}")
+        others = connect._in_a_row([agent.name for agent in connect.AGENTS.values()
+                                    if agent.file()], "or")
+        self.terminal.say(f"This does it for {others}: jobos connect {self.slug}")
 
     def agents_wanted(self, here: list[str]) -> list[str]:
         """Those of the agents of this computer that the person lets look into the recordings."""
-        if not self.asks:
+        if not self.asks or not here:
             return []
         names = connect._capital(connect._in_a_row([_agent_name(word) for word in here], "and"))
         job = client_cli._job(self.known)

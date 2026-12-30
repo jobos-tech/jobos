@@ -224,8 +224,10 @@ class Computer(unittest.TestCase):
                 mock.patch.object(setup.Setup, "other",
                                   lambda flow: OTHER(flow) if self.served else ""),
                 mock.patch.object(hermes, "program", lambda: None),
-                # What the setup does with other agents is in `tests/test_setup_agents.py`.
+                # What the setup does with other agents, and where there is none, is in
+                # `tests/test_setup_agents.py`.
                 mock.patch.object(connect, "able", lambda: []),
+                mock.patch.object(setup.Setup, "hermes_installed", lambda flow: False),
                 mock.patch.object(needs, "check", self.check),
                 # What the setup says of an icon is in `tests/test_icon_setup.py`.
                 mock.patch.dict(icon._FACES, clear=True),

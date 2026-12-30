@@ -18,6 +18,9 @@ Hermes's own command is asked where the agent's home is, and it writes the setti
 are right for every way Hermes can be installed. This command therefore needs `hermes` on the
 `PATH`, and it runs on the computer that runs the JobOS server, as the account that owns it.
 
+Where there is no Hermes, `jobos setup` offers to install it by the line of its makers
+(`INSTALL_LINES`).
+
 `--evening` sets one more setting, the time of the daily pass in which the agent makes the
 records of the job's meetings and of the day. The plugin makes the cron job for it when
 Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
@@ -49,10 +52,22 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import files, hermes_plugin, paths
+from jobos import files, hermes_plugin, paths, programs, talk
 from jobos.own_files import SCREENS, is_link, picture_dirs, pictures
 from jobos.server import run, running
 from jobos.server.store import Store, StoreError
+
+GUIDE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
+"""Hermes's own page on how it is installed."""
+
+INSTALL_LINES = {
+    "": "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive",
+    "win32": "& ([scriptblock]::Create((irm https://hermesagent.com/install.ps1))) "
+             "-NonInteractive"}
+"""What installs Hermes Agent on Linux and macOS, and in PowerShell: the lines that `GUIDE` gave on
+December 30, 2026, with the option by which that page has the installer leave out what asks
+something. Without it the installer goes on to Hermes's own setup, which asks for a provider before
+`jobos hermes sign-in` can, and for a gateway that starts at login."""
 
 PLUGIN = "jobos"
 """The plugin's name in Hermes, as its manifest gives it, and the name of its tools' toolset."""
@@ -218,9 +233,43 @@ class HermesFailed(Exception):
 
 
 def program() -> list[str] | None:
-    """The `hermes` command of this computer, or None when there is none on the `PATH`."""
-    found = shutil.which("hermes")
+    """The `hermes` command of this computer, or None where there is none.
+
+    It is looked for on the `PATH` first, and then where Hermes's installers put it. A server that
+    is started at login has a short `PATH`, without the directories of the person, and a terminal
+    that was open while Hermes was installed can lack the new one."""
+    places = [Path.home() / ".local/bin"]
+    if files.WINDOWS and os.environ.get("LOCALAPPDATA"):
+        places.append(Path(os.environ["LOCALAPPDATA"], "hermes", "bin"))
+    found = (shutil.which("hermes")
+             or shutil.which("hermes", path=os.pathsep.join(map(str, places))))
     return [found] if found else None
+
+
+def installer(system: str) -> tuple[str, list[str]]:
+    """The line that installs Hermes Agent on a system, and the command that runs it."""
+    if system == "win32":
+        line = INSTALL_LINES["win32"]
+        return line, [programs.find("powershell") or "powershell", "-NoProfile", "-Command", line]
+    # The line itself needs bash, which waits at a Ctrl-C until the installer has ended.
+    return INSTALL_LINES[""], ["bash", "-c", INSTALL_LINES[""]]
+
+
+def in_terminal(command: list[str]) -> int:
+    """Run a program with the terminal of this command, and return its status. What it shows and
+    what is typed is between it and the person. A Ctrl-C is meant for the program, which has it from
+    the terminal itself and can have something to take back. A second one ends it."""
+    try:
+        child = subprocess.Popen(command)
+    except OSError as error:
+        # On Windows the error says that a file was not found, and not which one.
+        print(f"jobos: {command[0]} cannot be started: {error.strerror or error}", file=sys.stderr)
+        return 1
+    for _ in range(2):
+        with contextlib.suppress(KeyboardInterrupt):
+            return child.wait()
+    talk.end_gently(child)
+    return child.returncode
 
 
 class Hermes:

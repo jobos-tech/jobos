@@ -16,6 +16,8 @@ from jobos import accounts, cli, files, hermes, paths
 from tests import fake_accounts
 from tests.fake_accounts import CATALOG, CHATGPT, CLAUDE, GROK, OTHER_NAMES, World
 
+PROGRAM = hermes.program        # how the command is looked for, unreplaced
+
 WHO = "you@example.com"
 SIGNED_IN = {CHATGPT: [{"who": WHO}]}
 """A sign-in that has an address for its name in Hermes's list, which JobOS does not pass on."""
@@ -464,19 +466,20 @@ class Account(Case):
 
 class Finds(Case):
     def test_hermes_is_found_where_its_installer_puts_it(self):
-        with mock.patch.object(hermes, "program", return_value=None):
-            for windows, place in ((False, ".local/bin"), (True, ".local/bin"),
-                                   (True, "hermes/bin")):
-                with self.subTest(windows=windows, place=place), \
-                        mock.patch.object(accounts, "WINDOWS", windows):
-                    self.assertIsNone(accounts.hermes_command())
-                    path = self.world.install("hermes", self.world.user / place)
-                    self.assertEqual([Path(word) for word in accounts.hermes_command()], [path])
-                    path.unlink()
+        for windows, place in ((False, ".local/bin"), (True, ".local/bin"), (True, "hermes/bin")):
+            with self.subTest(windows=windows, place=place), \
+                    mock.patch.object(hermes, "program", PROGRAM), \
+                    mock.patch.object(files, "WINDOWS", windows):
+                self.assertIsNone(accounts.hermes_command())
+                path = self.world.install("hermes", self.world.user / place)
+                self.assertEqual([Path(word) for word in accounts.hermes_command()], [path])
+                path.unlink()
 
     def test_the_hermes_on_the_path_goes_first(self):
         self.world.install("hermes", self.world.user / ".local/bin")
-        self.assertEqual(accounts.hermes_command(), self.world.hermes())
+        path = self.world.install("hermes")
+        with mock.patch.object(hermes, "program", PROGRAM):
+            self.assertEqual([Path(word) for word in accounts.hermes_command()], [path])
 
     def test_claudes_program_is_found_where_the_plugin_looks(self):
         self.assertIsNone(accounts._claude())

@@ -1,21 +1,27 @@
-"""The agents of this computer in `jobos setup`: which are offered the recordings, and what becomes
-of the answer.
+"""The agents of this computer in `jobos setup`: which are offered the recordings, what becomes of
+the answer, and what is offered where there is none.
 
 The computer is the one of `tests/test_setup.py`, with a home of its own for the settings of the
 agents. The agents are those of `tests/connect_support.py`: settings as their programs write them,
-and one stand-in for their commands.
+and one stand-in for their commands. Nothing is installed and nobody is signed in: what the setup
+would run for that in the person's terminal is noted.
 """
 
 import contextlib
 import io
 import os
+import shutil
+import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, setup
+from jobos import cli, connect, hermes, setup, talk
 from tests import connect_support, test_setup
 
+ABLE = connect.able     # which agents JobOS can serve, unreplaced
+INSTALLS = setup.Setup.hermes_installed     # how one is offered where there is none, unreplaced
 SHOWN = "The first recording is shown here."
 PROVIDER = "What it reads goes to its provider."
 
@@ -37,6 +43,7 @@ class Case(test_setup.Computer):
                     "APPDATA": str(self.account / "Roaming"),
                     "LOCALAPPDATA": str(self.account / "Local")}),
                 mock.patch.object(connect, "able", ABLE),
+                mock.patch.object(setup.Setup, "hermes_installed", INSTALLS),
                 mock.patch.object(connect, "program", self.program),
                 mock.patch.object(connect, "_system", lambda: self.of),
                 mock.patch.object(setup.Setup, "first_recording", lambda flow: print(SHOWN))):
@@ -86,9 +93,6 @@ class Case(test_setup.Computer):
         return [agent for agent in connect_support.FILES
                 if self.file(agent).exists() and "jobos-acme-ltd" in self.file(agent).read_text(
                     encoding="utf-8")]
-
-
-ABLE = connect.able     # which agents JobOS can serve, unreplaced
 
 
 class TheAgentsThatAreHere(Case):
@@ -141,6 +145,7 @@ class TheAgentsThatAreHere(Case):
                 flow = self.at_the_step(None)
                 self.assertEqual(self.have_it(), [])
                 self.assertIn(f"\nTo let {command}\n", flow)
+                self.assertNotIn("sign-in", flow, "nobody knows of its account here")
 
     def test_an_agent_that_cannot_be_served_here_is_not_named(self):
         """The settings of Codex without its command, and the Claude application on Windows."""
@@ -161,9 +166,10 @@ class TheAgentsThatAreHere(Case):
             with self.subTest(**options):
                 _, out, _ = self.first_run(job="Acme Ltd", **options)
                 self.assertEqual(self.person.questions, [])
-                self.assertIn("\nTo give a Hermes agent the recordings later: jobos hermes install "
-                              "acme-ltd\nTo let Cursor (Grok Build) look into the recordings later: "
-                              "jobos connect acme-ltd cursor\n", out)
+                self.assertIn(
+                    "\nTo give a Hermes agent the recordings later: jobos hermes install acme-ltd\n"
+                    "To let Cursor (Grok Build) look into the recordings later: jobos connect "
+                    "acme-ltd cursor\n", out)
                 # The next setup is a first one again.
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(cli.main(["client", "leave"]), 0)
@@ -210,8 +216,181 @@ class WhatGoesWrong(Case):
         with mock.patch.object(connect, "give", once):
             out, _ = self.setup("All of them.")
         self.assertEqual((given, self.have_it()), (["claude-code", "cursor"], ["claude-code"]))
-        self.assertIn("\nTo let Cursor (Grok Build) or VS Code look into the recordings later: jobos "
-                      "connect acme-ltd\n", out)
+        self.assertIn("\nTo let Cursor (Grok Build) or VS Code look into the recordings later: "
+                      "jobos connect acme-ltd\n", out)
+
+
+
+LINE = "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive"
+PAGE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
+INSTALL, SIGN_IN = "Install it now?", (
+    "Hermes Agent is installed. Sign it in to your ChatGPT, Claude or Grok plan now? A key of a "
+    "provider is set up with `hermes model` instead.")
+LETS_LOOK = ("Hermes Agent is on this computer. Let it look into the recordings of Acme Ltd? "
+             f"{PROVIDER}")
+WAYS = (f"Once Hermes Agent is installed on this computer ({PAGE}), this gives its agent the "
+        "recordings of the job: jobos hermes install acme-ltd\n"
+        "This does it for Claude Code, the Claude application, Codex, Cursor (Grok Build), VS Code "
+        "or Gemini CLI: jobos connect acme-ltd\n")
+SIGN_IN_LATER = "\nTo sign it in to your plan later: jobos hermes sign-in\n"
+GIVE_LATER = "\nTo give a Hermes agent the recordings later: jobos hermes install acme-ltd\n"
+
+
+class WhereThereIsNone(Case):
+    """What is run in the terminal is noted in `self.ran` and ends with one status of `self.ends`
+    after the other. The first brings Hermes where `self.brings` says so."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "hermes"
+        program = self.tmp / "stand_in_hermes.py"
+        program.write_text(test_setup.HERMES, encoding="utf-8")
+        for patch in (mock.patch.dict(os.environ, {"STAND_IN_HERMES": str(self.root)}),
+                      mock.patch.object(hermes, "program", lambda: [
+                          sys.executable, str(program)] if self.is_there else None),
+                      mock.patch.object(hermes, "in_terminal", self.runs)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.fresh(0, 0)
+
+    def fresh(self, *ends, brings=True):
+        """There is no Hermes yet."""
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.root.mkdir()
+        self.is_there, self.brings, self.ran, self.ends = False, brings, [], list(ends)
+
+    def runs(self, command):
+        self.ran.append(command)
+        self.is_there = self.is_there or self.brings
+        return self.ends.pop(0)
+
+    def has_the_job(self):
+        return (self.root / "plugins" / "jobos" / "plugin.yaml").is_file()
+
+    def test_three_answers_install_hermes_sign_it_in_and_give_it_the_recordings(self):
+        out, err = self.setup("Yes.", "Yes.", "Yes.")
+        self.assertEqual(err, "")
+        self.assertEqual(self.asked, [INSTALL, SIGN_IN, LETS_LOOK])
+        install, sign_in = self.ran
+        self.assertEqual(install, ["bash", "-c", LINE])
+        self.assertEqual((sign_in[0], sign_in[-2:]), (sys.executable, ["hermes", "sign-in"]))
+        self.assertEqual(sign_in[1:-2], ["-P", "-m", "jobos", "--home", str(self.home)])
+        self.assertTrue(self.has_the_job())
+        self.assertInOrder(out, [
+            SHOWN, "JobOS answers questions through an AI agent, and it found none on this "
+            "computer. Hermes Agent is one that is free and open source; it takes a ChatGPT, "
+            "Claude or Grok plan, or a key of a provider. This line of its makers installs it "
+            f"({PAGE}):\n\n    {LINE}\n", INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at "])
+        self.assertNotIn("recordings later", out)
+        self.assertNotIn(SIGN_IN_LATER, out)
+
+    def test_enter_installs_nothing_and_the_two_ways_are_named(self):
+        out, err = self.setup(None)
+        self.assertEqual((self.ran, self.asked, err), ([], [INSTALL], ""))
+        self.assertInOrder(out, [INSTALL, f"\n{WAYS}"])
+
+    def test_with_yes_or_without_a_terminal_nothing_is_installed(self):
+        for options in ({"yes": True}, {"terminal": False}):
+            with self.subTest(**options):
+                _, out, _ = self.first_run(job="Acme Ltd", **options)
+                self.assertEqual((self.ran, self.person.questions), ([], []))
+                self.assertIn(f"\n{WAYS}", out)
+                self.assertNotIn(LINE, out)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["client", "leave"]), 0)
+
+    def test_a_yes_to_one_step_is_none_to_the_next(self):
+        out, _ = self.setup("Yes.", None, None)
+        self.assertEqual((len(self.ran), self.has_the_job()), (1, False))
+        self.assertIn(SIGN_IN_LATER.rstrip("\n") + GIVE_LATER, out)
+
+    def test_whoever_signs_in_nowhere_can_give_it_the_recordings_all_the_same(self):
+        """The command that gives them says how it is signed in, where it has no account."""
+        self.add_jobs(("acme-ltd", "Acme Ltd"))
+        for answer, ends in ((None, [0]), ("Yes.", [0, 130])):
+            with self.subTest(answer=answer):
+                self.fresh(*ends)
+                out = self.at_the_step("Yes.", answer, "Yes.")
+                self.assertTrue(self.has_the_job())
+                self.assertEqual(out.count("jobos hermes sign-in"), 1, out)
+
+    def test_a_sign_in_that_fails_is_named_for_later(self):
+        self.fresh(0, 1)
+        out, _ = self.setup("Yes.", "Yes.", "No.")
+        self.assertEqual(len(self.ran), 2)
+        self.assertIn(SIGN_IN_LATER.rstrip("\n") + GIVE_LATER, out)
+
+    def test_an_install_that_fails_leaves_the_setup_whole(self):
+        """The shell ends well where `curl` alone has failed, and a command that is there after an
+        error may be half of one."""
+        for status, brings in ((1, False), (0, False), (1, True)):
+            with self.subTest(status=status, brings=brings):
+                self.fresh(status, brings=brings)
+                out = self.at_the_step("Yes.")
+                self.assertEqual((len(self.ran), self.person.questions), (1, [INSTALL]))
+                self.assertInOrder(out, [
+                    INSTALL, "\nHermes Agent is not installed: its installer did not end well, and "
+                    f"what it said last stands above.\n{WAYS}"])
+
+    def test_a_ctrl_c_names_what_is_left(self):
+        def leaves():
+            raise KeyboardInterrupt
+
+        for answers, named in (([], f"\n\n{WAYS}"),
+                               (["Yes."], "\n" + SIGN_IN_LATER + GIVE_LATER[1:]),
+                               (["Yes.", "Yes."], "\n" + GIVE_LATER)):
+            with self.subTest(answers=answers):
+                self.fresh(0, 0)
+                out = self.at_the_step(*answers, leaves)
+                self.assertTrue(out.endswith(named), out)
+
+    def test_on_windows_powershell_runs_its_line_and_the_claude_application_is_not_named(self):
+        self.of = "win32"
+        self.fresh(1)
+        line = ("& ([scriptblock]::Create((irm https://hermesagent.com/install.ps1))) "
+                "-NonInteractive")
+        with mock.patch.object(hermes.programs, "find", lambda name: f"/found/{name}"):
+            out = self.at_the_step("Yes.", system="win32")
+        self.assertEqual(self.ran, [["/found/powershell", "-NoProfile", "-Command", line]])
+        self.assertIn(f"\n    {line}\n", out)
+        self.assertIn("\nThis does it for Claude Code, Codex, Cursor (Grok Build), VS Code or "
+                      "Gemini CLI: jobos connect acme-ltd\n", out)
+
+
+class InTheTerminal(unittest.TestCase):
+    """What the setup runs for the person has the terminal to itself."""
+
+    def test_the_status_is_that_of_the_program_and_its_output_goes_past_jobos(self):
+        code = ("from jobos import hermes; import sys; print(hermes.in_terminal("
+                "[sys.executable, '-c', 'print(5); raise SystemExit(7)']))")
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True,
+                              cwd=Path(__file__).resolve().parents[1])
+        self.assertEqual((done.stdout.split(), done.stderr), (["5", "7"], ""))
+
+    def test_a_ctrl_c_is_the_programs_and_a_second_one_ends_it(self):
+        """It has the first from the terminal itself, and can have something to take back."""
+        for waits, status, ended in (([KeyboardInterrupt, 130], 130, 0),
+                                     ([KeyboardInterrupt, KeyboardInterrupt], -15, 1)):
+            with self.subTest(waits=waits):
+                child = mock.Mock(returncode=-15)
+                child.wait.side_effect = waits
+                with mock.patch.object(subprocess, "Popen", return_value=child) as started, \
+                        mock.patch.object(talk, "end_gently") as end:
+                    self.assertEqual(hermes.in_terminal(["a", "b"]), status)
+                started.assert_called_once_with(["a", "b"])
+                self.assertEqual((child.wait.call_args_list, end.call_count),
+                                 ([mock.call(), mock.call()], ended))
+
+    def test_a_program_that_cannot_be_started_is_one_that_did_not_end_well(self):
+        """The program is named, also where the system does not name it, as on Windows."""
+        unnamed = FileNotFoundError(2, "The system cannot find the file specified")
+        for start in (subprocess.Popen, mock.Mock(side_effect=unnamed)):
+            err = io.StringIO()
+            with self.subTest(start=start), mock.patch.object(subprocess, "Popen", start), \
+                    contextlib.redirect_stderr(err):
+                self.assertNotEqual(
+                    hermes.in_terminal([str(Path(__file__).parent / "not there")]), 0)
+            self.assertRegex(err.getvalue(), r"\Ajobos: .*not there.*\n\Z")
 
 
 if __name__ == "__main__":
