@@ -23,7 +23,7 @@ from unittest import mock
 
 from jobos.client import icon_windows as W
 from jobos.client import recorder
-from tests.icon_windows_case import (LINE, MENU, OTHER, RECORDS, TASKBAR, Desktop, Pipe,
+from tests.icon_windows_case import (LINE, MENU, OTHER, RECORDS, TASKBAR, WINDOW, Desktop, Pipe,
                                      WithDesktop, choices, pixels, show, text)
 
 STATES = ("recording", "left_out", "paused", "cannot", "stopped")
@@ -268,6 +268,22 @@ class TheMenu(WithDesktop):
     def test_a_menu_that_is_closed_chooses_nothing(self):
         self.menu(lambda: None)
         self.assertEqual(self.pipe.of("chosen"), ["open"])
+        self.assertEqual(self.desktop.called("AllowSetForegroundWindow"), [])
+
+    def test_the_page_may_come_to_the_front(self):
+        """Another process opens it. On Windows 11 the browser stayed behind the window in front
+        without this, and also where the task bar was given the keyboard."""
+        items = [["3 tasks are yours", "tasks", []], *MENU]
+        for path, key in choices(items):
+            allowed = []
+
+            def answer(line):
+                if line == {"chosen": key}:
+                    allowed.append((self.desktop.called("AllowSetForegroundWindow"),
+                                    self.desktop.front))
+            self.menu(lambda: path, items, answer=answer)
+            self.assertEqual(allowed, [([(0xFFFFFFFF,)], WINDOW) if key in ("page", "tasks") else
+                                       ([], TASKBAR)], "before the other process is told")
 
     def test_it_opens_again_after_a_choice(self):
         self.menu(lambda: ["Open the page of today"])
@@ -365,7 +381,7 @@ class TheMenu(WithDesktop):
     def test_the_keyboard_goes_back_to_the_tray(self):
         """The face has taken it for the menu, and nobody can type into a window that is not
         seen."""
-        for does in (lambda: None, lambda: ["Open the page of today"]):
+        for does in (lambda: None, lambda: ["Pause", "For an hour"]):
             self.menu(does)
             self.assertEqual(self.desktop.front, TASKBAR)
 

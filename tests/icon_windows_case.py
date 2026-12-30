@@ -204,6 +204,10 @@ class Desktop:
     def GetForegroundWindow(self):
         return self.front
 
+    def AllowSetForegroundWindow(self, process):
+        assert self.front == WINDOW, "Windows takes this from the process in front alone"
+        return 1
+
     def TrackPopupMenu(self, menu, flags, x, y, reserved, window, rectangle):
         """It returns when the menu is closed, and handles the messages of its thread meanwhile."""
         assert flags & 0x100, "without TPM_RETURNCMD the choice comes as a message of its own"

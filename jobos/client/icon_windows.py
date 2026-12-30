@@ -73,6 +73,11 @@ OPENS = 0x007B, 0x0400, 0x0401
 """What opens the menu: WM_CONTEXTMENU, NIN_SELECT and NIN_KEYSELECT, by which either mouse button
 and the keyboard arrive. The buttons are told one by one as well, before these."""
 
+PAGES = "page", "tasks"
+"""The keys of the items for which another process opens the page in a browser. Windows lets a
+program come to the front only where the one that the person has just used allows it. Without that
+the page opens behind the window in front, and no more than a button in the task bar tells of it."""
+
 ADD, CHANGE, REMOVE, TAKE_KEYBOARD, TAKE_VERSION = range(5)
 """What the taskbar is told of the icon: NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETFOCUS and
 NIM_SETVERSION."""
@@ -523,10 +528,14 @@ class Face:
             self.window, None)
         function("user32", "DestroyMenu", c_int, c_void_p)(self.menu)
         self.menu = None
-        if function("user32", "GetForegroundWindow", c_void_p)() == self.window:
+        key = keys[chosen - 1] if chosen else None
+        if key in PAGES:
+            # ASFW_ANY: the browser may come to the front. The task bar would take that from it.
+            function("user32", "AllowSetForegroundWindow", c_int, c_uint32)(0xFFFFFFFF)
+        elif function("user32", "GetForegroundWindow", c_void_p)() == self.window:
             self.notify(TAKE_KEYBOARD)
-        if chosen:
-            self.say(chosen=keys[chosen - 1])
+        if key is not None:
+            self.say(chosen=key)
 
     def ask(self) -> None:
         """Say that the menu is about to be seen, and wait for the answer, which is the next
