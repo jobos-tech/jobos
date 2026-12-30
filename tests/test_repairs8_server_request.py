@@ -299,7 +299,8 @@ class Document(unittest.TestCase):
     @staticmethod
     def section():
         text = (ROOT / "docs" / "passes.md").read_text(encoding="utf-8")
-        return text.split("\n### The owner's requests\n", 1)[1].split("\n## ", 1)[0]
+        rest = text.split("\n### The owner's requests\n", 1)[1]
+        return re.split(r"\n##+ ", rest, maxsplit=1)[0]
 
     def test_it_names_the_method_its_words_and_its_time(self):
         self.assertIn("context.request(", self.section())

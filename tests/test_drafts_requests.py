@@ -1,6 +1,9 @@
 """The requests about a reply, asked of a real listener as an agent's tools and as the page ask."""
 
+import re
+import types
 import unittest
+from pathlib import Path
 
 from jobos.server import page
 from tests import test_server_tasks_api as served
@@ -82,6 +85,23 @@ class Storing(RequestsCase):
             self.assertEqual(self.refused((400, "bad_request"), "GET",
                                           f"{served.TASKS}/{task}{query}"),
                              "as must be chat, or be left out")
+
+    def test_the_example_for_a_pass_stores_a_reply(self):
+        """The lines of the guide, run as they stand there."""
+        guide = Path(__file__).parents[1].joinpath("docs", "passes.md").read_text("utf-8")
+        [example] = [lines for lines in re.findall(r"```python\n(.*?)```", guide, re.DOTALL)
+                     if "settle" in lines]
+        for number in range(1, 12):
+            self.filed(number, chat="19:other@thread.v2")
+        self.assertEqual(self.filed(12, text="As we count the returns apart, are these in?"), 12)
+        found = {"context": types.SimpleNamespace(request=self.ask)}
+        exec(example, found)
+        self.assertEqual((found["status"], found["answer"]),
+                         (200, {"stored": [12], "left": [], "comes": None}))
+        [draft] = self.one(12)["drafts"]
+        self.assertEqual((draft["writer"], draft["text"], draft["rests_on"][0]["quote"]),
+                         ("package", "No, the returns are counted apart.",
+                          "we count the returns apart"))
 
     def test_another_method_is_no_request(self):
         for method, path in (("GET", SETTLE), ("PUT", SETTLE), ("POST", SETTLE + "/x")):

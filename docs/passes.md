@@ -229,8 +229,8 @@ A refusal is an answer too: for a job that does not exist the status is 404, and
 The top of [`jobos/server/app.py`](../jobos/server/app.py) lists the requests.
 [`notes.py`](../jobos/server/notes.py), [`tasks_api.py`](../jobos/server/tasks_api.py) and
 [`text_api.py`](../jobos/server/text_api.py) beside it say what those for notes, for tasks and for
-the words on the screens take. No request adds a meeting or a task; a pass can store the draft of a
-reply to a task, and close one.
+the words on the screens take. No request adds a meeting or a task. A pass can store
+[the reply to a message](#the-reply-to-a-message), and close a task.
 
 The owner's token goes with every request, and it opens every recording of every job. The server
 stops listening before it waits for the passes, and another program can have the port from then
@@ -254,6 +254,53 @@ to see to two things itself:
   by then. The request for the proof is `GET /v1/owner/proof`, which takes no token.
 - **No proxy.** `urllib.request` hands a request, with the token in it, to the proxy that the
   environment names. `http.client` goes to the address itself.
+
+### The reply to a message
+
+Each message that somebody else sent in a chat that a computer of the job reads is a
+[task](tasks.md). A pass can write the reply to it, and the person finds that on the server's page.
+JobOS sends nothing. The person does, or does not.
+
+`GET /v1/owner/jobs/acme/tasks?state=new` lists the tasks that nobody has looked at. With `?as=chat`
+behind the number of one, the answer has what a reply needs: the message under `tasks`, the talk
+around it under `said`, what the notes and the statements of the job have about it under `known`,
+and under `style` what the person says about how they write. `seen` stands for the conversation as
+it was at that moment, and goes back with the reply:
+
+```python
+status, given = context.request("GET", "/v1/owner/jobs/acme/tasks/12?as=chat")
+status, answer = context.request("POST", "/v1/owner/jobs/acme/tasks/settle", {
+    "writer": "package", "tasks": [12], "outcome": "reply", "seen": given["seen"],
+    "text": "No, the returns are counted apart.",
+    "rests_on": [{"from": "chat", "quote": "we count the returns apart"}]})
+```
+
+`rests_on` names up to eight things from which the reply was made. They are kept with it, and a
+deletion of one of them finds the reply by that. Each says under `from` what it is:
+
+| `from` | What else it has |
+|---|---|
+| `chat` | the `quote`, which is looked for in the conversation of the task |
+| `meeting` | the `id` of the meeting and the `quote`, and the time `at` where the words were said more than once |
+| `screen` | the time `at` which the words stood there, and the `quote` |
+| `note` | the `id` of the note, and the `quote` |
+| `statement` | the `id` of the statement, which has a quote of its own |
+
+Beside `reply`, a pass can store the `outcome` `missing`, where `text` says what has to be known for
+a reply, and `done`. The others are the word of the person.
+
+A reply that does not hold is refused, and nothing of it is kept. A pass meets these refusals in the
+course of its work:
+
+| Status and `error` | Why |
+|---|---|
+| 409 `went_on` | somebody wrote in the conversation or changed a message there after the pass was given it; the answer has what came since, and the `seen` for the next try |
+| 409 `closed` | the person has answered or closed the task meanwhile |
+| 400 `not_there` | a quote does not stand where the reply says; `number` says which one |
+
+The text of `settle` in [`drafts.py`](../jobos/server/drafts.py) has everything that the request
+takes and refuses. `POST /v1/owner/jobs/acme/tasks/12/draft` still takes a `text` alone. Such a
+draft names nothing that it rests on, so no deletion finds it by what it repeats.
 
 ## What a pass has to do
 
