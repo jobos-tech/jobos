@@ -41,14 +41,19 @@ jobs:
       # Tests are skipped where what they need is missing: ffmpeg for those that make and cut
       # recordings, GStreamer and the system interpreter's D-Bus and GLib bindings for those of
       # the Wayland holder and its feeder. A slow package server can hang this step until the job
-      # is ended. So a try has four minutes, several times what it takes, and there are two.
+      # is ended. So a try has four minutes, several times what it takes, and there are three.
+      # The mirror that the runner asks first can be the slow one (86 kB a second were seen), so
+      # the second and the third try go past it.
       - run: |
           packages() {
             sudo timeout -k 10 240 sh -c 'apt-get update -q && apt-get install -y -q "$@"' sh \
               --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-base \
               gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly python3-gi python3-dbus
           }
-          packages || packages
+          packages || {
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt || :
+            packages || packages
+          }
       # What an install brings beside JobOS: the tests run from the checkout, where nothing
       # has brought it. Without it the tests that ask for a real time zone are skipped on
       # Windows, which has no database of zones that Python reads.

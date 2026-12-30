@@ -219,6 +219,8 @@ class SystemPackages(unittest.TestCase):
             r"^      - run: \|\n((?: {10}.*\n)+)", WORKFLOW.read_text(encoding="utf-8"), re.M)
             if "apt-get" in block]
         self.stand_in("sudo", 'exec "$@"')
+        # A runner of another kind has no such list: the tries go on without it.
+        self.stand_in("sed", 'echo "sed $*" >> "$NOTES"\nexit 2')
 
     def stand_in(self, name, lines):
         path = self.tmp / name
@@ -233,17 +235,20 @@ class SystemPackages(unittest.TestCase):
                                                         "PATH": f"{self.tmp}:{os.environ['PATH']}"})
         return done.returncode, self.notes.read_text(encoding="utf-8").splitlines()
 
-    def test_it_has_two_tries_of_four_minutes_each(self):
+    def test_it_has_three_tries_and_goes_past_the_slow_mirror_after_the_first(self):
         self.stand_in("timeout", 'echo "limit $1 $2 $3" >> "$NOTES"\nshift 3\nexec "$@"')
         limit, update = "limit -k 10 240", "apt-get update -q"
-        for fails, status, tries in ((0, 0, [True]), (1, 0, [False, True]), (9, 1, [False, False])):
+        past = "sed -i /azure/d /etc/apt/apt-mirrors.txt"
+        for fails, status, tries in ((0, 0, [True]), (1, 0, [False, True]),
+                                     (2, 0, [False, False, True]), (9, 1, [False, False, False])):
             with self.subTest(fails=fails):
                 self.stand_in("apt-get", 'echo "apt-get $*" >> "$NOTES"\n'
                                          f'[ "$(grep -c ^apt-get "$NOTES")" -gt {fails} ]')
                 code, noted = self.run_step(self.step)
                 installs = [line for line in noted if line.startswith("apt-get install -y -q ")]
                 self.assertEqual((code, [line for line in noted if line not in installs]),
-                                 (status, [limit, update] * len(tries)))
+                                 (status, [limit, update, past, *[limit, update] * (len(tries) - 1)]
+                                  if len(tries) > 1 else [limit, update]))
                 self.assertEqual(len(installs), sum(tries))
                 for line in installs:
                     self.assertIn(" --no-install-recommends ffmpeg gstreamer1.0-tools ", line)
@@ -255,7 +260,8 @@ class SystemPackages(unittest.TestCase):
         # The first try has to have begun when its time is over, also where a program that was
         # written a moment ago takes some tenths of a second to start.
         self.assertEqual(self.run_step(self.step.replace(" 240 ", " 3 ")),
-                         (0, ["apt-get update", "apt-get update", "apt-get install"]))
+                         (0, ["apt-get update", "sed -i /azure/d /etc/apt/apt-mirrors.txt",
+                              "apt-get update", "apt-get install"]))
 
 
 if __name__ == "__main__":
