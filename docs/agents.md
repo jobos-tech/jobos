@@ -98,7 +98,8 @@ meetings have none. A recognizer mishears a word now and then, and then no place
 that the agent asks for. It is told in that case where each of them was said by itself. A later
 meeting can change what an older one said and have only one of these words, as in "then we move the
 start of the pilot". So the agent is also told where a word was said again after the newest place
-that has them all: two places for each word, and four words at the most.
+that has them all. In both cases that is two places for each word and four words at the most, those
+that were said the least often.
 `jobos_transcript` gives the whole of a meeting that `jobos_said` names.
 
 The tools take and give every time by the clock of the job ([What you set for a

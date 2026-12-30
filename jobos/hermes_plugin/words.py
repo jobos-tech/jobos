@@ -54,9 +54,9 @@ recognizer of the person's own can give a whole meeting as one turn."""
 ALONE, NEWEST = 4, 2
 """Of how many words it is told where each was said by itself, and how many places of each."""
 
-LATER = 8
-"""How many words are looked for after the newest place that has them all. Each costs the server a
-search, and a question can have hundreds."""
+LOOKED = 16
+"""How many words of a question are looked for by themselves. Each costs the server a search, and a
+question can have hundreds."""
 
 NOTE = 1000
 """How many characters a note has at the most."""
@@ -234,11 +234,14 @@ def spoken(settings: dict, args: dict) -> dict:
 
 def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]:
     """The places of each of the words by itself, the newest first, and nothing for a single one.
-
     Where there are places that have them `together`, these are the ones after the end of the last
-    of those, and a word that was not said there is left out. Of more than `ALONE` words the ones
-    that were said the least often are told then: one that everybody says all the time tells little
-    of the matter and would push the others out."""
+    of those.
+
+    Of more than `ALONE` words with a place it has the ones that were said the least often: a word
+    that everybody says all the time tells little of the matter and would push the others out. The
+    places are counted as far as the server gives them in one answer, so a word that has more costs
+    no more. One that is nowhere has an empty list, because it can have been misheard. It is left
+    out where the words stand `together` at an earlier place."""
     words = list(dict.fromkeys(query["words"].split()))
     if len(words) == 1:
         return {}
@@ -249,12 +252,10 @@ def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]
         query = query | {"start": _asked(ended)}
     # All of it lies within the stretch of the question, which the person is told of as one search.
     found = {word: json.loads(server.about_job(
-        "said", handed_on=False, **query | {"words": word}))["places"]
-             for word in words[:LATER if together else ALONE]}
-    if not together:
-        return found
+        "said", handed_on=False, **query | {"words": word}))["places"] for word in words[:LOOKED]}
     rarest = sorted(filter(found.get, found), key=lambda word: len(found[word]))[:ALONE]
-    return {word: places for word, places in found.items() if word in rarest}
+    return {word: places for word, places in found.items()
+            if word in rarest or not (places or together)}
 
 
 def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:

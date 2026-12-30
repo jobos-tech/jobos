@@ -4724,12 +4724,12 @@ and an answer says only that something was: the text of a stretch with `(left ou
 except `application`. A place names its meeting as `jobos_transcript` takes it, and its turns are
 lines of that tool. Of a turn with more than 500 characters it tells the part in which a word
 stands, because a recognizer of the person's own can give a whole meeting as one turn. Where no
-place has all the words, it asks for each of the first four by itself and gives its newest two
-places under `alone`, since a word that was misheard hides the place from a search for it and
-others. Where places have them all, `alone` has the newest two places of each word after the end of
-the last of these: a later meeting can change what an older one said and have only one of the words.
-The tool looks there for the first eight words and tells of four at the most, those that were said
-the least often, because a word that everybody says all the time would push the others out. All
+place has all the words, it asks for each by itself and gives its newest two places under `alone`,
+since a word that was misheard hides the place from a search for it and others. Where places have
+them all, `alone` has the newest two places of each word after the end of the last of these: a later
+meeting can change what an older one said and have only one of the words. The tool asks for the
+first sixteen words, up to the twenty places that an answer of the server has, and tells of the four
+that have the fewest, because a word that everybody says all the time would push the others out. All
 these requests are one search, and the person's list of what was read has one line for them. The
 `note` of the answer says how many of the meetings have no transcript, and what speech recognition
 lacks.

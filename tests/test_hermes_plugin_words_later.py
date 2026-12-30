@@ -1,7 +1,8 @@
-"""What `jobos_said` tells of a word that was said again after the newest place that has them all. A
-later meeting can have changed what an older one said, and it need not say every word of the
-question. The tool is asked beside the real listener with meetings that a test chose, and beside a
-stand-in for the server where the test is about what the server is asked."""
+"""What `jobos_said` tells of a word that was said again after the newest place that has them all,
+and of which words it tells where a question has many. A later meeting can have changed what an
+older one said, and it need not say every word of the question. The tool is asked beside the real
+listener with meetings that a test chose, and beside a stand-in for the server where the test is
+about what the server is asked."""
 
 import unittest
 from unittest import mock
@@ -11,7 +12,7 @@ from jobos.server import engines
 from tests.said_case import HOUR, Meetings
 from tests.test_hermes_plugin import local
 from tests.test_hermes_plugin_words import BesideTheServer, T
-from tests.test_hermes_plugin_words_said import MEETING, Asked
+from tests.test_hermes_plugin_words_said import MEETING, SAID, Asked, answered, talk
 from tests.text_search_case import T0
 
 DAY = 24 * HOUR
@@ -128,6 +129,52 @@ class WhatIsTold(AtTheServer):
                                  if there else {})
 
 
+WHOLE = {
+    "What does a new upright cost and when does it come": (
+        "And when does a new one come, and what is it?",
+        "What does a new upright cost?", "An upright is three hundred and ten euros now.",
+        {"upright": ["them: An upright is three hundred and ten euros now.",
+                     "me: What does a new upright cost?"],
+         "cost": ["me: What does a new upright cost?"]}),
+    "Was kostet eine neue St\u00fctze und wann kommt sie": (
+        "Und wann kommt eine neue, und was macht sie?",
+        "Was kostet eine neue St\u00fctze?", "Die St\u00fctzen sind jetzt bei dreihundertzehn Euro.",
+        {"kostet": ["me: Was kostet eine neue St\u00fctze?"],
+         "St\u00fctze": ["them: Die St\u00fctzen sind jetzt bei dreihundertzehn Euro.",
+                          "me: Was kostet eine neue St\u00fctze?"]})}
+"""For a question as a person types it what is said in every meeting, what an older meeting said
+about the matter, what a newer one did, and what is told of the words of the matter."""
+
+
+class AWholeQuestion(AtTheServer):
+    """No place has all of its words, and most of them are said all the time."""
+
+    def test_the_words_that_were_said_the_least_often_are_told(self):
+        for number, (question, (always, older, newer, expected)) in enumerate(WHOLE.items()):
+            with self.subTest(question=question):
+                start = T0 + 10 * number * DAY
+                self.meeting(start, (0, "me", older))
+                self.meeting(start + DAY, (0, "them", newer))
+                self.meeting(start + 2 * DAY, *((100 * turn, "me", always) for turn in range(25)))
+                told, alone = self.said(question, **{"from": local(start)})
+                self.assertEqual((told["places"], len(alone)), ([], words.ALONE))
+                self.assertEqual({word: [turn for [turn] in alone[word]] for word in expected},
+                                 expected)
+                self.assertEqual([*alone], [word for word in dict.fromkeys(question.split())
+                                            if word in alone], "in the order of the question")
+
+    def test_a_word_that_is_nowhere_takes_the_place_of_no_other(self):
+        """That it is nowhere is told all the same: it can have been misheard."""
+        self.meeting(T0, (0, "me", "The pilot."), (100, "me", "The scanners."),
+                     (200, "me", "In hall two."), (300, "me", "In January."))
+        question = "handheld rollout kickoff date pilot scanners hall january"
+        told, alone = self.said(question)
+        self.assertEqual(told["places"], [])
+        self.assertEqual({word: len(places) for word, places in alone.items()},
+                         {word: int(word in ("pilot", "scanners", "hall", "january"))
+                          for word in question.split()})
+
+
 class WhatTheServerIsAsked(Asked):
     """The place of the stand-in goes from `T + 0.2` to `T + 57.9`, whatever it is asked for."""
 
@@ -169,11 +216,15 @@ class WhatTheServerIsAsked(Asked):
 
     def test_the_words_that_are_looked_for_are_bounded(self):
         """A question can have hundreds, and each costs the server a search."""
-        asked, told = self.later(" ".join(f"w{number}" for number in range(50)))
-        self.assertEqual([one["words"] for one in asked],
-                         [[f"w{number}"] for number in range(words.LATER)])
-        self.assertEqual([*told["alone"]], [f"w{number}" for number in range(words.ALONE)],
-                         "of words that were said as often the first of the question")
+        question = [f"w{number}" for number in range(50)]
+        for places, told in (((talk(),), question[:words.ALONE]), ((), question[:words.LOOKED])):
+            with self.subTest(places=len(places)):
+                self.answers[SAID] = answered(*places)
+                asked, answer = self.later(" ".join(question))
+                self.assertEqual([one["words"] for one in asked],
+                                 [[word] for word in question[:words.LOOKED]])
+                self.assertEqual([*answer["alone"]], told,
+                                 "of words that were said as often the first of the question")
 
 
 class WhatTheModelReads(unittest.TestCase):

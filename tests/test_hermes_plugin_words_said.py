@@ -91,7 +91,7 @@ class TheAnswer(Asked):
                 ((talk(),), "budget", [], {}), ((), "budget", [], {}),
                 ((), "budget budget", [], {}), ((), "  ", [], {}),
                 ((), "budget friday", ["budget", "friday"], {}),
-                ((), "a b c d e f", list("abcd"), {}),
+                ((), "a b c d e f", list("abcdef"), {}),
                 ((), "budget friday", ["budget", "friday"], {"to": local(T + DAY)}),
                 ((), "budget friday", [], {"next": f"{T}000:c_1:{MEETING}"})):
             with self.subTest(places=len(places), question=question, more=more):
