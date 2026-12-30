@@ -856,6 +856,10 @@ class Writer:
         # fallen silent (`Ring.listen`) and for the first film (`Ring.first_film`), and a feeder
         # that can go on does.
         self.cut = False
+        # The programs of the next file while they have no picture for it and the present file goes
+        # on, and until when it does (`_next_file`).
+        self.ahead: tuple[subprocess.Popen, subprocess.Popen | None] | None = None
+        self.goes_on_until = 0.0
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
         self.encoder: str | None = None
@@ -1087,6 +1091,7 @@ class Writer:
     def stop(self, why: str = "") -> None:
         """End this writer's processes so that its file is closed properly. `why` is the reason
         that the log names at the next start, unless there is an earlier one (`ended`)."""
+        self._give_up_the_next()
         proc, feeder = self.proc, self.feeder
         self.proc = self.feeder = None
         self.ended = self.ended or why
@@ -1265,8 +1270,16 @@ class Writer:
         by less than a second as a rule, and a reader joins them there. Some of the source is in
         neither file where the new programs take longer than that wait, and where only one program
         at a time can read it. A module whose source is like that names its writers in `lasting`.
+
+        A desktop can give a new reader of the screen its first picture only when something on it
+        changes. Its module says so by `first_picture_seconds`. The first film goes on in its
+        programs for so long, until the next ones have a picture (`_go_over`). Nothing else waits
+        for that: what the person has just asked to leave out is not recorded for another minute.
         """
+        self._give_up_the_next()
         proc, feeder = self.proc, self.feeder
+        late = (getattr(self.capture, "first_picture_seconds", 0)
+                if self.name == "video" and self.cut and not self.renew else 0)
         self._account_segment(proc)
         self.encoder_failures = 0       # this one ran until now
         if self.cut_by_ffmpeg() and not self.cut:
@@ -1289,13 +1302,53 @@ class Writer:
         self.restarts -= 1
         if overlap:
             self.await_file()
+            if late and not self.begun():
+                self.ahead = self.proc, self.feeder
+                self.proc, self.feeder = proc, feeder
+                if self.goes_on_until <= now():
+                    self.goes_on_until = now() + late
+                    log(self.logfh, f"{self.name}: the next file has no picture yet; this one goes "
+                                    f"on for up to {late} s")
+                return
             self._stop_pair(proc, feeder)
+        self._heard_of_its_end(feeder)
+
+    def _heard_of_its_end(self, feeder: subprocess.Popen | None) -> None:
         # The old feeder can tell only now that the person has stopped the recording, where the
         # module names codes for that (`stop_codes`). No module is told of any other end here. A
         # feeder that was killed because it did not end has said nothing.
         code = feeder.poll() if feeder else None
         if code in getattr(self.capture, "stop_codes", ()):
             self.capture.feeder_exit(code, self.name)
+
+    def _runs_ahead(self) -> bool:
+        """Whether the programs of the next file (`ahead`) run."""
+        return bool(self.ahead) and all(one is None or one.poll() is None for one in self.ahead)
+
+    def ahead_begun(self) -> bool:
+        """Whether they have begun it."""
+        return self._runs_ahead() and self.begun()
+
+    def _go_over(self) -> None:
+        """Go over to the programs of the next file (`ahead`) once they have begun it, or once the
+        present one has gone on for long enough, and end those of the present one. Close to the end
+        of the period they are given up: ffmpeg closes the file there, and both could begin one in
+        that second. Where one of them has ended, they are started again."""
+        t, period, runs = now(), self.cfg["segment_seconds"], self._runs_ahead()
+        if runs and (self.begun() or t >= self.goes_on_until):
+            proc, feeder = self.proc, self.feeder
+            (self.proc, self.feeder), self.ahead = self.ahead, None
+            self._stop_pair(proc, feeder)
+            self._heard_of_its_end(feeder)
+        elif period - t % period <= NEAR_A_CUT_SECONDS:
+            self._give_up_the_next()
+        elif not runs:
+            self.cut = True
+
+    def _give_up_the_next(self) -> None:
+        ahead, self.ahead = self.ahead, None
+        if ahead:
+            self._stop_pair(*ahead)
 
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.
@@ -1319,6 +1372,8 @@ class Writer:
             return self._state("no_signal", alive=False)
         if self.stopped():
             return self._state("waiting")
+        if self.ahead:
+            self._go_over()
         if self.roll_due(listing):
             self._next_file(listing)
         self.silent_since = self.silent_since or t      # until its file is seen to grow
@@ -1936,15 +1991,17 @@ class Ring:
         uses the sound (`look`). The next pass comes as soon as a call is over. While the status
         does not name the file that the sound's encoder was started for, it comes as soon as that
         is there, so that the file before it is sent soon (`ask`). It can be there already, begun
-        after the pass had read the ring. And it comes as soon as the person has paused what is
-        recorded or has
-        written the settings anew: the menu and the commands tell them at once what is recorded.
-        The end of the first film comes in time as well (`first_film`)."""
+        after the pass had read the ring. The same holds for the film after the first one
+        (`Writer.ahead`), and the end of that one comes in time as well (`first_film`). And the
+        next pass comes as soon as the person has paused what is recorded or has written the
+        settings anew: the menu and the commands tell them at once what is recorded."""
         sound = self.writers[1]
         begins = max((name for _encoder, name in sound.encoders), default="")
         awaited = (self.sound or "") < begins
+        film = self.writers[0]
         for waited in range(int(seconds * 4)):
-            if self.stop_flag or waited and awaited and sound.begun() or self.look():
+            if (self.stop_flag or waited and (awaited and sound.begun() or film.ahead_begun())
+                    or self.look()):
                 return
             time.sleep(0.25)
             if self.signal_text and (self.stopped_since() or self.first_film() or self.settings

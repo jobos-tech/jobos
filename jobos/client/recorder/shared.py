@@ -172,6 +172,12 @@ class Capture:
     status file. A word without a sentence is said as it is, and the words that
     `jobos.client.describe` has a sentence for keep that one. Read from the class as well."""
 
+    first_picture_seconds = 0
+    """How long a feeder of the picture can need for its first one where another feeder still reads
+    the source, if that is longer than the recorder waits everywhere (`supervisor.BEGINS_SECONDS`).
+    For so long the first film goes on that the setup has closed early. No other change of files
+    waits for it."""
+
     lasting = ()
     """The names of the writers whose programs go on from one segment to the next. None here:
     every segment gets programs of its own, and the supervisor ends those of the segment before

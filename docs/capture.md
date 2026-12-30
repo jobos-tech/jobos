@@ -142,6 +142,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `profile` | `"desktop"` | [the kind of source](#the-kind-of-source) |
 | `sentences` | `{}` | what `jobos client status` says for the module's own words ([The gate](#the-gate)) |
 | `lasting` | `()` | the writers that go on from one file to the next, `"video"`, `"audio"` or both ([Where a file begins](#where-a-file-begins)) |
+| `first_picture_seconds` | `0` | for how long a new feeder can have no picture while another one reads the source ([Where a file begins](#where-a-file-begins)) |
 | `audio_maps` | `("[far]", "[near]")` | where [the two sides of the sound](#the-sound) are in what `audio_inputs` names |
 
 `profile` and `sentences` are read from the class and not from the object, because the recorder
@@ -295,6 +296,13 @@ minutes. So a key frame comes every `gop_seconds` here too, whoever encodes. Two
 least one second apart, because two files that begin in one second would have one name. The sound is
 cut right after the full five minutes, between two packets: each packet is in one of the two files,
 and none is missing.
+
+The first film of a computer that is being set up is closed after twenty seconds, also that of such
+a writer. Its next file gets new programs, which are started beside the old ones. Where a new feeder
+can have no picture for longer than three seconds, the module says for how long by
+`first_picture_seconds`, and the old programs go on with the film until then. The module for Linux
+says 65 on Wayland: a second reader of a share gets its first picture when the screen changes, and a
+desktop at rest changes with the minute of its clock.
 
 Where such a writer has no feeder, `lasting` means that one ffmpeg reads the source itself from the
 first file to the last. What the module named in `video_arguments` or `audio_inputs` then holds

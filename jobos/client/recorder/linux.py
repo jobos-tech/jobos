@@ -627,6 +627,13 @@ class Capture:
         """
         return ("video", "audio") if self.wayland else ("audio",)
 
+    @property
+    def first_picture_seconds(self) -> int:
+        """For how long the programs of a film go on that is closed early while those of the next
+        one have no picture (`supervisor.Writer._next_file`). On Wayland that can be until the
+        screen changes, and a desktop at rest changes with the minute of its clock."""
+        return 65 if self.wayland else 0
+
     def video_arguments(self):
         """What encodes the picture, for the status, and the arguments by which the writer's
         ffmpeg takes what a feeder gives it: raw pictures on X11, and on Wayland a stream that is

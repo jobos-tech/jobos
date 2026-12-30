@@ -219,6 +219,7 @@ class OnEverySystem(unittest.TestCase):
     def test_on_x11_a_feeder_for_each_file_hands_ffmpeg_the_pictures(self):
         self.capture.session = ("5", "x11")
         self.assertEqual(self.capture.lasting, ("audio",))
+        self.assertEqual(self.capture.first_picture_seconds, 0)
         encoder, arguments = self.capture.video_arguments()
         self.assertEqual((encoder, arguments[:12]), ("libx264", [
             *linux.shared.COLORS, "-f", "matroska", "-i", "-"]))
@@ -239,6 +240,7 @@ class OnEverySystem(unittest.TestCase):
         self.capture.session = ("5", "wayland")
         self.capture.socket = Path("holder.sock")
         self.assertEqual(self.capture.lasting, ("video", "audio"))
+        self.assertEqual(self.capture.first_picture_seconds, 65)
         self.assertEqual(self.capture.video_arguments(), ("x264enc", [
             "-fpsprobesize", "0", "-analyzeduration", "100000", "-fflags", "+genpts",
             "-f", "h264", "-framerate", "30", "-i", "-", "-c", "copy"]))

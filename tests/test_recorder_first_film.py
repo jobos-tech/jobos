@@ -43,8 +43,8 @@ class Asked(listening.WhatTheRecorderDoes):
 
     def rests(self, seconds, then=lambda: None, sig="screen 1"):
         """Let the recorder wait and make passes for so many seconds, as its loop does. `then`
-        happens after each quarter of a second. Returns the moments at which a pass began new
-        files."""
+        happens after each quarter of a second. Returns the moments at which a pass had new files
+        begun, by the programs of the sound: those of the film can be a little later."""
         changed, until = [], self.t + seconds
 
         def sleep(waited):
@@ -55,11 +55,19 @@ class Asked(listening.WhatTheRecorderDoes):
         while self.t < until:
             with mock.patch.object(S, "time", slept):
                 self.made.rest(min(S.PASS_SECONDS, until - self.t))
-            before = [writer.proc for writer in self.made.writers]
+            before = self.made.writers[1].proc
             self.one_pass(sig)
-            if [writer.proc for writer in self.made.writers] != before:
+            if self.made.writers[1].proc is not before:
                 changed.append(self.t - T0)
         return changed
+
+    def one_wait(self):
+        """For how long the recorder waits for its next pass."""
+        before = self.t
+        with mock.patch.object(S, "time", SimpleNamespace(**{
+                **vars(time), "sleep": lambda waited: setattr(self, "t", self.t + waited)})):
+            self.made.rest(S.PASS_SECONDS)
+        return self.t - before
 
     def both_begin(self):
         """The programs that were started last have begun their files."""
@@ -211,6 +219,142 @@ class OfFilesThatFfmpegCuts(Asked):
         self.assertEqual(len(self.rests(25, self.both_begin)), 1)
 
 
+class OfAStillScreen(Asked):
+    """GNOME gives a program that begins to read the screen its first picture when something on it
+    changes. Until then the film goes on in the programs that write it."""
+
+    late = 65
+
+    def setUp(self):
+        super().setUp()
+        self.made.capture.first_picture_seconds = self.late
+        self.film, _sound = self.made.writers
+        self.sent = []          # the film that was open when the upload loop was asked for a pass
+        self.made.wake = lambda: self.sent.append(self.film.writing(self.made.listing()))
+        self.one_pass()
+        self.grows(40)
+        self.one_pass()
+        self.asks()
+        self.before = self.film.proc, self.film.feeder
+        self.rests(20.5, self.goes_on)
+        self.assertEqual((self.film.proc, self.film.feeder), self.before)
+        self.assertIsNotNone(self.film.ahead)
+        self.next = self.film.ahead
+        self.assertIn("video: the next file has no picture yet; this one goes on for up to 65 s",
+                      self.log_text())
+
+    def goes_on(self):
+        """The film that is open grows."""
+        self.grows(40, size=int(self.t) - T0)
+
+    def runs(self, programs):
+        return [one.poll() is None for one in programs]
+
+    def begins_with(self, second):
+        recorders.put(self.root, "v", T0 + second, mtime=self.t)
+
+    def test_the_film_goes_on_until_the_next_one_has_begun(self):
+        self.rests(50, self.goes_on)
+        self.assertEqual((self.runs(self.before), self.runs(self.next)), ([True] * 2, [True] * 2))
+        status = self.one_pass()
+        self.assertEqual(status["writing"]["v"], ring.segment_name("v", T0 + 40))
+        self.assertEqual(status["video"]["state"], "running")
+        self.assertEqual(self.sent, [], "it is not over")
+        self.assertEqual(self.one_wait(), S.PASS_SECONDS)
+        self.goes_on()
+        self.begins_with(int(self.t) - T0)
+        began = self.t
+        self.assertEqual(self.one_wait(), 0.25, "the next pass comes at once")
+        self.one_pass()
+        self.assertEqual((self.film.proc, self.film.feeder), self.next)
+        self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),
+                         (None, [False] * 2, [True] * 2))
+        self.one_pass()
+        self.assertEqual(self.sent, [ring.segment_name("v", int(began))])
+        self.assertEqual(self.film.restarts, 1, "a new file is not a restart")
+
+    def test_after_65_seconds_the_next_programs_go_on_alone(self):
+        """As at every other change of files after `BEGINS_SECONDS`."""
+        self.rests(64, self.goes_on)
+        self.assertEqual((self.film.proc, self.film.feeder), self.before)
+        self.rests(6, self.goes_on)
+        self.assertEqual((self.film.proc, self.film.feeder), self.next)
+        self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),
+                         (None, [False] * 2, [True] * 2))
+
+    def test_close_to_the_end_of_its_period_the_next_programs_are_ended(self):
+        """Both could begin a file in the second of that end, in which GNOME's clock changes."""
+        self.film.goes_on_until += 300
+        self.rests(300 - 60.5 - S.NEAR_A_CUT_SECONDS - 1, self.goes_on)
+        self.assertIsNotNone(self.film.ahead)
+        self.rests(1, self.goes_on)
+        self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),
+                         (None, [True] * 2, [False] * 2))
+        self.assertEqual((self.film.proc, self.film.feeder), self.before)
+
+    def test_next_programs_that_have_ended_are_started_again_and_the_film_goes_on(self):
+        for one in (0, 1):
+            with self.subTest(ended=one):
+                ahead, began = self.film.ahead, self.t
+                ahead[one].poll.return_value = 1
+                self.film.writing(self.made.listing())      # as the status asks
+                self.rests(0.25, self.goes_on)
+                self.assertEqual(self.t - began, 0.25)
+                self.assertEqual(self.runs(ahead), [False] * 2, "and what was left of them ended")
+                self.assertEqual(self.runs(self.film.ahead), [True] * 2)
+                self.assertIsNot(self.film.ahead[one], ahead[one])
+                self.assertEqual((self.film.proc, self.film.feeder), self.before)
+        self.assertEqual(self.film.goes_on_until, T0 + 60 + 65, "which begins no new wait")
+        # Where they end again and again there is one start in each pass, and none in between.
+        self.film.ahead[0].poll.return_value = 1
+        self.one_pass()
+        self.film.ahead[0].poll.return_value = 1
+        self.film.writing(self.made.listing())
+        self.assertEqual(self.one_wait(), S.PASS_SECONDS)
+
+    def test_a_pause_ends_both(self):
+        self.one_pass(sig="")
+        self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),
+                         (None, [False] * 2, [False] * 2))
+
+    def test_new_programs_that_are_asked_for_do_not_wait(self):
+        """As where another application is to be left out from now on, also in the same second."""
+        self.film.renew = self.film.cut = True
+        self.one_pass()
+        self.assertIsNone(self.film.ahead)
+        self.assertEqual(self.runs(self.before) + self.runs(self.next), [False] * 4)
+        self.assertTrue(self.film.alive())
+
+    def test_a_next_film_that_begins_at_once_is_gone_over_to_at_once(self):
+        """As where the screen changes all the time."""
+        self.film._give_up_the_next()
+        self.film.cut = True
+        with mock.patch.object(self.film, "await_file",
+                               lambda: self.begins_with(int(self.t) - T0)):
+            self.one_pass()
+        self.assertIsNone(self.film.ahead)
+        self.assertEqual(self.runs(self.before), [False] * 2)
+
+    def test_nothing_else_waits_for_it(self):
+        """The file of the sound does not, nor does a film where the capture has no such value."""
+        sound = self.made.writers[1]
+        self.film.stop()
+        recorders.put(self.root, "a", T0 + 60, mtime=self.t)
+        self.t += 2
+        with mock.patch.object(sound, "feeder_goes_on", return_value=False):    # as on Windows
+            before, sound.cut = sound.proc, True
+            self.one_pass()
+        self.assertIsNot(sound.proc, before)
+        self.assertIsNone(sound.ahead)
+        del self.made.capture.first_picture_seconds
+        self.t += 2
+        self.one_pass()
+        before, self.film.cut = self.film.proc, True
+        self.one_pass()
+        self.assertIsNot(self.film.proc, before)
+        self.assertIsNone(self.film.ahead)
+
+
 class OfFilesThatTheRecorderNames(Asked):
     """As on X11 and on Windows. Such a file is there before its first picture."""
 
@@ -275,11 +419,7 @@ class ItsSound(Asked):
         with mock.patch.object(self.made, "turns", and_begin):
             self.rests(0.25)
         self.assertEqual(self.made.sound, ring.segment_name("a", T0 + 40))
-        before = self.t
-        with mock.patch.object(S, "time", SimpleNamespace(**{
-                **vars(time), "sleep": lambda waited: setattr(self, "t", self.t + waited)})):
-            self.made.rest(S.PASS_SECONDS)
-        self.assertEqual(self.t - before, 0.25)
+        self.assertEqual(self.one_wait(), 0.25)
         self.one_pass()
         self.assertEqual((self.asked[-1], self.made.sound),
                          ([40], ring.segment_name("a", T0 + 60)))
