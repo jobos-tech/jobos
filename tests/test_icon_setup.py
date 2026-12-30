@@ -87,6 +87,7 @@ class TheStarter(unittest.TestCase):
                 mock.patch.object(icon, "has_face", lambda: True), \
                 mock.patch.object(autostart, "on") as on, \
                 mock.patch.object(icon, "_stands", lambda: True), \
+                mock.patch.object(icon, "_locked", lambda: False), \
                 mock.patch.object(icon, "told", lambda dirs: told):
             said = setup.Starter().icon()
         on.assert_called_once_with("icon")

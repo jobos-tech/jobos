@@ -31,6 +31,7 @@ class OfTheIcon(support.Computer):
         self.runs, self.shows = False, ["the face"]
         self.enterContext(mock.patch.dict(icon._FACES, {autostart._system(): None}, clear=True))
         self.enterContext(mock.patch.object(icon, "runs", lambda dirs: self.runs))
+        self.enterContext(mock.patch.object(icon, "_locked", lambda: False))
         self.enterContext(mock.patch.object(icon_linux, "command", lambda: self.shows))
 
     def tells(self, notifications, place=None):

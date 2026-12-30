@@ -572,7 +572,11 @@ def on(there: str = THERE) -> str:
 
 def _known(now: dict) -> str:
     """What the person has to know of an icon that runs, by what it has said of itself: that the
-    desktop has no place for it, or how macOS stands on its notifications. Empty for nothing."""
+    desktop has no place for it, or how macOS stands on its notifications. Empty for nothing, and
+    behind a locked screen, for which GNOME ends its extensions, and with them the place that the
+    icon has before and after."""
+    if now.get("place") is False and _locked():
+        return ""
     return _lacking(now.get("place")) or NOTIFICATIONS.get(now.get("notifications"), "")
 
 

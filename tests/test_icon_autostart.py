@@ -349,7 +349,9 @@ class OnLinux(Account):
     def setUp(self):
         super().setUp()
         self.notes, self.shows = [{"place": True, "notifications": None}], ["the face"]
+        self.locked = False
         for change in (mock.patch.dict(icon._FACES, {"linux": None}),
+                       mock.patch.object(icon, "_locked", lambda: self.locked),
                        mock.patch.object(icon_linux, "command", lambda: self.shows)):
             change.start()
             self.addCleanup(change.stop)
@@ -391,6 +393,15 @@ WantedBy=default.target
         self.notes = [{"place": True}]
         self.assertEqual(self.icon("on"), self.tells(0, ON))
         self.assertEqual(self.icon("status"), self.tells(0, STANDS))
+
+    def test_behind_a_locked_screen_a_place_that_is_missing_tells_nothing(self):
+        """GNOME ends its extensions there, and starts them again when the screen is unlocked."""
+        self.icon("on")
+        self.notes, self.locked = [{"place": False}], True
+        self.assertEqual(self.icon("status"), self.tells(0, STANDS))
+        self.assertEqual(icon.amiss(), "")
+        self.locked = False
+        self.assertEqual(icon.amiss(), NO_PLACE.rstrip("\n"))
 
     def test_on_waits_no_longer_than_for_the_icon_itself(self):
         self.notes = [{"place": None}] * 200 + [{"place": False}]
