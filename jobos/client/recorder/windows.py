@@ -23,16 +23,15 @@ neither gives a picture, the main screen is recorded alone until the others are 
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
-file keeps growing and gets its keyframes although the screen is not grabbed at a fixed rate. A
-screen that is still from the start gives `ddagrab` no first picture at all; that one comes from
-GDI. A computer without a graphics chip, as many virtual machines are, has no Desktop
-Duplication: there `ddagrab` ends as soon as it is started. The first screen feeder of a run
-then ends at once with `CANNOT_GRAB`, and the next one reads the screen through GDI. Only the
-first feeder gives up at once. Where Desktop Duplication works, `ddagrab` ends in the same
-way while another desktop is in front, such as a prompt for an administrator's approval, and
-a later feeder starts it again until the screen is back. Every start of the recorder tries
-Desktop Duplication first. ffmpeg has no input for what the computer plays, so the sound
-feeder reads both sides from WASAPI itself.
+file keeps growing and gets its keyframes although the screen is not grabbed at a fixed rate.
+Where `ddagrab` has no picture within a second of its start, GDI takes the first one. A computer
+without a graphics chip, as many virtual machines are, has no Desktop Duplication: there
+`ddagrab` ends as soon as it is started. The first screen feeder of a run then ends at once with
+`CANNOT_GRAB`, and the next one reads the screen through GDI. Only the first feeder gives up at
+once. Where Desktop Duplication works, `ddagrab` ends in the same way while another desktop is in
+front, such as a prompt for an administrator's approval, and a later feeder starts it again until
+the screen is back. Every start of the recorder tries Desktop Duplication first. ffmpeg has no
+input for what the computer plays, so the sound feeder reads both sides from WASAPI itself.
 
 One recorder runs per ring. It holds a mutex for as long as it lives and stops when a process
 of the same login session sets an event, which is what `request_stop` does. `names` makes
@@ -390,8 +389,8 @@ class Capture(shared.Capture):
     on a busy computer that takes long, because recording gives way to the person's own work.
 
     The picture gets a writer for each file. ffmpeg can cut it only at a picture that the encoder
-    marks as a key frame, and of the encoders of the graphics chips none has been tried. Where one
-    came late, so would every file."""
+    marks as a key frame, and of the encoders of the graphics chips only NVIDIA's has been tried.
+    Where one came late, so would every file."""
 
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)

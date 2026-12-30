@@ -203,6 +203,16 @@ What it writes has one of two forms:
   arrives, and then the feeder need not keep a rate. It writes the last picture again after a
   second in which nothing has changed: no picture means no key frame, and a file that does not
   grow for `stall_seconds` counts as a writer that hangs.
+  A feeder that has an ffmpeg of its own write the raw pictures gives that one `-threads 1` behind
+  its input. With several threads, which is what ffmpeg takes by itself, it gives a picture out
+  only when it gets the next one. From a source that has pictures only when something changes, the
+  last change would not arrive before the next one.
+
+  An encoder can hang, and the feeder then waits in the middle of a picture. After the driver of a
+  graphics chip of NVIDIA had been started anew on Windows 11, ffmpeg went on running and took
+  nothing any more, and the recorder ended it only when the file had not grown for `stall_seconds`.
+  So the feeder of JobOS's module for Windows ends by itself once a picture has waited for 20
+  seconds. The recorder starts both programs again in its next pass.
 - **Pictures that are encoded already**, as a bare stream of H.264:
   `-f h264 -framerate 10 -i - -c copy`. The stream holds no times, and ffmpeg counts the pictures
   instead, so the feeder writes exactly as many a second as the arguments say. It has no

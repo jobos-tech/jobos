@@ -635,7 +635,7 @@ class Together:
     feeder ends with `CANNOT_GRAB` (`over`), so that the screens are read the other way. Only when
     none of them runs has the whole ended, as one program does.
 
-    A program that hands over changes alone is silent before a screen that is still from the start.
+    A program that hands over changes alone can be silent before a screen on which nothing changes.
     `still` is a command that writes one picture of all screens as they are now, from which such a
     screen has its picture. As `feed_screen` does for one screen, it is looked at again to find out
     a program that is silent although its screen does change, here ever more seldom and by a thread,

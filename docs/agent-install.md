@@ -29,7 +29,7 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    tried on such a one and may not record there, and ask whether to go on.
    - Linux with X11: Debian 13 with Xfce
    - Linux with Wayland: Debian 13 with GNOME 48, and no other Wayland desktop
-   - Windows: Windows 11, without a graphics chip
+   - Windows: Windows 11, without a graphics chip and with one of NVIDIA
    - macOS 15 or later: macOS 27.2 on Apple silicon
 3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
    hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that

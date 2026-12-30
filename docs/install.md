@@ -20,12 +20,19 @@ installed there, with the programs of the system that the recorder works through
 |---|---|---|
 | Linux with X11 | `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
 | Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, and no other Wayland desktop |
-| Windows | nothing | Windows 11, without a graphics chip |
+| Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
 
 Each was tried in a virtual machine with one screen and without a real microphone. On Windows that
 was before the recorder itself held every capture module to the pairing and the pause. On macOS the
 pause has been tried since, and the end of a pairing has not.
+
+The graphics chip was a GeForce RTX 3050 of a laptop with NVIDIA's driver 621.47, given to such a
+virtual machine. It drew up to three screens there, which a virtual display driver made and none of
+which was a real monitor. The recorder read them through Desktop Duplication and had the chip encode
+them, up to 3,840 by 1,080 and 3,000 by 1,920 pixels together. For three of 1,920 by 1,080 side by
+side it took x264, because the chip encodes no picture that is wider than 4,096. Of the chips of
+Intel and AMD none has been tried.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it says what it is for. Where packages bring what is missing and the computer has `apt`,
