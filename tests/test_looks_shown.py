@@ -25,10 +25,14 @@ class Standing(LooksCase):
         found = self.looks.standing(job, task, self.clock.now)
         return found and found["word"]
 
+    def says(self, task, word, sentence, job="acme", asked=False):
+        """All that is said of a task."""
+        self.assertEqual(self.looks.standing(job, task, self.clock.now),
+                         {"word": word, "sentence": sentence, "asked": asked})
+
     def test_the_word_is_that_by_which_it_is_handed_out(self):
         task = self.asks(ago=59)
-        self.assertEqual(self.looks.standing("acme", task, self.clock.now),
-                         {"word": "writing", "sentence": "Somebody may still be writing."})
+        self.says(task, "writing", "Somebody may still be writing.")
         self.clock.now += 1
         self.assertEqual(self.stands(task), "due")
         self.assertEqual(self.about(self.next()), [task])
@@ -72,16 +76,12 @@ class Standing(LooksCase):
             with self.subTest(passed=passed):
                 self.clock.now = 1_798_194_600.0 + passed
                 self.there()
-                found = self.looks.standing("acme", task, self.clock.now)
-                self.assertEqual(found, {"word": "due", "sentence": looks.SENTENCES["due"]}
-                                 if since is None else
-                                 {"word": "nobody", "sentence": ALONE.format(since)})
+                self.says(task, *(("due", looks.SENTENCES["due"]) if since is None else
+                                  ("nobody", ALONE.format(since))))
         other = self.asks(job="globex")
-        self.assertEqual(self.looks.standing("globex", other, self.clock.now),
-                         {"word": "old", "sentence": looks.SENTENCES["old"]})
+        self.says(other, "old", looks.SENTENCES["old"], "globex")
         drafts.ask(self.store, "globex", other, None, self.clock.now, "page")
-        self.assertEqual(self.looks.standing("globex", other, self.clock.now),
-                         {"word": "nobody", "sentence": ALONE.format("")})
+        self.says(other, "nobody", ALONE.format(""), "globex", asked=True)
 
     def test_what_the_person_asked_for_says_so_until_somebody_begins(self):
         first, second = self.asks(ago=20 * MINUTE), self.asks(chat=OTHER_CHAT)
@@ -121,6 +121,44 @@ class Standing(LooksCase):
             self.stores(look, task, outcome=outcome)
             self.tasks.mine("acme", task)
             self.assertIsNone(self.stands(task))
+
+    def test_of_a_look_that_was_given_up_what_it_did_store_is_no_try_for_nothing(self):
+        look, first, second = self.at_work(ASKED, "And the south ones?")
+        self.stores(look, first)
+        for _ in range(2):
+            self.later(TRY)
+            self.next()
+        self.assertEqual((self.rows("how"), self.states(first, second)),
+                         ([("given_up",)], ["ready", "yours"]))
+        self.assertEqual((self.stands(first), self.stands(second)), (None, "tried"))
+        self.tasks.mine("acme", first)
+        self.assertEqual((self.stands(first), self.stands(second)), (None, "tried"),
+                         "they have put the reply away")
+
+    def test_where_no_other_reply_came_it_stands_at_the_one_that_was_there(self):
+        look, task = self.at_work()
+        self.stores(look, task)
+        self.later(MINUTE)
+        drafts.ask(self.store, "acme", task, "shorter", self.clock.now, "page")
+        self.next()
+        for _ in range(2):
+            self.assertIsNone(self.stands(task), "somebody is at it")
+            self.later(TRY)
+            self.next()
+        self.assertEqual((self.rows("how"), self.states(task)),
+                         ([("stored",), ("given_up",)], ["ready"]))
+        self.assertEqual(self.stands(task), "tried")
+        self.settle(task)
+        self.assertIsNone(self.stands(task))
+
+    def test_it_says_which_of_them_the_person_asked_for(self):
+        rule, asked = self.asks("And the south ones?", chat=OTHER_CHAT), self.asks()
+        self.tasks.mine("acme", asked)
+        self.clock.now += looks.NUMBERS.asked + 1
+        drafts.ask(self.store, "acme", asked, None, self.clock.now, "page")
+        found = self.looks.standings("acme", self.clock.now)
+        self.assertEqual({task: (one["word"], one["asked"]) for task, one in found.items()},
+                         {rule: ("nobody", False), asked: ("nobody", True)})
 
     def test_one_that_waits_for_its_second_try_is_no_look_more(self):
         self.looks.numbers = looks.Numbers(each=1)
@@ -272,7 +310,7 @@ class Requests(Served):
     def test_the_list_and_a_task_say_it(self):
         self.asked()
         task = self.asks(ago=59)
-        stands = {"word": "writing", "sentence": "Somebody may still be writing."}
+        stands = {"word": "writing", "sentence": "Somebody may still be writing.", "asked": False}
         for query in ("", "?state=open", "?state=new"):
             status, answer = self.ask("GET", f"/v1/owner/jobs/acme/tasks{query}")
             self.assertEqual((status, [one["standing"] for one in answer["tasks"]],

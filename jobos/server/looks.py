@@ -498,18 +498,19 @@ class Looks:
         return self.standings(job, now).get(task)
 
     def standings(self, job: str, now: float) -> dict[int, dict]:
-        """How things stand with a look at the open tasks of a job that have no reply, by their
-        numbers: the `word` of the rule and its `sentence`. That is of the tasks that nobody has
-        looked at, of what the person asked for until somebody begins, and as `tried` of those that
-        are the person's because nothing was stored for them. Nothing is said of the others."""
+        """How things stand with a look at the open tasks of a job, by their numbers: the `word` of
+        the rule, its `sentence`, and whether the person `asked` for it. That is of the tasks that
+        nobody has looked at, of what the person asked for until somebody begins, and as `tried` of
+        those for which nothing was stored: the person's own, and those with a reply to which they
+        wanted another one. Nothing is said of the others."""
         asked, looks = self._questions(job), self._today(job, now)
-        whole, words, chats = self._job(job, looks, now, asked), {}, {}
-        for look in self._store._all("SELECT tasks, ended FROM looks WHERE job = ? "
+        whole, words, chats, wanted = self._job(job, looks, now, asked), {}, {}, set()
+        for look in self._store._all("SELECT tasks, asked_at FROM looks WHERE job = ? "
                                      "AND how = 'given_up'", (job,)):
             words |= {task: "tried" for task in json.loads(look["tasks"]) if self._store._one(
-                "SELECT 1 FROM tasks t WHERE id = ? AND state = 'yours' AND part_of IS NULL "
-                "AND missing || to_do = '' AND NOT EXISTS (SELECT 1 FROM drafts "
-                "WHERE task = t.id AND created_at >= ?)", (task, look["ended"]))}
+                "SELECT 1 FROM tasks t WHERE id = ? AND part_of IS NULL AND (state = 'ready' "
+                "OR state = 'yours' AND missing || to_do = '') AND NOT EXISTS (SELECT 1 "
+                "FROM drafts WHERE task = t.id AND created_at >= ?)", (task, look["asked_at"]))}
         for task in self._store._all("SELECT * FROM tasks WHERE job = ? AND state = 'new' "
                                      "AND part_of IS NULL ORDER BY message, id", (job,)):
             words[task["id"]] = "old"
@@ -522,11 +523,13 @@ class Looks:
                                    self._stands(place, tasks, again, looks, whole, now))
         for look in waits:
             if look["why"] == "asked":
-                words |= dict.fromkeys(self.left(look), self._stands(
+                left = self.left(look)
+                words |= dict.fromkeys(left, self._stands(
                     _place(look), [], look, looks, whole, now))
+                wanted.update(left)
         since = self._written(job, asked["at"], now)
-        return {task: {"word": word, "sentence": sentence(word, whole["most"], since)}
-                for task, word in words.items()}
+        return {task: {"word": word, "sentence": sentence(word, whole["most"], since),
+                       "asked": task in wanted} for task, word in words.items()}
 
     def _written(self, job: str, at: float | None, now: float) -> str:
         """When something was, as the person reads it by the clock of the job: the time of today,
