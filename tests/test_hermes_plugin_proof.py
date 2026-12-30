@@ -186,22 +186,71 @@ class Asking(Case):
         stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
         for by, settings in self.found(stand_in.port).items():
             with self.subTest(found_by=by):
-                del stand_in.asked[:]
+                del stand_in.asked[:], stand_in.over[:]
                 self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
-                # One question before the first request with the token, and no other. What
-                # the listener is was asked at `/v1/health` before, and is no longer.
+                # One question when the tool begins, and one before each request with the token,
+                # over the connection of that request. What the listener is was asked at
+                # `/v1/health` before, and is no longer.
                 self.assertEqual(stand_in.requests(), [
+                    ("GET", "/v1/owner/proof"),
                     ("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs"),
-                    ("GET", "/v1/owner/clients")])
+                    ("GET", "/v1/owner/proof"), ("GET", "/v1/owner/clients")])
                 self.assertEqual([headers.get("authorization") for _, _, headers in stand_in.asked],
-                                 [None, f"Bearer {TOKEN}", f"Bearer {TOKEN}"])
+                                 [None] + [None, f"Bearer {TOKEN}"] * 2)
+                begins, first, second = stand_in.over[::2]
+                self.assertEqual(stand_in.over, [begins, first, first, second, second])
+                self.assertEqual(len({begins, first, second}), 3)
+
+    def test_what_has_the_port_by_the_next_request_shows_it_anew_or_gets_no_token(self):
+        """A tool can take half a minute from its first request to its last, and the server can end
+        in between."""
+        def then_another(method, path):
+            stand_in.answers = STRANGERS["a wrong proof"]
+            return as_a_server(method, path)
+
+        stand_in = StandIn(self, None, other=then_another)
+        for by, settings in self.found(stand_in.port).items():
+            with self.subTest(found_by=by):
+                stand_in.answers = holder(TOKEN)
+                del stand_in.asked[:]
+                self.assertEqual(self.call("jobos_computers", settings),
+                                 self.not_shown(stand_in.port))
+                self.assertEqual(stand_in.requests(), [
+                    ("GET", "/v1/owner/proof"),
+                    ("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs"),
+                    ("GET", "/v1/owner/proof")])
+                self.assertEqual(len(stand_in.credentials()), 1)
+
+    def test_a_server_that_has_another_token_by_the_next_request_is_sent_that_one(self):
+        """What is sent is the token that the listener has shown, and no earlier one."""
+        def then_another(method, path):
+            self.token_file.write_text(TOKEN[::-1], encoding="utf-8")
+            stand_in.answers = holder(TOKEN[::-1])
+            return as_a_server(method, path)
+
+        stand_in = StandIn(self, holder(TOKEN), other=then_another)
+        self.assertEqual(self.call("jobos_computers", self.found(stand_in.port)["the state file"]),
+                         ANSWERED)
+        self.assertEqual(stand_in.credentials(), [f"Bearer {TOKEN}", f"Bearer {TOKEN[::-1]}"])
+
+    def test_a_server_that_ends_after_its_proof_is_not_followed_by_whoever_has_its_port(self):
+        """Here the listener ends each connection, and what comes over another one is somebody
+        else's."""
+        stand_in = StandIn(self, holder(TOKEN), other=as_a_server, keeps=False)
+        for by, settings in self.found(stand_in.port).items():
+            with self.subTest(found_by=by):
+                said = self.call("jobos_computers", settings)
+                self.assertEqual(said, {"error": (
+                    f"The JobOS server does not answer at http://127.0.0.1:{stand_in.port} (it has "
+                    "ended). Start it with: jobos server run"), "failed": True})
+                self.assertEqual(set(stand_in.requests()), {("GET", "/v1/owner/proof")})
 
     def test_the_nonce_is_new_at_every_question(self):
         stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
         settings = self.found(stand_in.port)["the state file"]
         for _ in range(3):
             self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
-        self.assertEqual(len(set(stand_in.nonces)), 3, stand_in.nonces)
+        self.assertEqual(len(set(stand_in.nonces)), 9, stand_in.nonces)
         for nonce in stand_in.nonces:
             self.assertRegex(nonce, r"\A[0-9a-f]{32}\Z")
 
@@ -211,9 +260,10 @@ class Asking(Case):
         with mock.patch.object(tools.hmac, "compare_digest",
                                wraps=hmac.compare_digest) as compared:
             self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
-        [call] = compared.call_args_list
-        expected = proof(TOKEN, stand_in.nonces[0], "127.0.0.1", stand_in.port).encode()
-        self.assertEqual(call.args, (expected, expected))
+        expected = [proof(TOKEN, nonce, "127.0.0.1", stand_in.port).encode()
+                    for nonce in stand_in.nonces]
+        self.assertEqual([call.args for call in compared.call_args_list],
+                         [(one, one) for one in expected])
 
     def server(self):
         """A JobOS server with the job `acme` whose owner token is the one of the token

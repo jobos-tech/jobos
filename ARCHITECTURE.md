@@ -1757,12 +1757,10 @@ proof is sent nothing, whatever it is: one that was started before the token fil
 one, or one of an earlier JobOS, which does not know the question. `jobos server stop` cannot end
 such a server, since that takes the token: it is ended where it runs and started again.
 
-Two limits are left. A program that could listen on the very address and port of the server could
+One limit is left. A program that could listen on the very address and port of the server could
 pass the question on to it there, and would get the answer that the asker expects; to refuse a
 second listener there is the system's part, which on Windows the server asks for by taking the
-address for itself alone. And the Hermes plugin asks once for all requests of a tool, each of which
-has a connection of its own. A server that ends in between leaves a moment there in which another
-program can take its place and be sent the owner token.
+address for itself alone.
 
 Pairing: the owner asks the server for a one-time code for a job and types the resulting line on
 the work computer (`jobos client join <server URL> <code>`). The line names the address in the

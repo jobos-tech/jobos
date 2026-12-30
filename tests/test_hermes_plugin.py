@@ -90,7 +90,7 @@ class Wire:
     def __init__(self, answers, token="the-owner-token-of-tests"):
         self.answers, self.token = answers, token
         self.opened = []        # (host, port) of every connection the plugin made
-        self.waits = []         # and how long each was to wait for its answer, in seconds
+        self.waits = []         # how long each was to wait, in seconds, and anew at each change
         self.asked = []         # (host, port, path, credential) of every request it sent
         self.sent = []          # and (method, path, body) of each, the body as it was given
         self.kinds = []         # and what each said its body is, None for a request without
@@ -107,6 +107,9 @@ class Wire:
 
     def getpeername(self):
         return self.host, self.port
+
+    def settimeout(self, seconds):
+        self.waits.append(seconds)
 
     def request(self, method, target, body=None, headers=None):
         self.method, self.path = method, target.partition("?")[0]
@@ -1022,7 +1025,7 @@ class WhereTheServerListens(Wired):
                 self.assertEqual(self.call("jobos_computers", {}), self.ANSWERED)
                 self.assertEqual(self.asked_at(), {(reached, 8899)})
 
-    def test_the_listener_is_asked_what_it_is_once_and_without_the_token(self):
+    def test_the_listener_is_asked_what_it_is_before_each_request_and_without_the_token(self):
         self.wrote()
         for change, port in (({}, 8899), ({"state_file": ""}, 8760)):
             with self.subTest(change=change):
@@ -1030,12 +1033,15 @@ class WhereTheServerListens(Wired):
                 self.assertEqual(self.call("jobos_computers", change), self.ANSWERED)
                 self.assertEqual(self.wire.asked, [
                     ("127.0.0.1", port, "/v1/owner/proof", None),
+                    ("127.0.0.1", port, "/v1/owner/proof", None),
                     ("127.0.0.1", port, "/v1/owner/jobs", "Bearer the-owner-token-of-tests"),
+                    ("127.0.0.1", port, "/v1/owner/proof", None),
                     ("127.0.0.1", port, "/v1/owner/clients", "Bearer the-owner-token-of-tests")])
                 # A program that took the server's port may never answer: it is not waited
                 # for as long as a server that cuts a picture out of a recording.
-                self.assertEqual(self.wire.waits, [tools.Server.ANSWER_SECONDS,
-                                                   tools.TIMEOUT, tools.TIMEOUT])
+                shown = tools.Server.ANSWER_SECONDS
+                self.assertEqual(self.wire.waits,
+                                 [shown, shown, tools.TIMEOUT, shown, tools.TIMEOUT])
                 self.assertLess(tools.Server.ANSWER_SECONDS, tools.TIMEOUT)
 
     def test_a_listener_that_does_not_answer_as_a_jobos_server_gets_no_token(self):

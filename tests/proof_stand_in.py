@@ -26,7 +26,9 @@ def proof(token, nonce, address, port):
 
 def shown(token, handler):
     """What a holder of `token` answers to the question that `handler` was sent, for a
-    stand-in that is written out where it is used."""
+    stand-in that is written out where it is used. The connection stays open, as one of the server
+    does: what is asked with the token comes over the same one."""
+    handler.protocol_version, handler.close_connection = "HTTP/1.1", False
     nonce = parse_qs(urlsplit(handler.path).query).get("nonce", [""])[0]
     return {"proof": proof(token, nonce, *handler.connection.getsockname()[:2])}
 

@@ -101,8 +101,8 @@ class WhichOnes(Looked):
                 self.assertEqual(self.by_the_plugin(name, args), without)
                 self.assertEqual(self.there(), [OUTSIDE])
                 asked = [path for _, path, _ in self.listener.asked]
-                self.assertEqual(asked[:2], ["/v1/owner/proof", DELETIONS])
-                self.assertGreater(len(asked), 2, "the tool did no work of its own")
+                self.assertEqual(asked[:3], ["/v1/owner/proof", "/v1/owner/proof", DELETIONS])
+                self.assertGreater(len(asked), 3, "the tool did no work of its own")
                 (self.top / "acme" / OUTSIDE).unlink()
 
     def test_they_are_those_that_the_servers_own_removal_takes(self):
@@ -464,18 +464,18 @@ class BesideOtherCalls(Looked):
 
         self.listener.other = waiting
         self.looked(INSIDE)
-        waits, connection = [], tools.http.client.HTTPConnection
+        waits, ask = [], tools.Server._ask
 
-        def noted(host, port, timeout):
-            waits.append(timeout)
-            return connection(host, port, timeout=timeout)
+        def noted(server, *words, seconds=tools.TIMEOUT, **more):
+            waits.append(seconds)
+            return ask(server, *words, seconds=seconds, **more)
 
         began = time.monotonic()
-        with mock.patch.object(tools.http.client, "HTTPConnection", noted):
+        with mock.patch.object(tools.Server, "_ask", noted):
             self.assertEqual(self.ask(), COMPUTERS)
         self.assertLess(time.monotonic() - began, tools.TIMEOUT / 2)
-        # The proof, the question, and the two requests of the tool itself.
-        self.assertEqual(waits, [3, 3, tools.TIMEOUT, tools.TIMEOUT])
+        # The question, and the two requests of the tool itself.
+        self.assertEqual(waits, [3, tools.TIMEOUT, tools.TIMEOUT])
         self.assertEqual(self.there(), [INSIDE])
 
 

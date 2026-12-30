@@ -1211,10 +1211,11 @@ class Section(Memory):
         self.assertEqual(self.section(), "\n\n".join([
             self.ABOUT, "What the person wrote about the job follows.",
             "Acme Ltd sells anvils.\n\nThe office manager signs."]))
-        # The server is asked to show that it holds the owner token, and then for the
-        # brief, and for nothing else.
+        # The server is asked to show that it holds the owner token, once when it is found
+        # and once over the connection of the request, and for the brief, and for nothing else.
         self.assertEqual([(method, path) for method, path, *_ in self.kept.asked],
-                         [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/brief")])
+                         [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/proof"),
+                          ("GET", "/v1/owner/jobs/acme/brief")])
         self.assertEqual(self.asked(), [("GET", "brief", {})])
 
     SET = {"zone": "UTC", "description": "Acme Ltd sells anvils", "person": "Sam Example",
@@ -1724,8 +1725,9 @@ class Token(unittest.TestCase):
         self.assertTrue(self.section({}).endswith("\n\nAcme Ltd sells anvils."))
         self.assertEqual(self.wire.asked, [
             ("127.0.0.1", 8899, "/v1/owner/proof", None),
+            ("127.0.0.1", 8899, "/v1/owner/proof", None),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/brief", "Bearer the-owner-token-of-tests")])
-        self.assertEqual([method for method, _, _ in self.wire.sent], ["GET", "GET"])
+        self.assertEqual([method for method, _, _ in self.wire.sent], ["GET"] * 3)
 
     def test_the_section_sends_nothing_to_an_address_that_is_not_loopback(self):
         for address in self.ELSEWHERE:
@@ -1756,17 +1758,18 @@ class Token(unittest.TestCase):
         self.assertEqual(answer.get("id"), "n_0123456789ab", answer)
         self.assertEqual(self.wire.asked, [
             ("127.0.0.1", 8899, "/v1/owner/proof", None),
+            ("127.0.0.1", 8899, "/v1/owner/proof", None),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/clock", "Bearer the-owner-token-of-tests"),
+            ("127.0.0.1", 8899, "/v1/owner/proof", None),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/notes", "Bearer the-owner-token-of-tests")])
-        self.assertEqual([(method, path) for method, path, _ in self.wire.sent],
-                         [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/clock"),
-                          ("POST", "/v1/owner/jobs/acme/notes")])
-        self.assertIsNone(self.wire.sent[0][2], "the question carried a body")
-        self.assertEqual(self.wire.kinds, [None, None, "application/json"])
-        self.assertEqual(json.loads(self.wire.sent[2][2]),
+        self.assertEqual([method for method, _, _ in self.wire.sent], ["GET"] * 4 + ["POST"])
+        self.assertEqual([body for _, _, body in self.wire.sent[:4]], [None] * 4,
+                         "a question carried a body")
+        self.assertEqual(self.wire.kinds, [None] * 4 + ["application/json"])
+        self.assertEqual(json.loads(self.wire.sent[4][2]),
                          {"kind": "fact", "title": "A fact", "text": "It holds."})
-        self.assertEqual(self.wire.waits,
-                         [tools.Server.ANSWER_SECONDS, tools.TIMEOUT, tools.TIMEOUT])
+        shown = tools.Server.ANSWER_SECONDS
+        self.assertEqual(self.wire.waits, [shown, shown, tools.TIMEOUT, shown, tools.TIMEOUT])
         # An agent that was set up before there was a state file writes where `server` says.
         del self.wire.asked[:]
         self.call("jobos_remember", {"state_file": ""}, kind="fact", title="A fact",
