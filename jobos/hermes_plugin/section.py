@@ -95,9 +95,13 @@ PAGE = ("The person asks in this chat on JobOS's own page and reads your answer 
         "you name a moment of a day, write it as [10:17](jobos:2026-03-14T10:17), with the day and "
         "the time by the job's clock: the page makes a link to that moment of it. It shows "
         "paragraphs, lists, **bold** words and `code`, and everything else as plain signs, so "
-        "write no heading, no table and no other link. This chat has JobOS's tools alone.")
+        "write no heading, no table and no other link. This chat has JobOS's tools alone, and none "
+        "looks at a picture, so do not call `jobos_screen` in it: tell from the words what a "
+        "screen showed, and name the moment, which the person can open to see it.")
 """What the section says in such a chat. The page knows a moment by this form alone, because nobody
-else can tell which day a time in an answer is of."""
+else can tell which day a time in an answer is of. The tool that looks at a picture is one of
+Hermes's own, and the chat has none of those (`evening.TOOLSETS`). A model that was not told so by
+the name of the tool had the picture made each time, and then answered from the words."""
 
 
 def content(read: Callable[[], dict]) -> Callable[..., str]:

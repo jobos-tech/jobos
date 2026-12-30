@@ -2,6 +2,7 @@
 (`section.PAGE`), and by what it knows such a chat."""
 
 import os
+import re
 import tempfile
 import types
 import unittest
@@ -35,6 +36,11 @@ class OfThePage(unittest.TestCase):
         told = self.told(types.MappingProxyType({"session_id": "s", "cwd": str(self.place)}))
         self.assertTrue(told.endswith(section.PAGE), told)
         self.assertIn("[10:17](jobos:2026-03-14T10:17)", section.PAGE)
+
+    def test_the_tool_that_it_is_not_to_call_is_one_that_it_has(self):
+        named = re.findall(r"`(jobos_\w+)`", section.PAGE)
+        self.assertEqual(named, ["jobos_screen"])
+        self.assertIn(named[0], [schema["name"] for schema, _ in hermes_plugin.TOOLS])
 
     def test_every_other_chat_is_told_nothing_of_it(self):
         other = self.state / "other" / "ask"
