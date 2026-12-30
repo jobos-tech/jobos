@@ -876,7 +876,10 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
         if !found && !second { return }
         disk.async {
             if takeList() { DispatchQueue.main.async(execute: cutAnew) }
-            if pictures { files.keep(looks.told(Date().timeIntervalSince1970)) }
+            if pictures {
+                files.keep(looks.told(Date().timeIntervalSince1970)
+                    .merging(["hears": heard.hears]) { $1 })
+            }
             log?.write()
         }
     }
@@ -1030,8 +1033,10 @@ func screens(_ one: [String: Any]) -> [Box]? {
 /// `hears` is whether macOS lets the program hear what windows say to a screen reader. Without that
 /// word it does not. A window can have what it `says` there, and an answer has what was so when the
 /// question came. `answers` has for an application how many seconds it takes for one from then on,
-/// a fiftieth without that word. With null it gives none, which is known after `answerSeconds`. The
-/// story's answer has each question as `asked`: its moment, the application and the windows.
+/// a fiftieth without that word. With null it gives none, which is known after `answerSeconds`, and
+/// with "refused" it answers that macOS does not let the program ask it. The story's answer has
+/// each question as `asked`: its moment, the application and the windows. `hears` in it has the
+/// browsers that can be asked in the end.
 ///
 /// Where the case has several `screens`, a step with `of` is for the screen with that number alone:
 /// its picture, or the filter of its stream. In the film the number then stands behind the moment,
@@ -1042,7 +1047,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let several = one["screens"] != nil
     var now = 0.0, windows: [Window]? = [], count = 0, beats = 0, film: [[Any]] = []
     var singles: [(at: Double, here: () -> Void)] = [], takes: Double? = 0.05
-    var answers: [(at: Double, here: () -> Void)] = [], takesFor: [String: Double?] = [:]
+    var answers: [(at: Double, here: () -> Void)] = [], ways: [String: Any] = [:]
     var numbers: [String: pid_t] = [:], list: Any?, hears = false
     var says: [CGWindowID: String] = [:], asked: [[Any]] = []
     func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
@@ -1055,8 +1060,9 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let heard = Titles({ now }) { process, windows, then in
         let app = numbers.first { $0.value == process }!.key
         asked.append([rounded(now), app, windows.sorted().map(Int.init)])
-        let seconds = takesFor[app] ?? 0.02
-        let told = seconds == nil ? nil : says.filter { windows.contains($0.key) }
+        let way = ways[app] ?? 0.02, seconds = way is String ? 0.02 : way as? Double
+        let told: Answer = way is String ? .refused : seconds == nil ? .nothing
+            : .titles(says.filter { windows.contains($0.key) })
         answers.append((now + (seconds ?? Double(answerSeconds)), { then(told) }))
     }
     let looks = Looks(boxes, { now }, log, pictures: one["sound"] == nil) {
@@ -1088,9 +1094,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                 if let list { heard.take(list.asked) }
                 looks.judges.forEach { $0.take(list) }
             }
-            for (app, seconds) in step["answers"] as? [String: Any] ?? [:] {
-                takesFor[app] = .some(seconds as? Double)
-            }
+            ways.merge(step["answers"] as? [String: Any] ?? [:]) { $1 }
             if let running = step["running"] as? [String] {
                 let numbers = running.map { (number($0), $0) }
                 heard.runs(Set(numbers.map(\.0)))
@@ -1132,7 +1136,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let told = looks.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
     let wants = looks.judges.map(\.needsCut), cut = looks.judges.map(\.leavesOut.count)
     return ["film": film, "looks": count, "wants": several ? wants : wants[0],
-            "cut": several ? cut : cut[0], "now": told, "asked": asked]
+            "cut": several ? cut : cut[0], "now": told, "asked": asked, "hears": heard.hears]
 }
 
 /// The windows of a case that can be seen on one of its screens, and those of them that its list

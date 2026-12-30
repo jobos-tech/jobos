@@ -3,7 +3,9 @@
 macOS has one permission for all that a program can learn of the windows of others and do with them,
 and tells the person so. JobOS says that it asks the browsers on its list for the titles of their
 windows and does nothing else. These tests read the sources of the helper application and hold them
-to that. What the application does with the answers is in `tests/test_leave_out_mac.py`.
+to that: they fail for any other function or attribute of that kind, and for a place that asks a
+program that is not on the list. What the application does with the answers is in
+`tests/test_leave_out_mac.py`.
 """
 
 import re
@@ -13,6 +15,7 @@ from tests.test_leave_out_mac import HELPER
 
 ALLOWED = {
     "AXIsProcessTrusted",                       # whether the person has allowed it
+    "AXIsProcessTrustedWithOptions", "kAXTrustedCheckOptionPrompt",     # macOS's question for it
     "AXUIElement", "AXUIElementCreateApplication", "AXUIElementSetMessagingTimeout", "AXError",
     "AXUIElementCopyAttributeValue", "kAXWindowsAttribute", "kAXTitleAttribute",
     "_AXUIElementGetWindow",                    # the number of a window in macOS's list
@@ -53,16 +56,29 @@ class TheSources(unittest.TestCase):
                          ["kAXWindowsAttribute", "kAXTitleAttribute"])
         self.assertEqual(source.count("AXUIElementCopyAttributeValue("), 1)
 
-    def test_a_program_is_asked_at_one_place_and_only_one_whose_window_is_asked(self):
-        """Behind that place is `Titles`, which takes the processes from the windows of the browsers
-        under `asked`. The stories hold that it asks no other."""
+    def test_a_program_is_asked_at_two_places_and_only_where_its_window_is_asked(self):
+        """The recording asks what `Titles` hands it, which takes the processes from the windows of
+        the browsers under `asked`: the stories hold that it asks no other. The command that shows
+        the windows asks what `said` finds, by the same list."""
         whole = "\n".join(self.sources.values())
         self.assertEqual(whole.count("AXUIElementCreateApplication("), 1)
         self.assertEqual(whole.count("func titles(of process: pid_t"), 1)
-        self.assertEqual(re.findall(r".*\btitles\(of: .*", whole),
-                         ["        DispatchQueue.global(qos: .userInitiated).async "
-                          "{ then(titles(of: process, windows)) }"])
+        self.assertEqual(re.findall(r".*\btitles\(of: .*", whole), [
+            "        DispatchQueue.global(qos: .userInitiated).async "
+            "{ then(titles(of: process, windows)) }",
+            "        if case .titles(let titles) = titles(of: process, "
+            "Set(windows.map(\\.number))) {"])
+        self.assertIn("    let theirs = windows.filter { asked[$0.app.lowercased()] != nil }\n    "
+                      "for (process, windows) in Dictionary(grouping: theirs, by: \\.process) {\n"
+                      "        if case .titles(let titles) = titles(of: process,", whole)
         self.assertEqual(whole.count(" = Titles("), 2)      # the one of the stories asks nobody
+
+    def test_macos_asks_the_person_by_one_word_alone(self):
+        """No start, no recording and no other question of JobOS brings macOS's window up."""
+        whole = "\n".join(self.sources.values())
+        self.assertEqual(whole.count("AXIsProcessTrustedWithOptions("), 1)
+        self.assertEqual(whole.count("askForTitles("), 2)       # the function and the word
+        self.assertIn('case "titles" where words.count == 1:\n    askForTitles()\n', whole)
 
     def test_the_sources_do_nothing_else_that_the_permission_allows(self):
         for name, source in self.sources.items():

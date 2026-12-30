@@ -482,6 +482,25 @@ STORIES += [
           written(0.05, 0.95), 1.59, asked=[[0.0, OWL, [1]], [1.0, OWL, [2]], [1.0, YAK, [7]]],
           now={"at": 1.59, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Yak (private)"],
                "how": "cut", "since": 1.05, "seen": None, "error": ""}),
+    story("a browser that refuses is waited for no more, and asked again after half a minute",
+          [hears(SECRET, NOTES), (0.0, {"answers": {OWL: "refused"}}), *stream(0.05, 1.55),
+           (1.0, {"windows": [says(OWL, "Mail", 5, "Mail - Owl (Private)"), SECRET, NOTES]}),
+           (10.0, {"list": HEARD}), (20.0, {"answers": {OWL: 0.02}})],
+          None, 31.0, wants=True, asked=[[0.0, OWL, [1, 2]], [30.1, OWL, [1, 2, 5]]],
+          hears=[OWL, YAK],
+          now={"at": 31.0, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Owl (private)"],
+               "how": "plain", "since": 30.2, "seen": 31.0, "error": ""}),
+    story("while it refuses, its windows are like all others and nothing says that it is asked",
+          [hears(SECRET, NOTES), (0.0, {"answers": {OWL: "refused"}}), *stream(0.05, 1.95),
+           (1.0, {"windows": [says(OWL, "Mail", 5, "Mail - Owl (Private)"), SECRET, NOTES]})],
+          written(0.05, 1.95), 1.99, wants=False, asked=[[0.0, OWL, [1, 2]]], hears=[YAK],
+          now={"at": 1.99, "front": {"app": OWL, "name": "Owl"}, "left_out": [], "how": "cut",
+               "since": None, "seen": None, "error": ""}),
+    story("the others are asked as before, and a list that has changed is a new beginning",
+          [hears(says(YAK, "Mail", 7, "Privately: Mail"), NOTES),
+           (0.0, {"answers": {OWL: "refused"}}), (1.0, {"hears": False}),
+           (2.0, {"hears": True, "answers": {OWL: 0.02}})],
+          None, 3.0, hears=[OWL, YAK], asked=[[0.0, OWL, [1]], [0.0, YAK, [7]], [2.0, OWL, [1]]]),
     story("a sheet never answers: it holds the film for a second and is then asked once a second",
           [hears(NOTES), *stream(0.05, 4.55), (1.0, {"windows": [SHEET, NOTES]})],
           written(0.05, 0.95) + written(2.05, 4.55), 4.59, wants=False, asked=[
@@ -899,7 +918,7 @@ class TheHelperItself(unittest.TestCase):
         for one, answer in zip(STORIES, self.judged(STORIES)):
             answer["asked"].sort()
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "cut", "now", "asked"):
+                for name in ("film", "looks", "wants", "cut", "now", "asked", "hears"):
                     if one.get(name) is not None:
                         self.assertEqual(answer[name], one[name], name)
 

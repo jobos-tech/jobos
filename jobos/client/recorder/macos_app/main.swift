@@ -30,6 +30,9 @@
 //                                       a screen reader (Titles.swift)
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
+//   JobOS titles                        have macOS ask the person whether this application may
+//                                       hear what windows say to a screen reader (Titles.swift).
+//                                       Nothing else has it ask that
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
 //                                       at login: "on", "off" when the person switched it off
 //                                       under Login Items in System Settings, or "unknown"
@@ -38,7 +41,10 @@
 //                                       shows (Face.swift). Without a program it ends well, by
 //                                       which JobOS knows that this application has the word
 //   JobOS windows                       the windows that are on the screen now, front to back, as
-//                                       one line of JSON (`Window` in Front.swift)
+//                                       one line of JSON (`Window` in Front.swift). With `front
+//                                       DIRECTORY` behind it a window of a browser that the list
+//                                       there has under `asked` has as `mark` what it says to a
+//                                       screen reader, where macOS lets this application hear that
 //   JobOS judge FILE                    the answers to the cases in FILE, for the tests
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
@@ -729,7 +735,7 @@ func start(_ command: [String], _ files: UnsafePointer<posix_spawn_file_actions_
 let usage = "usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | "
     + "run PROGRAM ARGUMENT... | "
     + "screen WIDTH HEIGHT FPS [DISPLAY,LEFT,TOP,WIDTH,HEIGHT]... [front DIRECTORY] | "
-    + "sound [front DIRECTORY] | state | users | windows]"
+    + "sound [front DIRECTORY] | state | titles | users | windows [front DIRECTORY]]"
 let words = Array(CommandLine.arguments.dropFirst())
 switch words.first {
 case "run" where words.count > 1:
@@ -756,10 +762,16 @@ case "sound" where words.count == 1 || (words.count == 3 && words[1] == "front")
     sound(front: words.count == 3 ? words[2] : nil)
 case "state":
     printJSON(state())
-case "windows" where words.count == 1:
+case "titles" where words.count == 1:
+    askForTitles()
+case "windows" where words.count == 1 || (words.count == 3 && words[1] == "front"):
     guard let windows = look(Screen.main(), Applications())
     else { fail("macOS gives no list of the windows") }
-    printJSON(windows.map(\.fields))
+    let list = words.count == 3 ? FrontFiles(words[2]).list()?.hearing(hearsTitles()) : nil
+    let marks = said(windows, list?.asked ?? [:])
+    printJSON(windows.map { window in
+        window.fields.merging(marks[window.number].map { ["mark": $0] } ?? [:]) { $1 }
+    })
 case "users" where words.count == 1:
     guard let users = soundUsers() else { fail("macOS does not tell which programs use the sound") }
     printJSON(users)
