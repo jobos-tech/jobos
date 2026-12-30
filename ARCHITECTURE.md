@@ -1303,16 +1303,31 @@ anew, as the grabbing programs are, and GNOME draws the screen for the new reade
 long enough after the last look there: a window that is closed goes from the list at once and fades
 for 0.15 seconds, and one that is minimized stays on it until the last of it is gone.
 
-A desktop on Wayland has a few buffers for all readers of its stream, eight on GNOME, and passes over
-one that a reader still holds. A reader that is killed holds its buffer until nobody reads the stream
-any more. A film that is closed early has the next reader beside the one that ends, so there is
-always somebody who reads. After the seventh such film on GNOME no buffer was left, and the
+A desktop on Wayland has a few buffers for all readers of its stream, eight on GNOME, and passes
+over one that a reader still holds. A reader that is killed holds its buffer until nobody reads the
+stream any more. A film that is closed early has the next reader beside the one that ends, so there
+is always somebody who reads. After the seventh such film on GNOME no buffer was left, and the
 recording showed a screen that stood still. So both feeders on Wayland interrupt their GStreamer,
 which gives everything back as it stops, and kill it only where it has not ended within two seconds
 (`linux.interrupt`). It ends only while somebody takes what it still writes. So the feeder reads on
 until then, and passes nothing on. The recorder ends a feeder by SIGTERM, which GStreamer has no
 answer to but its end, and which a Python program has none to either. The feeder takes it as its own
 end (`linux.main`), with the GStreamers of all screens at the same time, and then ends by it.
+
+Where GStreamer also encodes, ffmpeg dates the pictures by counting them, and `linux.pipeline` has
+to see to it that their number agrees with the clock. KWin gives a picture the time of the
+presentation before it. So the first one of a film is as old as the screen has been still, and so is
+a change that follows on a rest. The source does not wait until the time of a picture has come,
+because every later one came late by the age of the first, and the last change before a rest was not
+in the film. The first picture is left out, since `videorate` would fill the time from it to the
+next one, and the film would be ahead by that. KWin can send a second one as old right behind it, so
+`videorate` fills no time that is longer than a second. A film is behind by as much where GStreamer
+has no turn for longer than that, until its next file begins. A change after a rest is older than
+the last repeat of the picture before it, and `videorate` drops it. Its own repeat brings it a tenth
+of a second later. In PipeWire 1.6, which Ubuntu 26.04 has, a repeat goes on from the time of its
+picture. Such a change comes late there, by as much as the rest was longer than the one before it,
+and the film is behind by that. This was seen with a screen that gives the times as KWin does, and
+not with KWin itself.
 
 On X11 one ffmpeg reads the display and another encodes, so that the feeder has each picture in hand
 in between. Where the main screen is recorded alone, the first reads the part of the display that

@@ -1969,16 +1969,35 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     begin with one and a change of the picture's size shows in the stream. The colors are coded as
     in the films of the other systems (`shared.COLORS`). By itself GStreamer would code a small
     picture by BT.601.
+
+    KWin gives a picture the time of the presentation before it, so the first one is as old as the
+    screen has been still. A live source waits for every picture as long as the first one was old. A
+    film that began on a still screen was late by that for as long as it went on, and its last
+    change was not in it. So the source is none (`stream.is-live`), and nothing waits for the first
+    picture (`async`). The pipeline counts from its first picture on (`skip-to-first`), by the
+    monotonic clock. The old one is not to be that: up to the next one `videorate` would fill the
+    time, and the film would be ahead by it. GStreamer marks the first one (`discont`), so it is
+    left out, and its repeat stands in its place. A second one, as old and without a mark, can
+    follow within a tenth of a second. So no time is filled that is longer than a second
+    (`max-duplication-time`). That word alone would fill what is shorter. Where GStreamer has no
+    turn for more than a second, the film is behind by as much until its next file.
+
+    `keepalive-time` must not be made longer here. A picture that has changed after a rest is older
+    than the last repeat as well, and `videorate` drops it. It comes into the film by its own
+    repeat, which has the time of its moment.
     """
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
             "do-timestamp=true", "keepalive-time=100",
-            "!", "videorate", "!", f"video/x-raw,framerate={fps}/1",
+            "stream-properties=props,stream.is-live=false",
+            "!", "identity", "drop-buffer-flags=discont",
+            "!", "videorate", "skip-to-first=true", "max-duplication-time=1000000000",
+            "!", f"video/x-raw,framerate={fps}/1",
             "!", "videoconvert", "!", "video/x-raw,format=I420,colorimetry=bt709",
             "!", "x264enc", f"speed-preset={preset}", "tune=zerolatency",
             "pass=qual", f"quantizer={crf}", f"key-int-max={int(float(gop) * float(fps))}",
             "!", "h264parse", "config-interval=-1",
             "!", "video/x-h264,stream-format=byte-stream,alignment=au",
-            "!", "fdsink", "fd=1", "sync=false"]
+            "!", "fdsink", "fd=1", "sync=false", "async=false"]
 
 
 def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:

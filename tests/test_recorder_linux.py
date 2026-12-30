@@ -256,13 +256,24 @@ class OnEverySystem(unittest.TestCase):
     def test_the_pipeline_carries_the_recorders_settings(self):
         command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
         for part in ("pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100",
-                     "videorate ! video/x-raw,framerate=15/1",
+                     "max-duplication-time=1000000000 ! video/x-raw,framerate=15/1",
                      "x264enc speed-preset=veryfast tune=zerolatency",
                      "pass=qual quantizer=27 key-int-max=45",
                      "h264parse config-interval=-1",
                      "stream-format=byte-stream",
                      "fdsink fd=1 sync=false"):
             self.assertIn(part, command)
+
+    def test_the_words_that_kwins_times_need(self):
+        """A picture has the time of the presentation before it there. Without one of the words the
+        film is late by as long as the screen had been still, or ahead by it, or lacks the last
+        change before a rest, which only the repeat after a tenth of a second brings."""
+        command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+        self.assertEqual(command.split(" ! video/x-raw,")[0], (
+            "gst-launch-1.0 -q pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100 "
+            "stream-properties=props,stream.is-live=false ! identity drop-buffer-flags=discont "
+            "! videorate skip-to-first=true max-duplication-time=1000000000"))
+        self.assertTrue(command.endswith(" ! fdsink fd=1 sync=false async=false"))
 
     def test_the_newest_segment_with_bytes_is_the_last_picture_in_either_form(self):
         self.capture.session = ("5", "x11")
@@ -2085,8 +2096,8 @@ class FeederPipeline(Encoders):
         """Two seconds of a picture of that size, with a key frame every half second, as the
         pipeline writes them. Everything after the source is the feeder's.
 
-        Sixty pictures go in. Sixty come out of GStreamer 1.26 and sixty-one out of 1.28,
-        where the sixty-first is a key frame, being the first of a fifth fifteen.
+        Sixty pictures go in, and the first one is left out. Fifty-nine come out of GStreamer 1.26
+        and sixty out of 1.28.
         """
         after_the_source = linux.pipeline(0, 0, 30, 0.5, 28, "veryfast")
         after_the_source = after_the_source[after_the_source.index("!"):]
@@ -2098,7 +2109,7 @@ class FeederPipeline(Encoders):
     def test_every_key_frame_brings_a_description_which_changes_with_the_size(self):
         small, large = self.stream(128, 72), self.stream(160, 90)
         described = linux.DESCRIPTION.findall(small)
-        self.assertIn(len(described), (4, 5), "one for each key frame")
+        self.assertEqual(len(described), 4, "one for each key frame")
         self.assertEqual(len(set(described)), 1)
         self.assertNotEqual(linux.DESCRIPTION.search(large)[1], described[0])
 
@@ -2106,7 +2117,7 @@ class FeederPipeline(Encoders):
     def test_ffmpeg_makes_files_of_the_stream_with_every_picture_dated(self):
         files_cut = self.cut(self.stream(128, 72))
         pictures = [packet for file in files_cut for packet in file]
-        self.assertIn(len(pictures), (60, 61))
+        self.assertIn(len(pictures), (59, 60))
         # A key frame every fifteen pictures, the first one included.
         self.assertEqual(sum(packet["flags"].startswith("K") for packet in pictures),
                          (len(pictures) + 14) // 15)
@@ -2114,7 +2125,7 @@ class FeederPipeline(Encoders):
             self.assertEqual(float(file[0]["pts_time"]), 0)
             self.assertTrue(file[0]["flags"].startswith("K"), file[0])
         if len(files_cut) == 1:
-            # At thirty pictures a second the last of sixty is dated 59/30 s.
+            # At thirty pictures a second the last of fifty-nine is dated 58/30 s.
             self.assertAlmostEqual(float(pictures[-1]["pts_time"]),
                                    (len(pictures) - 1) / 30, places=2)
 

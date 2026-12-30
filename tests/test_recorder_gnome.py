@@ -269,6 +269,10 @@ class Streams(unittest.TestCase):
 class Pipeline(unittest.TestCase):
     def test_it_reads_as_the_other_one_does_and_leaves_the_pictures_as_they_are(self):
         words, others = gnome.pipeline(7, 46, "15"), linux.pipeline(7, 46, "15", "3", "27", "fast")
+        # But for the words that KWin's times need. Here a picture has the time at which it comes.
+        others = " ".join(others).replace(
+            " stream-properties=props,stream.is-live=false ! identity drop-buffer-flags=discont",
+            "").replace(" skip-to-first=true max-duplication-time=1000000000", "").split()
         same = others.index("videoconvert") + 1
         self.assertEqual(words[:same], others[:same])
         self.assertEqual(words[same:], [
