@@ -196,11 +196,21 @@ class TheCommands(OnAMac, Commands):
                                   "macOS asks you once about Edge and Brave, the first time that "
                                   "each of them runs while JobOS records. Until you have answered, "
                                   "JobOS records none of its windows."])
+        self.assertInOrder(one_row(self.says()), [
+            "of Brave, Chrome, Edge and Firefox, and of no other browser",
+            "macOS asks you once about Edge and Brave,"])
         self.running, self.asks[:] = [], []
         leave_out.settings_file(self.dirs).unlink()
         self.says_macos.clear()
         self.assertNotIn("macOS asks about", one_row(self.at_a_terminal("", "")))
         self.assertEqual(self.asks, [])
+
+    def test_one_who_has_allowed_safari_is_asked_about_the_others_alone(self):
+        leave_out.ask_safari(self.dirs)
+        self.says_macos = {SAFARI: "allowed"}
+        said = self.at_a_terminal("")
+        self.assertIn(f"For {THREE} see below.", one_row(said))
+        self.assertNotIn("Safari tells", said)
 
     def test_after_a_no_to_macos_the_switch_is_named_and_nobody_is_asked_again(self):
         self.clicks = {EDGE: "refused"}
@@ -328,6 +338,9 @@ class TheCommands(OnAMac, Commands):
 
     def test_nobody_is_asked_where_nothing_would_change(self):
         knows = {"asks_browsers": True}
+        for system in ("windows", "linux"):
+            with mock.patch.object(leave_out, "SYSTEM", system):
+                self.assertIsNone(leave_out.told(self.dirs, 0), system)
         for case, self.knows, self.how in (("it was built before", {"hears_titles": True}, "cut"),
                                            ("it does not know private windows", knows, "apps"),
                                            ("it is allowed", knows, "cut")):
@@ -339,8 +352,6 @@ class TheCommands(OnAMac, Commands):
         self.assertEqual(self.at_a_terminal(word="off").count("`"), 2)
         self.assertEqual(self.in_force(), ({}, []))
         self.assertEqual(self.asks, [])
-        with mock.patch.object(leave_out, "SYSTEM", "windows"):
-            self.assertEqual(self.lacking(), [])
 
     def test_nobody_looks_before_the_person_has_said_yes(self):
         """macOS puts JobOS on the page of the permission for Safari as soon as it looks."""
@@ -454,12 +465,12 @@ class TheCommands(OnAMac, Commands):
                  window("Google Chrome", "com.google.Chrome",
                         title="Notes - Google Chrome (Incognito)"),
                  window("Firefox", "org.mozilla.firefox")]
+        heard = []
         module = types.SimpleNamespace(
             Capture=types.SimpleNamespace(leaves_out=lambda _cfg: "cut"),
             app_program=macos.app_program, recorded_boxes=lambda _cfg: [(0, 0, 1920, 1080)],
             windows=lambda app: [{**one, "mark": ""} for one in there],
-            heard_windows=lambda app, directory: self.assertEqual(
-                directory, self.dirs.state / "front") or there)
+            heard_windows=lambda app, directory: heard.append(directory) or there)
         with mock.patch("jobos.client.recorder.supervisor.capture_module", lambda: module):
             kinds = [", private", ", private", "", ", perhaps private", "", ""]
             for allowed, kinds in ((False, [""] * 6), (True, kinds)):
@@ -468,6 +479,8 @@ class TheCommands(OnAMac, Commands):
                 self.assertEqual(self.says("windows").splitlines()[1:], [
                     f"  {one['name']} ({one['app']}{kind}): can be seen"
                     + " and is left out" * bool(kind) for one, kind in zip(there, kinds)])
+                self.assertEqual(heard, [self.dirs.state / "front"] * allowed,
+                                 "the application is not opened for it before the person's yes")
 
     def test_the_menu_of_the_icon_names_them_also_during_a_pause(self):
         menu = icon_menu.Menu(self.dirs, self.fail)
