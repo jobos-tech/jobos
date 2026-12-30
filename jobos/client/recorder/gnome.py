@@ -183,7 +183,8 @@ class Share(shared.Steady):
         that is long: this process had no turn then, nor had the thread that reads the stream."""
         now = linux.awake()
         if now - self.looked > shared.HELD_UP_SECONDS:
-            self.heard += now - self.looked
+            # What has come in the meantime was heard after the look before, and before this one.
+            self.heard = min(now, self.heard + now - self.looked)
         self.looked = now
         silent = now - self.heard > (linux.SLEPT_SECONDS if self.count else
                                      linux.FIRST_PICTURE_SECONDS)

@@ -425,6 +425,31 @@ class OfAStillScreen(Asked):
         self.assertIsNotNone(self.film.ahead)
         self.assertEqual(self.film.goes_on_until, self.t + 65)
 
+    def goes_over(self):
+        """The next programs have their first picture now, and the film before ends."""
+        self.goes_on()
+        self.begins_with(int(self.t) - T0)
+        self.one_pass()
+        self.assertEqual((self.film.proc, self.film.feeder, self.film.ahead), (*self.next, None))
+
+    def test_a_cut_within_the_wait_of_another_has_a_wait_of_its_own(self):
+        """As where one question follows on another within a minute. The programs of the film that
+        is to begin then would have only what is left of the wait of the first."""
+        self.rests(9, self.goes_on)
+        self.goes_over()
+        self.rests(30)
+        self.film.cut = True
+        self.one_pass()
+        self.assertIsNotNone(self.film.ahead)
+        self.assertEqual(self.film.goes_on_until, self.t + 65)
+
+    def test_a_cut_that_is_asked_for_while_the_next_programs_wait_is_done_by_them(self):
+        self.rests(9, self.goes_on)
+        self.film.cut = True
+        self.goes_over()
+        self.one_pass()
+        self.assertEqual((self.film.proc, self.film.feeder, self.film.ahead), (*self.next, None))
+
     def test_a_pause_ends_both(self):
         self.one_pass(sig="")
         self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),

@@ -1344,8 +1344,10 @@ class Writer:
         """Take the name of a film that is not known so far (`unnamed`) from the names of this track
         that are `there`. It is the one that was not there before its encoder was started, because
         nothing else writes films into the ring. That holds also where the clock was set back and
-        the ring has files that are named by a later second."""
-        found = set(there) - self.unnamed[1] if self.unnamed else None
+        the ring has files that are named by a later second. It has to be there now as well: `there`
+        can be from before that start, and the upload loop has removed one since."""
+        found = {name for name in set(there) - self.unnamed[1]
+                 if os.path.exists(os.path.join(self.cfg["root"], name))} if self.unnamed else None
         if found:
             encoder, self.unnamed = self.unnamed[0], None
             self.encoders = [(one, min(found) if one is encoder else name)
@@ -1477,6 +1479,9 @@ class Writer:
             self._take_the_next()
             self._stop_pair(proc, feeder)
             self._heard_of_its_end(feeder)
+            # The wait is over, so another cut has one of its own. One that was asked for meanwhile
+            # is done: the film that was to be closed is closed.
+            self.goes_on_until, self.cut = 0.0, False
         elif t >= self.goes_on_until or period - t % period <= NEAR_A_CUT_SECONDS:
             self._give_up_the_next()
         elif not self._runs_ahead():

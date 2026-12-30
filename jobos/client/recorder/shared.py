@@ -1068,12 +1068,6 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 return 0
             if passed > SLEPT_SECONDS:
                 good += passed      # nobody could look for a picture meanwhile
-            if judge and judge.missed(started):
-                grabber.close()
-                (started, grabber), seen, picture, given = begin(), 0, None, False
-                good = clock()
-                ask_at = good + FIRST_SECONDS
-                continue
             if several and grabber.over is not None:
                 print("the screen is out of reach:", grabber.why(), file=sys.stderr, flush=True)
                 return grabber.over
@@ -1105,9 +1099,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                     return NO_PICTURE
                 if shown:
                     picture, taken, given, good = shown, started, True, now
-                # Taking that picture took time, which must not pass for sleep.
-                last = clock()
-                ask_at = last + AGAIN_SECONDS
+                ask_at = clock() + AGAIN_SECONDS        # taking that picture took time
             elif picture is None and now - good > LOST_SECONDS:
                 return NO_PICTURE
             elif steady and picture is not None:
@@ -1122,6 +1114,14 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             if judge:
                 # Also without a picture: the program can be too old before it has handed one over.
                 allowed = judge.allows(started if picture is None else taken)
+                if judge.missed(started):
+                    # Asked behind that look, because this process can have had no turn since the
+                    # picture was read, as while a single one was taken.
+                    grabber.close()
+                    (started, grabber), seen, picture, given = begin(), 0, None, False
+                    good = clock()
+                    ask_at = good + FIRST_SECONDS
+                    continue
                 if picture is not None:
                     plain_at = None if allowed else now if plain_at is None else plain_at
                 if plain_at is not None:

@@ -204,10 +204,11 @@ SAY_SECONDS = 10.0
 """How often `now.json` is written although nothing in it has changed, and how long the windows
 cannot be told before it says so."""
 
-MISSED_SECONDS = 5.0
+MISSED_SECONDS = 2.0
 """How long the windows may go without a look before a picture of that time counts as one that can
-show anything (`Judge.missed`). On a computer whose processors are all at work a look can be some
-seconds late."""
+show anything (`Judge.missed`). A window that comes and goes within it is seen by nobody. Where 24
+programs that never rest had the four processors of a Windows computer with two screens, the longest
+time without a look was 1.3 seconds."""
 
 OLD_SECONDS = 30.0
 """The age from which on `now.json` says nothing about the present."""
@@ -320,7 +321,9 @@ class Judge:
         # wait is a private one. `see` notes that it saw one before it lets the pictures go. Here it
         # is the other way round, so one of the two always holds this picture back.
         self.holding = self.held
-        allowed = taken >= self.seen_at + self.gone_seconds
+        # A look that comes late has not seen what was there before it, so it allows no picture of
+        # that time (`missed`).
+        allowed = taken >= self.seen_at + self.gone_seconds and not self.missed(taken)
         if allowed:
             self.plain = False
         return allowed

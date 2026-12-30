@@ -531,6 +531,20 @@ class InBetween(World):
                      (0.3, lambda: setattr(self.made, "settings", self.cfg["log_path"])))
         self.assertEqual(len(self.recorded()), 2)
 
+    def test_a_film_that_was_removed_since_the_look_at_the_ring_is_not_the_new_one(self):
+        """A pass looks once, and the upload loop removes what it has sent when it likes."""
+        sent = Path(self.root, recorders.put(self.root, "v", T0 + 50, mtime=T0 + 90))
+        listing = self.made.listing()
+        self.assertEqual(len(listing.segments("v")), 1)
+        sent.unlink()
+        self.film.start()
+        self.assertNotEqual(self.film.writing(listing), sent.name)
+        self.assertFalse(self.film.begun())
+        self.t += 1
+        self.films[0].goes_on()
+        self.assertTrue(self.film.begun())
+        self.assertEqual(self.film.writing(listing), self.films[0].name)
+
     def test_a_clock_that_is_set_back_makes_no_older_file_the_open_one(self):
         """The ring can hold files that are named by the hour that comes again."""
         for ahead in (30, 400, 700, 1000):

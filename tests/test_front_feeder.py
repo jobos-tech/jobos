@@ -88,6 +88,8 @@ class Desk:
 
     def go(self, moment):
         """Let time pass until `moment`, with the looks of the judge's own thread."""
+        if moment > self.until + 60:
+            raise AssertionError("nothing is written any more")
         while self.judge and self.next_look <= moment:
             self.now = max(self.now, self.next_look)
             if not self.held_up[0] < self.now < self.held_up[1]:
@@ -105,6 +107,8 @@ class Desk:
 
     def program(self, _command, _size):
         self.starts.append(self.now)
+        if len(self.starts) > 100:
+            raise AssertionError("one program after the other is started")
         made = Program(self)
         self.sleep(self.begins(len(self.starts)))
         return made
@@ -429,8 +433,26 @@ class Film(unittest.TestCase):
         self.assertGreater(len([one for one in desk.pictures() if one.at > 15]), 60)
         self.assertEqual(desk.grays(), [])
 
+    def test_a_single_picture_of_a_time_without_a_look_is_not_written(self):
+        """Another program takes it, which has its turns, while a window comes and goes that this
+        process sees nothing of."""
+        desk = self.held((1.5, 8.5), until=20.0, held_up=(1.05, 9.0), startup=2.0)
+
+        def one_picture(command, size):
+            if desk.asked:
+                return Desk.one_picture(desk, command, size)
+            desk.asked.append(desk.now)
+            desk.go(9.0)
+            return desk.picture(5.0)
+        desk.one_picture = one_picture
+        desk.feed(still=["look"])
+        self.assertLess(desk.asked[0], 1.5)
+        self.shows_nothing(desk)
+        self.assertEqual((len(desk.starts), desk.grays()), (2, []))
+        self.assertGreater(len(desk.pictures()), 60)
+
     def test_the_program_goes_on_where_looks_were_made_or_nothing_is_left_out(self):
-        for held_up, apps in (((7.0, 11.9), ("vault.exe",)), ((7.0, 15.0), ())):
+        for held_up, apps in (((7.0, 8.9), ("vault.exe",)), ((7.0, 15.0), ())):
             with self.subTest(held_up=held_up, apps=apps):
                 desk = self.held(until=24.0, held_up=held_up, apps=apps)
                 desk.feed()

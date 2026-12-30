@@ -194,9 +194,25 @@ class Pictures(Case):
             share = self.share("form(64, 48); picture(7); time.sleep(600)")
             self.assertTrue(until(lambda: share.count))
             share.newest(1, 0)
-            for seconds, over in ((30, None), (1, None), (1, None), (1, None), (1.4, None),
-                                  (1, linux.NEW_FILE)):
+            for seconds, over in ((1, None), (30, None), (1, None), (1, None), (1, None),
+                                  (1.4, linux.NEW_FILE)):
                 passed[0] += seconds
+                share.newest(1, 0)
+                self.assertEqual(share.over, over)
+
+    def test_what_was_heard_while_nobody_looked_is_no_later_than_the_look(self):
+        """The time without a look would else be added to it, and a silence be found by as much
+        later."""
+        awake, passed = linux.awake, [0.0]
+        with mock.patch.object(linux, "awake", lambda: awake() + passed[0]):
+            share = self.share("form(64, 48); picture(7); time.sleep(600)")
+            self.assertTrue(until(lambda: share.count))
+            share.newest(1, 0)
+            passed[0] += 30
+            share.heard = linux.awake()     # as the thread that reads the stream has it
+            for over in (None, None, None, linux.NEW_FILE):
+                share.newest(1, 0)
+                passed[0] += 1.3
                 share.newest(1, 0)
                 self.assertEqual(share.over, over)
 

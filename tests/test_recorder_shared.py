@@ -366,8 +366,13 @@ class SoundInFiles(unittest.TestCase):
             stdin=subprocess.PIPE, env={**os.environ, "TZ": "UTC0"})
         self.addCleanup(self.ffmpeg.wait)
         self.addCleanup(self.ffmpeg.kill)
-        began, stopped = (time.time(), time.perf_counter()), []
-        self.waits = lambda: None if self.written else time.perf_counter() - began[1]
+        began, stopped, looks = (time.time(), time.perf_counter()), [], []
+
+        def clock():
+            looks.append(time.perf_counter() + self.STOP * len(stopped))
+            return looks[-1]
+        # How long the stream lasts by the last look of the loop at its clock, until it has written.
+        self.waits = lambda: None if self.written else looks[-1] - looks[0]
         self.written = 0
 
         def asks(place):
@@ -402,7 +407,7 @@ class SoundInFiles(unittest.TestCase):
                     raise BrokenPipeError
                 self.written += self.ffmpeg.stdin.write(data)
         shared.interleave([Side(), Side()], Pipe(), sleep=sleep,
-                          clock=lambda: time.perf_counter() + self.STOP * len(stopped),
+                          clock=clock,
                           running=lambda: time.monotonic() + self.STOP * len(stopped))
         self.ffmpeg.stdin.close()
         self.assertEqual(self.ffmpeg.wait(20), 0)
@@ -430,7 +435,7 @@ class SoundInFiles(unittest.TestCase):
     def test_a_file_is_not_late_by_a_stop_before_its_first_block(self):
         """ffmpeg names it when that comes. The loop can stop before the round that writes it, and
         in that round, which is the first one after a tenth of a second."""
-        for place, after in (("sleep", 0), ("read", 0), ("read", 0.1)):
+        for place, after in (("sleep", 0), ("read", 0), ("read", 0.101)):
             with self.subTest(place=place, after=after):
                 def stops(at, _left, _begun, place=place, after=after):
                     waited = self.waits()

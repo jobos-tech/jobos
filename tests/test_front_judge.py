@@ -71,7 +71,9 @@ class Rule(Case):
         self.windows = [window("vault.exe")]
         judge.allows(self.now)
         gone_at, self.windows = self.now, []
-        self.now += 7
+        for _ in range(7):
+            self.now += 1
+            judge.see()
         for later, allowed in ((-1, False), (0, False), (0.49, False), (0.5, True), (3, True)):
             self.assertIs(judge.allows(gone_at + later), allowed, later)
 
@@ -169,7 +171,7 @@ class Rule(Case):
 class Missed(Case):
     def test_a_time_without_a_look_is_told_until_a_picture_is_taken_after_it(self):
         judge, began = self.judge(), self.now
-        for passes, missed in ((5.0, False), (5.0, False), (5.1, True)):
+        for passes, missed in ((2.0, False), (2.0, False), (2.1, True)):
             self.now += passes
             self.assertEqual(judge.missed(began), missed, "before the next look")
             judge.see()
@@ -180,9 +182,30 @@ class Missed(Case):
         judge.see()
         self.assertTrue(judge.missed(began))
 
+    def test_a_picture_of_a_program_from_before_it_is_not_allowed(self):
+        """Also where the look that is made for this picture is the first one after that time."""
+        judge, began = self.judge(), self.now
+        self.now += 2.1
+        self.assertFalse(judge.allows(began))
+        self.assertTrue(judge.allows(self.now))
+        self.list(private={})
+        judge, began = self.judge(), self.now
+        self.now += 60
+        self.assertTrue(judge.allows(began), "with nothing to leave out")
+
+    def test_it_is_told_once(self):
+        """A program that is started then is not started anew for the same time."""
+        judge, began = self.judge(), self.now
+        self.now += 2.1
+        self.assertTrue(judge.missed(began))
+        started = self.now
+        self.now += 0.1
+        judge.see()
+        self.assertFalse(judge.missed(started))
+
     def test_a_look_that_comes_first_notes_it_as_well(self):
         judge, began = self.judge(), self.now
-        self.now += 5.1
+        self.now += 2.1
         judge.see()
         self.now += 1
         self.assertTrue(judge.missed(began))

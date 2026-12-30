@@ -964,7 +964,7 @@ for it. Going on needs care in three places where an end did not:
   it had no turn. It does so on Wayland as well, because ffmpeg would put the encoded pictures of
   that time at the beginning of the new file.
 - A picture can have been taken while no look was made at the windows, and show one that is to be
-  left out and that nobody saw. So after five seconds without a look the program that reads the
+  left out and that nobody saw. So after two seconds without a look the program that reads the
   screen is started anew (`front.Judge.missed`).
 
 A writer that goes on for days reads the devices that were the default ones when it was started. So
