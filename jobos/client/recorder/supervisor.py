@@ -2101,7 +2101,8 @@ class Ring:
         The seconds count from the first picture where that came after the request, and otherwise
         from the second in the name of the film. What closes the film before that has done what was
         asked for: a pause, or the end of its period. Close to that end the film is left to it,
-        because files that ffmpeg names could get one name there (`Writer.may_overlap`).
+        because files that ffmpeg names could get one name there (`Writer.may_overlap`). A film
+        that began after a question is not closed for it.
 
         The request goes with the film, and one that is too old goes without. Where it cannot be
         removed it is known by its word."""
@@ -2127,7 +2128,9 @@ class Ring:
             film, since = name, began if new else t
         self.requested = word, film, since
         closed, old = film is not None and film != name, not 0 <= t - at <= waits
-        if not (closed or old):
+        # A question is about what was recorded before it, and the film that has that is over.
+        answered = who == QUESTION and began is not None and began > at
+        if not (closed or old or answered):
             period = self.cfg["segment_seconds"]
             if (film is None or t - since < SHORTEST_SECONDS
                     or (began // period + 1) * period - t <= NEAR_A_CUT_SECONDS):
@@ -2135,7 +2138,7 @@ class Ring:
         self.request_done = word
         with contextlib.suppress(OSError):
             files.remove(path)
-        if old:
+        if old or answered:
             return False
         self.closed_early = film
         if not closed:

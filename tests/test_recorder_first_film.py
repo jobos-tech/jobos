@@ -139,11 +139,39 @@ class OfFilesThatFfmpegCuts(Asked):
                       self.log_text())
         self.assertNotIn("the setup", self.log_text())
 
-    def test_during_a_pause_it_waits_for_as_long_as_somebody_waits_for_it(self):
-        """The setup does for ten minutes, and whoever asks about the last ones for one."""
-        for who, pause, changes in ((S.SETUP, 570, 1), (S.SETUP, 601, 0),
-                                    (S.QUESTION, 36, 1), (S.QUESTION, 45, 0),
-                                    (S.QUESTION, 61, 0)):
+    def test_a_question_is_answered_by_the_film_that_ends_after_it(self):
+        """At the end of a period that film is over a moment later, and the next one begins after
+        the question. The setup asks before its first film begins, and waits for that one."""
+        for who, later, changes in ((S.QUESTION, 1, 0), (S.QUESTION, 0, 1), (S.SETUP, 1, 1)):
+            with self.subTest(who=who, later=later):
+                self.t += 3600
+                self.asks(who)
+                self.t += later
+                self.one_pass(sig="")
+                self.one_pass()
+                self.both_begin()
+                self.t += 2
+                self.assertEqual(len(self.rests(1)), 0)
+                self.assertEqual(self.request.exists(), bool(changes), "it is not followed later")
+                self.assertEqual(len(self.rests(40, self.both_begin)), changes)
+                self.assertIsNone(self.made.closed_early)
+
+    def test_a_question_from_before_the_computer_slept_closes_nothing(self):
+        """Nobody waits for the film any more after a minute."""
+        for sleeps, changes in ((59, 1), (61, 0)):
+            with self.subTest(sleeps=sleeps):
+                self.t += 3600
+                self.one_pass(sig="")
+                self.one_pass()
+                self.both_begin()
+                self.t += 25
+                self.asks(S.QUESTION)
+                self.t += sleeps
+                self.assertEqual(len(self.rests(40, self.both_begin)), changes)
+                self.assertFalse(self.request.exists())
+
+    def test_during_a_pause_the_setup_waits_for_ten_minutes(self):
+        for who, pause, changes in ((S.SETUP, 570, 1), (S.SETUP, 601, 0)):
             with self.subTest(who=who, pause=pause):
                 self.t += 3600
                 self.one_pass(sig="")
