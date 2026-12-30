@@ -226,7 +226,8 @@ def defaults() -> dict:
         # the files apart.
         "gop_seconds": 5,
         # The encoder of the X11 grab. `auto` takes VA-API if a test encode on `vaapi_device`
-        # succeeds at the first start, and libx264 otherwise; `vaapi` or `libx264` fixes one.
+        # succeeds at the first start, with a small picture and with one as large as the grab,
+        # and libx264 otherwise; `vaapi` or `libx264` fixes one.
         "video_encoder": "auto",
         "vaapi_device": "/dev/dri/renderD128",
         # Constant QP for VA-API. 26 is about as sharp as libx264 at CRF 28 on a still screen;
@@ -593,28 +594,38 @@ def remove_left_status(cfg: dict) -> None:
             files.remove(os.path.join(default, "status.json"))
 
 
-def vaapi_usable(cfg: dict) -> bool:
-    """Whether H.264 can be encoded through VA-API here: one short test encode.
+def vaapi_usable(cfg: dict, recorded: Callable[[], str] = lambda: "") -> bool:
+    """Whether H.264 can be encoded through VA-API here: one short test encode, and then one of the
+    size that `recorded` names as `WxH`, unless it knows none.
 
     A device node can exist with no encoder behind it, so the test sends a few synthetic
-    pictures through the writer's own filters and encoder. The pictures are 256 by 144: an
+    pictures through the writer's own filters and encoder. The first ones are 256 by 144: an
     encoder has a smallest picture, 128 in either direction for a common family of chips,
-    and counts in whole blocks of 16, so a smaller test would fail where a screen encodes.
+    and counts in whole blocks of 16, so a smaller test would fail where a screen encodes. It has
+    a largest picture as well, which a display of several screens can exceed. The filters round
+    the second size as they round that of the display.
     """
     device = cfg.get("vaapi_device")
     if not device or not os.path.exists(device):
         return False
-    command = [cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
-               "-vaapi_device", device, "-f", "lavfi", "-i", "testsrc2=size=256x144:rate=30",
-               "-frames:v", "3", "-vf", "format=bgr0," + VAAPI_FILTERS,
-               "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", str(cfg["video_qp"]),
-               "-bf", "0", "-f", "null", "-"]
-    try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=30)
-    except (OSError, subprocess.SubprocessError):
+
+    def encodes(size: str) -> bool:
+        command = [cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
+                   "-vaapi_device", device, "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30",
+                   "-frames:v", "3", "-vf", "format=bgr0," + VAAPI_FILTERS,
+                   "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", str(cfg["video_qp"]),
+                   "-bf", "0", "-f", "null", "-"]
+        try:
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+    if not encodes("256x144"):
         return False
-    return done.returncode == 0
+    size = recorded()
+    return not size or encodes(size)
 
 
 _CLK_TCK = 0 if WINDOWS else os.sysconf("SC_CLK_TCK")
@@ -849,12 +860,19 @@ class Writer:
         if self.encoder is None:
             choice = self.cfg.get("video_encoder", "libx264")
             if choice == "auto":
-                choice = "vaapi" if vaapi_usable(self.cfg) else "libx264"
+                choice = "vaapi" if vaapi_usable(self.cfg, self._x11_size) else "libx264"
                 log(self.logfh, f"video: encoder {choice}" + (
                     "" if choice == "vaapi"
                     else f" (VA-API did not encode on {self.cfg.get('vaapi_device')})"))
             self.encoder = choice
         return self.encoder
+
+    def _x11_size(self) -> str:
+        """The size of the X11 grab as `WxH`, "" where nobody knows it: that of the display, or of
+        the part of it that a capture module records."""
+        if self.capture:
+            return getattr(self.capture, "x11_size", lambda: "")()
+        return display_size(self.cfg["display"], self.cfg.get("xauthority"))
 
     def report(self) -> dict:
         """What the status file says of this writer beyond its state: the cost of the last

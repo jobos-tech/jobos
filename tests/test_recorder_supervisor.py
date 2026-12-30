@@ -1077,6 +1077,47 @@ class Encoder(Case):
         self.assertGreaterEqual(min(width, height), 144)
         self.assertEqual(width * 9, height * 16)
 
+    def sizes_tried(self, widest, recorded):
+        """Whether an encoder that takes no picture wider than `widest` is used for a picture of
+        the size that `recorded` names, and the sizes that it was tried with."""
+        self.cfg["vaapi_device"] = os.path.join(self.tmp, "renderD128")
+        Path(self.cfg["vaapi_device"]).touch()
+        sizes = []
+
+        def encoder(command, **options):
+            sizes.append(re.search(r"size=(\d+x\d+)", " ".join(command))[1])
+            return mock.Mock(returncode=0 if int(sizes[-1].split("x")[0]) <= widest else 234)
+
+        with mock.patch.object(S.subprocess, "run", encoder):
+            return S.vaapi_usable(self.cfg, recorded), sizes
+
+    def test_a_picture_of_the_recorded_size_is_tried_behind_the_small_one(self):
+        """An encoder has a largest picture as well, and a display of two screens can be wider."""
+        for widest, size, usable in ((4096, "7680x2161", False), (8192, "7680x2161", True)):
+            self.assertEqual(self.sizes_tried(widest, lambda: size),
+                             (usable, ["256x144", size]))
+
+    def test_nobody_is_asked_for_the_size_where_the_small_picture_fails(self):
+        self.assertEqual(self.sizes_tried(0, mock.Mock(side_effect=AssertionError)),
+                         (False, ["256x144"]))
+
+    def test_without_a_known_size_the_small_picture_decides(self):
+        self.assertEqual(self.sizes_tried(4096, lambda: ""), (True, ["256x144"]))
+
+    def test_the_recorded_size_is_the_displays_or_what_the_module_says(self):
+        self.cfg["xauthority"] = "/a/cookie"
+        for capture, size in ((None, "7680x2160"), (types.SimpleNamespace(
+                x11_size=lambda: "3840x2160"), "3840x2160"), (object(), "")):
+            writer = self.writer("auto")
+            writer.capture = capture
+            with self.subTest(size=size), \
+                    mock.patch.object(S, "display_size", return_value="7680x2160") as display, \
+                    mock.patch.object(S, "vaapi_usable",
+                                      side_effect=lambda cfg, recorded: recorded() == size):
+                self.assertEqual(writer.video_encoder(), "vaapi")
+                self.assertEqual(display.mock_calls,
+                                 [] if capture else [mock.call(":7", "/a/cookie")])
+
     def test_three_early_ends_of_vaapi_switch_the_run_to_libx264(self):
         writer = self.writer("vaapi")
         writer.video_encoder()

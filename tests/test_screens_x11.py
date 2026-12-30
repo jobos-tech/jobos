@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -166,6 +167,26 @@ class InTheRecorder(recorders.Case):
                                      "libx264", "10"], "as ever")
         self.cfg["screens"] = "main"
         self.assertEqual(self.words(), [*every, "main"])
+
+    @x_stand_in.needs_xcb
+    def test_the_test_of_the_encoder_is_told_the_size_of_what_is_recorded(self):
+        """By a program that is asked in the session of the recorder, as the feeder is."""
+        server = x_stand_in.Server(1121, 481)
+        self.addCleanup(server.close)
+        server.monitors = BOTH
+        self.capture.env = {"DISPLAY": server.name}
+        self.assertEqual(self.capture.x11_size(), "1121x481")
+        self.cfg["screens"] = "main"
+        self.assertEqual(self.capture.x11_size(), "481x381")
+        with x_stand_in.nobody() as nowhere:
+            self.capture.env = {"DISPLAY": nowhere}
+            self.assertEqual(self.capture.x11_size(), "")
+
+    def test_a_display_that_does_not_say_its_size_in_time_has_none(self):
+        with mock.patch.object(linux.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("size", 5)) as run:
+            self.assertEqual(self.capture.x11_size(), "")
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
     def test_another_choice_ends_the_feeder_that_runs(self):
         self.words()

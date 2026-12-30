@@ -645,6 +645,19 @@ class Capture:
                            "-fflags", "+genpts", "-f", "h264",
                            "-framerate", str(self.cfg["fps"]), "-i", "-", "-c", "copy"]
 
+    def x11_size(self) -> str:
+        """The size of the picture that is recorded of the X display, as `WxH`, for the test of its
+        encoder (`supervisor.vaapi_usable`); "" where it is not told within five seconds. A program
+        asks for it, as the feeder does, because the recorder waits for no X server itself."""
+        env = helper_environment(dict(os.environ))
+        self.set_environment(env)
+        try:
+            return subprocess.run(
+                self._program("size", screens.chosen(self.cfg)), env=env, check=True, timeout=5,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
     def feeder_command(self, writer="video"):
         """The command of the process that feeds `writer`'s ffmpeg, or None when ffmpeg reads
         its source itself."""
@@ -1635,6 +1648,16 @@ def awake() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
+def tell_size(wanted) -> int:
+    """The program `size`: print the width and the height of the picture that `screen` writes."""
+    display = front_x11.Display()
+    try:
+        print(*recorded_part(display, wanted)[2:], sep="x")
+    finally:
+        display.close()
+    return 0
+
+
 def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
     """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
     output, each new one, and the last one again once a second; or those of its main screen alone,
@@ -1669,9 +1692,9 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
 
 
 if __name__ == "__main__":
-    programs = {"hold": run_holder, "feed": feed, "screen": screen}
+    programs = {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size}
     if len(sys.argv) < 2 or sys.argv[1] not in programs:
-        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed|screen ARGUMENT...")
+        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed|screen|size ARGUMENT...")
     try:
         code = programs[sys.argv[1]](*sys.argv[2:])
     except KeyboardInterrupt:
