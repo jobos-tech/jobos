@@ -111,7 +111,8 @@ def activity(settings: dict, args: dict) -> dict:
             "to": tools._local(ends, clock), "now": tools._local(now, clock),
             **_narrowed_to(parts[0]), "text": text,
             "note": _note(reading, called, ends, now, clock,
-                          lately=tools.behind(said, tools.FOR_THE_WORDS, called, clock))}
+                          lately=tools.behind(said, tools.FOR_THE_WORDS, called, clock),
+                          coming=tools.is_on_its_way(said))}
 
 
 def _application(args: dict) -> str | None:
@@ -376,7 +377,8 @@ def _refuse_unread(reading: dict) -> None:
 
 
 def _note(reading: dict, names: dict[str, str], end: float | None, now: float, clock: Clock,
-          deleted: bool = False, found: bool = True, lately: Iterable[str] = ()) -> str | None:
+          deleted: bool = False, found: bool = True, lately: Iterable[str] = (),
+          coming: bool = False) -> str | None:
     """What an answer cannot know, by the server's `reading` for what was asked about
     (`text_search.reading`): a remark on each line, and None where there is nothing to say.
 
@@ -384,7 +386,8 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     computer, which then needs no name. `end` is where what was asked about ends, None where it goes
     on. The times are by `clock`. With `deleted` those are told that a person had deleted, and where
     no place was `found` the note says from when to when the screens are read. `lately` are the
-    remarks on the last minutes (`tools.behind`), where these were asked for.
+    remarks on the last minutes (`tools.behind`), where these were asked for, and `coming` is
+    whether they say that a recording is on its way.
 
     A note has `NOTE` characters at the most. The remarks are told in their order as far as there is
     room for them, and the last sentence counts the others.
@@ -401,7 +404,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     said += [f"By the server's settings the screen{of(one)} is not read."
              for one in computers if one["skipped"]]
     said += lately
-    if not any(one["recorded"] for one in computers):
+    if not coming and not any(one["recorded"] for one in computers):
         said.append(f"No screen{of(computers[0]) if len(computers) == 1 else ''} is recorded in "
                     "what was asked for.")
     for kind, begins in KINDS.items():

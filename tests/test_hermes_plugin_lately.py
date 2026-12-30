@@ -5,7 +5,11 @@ recorded up to then is there (`jobos.server.present`), and say up to when it is.
 
 import io
 import json
+import os
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas, section, tools
@@ -23,7 +27,8 @@ NEXT = local(T // 300 * 300 + 300)
 
 LATE = (f"What was recorded after that is on its way, and is there soon after {NEXT} if not "
         "before.")
-ELSEWHERE = f"That computer sends what it records every five minutes, the next time at {NEXT}."
+ELSEWHERE = ("That computer sends what it records every five minutes, the next time at about "
+             f"{NEXT}, if it records then.")
 AFTER = "What came after that is not in this answer."
 
 
@@ -140,6 +145,19 @@ class WhatWasDone(Case):
                 self.assertEqual(found, note or f"The screen is read up to {local(up_to)}. "
                                                 + ELSEWHERE)
 
+    def test_of_what_is_on_its_way_nobody_says_that_it_was_not_recorded(self):
+        """The first recording of a server comes later than the half minute."""
+        self.answers[ACTIVITY] = told(now=T + 5, computers=[
+            computer(recorded=[], read=[], read_from=None, read_to=None)])
+        for computers, said in (([("c_1", None, "late")], False),
+                                ([("c_2", None, "elsewhere"), ("c_1", None, "late")], False),
+                                ([("c_1", None, "paused")], True)):
+            with self.subTest(computers=computers):
+                self.answers[NOW] = says(*computers)
+                note = self.activity(minutes=5)["note"]
+                self.assertTrue(note.startswith("No word is read yet. "))
+                self.assertEqual("No screen is recorded in what was asked for." in note, said)
+
     def test_what_else_the_note_says_stands_after_it(self):
         self.answers[ACTIVITY] = told(now=T + 5, computers=[computer(failed=[[T - 90, T - 60]])])
         self.assertEqual(self.activity(minutes=5)["note"], (
@@ -224,6 +242,31 @@ class TheScreen(Case):
         _, by_mcp, marked = self.ask("jobos_screen", {})
         self.assertEqual((by_mcp["missing"], marked),
                          (f"There are pictures up to {local(T - 195)}. {LATE}", False))
+
+    def test_of_a_first_recording_on_its_way_nobody_says_that_nothing_was_recorded(self):
+        self.films = []
+        for computers in ([("c_1", None, "late")],
+                          [("c_2", None, "elsewhere"), ("c_1", None, "late")]):
+            with self.subTest(computers=computers):
+                self.answers[NOW] = says(*computers)
+                self.assertEqual(self.screen(), {"clock": self.activity()["clock"],
+                                                 "missing": f"No picture is there yet. {LATE}"})
+
+    def test_two_calls_for_one_picture_at_once_each_write_a_file_of_their_own(self):
+        """An agent can ask twice in one turn, and Hermes runs the two in threads of one process."""
+        both, one_by_one = threading.Barrier(2, timeout=20), threading.Lock()
+        real = os.replace
+
+        def replace(*given):
+            both.wait()
+            with one_by_one:
+                real(*given)
+
+        with mock.patch.object(os, "replace", replace), ThreadPoolExecutor(2) as pool:
+            one, other = pool.map(lambda picture: tools._keep(picture, "acme", T, "c_1"),
+                                  (b"a picture", b"a picture"))
+        self.assertEqual((one, one.read_bytes()), (other, b"a picture"))
+        self.assertEqual(list(one.parent.iterdir()), [one])
 
     def test_where_nothing_was_recorded_for_days_it_says_what_it_said(self):
         self.films, self.answers[NOW] = [], says(("c_1", None, "stopped"))

@@ -707,6 +707,8 @@ def screen(settings: dict, args: dict) -> dict:
     name, moments = pairings[0]["name"] if pairings else None, [at]
     if at is None:
         films = _films(server, int(clock.now) - NEWEST_DAYS * 24 * 3600, chosen)
+        if not films and is_on_its_way(said):
+            return {"clock": clock.said, **missing}
         if not films:
             return {"recorded": False, "note": (
                 f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for an older "
@@ -768,6 +770,12 @@ def up_to_now(server: Server, what: str, clients: list[str] | None) -> dict:
         return {}
 
 
+def is_on_its_way(said: dict) -> bool:
+    """Whether something that was recorded has not arrived yet or is not read, by what `up_to_now`
+    gave. That nothing was recorded is not known then."""
+    return any(one["why"] == "late" for one in said.get("computers", ()))
+
+
 def _reaches(one: dict, now: int, at: float | None) -> bool:
     """Whether what has arrived of a computer goes as far as the picture that is asked for: to the
     moment `at`, and where none is given to one of the last `OF_NOW` seconds. A question within a
@@ -807,7 +815,7 @@ def behind(said: dict, what: str, called: dict[str, str], clock: Clock,
             "late": "What was recorded after that is on its way, and is there soon after "
                     f"{ends} if not before.",
             "elsewhere": "That computer sends what it records every five minutes, the next time "
-                         f"at {ends}."}.get(
+                         f"at about {ends}, if it records then."}.get(
             why, f"Nothing is recorded there at the moment: its state is `{why}`."))
     return remarks
 
@@ -931,7 +939,8 @@ def _keep(picture: bytes, job: str, at: float, client: str | None, mcp: bool = F
             except OSError:
                 pass
     path = where / f"{client or 'screen'}-{int(at)}.jpg"
-    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    # Two calls can write one picture at once, also in two threads of one process.
+    temporary = path.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")
     temporary.write_bytes(picture)
     os.replace(temporary, path)
     return path
