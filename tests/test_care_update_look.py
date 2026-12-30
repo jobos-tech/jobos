@@ -215,9 +215,10 @@ class Stops(Computer):
         self.refused(
             "Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             f"{self.python} (process 71). Nothing was changed. Close every AI agent that was given "
-            "`jobos mcp`: it keeps a program of JobOS running for as long as it is open. End every "
-            "other `jobos` command too. Then run `jobos update` again. Once its window asks for "
-            "Enter, the agents can be opened again.\n")
+            "`jobos mcp`: it keeps a program of JobOS running for as long as it is open. Let a "
+            "setup that is still at work come to its end, and end every other `jobos` command too. "
+            "Then run `jobos update` again. Once its window asks for Enter, the agents can be "
+            "opened again.\n")
 
     def test_on_windows_a_role_that_a_person_started(self):
         self.system = "win32"
@@ -266,6 +267,21 @@ class Others(Computer):
     def test_this_command_and_the_roles_with_what_they_started_are_not_named(self):
         self.set_up()
         self.assertEqual(self.found(), [])
+
+    def test_a_setup_that_started_the_roles_is_named_for_as_long_as_it_is_at_work(self):
+        """It stands above them in the list, as the launcher of each does, and is no part of them:
+        uv could not replace the program from which it runs."""
+        self.set_up()
+        self.starter = 82
+        self.assertEqual(self.found((80, 50, str(self.bin / "jobos.exe")), (81, 80, self.python),
+                                    (82, 81, str(self.tmp / "python.exe"))),
+                         [f"{self.python} (process 81)"])
+
+    def test_every_launcher_of_a_role_belongs_to_it(self):
+        """One that was started in a terminal by the program of the tool's own directory."""
+        self.set_up()
+        self.starter = 90
+        self.assertEqual(self.found((90, 50, str(self.tool / "Scripts" / "jobos.exe"))), [])
 
     def test_what_a_role_left_behind_is_named(self):
         """A role that has ended keeps no program out of the list."""

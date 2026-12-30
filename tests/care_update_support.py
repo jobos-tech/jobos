@@ -106,6 +106,7 @@ class Computer(unittest.TestCase):
         self.dirs = paths.prepare(paths.dirs())
         self.uv = [str(self.bin / "uv")]
         self.others = []
+        self.starter = 50
 
     # What a test sets up.
 
@@ -226,14 +227,14 @@ class Computer(unittest.TestCase):
     def programs(self):
         """The processes of a Windows as the tested code lists them: this command, the roles
         that run, each under the launcher that uv puts into the tool's directory, and what a
-        test adds."""
+        test adds. The process `starter` has started the roles."""
         launcher, real = str(self.tool / "Scripts" / "pythonw.exe"), str(self.tmp / "python.exe")
         found = [(4, 0, None), (50, 4, str(self.tmp / "explorer.exe")),
                  (60, 50, str(self.bin / "jobos.exe")), (61, 60, self.python),
                  (os.getpid(), 61, real)]
         for role in self.roles:
             pid = PIDS[role]
-            found += [(pid + 1000, 50, launcher), (pid, pid + 1000, real),
+            found += [(pid + 1000, self.starter, launcher), (pid, pid + 1000, real),
                       (pid + 2000, pid, launcher), (pid + 3000, pid + 2000, real)]
         return found + self.others
 

@@ -90,8 +90,9 @@ archive uv fetches only in that window, so the two are ended also where nothing 
 window open until it asks for Enter. If it is closed earlier, `jobos update --finish` goes on from
 there; where uv was cut off and has left no `jobos` command, run the install line before that. Where
 anything else of JobOS runs, nothing is changed, and the command says what to end, and what to start
-again after the update: a server or a recorder that you started in a terminal, or an AI agent that
-has the tools of `jobos mcp`, which keeps a program of JobOS running for as long as it is open.
+again after the update: a server or a recorder that you started in a terminal, a setup that is still
+at work, or an AI agent that has the tools of `jobos mcp`, which keeps a program of JobOS running
+for as long as it is open.
 
 **The install line** brings JobOS up to date as well. It is the way where uv cannot upgrade JobOS,
 and for a JobOS that is too old to have `jobos update`:

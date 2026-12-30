@@ -52,6 +52,7 @@ import argparse
 import contextlib
 import errno
 import hashlib
+import itertools
 import os
 import re
 import shutil
@@ -336,12 +337,18 @@ def _others(roles: list[int | None]) -> list[str]:
     to a role that runs, whose processes are `roles`, each with its path and its number.
 
     The Python of a tool is a small program there that starts the real one, which lies elsewhere
-    and is the process that a role writes down. So a program belongs to a role where one of the
-    two descends from the other, and to this command in the same way."""
+    and is the process that a role writes down. So a role has what it started, and the programs of
+    the directory right above it. What stands above those is not its own: that can be a setup which
+    has started the role and is still at work. This command has all that it descends from, because
+    that waits for its end."""
     listed = _programs()
     parents = {pid: parent for pid, parent, _ in listed}
+    program_of = {pid: path for pid, _, path in listed}
     known = [os.getpid(), *roles]
-    above = {pid for one in known for pid in _line(parents, one)}
+    above = set(_line(parents, os.getpid()))
+    for role in roles:
+        above.update(itertools.takewhile(lambda pid: _of_the_tool(program_of[pid]),
+                                         _line(parents, role)[1:]))
     return [f"{path} (process {pid})" for pid, _, path in listed if _of_the_tool(path)
             and pid not in above and not set(known) & set(_line(parents, pid))]
 
@@ -567,7 +574,8 @@ def _in_the_way(found: Found, again: str) -> str | None:
               for role in by_hand]
     if found.others:
         steps.append("Close every AI agent that was given `jobos mcp`: it keeps a program of JobOS "
-                     "running for as long as it is open. End every other `jobos` command too.")
+                     "running for as long as it is open. Let a setup that is still at work come "
+                     "to its end, and end every other `jobos` command too.")
         starts.append("the agents can be opened again")
     return ("Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             f"{'; '.join(what)}. Nothing was changed. {' '.join(steps)} Then run "
