@@ -2617,11 +2617,18 @@ day, because the server may cut the day another way by the time that the names c
 kept nothing it asks for the day as it is now. Every rule about who may write stays with the server,
 and the agent reads its sentences as they are.
 
-In the daily pass the tool also sends what the pass was shown with its words and did not name. It
-does so with the first call, so a pass that sent a call for each piece would find the rest of the
-day noted as left out, and be refused. The texts of the tool and of the skill ask for all names in
-one call. What the server refused is not among that time until the next call, and neither is a
-stretch that had no words or for which the answer had no room.
+A call is read as a whole before the server is asked for anything of the work. Where something in it
+has the wrong form, or two entries have the same minutes, nothing is written, and the answer names
+the entries by their place. Every change after that is a request of its own, so one can fail when
+others went through: the answer then has under `done` what did. It has ten refusals at the most and
+says how many more there are, and one of them repeats at most 80 characters of an argument.
+
+In the daily pass the tool also sends what the pass was shown with its words and did not name, and
+no later pass is shown that time again. It does so with each call that has the list of names, and
+that can be empty. A later call of the pass can still name what an earlier one left out. The texts
+of the tool and of the skill ask for all names in one call all the same. What the server refused is
+not among that time until the next call, and neither is a stretch that had no words or for which the
+answer had no room.
 
 A day without any time of its own still says which earlier ones have something to name. So the pass
 of a free Saturday goes back to Friday.

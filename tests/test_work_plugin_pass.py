@@ -35,6 +35,8 @@ class Skill(unittest.TestCase):
             "given to you again.",
             "Where something is refused, put it right once in a second call, and leave out what is "
             "refused again.",
+            "Where the whole call was refused for its form, nothing of it was written, and the "
+            "second call has all of the names.",
             "Then, where `open` names an earlier day, do the same for the latest one that it "
             "names, and for no other, also when nothing was recorded today.",
             "No times and no lengths are yours to write: JobOS counts them.")
@@ -89,6 +91,14 @@ class AsTheSkillSays(work_plugin_case.Case):
         self.assertEqual((answer["named"], answer["refused"]), ([], []))
         self.assertNotIn("without_a_name", self.work(PASS))
         self.assertIn("without_a_name", self.work(), "the person can still have it named")
+
+    def test_a_call_that_is_refused_for_its_form_is_sent_again_with_all_of_the_names(self):
+        self.work(PASS)
+        wrong = self.names(*NAMED[:2], {**NAMED[2], "out": "no"}, *NAMED[3:])
+        self.assertIn("send the whole call again", wrong["error"])
+        self.assertIn("without_a_name", self.work(PASS), "nothing of it was noted as left")
+        answer = self.names(*NAMED)
+        self.assertEqual((len(answer["named"]), answer["refused"]), (len(NAMED), []))
 
     def test_the_pass_of_a_free_day_names_what_an_earlier_one_has_left(self):
         self.now += 4 * 86400

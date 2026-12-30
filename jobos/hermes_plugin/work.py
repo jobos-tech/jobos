@@ -768,7 +768,7 @@ def _apart(entries: list[dict], parts: Callable[[str], Iterable]) -> None:
     consists of: its minutes, or that time alone while nothing is known of the day."""
     taken, both = {}, []
     for place, one in enumerate(entries, 1):
-        for begins in dict.fromkeys(one["stretches"]):
+        for begins in one["stretches"]:
             others = {taken.setdefault(part, place) for part in parts(begins)} - {place}
             both += [f"Entries {other} and {place} of `work` both have the time from {begins}, and "
                      "a stretch belongs into one of them." for other in sorted(others)]
@@ -787,7 +787,8 @@ def _to_give(one: dict) -> dict:
         raise No("`stretches` is a list of the times at which they begin, such as 09:02.")
     entry = {"piece": _piece_in(one, "piece"), "title": _text_in(one, "title"),
              "sentence": _text_in(one, "sentence"), "out": _yes_in(one, "out")}
-    return {"stretches": times, **{key: value for key, value in entry.items() if value}}
+    return {"stretches": list(dict.fromkeys(times)),
+            **{key: value for key, value in entry.items() if value}}
 
 
 def _to_correct(one: dict) -> dict:
@@ -832,8 +833,7 @@ def _entry(one: dict, listing: Listing, writer: str) -> dict:
     """An entry as the server takes it."""
     if unknown := [begins for begins in one["stretches"] if begins not in listing.times]:
         raise No(_no_stretch(unknown, listing, writer))
-    return {"times": [part for begins in dict.fromkeys(one["stretches"])
-                      for part in listing.times[begins]],
+    return {"times": [part for begins in one["stretches"] for part in listing.times[begins]],
             **{key: one[key] for key in ("piece", "title", "sentence") if key in one}}
 
 

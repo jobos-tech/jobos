@@ -134,13 +134,16 @@ class ADay(Case):
     def test_a_refusal_repeats_eighty_characters_of_an_argument(self):
         times = [f"0{number // 60}:{number % 60:02}" for number in range(400)]
         [refused] = self.name({"stretches": times * 9, "piece": 14})["refused"]
-        self.assertEqual(refused["stretches"], [*times[:10], "3590 more"])
+        self.assertEqual(refused["stretches"], [*times[:10], "390 more"])
         self.assertLessEqual(len(", ".join(refused["stretches"])), 80)
         self.assertTrue(refused["why"].startswith(
             "No stretch of 2026-03-10 that has no name begins at " + ", ".join(times[:10])
-            + " or 3590 more. Those that do begin at 09:02, "), refused["why"])
+            + " or 390 more. Those that do begin at 09:02, "), refused["why"])
         [refused] = self.name({"stretches": times[:11], "piece": 14})["refused"]
         self.assertEqual(refused["stretches"], times[:11])
+        [refused] = self.name({"stretches": ["09:02"], "title": "Rules " * 500})["refused"]
+        self.assertIn(f"`{('Rules ' * 10).strip()}", refused["why"])
+        self.assertLess(len(refused["why"]), 300)
         for name in ("jobos_work", "jobos_name_work"):
             error = json.loads(self.said(name, day="x" * 20_000))["error"]
             self.assertEqual(error, f"`day` is '{'x' * 79}\u2026', which is not a day like "
