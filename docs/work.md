@@ -268,9 +268,9 @@ command lists them with their numbers.
   no other window came for ten minutes or more: nobody can say whether something happened there.
   Without a recognizer ([The words on the
   screens](screen-words.md#the-words-on-the-screens)) that is so for every day, and the day is cut
-  by the meetings and the titles of the windows. On Linux with Wayland, where JobOS cannot see the
-  windows, there are the recordings and the meetings alone then, and no stretch has a title but the
-  meetings.
+  by the meetings and the titles of the windows. Where JobOS cannot see the windows, as on Linux
+  with Wayland without [GNOME's extension](leave-out.md#gnome-with-wayland), there are the
+  recordings and the meetings alone then, and no stretch has a title but the meetings.
 
 A length says how long something stood on your screen. It says nothing about how well or how hard
 you worked.

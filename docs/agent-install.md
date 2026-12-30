@@ -22,8 +22,7 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 
 ## 1. Look at the computer
 
-1. Find out the system and its version, and on Linux whether the session is X11 or Wayland and
-   which desktop it is.
+1. Find out the system and its version, and on Linux the desktop and whether it is X11 or Wayland.
 2. JobOS was tried on these, each time in a virtual machine with one screen and without a real
    microphone. Tell the person so. If this computer is not among them, say that JobOS has not been
    tried on such a one and may not record there, and ask whether to go on.
@@ -52,6 +51,7 @@ Tell the person this, in their own language:
 The guide says more under [What is recorded, and where it goes](privacy.md). Add that the setup
 below makes this computer its own server, so the recordings stay on it until the person deletes
 them, and that JobOS starts at every login. The missing encryption matters for a server elsewhere.
+On GNOME with Wayland add that password managers are recorded until the person's next login.
 
 Then ask, and wait for the answers:
 
@@ -64,8 +64,7 @@ Then ask, and wait for the answers:
 ## 3. Install JobOS
 
 This file has a part "What stays the person's" and seven numbered sections. If one of them is
-missing in what you have read, your reader has cut the file. Fetch it whole, with curl or wget, and
-begin anew.
+missing in what you have read, your reader has cut the file: fetch it whole, with curl or wget.
 
 - Linux:
   `wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
@@ -102,21 +101,22 @@ the helper application may still be missing: the setup builds it.
 
 ## 5. Set the computer up
 
-This command starts the recording. Run it only if the person has said yes, with their name for the
-job in the place of `Acme`:
+This starts the recording. Run it only after the person's yes, with the job's name for `Acme`:
 
 ```
 jobos setup --job Acme --yes --no-wait
 ```
 
-It asks nothing itself, but on Wayland and on macOS the system asks the person. Tell them so before
-you run it, and leave the answer to them. GNOME's dialog says that an app wants to share the screen,
-without naming JobOS. If the computer has one screen, it is chosen already, and Share is all it
-takes. macOS asks [for the microphone and for the screen](../helpers/macos/README.md#permissions).
-The command waits some minutes for the answer, so let it run for ten. After a no, or no answer,
-`jobos client allow` has the system ask again. Run it once the person wants that. On macOS it does
-not wait for the answers when it has no terminal, and says what the person has to answer. Once JobOS
-records, macOS also asks at the top right of the screen whether it may give notifications.
+It asks nothing itself: `--yes` starts JobOS now and at every login, and installs [the extension of
+GNOME](leave-out.md#gnome-with-wayland). But on Wayland and on macOS the system asks the person.
+Tell them so before you run it, and leave the answer to them. GNOME's dialog says that an app wants
+to share the screen, without naming JobOS. If the computer has one screen, it is chosen already, and
+Share is all it takes. Of several the person chooses those to record. macOS asks [for the microphone
+and for the screen](../helpers/macos/README.md#permissions). The command waits some minutes for the
+answer, so let it run for ten. After a no, or no answer, `jobos client allow` has the system ask
+again. Run it once the person wants that. On macOS it does not wait for the answers when it has no
+terminal, and says what the person has to answer. Once JobOS records, macOS also asks at the top
+right of the screen whether it may give notifications.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. On Windows it opens a window, which stays until it asks for Enter. If it names a

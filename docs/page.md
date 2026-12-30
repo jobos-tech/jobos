@@ -71,15 +71,15 @@ a pointer it says how to choose a moment, and once you have chosen one, what tha
 chosen moment until the pointer moves again. It says `quiet` only where the sound was measured, and
 has other words for sound that is not measured and for a picture without sound.
 
-On a Mac, on Windows and on Linux with X11 JobOS also notes which window is in front while the
-screen is recorded ([What is noted of the windows](leave-out.md#what-is-noted-of-the-windows)), and
-the page shows to which applications these windows belong. A row under the bar of such a computer
-shows the day in parts. A part has the name of the application that was in front for most of it, as
-far as there is room for the name, and a mark at its foot is a shorter look into another
-application. Where several alternate and none of them was in front for half of the time, the part
-has the names of several or none. Its shade of gray only tells it from the parts beside it. A
-hatched part is a time that was left out, in which something was open that is not recorded. Where
-the row is empty, nobody noted anything.
+On a Mac, on Windows, on Linux with X11 and, with [its extension](leave-out.md#gnome-with-wayland),
+on GNOME with Wayland JobOS also notes which window is in front while the screen is recorded ([What
+is noted of the windows](leave-out.md#what-is-noted-of-the-windows)), and the page shows to which
+applications these windows belong. A row under the bar of such a computer shows the day in parts. A
+part has the name of the application that was in front for most of it, as far as there is room for
+the name, and a mark at its foot is a shorter look into another application. Where several alternate
+and none of them was in front for half of the time, the part has the names of several or none. Its
+shade of gray only tells it from the parts beside it. A hatched part is a time that was left out, in
+which something was open that is not recorded. Where the row is empty, nobody noted anything.
 
 While the pointer is on the row, the line under the bars says which window was in front there and
 from when to when, with the title of the window. A click chooses the moment under the pointer. On

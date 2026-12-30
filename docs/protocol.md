@@ -344,7 +344,8 @@ first question that finds room finishes the delivery.
 ## `POST /v1/front`
 
 Delivers what the client noted of which window was in front of its computer. The client that JobOS
-ships does this on a Mac, on Windows and on Linux with X11.
+ships does this on a Mac, on Windows, on Linux with X11 and, with an extension of the desktop, on
+GNOME with Wayland.
 
 A client keeps such a log in files, one for each [period](#periods) as for its recordings, and sends
 what a file says once it has finished the file. That is a stretch, and one request brings up to 200

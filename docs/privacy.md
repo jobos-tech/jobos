@@ -17,8 +17,9 @@ a newer one, and that request holds nothing about you ([What JobOS asks
 GitHub](#what-jobos-asks-github)).
 
 With several screens, macOS, Windows and Linux with X11 record all of them, in one picture, and
-Wayland the one that you share in the dialog. `jobos client screens` says what is recorded on your
-computer:
+Wayland the one that you share in the dialog, or on GNOME, with [JobOS's
+extension](leave-out.md#gnome-with-wayland), each one that you share there. `jobos client screens`
+says what is recorded on your computer:
 
 ```
 Both of your screens are recorded, side by side in one picture.
@@ -43,8 +44,13 @@ So that it knows when a call is over, the recorder looks every two seconds which
 microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
 a call goes on or went on, and when it ended.
 
+With GNOME on Wayland you can choose several screens in the dialog once [JobOS's
+extension](leave-out.md#gnome-with-wayland) is installed. Each of them is recorded from the next
+login on, all in one picture, as they stand beside each other.
+
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
-the start, and so is every application that you name. The private windows of some browsers are left
+the start, and so is every application that you name. On GNOME with Wayland that begins with the
+first login after its extension was installed. The private windows of some browsers are left
 out as well, on a Mac those of Firefox alone. [What is left out of the recording](leave-out.md) says
 what that covers, and what is recorded all the same.
 
@@ -571,9 +577,10 @@ several do, nothing is deleted: the command lists them, and you give the whole n
 by the log that a recorded computer keeps of its windows. The log has the window in front and none
 beside it: what the application showed beside another window stays, unless it lies in one of these
 recordings. The command says of which times the log has nothing. What a computer has not delivered
-yet is not found either, so give the command again once a computer that was away has delivered. A
-Linux desktop on Wayland has no such log, and neither has what was recorded before JobOS kept one:
-delete that by its time.
+yet is not found either, so give the command again once a computer that was away has delivered. On
+Wayland there is such a log on GNOME alone, once [JobOS's
+extension](leave-out.md#gnome-with-wayland) runs, and there is none of what was recorded before
+JobOS kept one: delete that by its time.
 
 A deletion without `--client` covers every computer of the job. One with `--client` covers the
 computer that has this name, across its pairings. A computer that is paired anew under another name,

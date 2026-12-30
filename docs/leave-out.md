@@ -9,14 +9,16 @@ It also leaves out the private windows of browsers, wherever the browser tells i
 private. On a Mac that is Firefox alone ([Private windows of
 browsers](#private-windows-of-browsers)).
 
-So far it does this on a Mac, on Windows and on Linux with X11:
+It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayland once an
+[extension of the desktop](#gnome-with-wayland) tells JobOS which windows are open:
 
 | System | What becomes of an application on the list |
 |---|---|
 | macOS | its windows are in no picture, and what it plays is left out. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
 | Windows | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with X11 | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
-| Linux with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
+| GNOME with Wayland | with the extension as on Linux with X11. Without it, it is recorded like everything else |
+| other desktops with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
 
 Where the whole picture is gray, that goes for all screens in it. One such window on any of them is
 enough.
@@ -33,6 +35,7 @@ jobos client pause --for 5m
 - [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
 - [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
+- [GNOME with Wayland](#gnome-with-wayland)
 - [Changing it](#changing-it)
 - [What is noted of the windows](#what-is-noted-of-the-windows)
 - [Where the list is kept](#where-the-list-is-kept)
@@ -84,8 +87,9 @@ So these things are recorded although the application is on the list:
 - **The application inside another window,** as in that of a remote desktop.
 - **A call in the application, on Windows and on Linux.** The sound goes on there. Pause JobOS for
   such a call.
-- **Some small pictures and menus on Linux,** which are named
-  [below](#what-the-recording-of-linux-with-x11-shows).
+- **Some small pictures and menus on Linux,** which are named below, for
+  [X11](#what-the-recording-of-linux-with-x11-shows) and for [GNOME with
+  Wayland](#gnome-with-wayland).
 
 ## Private windows of browsers
 
@@ -108,8 +112,10 @@ browsers say it on one system and not on another:
 | Safari | recorded (27) | | |
 
 The version that was tried stands in brackets. The systems were macOS 27, Windows 11 and Debian 13
-with Xfce. The private windows of every browser that is not in this table are recorded, and so are
-all private windows on Linux with Wayland.
+with Xfce. On GNOME with Wayland the column for X11 holds as well once [the
+extension](#gnome-with-wayland) runs. It was tried there with Firefox (162 and ESR 153) and with
+Edge (159). The private windows of every browser that is not in this table are recorded, and so are
+all private windows on the other desktops with Wayland, and on GNOME without the extension.
 
 Where those of your browser are recorded, you can do one of three things:
 
@@ -227,6 +233,50 @@ These are recorded as well:
 
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.
+
+## GNOME with Wayland
+
+GNOME tells no program which windows are open. JobOS brings a small extension of the desktop that
+tells it to JobOS alone. `jobos setup` offers it before the first recording. These lines install it
+later, and take it away again:
+
+```
+jobos client leave-out extension on
+jobos client leave-out extension off
+```
+
+It counts from your next login on, because GNOME looks for new extensions only then. Until then the
+recording is as before, and your password manager is recorded like everything else. `jobos client
+leave-out` and `jobos client status` say so for as long as that is so.
+
+With the extension the whole picture is plain gray while any part of a window of the application can
+be seen. The gray begins with the window and ends one to two seconds after it. A window that is
+minimized, wholly behind other windows or on another workspace makes nothing gray. One behind a
+window that is see-through does. The picture is gray as well while GNOME draws the window a second
+time: in the overview, among the small pictures that Alt+Tab has of several windows, and while one
+workspace slides away for another.
+
+What GNOME itself shows of the application is recorded: its name and its icon in the dash and with
+Alt+Tab, the menu under its icon in the top bar, and its notifications.
+
+From that login on JobOS also notes [which window is in front](#what-is-noted-of-the-windows), and
+records each screen that you choose in GNOME's dialog ([What is recorded](privacy.md)).
+
+The extension tells JobOS of each open window what the system calls its application, the title, the
+place, whether some of it can be seen and whether it is in front. It also tells for how many seconds
+nobody has touched the keys or the mouse. It keeps none of this and sends nothing anywhere. It
+answers a program that was started as JobOS is, and every other one gets an error. Another program
+that runs under your account can have itself started in that way too, and could then read the titles
+of your windows. Without the extension GNOME tells them to no program.
+
+Where GNOME does not run the extension, nothing is left out, and the two commands above say why:
+
+- **Another GNOME.** The extension is for GNOME 45 to 50, and a newer one does not run it. `jobos
+  update` can bring one that fits.
+- **All extensions are switched off.** GNOME can do that by itself after its desktop has failed. The
+  commands name the line that switches them on again.
+
+`jobos uninstall` takes the extension away, and leaves your other extensions as they are.
 
 ## Changing it
 

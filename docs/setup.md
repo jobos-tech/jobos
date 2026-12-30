@@ -60,14 +60,20 @@ that, it names the command to run in another terminal and waits five minutes for
 program has the server's port, the setup ends with status 1 and names the setting `listen`, which
 gives the server another one ([More computers](#more-computers)).
 
+On GNOME with Wayland a question comes before the first recording: whether JobOS may install [its
+extension of the desktop](leave-out.md#gnome-with-wayland). Without it your password manager is
+recorded like everything else. It counts from your next login on, and until then the recording is as
+before. With `--yes`, or where nobody can answer, the setup installs it and says so.
+
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
 setup says what will appear and has the system asked, as `jobos client allow` does. The dialog of a
 Wayland desktop covers the terminal, so the setup waits for Enter before it has the desktop open it.
 GNOME's says "An app wants to share your screen" and does not name JobOS, which that app is. With
-one screen that is chosen in it already, and Share is all it takes. After Cancel nothing is recorded
-until `jobos client allow` has brought the dialog up again. macOS is asked about the helper
-application, which it calls JobOS. Where you start the recorder yourself there, the setup names the
-line that has macOS ask about your terminal instead.
+one screen that is chosen in it already, and Share is all it takes. With several, and with that
+extension, choose each one that is to be recorded. After Cancel nothing is recorded until `jobos
+client allow` has brought the dialog up again. macOS is asked about the helper application, which it
+calls JobOS. Where you start the recorder yourself there, the setup names the line that has macOS
+ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
 starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
@@ -212,8 +218,8 @@ Each step of the setup is a command of its own. With the server and the recorder
    On a computer with several screens one more line says which of them are recorded ([What is
    recorded](privacy.md)).
 
-   Where JobOS leaves no application out of the recording, as on a Linux desktop with Wayland, one
-   more line says so ([What is left out of the recording](leave-out.md)).
+   Where JobOS leaves no application out of the recording, as on GNOME with Wayland until its
+   extension runs, one more line says so ([What is left out of the recording](leave-out.md)).
 
    Where the recorder was started from another JobOS than the installed one, as after an upgrade,
    one more line says so and names the two commands that start it again.

@@ -10,8 +10,10 @@ import io
 import re
 import shlex
 import unittest
+from unittest import mock
 
 from jobos import cli
+from jobos.client import leave_out
 from tests.documents import ROOT, fenced, flat, guide, headings, read
 
 FILE = ROOT / "docs" / "agent-install.md"
@@ -46,14 +48,24 @@ def section(text, heading):
 
 def refused(command):
     """What the `jobos` command says against the command line `command`; nothing where it takes
-    it."""
+    it. The word for GNOME's extension is there on Linux alone, so such a line is taken there."""
+    system = "linux" if " leave-out extension " in command else leave_out.SYSTEM
     said = io.StringIO()
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+    with mock.patch.object(leave_out, "SYSTEM", system), \
+            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
         try:
             cli.build_parser().parse_args(shlex.split(command)[1:])
         except SystemExit as ended:
             return said.getvalue() if ended.code else ""    # `--version` ends with 0
     return ""
+
+
+class Refused(unittest.TestCase):
+    def test_a_line_for_linux_is_taken_on_every_system(self):
+        for system in ("linux", "mac", "windows"):
+            with self.subTest(system), mock.patch.object(leave_out, "SYSTEM", system):
+                self.assertEqual(refused("jobos client leave-out extension on"), "")
+                self.assertIn("invalid choice", refused("jobos client leave-out extension away"))
 
 
 class AgentInstall(unittest.TestCase):

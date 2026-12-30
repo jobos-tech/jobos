@@ -312,16 +312,16 @@ sets `renew` of the writer. Where the input of one side of the sound has ended a
 on, ffmpeg writes on without it. The recorder sees that when the next file begins, by ten seconds in
 which one side got nothing, and gives the writer new programs then.
 
-ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer
-only when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the
-first file would be named four seconds after its content began. So a raw input of a writer that
-lasts has `-analyzeduration 0 -probesize 32` in front of it, which `shared.UNSTUDIED` holds: its
-other arguments say all there is to know of it. The base class's `audio_inputs` puts the words
-there where `audio` is named, and a module with raw inputs of its own puts them in front of each.
-JobOS's module for Wayland, whose feeder writes encoded H.264, gives `-fpsprobesize 0
--analyzeduration 100000` instead. ffmpeg then opens the first file when the first content has come.
-On macOS that was about a quarter of a second after the start of the feeder, and by so much the
-content of a first file can begin before the second in its name.
+ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer only
+when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the first
+file would be named four seconds after its content began. So a raw input of a writer that lasts has
+`-analyzeduration 0 -probesize 32` in front of it, which `shared.UNSTUDIED` holds: its other
+arguments say all there is to know of it. The base class's `audio_inputs` puts the words there where
+`audio` is named, and a module with raw inputs of its own puts them in front of each. JobOS's module
+for Linux gives `-fpsprobesize 0 -analyzeduration 100000` instead where its feeder writes encoded
+H.264, as it does on Wayland without the extension of GNOME. ffmpeg then opens the first file when
+the first content has come. On macOS that was about a quarter of a second after the start of the
+feeder, and by so much the content of a first file can begin before the second in its name.
 
 A later file of the picture can begin a second before the one in its name. On macOS ffmpeg opened
 such a file when the picture after its first one had come, and while the screen stands still a
@@ -507,7 +507,8 @@ browsers](leave-out.md#private-windows-of-browsers)).
 
 The answer is a promise to the person, so a module gives one of the last three only where it keeps
 it on the desktop of this moment. Of the built-in modules, the one for macOS answers `"cut"`, the
-one for Windows `"plain"`, and the one for Linux `"plain"` on X11 and `""` on Wayland. Where the
+one for Windows `"plain"`, and the one for Linux `"plain"` on X11 and on a GNOME that runs [JobOS's
+extension](leave-out.md#gnome-with-wayland), and `""` on every other desktop on Wayland. Where the
 helper application of a Mac is older than JobOS, the answer is `"apps"` if it does not know private
 windows. If it does not know the list, the module has an answer of its own for that, `"older"`.
 
@@ -535,6 +536,8 @@ A module that goes by the choice answers with a list. What it needs for that is 
 
 Where the system gives no answer, `every_screen` raises `OSError` with a sentence without its full
 stop. Of the built-in modules those for macOS, for Windows and for Linux with X11 go by the choice.
+On a GNOME that runs JobOS's extension the module for Linux has the desktop's dialog offer several
+screens unless the choice is the main one.
 The one for macOS raises `screens.Unknown` where the helper application is older and records the
 main screen alone. On X11 the screens lie in the picture as the desktop has them.
 

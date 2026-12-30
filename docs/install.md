@@ -165,12 +165,13 @@ offered to the server that this computer is paired with, for thirty seconds at m
 computer leaves that server, as with `jobos client leave`. What did not arrive stays on this
 computer, unless you have the recordings deleted, and no later pairing sends it. A server of this
 computer ends after that, and what starts the two at login is removed. [JobOS's icon](icon.md) ends
-then, and what starts it at login goes too. macOS remembers whether JobOS may give notifications,
-and does not ask again when you install JobOS anew. The plugin leaves each Hermes agent that JobOS
-was installed for, with the pictures of your screen that the agent looked at. The entries that
-`jobos connect` made leave the settings of the AI agents. The logs and the working files go, and at
-last uv removes the tool. On Windows that is left to you, with the line to run, because Windows
-removes no program that is running.
+then, and what starts it at login goes too. [Its extension](leave-out.md#gnome-with-wayland) leaves
+GNOME, and your other extensions stay as they are. macOS remembers whether JobOS may give
+notifications, and does not ask again when you install JobOS anew. The plugin leaves each Hermes
+agent that JobOS was installed for, with the pictures of your screen that the agent looked at. The
+entries that `jobos connect` made leave the settings of the AI agents. The logs and the working
+files go, and at last uv removes the tool. On Windows that is left to you, with the line to run,
+because Windows removes no program that is running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that

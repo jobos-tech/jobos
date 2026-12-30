@@ -87,7 +87,8 @@ there. What is recorded now shows within about ten minutes.
   find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
 - See [what a day went to](docs/work.md), and [which applications were in
-  front](docs/screen-words.md#which-application-was-in-front) on a Mac, Windows and Linux with X11.
+  front](docs/screen-words.md#which-application-was-in-front) on a Mac, Windows, Linux with X11 and
+  GNOME with Wayland.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
 - [Keep what was decided and promised](docs/memory.md), with the words that each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
@@ -100,8 +101,10 @@ there. What is recorded now shows within about ten minutes.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
   recorded.
-- [Leave applications out of the recording](docs/leave-out.md). On a Mac, on Windows and on Linux
-  with X11 the password managers that JobOS knows are left out from the start.
+- [Leave applications out of the recording](docs/leave-out.md). On a Mac, on Windows, on Linux with
+  X11 and on GNOME with Wayland the password managers that JobOS knows are left out from the start.
+  On GNOME that takes [an extension of the desktop](docs/leave-out.md#gnome-with-wayland), which the
+  setup offers and which counts from your next login on.
 
 The words of a meeting and those on the screens need a recognizer each, about 700 MB for both. The
 setup offers them, and `jobos words install` fetches them later. The chats have not been read with a

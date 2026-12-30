@@ -88,8 +88,9 @@ export default class JobOS extends Extension {
     }
 
     // Whether a process is a program of JobOS, by the words with which it was started: a Python
-    // with its module or its command. Another program of the same person can say so of itself. One
-    // in the sandbox of Flatpak cannot: what speaks on the bus for it is no process of its own.
+    // with its module or its command. Another program of the same person can say so of itself. For
+    // one in a sandbox of Flatpak a proxy speaks on the bus, whose words are its own, unless the
+    // sandbox was given the whole bus.
     _isJobOS(process) {
         const [, line] = GLib.file_get_contents(`/proc/${process}/cmdline`);
         const [program, ...words] = new TextDecoder().decode(line).split('\0');
