@@ -136,8 +136,8 @@ class Putting(StatesCase):
 
     def test_a_part_goes_where_its_task_goes_and_keeps_what_is_said_of_it(self):
         first, second, other = self.filed(1), self.filed(2), self.filed(3)
-        self.put(second, "new", part_of=first, what="the second question")
         self.tasks.draft("acme", second, "It is attached.")
+        self.put(second, "ready", part_of=first, what="the second question")
         self.put(first, "aside", at=1000.0, why="short", what="the first question")
         shown = self.tasks.task("acme", second)
         self.assertEqual((shown["state"], shown["why"], shown["what"], shown["draft"]),

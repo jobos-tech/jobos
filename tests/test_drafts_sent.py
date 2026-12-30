@@ -279,6 +279,14 @@ class ForSeveral(SentCase):
                 self.assertIn(second, self.listed())
                 self.assertEqual(self.tasks.task("acme", first)["parts"], [])
 
+    def test_a_draft_that_names_no_sources_is_on_the_list_also_where_its_task_was_a_part(self):
+        first, second = self.filed(5), self.filed(6, SOUTH)
+        self.settle(first, second)
+        self.tasks.draft("acme", second, "The south ones are not.")
+        self.assertEqual([(one["id"], one["draft"]) for one in self.tasks.tasks("acme", "ready")],
+                         [(second, "The south ones are not."), (first, REPLY)])
+        self.assertEqual(self.tasks.task("acme", first)["parts"], [])
+
     def test_a_part_of_what_is_the_persons_can_be_taken_out_of_it_too(self):
         first, second = self.filed(5), self.filed(6, SOUTH)
         self.settle(first, second, outcome="to_do", to_do="send both lists")

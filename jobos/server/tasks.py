@@ -1030,7 +1030,8 @@ class Tasks:
 
     def draft(self, job: str, identifier: int | str, text: str) -> dict:
         """Store the reply the person is to send in the task's conversation, and make the task
-        `ready`. A draft of the task that awaited the person until now is superseded. The words
+        `ready`. A draft of the task that awaited the person until now is superseded. A task that
+        was part of another one is one of its own then, because the list has no parts. The words
         are not judged, beyond that there are some and not too many.
 
         The draft is answered as `{"id", "task", "conversation", "state", "text", "created",
@@ -1052,7 +1053,7 @@ class Tasks:
                 "FROM drafts WHERE task = ?))",
                 (job, task["source"], task["id"], task["conversation"], text, at,
                  task["id"])).lastrowid
-            self.put(db, task["id"], "ready", at, lost_at=None)
+            self.put(db, task["id"], "ready", at, lost_at=None, part_of=None)
             return _draft(db.execute("SELECT * FROM drafts WHERE id = ?", (made,)).fetchone())
 
     def close(self, job: str, identifier: int | str, why: str, note: str = "",
