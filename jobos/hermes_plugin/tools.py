@@ -66,6 +66,10 @@ BEFORE_THE_END = (2, 10)
 recorder writes a picture each second at the least, and its file is closed some time after the last
 one."""
 
+OF_NOW = 10
+"""How many seconds the end of the newest recording may lie back for its last picture to be shown
+without a word about that. A question within a minute of another has the recording of that one."""
+
 SILENT_SECONDS = 180
 """A paired computer reports once a minute. What one said longer ago than this is no longer
 known to be so: it is off, asleep or offline, or JobOS does not run there."""
@@ -695,7 +699,10 @@ def screen(settings: dict, args: dict) -> dict:
     said = (up_to_now(server, FOR_A_PICTURE, chosen)
             if at is None or _is_to_come(server, at, clock, chosen) else {})
     called = _called(server) if any(one["why"] for one in said.get("computers", ())) else {}
-    remarks = behind(said, FOR_A_PICTURE, called, clock)
+    remarks = behind(said, FOR_A_PICTURE, called, clock, at)
+    # Of these it is not known yet whether the moment was recorded.
+    open_ = [one for one in said.get("computers", ()) if one["why"] in (None, "late", "elsewhere")
+             and not _reaches(one, said["now"], at)]
     missing = {"missing": "\n".join(remarks)} if remarks else {}
     name, moments = pairings[0]["name"] if pairings else None, [at]
     if at is None:
@@ -728,9 +735,8 @@ def screen(settings: dict, args: dict) -> dict:
                 if at != moments[-1]:
                     continue
                 coming = no.more.get("coming", False)
-                if missing and not coming and any(one["why"] in ("late", "elsewhere")
-                                                  for one in said["computers"]):
-                    return {**told, **missing}      # nobody knows yet whether it was recorded
+                if missing and open_ and not coming:
+                    return {**told, **missing}
                 # Without an `error`: an agent that looks for a moment asks for several.
                 return {"recorded": coming, **told, "note": str(no), **missing}
             if no.more.get("code") == "not_kept":
@@ -762,10 +768,21 @@ def up_to_now(server: Server, what: str, clients: list[str] | None) -> dict:
         return {}
 
 
-def behind(said: dict, what: str, called: dict[str, str], clock: Clock) -> list[str]:
+def _reaches(one: dict, now: int, at: float | None) -> bool:
+    """Whether what has arrived of a computer goes as far as the picture that is asked for: to the
+    moment `at`, and where none is given to one of the last `OF_NOW` seconds. A question within a
+    minute of another has the recording of that one, and the recorder goes on."""
+    up_to = one["up_to"]
+    return one["why"] is None and up_to is not None and (
+        up_to >= now - OF_NOW if at is None else up_to > at)
+
+
+def behind(said: dict, what: str, called: dict[str, str], clock: Clock,
+           at: float | None = None) -> list[str]:
     """Up to when the pictures or the words of each computer are there and why no more is, by what
     `up_to_now` gave: a remark for each computer of which there is something to say. `called` has
-    what each is called, and is empty where the job has one.
+    what each is called, and is empty where the job has one. `at` is the moment of the picture that
+    was asked for, None for the newest one.
 
     A remark names the time of day and does not say `now`. An agent takes what it was told into its
     next question, and that comes at another moment."""
@@ -775,7 +792,7 @@ def behind(said: dict, what: str, called: dict[str, str], clock: Clock) -> list[
         up_to, why = one["up_to"], one["why"]
         # Where the server reads no words, every answer about them says why. Of another computer
         # that has sent nothing in the last minutes nobody knows whether it records.
-        if (why == "unread" or why is None and what == FOR_A_PICTURE
+        if (why == "unread" or what == FOR_A_PICTURE and _reaches(one, now, at)
                 or why == "elsewhere" and (up_to is None or now - up_to > LATELY)):
             continue
         # A computer gives itself its name, so the name is told in quotes and on one line.

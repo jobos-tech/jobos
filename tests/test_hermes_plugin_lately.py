@@ -207,6 +207,18 @@ class TheScreen(Case):
                 self.assertIn("path", answer)
                 self.assertEqual(answer.get("missing"), missing)
 
+    def test_the_second_question_in_a_minute_is_not_told_that_its_picture_is_of_now(self):
+        """It has the film of the first one, which ended with that."""
+        for before in (5, 6, 58):       # and the server's clock is five seconds on by then
+            with self.subTest(before=before):
+                self.films = [{"client": "c_1", "start": T - 195, "ended": T - before}]
+                self.answers[NOW] = says(("c_1", T - before, None))
+                answer = self.screen()
+                self.assertEqual(answer["at"], local(T - before - 2))
+                self.assertEqual(answer.get("missing"), None if before == 5 else (
+                    f"There are pictures up to {local(T - before)}. What came after that is not in "
+                    "this answer."))
+
     def test_an_agent_without_the_plugin_reads_it_beside_the_picture(self):
         self.answers[NOW] = says(("c_1", T - 195, "late"))
         _, by_mcp, marked = self.ask("jobos_screen", {})
@@ -295,9 +307,22 @@ class AMomentOfTheLastMinutes(Case):
                 "at": local(T - 60), "clock": NO_ZONE,
                 "missing": f"There are pictures up to {local(T - 195)}. {after}"})
 
+    def test_what_ended_before_it_does_not_say_that_it_was_not_recorded(self):
+        """The second question in a minute has the film of the first, and the recorder goes on."""
+        self.answers[FRAME] = NOTHING
+        for up_to in (T - 60, T - 61, T - 3):
+            with self.subTest(up_to=up_to):
+                self.answers[NOW] = says(("c_1", up_to, None), ("c_2", T - 400, "paused"))
+                answer = self.screen(at=local(max(up_to, T - 60)))
+                self.assertNotIn("recorded", answer)
+                self.assertIn(f"There are pictures up to {local(up_to)}. {AFTER}",
+                              answer["missing"].splitlines()[0])
+
     def test_where_no_more_comes_it_was_not_recorded(self):
-        for why, missing in ((None, None), ("paused", "`paused`")):
-            self.answers[NOW] = says(("c_1", T - 195, why))
+        there, paused = ("c_1", T - 59, None), ("c_2", T - 195, "paused")
+        for computers, missing in (([there], None), ([paused], "`paused`"),
+                                   ([there, paused], "`paused`")):
+            self.answers[NOW] = says(*computers)
             answer = self.screen(at=local(T - 60))
             self.assertEqual((answer["recorded"], answer["note"]),
                              (False, STOPPED[1]["message"]))
