@@ -460,8 +460,8 @@ def _day(text: str | None, today: date) -> str | None:
 
 def _told(store, job: str, task: int, rows: list[dict]) -> list[str]:
     """The texts in one of which each word of a reply has to stand that is not to be named as one
-    that stands nowhere: what it rests on, the conversation, and what the person told JobOS of
-    themselves and of the job."""
+    that stands nowhere: what it rests on, the conversation, what the person said of an earlier
+    reply, and what they told JobOS of themselves and of the job."""
     whole, settings = store.tasks.task(job, task), store.job_settings.all(job)
     said = [*whole["earlier"], *filter(None, [whole["asked"]]), *whole["later"]]
     brief = store.notes.brief(job)
@@ -469,6 +469,7 @@ def _told(store, job: str, task: int, rows: list[dict]) -> list[str]:
         *(row["quote"] for row in rows), *(_called(store, job, row) for row in rows),
         *(one[key] for one in said for key in ("author", "text", "quote")),
         *(name for one in said for name in one["files"]), whole["title"], store.job(job)["name"],
+        *(one["back"]["word"] for one in whole["drafts"] if one["back"]),
         *(settings[key] for key in ("description", "person")), *settings["others"],
         *((brief["title"], brief["text"]) if brief else ())) if text]
 
@@ -536,8 +537,12 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
         if any(rests.holds_a_secret(text, known) for text in _written(asked)):
             raise Refused(400, "secret", "The result holds what looks like a password or a key.")
         day = _day(asked["by"], by.date(now))
-        texts = _told(store, job, first["id"], rows) if asked["replies"] else []
-        loose = [rests.loose(text, texts) for _, text in asked["replies"]]
+        texts = [*_told(store, job, first["id"], rows), asked["word"] or ""] \
+            if asked["replies"] else []
+        # The message about the reply shows when each of these was, so the reply can name it.
+        moments = [by.at(row["at"]) for row in rows if row["at"] is not None]
+        loose = [rests.loose(text, texts, moments, by.date(now).year)
+                 for _, text in asked["replies"]]
         with store.transaction() as db:
             found = _hold(store, db, job, asked)
             gone = forgetting.gone(db, job, rows, newest)

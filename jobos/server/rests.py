@@ -45,7 +45,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
@@ -339,6 +339,21 @@ def look_up(store: Store, root: Path, job: str, task: dict, given: list[dict],
 _BEGINS = re.compile(r"(?:\A|\n|(?<!\.\w)[.!?\u2026][\"'\u2019\u201d)\]]*\s)\W*")
 """What stands before the first word of a sentence or of a line. The period of `p.m.` ends none."""
 
+_SHORT = re.compile(r"(?<=\.\w)\.[\"'\u2019\u201d)\]]*\s\W*")
+"""The period of `p.m.` and what follows it. Behind that a sentence can begin as well, or go on."""
+
+_WEEK = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+_YEAR = ("January February March April May June July August September October November "
+         "December").split()
+_DAYS = {name.lower()[:letters] for name in (*_WEEK, *_YEAR) for letters in (3, 9)
+         if name != "May"} | {"tues", "thur", "thurs", "sept"}
+"""A day of the week or a month, by which a sentence goes on behind `p.m.`. `May` is none here: a
+sentence begins with it as well."""
+
+_OF_A_YEAR = re.compile(r"(?i)\b((?:" + "|".join(rf"{month}|{month[:3]}\b\.?" for month in _YEAR)
+                        + r")(?:\s\d{1,2}(?:st|nd|rd|th)?)?,?\s)(\d{4})\b")
+"""A year behind its month, as in `18 January 2027` and `January 18, 2027`."""
+
 _LISTED = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?=[ \t])")
 """The number of an entry in a list."""
 
@@ -351,22 +366,62 @@ _WAYS = ((re.compile(r"(?<=\d)[,.](?=\d{3}(?!\d))"), ""),           # 1,204 is 1
          (re.compile(r"(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)"), " "))   # 5pm is 5 pm
 """What makes one of two ways to write the same thing."""
 
+_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+         "fifteen sixteen seventeen eighteen nineteen").split()
+_FIRSTS = ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+           "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth").split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_NUMBERS = {**{word: number for number, word in enumerate(_ONES)},
+            **{word: number for number, word in enumerate(_FIRSTS, 1)},
+            **{word: number for number, word in enumerate(_TENS, 2)},
+            "twentieth": 20, "thirtieth": 30}
+"""The numbers in words, as what was said in a meeting often has them. Those of `_TENS` count
+tens."""
 
-def loose(text: str, texts: Iterable[str]) -> list[str]:
+
+def _named(moment: datetime) -> str:
+    """The ways in which a reply names the day or the time of a moment, as a pattern."""
+    day, month = _WEEK[moment.weekday()], _YEAR[moment.month - 1]
+    number, months = rf"{moment.day}(?:st|nd|rd|th)?", rf"(?:{month}|{month[:3]}\b\.?)"
+    return "|".join((day, day[:3], rf"{number}\s(?:of\s)?{months}", rf"{months}\s{number}",
+                     f"{moment:%Y-%m-%d}", f"{moment:%H:%M}",
+                     f"{moment.hour % 12 or 12}:{moment:%M}"))
+
+
+def _without(text: str, moments: Iterable[datetime], year: int) -> str:
+    """A reply with small letters in the place of each day and time at which one of the things was
+    on which it rests, and of `year` or the next one behind a month. A weekday counts by itself. A
+    number of the day does so only beside its month, because `22 boxes` are no day."""
+    named = [_named(moment) for moment in moments]
+    text = _OF_A_YEAR.sub(lambda found: found[1] + ("x" * 4 if int(found[2]) - year in (0, 1)
+                                                    else found[2]), text)
+    return re.sub(rf"(?i)(?<![\w:.,-])(?:{'|'.join(named)})(?![\w:]|[.,-]\d)",
+                  lambda found: "x" * len(found[0]), text) if named else text
+
+
+def loose(text: str, texts: Iterable[str], moments: Iterable[datetime] = (),
+          year: int | None = None) -> list[str]:
     """The words of a reply that stand in none of the `texts`, in their order and each once, as the
     reply has them.
 
     Two kinds of words are looked at: those with a digit in them, and those that begin with a
     capital and neither a sentence nor a line. In English these are numbers, times, days of the
     week, names and products. The first word of a sentence has a capital whatever it is, so a day
-    that begins one is not looked at. Neither is the `I` of whoever writes.
+    that begins one is not looked at. Neither is the `I` of whoever writes. Behind `p.m.` a
+    sentence can begin or go on, and only a day or a month is looked at there.
 
     A word with a digit goes from blank to blank, and all of it has to stand in one of the texts:
     `14:30` does not stand where `14:00` and `30 boxes` do. Words are compared as those of a quote
-    are, and beyond that `1,204` is `1204`, `13th` is `13`, `5pm` is `5 pm` and `Friday's` is
-    `Friday`. A mark at a word that only looks different would teach the person to pass over all of
-    them. Where more than `LOOSE` words are left, only those with a digit are given."""
+    are, and beyond that `1,204` is `1204`, `13th` is `13`, `5pm` is `5 pm`, `Friday's` is
+    `Friday`, and `the twenty-first` has a `21`. A mark at a word that only looks different would
+    teach the person to pass over all of them. For the same reason the days and times of the
+    `moments` count, which are those of what the reply rests on by the clock of the job, and with
+    `year`, the one in which it is written, this year or the next behind a month. Where more than
+    `LOOSE` words are left, only those with a digit are given."""
+    if year is not None:
+        text = _without(text, moments, year)
     held = [_compared(one) for one in texts]
+    held += filter(None, map(_in_digits, held))
     found: dict[tuple[str, ...], str] = {}
     for word in _looked_at(_LISTED.sub("", text)):
         wanted = _compared(word)
@@ -379,14 +434,16 @@ def loose(text: str, texts: Iterable[str]) -> list[str]:
 def _looked_at(text: str) -> Iterator[str]:
     """The words of a reply of which `loose` asks where they stand."""
     begins = {before.end() for before in _BEGINS.finditer(text)}
+    short = {before.end() for before in _SHORT.finditer(text)}
     for run in re.finditer(r"\S+", text):
         if _has_digit(run[0]):
             yield run[0].strip(_AROUND)
             continue
         for word, first, last in statements._cut(run[0]):
             its = run[0][first:last]
-            if (its[0].isupper() and run.start() + first not in begins
-                    and word.partition("'")[0] != "i"):
+            at = run.start() + first
+            if (its[0].isupper() and at not in begins and word.partition("'")[0] != "i"
+                    and (at not in short or word.partition("'")[0] in _DAYS)):
                 yield its[:-2] if word.endswith("'s") else its
 
 
@@ -395,6 +452,22 @@ def _compared(text: str) -> list[str]:
     for way, one in _WAYS:
         text = way.sub(one, text)
     return statements.words(text)
+
+
+def _in_digits(words: list[str]) -> list[str] | None:
+    """The words of a text with each number up to 99 in digits, None where it has none in words."""
+    found: list[str] = []
+    tens = False        # whether the last one can still get its ones, as `twenty` of `twenty-first`
+    for word in words:
+        number = _NUMBERS.get(word)
+        if tens and number in range(1, 10) and word not in _TENS:
+            found[-1] = str(int(found[-1]) + number)
+        elif number is not None:
+            found.append(str(10 * number if word in _TENS else number))
+        else:
+            found.append(word)
+        tens = word in _TENS
+    return found if found != words else None
 
 
 def _has_digit(text: str) -> bool:

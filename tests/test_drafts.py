@@ -1,6 +1,7 @@
 """What an agent stores of a task (`jobos.server.drafts`): each outcome, a reply with what it rests
 on, and who may store which."""
 
+import calendar
 import contextlib
 import json
 import unittest
@@ -215,6 +216,32 @@ class AReply(RepliesCase):
                 "plan-7.md, OPS-311, count-9.md, the 15 others and Monday."))
         [draft] = self.tasks.task("acme", task)["drafts"]
         self.assertEqual(draft["loose"], ["15", "Monday"])
+
+    def test_when_a_thing_was_counts_as_well(self):
+        """The person sees that beside each source. It is by the clock of the job, in the ways in
+        which a reply names a day and a time, here those of a Tuesday."""
+        self.store.job_settings.change("acme", {"zone": "Etc/GMT-2"}, "command")
+        [screen] = rows("screen", client=self.paired())
+        screen["at"] = calendar.timegm((2026, 12, 22, 14, 5, 9)) + 0.25
+        task = self.filed()
+        for text, loose in (
+                ("The count of Tuesday at 16:05, so of 22 December 2026.", []),
+                ("The count of Monday at 16:06, so of 21 December 2025.",
+                 ["Monday", "16:06", "21", "December", "2025"])):
+            with self.subTest(text=text), self.looked_up([screen]):
+                self.settle(task, text=text, rests_on=[{"from": "screen"}])
+                self.assertEqual(self.tasks.task("acme", task)["drafts"][-1]["loose"], loose)
+        self.settle(task, text="It is there from 18 January 2027 on.",
+                    rests_on=[{"from": "chat", "quote": IN_THE_CHAT["quote"]}])
+        self.assertEqual(self.tasks.task("acme", task)["drafts"][-1]["loose"], ["18", "January"])
+
+    def test_what_the_person_said_of_an_earlier_reply_counts_as_well(self):
+        task = self.filed()
+        self.settle(task)
+        self.settle(task, text="On Thursday, with Usi.", word="we said Thursday")
+        self.settle(task, text="On Thursday, with Usi, at noon.")
+        self.assertEqual([draft["loose"] for draft in self.tasks.task("acme", task)["drafts"]],
+                         [["Monday"], ["Usi"], ["Usi"]])
 
     def test_the_title_of_a_note_and_the_sentence_of_a_statement_count_as_well(self):
         """Neither is kept with the reply, so both are asked for when it is written."""
