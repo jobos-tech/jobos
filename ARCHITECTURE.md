@@ -1123,16 +1123,28 @@ What each of these needs to be installed is listed, found or missing, by `jobos 
 Linux it looks where the recorder looks that starts at login, on the `PATH` of the service manager.
 Where that manager does not answer, it looks on the `PATH` of the terminal. With the module of a
 package in the settings the command looks for `ffmpeg` and asks that module for the rest, and it
-says so where the module does not tell. The command and the setup end with the same sentence, which
-is made in one place (`needs.verdict`). What it says of the recorder's start is what the recorder
-decides when it starts: it refuses to start without ffmpeg, with a capture module that cannot be
-used, and with `none` where the display or a source of the sound is not named. A program is started
-by the path at which it was found. On Windows a name that is not on the `PATH` is also looked for in
-the directory in which winget links what it installs, because a program that was started before the
-installation may lack that directory on its `PATH`. Where winget makes no link, it puts the
-package's own directory on the `PATH`, and writes that path wrongly where the name of the account
-has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package of ffmpeg
-as well, and the newest version there is taken.
+says so where the module does not tell. Below the list the command and the setup say the same
+sentence, which is made in one place (`needs.verdict`). What it says of the recorder's start is what
+the recorder decides when it starts: it refuses to start without ffmpeg, with a capture module that
+cannot be used, and with `none` where the display or a source of the sound is not named. A program
+is started by the path at which it was found. On Windows a name that is not on the `PATH` is also
+looked for in the directory in which winget links what it installs, because a program that was
+started before the installation may lack that directory on its `PATH`. Where winget makes no link,
+it puts the package's own directory on the `PATH`, and writes that path wrongly where the name of
+the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package
+of ffmpeg as well, and the newest version there is taken.
+
+Where the computer has the package manager for which JobOS knows the names, `apt`, `winget` or
+Homebrew, both then name one line that installs all that is missing (`needs.one_line`), and what is
+said of each need is what it is for. The setup runs that line in the person's terminal where they
+say so (`hermes.in_terminal`), and never where nobody can answer. It looks at everything again after
+that, however the line ended. `apt` is asked before whether it can plan the install by the package
+lists that it has, which needs no right. Where it cannot, as on a system without lists, `sudo apt
+update` stands in front, and so it does once a run of the line has not brought everything, because
+what old lists name can be gone from the server. The two commands have a `;` between them: a source
+that is gone ends `apt update` with an error, and the others go on giving packages. Without
+`gst-inspect-1.0` nothing is known of the parts of GStreamer, so the line has those of their
+packages that are not installed, and no second line is needed.
 
 ### The reader
 

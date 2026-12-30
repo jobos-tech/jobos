@@ -38,14 +38,22 @@ it, and asks where the recordings are kept:
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and offers to start the recorder.
 
-In both cases the setup lists what the recorder needs and this computer lacks, and what JobOS
-cannot check, in the words of `jobos client check`, and installs none of it; on a Mac without the
-helper application it offers to build that. It offers to start the server and the recorder now and
-at every login ([Starting at login](#starting-at-login)), and asks neither about a server that
-answers already nor about a recorder that runs and starts at login already. Where you decline, or
-the system has no way to do that, it names the command to run in another terminal and waits five
-minutes for it. Where another program has the server's port, the setup ends with status 1 and names
-the setting `listen`, which gives the server another one ([More computers](#more-computers)).
+In both cases the setup lists what the recorder needs and this computer lacks, and what JobOS cannot
+check, in the words of `jobos client check`. On Debian and Ubuntu, on a Windows with `winget` and on
+a Mac with Homebrew it shows one line that installs what is missing, such as `sudo apt install
+ffmpeg`, and offers to run it in the same terminal. Enter runs it, `sudo` asks for your password,
+and then everything is looked at again. A line that did not end well, or did not bring everything,
+is offered once more, with `sudo apt update` in front of an `apt`, and Enter then goes on without
+it. With `--yes`, and where nobody can answer, the line is named and not run. On another system you
+install what is named and have it checked again. On a Mac without the helper application the setup
+offers to build that.
+
+The setup offers to start the server and the recorder now and at every login ([Starting at
+login](#starting-at-login)), and asks neither about a server that answers already nor about a
+recorder that runs and starts at login already. Where you decline, or the system has no way to do
+that, it names the command to run in another terminal and waits five minutes for it. Where another
+program has the server's port, the setup ends with status 1 and names the setting `listen`, which
+gives the server another one ([More computers](#more-computers)).
 
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
 setup says what will appear and has the system asked, as `jobos client allow` does. GNOME's dialog

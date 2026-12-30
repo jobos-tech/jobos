@@ -41,13 +41,15 @@ CASES = {
 
 
 class Case(checks.Case):
-    """A computer whose settings and needs the test makes, looked at by the command and by the
-    setup."""
+    """A Linux computer whose settings and needs the test makes, looked at by the command and by the
+    setup. It has no `apt`, whatever the computer has on which the test runs, so the sentence on the
+    start is the last line."""
 
     def setUp(self):
         super().setUp()
         self.needed = []        # what JobOS's own module needs, beside ffmpeg
         for target, name, put in ((client_cli, "_system", lambda: "linux"),
+                                  (needs, "_has_manager", lambda system: False),
                                   (needs, "_linux", lambda cfg, ffmpeg: list(self.needed))):
             self.enterContext(mock.patch.object(target, name, put))
 

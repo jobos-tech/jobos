@@ -10,8 +10,10 @@ A recorder that starts at login need not find what this terminal finds. On Linux
 gives it a `PATH` of its own, so the programs are looked for there (`autostart.login_path`). Without
 such a manager they are looked for where this terminal looks.
 
-The hints name the packages of Debian and Ubuntu, where they were tried. Other distributions
-have the same programs under their own names.
+The packages are those of Debian and Ubuntu, where they were tried. Other distributions have the
+same programs under their own names. Where the computer has the package manager for which JobOS
+knows the names, `apt`, `winget` or Homebrew, one line installs all that is missing (`one_line`),
+and what is said of each need is what it is for. Elsewhere each need names its package.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import Iterable
 
 from jobos import autostart, programs
 from jobos.client.recorder import modules
@@ -35,6 +38,9 @@ class Need:
     """Where it is, when found; what to do about it, when not."""
     checked: bool = True
     """False for what JobOS cannot look into. It counts as found, and `detail` says so."""
+    packages: tuple[str, ...] = ()
+    """The packages that bring it, where it is missing or cannot be looked into and this computer
+    has the package manager that knows them."""
 
     def line(self) -> str:
         """The line about it, as `jobos client check` and `jobos setup` show it."""
@@ -45,6 +51,11 @@ class Need:
 HELPER = "the helper application"
 """What the need for the helper application of macOS is called. It is the one need that
 JobOS can bring itself, with `jobos client helper build`."""
+
+
+_MANAGERS = {"linux": ("apt", "ffmpeg"), "darwin": ("brew", "ffmpeg"),
+             "win32": ("winget", "Gyan.FFmpeg")}
+"""The package manager of each system for which JobOS knows names, with its name for ffmpeg."""
 
 
 def of_a_package(cfg: dict) -> bool:
@@ -67,7 +78,7 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     they name the capture module of an installed package, that module says it, on any system."""
     path = autostart.login_path() if system == "linux" else None
     ffmpeg = programs.find(cfg["ffmpeg"], system, path)
-    needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or no_ffmpeg(cfg["ffmpeg"], system))]
+    needs = [Need("ffmpeg", True, ffmpeg) if ffmpeg else _no_ffmpeg(cfg["ffmpeg"], system)]
     if of_a_package(cfg):
         # Asked with the ffmpeg that the recorder would start.
         return needs + [Need(*need) for need in modules.needs(
@@ -117,17 +128,100 @@ def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     return f"{count}The recorder {then}.", True
 
 
-def no_ffmpeg(name: str, system: str) -> str:
+def one_line(found: list[Need], system: str, again: bool = False) -> str:
+    """The line that installs all of what `check` has `found` missing, or could not look into, as
+    far as packages bring it. Empty where none does.
+
+    `apt` installs what its lists have. A new system can be without them, and what older ones name
+    can be gone from the server. So the lists are fetched first where `apt` cannot plan the install
+    by those that are there, and `again`, once a run of the line has not brought everything. They
+    are not fetched every time, because that takes a while. The two commands stand behind a `;`: a
+    source that is gone ends the first with an error, and the others go on giving packages."""
+    names = list(dict.fromkeys(name for need in found if not (need.found and need.checked)
+                               for name in need.packages))
+    if not names:
+        return ""
+    if system == "win32":
+        # winget is told its own source. One that knows a second source stops where that one does
+        # not answer, installs nothing, and asks for this option.
+        return f"winget install {names[0]} --source winget"
+    if system == "darwin":
+        return f"brew install {names[0]}"
+    line = f"sudo apt install {' '.join(names)}"
+    return line if not again and _planned(names) else f"sudo apt update; {line}"
+
+
+def above(found: list[Need], line: str) -> str:
+    """What is said above that line: what of all that is missing it installs, and that it asks for a
+    password."""
+    missing = [need for need in found if not need.found]
+    brought = [need.what for need in missing if need.packages]
+    what = "what is missing" if len(brought) == len(missing) else modules._and(brought)
+    password = ", and asks for your password" if "sudo " in line else ""
+    return f"This line installs {what}{password}:"
+
+
+def command(line: str, system: str) -> list[str]:
+    """How a program starts that line, so that it does what it does in a terminal."""
+    return line.split() if system == "win32" else ["sh", "-c", line]
+
+
+def _planned(names: list[str]) -> bool:
+    """Whether `apt` can plan an install of these packages by its lists. That needs no right."""
+    try:
+        return subprocess.run(["apt-get", "-s", "install", *names], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _not_installed(names: Iterable[str]) -> tuple[str, ...]:
+    """Those of these packages that the system does not list as installed. Named in an install, one
+    that is there would be upgraded."""
+    try:
+        said = subprocess.run(
+            ["dpkg-query", "-W", "-f", "${Package} ${db:Status-Status}\n", *names],
+            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    there = {row.removesuffix(" installed") for row in said.splitlines()}
+    return tuple(name for name in names if name not in there)
+
+
+def _has_manager(system: str) -> bool:
+    """Whether this computer has the package manager for which JobOS knows names."""
+    return system in _MANAGERS and bool(shutil.which(_MANAGERS[system][0]))
+
+
+def _brought(what: str, use: str, *packages: str) -> Need:
+    """The need for something of Linux that is missing and that these packages bring. `use` is what
+    it is for."""
+    if _has_manager("linux"):
+        return Need(what, False, use, packages=packages)
+    return Need(what, False, f"{use}. Debian and Ubuntu: sudo apt install {' '.join(packages)}")
+
+
+def _no_ffmpeg(name: str, system: str) -> Need:
+    """The need for an ffmpeg that is not found by `name`. A package brings the one that is looked
+    up by its own name, and none at a place that the settings name."""
+    if name == "ffmpeg" and _has_manager(system):
+        return Need("ffmpeg", False, no_ffmpeg(name, system, in_line=True),
+                    packages=_MANAGERS[system][1:])
+    return Need("ffmpeg", False, no_ffmpeg(name, system))
+
+
+def no_ffmpeg(name: str, system: str, in_line: bool = False) -> str:
     """What to do where the recorder would find no ffmpeg by `name`, the word in its settings. Where
-    this terminal finds one all the same, that one is named, and why it does not count."""
-    # winget is told its own source. One that knows a second source stops where that one
-    # does not answer, installs nothing, and asks for this option.
-    how = {"linux": "Debian and Ubuntu: apt install ffmpeg",
+    this terminal finds one all the same, that one is named, and why it does not count. `in_line`
+    says that a line below it installs one (`one_line`), so that none is named here."""
+    how = {"linux": "Debian and Ubuntu: sudo apt install ffmpeg",
            "darwin": "with Homebrew: brew install ffmpeg",
            "win32": "winget install Gyan.FFmpeg --source winget, then open a new terminal"}.get(
                system)
     # Only what was tried is named. For another system the sentence names no package.
-    named = f" ({how})" if how else ""
+    named = f" ({how})" if how and not in_line else ""
     found = programs.find(name, system)
     if found:
         return (f"{_NOT_AT_LOGIN.format(found)}Install the system's{named}, or name that path as "
@@ -137,6 +231,9 @@ def no_ffmpeg(name: str, system: str) -> str:
         # Its path is not offered for the settings: the agent's next version has another one.
         return (f"this terminal finds {found}, which belongs to a Hermes agent and not to this "
                 f"computer. Install the computer's own{named}")
+    if in_line:
+        return ("it makes the recordings. Where it lies elsewhere, name its place as \"ffmpeg\" in "
+                "the recorder's settings")
     return f"install it{named} or name its place as \"ffmpeg\" in the recorder's settings"
 
 
@@ -177,8 +274,18 @@ def _program(name: str, use: str, package: str, path: str | None) -> Need:
     if found:
         return Need(name, True, found)
     here = programs.find(name, "linux")
-    said = f"{_NOT_AT_LOGIN.format(here)}{use[0].upper()}{use[1:]}" if here else use
-    return Need(name, False, f"{said}. Debian and Ubuntu: apt install {package}")
+    return _brought(name, f"{_NOT_AT_LOGIN.format(here)}{use[0].upper()}{use[1:]}" if here
+                    else use, package)
+
+
+_ELEMENTS = {
+    "pipewiresrc": ("gstreamer1.0-pipewire", "it takes the pictures from the desktop"),
+    "videorate": ("gstreamer1.0-plugins-base", "it keeps the pictures at the rate of a recording"),
+    "videoconvert": ("gstreamer1.0-plugins-base", "it converts the colors of the pictures"),
+    "x264enc": ("gstreamer1.0-plugins-ugly", "it encodes the pictures"),
+    "h264parse": ("gstreamer1.0-plugins-bad", "it prepares the encoded pictures for the file")}
+"""The parts of GStreamer that the recorder uses on Wayland, each with its package and with what it
+does, in the order in which the pictures go through them."""
 
 
 def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
@@ -198,46 +305,44 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
         needs += _can(ffmpeg, "devices", {"x11grab": "to read the screen"})
         needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils",
                               path))
-        found = front_x11.there()
-        needs.append(Need("libxcb", found, "" if found else
-                          "it asks the display for its size and its windows. Debian and Ubuntu: "
-                          "apt install libxcb1"))
+        needs.append(Need("libxcb", True) if front_x11.there() else _brought(
+            "libxcb", "it asks the display for its size and its windows", "libxcb1"))
     elif kind == "wayland":
         needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
                               "gstreamer1.0-tools", path))
         inspect = shutil.which("gst-inspect-1.0")
         if inspect:
-            for element, package in (("pipewiresrc", "gstreamer1.0-pipewire"),
-                                     ("videorate", "gstreamer1.0-plugins-base"),
-                                     ("videoconvert", "gstreamer1.0-plugins-base"),
-                                     ("x264enc", "gstreamer1.0-plugins-ugly"),
-                                     ("h264parse", "gstreamer1.0-plugins-bad")):
+            for element, (package, use) in _ELEMENTS.items():
                 found = subprocess.run(
                     [inspect, "--exists", element], stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-                needs.append(Need(f"GStreamer's {element}", found,
-                                  "" if found else f"Debian and Ubuntu: apt install {package}"))
+                what = f"GStreamer's {element}"
+                needs.append(Need(what, True) if found else _brought(what, use, package))
         else:
             # Nothing is known about the elements then. Their packages may all be installed, so
             # none of them is said to be missing. Nor is the program, because the recorder never
-            # starts it: only this check does.
+            # starts it: only this check does. The line that brings `gst-launch-1.0` brings the
+            # program with it, and those of the packages that are not installed.
+            line = needs[-1].packages
             needs.append(Need("GStreamer's elements", True,
                               "they read and encode the screen, and could not be checked without "
-                              "`gst-inspect-1.0`. Debian and Ubuntu: apt install "
-                              "gstreamer1.0-tools, then run this check again", checked=False))
+                              "`gst-inspect-1.0`" + ("" if line else ". Debian and Ubuntu: sudo "
+                              "apt install gstreamer1.0-tools, then run this check again"),
+                              checked=False, packages=_not_installed(dict.fromkeys(
+                                  package for package, _ in _ELEMENTS.values())) if line else ()))
         # The one that the recorder takes, and no other that has them.
         python = linux.holder_python(cfg)
-        found = linux.has_bindings(python)
-        if found:
-            detail = python
+        what = "a Python with the D-Bus and GLib bindings"
+        if linux.has_bindings(python):
+            needs.append(Need(what, True, python))
         elif cfg.get("holder_python"):
-            detail = (f"{python} cannot import them. \"holder_python\" in the recorder's "
-                      "settings names it, and the recorder takes no other: name one that can, "
-                      "or remove the setting")
+            needs.append(Need(what, False,
+                              f"{python} cannot import them. \"holder_python\" in the recorder's "
+                              "settings names it, and the recorder takes no other: name one that "
+                              "can, or remove the setting"))
         else:
-            detail = ("it asks the desktop to share the screen. Debian and Ubuntu: apt install "
-                      "python3-dbus python3-gi")
-        needs.append(Need("a Python with the D-Bus and GLib bindings", found, detail))
+            needs.append(_brought(what, "it asks the desktop to share the screen", "python3-dbus",
+                                  "python3-gi"))
     else:
         needs.append(Need("a login at this computer's screen", False,
                           "run this in a terminal of the desktop that is to be recorded; "

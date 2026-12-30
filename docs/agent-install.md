@@ -84,8 +84,8 @@ by its full path, your shell does not find the name. Use that path in the comman
 
 ## 4. Install what the recorder needs
 
-`jobos client check` lists what the recorder needs as found or missing, and changes nothing. These
-lines bring what can be missing:
+`jobos client check` lists what the recorder needs as found or missing, and changes nothing. With
+`apt`, `winget` or Homebrew its last line installs what is missing. These lines install all of it:
 
 - Debian and Ubuntu, X11: `sudo apt install ffmpeg pulseaudio-utils x11-utils python3-gi`
 - Debian and Ubuntu, Wayland: `sudo apt install ffmpeg pulseaudio-utils gstreamer1.0-tools

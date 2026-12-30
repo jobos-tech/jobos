@@ -28,17 +28,20 @@ was before the recorder itself held every capture module to the pairing and the 
 pause has been tried since, and the end of a pairing has not.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
-missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
-installs it on Windows and on macOS, and on macOS the command that builds the helper application. On
-Linux it looks for programs where a recorder finds them that starts at login, and your terminal can
-find more. An ffmpeg that a Hermes agent has brought for itself counts on no system: it is on the
-`PATH` of the agent's shell alone, and its path changes with its version. Where your terminal finds
-an ffmpeg that does not count, the line names it and says why. The last line says whether the
-recorder starts without what is missing. Without ffmpeg it does not. On Wayland the check looks for
-the parts of GStreamer with the program `gst-inspect-1.0`. Where that is missing, one line that is
-marked `unknown` says that they could not be checked, and counts as nothing missing, because the
-recorder itself does not use the program: install it to have them checked. The Python that the check
-names there is the one with which the recorder asks the desktop for the screen.
+missing one it says what it is for. Where packages bring what is missing and the computer has `apt`,
+`winget` or Homebrew, its last line installs all of them, and [`jobos setup`](setup.md) offers to
+run that line. Elsewhere it names the Debian and Ubuntu package that brings each, and for ffmpeg the
+command that installs it on Windows and on macOS. On macOS it names the command that builds the
+helper application. On Linux it looks for programs where a recorder finds them that starts at login,
+and your terminal can find more. An ffmpeg that a Hermes agent has brought for itself counts on no
+system: it is on the `PATH` of the agent's shell alone, and its path changes with its version. Where
+your terminal finds an ffmpeg that does not count, the line names it and says why. A sentence below
+the list says whether the recorder starts without what is missing. Without ffmpeg it does not. On
+Wayland the check looks for the parts of GStreamer with the program `gst-inspect-1.0`. Where that is
+missing, one line that is marked `unknown` says that they could not be checked, and counts as
+nothing missing, because the recorder itself does not use the program: install it to have them
+checked. The Python that the check names there is the one with which the recorder asks the desktop
+for the screen.
 
 On Linux [JobOS's icon](icon.md#on-a-linux-desktop) needs the GLib bindings for the system's Python
 too, on Debian and Ubuntu the package `python3-gi`. For X11 the check does not list them, because
@@ -119,7 +122,8 @@ git clone https://github.com/jobos-tech/jobos
 uv tool install --python 3.13 ./jobos
 ```
 
-Neither way installs the programs the recorder works through. Those come from the system:
+Neither way installs the programs the recorder works through. Those come from the system, and `jobos
+setup` offers to run the line that installs what is missing of them:
 
 - **Debian and Ubuntu, X11:** `sudo apt install ffmpeg pulseaudio-utils x11-utils python3-gi`. The
   last one is for JobOS's icon.

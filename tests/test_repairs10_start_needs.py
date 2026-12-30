@@ -17,10 +17,10 @@ from tests import test_setup as first_runs
 
 INSPECT, LAUNCH = "gst-inspect-1.0", "gst-launch-1.0"
 UNKNOWN = ("unknown  GStreamer's elements: they read and encode the screen, and could not be "
-           "checked without `gst-inspect-1.0`. Debian and Ubuntu: apt install "
+           "checked without `gst-inspect-1.0`. Debian and Ubuntu: sudo apt install "
            "gstreamer1.0-tools, then run this check again")
 LACKS = ("missing  gst-launch-1.0: it reads the screen that the desktop shares. Debian and Ubuntu: "
-         "apt install gstreamer1.0-tools")
+         "sudo apt install gstreamer1.0-tools")
 
 
 class OnWayland(computers.Computer):
@@ -73,8 +73,8 @@ class OnWayland(computers.Computer):
         code, lines, sentence = self.by_the_command()
         self.assertEqual((code, sentence.split(".")[0]), (1, "1 of 13 missing"))
         self.assertEqual([line for line in lines if not line.startswith("ok       ")], [
-            "missing  GStreamer's x264enc: Debian and Ubuntu: apt install "
-            "gstreamer1.0-plugins-ugly"])
+            "missing  GStreamer's x264enc: it encodes the pictures. Debian and Ubuntu: sudo apt "
+            "install gstreamer1.0-plugins-ugly"])
         self.assertEqual(sum("GStreamer's " in line for line in lines), 5)
 
 

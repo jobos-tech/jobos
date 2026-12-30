@@ -66,7 +66,7 @@ class OnWayland(stand_ins.Desktop):
         self.assertEqual([what for what in found if what.startswith("GStreamer")], [ELEMENTS])
         self.assertEqual(found[ELEMENTS], needs.Need(
             ELEMENTS, True, "they read and encode the screen, and could not be checked without "
-                            "`gst-inspect-1.0`. Debian and Ubuntu: apt install "
+                            "`gst-inspect-1.0`. Debian and Ubuntu: sudo apt install "
                             "gstreamer1.0-tools, then run this check again", checked=False))
         self.assertNotIn(INSPECT, found, "it is of use to the check alone")
 

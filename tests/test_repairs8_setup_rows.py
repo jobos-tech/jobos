@@ -146,16 +146,17 @@ class Rows(unittest.TestCase):
         of one. At every width, so that a row would end at each of its blanks."""
         lacks = [(f"missing  ffmpeg: {needs.no_ffmpeg('no such program', system)}", command)
                  for system, command in (
-                     ("linux", "apt install ffmpeg"), ("darwin", "brew install ffmpeg"),
+                     ("linux", "sudo apt install ffmpeg"), ("darwin", "brew install ffmpeg"),
                      ("win32", "winget install Gyan.FFmpeg --source winget"))]
         for here, of_an_agent in (("/home/ada/bin/ffmpeg", None),
                                   (None, "/home/ada/.hermes/tools/ffmpeg-9.0.1/bin/ffmpeg")):
             with mock.patch.object(needs.programs, "find", return_value=here), \
                     mock.patch.object(needs.programs, "of_hermes", return_value=of_an_agent):
                 lacks.append((f"missing  ffmpeg: {needs.no_ffmpeg('ffmpeg', 'linux')}",
-                              "apt install ffmpeg"))
-        bindings = needs._program("no such program", "it asks the desktop", "one two", None).detail
-        lacks.append((f"missing  the bindings: {bindings}", "apt install one two"))
+                              "sudo apt install ffmpeg"))
+        with mock.patch.object(needs, "_has_manager", return_value=False):
+            bindings = needs._program("no such program", "it asks the desktop", "one two", None)
+        lacks.append((bindings.line(), "sudo apt install one two"))
         for self.columns in range(30, 121):
             for text, command in lacks:
                 rows = self.said(text)

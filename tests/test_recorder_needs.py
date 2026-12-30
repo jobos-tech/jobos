@@ -119,7 +119,7 @@ class OnLinux(Computer):
         self.assertEqual(self.missing(), ["libxcb"])
         self.assertEqual(self.check()["libxcb"].detail,
                          "it asks the display for its size and its windows. Debian and Ubuntu: "
-                         "apt install libxcb1")
+                         "sudo apt install libxcb1")
         self.session = ("2", "wayland", False)
         self.assertNotIn("libxcb", self.check())
 
@@ -206,8 +206,8 @@ class AtLogin(Computer):
         self.assertEqual(
             found["ffmpeg"].line(),
             "missing  ffmpeg: this terminal finds /usr/bin/ffmpeg, and a program that starts at "
-            "login does not. Install the system's (Debian and Ubuntu: apt install ffmpeg), or name "
-            "that path as \"ffmpeg\" in the recorder's settings")
+            "login does not. Install the system's (Debian and Ubuntu: sudo apt install ffmpeg), or "
+            "name that path as \"ffmpeg\" in the recorder's settings")
         self.assertEqual(needs.verdict(dict(self.cfg, capture="auto"), list(found.values())), (
             "1 of 5 missing. The recorder does not start without ffmpeg.", True))
 
@@ -215,8 +215,8 @@ class AtLogin(Computer):
         self.at_login.discard("ffmpeg")
         self.programs.discard("ffmpeg")
         self.assertEqual(self.check()["ffmpeg"].line(),
-                         "missing  ffmpeg: install it (Debian and Ubuntu: apt install ffmpeg) or "
-                         "name its place as \"ffmpeg\" in the recorder's settings")
+                         "missing  ffmpeg: install it (Debian and Ubuntu: sudo apt install ffmpeg) "
+                         "or name its place as \"ffmpeg\" in the recorder's settings")
 
     def test_a_program_that_this_terminal_alone_finds_is_missing_too(self):
         self.at_login -= {"pactl", "xdpyinfo"}
@@ -226,10 +226,10 @@ class AtLogin(Computer):
         self.assertEqual(found["pactl"].detail,
                          "this terminal finds /usr/bin/pactl, and a program that starts at login "
                          "does not. It tells which sound devices are in use. Debian and Ubuntu: "
-                         "apt install pulseaudio-utils")
+                         "sudo apt install pulseaudio-utils")
         self.assertEqual(found["xdpyinfo"].detail,
-                         "it tells whether the display answers. Debian and Ubuntu: apt install "
-                         "x11-utils")
+                         "it tells whether the display answers. Debian and Ubuntu: sudo apt "
+                         "install x11-utils")
 
     def test_no_other_system_is_asked(self):
         self.programs.discard("ffmpeg")

@@ -21,7 +21,7 @@ from tests import test_autostart as stand_ins
 from tests import test_repairs8_setup_ffmpeg as accounts
 from tests.documents import flat
 
-APT = "Debian and Ubuntu: apt install ffmpeg"
+APT = "Debian and Ubuntu: sudo apt install ffmpeg"
 BREW = "with Homebrew: brew install ffmpeg"
 WINGET = "winget install Gyan.FFmpeg --source winget, then open a new terminal"
 LATER = ("The recorder starts once that is corrected, at the next login or with `jobos client "

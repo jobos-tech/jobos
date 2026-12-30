@@ -141,7 +141,7 @@ class TheProgram(unittest.TestCase):
             there.return_value = []
             self.assertEqual(icon_linux.missing(None), (
                 "JobOS's icon needs a Python with the GLib bindings, which this computer lacks, so "
-                "nobody tells you when the recording stops. Debian and Ubuntu: apt install "
+                "nobody tells you when the recording stops. Debian and Ubuntu: sudo apt install "
                 "python3-gi, then run `jobos client icon on`."))
             # An icon that has told of its place runs, so nobody has to look for a Python for it.
             there.side_effect = AssertionError("each look starts a program")

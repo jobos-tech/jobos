@@ -87,7 +87,7 @@ _HERMES = "hermes"
 
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
 
-_WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:apt|brew|winget) install) [^),]*"
+_WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:sudo apt|brew|winget) install) [^),]*"
                     r"|(?<=: )(?:/|[A-Z]:\\).*")
 """What a person copies from a sentence, and what is therefore printed in one row: what stands
 between backticks, a command that JobOS names without them after a colon or that installs a
@@ -602,17 +602,19 @@ class Setup:
 
     def check(self) -> bool:
         """Step 4: what the recorder needs on this computer, as `jobos client check` lists
-        it, without what is there. Nothing is installed here: what is missing is shown with
-        what brings it, and the person has it checked again or goes on without. Where only a
-        value in the recorder's settings is missing, they are told where the settings are. What
-        could not be looked into is shown too, and nothing is offered for it. The one thing
-        that is built here, if the person wants it, is the helper application for macOS, as
-        `jobos client helper build` builds it. False when the recorder's settings cannot be
-        read."""
+        it, without what is there. Where the system's package manager has what is missing, one line
+        installs it, which is run in this terminal if the person says so, and never where nobody can
+        be asked. Everything is looked at again after that. Where no line does, the person installs
+        it and has it checked again, or goes on without. Where only a value in the recorder's
+        settings is missing, they are told where the settings are. What could not be looked into is
+        shown too, and nothing is offered for it. The one thing that is built here, if the person
+        wants it, is the helper application for macOS, as `jobos client helper build` builds it.
+        False when the recorder's settings cannot be read."""
         from jobos.client.recorder import macos_build, needs, supervisor
 
         settings = supervisor.settings_path()
         built = False       # whether the helper application was built in this step
+        ran = False         # whether the line that installs what is missing was run in it
         while True:
             try:
                 cfg = supervisor.load_config(settings)
@@ -635,6 +637,23 @@ class Setup:
                     built = macos_build.build(None, self.system) == 0
                     if built:
                         continue
+            if line := needs.one_line(found, self.system, again=ran):
+                for row in (needs.above(found, line), "", f"    {line}"):
+                    self.terminal.say(row)
+                if not self.asks:
+                    return True
+                # A line that was run and did not bring everything is not what Enter runs again.
+                answer = self.terminal.choose("Run it now, in this terminal?", [
+                    "Yes.", "I have installed it: check again.", "Go on without it."],
+                    2 if ran else 0)
+                if answer == 2:
+                    return True
+                if answer == 0:
+                    ran = True
+                    if hermes.in_terminal(needs.command(line, self.system)) != 0:
+                        self.terminal.say("The line did not end well, and what it said last stands "
+                                          "above.")
+                continue
             if all(need.found for need in found):
                 # What the recorder lacks is a value in its settings, which nobody installs.
                 question, choice = f"The recorder's settings are in {settings}.", "Check again."

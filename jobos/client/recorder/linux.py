@@ -185,7 +185,7 @@ SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
 
 NO_BINDINGS = ("the interpreter {python} lacks a binding of the desktop ({lacking}). Debian and "
-               "Ubuntu: apt install python3-dbus python3-gi, or name an interpreter that has "
+               "Ubuntu: sudo apt install python3-dbus python3-gi, or name an interpreter that has "
                "them as \"holder_python\" in the recorder's settings")
 """What the holder answers when it cannot import `dbus` or `gi`. The status reports it, so
 it says what to do about it."""

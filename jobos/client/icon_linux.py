@@ -100,7 +100,7 @@ ASK_MS = 2000
 NO_PLACE = ("This desktop has no place for JobOS's icon. On GNOME the extension AppIndicator gives "
             "it one.")
 NO_BINDINGS = ("JobOS's icon needs a Python with the GLib bindings, which this computer lacks, so "
-               "nobody tells you when the recording stops. Debian and Ubuntu: apt install "
+               "nobody tells you when the recording stops. Debian and Ubuntu: sudo apt install "
                "python3-gi, then run `jobos client icon on`.")
 
 
