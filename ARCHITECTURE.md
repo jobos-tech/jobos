@@ -1538,9 +1538,12 @@ that is turned away takes the log of its time with it.
 a deletion of each of these times. Each is a deletion like any other, because an entry holds one
 stretch, by which later deliveries are turned away. Times in the same recording or in neighboring
 ones are joined into one stretch where that takes no further recording. The person is shown the
-plans as one, with the time for which the application was in front, and is asked once. Where more
-would go of a stretch by then than was shown, the command stops there, and shows and asks again for
-what is left. A part of a name that several applications have deletes nothing.
+plans as one, and is asked once. The question has the time for which the application was in front of
+each computer, and from when to when the recordings go, for up to eight of these times. Two
+stretches can both take one recording, as the sound of five minutes in which the picture was begun
+anew, and it counts once. Where more would go of a stretch by then than was shown, the command stops
+there, and shows and asks again for what is left. A part of a name that several applications have
+deletes nothing.
 
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
 them, the records that were written of them, and are looked for again in the sound that is left. One

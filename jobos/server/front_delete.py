@@ -15,11 +15,15 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from jobos import paths, ring
-from jobos.server import clock, front, notes, run, tasks_cli, text_cli, text_search
+from jobos.server import (clock, deletion, front, notes, run, tasks_cli, text_cli, text_search)
 from jobos.server.store import Store
+
+TIMES = 8
+"""Of how many times the question says of each computer that their recordings go. Of the others it
+says how many they are."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,11 @@ class _There:
     stretches: list[tuple[int, int]]
     """What is asked for: each from its first second up to the one after its last."""
 
+    recordings: list[dict]
+    """The recordings that go with them, as rows of `segments`, in the order of time. Two stretches
+    can share one, as the sound of five minutes in which the picture was begun anew, and that
+    counts once."""
+
 
 def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, last: int) -> int:
     """Show what goes between the two moments, ask, and have the server carry out what was shown.
@@ -48,13 +57,15 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
         try:
             by = clock.of(store, args.job)
             app, there, unnoted = _found(store, args, app, first, last, by)
+            asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
+                      "clients": one.pairings} for one in there for begins, ends in one.stretches]
+            plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
+            # After the plans, by which the server judges later whether more goes than was shown. So
+            # none goes unseen that arrives meanwhile.
+            there = [replace(one, recordings=_recordings(store, args.job, one)) for one in there]
         finally:
             store.close()
-        asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
-                  "clients": one.pairings} for one in there for begins, ends in one.stretches]
-        plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
-        whole = _as_one(plans)
-        for line in _planned(app, whole, there, unnoted, args, by):
+        for line in _planned(app, _as_one(plans), there, unnoted, args, by):
             terminal.say(line)
         if args.yes:
             terminal.say("It cannot be undone.")
@@ -118,7 +129,7 @@ def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: i
                       for window in windows) if turn["name"] == app]
         if visits:
             there.append(_There(name, pairings, visits,
-                                _stretches(store, args.job, pairings, visits)))
+                                _stretches(store, args.job, pairings, visits), []))
     return app, there, unnoted
 
 
@@ -150,10 +161,7 @@ def _stretches(store: Store, job: str, pairings: list[str],
     to an application. That is so only where the one stretch takes no recording that neither
     takes."""
     def held(first: int, last: int) -> set[tuple[str, str]]:
-        return {(row["client"], row["name"]) for row in store.segments(
-                    job, first - ring.PERIOD - ring.LATE_SECONDS, last)
-                if row["client"] in pairings
-                and ring.may_hold(row["start"], row["ended"], first, last)}
+        return {*_held(store, job, pairings, first, last)}
 
     found: list[tuple[int, int]] = []
     goes: set[tuple[str, str]] = set()
@@ -167,6 +175,38 @@ def _stretches(store: Store, job: str, pairings: list[str],
             found.append((first, last))
             goes = rows
     return found
+
+
+def _held(store: Store, job: str, pairings: list[str], first: int,
+          last: int) -> dict[tuple[str, str], dict]:
+    """The recordings of one computer that go with a stretch, each by its pairing and its name."""
+    return {(row["client"], row["name"]): row for row in store.segments(
+                job, first - ring.PERIOD - ring.LATE_SECONDS, last)
+            if row["client"] in pairings
+            and ring.may_hold(row["start"], row["ended"], first, last)}
+
+
+def _recordings(store: Store, job: str, one: _There) -> list[dict]:
+    """The recordings that go with the stretches of one computer (`_There.recordings`)."""
+    found: dict[tuple[str, str], dict] = {}
+    for first, last in one.stretches:
+        found |= _held(store, job, one.pairings, first, last)
+    return sorted(found.values(), key=lambda row: row["start"])
+
+
+def _times(one: _There, by: clock.Clock) -> list[tuple[str, str]]:
+    """From when to when recordings of one computer go, as rows of a table: up to `TIMES`, and then
+    how many more there are. Two recordings are of one time where no more than `ring.LATE_SECONDS`
+    lie between them, and one whose end is not known counts to the end of its period."""
+    found: list[list[int]] = []
+    for row in one.recordings:
+        end = ring.period_end(row["start"]) if row["ended"] is None else row["ended"]
+        if found and row["start"] - found[-1][1] <= ring.LATE_SECONDS:
+            found[-1][1] = max(found[-1][1], end)
+        else:
+            found.append([row["start"], end])
+    more = [(one.name, f"and {len(found) - TIMES} more")] if len(found) > TIMES else []
+    return [*((one.name, by.span(*span, sure=True)) for span in found[:TIMES]), *more]
 
 
 def _as_one(answers: list[dict]) -> dict:
@@ -243,12 +283,20 @@ def _planned(app: str, whole: dict, there: list[_There], unnoted: list[str],
         when = by.span(one.visits[0]["start"], one.visits[-1]["until"], sure=True)
         lines.append(f"{app} was in front of {one.name} for {front.duration(seconds)}, "
                      f"{'once' if times == 1 else f'{times} times'}, from {when}.")
-    lines.append("Whole recordings of five minutes are deleted, with all else that they show: "
-                 f"{cli._with_words(whole['recordings'], whole['bytes'])}."
-                 if whole["removed"] else "The server has no recording of that time. What it has "
-                                          "noted of the windows is deleted.")
-    lines.append(f"Only the window in front is noted. What was recorded of {app} beside another "
-                 "window stays.")
+    beside = (f"Only the window in front is noted. What was recorded of {app} beside another "
+              "window stays")
+    rows = [row for one in there for row in one.recordings]
+    if rows:
+        lines += ["Whole recordings of five minutes are deleted, with all else that they show: "
+                  f"{cli._with_words(len(rows), deletion._bytes(rows))}.",
+                  "These are the times of the recordings that go:",
+                  *cli._columns([line for one in there for line in _times(one, by)])]
+        if any(row["ended"] is None for row in rows):
+            lines.append("A recording without a known end counts to the end of its five minutes.")
+        lines.append(f"{beside}, unless it lies in one of these recordings.")
+    else:
+        lines += ["The server has no recording of that time. What it has noted of the windows is "
+                  "deleted.", f"{beside}."]
     return [*lines, *unnoted, *cli._with_them(whole, args, by)]
 
 

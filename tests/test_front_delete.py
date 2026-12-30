@@ -15,7 +15,8 @@ from tests.test_care_records_commands import (LATER, STAYS, CommandCase, Keyboar
 SIGNAL = ("signal", "Signal", "A chat")
 MERGE = ("merge", "Mail Merge", "Letters")
 BESIDE = ("Only the window in front is noted. What was recorded of Signal beside another window "
-          "stays.")
+          "stays")
+TIMES = "These are the times of the recordings that go:"
 
 
 class Case(Log, CommandCase):
@@ -42,6 +43,12 @@ class Case(Log, CommandCase):
         return {row["name"] for row in self.store._all(
             "SELECT name FROM front WHERE client = ?", ((client or self.client).id,))}
 
+    def times(self, *rows: tuple[str, int, int]) -> list[str]:
+        """The lines of the plan that say from when to when recordings go, each given with its
+        computer and in seconds after `T0`."""
+        return table(*((name, span(T0 + first, T0 + last, sure=True))
+                       for name, first, last in rows))
+
     def stretches(self) -> list[tuple[int, int]]:
         """From when to when each deletion went, in seconds after `T0`, the oldest first."""
         return sorted((made["first"] - T0, made["last"] - T0) for made in self.store.deletions())
@@ -58,7 +65,10 @@ class Deleting(Case):
         lines = [f"Signal was in front of laptop for 7 min, 3 times, from "
                  f"{span(T0 + 400, T0 + 2800, sure=True)}.",
                  "Whole recordings of five minutes are deleted, with all else that they show: "
-                 "4 recordings (0.0 MB) and the words read from them.", BESIDE, STAYS, LATER]
+                 "4 recordings (0.0 MB) and the words read from them.", TIMES,
+                 *self.times(("laptop", P, 2 * P - 1), ("laptop", 3 * P, 4 * P - 1),
+                             ("laptop", 8 * P, 10 * P - 1)),
+                 f"{BESIDE}, unless it lies in one of these recordings.", STAYS, LATER]
         return "".join(f"{line}\n" for line in lines)
 
     def test_the_plan_says_for_how_long_it_was_in_front_and_what_goes(self):
@@ -110,6 +120,9 @@ class Deleting(Case):
             f"{span(T0 + 6 * P, T0 + 7 * P, sure=True)}.",
             "Whole recordings of five minutes are deleted, with all else that they show: "
             "5 recordings (0.0 MB) and the words read from them."])
+        self.assertIn("\n".join([TIMES, *self.times(
+            ("laptop", P, 2 * P - 1), ("laptop", 3 * P, 4 * P - 1), ("laptop", 8 * P, 10 * P - 1),
+            ("tower", 6 * P, 7 * P - 1)), BESIDE]), out)
         self.assertEqual(self.deletes("--app", "signal", "--client", "tower", "--yes")[0], 0)
         self.assertEqual((self.left(), len(self.left(tower))), (list(range(12)), 11))
         self.assertEqual(self.deletes("--app", "signal", "--yes")[0], 0)
@@ -170,13 +183,72 @@ class Deleting(Case):
                     "written. It is not kept, but its message may still arrive.")
             self.assertEqual((part.count("being written"), part.count(said)), (1, 1), part)
 
+    def test_up_to_eight_times_are_told_of_each_computer(self):
+        """And then how many more there are."""
+        tower = self.paired("tower")
+        for number in range(40):
+            self.period(number, tower)
+            if number >= 12:        # those before are there (`Case.setUp`)
+                self.period(number)
+        looks = [(number * P + at, window) for number in range(0, 40, 2)
+                 for at, window in ((0, SIGNAL), (10, SHEET))]
+        for count, client in ((20, self.client), (17, tower)):
+            self.noted(*looks[:2 * count], end=40 * P, client=client)
+        _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard("n"))
+        told = [("laptop", number * P, (number + 1) * P - 1) for number in range(0, 16, 2)]
+        lines = [*self.times(*told), "  laptop  and 12 more",
+                 *(line.replace("laptop", "tower ") for line in self.times(*told)),
+                 "  tower   and 9 more"]
+        self.assertIn("\n".join([TIMES, *lines, BESIDE]), out)
+        self.noted(*looks[:18], end=40 * P, client=tower)
+        self.assertIn("  tower   and 1 more\n", self.deletes("--app", "signal",
+                                                             keyboard=Keyboard("n"))[1])
+        self.noted(*looks[:16], end=40 * P, client=tower)
+        self.assertNotIn("  tower   and", self.deletes("--app", "signal",
+                                                       keyboard=Keyboard("n"))[1])
+
+    def test_a_recording_that_two_of_the_times_share_counts_once(self):
+        """The recorder was started anew twice within a period, and the sound went on. The picture
+        between the two times stays, so they are two deletions, and both plans have the sound."""
+        self.deliver(self.client, T0 + 12 * P, T0 + 13 * P - 1, ring.AUDIO, size=2_000_000)
+        first, between, last = (self.deliver(self.client, T0 + 12 * P + begins, T0 + 12 * P + ends)
+                                for begins, ends in ((0, 90), (105, 195), (210, 299)))
+        self.noted((12 * P, SIGNAL), (12 * P + 50, SHEET), (12 * P + 220, SIGNAL),
+                   (12 * P + 230, SHEET), end=13 * P)
+        _, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 12 * P, T0 + 13 * P),
+                                 "--yes")
+        self.assertEqual(out.count(": 3 recordings (2.0 MB) and the words read from them"), 2, out)
+        self.assertIn("\n".join([TIMES, *self.times(("laptop", 12 * P, 13 * P - 1)), BESIDE]), out)
+        self.assertEqual(self.names(self.client)[-1], between)
+
+    def test_two_recordings_are_of_one_time_with_ten_seconds_between_them(self):
+        """That is the rule for the moments between two files (`ring.LATE_SECONDS`)."""
+        for first, last in ((0, 90), (100, 299), (300, 390), (401, 599)):
+            self.deliver(self.client, T0 + 12 * P + first, T0 + 12 * P + last)
+        self.noted((12 * P, SIGNAL), end=14 * P)
+        _, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 12 * P, T0 + 14 * P),
+                                 keyboard=Keyboard("n"))
+        self.assertIn("\n".join([TIMES, *self.times(
+            ("laptop", 12 * P, 13 * P + 90), ("laptop", 13 * P + 101, 14 * P - 1)), BESIDE]), out)
+
+    def test_a_recording_without_a_known_end_is_told_to_count_to_the_end_of_its_period(self):
+        self.deliver(self.client, T0 + 12 * P + 7)
+        self.noted((12 * P + 20, SIGNAL), (12 * P + 30, SHEET), end=13 * P)
+        words = self.stretch(T0 + 12 * P, T0 + 13 * P)
+        said = "A recording without a known end counts to the end of its five minutes."
+        _, out, _ = self.deletes("--app", "signal", *words, keyboard=Keyboard("n"))
+        self.assertIn("\n".join([TIMES, *self.times(("laptop", 12 * P + 7, 13 * P)), said, BESIDE]),
+                      out)
+        self.assertNotIn(said, self.deletes("--app", "signal", *self.stretch(T0, T0 + 12 * P),
+                                            keyboard=Keyboard("n"))[1])
+
     def test_a_time_without_a_recording_loses_what_is_noted_of_it(self):
         self.noted((20 * P, SIGNAL), (20 * P + 60, SHEET), end=21 * P)
         status, out, _ = self.deletes("--app", "signal", *self.stretch(T0 + 20 * P, T0 + 21 * P),
                                       "--yes")
         self.assertEqual(status, 0)
         self.assertIn("The server has no recording of that time. What it has noted of the windows "
-                      "is deleted.\n", out)
+                      f"is deleted.\n{BESIDE}.\n", out)
         self.assertEqual(self.stretches(), [(20 * P, 20 * P + 60)])
         self.assertEqual([one for one in self.kept() if one[0] >= 20 * P], [])
 
@@ -238,8 +310,9 @@ class WhichApplication(Case):
     def test_one_line_says_where_the_log_does_not_reach(self):
         self.noted((3 * P, SIGNAL), end=12 * P)
         _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard("n"))
-        self.assertIn(f"{BESIDE}\nNothing is noted of the windows of laptop from "
-                      f"{span(T0, T0 + 3 * P)}, so `--app` finds nothing there.\n", out)
+        self.assertIn(f"{BESIDE}, unless it lies in one of these recordings.\nNothing is noted "
+                      f"of the windows of laptop from {span(T0, T0 + 3 * P)}, so `--app` finds "
+                      "nothing there.\n", out)
 
     def test_a_stretch_or_an_application_has_to_be_named(self):
         for words in ((), ("--client", "laptop"), ("--to", str(T0), "--app", "x")):
