@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from jobos import mcp, paths
-from jobos.hermes_plugin import evening, tools, work
+from jobos.hermes_plugin import evening, schemas, tools, work
 from jobos.server import work_names
 from tests import work_plugin_case
 from tests.test_work_cli import CommandCase
@@ -435,6 +435,22 @@ class WrongForms(Case):
                            correct=[{"piece": " 14 ", "title": "Rules"}])
         self.assertEqual((answer["named"], answer["corrected"], answer["refused"]),
                          ([{"piece": 14}, {"piece": 9}], [14], []))
+
+
+class InTheDescriptions(unittest.TestCase):
+    """What an error asks for, or an answer has without a word on it, stands in the description of
+    the tool: a model does what that text asks for more often than what an answer does."""
+
+    def test_what_to_do_with_a_call_that_was_refused_or_failed(self):
+        for asked in ("Where the whole call is refused for its form, nothing of it was written: "
+                      "put it right and send all of it again.",
+                      "After a failure ask jobos_work what is there by now, and send only what is "
+                      "missing."):
+            self.assertIn(asked, schemas.NAME_WORK["description"])
+
+    def test_what_the_earlier_days_of_an_answer_are(self):
+        self.assertIn("`open` names earlier days that still have time without a name.",
+                      schemas.WORK["description"])
 
 
 class Refusals(Case):
