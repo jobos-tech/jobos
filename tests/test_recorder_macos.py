@@ -68,6 +68,9 @@ class Until(io.BytesIO):
         return super().write(data)
 
 
+MAIN_SCREEN = macos.main_screen
+
+
 class Supervised(unittest.TestCase):
     """The module's Capture, with the supervisor's writers and one pass of its loop played here."""
 
@@ -158,6 +161,39 @@ class Supervised(unittest.TestCase):
                              ((1710, 1107, 2.0), (2560, 1656)), ((5120, 1440, 1.0), (4096, 1152)),
                              ((1440, 2560, 1.0), (1296, 2304))):
             self.assertEqual(macos.recorded_size(*screen), size)
+
+    def test_a_screen_that_was_plugged_in_later_is_recorded_once_it_is_the_main_one(self):
+        """The monitor on a desk, beside a MacBook whose lid is closed. macOS does not tell the
+        recorder the mode of a screen that was not there when the recorder first asked for one, and
+        tells it to a new process (seen on macOS 27.2)."""
+        main, wide, high = 1, 1920, 1080
+        answers = {"CGMainDisplayID": lambda: main,
+                   "CGDisplayPixelsWide": lambda screen: wide,
+                   "CGDisplayPixelsHigh": lambda screen: high,
+                   "CGDisplayCopyDisplayMode": lambda screen: 100 if screen == 1 else None,
+                   "CGDisplayModeGetWidth": lambda mode: 1920,
+                   "CGDisplayModeGetPixelWidth": lambda mode: 1920,
+                   "CGDisplayModeRelease": lambda mode: None}
+
+        def core_graphics(library, name, *types_):
+            if name not in answers:
+                raise OSError(f"{library} is asked for {name}")
+            return answers[name]
+
+        state = macos.subprocess.run
+
+        def new_process(command, **how):
+            return state(command, **how) if command[0] == self.app else types.SimpleNamespace(
+                stdout=b"2.0\n")
+
+        with mock.patch.object(macos, "main_screen", MAIN_SCREEN), \
+                mock.patch.object(macos, "function", core_graphics), \
+                mock.patch.object(macos.subprocess, "run", new_process):
+            self.assertEqual(self.tick()["gate"], "recording")
+            self.assertEqual(self.capture.screen(), "1920x1080")
+            main, wide, high = 7, 1512, 982
+            self.assertEqual(self.tick()["gate"], "recording")
+            self.assertEqual(self.capture.screen(), "2560x1662")
 
     def test_without_a_setting_the_application_is_the_one_that_is_found(self):
         del self.cfg["app"]
