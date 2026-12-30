@@ -165,9 +165,11 @@ jobos client leave-out private off
 ## Chrome, Edge and Brave on a Mac
 
 These three browsers tell a program which of their windows are private, if macOS lets the program
-ask them. JobOS asks for three things: which windows are private, where each one is, and its title.
-By the last two it finds the window in the picture. It reads no page and changes nothing in the
-browser, and of the answers it keeps whether a window is a private one, and not the words.
+ask them. JobOS does that with the ordinary release of each. For macOS a Beta, Dev, Canary or
+Nightly is another application, and its private windows are recorded. JobOS asks for three things:
+which windows are private, where each one is, and its title. By the last two it finds the window in
+the picture. It reads no page and changes nothing in the browser, and of the answers it keeps
+whether a window is a private one, and not the words.
 
 `jobos setup` asks you whether you want this, once the recording has begun, if one of the three is
 installed. Enter is yes. This command does it later:

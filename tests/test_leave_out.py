@@ -235,6 +235,7 @@ class ADamagedList(Case):
         '{"private": "off"}': "`private` is neither true nor false",
         '{"private": null}': "`private` is neither true nor false",
         '{"ask_browsers": 1}': "`ask_browsers` is neither true nor false",
+        '{"ask_safari": "yes"}': "`ask_safari` is neither true nor false",
     }
 
     def test_it_is_not_taken_for_an_empty_one(self):

@@ -362,7 +362,7 @@ def _read(path: Path) -> dict:
             raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
     if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
         raise Unreadable(path, "`remove` is no list of names")
-    for key in ("titles", "private", "ask_browsers"):
+    for key in ("titles", "private", "ask_browsers", "ask_safari"):
         if not isinstance(person.get(key, True), bool):
             raise Unreadable(path, f"`{key}` is neither true nor false")
     return person

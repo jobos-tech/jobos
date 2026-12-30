@@ -22,7 +22,8 @@ directory:
                 every judge reads it. The one that an older JobOS has written has no `private`, and
                 JobOS's own browsers count then. On a Mac `asked` has further browsers, of the same
                 form. They say it to a screen reader alone, and count only while macOS lets the
-                helper application hear that. An older one does not look at them.
+                helper application hear that. `events` has the names of those that say it to an
+                Apple Event. An older application looks at neither.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -70,7 +71,9 @@ class Window:
     mark: str | None = ""
     """What a browser says of its window beside the title, where the system has that: Windows has
     the identifier by which its task bar groups the window, and the name for screen readers. On a
-    Mac it is the title that a screen reader hears. None until there is an answer."""
+    Mac it is the title that a screen reader hears, and for a browser that is asked by an Apple
+    Event the word of the helper application: "private", "ordinary", or "perhaps private" where
+    that is not known. None until there is an answer."""
     new: bool = field(default=False, compare=False)
     """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
     whether it is a private one."""
