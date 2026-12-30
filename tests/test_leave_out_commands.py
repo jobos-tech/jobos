@@ -4,6 +4,8 @@ what is left out.
 A test says what the capture module answers and which windows are open. Neither the windows of this
 computer nor what is installed on it are looked at."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -13,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import about, files, setup, uninstall
+from jobos import about, cli, files, setup, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, private_mac
 from jobos.client import run as client_run
@@ -55,8 +57,17 @@ NOT_YET = """\
 This JobOS leaves nothing out on this system yet: your password manager is recorded like
 everything else. Pause the recording before you open it: `jobos client pause --for 5m`.
 """
-COMMANDS = ("\n`jobos client leave-out add NAME` puts an application on the list, `remove NAME` "
-            "takes one off.\n")
+COMMANDS = """
+`jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes one off.
+`add --title WORDS` leaves out a website or a document by words in its title,
+`remove --title WORDS` takes them off.
+"""
+BY_TITLE = """\
+A window with words of this list in its title is left out for as long as they stand there, in
+whichever application. A site whose title does not have them is recorded, and a page is
+recorded until its title is there. The sound goes on, and JobOS notes only that something was
+left out.
+"""
 
 
 class Today(date):
@@ -232,6 +243,7 @@ On the list for when it does:
 
     def test_a_program_is_given_the_same(self):
         leave_out.add(self.dirs, "signal.exe", "Signal")
+        leave_out.add_words(self.dirs, "Example Bank")
         leave_out.remove(self.dirs, "Bitwarden")
         self.seen("Signal", error="access denied")
         found = json.loads(self.says("--json"))
@@ -239,6 +251,7 @@ On the list for when it does:
             "how": "plain", "sentences": front.sentences("plain", True), "seen_now": ["Signal"],
             "error": "access denied", "titles": True, "private": True,
             "browsers": ["Edge", "Firefox"],
+            "words": [{"text": "Example Bank", "since": "2026-12-29"}],
             "added": [{"app": "signal.exe", "name": "Signal", "since": "2026-12-29"}],
             "brought": [{"app": app, "name": name, "since": ""} for app, name in (
                 ("keepassxc.exe", "KeePassXC"), ("protonpass.exe", "Proton Pass"))],
@@ -436,6 +449,136 @@ class Removing(Computer):
     def test_what_is_not_on_the_list(self):
         self.assertEqual(self.refuses("remove", "Signl"),
                          "jobos: Signl is not on the list of what is left out.\n")
+
+
+class ByTitle(Computer):
+    """A website or a document, by words in the title of its window."""
+
+    BANK = ("Every window with \"Example Bank\" in its title is left out from now on, in "
+            "whichever application. A page is recorded until its title is there, and a site whose "
+            "title does not have these words is recorded. `jobos client leave-out windows` shows "
+            "whether an open window is caught. What was recorded before stays. `jobos client "
+            "delete` deletes a stretch of time.")
+
+    def words(self):
+        return [one.text for one in leave_out.current(self.dirs).words]
+
+    def test_they_are_put_on_the_list_and_taken_off_it(self):
+        said = self.says("add", "--title", "Example", "Bank")
+        self.assertEqual(" ".join(said.split()), self.BANK)
+        self.assertEqual(self.words(), ["Example Bank"])
+        self.assertEqual(self.says("add", "--title", "example bank"),
+                         "Every window with \"Example Bank\" in its title is left out already.\n")
+        self.assertEqual(self.words(), ["Example Bank"])
+        self.assertEqual(self.says("remove", "--title", "EXAMPLE", "bank"),
+                         "Windows with \"Example Bank\" in their title are recorded again from now "
+                         "on.\n")
+        self.assertEqual(self.words(), [])
+        self.assertEqual(self.refuses("remove", "--title", "Example Bank"),
+                         "jobos: \"Example Bank\" is not on the list of what is left out.\n")
+
+    def test_words_that_would_leave_out_too_much_are_refused_with_a_sentence(self):
+        for words, said in (("ab", "jobos: \"ab\" is too short. "),
+                            ("firefox", "jobos: \"firefox\" is in the name Mozilla Firefox, "),
+                            ("Acme", "jobos: \"Acme\" stands in the title of JobOS's own page, "
+                                     "such as \"JobOS: Acme Ltd, 2026-12-29\", ")):
+            with self.subTest(words):
+                self.assertIn(said, " ".join(self.refuses("add", "--title", words).split()))
+        self.assertFalse(self.file.exists())
+
+    def test_what_the_system_calls_an_application_is_none_of_them(self):
+        self.assertEqual(self.refuses("add", "--title", "Example Bank", "--id", "firefox.exe"),
+                         "jobos: `--id` is for the name of an application. Words of a title count "
+                         "in every one.\n")
+        self.assertFalse(self.file.exists())
+
+    def test_an_application_and_words_are_two_commands(self):
+        for words in (("add", "Signal", "--title", "Bank"), ("add",), ("remove",),
+                      ("remove", "Signal", "--title", "Bank")):
+            with self.subTest(words), self.assertRaises(SystemExit) as ended, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.command("leave-out", *words)
+            self.assertEqual(ended.exception.code, 2)
+
+    def test_the_help_says_first_what_is_recorded_all_the_same(self):
+        with self.assertRaises(SystemExit), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            cli.build_parser().parse_args(["client", "leave-out", "add", "--help"])
+        self.assertIn("a site whose title does not have these words is recorded, and a page is "
+                      "recorded until its title is there", " ".join(said.getvalue().split()))
+
+    def test_where_nothing_is_left_out_it_says_that_it_has_no_effect(self):
+        """On KDE, and on GNOME without JobOS's extension, nothing tells the titles."""
+        self.on("linux", "wayland")
+        self.how = ""
+        none = f"{front.NO_WINDOWS} So these words have no effect here."
+        self.assertEqual(" ".join(self.says("add", "--title", "Example Bank").split()),
+                         f'"Example Bank" is on the list. {none}')
+        self.assertEqual(" ".join(self.says("add", "--title", "Example Bank").split()),
+                         f'"Example Bank" is on the list already. {none}')
+        said = self.says()
+        self.assertIn("On the list for when it does:\n  \"Example Bank\" ", said)
+        self.assertNotIn(BY_TITLE, said)
+        self.assertEqual(" ".join(self.says("remove", "--title", "Example Bank").split()),
+                         f'"Example Bank" is off the list. {front.NO_WINDOWS}')
+
+    def test_the_list_has_them_below_the_applications_with_what_that_means(self):
+        leave_out.add(self.dirs, "signal.exe", "Signal")
+        self.assertNotIn(BY_TITLE, self.says())
+        leave_out.add_words(self.dirs, "Example Bank")
+        leave_out.add_words(self.dirs, "Employees and their salaries")
+        said = self.says()
+        self.assertIn('''
+  Signal                  you put it on the list on 29 December
+  "Example Bank"          words in a title, which you put on the list on 29 December
+  "Employees and their salaries"
+                          words in a title, which you put on the list on 29 December
+  Bitwarden, KeePassXC, Proton Pass
+''', said)
+        self.assertIn(BY_TITLE + NOTED, said)
+
+    def test_the_windows_show_which_words_catch_which_of_them(self):
+        """And no title. What is caught that nobody meant is seen here."""
+        for words in ("Example Bank", "accounts", "News"):
+            leave_out.add_words(self.dirs, words)
+        self.windows = [
+            window("firefox.exe", "Firefox", (0, 0, 9, 9), "Accounts - EXAMPLE bank - Firefox"),
+            window("firefox.exe", "Firefox", (9, 0, 9, 9), "Accounts - Private Browsing"),
+            window("notepad.exe", "Notepad", (0, 0, 9, 9), "news.txt"),
+            window("notepad.exe", "Notepad", (18, 0, 9, 9), "Letter")]
+        rows = """The windows from front to back:
+  Firefox (firefox.exe, "Example Bank", "accounts"): can be seen and is left out
+  Firefox (firefox.exe, private, "accounts"): can be seen and is left out
+  Notepad (notepad.exe, "News"): cannot be seen
+  Notepad (notepad.exe): can be seen
+"""
+        self.assertEqual(self.says("windows"), rows)
+        self.how = ""
+        self.assertEqual(self.says("windows"), rows.replace("is left out", "is on the list"))
+
+    def test_what_is_said_while_one_can_be_seen_does_not_have_the_words(self):
+        """The icon shows it on the screen, and so it gets into the recording."""
+        leave_out.add_words(self.dirs, "Example Bank")
+        self.seen("Firefox (by its title)")
+        self.assertIn("\nFirefox (by its title) can be seen now, so no picture is recorded until "
+                      "its window has gone.\n", self.says())
+        [said] = leave_out_cli.in_the_status(self.dirs, described.status(), self.clock.now)
+        self.assertEqual(said, "A window of Firefox (by its title) can be seen, so no picture is "
+                               "recorded until it has gone. The sound goes on.")
+
+    def test_a_judge_leaves_out_what_the_command_has_put_on_the_list(self):
+        """From the command to the picture, by the file that lies between them."""
+        there = [window("firefox.exe", "Firefox", (0, 0, 9, 9), "Example\u00a0Bank - Firefox")]
+        judge = front.Judge(lambda: there, [(0, 0, 1920, 1080)], self.dirs.state / "front",
+                            gone_seconds=0.0)
+        self.addCleanup(judge.close)
+        for words, allowed in ((("add", "--title", "Example Bank"), False),
+                               (("remove", "--title", "Example Bank"), True)):
+            self.says(*words)
+            judge.read_list()
+            self.assertIs(judge.allows(judge.clock()), allowed)
+            self.assertEqual(judge.told()["left_out"],
+                             [] if allowed else ["Firefox (by its title)"])
 
 
 class TheTitles(Computer):
@@ -772,7 +915,8 @@ class TheSetup(Computer):
                "you switched the titles off. `jobos client leave-out titles on` has it note the "
                "titles again.")
     MANAGERS = ("Password managers are left out of the pictures from the start, and you can add "
-                "other applications: `jobos client leave-out`.")
+                "other applications: `jobos client leave-out`. A website or a document is left out "
+                "by words in its title: `jobos client leave-out add --title WORDS`.")
 
     def explained(self):
         """What it says right behind its first sentence, and what behind how it is stopped."""

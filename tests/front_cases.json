@@ -210,6 +210,27 @@
     "title": "Budget - Calc", "box": [700, 0, 700, 500],
     "solid": true, "front": false}],
   "seen": [0, 1], "left_out": [0]},
+ {"case": "a word of a title whose letter and accent are two characters there",
+  "screen": [1920, 1080], "list": {"apps": [], "titles": ["r\u00e9sum\u00e9"]},
+  "windows": [
+   {"app": "calc", "name": "calc",
+    "title": "RE\u0301SUME\u0301 2026 - Calc", "box": [0, 0, 700, 500],
+    "solid": true, "front": true}],
+  "seen": [0], "left_out": [0]},
+ {"case": "words of a title with a blank at which no line ends",
+  "screen": [1920, 1080], "list": {"apps": [], "titles": ["example bank"]},
+  "windows": [
+   {"app": "browser", "name": "browser",
+    "title": "Example\u00a0Bank - Browser", "box": [0, 0, 700, 500],
+    "solid": true, "front": true}],
+  "seen": [0], "left_out": [0]},
+ {"case": "a title in capitals whose last letter has two small forms",
+  "screen": [1920, 1080], "list": {"apps": [], "titles": ["\u03bf\u03b4\u03bf\u03c3"]},
+  "windows": [
+   {"app": "browser", "name": "browser",
+    "title": "\u039f\u0394\u039f\u03a3 - Browser", "box": [0, 0, 700, 500],
+    "solid": true, "front": true}],
+  "seen": [0], "left_out": [0]},
  {"case": "a word of a title in a window that is covered",
   "screen": [1920, 1080], "list": {"apps": [], "titles": ["salaries"]},
   "windows": [

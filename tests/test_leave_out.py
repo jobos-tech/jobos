@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files, paths
-from jobos.client import leave_out
+from jobos.client import leave_out, pairing
 from jobos.client.leave_out import Listed
 from jobos.client.recorder import front, front_gnome, front_windows, linux, modules
 from jobos.client.recorder import supervisor as S
@@ -245,11 +245,11 @@ class OfThePerson(Case):
 
     def test_what_else_the_file_holds_stays(self):
         """A later JobOS keeps more there, and a person can go back to this one."""
-        self.writes({"titles": False, "words": ["salaries"], "remove": ["MacPass"]})
+        self.writes({"titles": False, "pages": ["salaries"], "remove": ["MacPass"]})
         leave_out.add(self.dirs, SIGNAL, "Signal")
         self.assertEqual(self.person(), {
             "add": [{"app": SIGNAL, "name": "Signal", "since": "2026-03-14"}],
-            "remove": ["MacPass"], "titles": False, "words": ["salaries"]})
+            "remove": ["MacPass"], "titles": False, "pages": ["salaries"]})
 
     def test_a_list_that_a_person_has_written_need_not_be_complete(self):
         """The day is missing, or is none, and an editor on Windows puts a mark in front."""
@@ -265,6 +265,140 @@ class OfThePerson(Case):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600, path)
 
 
+class WordsOfATitle(Case):
+    """What a person has left out by words in the title of its window."""
+
+    TWO = [{"text": "Example Bank", "since": "2026-03-14"},
+           {"text": "R\u00e9sum\u00e9 2026", "since": "2026-03-20"}]
+
+    def refused(self, words):
+        """The sentence with which the words are refused. The list stays as it is."""
+        before = self.file.exists() and self.file.read_bytes()
+        with self.assertRaises(ValueError) as refused:
+            leave_out.add_words(self.dirs, words)
+        self.assertEqual(self.file.exists() and self.file.read_bytes(), before)
+        return str(refused.exception)
+
+    def paired(self, **job):
+        pairing.save(self.dirs, pairing.Pairing("http://127.0.0.1:1", "0" * 32, "x" * 43, job))
+
+    def test_they_are_kept_with_their_day_and_count_from_then_on(self):
+        self.assertEqual(leave_out.add_words(self.dirs, " Example Bank "), "Example Bank")
+        self.day("2026-03-20")
+        for words, listed in (("example BANK", "Example Bank"),
+                              ("Example\u00a0Bank", "Example Bank"),
+                              ("Re\u0301sume\u0301 2026", "Re\u0301sume\u0301 2026")):
+            self.assertEqual(leave_out.add_words(self.dirs, words), listed)
+        found = self.person()
+        self.assertEqual(found, {"add": [], "remove": [], "words": [
+            self.TWO[0], {"text": "Re\u0301sume\u0301 2026", "since": "2026-03-20"}]})
+        self.assertEqual(self.in_force()["titles"], ["example bank", "r\u00e9sum\u00e9 2026"])
+        self.assertEqual([(one.text, one.since) for one in leave_out.current(self.dirs).words],
+                         [(one["text"], one["since"]) for one in found["words"]])
+
+    def test_an_older_jobos_finds_its_own_list_as_it_was(self):
+        """It keeps what it does not know, and refuses the whole list where something that it knows
+        has another form. So the words are in none of its places."""
+        leave_out.add(self.dirs, SIGNAL, "Signal")
+        leave_out.remove(self.dirs, "KeePassXC")
+        leave_out.keep_titles(self.dirs, False)
+        before = self.person()
+        leave_out.add_words(self.dirs, "Example Bank")
+        after = self.person()
+        self.assertEqual(after.pop("words"), self.TWO[:1])
+        self.assertEqual(after, before)
+
+    def test_every_other_change_of_the_list_leaves_them_there(self):
+        self.writes({"words": self.TWO})
+        for change in (lambda: leave_out.add(self.dirs, SIGNAL, "Signal"),
+                       lambda: leave_out.remove(self.dirs, "Signal"),
+                       lambda: leave_out.keep_titles(self.dirs, False),
+                       lambda: leave_out.leave_private_out(self.dirs, False),
+                       lambda: leave_out.put_in_force(self.file, self.dirs.state)):
+            change()
+            self.assertEqual(self.person()["words"], self.TWO)
+            self.assertEqual(self.in_force()["titles"], ["example bank", "r\u00e9sum\u00e9 2026"])
+
+    def test_a_list_that_a_person_has_written_need_not_have_the_day(self):
+        self.writes({"words": [{"text": "Example Bank"}, {"text": "Salaries", "since": 14}]})
+        self.assertEqual([one.since for one in leave_out.current(self.dirs).words], ["", ""])
+
+    def test_they_are_taken_off_as_they_are_compared(self):
+        self.writes({"words": self.TWO})
+        self.assertEqual(leave_out.remove_words(self.dirs, " example\u00a0BANK"), "Example Bank")
+        self.assertEqual(self.person()["words"], self.TWO[1:])
+        self.assertEqual(self.in_force()["titles"], ["r\u00e9sum\u00e9 2026"])
+        before = self.file.read_bytes()
+        for words in ("Example Bank", "R\u00e9sum\u00e9", ""):
+            with self.subTest(words), self.assertRaises(ValueError) as refused:
+                leave_out.remove_words(self.dirs, words)
+            self.assertEqual(str(refused.exception),
+                             f'"{words}" is not on the list of what is left out.')
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_fewer_than_three_characters_are_refused(self):
+        for words in ("", "  ", "ab", " ab ", "a\u0308b", "..", "x"):
+            with self.subTest(words):
+                self.assertEqual(self.refused(words),
+                                 f'"{words.strip()}" is too short. Take three characters or more: '
+                                 "fewer stand in the title of many windows.")
+        leave_out.add_words(self.dirs, "abc")
+        self.assertEqual(self.in_force()["titles"], ["abc"])
+
+    def test_the_name_of_a_browser_is_refused_and_the_command_for_it_is_named(self):
+        """Many put it behind the title of every page."""
+        for words, name, browser in (
+                ("Firefox", "Mozilla Firefox", "Firefox"),
+                ("mozilla", "Mozilla Firefox", "Firefox"),
+                ("GOOGLE Chrome", "Google Chrome", "Chrome"), ("Google", "Google Chrome", "Chrome"),
+                ("Microsoft Edge", "Microsoft Edge", "Edge"), ("Brave", "Brave", "Brave"),
+                ("Safari", "Safari", "Safari"), ("Chromium", "Chromium", "Chromium"),
+                ("opera", "Opera", "Opera"), ("Vivaldi", "Vivaldi", "Vivaldi")):
+            with self.subTest(words):
+                self.assertEqual(self.refused(words),
+                                 f'"{words}" is in the name {name}, which can stand in the title '
+                                 "of every window of that browser. To leave out all of it: `jobos "
+                                 f"client leave-out add {browser}`.")
+        for words in ("Operator manual", "Google Chrome release notes", "Bank - Firefox"):
+            leave_out.add_words(self.dirs, words)
+
+    def test_words_of_the_page_of_jobos_itself_are_refused(self):
+        for words in ("JobOS", "a day of", "jobos: a", "recording"):
+            with self.subTest(words):
+                self.assertEqual(self.refused(words),
+                                 f'"{words}" stands in the title of JobOS\'s own page, such as '
+                                 '"JobOS: a day of recording", so that page would be left out too. '
+                                 "Take words that are in no title of it.")
+        for words in ("Acme Ltd", "None", "Settings"):      # the page of no job
+            leave_out.add_words(self.dirs, words)
+        self.paired(slug="globex", name="Globex Inc")
+        for words, title in (("globex", "JobOS: Globex Inc, 2026-03-14"),
+                             ("Inc, 2026", "JobOS: Globex Inc, 2026-03-14"),
+                             ("2026-03", "JobOS: Globex Inc, 2026-03-14"),
+                             *((view.upper(), f"JobOS: Globex Inc, {view}")
+                               for view in leave_out.VIEWS)):
+            with self.subTest(words):
+                self.assertIn(f'such as "{title}", so', self.refused(words))
+        for words in ("Globex Inc - payroll", "Workday", "Example Bank"):
+            leave_out.add_words(self.dirs, words)
+
+    def test_a_pairing_without_a_name_has_the_word_for_the_job_in_that_title(self):
+        self.paired(slug="globex")
+        self.assertIn('such as "JobOS: globex, 2026-03-14", so', self.refused("Globex"))
+
+    def test_the_page_has_the_titles_that_are_looked_through(self):
+        pages = ROOT / "jobos" / "server" / "pagefiles"
+        self.assertIn(f"<title>{leave_out.PAGE}</title>", (pages / "index.html").read_text("utf-8"))
+        self.assertIn('document.title = "JobOS: " + page.job().name + ", " + day;',
+                      (pages / "timeline.js").read_text("utf-8"))
+        page = (pages / "page.js").read_text("utf-8")
+        for line in ('document.title = "JobOS: " + name;', "title(view.label);"):
+            self.assertIn(line, page)
+        self.assertEqual(re.findall(r'{ name: "\w+", label: "(.+?)", file: ', page),
+                         list(leave_out.VIEWS))
+        self.assertIn('page.title("Work " + ', (pages / "work.js").read_text("utf-8"))
+
+
 class ADamagedList(Case):
     DAMAGED = {
         '{"add": [': "Expecting value: line 1 column 10",
@@ -277,6 +411,11 @@ class ADamagedList(Case):
         '{"add": [{"app": 7, "name": "Signal"}]}': "an entry of `add` has no `app` or no `name`",
         '{"remove": "KeePassXC"}': "`remove` is no list of names",
         '{"remove": [7]}': "`remove` is no list of names",
+        '{"words": "Example Bank"}': "`words` is no list",
+        '{"words": ["Example Bank"]}': "an entry of `words` has no `text`",
+        '{"words": [{"since": "2026-03-14"}]}': "an entry of `words` has no `text`",
+        '{"words": [{"text": " "}]}': "an entry of `words` has no `text`",
+        '{"words": [{"text": 7}]}': "an entry of `words` has no `text`",
         '{"titles": "off"}': "`titles` is neither true nor false",
         '{"titles": 0}': "`titles` is neither true nor false",
         '{"private": "off"}': "`private` is neither true nor false",
@@ -292,6 +431,8 @@ class ADamagedList(Case):
                 for ask in (lambda: leave_out.current(self.dirs),
                             lambda: leave_out.add(self.dirs, SIGNAL, "Signal"),
                             lambda: leave_out.remove(self.dirs, "KeePassXC"),
+                            lambda: leave_out.add_words(self.dirs, "Example Bank"),
+                            lambda: leave_out.remove_words(self.dirs, "Example Bank"),
                             lambda: leave_out.put_in_force(self.file, self.dirs.state)):
                     with self.assertRaises(leave_out.Unreadable) as refused:
                         ask()

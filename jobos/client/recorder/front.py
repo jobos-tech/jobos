@@ -17,13 +17,14 @@ directory:
     list.json   what is left out, for this system alone: {"apps": [names of applications],
                 "titles": [words of titles], "keep_titles": whether the log keeps titles,
                 "private": {name of a browser: {"ends": [...], "first": [...]}}}, by which its
-                private windows are known (`is_private`, `undecided`). The names and the words are
-                in small letters. The recorder and the command that changes the list write it, and
-                every judge reads it. The one that an older JobOS has written has no `private`, and
-                JobOS's own browsers count then. On a Mac `asked` has further browsers, of the same
-                form. They say it to a screen reader alone, and count only while macOS lets the
-                helper application hear that. `events` has the names of those that say it to an
-                Apple Event. An older application looks at neither.
+                private windows are known (`is_private`, `undecided`). The names are in small
+                letters, and the words as `comparable` gives them. The recorder and the command
+                that changes the list write it, and every judge reads it. The one that an older
+                JobOS has written has no `private`, and JobOS's own browsers count then. On a Mac
+                `asked` has further browsers, of the same form. They say it to a screen reader
+                alone, and count only while macOS lets the helper application hear that. `events`
+                has the names of those that say it to an Apple Event. An older application looks at
+                neither.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Sequence
@@ -106,10 +108,27 @@ def left_out(windows: list[Window], screens: Sequence[Box], listed: dict) -> lis
 def _is_listed(window: Window, listed: dict) -> bool:
     if window.shows_more:
         return any(listed.get(key) for key in NOTHING)
-    title = window.title.lower()
     return window.app.lower() in listed["apps"] or is_private(window, listed) \
-        or window.late and _browser(window, listed) is not None \
-        or any(word in title for word in listed["titles"])
+        or window.late and _browser(window, listed) is not None or bool(caught_by(window, listed))
+
+
+def comparable(text: str) -> str:
+    """`text` in the one form in which titles and the words of the list are compared: in small
+    letters, with a letter and its accent as one character, and with every kind of blank as the one
+    that a person types. The look of a title tells none of these differences.
+
+    Each letter is changed by itself. A whole text would get another small sigma at the end of a
+    word than inside one, and neither `Front.swift` nor a word that is searched in another does
+    that."""
+    return "".join(map(str.lower, unicodedata.normalize("NFKC", text)))
+
+
+def caught_by(window: Window, listed: dict) -> list[str]:
+    """The words of the list that stand in the title of the window."""
+    if not listed["titles"]:        # as a rule, and a look asks this of each window
+        return []
+    title = comparable(window.title)
+    return [words for words in listed["titles"] if words in title]
 
 
 DIRECTION = dict.fromkeys([0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
@@ -159,10 +178,14 @@ def _browser(window: Window, listed: dict) -> dict | None:
 
 def called(window: Window, listed: dict) -> str:
     """What a person reads of a window that is left out: the name of the application, and that it is
-    a private window where it is left out for that alone."""
+    a private window or is left out by its title, where that alone is the reason. By which words is
+    not said: the icon shows this on the screen, and what stands there is recorded."""
     name = window.name or window.app
-    return f"{name} (private)" if window.app.lower() not in listed["apps"] \
-        and is_private(window, listed) else name
+    if window.app.lower() in listed["apps"]:
+        return name
+    if is_private(window, listed):
+        return f"{name} (private)"
+    return f"{name} (by its title)" if caught_by(window, listed) else name
 
 
 def _shows(window: Window, before: list[Window], screens: Sequence[Box]) -> bool:

@@ -1,5 +1,6 @@
-"""`jobos client leave-out ...`: the person sees and changes what is left out of the recording, and
-looks at the windows of the moment as JobOS tells them apart.
+"""`jobos client leave-out ...`: the person sees and changes what is left out of the recording, by
+the application or by words in the title of a window, and looks at the windows of the moment as
+JobOS tells them apart.
 
 Whether anything is left out on this system is for the capture module to say (`leave_out.asked`).
 Where it leaves nothing out the list is kept all the same, and every command says so: whoever put
@@ -49,6 +50,12 @@ same sentences before the first recording, after an update and beside the list."
 NOTED_OF_THE_LISTED = "Of an application on this list it notes only that something was left out."
 """What stands behind it beside the list."""
 
+BY_TITLE = ("A window with words of this list in its title is left out for as long as they stand "
+            "there, in whichever application. A site whose title does not have them is recorded, "
+            "and a page is recorded until its title is there. The sound goes on, and JobOS notes "
+            "only that something was left out.")
+"""What stands beside the list where words are on it."""
+
 ALWAYS_THERE = {"com.apple.dock", "com.apple.windowmanager", "window server"}
 """Parts of macOS that have a window at every moment, in small letters: the Dock, the picture of the
 desktop and the menu bar. Nobody means them with a name that JobOS does not find."""
@@ -63,15 +70,24 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     listing.set_defaults(run=_answers(_list))
     verbs = listing.add_subparsers(dest="verb", metavar="VERB")
 
-    add = verbs.add_parser("add", help="put an application on the list")
-    add.add_argument("name", nargs="+", metavar="NAME", help="what you call it, such as Signal")
+    add = verbs.add_parser("add", help="put an application on the list, or a website or a document "
+                                       "by words in its title")
+    which = add.add_mutually_exclusive_group(required=True)
+    which.add_argument("name", nargs="*", default=[], metavar="NAME",
+                       help="what you call the application, such as Signal")
+    which.add_argument("--title", nargs="+", metavar="WORDS",
+                       help="leave out every window that has these words in its title, such as the "
+                            "name of your bank: a site whose title does not have these words is "
+                            "recorded, and a page is recorded until its title is there")
     add.add_argument("--id", dest="identifier", metavar="IDENTIFIER",
                      help="what the system calls it, where JobOS does not find it by its name: "
                           "here " + IDENTIFIERS[leave_out.SYSTEM])
     add.set_defaults(run=_answers(_add))
 
-    remove = verbs.add_parser("remove", help="take an application off the list")
-    remove.add_argument("name", nargs="+", metavar="NAME")
+    remove = verbs.add_parser("remove", help="take an application or words of a title off the list")
+    which = remove.add_mutually_exclusive_group(required=True)
+    which.add_argument("name", nargs="*", default=[], metavar="NAME")
+    which.add_argument("--title", nargs="+", metavar="WORDS", help="the words of a title")
     remove.set_defaults(run=_answers(_remove))
 
     titles = verbs.add_parser("titles", help="note the titles of the windows that are in front, or "
@@ -129,27 +145,33 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
             "error": now.get("error") or "", "titles": found.titles, "private": found.private,
             "browsers": leave_out.browsers(how, told),
             **{part: [asdict(one) for one in getattr(found, part)]
-               for part in ("added", "brought", "taken_off")}}, indent=2))
+               for part in ("added", "words", "brought", "taken_off")}}, indent=2))
         return 0
     if how:
         print("Left out of what this computer records:")
         _print_the_list(found, how, told)
         _print(*_at_this_moment(now))
         print()
-        _print(*said, f"{NOTED[found.titles]} {NOTED_OF_THE_LISTED}")
+        _print(*said, *([BY_TITLE] if found.words else []),
+               f"{NOTED[found.titles]} {NOTED_OF_THE_LISTED}")
     else:
         _print(*said)
         print("\nOn the list for when it does:")
         _print_the_list(found, how)
     print()
     _print("`jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes "
-           "one off.")
+           "one off.",
+           "`add --title WORDS` leaves out a website or a document by words in its title, `remove "
+           "--title WORDS` takes them off.")
     return 0
 
 
 def _print_the_list(found: leave_out.List, how: str, told: dict[str, str] | None = None) -> None:
     for one in dict.fromkeys((one.name, one.since) for one in found.added):
         _print_entry(one[0], f"you put it on the list{_on(one[1])}")
+    for one in found.words:
+        _print_entry(f'"{one.text}"',
+                     f"words in a title, which you put on the list{_on(one.since)}")
     if found.brought:
         _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
     if found.private and leave_out.browsers(how):
@@ -205,6 +227,8 @@ def _at_this_moment(now: dict) -> list[str]:
 # -- adding and removing ---------------------------------------------------------------------------
 
 def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    if args.title:
+        return _add_words(args, dirs)
     name, (how, said) = " ".join(args.name), leave_out.asked(dirs)
     if args.identifier:
         one = leave_out.Listed(args.identifier, name)
@@ -241,6 +265,27 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     return 0
 
 
+def _add_words(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    if args.identifier:
+        return _refused("`--id` is for the name of an application. Words of a title count in every "
+                        "one.")
+    (how, said), was = leave_out.asked(dirs), leave_out.current(dirs)
+    text = leave_out.add_words(dirs, " ".join(args.title))
+    there_already = leave_out.current(dirs) == was
+    if not how:
+        _print(f'"{text}" is on the list{" already" if there_already else ""}.',
+               f"{' '.join(said)} So these words have no effect here.")
+    elif there_already:
+        _print(f'Every window with "{text}" in its title is left out already.')
+    else:
+        _print(f'Every window with "{text}" in its title is left out from now on, in whichever '
+               "application. A page is recorded until its title is there, and a site whose title "
+               "does not have these words is recorded. `jobos client leave-out windows` shows "
+               "whether an open window is caught.",
+               "What was recorded before stays. `jobos client delete` deletes a stretch of time.")
+    return 0
+
+
 def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -> list[str]:
     if looked:
         names = sorted({one.name for one in windows
@@ -256,6 +301,11 @@ def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -
 
 def _remove(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     how, said = leave_out.asked(dirs)
+    if args.title:
+        text = leave_out.remove_words(dirs, " ".join(args.title))
+        _print(*([f'Windows with "{text}" in their title are recorded again from now on.'] if how
+                 else [f'"{text}" is off the list.', *said]))
+        return 0
     own = {one.name for one in leave_out.current(dirs).brought}
     gone = leave_out.remove(dirs, " ".join(args.name), _open_now(dirs))
     for name in dict.fromkeys(one.name for one in gone):
@@ -356,7 +406,8 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if there is None:
         return _refused("JobOS cannot look at the windows here.", *([] if how else said))
     windows, screens = there
-    listed = leave_out.in_force(leave_out.current(dirs))
+    found = leave_out.current(dirs)
+    listed = leave_out.in_force(found)
     if not leave_out.browsers(how):
         listed["private"] = {}      # nobody goes by it there
     else:
@@ -372,6 +423,9 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         kind = ""
         if front.is_private(one, listed):
             kind = ", perhaps private" if one.mark == "perhaps private" else ", private"
+        caught_by = front.caught_by(one, listed)
+        kind += "".join(f', "{words.text}"' for words in found.words
+                        if front.comparable(words.text) in caught_by)
         print(f"  {one.name} ({one.app}{kind}): {state}")
     return 0
 

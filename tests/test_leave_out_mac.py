@@ -293,7 +293,7 @@ STORIES = [
            (1.0, {"windows": [window(BROWSER, [600, 0, 900, 900], title="Example Bank"), *OPEN]})],
           written(0.05, 0.95) + [[1.0, "plain"]], 1.59, wants=False,
           now={"at": 1.59, "front": {"app": VAULT, "name": "Vault"}, "how": "plain", "since": 1.0,
-               "left_out": ["Browser", "Vault"], "seen": 1.55, "error": ""}),
+               "left_out": ["Browser (by its title)", "Vault"], "seen": 1.55, "error": ""}),
     story("a look that fails changes nothing while the filter leaves out all that runs",
           [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.05), (0.3, {"windows": None})],
           written(0.05, 2.05), 2.09),

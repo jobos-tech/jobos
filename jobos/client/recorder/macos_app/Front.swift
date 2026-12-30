@@ -4,12 +4,13 @@
 // The list lies in the directory `front` of JobOS's state directory, as the recorder has made it
 // for this system: {"apps": ["com.example.vault"], "titles": [], "keep_titles": true, "private":
 // {"com.example.browser": {"ends": [" - Private"], "first": ["Browser"]}}}. A window is left out
-// when its application is among `apps`, when its title has a word of `titles`, both in small
-// letters, or when it is of a browser of `private` and its title has one of the `ends` of a private
-// window. One that has a title of `first` has not said yet which kind it is. `asked` has browsers
-// of the same form that say it to a screen reader alone (Titles.swift). They count only while macOS
-// lets this program hear that. `events` has the names of those that are asked by an Apple Event
-// (Events.swift). `keep_titles` is whether the log of the windows keeps their titles (Log.swift).
+// when its application is among `apps`, in small letters, when words of `titles` stand in its title
+// (`catches`), or when it is of a browser of `private` and its title has one of the `ends` of a
+// private window. One that has a title of `first` has not said yet which kind it is. `asked` has
+// browsers of the same form that say it to a screen reader alone (Titles.swift). They count only
+// while macOS lets this program hear that. `events` has the names of those that are asked by an
+// Apple Event (Events.swift). `keep_titles` is whether the log of the windows keeps their titles
+// (Log.swift).
 //
 // The rule by which a window can be seen is the same on every system. It is written here and in
 // jobos/client/recorder/front.py, and the cases of tests/front_cases.json hold the two together:
@@ -179,12 +180,17 @@ struct List: Equatable {
             : !window.title.isEmpty && !isPrivate(window)
     }
 
-    func names(_ window: Window) -> Bool {
-        if has(window.app) || isPrivate(window) { return true }
+    /// Whether words of the list stand in the title of the window. The list has them in the form
+    /// that the title gets here (`comparable` in front.py), and they are compared character by
+    /// character, as Python does it.
+    func catches(_ window: Window) -> Bool {
         if titles.isEmpty { return false }
-        let title = window.title.lowercased()
-        // Character by character, as Python compares, and not by what looks the same.
+        let title = window.title.precomposedStringWithCompatibilityMapping.lowercased()
         return titles.contains { title.range(of: $0, options: .literal) != nil }
+    }
+
+    func names(_ window: Window) -> Bool {
+        has(window.app) || isPrivate(window) || catches(window)
     }
 }
 
@@ -728,8 +734,9 @@ final class Judge {
             wanted = apart(windows, now)
             for one in leftOut(windows, list, screen).map({ windows[$0] }) {
                 let isPrivate = !list.has(one.app) && list.isPrivate(one)
-                let kind = one.said == .untold ? " (perhaps private)" : " (private)"
-                let name = (one.name.isEmpty ? one.app : one.name) + (isPrivate ? kind : "")
+                let kind = list.has(one.app) ? "" : !isPrivate ? " (by its title)"
+                    : one.said == .untold ? " (perhaps private)" : " (private)"
+                let name = (one.name.isEmpty ? one.app : one.name) + kind
                 if !names.contains(name) { names.append(name) }
                 if isOut(one, taken) { continue }
                 if isPrivate && now - (born[one.number] ?? now) < Judge.holdSeconds {

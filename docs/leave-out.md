@@ -74,6 +74,8 @@ the keys or the mouse. `jobos client leave-out titles off` has it note the appli
 the title. Of an application on this list it notes only that something was left out.
 
 `jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes one off.
+`add --title WORDS` leaves out a website or a document by words in its title,
+`remove --title WORDS` takes them off.
 ```
 
 So these things are recorded although the application is on the list:

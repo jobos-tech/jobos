@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import cli
 from jobos.client.recorder import front, linux, shared
@@ -127,6 +128,50 @@ class MoreThanTheWindows(unittest.TestCase):
                              ({"titles": ["bank"]}, True), ({"private": edge}, True)):
                 self.assertEqual(front.left_out([more], [(0, 0, 10, 10)], {**nothing, **one}),
                                  [more] if out else [], one)
+
+
+class ByTheTitle(unittest.TestCase):
+    """The words of the list in the title of a window. `front.comparable` puts both into one form,
+    the words where the list is written and the title in the judge."""
+
+    def test_words_are_found_in_every_form_in_which_a_title_can_have_them(self):
+        for words, title, found in (
+                ("Example Bank", "Accounts - EXAMPLE bank - Browser", True),
+                ("example bank", "Example Banking", True),
+                ("Example Bank", "Example - Bank", False),
+                # A letter and its accent can be two characters, and a blank one at which no line
+                # ends.
+                ("R\u00e9sum\u00e9", "Re\u0301sume\u0301 2026 - Calc", True),
+                ("Re\u0301sume\u0301", "R\u00c9SUM\u00c9 2026 - Calc", True),
+                ("Example Bank", "Example\u00a0Bank", True),
+                # A capital sigma has two small forms, and Python takes the one for the end of a
+                # word where a whole text is put into small letters.
+                ("\u039f\u0394\u039f\u03a3", "\u039f\u0394\u039f\u03a3\u0397\u039c\u0391", True),
+                ("Resume", "R\u00e9sum\u00e9 2026 - Calc", False)):
+            with self.subTest(words=words, title=title):
+                listed = {"apps": [], "titles": [front.comparable(words)], "private": {}}
+                one = window("browser", title=title)
+                self.assertEqual(front.left_out([one], [(0, 0, 10, 10)], listed),
+                                 [one] if found else [])
+
+    def test_without_such_words_no_title_is_gone_through(self):
+        """A judge asks this of every window with each picture, and as a rule there are none."""
+        with mock.patch.object(front, "comparable", side_effect=AssertionError):
+            self.assertEqual(front.left_out([window(title="News")], [(0, 0, 10, 10)], {
+                "apps": [], "titles": [], "private": {}}), [])
+
+    def test_a_person_reads_that_it_was_the_title_and_not_which_words(self):
+        """What they read stands on the screen, in the icon's menu and in a notification, and so in
+        the recording."""
+        fox = {"fox": {"ends": [" (Private)"], "first": []}}
+        for app, title, says in (("browser", "Example Bank", "browser (by its title)"),
+                                 ("vault", "Example Bank", "vault"),
+                                 ("fox", "Example Bank (Private)", "fox (private)"),
+                                 ("fox", "Example Bank", "fox (by its title)"),
+                                 ("browser", "News", "browser")):
+            with self.subTest(app=app, title=title):
+                self.assertEqual(front.called(window(app, title=title), {
+                    "apps": ["vault"], "titles": ["example bank"], "private": fox}), says)
 
 
 class YetToSay(unittest.TestCase):

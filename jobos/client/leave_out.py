@@ -8,6 +8,10 @@ off. `front/list.json` in the state directory is made of the two. It has what th
 applications, and nothing else. The commands write it with the person's list, and the recorder sees
 to it in each of its passes (`put_in_force`), so that a newer JobOS and a change by hand count too.
 
+A website or a document is left out by words in the title of its window (`words`). No system tells a
+program the address of a page without a further permission, and every one that tells the windows
+tells their titles too.
+
 The private windows of browsers are left out as well, until the person says otherwise. By what they
 are known stands in `recorder/private_windows.json`, and `front/list.json` has the part of it that
 is about this system.
@@ -32,6 +36,7 @@ from typing import Iterable, Iterator
 from xml.parsers.expat import ExpatError
 
 from jobos import files, paths
+from jobos.client import pairing
 from jobos.client.recorder import front
 
 SYSTEM = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
@@ -55,6 +60,16 @@ class Listed:
 
 
 @dataclass(frozen=True)
+class Words:
+    """Words by which every window is left out in whose title they stand, one run of characters."""
+
+    text: str
+    """As the person wrote them. They are compared as `front.comparable` has them."""
+    since: str = ""
+    """The day on which the person has put them on the list, as in `Listed`."""
+
+
+@dataclass(frozen=True)
 class List:
     """What is left out on this system, and what of JobOS's own list is not. An application that the
     system knows by two names is there twice."""
@@ -75,6 +90,8 @@ class List:
     ask_safari: bool = False
     """The same of Safari. Until then JobOS does not even look whether macOS lets it hear Safari:
     macOS 27.2 puts a program that looks on the page of that permission in System Settings."""
+    words: tuple[Words, ...] = ()
+    """What the person has left out by the title of its window."""
 
 
 BY_EVENT = ("Chrome", "Edge", "Brave")
@@ -160,13 +177,16 @@ def _merged(person: dict) -> List:
     own = [Listed(app, one["name"]) for one in _own() if not one.get("off")
            for app in one.get(SYSTEM, ())]
     return List(
-        tuple(Listed(one["app"], one["name"],
-                     one["since"] if isinstance(one.get("since"), str) else "")
-              for one in person["add"]),
+        tuple(Listed(one["app"], one["name"], _day(one)) for one in person["add"]),
         tuple(one for one in own if one.name.lower() not in taken_off),
         tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True),
         person.get("private", True), person.get("ask_browsers", False),
-        person.get("ask_safari", False))
+        person.get("ask_safari", False),
+        tuple(Words(one["text"], _day(one)) for one in person.get("words", ())))
+
+
+def _day(entry: dict) -> str:
+    return entry["since"] if isinstance(entry.get("since"), str) else ""
 
 
 def current(dirs: paths.Dirs) -> List:
@@ -216,6 +236,84 @@ def remove(dirs: paths.Dirs, name: str, windows: Iterable[front.Window] = ()) ->
     return gone
 
 
+def add_words(dirs: paths.Dirs, text: str) -> str:
+    """Leave every window out from now on in whose title these words stand. Words that are on the
+    list stay there as they are. Returns them as the list has them.
+
+    They have a key of their own in the person's list. An older JobOS keeps that and goes by the
+    rest, and would refuse the whole list for an entry in `add` that is no application.
+
+    Raises `ValueError` with a sentence for words that would leave out more than one site or one
+    document, `Unreadable`, and `OSError` where the list cannot be written."""
+    person, text = _read(settings_file(dirs)), text.strip()
+    if why := _too_wide(dirs, text):
+        raise ValueError(why)
+    kept = person.get("words", [])
+    there = [one["text"] for one in kept if front.comparable(one["text"]) == front.comparable(text)]
+    if not there:
+        _write(dirs, {**person, "words": [
+            *kept, {"text": text, "since": date.today().isoformat()}]})
+    return (there or [text])[0]
+
+
+def remove_words(dirs: paths.Dirs, text: str) -> str:
+    """Record the windows with these words in their title again from now on. Returns the words as
+    the list had them.
+
+    Raises what `remove` does."""
+    person, wanted = _read(settings_file(dirs)), front.comparable(text.strip())
+    was = person.get("words", [])
+    kept = [one for one in was if front.comparable(one["text"].strip()) != wanted]
+    if len(kept) == len(was):
+        raise ValueError(f'"{text}" is not on the list of what is left out.')
+    _write(dirs, {**person, "words": kept})
+    return next(one["text"] for one in was if one not in kept)
+
+
+SHORTEST = 3
+"""How many characters the words of a title have at the least."""
+
+PAGE = "JobOS: a day of recording"
+"""The title of JobOS's own page before it knows the job."""
+
+VIEWS = ("Timeline", "Work", "Search", "Ask", "Tasks", "Memory", "Environment variables",
+         "AI usage", "Read by agents", "Computers", "Settings")
+"""What the views of that page are called. Its title has this behind the name of the job."""
+
+NAMES_IN_TITLES = (("Firefox", "Mozilla Firefox"), ("Chrome", "Google Chrome"),
+                   ("Edge", "Microsoft Edge"), ("Brave", "Brave"), ("Opera", "Opera"),
+                   ("Vivaldi", "Vivaldi"), ("Chromium", "Chromium"), ("Safari", "Safari"))
+"""The browsers that the guide names, each with the name that it can put behind the title of every
+page."""
+
+
+def _too_wide(dirs: paths.Dirs, text: str) -> str:
+    """Why these words are not taken, as a sentence, or "" where they are."""
+    words = front.comparable(text)
+    if len(words) < SHORTEST:
+        return (f'"{text}" is too short. Take three characters or more: fewer stand in the title '
+                "of many windows.")
+    for title in _own_titles(dirs):
+        if words in front.comparable(title):
+            return (f'"{text}" stands in the title of JobOS\'s own page, such as "{title}", so '
+                    "that page would be left out too. Take words that are in no title of it.")
+    for browser, name in NAMES_IN_TITLES:
+        if words in front.comparable(name):
+            return (f'"{text}" is in the name {name}, which can stand in the title of every window '
+                    "of that browser. To leave out all of it: `jobos client leave-out add "
+                    f"{browser}`.")
+    return ""
+
+
+def _own_titles(dirs: paths.Dirs) -> list[str]:
+    """Titles that JobOS's own page can have here today: behind the name of the job that this
+    computer is paired with stands the day or the view. A piece of work has its own title there,
+    and nobody knows that beforehand."""
+    known = pairing.load(dirs)
+    job = known and (known.job.get("name") or known.job.get("slug"))
+    return [PAGE, *(f"JobOS: {job}, {one}" for one in (date.today().isoformat(), *VIEWS) if job)]
+
+
 def keep_titles(dirs: paths.Dirs, keep: bool) -> None:
     """Have the log of the windows keep their titles, or the applications alone, from the next line
     on.
@@ -252,12 +350,12 @@ def _write(dirs: paths.Dirs, person: dict) -> None:
 def put_in_force(person: Path, state: Path) -> None:
     """Have `front/list.json` in the directory `state` say what the person's list `person` and
     JobOS's own do, for whoever judges the pictures. `apps` is what this system calls the
-    applications, in small letters. `titles`, for words of titles by which a window is left out, is
-    empty, and `keep_titles` says whether the log of the windows keeps their titles. `private` has
-    by what the private windows of each browser are known, and nothing where they are recorded. So
-    has `asked` on a Mac, for Safari, whose windows say it to a screen reader alone. `events` has
-    the browsers that say it to an Apple Event. Both are empty until the person has said yes to
-    that.
+    applications, in small letters. `titles` has the words by which a window is left out, as they
+    are compared, and `keep_titles` says whether the log of the windows keeps their titles.
+    `private` has by what the private windows of each browser are known, and nothing where they are
+    recorded. So has `asked` on a Mac, for Safari, whose windows say it to a screen reader alone.
+    `events` has the browsers that say it to an Apple Event. Both are empty until the person has
+    said yes to that.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and `OSError` where the file cannot be written. Where the person's list
@@ -305,7 +403,8 @@ def in_force(found: List) -> dict:
              "events": sorted({*by_event()} - apps) if found.private and found.ask_browsers else []
              } if SYSTEM == "mac" else {}
     return {"apps": sorted(apps),
-            "titles": [], "keep_titles": found.titles,
+            "titles": sorted({front.comparable(one.text) for one in found.words}),
+            "keep_titles": found.titles,
             "private": private_windows() if found.private else {}, **asked}
 
 
@@ -382,6 +481,11 @@ def _read(path: Path) -> dict:
             raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
     if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
         raise Unreadable(path, "`remove` is no list of names")
+    if not isinstance(person.get("words", []), list):
+        raise Unreadable(path, "`words` is no list")
+    for one in person.get("words", []):
+        if not (isinstance(one, dict) and _said(one.get("text"))):
+            raise Unreadable(path, "an entry of `words` has no `text`")
     for key in ("titles", "private", "ask_browsers", "ask_safari"):
         if not isinstance(person.get(key, True), bool):
             raise Unreadable(path, f"`{key}` is neither true nor false")

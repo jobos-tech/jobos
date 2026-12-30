@@ -31,7 +31,8 @@ WITHOUT_TITLES = ("JobOS also notes which application is in front, and from when
 BOTH = ("Both of your screens are recorded, side by side in one picture. `jobos client screens "
         "main` records the main one alone.")
 MANAGERS = ("Password managers are left out of the pictures from the start, and you can add other "
-            "applications: `jobos client leave-out`.")
+            "applications: `jobos client leave-out`. A website or a document is left out by words "
+            "in its title: `jobos client leave-out add --title WORDS`.")
 FOUR = ["Safari", "Chrome", "Edge", "Brave"]
 NOW = told.now      # what there is to say, unreplaced
 NAMES = {"linux": "linux", "darwin": "mac", "win32": "windows"}
@@ -126,7 +127,7 @@ class AtTheEndOfAnUpdate(Telling):
         self.says()
         more = "JobOS also notes how warm it is, and `jobos client warmth off` stops that."
         self.enterContext(mock.patch.object(told, "MANAGERS", more))
-        self.assertEqual(self.says(), [CHANGED, more])
+        self.assertEqual(self.says(), [CHANGED, f"{more} {told.BY_TITLE}"])
         self.assertEqual(self.says(), [])
 
     def test_a_computer_that_only_keeps_recordings_is_told_nothing(self):
@@ -209,6 +210,14 @@ class WhatIsKnownAlready(Telling):
         with mock.patch.dict(leave_out_cli.NOTED, {True: before}):
             self.assertEqual(self.says(), [FIRST, before, MANAGERS])
         self.assertEqual(self.says(), [CHANGED, WINDOWS])
+        self.assertEqual(self.says(), [])
+
+    def test_that_a_title_can_leave_something_out_is_no_news_of_an_update(self):
+        """What is recorded has not changed with it. The setup says it, and so does an update that
+        has the sentence to say anyway."""
+        before = ("Password managers are left out of the pictures from the start, and you can add "
+                  "other applications: `jobos client leave-out`.")
+        told.remember(self.dirs, [told.Thing("", before), told.Thing("", WINDOWS)])
         self.assertEqual(self.says(), [])
 
     def test_several_screens_that_a_recorder_had_noted_were_told(self):

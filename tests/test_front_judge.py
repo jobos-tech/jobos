@@ -162,7 +162,7 @@ class Rule(Case):
         self.list("vault.exe", titles=["Example bank", ""])
         judge = self.judge()
         for title, allowed in (("Accounts - EXAMPLE Bank - Browser", False), ("Bank", True),
-                               ("", True)):
+                               ("Example\u00a0Bank", False), ("", True)):
             self.now += 60
             self.windows = [window("browser.exe", title=title)]
             self.assertIs(judge.allows(self.now), allowed, title)

@@ -35,6 +35,11 @@ MANAGERS = ("Password managers are left out of the pictures from the start, and 
             "applications: `jobos client leave-out`.")
 """What is said where the capture module leaves applications out."""
 
+BY_TITLE = ("A website or a document is left out by words in its title: `jobos client leave-out "
+            "add --title WORDS`.")
+"""What is said behind it. Nothing is recorded otherwise since JobOS can do that, so what a person
+was told is known by the sentence above alone, and no update says it all once more."""
+
 
 class Thing(NamedTuple):
     """Something that a person is told."""
@@ -70,7 +75,8 @@ def now(dirs: paths.Dirs) -> Now:
         # too, so there is one where the module leaves something out.
         windows = of_the_log(dirs) if how else []
         # That nothing is left out has several wordings. The status always has the one of today.
-        left_out = [Thing(MANAGERS, MANAGERS) if how else Thing(" ".join(said), front.NO_WINDOWS)]
+        left_out = [Thing(f"{MANAGERS} {BY_TITLE}", MANAGERS) if how
+                    else Thing(" ".join(said), front.NO_WINDOWS)]
     with contextlib.suppress(ValueError):
         several = [Thing(said, screens_cli.CHANGED_BY[screens.ALL], screens_cli.has_chosen(dirs))
                    for said in screens_cli.at_the_setup(dirs)]
