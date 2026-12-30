@@ -113,15 +113,15 @@ real account yet.
 
 JobOS records the screen, the sound that the computer plays and the microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-other people say.
+other people say. JobOS also notes which window is in front, with its title.
 
-The recordings go to the computer that you chose in the setup, and to nowhere else: JobOS has no
-service of its own. The connection to another computer is not encrypted yet, so use one only in a
-network that you trust. If you give an AI agent the recordings, what it reads goes to its provider.
+The recordings go to the computer that you chose, and to nowhere else: JobOS has no service of its
+own. The connection to another computer is not encrypted yet, so use one only in a network you
+trust. If you give an AI agent the recordings, what it reads goes to its provider.
 
-Eight hours of a Linux desktop can come to three gigabytes of video. Everything is kept until you
-delete it, unless you set after how many days the pictures go.
-[What is recorded, and where it goes](docs/privacy.md) says all of this in full.
+Eight hours of a Linux desktop can take three gigabytes. Everything is kept until you delete it,
+unless you set after how many days the pictures go.
+[What is recorded, and where it goes](docs/privacy.md) says more.
 
 | What you want | What you type |
 |---|---|

@@ -8,13 +8,13 @@ and have a stretch of time deleted.
 
 A recorded computer records its screen, the sound it plays and its microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-other people say. On macOS a display that sleeps counts as a locked screen. A recorder whose
-settings name the capture module of a package records what that module was made for, and the module
-decides whether somebody has to be logged in for it. The recordings go to the server the computer is
-paired with and to nowhere else: JobOS has no service of its own, and nothing in it sends data to
-anyone but that server. If you have agreed to it, JobOS also asks GitHub once a day whether there is
-a newer one, and that request holds nothing about you ([What JobOS asks
-GitHub](#what-jobos-asks-github)).
+other people say. JobOS also notes which window is in front, with its title. On macOS a display that
+sleeps counts as a locked screen. A recorder whose settings name the capture module of a package
+records what that module was made for, and the module decides whether somebody has to be logged in
+for it. The recordings go to the server the computer is paired with and to nowhere else: JobOS has
+no service of its own, and nothing in it sends data to anyone but that server. If you have agreed to
+it, JobOS also asks GitHub once a day whether there is a newer one, and that request holds nothing
+about you ([What JobOS asks GitHub](#what-jobos-asks-github)).
 
 With several screens, macOS, Windows and Linux with X11 record all of them, in one picture, and
 Wayland the one that you share in the dialog, or on GNOME, with [JobOS's

@@ -10,8 +10,9 @@ that. It also says how one server takes the recordings of several computers.
 jobos setup
 ```
 
-says what JobOS records on this computer, with several screens also which of them, and how to stop
-it, and asks where the recordings are kept:
+says what JobOS records on this computer, with several screens also which of them, that it notes
+which window is in front, how to stop it and what is left out, and asks where the recordings are
+kept:
 
 - **On this computer, which is then the server too.** The setup asks what the job is called, or
   which of the server's jobs is meant, offers to start the server and the recorder, and pairs the
@@ -72,8 +73,9 @@ gives the server another one ([More computers](#more-computers)).
 
 On GNOME with Wayland a question comes before the first recording: whether JobOS may install [its
 extension of the desktop](leave-out.md#gnome-with-wayland). Without it your password manager is
-recorded like everything else. It counts from your next login on, and until then the recording is as
-before. With `--yes`, or where nobody can answer, the setup installs it and says so.
+recorded like everything else, and with it JobOS also notes which window is in front. It counts from
+your next login on, and until then the recording is as before. With `--yes`, or where nobody can
+answer, the setup installs it and says so.
 
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
 setup says what will appear and has the system asked, as `jobos client allow` does. The dialog of a

@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, pairing, screens_cli
+from jobos.client import describe, leave_out, leave_out_cli, pairing, screens_cli
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -574,7 +574,7 @@ class Setup:
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
                           "sound, while somebody is logged in and the screen is not locked. In a "
                           "call, that includes what the other people say.")
-        for said in screens_cli.at_the_setup(self.dirs):
+        for said in (*leave_out_cli.at_the_setup(self.dirs), *screens_cli.at_the_setup(self.dirs)):
             self.terminal.say(said)
         self.terminal.say("The recordings are kept on a computer that you choose, and are sent "
                           "nowhere else.")
@@ -587,14 +587,17 @@ class Setup:
     def what_is_left_out(self) -> None:
         """Whether password managers are left out here. It is promised only where the capture module
         of this system says so. Nothing is said where the recorder's settings cannot be read, for
-        which the setup stops before it records."""
+        which the setup stops before it records.
+
+        With GNOME's extension comes the log of the windows as well (`leave_out_cli.at_the_setup`),
+        so the person hears of it before they are asked about the extension."""
         try:
             how, said = leave_out.asked(self.dirs)
             if not how and leave_out.lacks_extension(self.dirs):
                 said = ["Password managers are recorded here like everything else, because GNOME "
                         "tells no program which windows are open. JobOS brings a small extension "
                         "of the desktop that changes this. It comes up before the first "
-                        "recording."]
+                        "recording.", *(f"With it {one}" for one in leave_out_cli.noted(self.dirs))]
         except ValueError:
             return
         self.terminal.say("Password managers are left out of the pictures from the start, and you "

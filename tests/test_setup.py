@@ -29,7 +29,8 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon, leave_out, pairing, screens_cli, uploader
+from jobos.client import (describe, icon, leave_out, leave_out_cli, pairing, screens_cli,
+                          uploader)
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -247,6 +248,8 @@ class Computer(unittest.TestCase):
                 # And of several screens in `tests/test_screens_command.py`. Those of the computer
                 # on which the tests run are not asked for.
                 mock.patch.object(screens_cli, "at_the_setup", lambda _dirs: []),
+                # And of the log of the windows in `tests/test_leave_out_commands.py`.
+                mock.patch.object(leave_out_cli, "at_the_setup", lambda _dirs: []),
                 # And of the extension of GNOME in `tests/test_gnome_extension.py`.
                 mock.patch.object(leave_out, "lacks_extension", lambda _dirs: False),
                 mock.patch.object(client_cli, "_allow", self.allow)):

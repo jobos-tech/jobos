@@ -35,14 +35,17 @@ IDENTIFIERS = {"mac": "its bundle identifier, such as org.mozilla.firefox",
 """What each system calls an application."""
 
 NOTED = {
-    True: "JobOS also notes which window is in front, with its title. Of an application on this "
-          "list it notes only that something was left out. `jobos client leave-out titles off` has "
-          "it note the application without the title.",
+    True: "JobOS also notes which window is in front, with its title, and `jobos client leave-out "
+          "titles off` has it note the application alone.",
     False: "JobOS also notes which application is in front, and not the title of its window, "
-           "because you switched the titles off. Of one on this list it notes only that something "
-           "was left out. `jobos client leave-out titles on` has it note the titles again.",
+           "because you switched the titles off. `jobos client leave-out titles on` has it note "
+           "the titles again.",
 }
-"""What is said of the log of the windows, by whether it keeps their titles."""
+"""What a person is told of the log of the windows, by whether it keeps their titles. They read the
+same sentence before the first recording and beside the list."""
+
+NOTED_OF_THE_LISTED = "Of an application on this list it notes only that something was left out."
+"""What stands behind it beside the list."""
 
 ALWAYS_THERE = {"com.apple.dock", "com.apple.windowmanager", "window server"}
 """Parts of macOS that have a window at every moment, in small letters: the Dock, the picture of the
@@ -129,7 +132,7 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print_the_list(found, how)
         _print(*_at_this_moment(now))
         print()
-        _print(*said, NOTED[found.titles])
+        _print(*said, f"{NOTED[found.titles]} {NOTED_OF_THE_LISTED}")
     else:
         _print(*said)
         print("\nOn the list for when it does:")
@@ -338,6 +341,27 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         kind = ", private" if front.is_private(one, listed) else ""
         print(f"  {one.name} ({one.app}{kind}): {state}")
     return 0
+
+
+# -- what the setup says ---------------------------------------------------------------------------
+
+def noted(dirs: paths.Dirs) -> list[str]:
+    """What a person is told of the log of the windows as their settings stand, for a computer that
+    has such a log or gets one. Nothing where their list cannot be read."""
+    try:
+        return [NOTED[leave_out.current(dirs).titles]]
+    except leave_out.Unreadable:
+        return []
+
+
+def at_the_setup(dirs: paths.Dirs) -> list[str]:
+    """What the setup says of that log, before the first window is noted. Nothing on a computer that
+    will have none: whoever judges the pictures by the list of what is left out writes the log, so
+    there is one where the capture module leaves something out."""
+    try:
+        return noted(dirs) if leave_out.how(dirs) else []
+    except ValueError:          # the recorder's settings, for which the setup stops
+        return []
 
 
 # -- what the status says --------------------------------------------------------------------------

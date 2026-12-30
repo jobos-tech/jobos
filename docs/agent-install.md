@@ -44,9 +44,10 @@ Tell the person this, in their own language:
 
 > A recorded computer records its screen, the sound it plays and its microphone, while somebody is
 > logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-> other people say. The recordings go to the server the computer is paired with and to nowhere else:
-> JobOS has no service of its own, and nothing in it sends data to anyone but that server. The
-> connection is not encrypted yet: the server speaks plain HTTP.
+> other people say. JobOS also notes which window is in front, with its title. The recordings go to
+> the server the computer is paired with and to nowhere else: JobOS has no service of its own, and
+> nothing in it sends data to anyone but that server. The connection is not encrypted yet: the
+> server speaks plain HTTP.
 
 The guide says more under [What is recorded, and where it goes](privacy.md). Add that the setup
 below makes this computer its own server, so the recordings stay on it until the person deletes
@@ -91,8 +92,7 @@ by its full path, your shell does not find the name. Use that path in the comman
   gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`
 - Windows: `winget install Gyan.FFmpeg --source winget`
-- macOS: `brew install ffmpeg` where Homebrew is there, and `xcode-select --install`, which opens a
-  dialog for the person
+- macOS: `brew install ffmpeg` with Homebrew, and `xcode-select --install`, which opens a dialog
 
 The lines with sudo ask for a password, so the person runs them in a terminal of their own. On
 another Linux the person installs the same programs from the packages of that system. Then check

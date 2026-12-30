@@ -46,9 +46,9 @@ in the Dock or the task bar, a notification, a page in the browser or a text tha
 is recorded, and what was recorded before stays.
 """
 NOTED = """\
-JobOS also notes which window is in front, with its title. Of an application on this list it
-notes only that something was left out. `jobos client leave-out titles off` has it note the
-application without the title.
+JobOS also notes which window is in front, with its title, and
+`jobos client leave-out titles off` has it note the application alone. Of an application on
+this list it notes only that something was left out.
 """
 NOT_YET = """\
 This JobOS leaves nothing out on this system yet: your password manager is recorded like
@@ -697,27 +697,94 @@ class TheRecordersReport(recorder.InTheLoop):
 
 
 class TheSetup(Computer):
+    """What the setup says of the windows before the first recording. Several screens are in
+    `tests/test_screens_command.py`: this computer does not tell its own."""
+
+    WITH_TITLES = ("JobOS also notes which window is in front, with its title, and `jobos client "
+                   "leave-out titles off` has it note the application alone.")
+    WITHOUT = ("JobOS also notes which application is in front, and not the title of its window, "
+               "because you switched the titles off. `jobos client leave-out titles on` has it "
+               "note the titles again.")
+    MANAGERS = ("Password managers are left out of the pictures from the start, and you can add "
+                "other applications: `jobos client leave-out`.")
+
     def explained(self):
+        """What it says right behind its first sentence, and what behind how it is stopped."""
         said = []
         made = setup.Setup(SimpleNamespace(say=lambda text="": said.append(text),
                                            interactive=lambda: False), None)
         made.dirs = self.dirs
         made.explain()
+        self.assertTrue(said[0].startswith("JobOS records the screen of this computer"), said[0])
         self.assertEqual(said[-1], "")
-        return said[3:-1]
+        [kept] = [at for at, one in enumerate(said) if one.startswith("The recordings are kept")]
+        self.assertTrue(said[kept + 1].startswith("To stop it later: "), said[kept + 1])
+        return said[1:kept], said[kept + 2:-1]
 
     def test_it_promises_what_the_module_does_and_nothing_else(self):
-        self.assertEqual(self.explained(), [
-            "Password managers are left out of the pictures from the start, and you can add other "
-            "applications: `jobos client leave-out`."])
+        self.assertEqual(self.explained()[1], [self.MANAGERS])
         for how, said in (("", front.NOT_YET), ("older", front.OLDER)):
             self.how = how
-            self.assertEqual(self.explained(), [said])
+            self.assertEqual(self.explained()[1], [said])
         self.on("linux", "wayland")
         self.how = ""
-        self.assertEqual(self.explained(), [front.NO_WINDOWS])
+        self.assertEqual(self.explained()[1], [front.NO_WINDOWS])
         (self.dirs.config / "recorder.json").write_text("{")
-        self.assertEqual(self.explained(), [])
+        self.assertEqual(self.explained()[1], [])
+
+    def test_the_window_in_front_is_told_right_behind_the_first_sentence(self):
+        for how in front.PROMISED:
+            self.how = how
+            self.assertEqual(self.explained()[0], [self.WITH_TITLES], how)
+
+    def test_it_is_told_as_the_settings_stand(self):
+        leave_out.keep_titles(self.dirs, False)
+        self.assertEqual(self.explained()[0], [self.WITHOUT])
+        leave_out.keep_titles(self.dirs, True)
+        self.assertEqual(self.explained()[0], [self.WITH_TITLES])
+
+    def test_a_computer_that_will_have_no_such_log_is_told_of_none(self):
+        """Where the module leaves nothing out nobody looks at the windows, so none is noted."""
+        for how in ("", "older"):
+            self.how = how
+            self.assertEqual(self.explained()[0], [], how)
+        self.how = ""
+        for kind in ("wayland", "x11"):
+            self.on("linux", kind)
+            self.assertEqual(self.explained()[0], [], kind)
+
+    def test_of_what_cannot_be_read_nothing_is_told_and_the_rest_is(self):
+        self.file.write_text("[", "utf-8")              # the person's list
+        self.assertEqual(self.explained(), ([], [self.MANAGERS]))
+        self.file.unlink()
+        (self.dirs.config / "recorder.json").write_text("{")
+        self.assertEqual(self.explained(), ([], []))
+
+    def test_the_list_and_the_setup_have_one_sentence_for_it(self):
+        for titles in (True, False):
+            leave_out.keep_titles(self.dirs, titles)
+            [said], _ = self.explained()
+            self.assertIn(f"{said} Of an application on this list it notes only that something "
+                          "was left out.", " ".join(self.says().split()))
+
+    def test_with_the_extension_that_the_setup_offers_the_log_comes_and_that_is_told(self):
+        """On a GNOME without it there is no such log. The setup installs it before the first
+        recording, so the person hears of the log before they say yes to that."""
+        self.on("linux", "wayland")
+        self.how = ""
+        self.enterContext(mock.patch.object(leave_out, "lacks_extension", lambda dirs: True))
+        for titles, sentence in ((True, self.WITH_TITLES), (False, self.WITHOUT)):
+            leave_out.keep_titles(self.dirs, titles)
+            noted, [said] = self.explained()
+            self.assertEqual(noted, [])
+            self.assertTrue(said.startswith("Password managers are recorded here like everything "
+                                            "else, because GNOME tells no program which windows "
+                                            "are open. "), said)
+            self.assertTrue(said.endswith("It comes up before the first recording. With it "
+                                          f"{sentence}"), said)
+        self.file.write_text("[", "utf-8")
+        _, [said] = self.explained()
+        self.assertTrue(said.endswith("It comes up before the first recording."), said)
 
 
 class TheUninstall(Computer):
