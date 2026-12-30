@@ -162,12 +162,12 @@
                                [60, "mail", -20]]]]},
 
   {"says": "the next file says it anew, and from no longer than a minute before it begins",
-   "touched": [-90],
+   "touched": [-100, -90],
    "looks": [[-100, 15, "mail"]],
    "files": [["101320", 9.9, [[-100, "mail"], [-30, "mail", -90]]], ["101510", 14.9, [[10, "mail", -50]]]]},
 
   {"says": "what began in the last minute of a file is said in the next one",
-   "touched": [-5],
+   "touched": [-30, -5],
    "looks": [[-30, 60, "mail"]],
    "files": [["101430", 9.9, [[-30, "mail"]]], ["101510", 59.9, [[10, "mail"], [55, "mail", -5]]]]},
 

@@ -109,10 +109,13 @@ def _stretch(sent: Any) -> Stretch | None:
     return Stretch(first, last, rows, _untouched(sent.get("untouched")))
 
 
-def _untouched(sent: Any) -> list[tuple[float, float]]:
-    """The times of an entry in which nobody touched the computer. What is no such time is passed
-    over, and the windows are kept: a later JobOS may say it in another form."""
-    return [(one[0], one[1]) for one in (sent if isinstance(sent, list) else [])
+def _untouched(sent: Any) -> list[tuple[float, float]] | None:
+    """The times of an entry in which nobody touched the computer, None where it does not say it.
+    What is no such time is passed over, and the windows are kept: a later JobOS may say it in
+    another form."""
+    if not isinstance(sent, list):
+        return None
+    return [(one[0], one[1]) for one in sent
             if isinstance(one, list) and len(one) == 2 and all(map(_is_moment, one))]
 
 

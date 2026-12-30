@@ -369,8 +369,8 @@ _STEPS = {
         "INSERT OR IGNORE INTO meta (key, value) "
         "VALUES ('promises_since', (julianday('now') - 2440587.5) * 86400.0)",
     ],
-    # The times in which nobody touched a computer, whose table is new. A JobOS that does not know
-    # them would leave those of a stretch that it deletes.
+    # When somebody touched a computer and when nobody did, whose table is new. A JobOS that does
+    # not know it would leave the times of a stretch that it deletes.
     18: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.

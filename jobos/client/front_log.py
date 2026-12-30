@@ -26,9 +26,10 @@ dropped then, and has been in no file.
 **The log says when nobody touches the computer.** With each look comes for how many seconds nobody
 has touched a key or the mouse, where the system says it. Once that is a minute, there is a line
 with the window that is in front and the moment of the last touch as `untouched`. So has every
-line after it, until somebody touches the computer again: the next line has that moment and no
-`untouched`. It is a time and nothing else. Which key it was, where the mouse went and how often
-anybody did something is asked nowhere and written nowhere.
+line after it, until somebody touches the computer again: the next line has that moment, and null
+as `untouched`, as every line has while somebody uses the computer. A line without that key is of a
+system that does not say it. It is a time and nothing else. Which key it was, where the mouse went
+and how often anybody did something is asked nowhere and written nowhere.
 
 These lines name a window as every other one does, so that a JobOS from before, whose uploader can
 still be running after an update, takes them for what they are to it.
@@ -50,6 +51,7 @@ import unicodedata
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 from jobos import files, ring
 
@@ -105,9 +107,16 @@ SUFFIX = ".jsonl"
 LEFT_OUT = None, None, None
 """What `Log.look` is given, and what a line stands for, while something is left out."""
 
-Line = tuple[float, tuple[str | None, str | None, str | None], float | None]
-"""What a line says, before it is written: its moment, what is in front, and since when nobody has
-touched the computer, None while somebody does and where the system does not say it."""
+
+class Line(NamedTuple):
+    """What a line says, before it is written: its moment, what is in front, whether the system says
+    for how long nobody has touched the computer, and since when that is, None while somebody does.
+    """
+
+    at: float
+    said: tuple[str | None, str | None, str | None]
+    tells: bool
+    untouched: float | None
 
 
 def file_name(start: float) -> str:
@@ -156,9 +165,10 @@ def entry(file: Written) -> dict:
     with the moment, the application, its name and the title. The last three are None where
     something was left out, whatever else the line has. A line that names what the one before it
     names is no row, and neither is a last line without its line feed, at which the program was
-    ended. `untouched` has the times in which nobody touched the computer, and is missing where the
-    file has none. It stands beside the rows, because a server from before takes no row with more
-    in it than those four, and passes over what it does not know beside them.
+    ended. `untouched` has the times in which nobody touched the computer, also where there are
+    none, and is missing where no line says anything of it. It stands beside the rows, because a
+    server from before takes no row with more in it than those four, and passes over what it does
+    not know beside them.
 
     Raises `ValueError` where the file holds anything else than such lines, or more than a file of
     the log ever does, and `OSError` where it cannot be read."""
@@ -174,7 +184,7 @@ def entry(file: Written) -> dict:
         raise ValueError("it holds something else than lines of the log") from None
     return {"from": file.first, "to": last,
             "rows": [row for before, row in pairwise([[], *rows]) if row[1:] != before[1:]],
-            **({"untouched": untouched} if untouched else {})}
+            **({"untouched": untouched} if any("untouched" in one for one in said) else {})}
 
 
 def _untouched(lines: list[tuple[float, float | None]], last: float) -> list[list[float]]:
@@ -206,7 +216,8 @@ class Log:
         self.said: tuple | None = None      # what the last line says
         self.coming: tuple | None = None    # what is in front and in no line yet
         self.since = 0.0                    # and since when
-        self.untouched: float | None = None     # since when nobody has touched the computer
+        self.tells = False                  # whether the last look had how long nobody has
+        self.untouched: float | None = None     # touched the computer, and since when that is
 
     # What a look found.
 
@@ -263,6 +274,7 @@ class Log:
     def _turns(self, at: float, idle: float | None) -> bool:
         """Take for how long nobody has touched the computer. Returns whether a time begins or ends
         by that of which the log is to say so."""
+        self.tells = idle is not None
         lasts = idle is not None and idle >= UNTOUCHED_SECONDS
         if lasts == (self.untouched is not None):
             return False
@@ -273,7 +285,7 @@ class Log:
         if self.file is None:
             self.file = _File(at)
             self.unfinished.append(self.file)
-        self.file.lines.append((at, said, self.untouched))
+        self.file.lines.append(Line(at, said, self.tells, self.untouched))
 
     def _end(self) -> None:
         """No window that was in front until now is known to be so any longer."""
@@ -306,7 +318,7 @@ class Log:
         if file.path is None:
             files.private_dir(self.directory)
             self._create(file)
-        written = "".join(json.dumps(_told(file.first, *line)) + "\n" for line in lines).encode()
+        written = "".join(json.dumps(_told(file.first, line)) + "\n" for line in lines).encode()
         try:
             if written:
                 with open(file.path, "r+b") as out:
@@ -342,14 +354,14 @@ class _File:
         self.size = 0                               # of all lines that are in it
 
 
-def _told(first: float, at: float, said: tuple, untouched: float | None) -> dict:
+def _told(first: float, line: Line) -> dict:
     """A line as it is written into the file that begins at `first`."""
-    at = round(max(at, first), 1)
-    since = {} if untouched is None else {
-        "untouched": round(max(untouched, first - UNTOUCHED_SECONDS), 1)}
-    if said == LEFT_OUT:
+    at = round(max(line.at, first), 1)
+    since = {"untouched": None if line.untouched is None
+             else round(max(line.untouched, first - UNTOUCHED_SECONDS), 1)} if line.tells else {}
+    if line.said == LEFT_OUT:
         return {"at": at, "left_out": True, **since}
-    app, name, title = said
+    app, name, title = line.said
     return {"at": at, "app": app, "name": name, **({} if title is None else {"title": title}),
             **since}
 

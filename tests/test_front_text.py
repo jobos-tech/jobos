@@ -410,6 +410,19 @@ class Asked(Listener):
                     "studio": None,
                     "laptop": times and [(T0 + since, T0 + until) for since, until in times]})
 
+    def test_a_computer_has_the_times_in_which_somebody_touched_it(self):
+        laptop = self.paired("laptop")
+        self.take(self.log((-4000, NOTES), start=-4000, end=-3700, untouched=[]),
+                  self.log((0, NOTES), untouched=[(100, 300)]), client=laptop)
+        for first, last, times in ((0, P, [(0, 100)]), (9000, 9300, None),
+                                   (-3600, 0, [(-4000, -3700), (0, 100)])):
+            computers = text_search.asked(self.store, "acme", {}, T0 + first, T0 + last,
+                                          T0 + P)["computers"]
+            with self.subTest(first=first):
+                self.assertEqual({one["name"]: one.get("touched") for one in computers}, {
+                    "studio": None,
+                    "laptop": times and [(T0 + since, T0 + until) for since, until in times]})
+
     def test_plain_pictures_around_a_moment_teach_nothing_of_the_desktop(self):
         """Its own lines stand on three of four screens, and a plain one shows none of them. The
         title of a place that is found comes from the time around it as well."""

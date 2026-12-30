@@ -827,10 +827,7 @@ class TheHelperItself(unittest.TestCase):
                            "idle": [idle for _, idle in looks]})
         for one, files in zip(cases, self.logged(played)):
             with self.subTest(one["says"]):
-                self.assertEqual(files, [
-                    (f"w-20260314T{name}.jsonl", noted.moment(last),
-                     [noted.line(at, tuple(shown[what]), *since) for at, what, *since in there])
-                    for name, last, there in one["files"]])
+                self.assertEqual(files, noted.wanted(one))
 
     def test_each_story_has_its_log(self):
         """What the judge hands to it."""

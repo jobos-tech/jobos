@@ -11,10 +11,11 @@ While something was open that is not recorded, the log says so and not what it w
 no application, no name and no title.
 
 Beside its windows a file can say when **nobody touched the computer**: from the last key or mouse
-event before such a time to the next one after it, or to the end of the file. The table `untouched`
-has these times. Which key it was, where the mouse went and how often is nowhere, because the
-computer does not say it. Two files can both have the last minute before the later one was begun,
-and then they say the same of it, so what is kept of a pairing is put together when it is asked for.
+event before such a time to the next one after it, or to the end of the file. The table `touches`
+has these times. It also has the time of every file whose computer says that at all, so that the
+rest of it is known for time in which somebody was there. Which key it was, where the mouse went and
+how often is nowhere, because the computer does not say it. Two files can both have the last minute
+before the later one was begun, so what is kept of a pairing is put together when it is asked for.
 
 A title is a word that stood on the screen, and goes as such a word does. The times without a touch
 go with the windows, always in one transaction:
@@ -76,13 +77,15 @@ CREATE TABLE IF NOT EXISTS front (
     PRIMARY KEY (client, start)
 );
 CREATE INDEX IF NOT EXISTS front_by_start ON front (start);
-CREATE TABLE IF NOT EXISTS untouched (
+CREATE TABLE IF NOT EXISTS touches (
     client TEXT NOT NULL REFERENCES clients(id),
-    start  REAL NOT NULL,   -- when a key or the mouse was touched last before it
-    until  REAL NOT NULL,   -- when one was touched next, or when the file ended that says it
-    PRIMARY KEY (client, start)
+    nobody INTEGER NOT NULL,    -- 1 for a time from the last touch to the next one or to the end of
+                                -- the file, 0 for the time of a file that says when that is so
+    start  REAL NOT NULL,
+    until  REAL NOT NULL,
+    PRIMARY KEY (client, nobody, start)
 );
-CREATE INDEX IF NOT EXISTS untouched_by_start ON untouched (start);
+CREATE INDEX IF NOT EXISTS touches_by_start ON touches (start);
 """
 
 _PUT = ("INSERT INTO front (client, start, until, app, name, title, begun) "
@@ -92,8 +95,8 @@ _THERE = "client = ? AND start > ? AND start < ? AND until > ?"
 """The rows of a pairing that hold a moment of a time. They are looked for from the longest row
 before its beginning on."""
 
-_REST = ("INSERT INTO untouched (client, start, until) VALUES (?, ?, ?) "
-         "ON CONFLICT (client, start) DO UPDATE SET until = MAX(until, excluded.until)")
+_TOUCH = ("INSERT INTO touches (client, nobody, start, until) VALUES (?, ?, ?, ?) "
+          "ON CONFLICT (client, nobody, start) DO UPDATE SET until = MAX(until, excluded.until)")
 
 TITLES = ("SELECT start, client, title FROM front WHERE title IS NOT NULL "
           "AND (start, client) < (?, ?) ORDER BY start DESC, client DESC LIMIT ?")
@@ -104,12 +107,13 @@ class Stretch(NamedTuple):
     """What one file of the log says: from when to when it was written, in seconds since 1970, and
     its windows in the order in which they were noted, each as the moment at which it came, the
     application, its name and the title. The last three are None for one that was left out.
-    `untouched` are the times in which nobody touched the computer, each from when to when."""
+    `untouched` are the times in which nobody touched the computer, each from when to when, and
+    None where the computer does not say it."""
 
     first: float
     last: float
     rows: list[tuple[float, str | None, str | None, str | None]]
-    untouched: Sequence[tuple[float, float]] = ()
+    untouched: Sequence[tuple[float, float]] | None = None
 
 
 def _cleaned(title: str | None, secret: Collection[str]) -> str | None:
@@ -305,10 +309,12 @@ class Front:
             passed = deletion.passed_over(self._store, client)
             for first, last, rows, untouched in taken:
                 past = -math.inf, self._ago(keep_days)
-                for since, until in untouched:
+                said = [] if untouched is None else [
+                    (0, first, last), *((1, since, until) for since, until in untouched)]
+                for nobody, since, until in said:
                     for begins, ends in without(max(since, first - BEFORE), min(until, last),
                                                 [past, *passed(since)]):
-                        db.execute(_REST, (client, begins, ends))
+                        db.execute(_TOUCH, (client, nobody, begins, ends))
                 for begins, ends in without(first, last, [
                         past, *passed(first),
                         *self._begun_later(db, client, first, last)]):
@@ -332,7 +338,7 @@ class Front:
         """Delete every row that is past `keep_days`: its window came longer ago than that many
         days, 0 being no limit. Returns of how many windows."""
         with self._store.transaction() as db:
-            db.execute("DELETE FROM untouched WHERE start < ?", (self._ago(keep_days),))
+            db.execute("DELETE FROM touches WHERE start < ?", (self._ago(keep_days),))
             return db.execute("DELETE FROM front WHERE start < ?",
                               (self._ago(keep_days),)).rowcount
 
@@ -341,12 +347,13 @@ class Front:
         transaction of the caller. A row that reaches out of that time keeps what lies outside.
         Returns how many windows were in front in it."""
         its = client, first - REACH - BEFORE, last, first
-        rests = db.execute(f"SELECT start, until FROM untouched WHERE {_THERE}", its).fetchall()
-        db.execute(f"DELETE FROM untouched WHERE {_THERE}", its)
-        for start, until in rests:
+        rests = db.execute(f"SELECT nobody, start, until FROM touches WHERE {_THERE}",
+                           its).fetchall()
+        db.execute(f"DELETE FROM touches WHERE {_THERE}", its)
+        for nobody, start, until in rests:
             for begins, ends in ((start, first), (last, until)):
                 if begins < ends:
-                    db.execute(_REST, (client, begins, ends))
+                    db.execute(_TOUCH, (client, nobody, begins, ends))
         return self._windows_out(db, client, first, last)
 
     def _windows_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> int:
@@ -385,19 +392,23 @@ class Front:
         return joined(cut(({**dict(row), "left_out": row["app"] is None} for row in rows),
                           start, end), "app", "name", "title")
 
-    def untouched(self, clients: Collection[str], start: float,
-                  end: float) -> list[tuple[float, float]]:
+    def touches(self, clients: Collection[str], start: float, end: float,
+                ) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
         """The times from `start` up to `end` in which nobody touched the computer of these
-        pairings, in their order and cut at both. No two of them touch each other. Of a computer
-        that does not say it there are none."""
-        found: list[tuple[float, float]] = []
-        for since, until in self._rows("start, until", clients, start, end, "untouched", BEFORE):
+        pairings, and those in which somebody did, at least once a minute. Both are in their order
+        and cut at both ends, and no two of one kind meet. Of a computer that does not say it there
+        are none of either."""
+        told: list[tuple[float, float]] = []
+        nobody: list[tuple[float, float]] = []
+        for kind, since, until in self._rows("nobody, start, until", clients, start, end,
+                                             "touches", BEFORE):
+            found = nobody if kind else told
             since, until = max(since, start), min(until, end)
             if found and since <= found[-1][1]:
                 since, before = found.pop()
                 until = max(before, until)
             found.append((since, until))
-        return found
+        return nobody, [part for one in told for part in without(*one, nobody)]
 
     def noted(self, clients: Collection[str], start: float,
               end: float) -> list[tuple[float, float]]:

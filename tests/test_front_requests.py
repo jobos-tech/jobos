@@ -122,6 +122,9 @@ class Untouched(Requests):
                                  (200, {"taken": 1}))
                 self.assertEqual((self.kept(client), self.untouched(0, 900, client)),
                                  ([(0, 300, M)], []))
+                # Only a list says that the computer tells it at all.
+                self.assertEqual(self.untouched(0, 900, client, touched=True),
+                                 [(0, 300)] if isinstance(wrong, list) else [])
                 if isinstance(wrong, list):
                     self.post({**sent((0, MAIL)), "untouched": [*wrong, right]}, token=token)
                     self.assertEqual(self.untouched(0, 900, client), [(20, 130)])

@@ -240,9 +240,10 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     `around` has the pictures of the `AROUND` seconds before the stretch and after it. `windows` are
     those that were in front in the stretch and in the same time around it, and are missing where
     the computer has no log of all that. `untouched` are the times in all that in which nobody
-    touched a key or the mouse, each as a pair of moments, and is missing where there are none or
-    the computer does not say it. Beside the windows `waits` is there and True where recordings of
-    the stretch are still to be read.
+    touched a key or the mouse, and `touched` those in which somebody did, at least once a minute,
+    each as a pair of moments. Either is missing where it has none, and both where the computer
+    does not say it. Beside the windows `waits` is there and True where recordings of the stretch
+    are still to be read.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
     its name was in front. Each computer then has `unnoted` as well, what was recorded and has no
@@ -268,7 +269,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
         pictures: list[dict] = []
         around: list[dict] = []
         windows = store.front.between(pairings, start - AROUND, end + AROUND)
-        untouched = store.front.untouched(pairings, start - AROUND, end + AROUND)
+        untouched, touched = store.front.touches(pairings, start - AROUND, end + AROUND)
         left_out = [window for window in windows if window["left_out"]]
         for picture in _read(store.screen_text, job, pairings, start - AROUND, end + AROUND):
             if picture["to"] > start and picture["from"] < end:
@@ -281,6 +282,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
             "pictures": pictures, "around": around, **({"windows": windows} if windows else {}),
             **({"untouched": untouched} if untouched else {}),
+            **({"touched": touched} if touched else {}),
             **({"waits": True} if windows and held["unread"]
                and _waits(store, job, settings, now, start, end, pairings) else {}),
             "meetings": [meeting for meeting in there if meeting["client"] in pairings],

@@ -234,6 +234,28 @@ class Untouched(front_case.Case):
                   self.log((600, SHEET), start=600, end=900, untouched=[(540, 700)]))
         self.assertEqual(self.untouched(), [(100, 420), (540, 700)])
 
+    def test_in_the_rest_of_its_file_somebody_touched_the_computer(self):
+        """Of a computer that does not say it nobody knows, and there is neither."""
+        for untouched, touched in (([(20.5, 130), (150, 300)], [(0, 20.5), (130, 150)]),
+                                   ([], [(0, 300)]), ([(-60, 300)], []), (None, [])):
+            client = self.paired(f"computer {untouched}")
+            with self.subTest(untouched=untouched):
+                self.take(self.log((0, SHEET), untouched=untouched), client=client)
+                self.assertEqual(self.untouched(0, 900, client, touched=True), touched)
+                self.assertEqual(self.untouched(10, 140, client, touched=True),
+                                 [(max(10, since), min(140, until)) for since, until in touched
+                                  if since < 140])
+
+    def test_what_is_known_later_counts_for_the_last_minute_of_a_file(self):
+        """A file ends, or is sent, before the minute is over after which a computer says it."""
+        self.take(self.log((0, SHEET), end=309, untouched=[]),
+                  self.log((301, SHEET), start=301, end=600, untouched=[(270, 400)]))
+        self.assertEqual(self.untouched(touched=True), [(0, 270), (400, 600)])
+        client = self.paired("laptop")
+        for end, untouched in ((100, []), (200, [(60, 200)])):
+            self.take(self.log((0, SHEET), end=end, untouched=untouched), client=client)
+        self.assertEqual(self.untouched(0, 300, client, touched=True), [(0, 60)])
+
     def test_a_time_begins_no_earlier_than_a_minute_before_its_file_and_ends_with_it(self):
         """What a computer says of more than that is of no file, or it slept."""
         self.take(self.log((600, SHEET), start=600, end=700, untouched=[(0, 800)]))
@@ -428,17 +450,18 @@ class TheRecordsForm(unittest.TestCase):
             ("name", "TEXT", 0), ("title", "TEXT", 0), ("begun", "REAL", 1)])
         self.assertEqual([one[2:5] for one in refers], [("clients", "client", "id")])
         self.assertIn("front_by_start", [name for name, _ in indexes])
-        columns, refers, indexes = beside = self.layout(new, "untouched")
+        columns, refers, indexes = beside = self.layout(new, "touches")
         self.assertEqual([column[1:4] for column in columns], [
-            ("client", "TEXT", 1), ("start", "REAL", 1), ("until", "REAL", 1)])
+            ("client", "TEXT", 1), ("nobody", "INTEGER", 1), ("start", "REAL", 1),
+            ("until", "REAL", 1)])
         self.assertEqual([one[2:5] for one in refers], [("clients", "client", "id")])
-        self.assertIn("untouched_by_start", [name for name, _ in indexes])
+        self.assertIn("touches_by_start", [name for name, _ in indexes])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
                 path = self.of_form(number)
                 Store(path).close()
                 self.assertEqual(self.layout(path), wanted)
-                self.assertEqual(self.layout(path, "untouched"), beside)
+                self.assertEqual(self.layout(path, "touches"), beside)
 
     def test_a_jobos_that_knows_no_log_refuses_the_file(self):
         path = self.path / "new.db"

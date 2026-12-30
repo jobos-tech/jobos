@@ -4,8 +4,8 @@ the judge of the pictures hands to the log.
 `front_log_cases.json` has looks and the files that come of them, for every program that writes such
 a log, in Python or not. A look is made ten times a second in it. Its times are seconds from
 10:15:00 on 14 March 2026 in UTC. `touched` has the moments of the last key or mouse event, and
-where it is missing the system says nothing of them. A line in a file then has a third entry, which
-is since when nobody touched the computer.
+where it is missing the system says nothing of them. A line of such a case with a third entry has
+since when nobody touched the computer. One without that says that somebody does.
 """
 
 import json
@@ -48,14 +48,23 @@ def lines(path):
     return [json.loads(line) for line in path.read_text("ascii").splitlines()]
 
 
-def line(seconds, shown, untouched=None):
-    """What a file has for a window, and since when nobody has touched the computer."""
-    since = {} if untouched is None else {"untouched": moment(untouched)}
+def line(seconds, shown, *since):
+    """What a file has for a window. `since` is since when nobody has touched the computer, None
+    while somebody does, and is missing where the system does not say it."""
+    since = {"untouched": None if one is None else moment(one) for one in since}
     if shown == front_log.LEFT_OUT:
         return {"at": moment(seconds), "left_out": True, **since}
     app, name, title = shown
     return {"at": moment(seconds), "app": app, "name": name,
             **({} if title is None else {"title": title}), **since}
+
+
+def wanted(case):
+    """The files that come of a case: the name of each, when it was last written, and its lines."""
+    shown, tells = {**TABLE["shown"], "left out": front_log.LEFT_OUT}, [None] * ("touched" in case)
+    return [(f"w-20260314T{name}.jsonl", moment(last),
+             [line(at, tuple(shown[what]), *since or tells) for at, what, *since in there])
+            for name, last, there in case["files"]]
 
 
 class Case(unittest.TestCase):
@@ -92,10 +101,7 @@ class TheCases(Case):
                         one = shown[what]
                         self.looks(first, until, one and tuple(one),
                                    touched=case.get("touched", ()))
-                self.assertEqual(self.files(), [
-                    (f"w-20260314T{name}.jsonl", moment(last),
-                     [line(at, tuple(shown[what]), *since) for at, what, *since in there])
-                    for name, last, there in case["files"]])
+                self.assertEqual(self.files(), wanted(case))
 
     def test_no_two_cases_have_one_name(self):
         said = [case["says"] for case in TABLE["cases"]]
@@ -183,14 +189,22 @@ class Untouched(Case):
         for at in range(130):
             self.log.look(moment(at), MAIL, at if at < 90 else None)
         self.log.write()
-        self.assertEqual(self.files()[0][2], [line(0, MAIL), line(60, MAIL, 0), line(90, MAIL)])
+        self.assertEqual(self.files()[0][2],
+                         [line(0, MAIL, None), line(60, MAIL, 0), line(90, MAIL)])
+
+    def test_each_line_says_whether_the_system_says_it(self):
+        """The first look can have no answer yet. No line comes for that alone."""
+        for at in range(20):
+            self.log.look(moment(at), MAIL if at < 10 else COUNT, 0 if at > 5 else None)
+        self.log.write()
+        self.assertEqual(self.files()[0][2], [line(0, MAIL), line(10, COUNT, None)])
 
     def test_nothing_else_of_it_is_written(self):
         """It is a time and no more: not how often somebody touched the computer, nor when they
         did as long as they do."""
         self.looks(0, 300, MAIL, touched=[at / 4 for at in range(1200)])
         self.assertEqual(self.files(), [("w-20260314T101500.jsonl", moment(299.9),
-                                         [line(0, MAIL)])])
+                                         [line(0, MAIL, None)])])
 
 
 class TheJudge(Case):
@@ -249,9 +263,9 @@ class TheJudge(Case):
         self.goes_on(5, self.window(VAULT))
         self.touched = 74
         self.goes_on(5, self.window(VAULT))
-        self.assertEqual(self.noted(), [line(0, MAIL), line(60, MAIL, 0),
+        self.assertEqual(self.noted(), [line(0, MAIL, None), line(60, MAIL, 0),
                                         line(70, front_log.LEFT_OUT, 0),
-                                        line(74, front_log.LEFT_OUT)])
+                                        line(74, front_log.LEFT_OUT, None)])
 
     def test_a_system_that_does_not_say_it_costs_no_window(self):
         for touched in (None, OSError("nobody answers"), ValueError("no number")):

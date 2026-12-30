@@ -141,7 +141,7 @@ REMOVED = {
              "message of the colleague, and that of a promise is closed with its statement, whose "
              "words it has nowhere else",
     "front": "which windows were in front in the time of the removed recordings goes with them",
-    "untouched": "when nobody touched the computer goes with the windows of that time",
+    "touches": "when nobody touched the computer goes with the windows of that time",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 

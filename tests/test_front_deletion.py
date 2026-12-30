@@ -25,7 +25,8 @@ DAY = 24 * 3600
 def as_sent(stretch: Stretch) -> dict:
     """A stretch as a request has it."""
     return {"from": stretch.first, "to": stretch.last, "rows": [list(row) for row in stretch.rows],
-            "untouched": [list(time) for time in stretch.untouched]}
+            **({} if stretch.untouched is None else
+               {"untouched": [list(time) for time in stretch.untouched]})}
 
 
 class Case(front_case.Case):
@@ -542,7 +543,8 @@ class TheDays(Case):
 
 class NobodyTouchedIt:
     """Every way once more with a log by which nobody touched the computer for as long as a window
-    was in front of it. Those times go with the windows and stay with them, to the second."""
+    was in front of it. Those times go with the windows and stay with them, to the second, and so
+    does what the records have of files that say it at all."""
 
     def log(self, *rows, **more) -> Stretch:
         made = super().log(*rows, **more)
@@ -555,7 +557,14 @@ class NobodyTouchedIt:
                 times[-1] = times[-1][0], end
             else:
                 times.append((start, end))
-        self.assertEqual(self.untouched(-1e9, 1e9, client or self.client), times)
+        for nobody in (0, 1):
+            said = []
+            for start, end in self.store._all(
+                    "SELECT start - ?, until - ? FROM touches WHERE client = ? AND nobody = ? "
+                    "ORDER BY start", (T0, T0, (client or self.client).id, nobody)):
+                said = [*said[:-1], (said[-1][0], end)] if said and said[-1][1] >= start else [
+                    *said, (start, end)]
+            self.assertEqual(said, times)
         return found
 
 

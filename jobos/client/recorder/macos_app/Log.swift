@@ -75,9 +75,9 @@ final class WindowLog {
     /// Two looks that are a second apart are so only to some milliseconds.
     static let inexact = 0.05
 
-    /// What a line says before it is written: its moment, what is in front, and since when nobody
-    /// has touched the Mac, nil while somebody does.
-    private typealias Line = (at: Double, said: Shown, untouched: Double?)
+    /// What a line says before it is written: its moment, what is in front, whether it is known for
+    /// how long nobody has touched the Mac, and since when that is, nil while somebody does.
+    private typealias Line = (at: Double, said: Shown, tells: Bool, untouched: Double?)
 
     private final class File {
         var first: Double, last: Double         // the first line's moment and the last look's
@@ -107,7 +107,8 @@ final class WindowLog {
     private var said: Shown?                // what the last line says
     private var coming: Shown?              // what is in front and in no line yet
     private var since = 0.0                 // and since when
-    private var untouched: Double?          // since when nobody has touched the Mac
+    private var tells = false               // whether the last look had how long nobody has
+    private var untouched: Double?          // touched the Mac, and since when that is
 
     /// `wall` is the clock of the lines, in seconds since 1970.
     init(_ directory: String, _ wall: @escaping () -> Double = { Date().timeIntervalSince1970 }) {
@@ -170,6 +171,7 @@ final class WindowLog {
     /// Take for how long nobody has touched the Mac. The answer says whether a time begins or ends
     /// by that of which the log is to say so.
     private func turns(_ at: Double, _ idle: Double?) -> Bool {
+        tells = idle != nil
         let begun = idle.flatMap { $0 >= WindowLog.untouchedSeconds ? at - $0 : nil }
         if (begun == nil) == (untouched == nil) { return false }
         untouched = begun
@@ -182,7 +184,7 @@ final class WindowLog {
             file = open
             unfinished.append(open)
         }
-        open.lines.append((at, said, untouched))
+        open.lines.append((at, said, tells, untouched))
     }
 
     /// No window that was in front until now is known to be so any longer.
@@ -262,9 +264,12 @@ final class WindowLog {
             fields["name"] = line.said.name
             fields["title"] = line.said.title       // no key where it is nil
         }
-        if let untouched = line.untouched {
-            // What was longer ago, the file before this one has said.
-            fields["untouched"] = tenths(max(untouched, first - WindowLog.untouchedSeconds))
+        if line.tells {
+            // What was longer ago, the file before this one has said. It is null while somebody
+            // touches the Mac.
+            fields["untouched"] = line.untouched.map {
+                tenths(max($0, first - WindowLog.untouchedSeconds))
+            } ?? NSNull()
         }
         let data = try! JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
         return Data(String(decoding: data, as: UTF8.self).utf16.map {

@@ -135,6 +135,13 @@ class TheWay(Case):
                 [T0 + 40.0, None, None, None]],
              "untouched": [[T0 - 50.0, T0 + 30.0], [T0 + 41.5, T0 + 120.5]]}]})
 
+    def test_a_computer_that_was_touched_all_the_time_says_that_there_are_none(self):
+        """Of one that says nothing of it nothing is said."""
+        self.log(T0, MAIL, {**COUNT, "untouched": None})
+        self.log(T0 + 300, MAIL, COUNT)
+        self.loop().step()
+        self.assertEqual([one.get("untouched") for one in self.server.stretches_kept], [[], None])
+
     def test_it_goes_with_the_report_of_each_minute_and_after_the_recordings(self):
         loop = self.loop(report_every=60.0)
         for start in (T0, T0 + 300):

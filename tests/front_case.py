@@ -18,12 +18,13 @@ class Log:
 
     began = T0
 
-    def log(self, *rows, start: float = 0, end: float = 300, untouched=()) -> Stretch:
+    def log(self, *rows, start: float = 0, end: float = 300, untouched=None) -> Stretch:
         """A stretch of a log from `start` to `end`, with a window from each moment on. The moment
-        stands before its window. `untouched` are the times in which nobody touched the computer.
-        """
+        stands before its window. `untouched` are the times in which nobody touched the computer,
+        None where it does not say it."""
         return Stretch(self.began + start, self.began + end,
                        [(self.began + at, *window) for at, window in rows],
+                       None if untouched is None else
                        [(self.began + since, self.began + until) for since, until in untouched])
 
     def take(self, *stretches: Stretch, client=None) -> None:
@@ -47,11 +48,12 @@ class Log:
                 for row in self.store._all("SELECT * FROM front WHERE client = ? ORDER BY start",
                                            ((client or self.client).id,))]
 
-
-    def untouched(self, first: float = -86400, last: float = 86400, *clients) -> list[tuple]:
-        """The times that the records give in which nobody touched a computer."""
-        given = self.store.front.untouched([one.id for one in clients or (self.client,)],
-                                           self.began + first, self.began + last)
+    def untouched(self, first: float = -86400, last: float = 86400, *clients,
+                  touched=False) -> list[tuple]:
+        """The times that the records give in which nobody touched a computer, or `touched` for
+        those in which somebody did."""
+        given = self.store.front.touches([one.id for one in clients or (self.client,)],
+                                         self.began + first, self.began + last)[touched]
         return [(since - self.began, until - self.began) for since, until in given]
 
 
