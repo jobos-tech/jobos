@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import autostart, files, own_files
-from jobos.client import icon, pairing, watch
+from jobos.client import icon, icon_windows, pairing, watch
 from jobos.client.reader import run as reader
 from tests import icon_case as case
 from tests.icon_case import NOW
@@ -30,15 +30,22 @@ class Case(case.Computer):
         super().setUp()
         reader.switch_on(self.dirs, ["User Name"])
         self.word = None        # of the watch
+        self.locked = False     # the screen
+        self.filled = False     # the screen of Windows, by a film or a presentation
         self.face = Shows()
         for change in (mock.patch.object(icon, "time", Clock(
                            monotonic=lambda: self.face.now, time=self.moment)),
-                       mock.patch.object(icon, "_locked", lambda: False),
+                       mock.patch.object(icon, "_locked", lambda: self.locked),
+                       mock.patch.object(icon_windows, "shows_words", self.shows_words),
                        mock.patch.object(icon, "_menu", Menu),
                        mock.patch.object(autostart, "_system", lambda: self.of),
                        mock.patch.object(watch.Watch, "look", lambda *look: self.word)):
             self.enterContext(change)
         self.icon = icon.Icon(self.dirs, self.face)
+
+    def shows_words(self):
+        self.assertEqual(self.of, "win32", "no other system is asked")
+        return not self.filled
 
     def moment(self):
         return NOW + self.face.now - 1000
@@ -114,6 +121,70 @@ class ANotice(Case):
         self.assertGreater(len(title), 55)
 
 
+class WhatWaits(Case):
+    """The server names a reply once. A notification that comes while nobody is there is gone by the
+    time they are back, and Windows shows none at all then."""
+
+    def test_what_becomes_ready_while_nobody_would_see_it_is_one_notice_later(self):
+        for number, (self.of, what, hides, shows) in enumerate((
+                ("linux", "locked", True, False), ("win32", "locked", True, False),
+                ("darwin", "locked", True, False), ("linux", "age", 600.0, 599.0),
+                ("win32", "filled", True, False))):
+            with self.subTest(self.of, what=what):
+                self.face.notifications = "allowed"
+                whose = self.face if what == "age" else self
+                first = 10 * number
+                setattr(whose, what, hides)
+                self.plan_says(first)
+                self.assertEqual(self.said(), [])
+                self.plan_says(first + 1)
+                self.assertEqual(self.said(), [])
+                self.plan_says()
+                self.assertEqual(self.said(), [])
+                setattr(whose, what, shows)
+                self.plan_says()
+                self.assertEqual(self.said(watch.LOOK_SECONDS), [
+                    ("acme: 2 replies are ready", f"Tasks {first} and {first + 1}")])
+                self.assertEqual(self.said(), [])
+
+    def test_an_icon_that_starts_anew_says_what_still_waits(self):
+        self.locked = True
+        self.plan_says(12)
+        self.said()
+        self.icon = icon.Icon(self.dirs, self.face)
+        self.assertEqual(self.said(), [])
+        self.locked = False
+        self.plan_says(13)
+        self.assertEqual(self.said(), [("acme: 2 replies are ready", "Tasks 12 and 13")])
+        self.icon = icon.Icon(self.dirs, self.face)
+        self.assertEqual(self.said(), [])
+
+    def test_it_waits_as_well_until_the_number_of_the_tasks_counts(self):
+        """Behind a night the last plan is an old one, until the reader has asked for another."""
+        self.locked = True
+        self.plan_says(12)
+        self.said()
+        self.locked = False
+        self.plan_says(ago=601)
+        self.assertEqual(self.said(), [])
+        self.plan_says(front=0)
+        self.assertEqual(self.said(), [], "nothing is theirs to do")
+        self.plan_says()
+        reader.switch_off(self.dirs)
+        self.assertEqual(self.said(), [])
+        reader.switch_on(self.dirs, ["User Name"])
+        self.assertEqual(self.said(), [(READY, "Task 12")])
+
+    def test_a_night_of_waiting_writes_nothing(self):
+        self.locked = True
+        self.plan_says(12)
+        with mock.patch.object(icon.files, "write_json", wraps=files.write_json) as writes:
+            self.said(3600)
+        of_the_replies = [call for call in writes.call_args_list
+                          if call.args[0].name == icon.SAID]
+        self.assertEqual(len(of_the_replies), 1)
+
+
 class ThePage(Case):
     def test_the_guide_has_the_words_of_the_notices(self):
         text = (Path(__file__).resolve().parent.parent / "docs" / "icon.md").read_text("utf-8")
@@ -164,7 +235,12 @@ class WhatItKeeps(Case):
         self.said()
         self.plan_says(14)
         self.said()
-        self.assertEqual(self.kept(), {"client": "c_0123456789ab", "tasks": [12, 13, 14]})
+        self.assertEqual(self.kept(), {"client": "c_0123456789ab", "tasks": [12, 13, 14],
+                                       "waits": []})
+        self.locked = True
+        self.plan_says(15)
+        self.said()
+        self.assertEqual((self.kept()["tasks"], self.kept()["waits"]), ([12, 13, 14, 15], [15]))
 
     def test_a_plan_with_very_many_is_said_once_as_well(self):
         """As the first one after a month without a reader can be."""
@@ -193,7 +269,9 @@ class WhatItKeeps(Case):
     def test_a_file_that_is_damaged_counts_as_none(self):
         path = files.private_dir(self.dirs.state / "front") / icon.SAID
         for text in ("", "[]", "{", '{"client": "c_0123456789ab"}',
-                     '{"client": "c_0123456789ab", "tasks": 12}'):
+                     '{"client": "c_0123456789ab", "tasks": 12, "waits": []}',
+                     '{"client": "c_0123456789ab", "tasks": [12], "waits": 12}',
+                     '{"client": "c_0123456789ab", "tasks": [12]}'):
             with self.subTest(text), self.assertNoLogs("jobos.icon"):
                 path.write_text(text, encoding="utf-8")
                 self.icon = icon.Icon(self.dirs, self.face)

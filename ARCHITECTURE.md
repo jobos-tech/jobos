@@ -398,6 +398,14 @@ and `Event`, and the face answers all four. GNOME has no place for such icons wi
 The icon's process runs there all the same, for its notifications, and says in `front/icon.json`
 that there is no place. Without `gi` there would be neither, so no entry is made.
 
+How many tasks are the person's, and to which of them a reply is ready, the icon has from the reader
+of the chats, because it asks no server. The server says both with the plan that the reader asks for
+each minute, and the reader keeps them in `reader-status.json`. For ten minutes after a plan its
+number counts. The server names each reply once, and a notification that nobody sees is lost on most
+systems. So the icon notes in `front/replies.json` what was named to it and what of that still
+waits, and gives one notification for all that waits while somebody is at the computer and, on
+Windows, while no program fills the screen.
+
 GNOME tells how old the last key is, and on X11 the X server does. The X server of a login on
 Wayland hears the keys of its own windows alone, so it is not asked there. Where nobody tells it,
 the person counts as being there for as long as the screen is not locked.
@@ -409,8 +417,11 @@ manager for it when they need it.
 
 `icon_menu.py` has every word of the menu and does what a click says, and a face only draws it. When
 its menu is about to be seen, the face asks for a new line and waits half a second for it at most,
-so the menu is right at that moment. A click that takes longer than writing a file starts a program
-of its own, in a session of its own, which goes on when the icon ends.
+so the menu is right at that moment. From then on the number of the tasks stands still until
+something is chosen, and for ten minutes at most, because the panels of Linux draw an open menu anew
+where an item has changed and no face can say when a menu was closed. A click that takes longer than
+writing a file starts a program of its own, in a session of its own, which goes on when the icon
+ends.
 
 A system has the role once it has a face (`icon._FACES`). Until then no entry is made, and no
 command and no sentence speaks of an icon. The entry comes and goes with the recorder's, and `jobos
