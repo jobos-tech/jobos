@@ -29,7 +29,7 @@ import threading
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable, Iterator
+from typing import Callable, Iterable, Iterator
 
 from . import tools, words
 from .clock import Clock
@@ -634,6 +634,9 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
             # now has to do. The answer has it too, but for a run from which no name is taken.
             found = json.loads(server.about_job("work", handed_on=writer != "unattended", day=day))
             listing = _listing(found, clock, _to_name(found, writer))
+        _apart(entries, lambda begins: [
+            minute for _, first, until in listing.times.get(begins, ())
+            for minute in range(first, until, 60)])
         corrected, wrong = _corrected(server, writer, corrections)
         answers, names = {}, {}         # what became of an entry, and what is sent, by its place
         for place, one in enumerate(entries):
@@ -723,7 +726,22 @@ def _read(args: dict) -> tuple[list[dict], list[dict]]:
                 wrong.append(f"Entry {place} of `{name}`: {no}")
     if wrong:
         raise No(" ".join([NOT_READ, *wrong]))
+    _apart(read["work"], lambda begins: [begins])
     return read["work"], read["correct"]
+
+
+def _apart(entries: list[dict], parts: Callable[[str], Iterable]) -> None:
+    """Refuse a call in which two entries have the same time: one of them would be done and undone
+    by the other, and both told as done. `parts` gives what the stretch that begins at a time
+    consists of: its minutes, or that time alone while nothing is known of the day."""
+    taken, both = {}, []
+    for place, one in enumerate(entries, 1):
+        for begins in dict.fromkeys(one["stretches"]):
+            others = {taken.setdefault(part, place) for part in parts(begins)} - {place}
+            both += [f"Entries {other} and {place} of `work` both have the time from {begins}, and "
+                     "a stretch belongs into one of them." for other in sorted(others)]
+    if both:
+        raise No(" ".join([NOT_READ, *both]))
 
 
 def _to_give(one: dict) -> dict:

@@ -119,8 +119,9 @@ class ADay(Case):
     def test_an_answer_with_very_many_refusals_has_a_bound(self):
         """The list gives way: what was refused has to be sent again."""
         self.with_names_of_a_day()
-        said = self.said("jobos_name_work", day="2026-03-10",
-                         work=[{"stretches": ["09:00"], "piece": 14}] * 70)
+        said = self.said("jobos_name_work", day="2026-03-10", work=[
+            {"stretches": [f"0{number // 60}:{number % 60:02}"], "piece": 14}
+            for number in range(70)])
         self.assertLessEqual(len(said), 17_000)
         self.assertGreater(len(said), 16_000)
         answer = json.loads(said)
@@ -322,6 +323,43 @@ class WrongForms(Case):
                 self.assertEqual(self.has("10:09"), {"10:09": (None, "chat")})
                 self.assertEqual({row["id"]: row["counts"] for row in self.held("work")}[14], 0)
 
+    TWICE = ("Entries {} and {} of `work` both have the time from {}, and a stretch belongs into "
+             "one of them.")
+
+    def test_a_stretch_that_two_entries_name(self):
+        one, other = {"stretches": ["09:02"], "piece": 14}, {"stretches": ["11:00", "09:02"]}
+        self.refused(self.TWICE.format(1, 3, "09:02"), work=[
+            one, {"stretches": ["10:09", "10:09"], "piece": 14}, other | {"piece": 9}])
+        for more in ({"out": True}, {"title": "Another"}, {"piece": 14}):
+            self.refused(self.TWICE.format(1, 2, "09:02"), work=[one, other | more])
+        self.refused(self.TWICE.format(1, 2, "09:02"), self.TWICE.format(2, 3, "11:00"),
+                     self.TWICE.format(1, 3, "09:02"), work=[one, other, other])
+
+    def test_two_stretches_that_have_the_same_minutes(self):
+        """What two stretches were before is one of them by now, and can still be called by either
+        time. Nothing of the call is done, not even what stands first in it."""
+        self.work()
+        self.name({"stretches": ["09:02", "10:09"], "piece": 14})
+        before = self.records()
+        self.asked()
+        answer = self.unchanged(self.name(
+            {"stretches": ["09:02"], "piece": 9}, {"stretches": ["10:09"], "out": True},
+            correct=[{"piece": 14, "title": "Rules"}]), before)
+        self.assertEqual(answer["error"], f"{work.NOT_READ} {self.TWICE.format(1, 2, '10:09')}")
+        self.assertEqual(self.asked(), [])
+
+    def test_two_stretches_of_a_day_that_was_not_listed(self):
+        """The day is asked for, and then nothing is changed."""
+        self.timed(14, "09:02 09:48", "09:56 10:25", writer="chat")
+        before = self.records()
+        with mock.patch.object(work, "_listing", return_value=work.Listing("2026-03-10", {
+                "09:02": [[DESK, at("09:02"), at("10:25")]],
+                "10:09": [[DESK, at("10:09"), at("10:25")]]}, [], {})):
+            answer = self.unchanged(self.name({"stretches": ["09:02"], "piece": 9},
+                                              {"stretches": ["10:09"], "piece": 9}), before)
+        self.assertEqual(answer["error"], f"{work.NOT_READ} {self.TWICE.format(1, 2, '10:09')}")
+        self.assertEqual([(method, what) for method, what, _ in self.asked()], [("GET", "work")])
+
     def test_a_correction_that_changes_nothing(self):
         for one in (None, "14", [], {}, {"piece": 14}, {"piece": 14, "title": ""},
                     {"title": "Rules"}, {"piece": 0, "title": "Rules"},
@@ -406,13 +444,6 @@ class Refusals(Case):
         self.assertEqual(self.why({"stretches": ["11:00"], "piece": 14}), [
             "Nothing is recorded from 11:00 to 11:10, or it was deleted since. JobOS counts only "
             "what was recorded."])
-
-    def test_a_stretch_that_two_entries_name(self):
-        answer = self.name({"stretches": ["09:02"], "piece": 14}, {"stretches": ["09:02"],
-                                                                   "piece": 9})
-        self.assertEqual((answer["named"], [one["why"] for one in answer["refused"]]), (
-            [{"piece": 14}], ["The time from 09:02 has a name by now: 14, `Booking rules for "
-                              "returns`. Leave it out."]))
 
     def test_more_new_pieces_than_a_day_can_have(self):
         with mock.patch.object(work_names, "NEW", 1):
@@ -528,7 +559,7 @@ class ThePass(Case):
         before = self.records()
         nothing = "The daily pass gives names to time that has none, and changes nothing."
         answer = self.unchanged(self.name(
-            {"stretches": ["09:02"], "piece": 9}, {"stretches": ["09:02"], "out": True},
+            {"stretches": ["09:02"], "piece": 9}, {"stretches": ["13:45"], "out": True},
             {"stretches": ["10:25"], "piece": 9}, run=PASS,
             correct=[{"piece": 14, "title": "Rules"}, {"piece": 14, "into": 9},
                      {"piece": 14, "no_work": True}]), before)
@@ -674,7 +705,7 @@ class InAChat(Case):
 class WhatThePersonDid(Case):
     def test_no_agent_changes_it(self):
         """Neither in a chat nor over MCP, and the answer says how the person can."""
-        self.timed(14, "09:02 09:48", "09:56 10:09", writer="person")
+        self.timed(14, "09:02 09:48", "09:56 10:09", "14:10 15:05", writer="person")
         self.timed(None, "16:12 16:30", writer="person")
         self.sentence(14, "Read the rules.", "09:02 09:48", writer="person")
         self.piece("Shelves", "11:00 11:40", id=20, writer="person", counted="person", counts=0)
@@ -687,12 +718,12 @@ class WhatThePersonDid(Case):
                                                               {"writer": writer}):
                 answer = self.unchanged(self.as_writer(
                     writer, {"stretches": ["09:02"], "piece": 9},
-                    {"stretches": ["09:02"], "out": True}, {"stretches": ["16:12"], "piece": 9},
+                    {"stretches": ["14:10"], "out": True}, {"stretches": ["16:12"], "piece": 9},
                     {"stretches": ["11:00"], "title": "Another"}, persons, correct=[
                         {"piece": 20, "title": "Another"}, {"piece": 20, "no_work": False},
                         {"piece": 21, "into": 14}]), before)
                 self.assertEqual([one["why"] for one in answer["refused"]], [
-                    PERSONS.format("the time from 09:02"), PERSONS.format("the time from 09:02"),
+                    PERSONS.format("the time from 09:02"), PERSONS.format("the time from 14:10"),
                     PERSONS.format("the time from 16:12"), PERSONS.format("the time from 11:00"),
                     PERSONS.format("the sentence of piece 14 for this day")
                     + " Without `sentence` the time is taken.",
