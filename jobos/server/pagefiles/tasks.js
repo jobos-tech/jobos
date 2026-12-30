@@ -117,6 +117,10 @@ const GAP = "\\[\\s*[.\\u2026]+\\s*\\]";
 const LAST = 3;
 const CUT = 200;
 
+/* For how many seconds after its last question for work an agent counts as one that asks. It does
+   so several times a minute (`jobos.server.looks`). */
+const ASKED = 120;
+
 /* The errors of a delivery that read nothing through nobody's fault: another program had
    the browser, or the person was looking at the reader's tab. */
 const NO_FAULT = ["busy", "shown"];
@@ -149,6 +153,11 @@ const heads = {};
    server has answered. */
 let shown = [];
 let whole = null;
+
+/* What the server said last of the looks that an agent takes at the chats by itself: how many of
+   the day are used of how many, and when an agent last asked for work, or null where none ever
+   has. Then the view says nothing of all that. */
+let looks = { asked_at: null };
 
 /* What is set aside: how many tasks for each reason, and these tasks themselves where the person
    has them shown (`asked`), else null. `toggle` is the button that shows and
@@ -222,6 +231,7 @@ function emptied() {
   listed = {};
   shown = [];
   whole = null;
+  looks = { asked_at: null };
   aside = { many: {}, asked: false, tasks: null };
   counted();
   empty(byId("aside-tasks"));
@@ -301,6 +311,7 @@ async function heard(found) {
     return;
   }
   shown = found.tasks;
+  looks = found.looks;
   /* The person may have hidden them while the answer was under way. */
   aside.many = (wanted ? answers[2] : found).aside;
   aside.tasks = wanted && aside.asked ? answers[2].tasks : null;
@@ -380,12 +391,21 @@ function counted() {
 
 /* The list */
 
-/* The headings in their order. Where no task is with an agent and none has a reply, no agent works
-   on this list. The new ones are the person's as well then, and stand first. */
+/* Whether an agent asks for work, or null where none ever has. */
+function asking() {
+  return looks.asked_at === null ? null : Date.now() / 1000 - looks.asked_at <= ASKED;
+}
+
+/* The headings in their order. Where no agent looks at the new ones by itself they are the
+   person's as well, and stand first. For somebody whose agent has never done so it does work on
+   this list if a task is with it or has a reply. */
 function headings() {
-  return shown.some(function (task) {
+  const asks = asking();
+  const works = asks !== null ? asks : shown.some(function (task) {
     return task.state === "working" || task.state === "ready";
-  }) ? HEADINGS : [NEW].concat(HEADINGS.filter(function (heading) { return heading !== NEW; }));
+  });
+  return works ? HEADINGS
+    : [NEW].concat(HEADINGS.filter(function (heading) { return heading !== NEW; }));
 }
 
 /* Which of two tasks of the person comes first: the one that is due on the earlier day, and of one

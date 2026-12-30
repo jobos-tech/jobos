@@ -162,7 +162,10 @@ def _tasks(args: argparse.Namespace) -> int:
         by = clock.of(store, args.job)
         found = store.tasks.tasks(args.job, state)
         aside = store.tasks.aside(args.job)
-    groups = _grouped(found, state, str(by.date(time.time())))
+        now = time.time()
+        looks = store.looks.today(args.job, now)
+        asks = None if looks["asked_at"] is None else store.looks.asks(args.job, now)
+    groups = _grouped(found, state, str(by.date(now)), asks)
     if args.json:
         print(json.dumps([task for _, tasks in groups for task in tasks], indent=2))
         return 0
@@ -192,12 +195,14 @@ def _tasks(args: argparse.Namespace) -> int:
     return 0
 
 
-def _grouped(found: list[dict], state: str, today: str) -> list[tuple[str, list[dict]]]:
+def _grouped(found: list[dict], state: str, today: str,
+             asks: bool | None) -> list[tuple[str, list[dict]]]:
     """The tasks of a list under the headings that have any: `[(heading, tasks), ...]`.
 
     What is set aside stands under its reasons, and everything else under whose it is, the
-    person's first. Where no task is with an agent and none has a reply, nobody else works on
-    the list. The new ones are the person's as well then, and stand before the rest.
+    person's first. `asks` is whether an agent asks for work. Where none does, nobody else looks
+    at the new ones by itself: they are the person's as well, and stand before the rest. Where none
+    ever has (None), an agent works on the list if a task is with it or has a reply.
 
     The records give the newest first, and so does each heading but the person's own. There the
     order is by the day by which a task is due, and of one day by who has waited longest. Somebody
@@ -211,7 +216,9 @@ def _grouped(found: list[dict], state: str, today: str) -> list[tuple[str, list[
         groups = [(says, [task for task in found if task["state"] in states])
                   for says, states in HEADINGS]
         groups[0][1].sort(key=lambda task: (task["by"] or today, task["filed"], task["id"]))
-        if not any(task["state"] in ("ready", "working") for task in found):
+        works = asks if asks is not None else any(
+            task["state"] in ("ready", "working") for task in found)
+        if not works:
             groups.sort(key=lambda group: group[0] != "New")
     return [group for group in groups if group[1]]
 

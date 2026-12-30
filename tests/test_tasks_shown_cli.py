@@ -123,6 +123,19 @@ class Headed(Shown):
         self.assertEqual(self.printed("tasks", "acme", "--state", "closed"), (
             f"Closed\n   {taken}  closed  Ben Sample  Ada Example  {MOVES}  it is done\n"))
 
+    def test_where_an_agent_looks_by_itself_the_new_ones_stand_first_once_it_asks_no_more(self):
+        """A reply that is ready says nothing of it: the person can have asked for it in a chat."""
+        taken, new = self.filed(5), self.filed(6)
+        self.put(taken, "yours", to_do="Send it.")
+        yours, news = ["Yours", taken], ["New", new]
+        self.store.looks.next("acme", False, self.clock.now)
+        for seconds, expected in ((120, [yours, news]), (1, [news, yours])):
+            self.clock.now += seconds
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.heads(), expected)
+        self.kept.draft("acme", taken, "It is attached.")
+        self.assertEqual(self.heads(), [news, yours])
+
     def test_what_is_long_moves_the_rest_of_its_line_alone(self):
         long = self.filed(5, chat=OTHER_CHAT, title="A" * 41)
         short = self.filed(6, "And the other one?")
