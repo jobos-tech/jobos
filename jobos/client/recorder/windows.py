@@ -94,6 +94,10 @@ ALONE = ("Windows gives no picture of all your screens together, so your main sc
          "alone.")
 """What the status says meanwhile."""
 
+ASKED = ("Windows shows a question of its own, and no picture of your screens is recorded until it "
+         "is answered.")
+"""What the status says while another desktop is in front (`another_desktop`)."""
+
 ENCODERS = {
     "h264_qsv": ("-c:v", "h264_qsv", "-global_quality", "{crf}", "-bf", "0", "-forced_idr", "1"),
     "h264_nvenc": ("-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "{crf}", "-bf", "0",
@@ -157,6 +161,21 @@ def session_state() -> tuple[bool, bool]:
         free(buffer)
     # The state WTSActive is 0, and so is the flag WTS_SESSIONSTATE_LOCK.
     return True, state != 0 or flags == 0
+
+
+def another_desktop() -> bool:
+    """Whether Windows has another desktop in front than the one of the person's programs, as while
+    it asks for an administrator's approval. No program of the person gets a picture then, whichever
+    way it reads the screen. The lock screen is such a desktop too (`session_state`).
+
+    Only a refusal counts. A program without a screen gets another error, and a recorder that took
+    that for a question would wait for its end for ever."""
+    desktop = function("user32", "OpenInputDesktop", c_void_p, c_uint32, c_int, c_uint32)(
+        0, 0, 0x0001)           # DESKTOP_READOBJECTS
+    if desktop:
+        function("user32", "CloseDesktop", c_int, c_void_p)(desktop)
+        return False
+    return last_error() == 5    # ERROR_ACCESS_DENIED
 
 
 def mode_of(device: str | None) -> tuple[int, int, int, int, int]:
@@ -382,6 +401,9 @@ class Capture(shared.Capture):
         self.refused: list[Monitor] = []
         self.again_at = 0.0
         self.misses = self.failures = 0
+        # Whether another desktop is in front, and whether one has been since the picture's feeder
+        # was started.
+        self.asking = self.asked = False
         self.closed = threading.Event()
         self.users = calls.Handed.of_recorder(cfg["state_dir"])
         self.claim()
@@ -466,6 +488,9 @@ class Capture(shared.Capture):
             self.screens, self.error = self.screens[:1], self.error or ALONE
         if not self.screens:
             return "no_session"
+        self.asking = another_desktop()
+        if self.asking:
+            self.asked, self.error = True, ASKED
         if self.video.feeder and self.others():
             # A screen has come or gone, or the person has chosen anew. The next feeder begins in
             # this pass.
@@ -547,7 +572,7 @@ class Capture(shared.Capture):
         # The first feeder of a run that reads the main screen alone is told that it is the first,
         # and gives up at once where its grabbing program cannot begin (`feeder_exit`). Every later
         # one is patient. The same holds for the first one that reads several screens in one way.
-        self.given = self.screens
+        self.given, self.asked = self.screens, self.asking
         front, ffmpeg = os.path.join(self.cfg["state_dir"], "front"), self.cfg["ffmpeg"]
         if len(self.screens) > 1:
             trying = self.screens, self.way()
@@ -574,10 +599,20 @@ class Capture(shared.Capture):
         screen alone, only the first feeder of a run ends in the first of these ways. Several
         screens are read the other way too, and where that fails the main one goes on alone. A
         feeder of theirs also ends in that way later, once one of them has been out of reach for
-        a while. An encoder of the graphics chip that failed within 20 seconds of its start three
-        times in a row gives way to x264 for the rest of the run.
+        a while. A feeder during whose time another desktop was in front (`another_desktop`) counts
+        for none of this, and the next one reads the same screens in the same way.
+
+        An encoder of the graphics chip that failed within 20 seconds of its start three times in a
+        row gives way to x264 for the rest of the run.
         """
         if writer != "video":
+            return
+        if code in (NO_PICTURE, CANNOT_GRAB) and self.asked:
+            # It could not have a picture. What a first feeder was to find out, the next one is to.
+            if code == CANNOT_GRAB and len(self.given) > 1:
+                self.tried = self.tried[0], ""
+            elif code == CANNOT_GRAB:
+                self.fed = False
             return
         if code in (NO_PICTURE, CANNOT_GRAB):
             self.misses += 1
