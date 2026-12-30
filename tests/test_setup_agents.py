@@ -1,5 +1,5 @@
 """The agents of this computer in `jobos setup`: which are offered the recordings, what becomes of
-the answer, and what is offered where there is none.
+the answer, what is offered where there is none, and what the person can ask at the end.
 
 The computer is the one of `tests/test_setup.py`, with a home of its own for the settings of the
 agents. The agents are those of `tests/connect_support.py`: settings as their programs write them,
@@ -22,6 +22,7 @@ from tests import connect_support, test_setup
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
 INSTALLS = setup.Setup.hermes_installed     # how one is offered where there is none, unreplaced
+WAITS = setup.Setup.first_recording         # and the wait for the first recording
 SHOWN = "The first recording is shown here."
 PROVIDER = "What it reads goes to its provider."
 
@@ -37,6 +38,12 @@ class Case(test_setup.Computer):
             directory.mkdir()
         self.fake.write_text(connect_support.FAKE, encoding="utf-8")
         self.of, self.commands = "linux", set()     # the system as `jobos connect` sees it
+        self.shown = None       # when the first recording began, where a picture of it was shown
+
+        def first_recording(flow):
+            print(SHOWN)
+            flow.shown = self.shown
+
         for patch in (
                 mock.patch.dict(os.environ, {
                     "HOME": str(self.account), "USERPROFILE": str(self.account),
@@ -46,7 +53,7 @@ class Case(test_setup.Computer):
                 mock.patch.object(setup.Setup, "hermes_installed", INSTALLS),
                 mock.patch.object(connect, "program", self.program),
                 mock.patch.object(connect, "_system", lambda: self.of),
-                mock.patch.object(setup.Setup, "first_recording", lambda flow: print(SHOWN))):
+                mock.patch.object(setup.Setup, "first_recording", first_recording)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME",
@@ -355,6 +362,86 @@ class WhereThereIsNone(Case):
         self.assertIn(f"\n    {line}\n", out)
         self.assertIn("\nThis does it for Claude Code, Codex, Cursor (Grok Build), VS Code or "
                       "Gemini CLI: jobos connect acme-ltd\n", out)
+
+
+class WhatToAsk(WhereThereIsNone):
+    """The last lines, where an agent has the recordings by then."""
+
+    HOUR, CALL = "  What did I do in the last hour?\n", "  What was said in my last call?\n"
+
+    def screen(self, at):
+        return f"  What stood on my screen at {at}?\n"
+
+    def test_three_questions_are_the_last_lines_where_one_of_them_can_answer(self):
+        self.has("cursor", "vscode")
+        self.shown = test_setup.NOW + 3
+        out, _ = self.setup("All of them.")
+        at = test_setup.clock_time(test_setup.T0 + 120, "%H:%M")
+        self.assertTrue(out.endswith(
+            "\n\nNow you can ask in a new chat of Cursor (Grok Build) or VS Code, for example:\n"
+            f"{self.HOUR}{self.CALL}{self.screen(at)}"), out)
+
+    def test_nothing_is_asked_of_an_agent_that_has_none(self):
+        self.has("cursor")
+        self.shown = test_setup.NOW
+        out, _ = self.setup(None)
+        self.assertNotIn("you can ask", out)
+        self.assertNotIn(self.HOUR, out)
+
+    def test_before_a_recording_is_there_the_lines_say_so_and_name_no_time(self):
+        self.is_there = True
+        out, _ = self.setup("Yes.")
+        self.assertTrue(out.endswith(
+            "\n\nOnce a recording has arrived, you can ask in a new chat of Hermes Agent (`hermes` "
+            f"in a new terminal), for example:\n{self.HOUR}{self.CALL}"), out)
+
+    def test_a_hermes_that_is_not_signed_in_answers_once_it_is(self):
+        self.shown = test_setup.NOW
+        out, _ = self.setup("Yes.", "No.", "Yes.")
+        self.assertIn("\n\nOnce Hermes Agent is signed in (`jobos hermes sign-in`), you can ask in "
+                      "a new chat of Hermes Agent (`hermes` in a new terminal), for example:\n",
+                      out)
+        flow = setup.Setup(self.person, self.starts)
+        flow.readers, flow.signed_in = ["hermes"], False
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.what_to_ask()
+        self.assertTrue(out.getvalue().startswith(
+            "\nOnce a recording has arrived and Hermes Agent is signed in (`jobos hermes "
+            "sign-in`), you can ask in a new chat of "), out.getvalue())
+
+    def test_they_come_behind_the_last_question_and_before_the_words(self):
+        """On Windows the words go on in a window that waits for the end of the setup."""
+        self.has("cursor")
+        with mock.patch.object(setup.Setup, "look_for_newer", lambda flow: print("A question.")), \
+                mock.patch.object(setup.Setup, "finish_words", lambda flow: print("The words.")):
+            out, _ = self.setup("Yes.")
+        self.assertInOrder(out, ["jobos server page", "\nA question.\n", self.HOUR])
+        self.assertTrue(out.endswith(f"{self.CALL}The words.\n"), out)
+
+    deliver = test_setup.OnOneComputer.deliver
+
+    @unittest.skipUnless(test_setup.FFMPEG, "needs ffmpeg")
+    def test_the_time_is_one_that_the_first_recording_has(self):
+        self.has("cursor")
+        self.clock.after(200, lambda: self.deliver(test_setup.NOW + 3))
+        with mock.patch.object(setup.Setup, "first_recording", WAITS):
+            code, out, _ = self.first_run([None, None, "Yes."], job="Acme Ltd")
+        self.assertEqual(code, 0)
+        self.assertInOrder(out, ["This is your screen as it was recorded at ", "Now you can ask", (
+            self.screen(test_setup.clock_time(test_setup.T0 + 120, "%H:%M")))])
+
+    def test_it_is_a_whole_minute_or_else_the_second_at_which_it_began(self):
+        t0, ends = test_setup.T0, test_setup.T0 + setup.ring.PERIOD
+        for start, at, form in ((t0, t0, "%H:%M"), (t0 + 1, t0 + 60, "%H:%M"),
+                                (ends - 60, ends - 60, "%H:%M"), (ends - 59, ends - 59, "%H:%M:%S"),
+                                (ends - 1, ends - 1, "%H:%M:%S")):
+            with self.subTest(start=start - t0):
+                self.assertEqual(setup._recorded_time(start), test_setup.clock_time(at, form))
+
+
+for _name in dir(WhereThereIsNone):     # which are run in their own class
+    if _name.startswith("test_"):
+        setattr(WhatToAsk, _name, None)
 
 
 class InTheTerminal(unittest.TestCase):

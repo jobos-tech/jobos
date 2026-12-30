@@ -367,6 +367,14 @@ def _shown(seconds: float, form: str) -> str:
     return time.strftime(form, time.localtime(seconds))
 
 
+def _recorded_time(start: int) -> str:
+    """A time of day at which the recording that began at `start` has a picture: its first whole
+    minute, or the second at which it began where it ends before one."""
+    minute = math.ceil(start / 60) * 60
+    return (_shown(minute, "%H:%M") if minute < ring.period_end(start)
+            else _shown(start, "%H:%M:%S"))
+
+
 def _waiting(now: float) -> str:
     """What the wait for the first recording says at the moment `now`, which is no more than
     the clock tells. A recording is closed at every end of a period. Whether this computer
@@ -429,6 +437,9 @@ class Setup:
         self.new_job: str | None = None     # its name, if the server does not have it yet
         self.words_work: Install | None = None     # fetches what reads the words
         self.words_left: tuple[str, str] | None = None      # the command for them, for the end
+        self.shown: int | None = None       # when the recording began of which a picture was shown
+        self.readers: list[str] = []        # the agents that can look into the recordings now
+        self.signed_in = True               # False where the setup knows that Hermes is not
 
     def run(self) -> int:
         self.began = self.clock()
@@ -892,6 +903,7 @@ class Setup:
                 self.agent(local)
                 self.summary(local)
                 self.look_for_newer()
+                self.what_to_ask()
             self.finish_words()
         finally:
             # A Ctrl-C at one of the questions, or an error: nothing goes on behind the person.
@@ -1050,6 +1062,7 @@ class Setup:
         # A picture of the screen is recorded content: it is written for the account that
         # set this computer up, as `jobos server frame` writes one.
         files.write_atomic(target, picture, private=True)
+        self.shown = start
         self.terminal.say("This is your screen as it was recorded at "
                           f"{_shown(start, '%H:%M:%S')}: {target}")
 
@@ -1080,22 +1093,21 @@ class Setup:
             return
         here = [_HERMES] if hermes.program() else []
         here += [agent.word for agent in connect.able()]
-        given, signed_in = [], True
         try:
             if not here and self.hermes_installed():
-                here, signed_in = [_HERMES], False
-                signed_in = self.hermes_signed_in()
+                here, self.signed_in = [_HERMES], False
+                self.signed_in = self.hermes_signed_in()
             for word in self.agents_wanted(here):
                 if self.agent_reads(word):
-                    given.append(word)
+                    self.readers.append(word)
         except (KeyboardInterrupt, EOFError):
             print()     # below the question
         if not here:
             self.agents_to_get()
             return
-        if not signed_in and not given:     # what gives it the recordings says that too
+        if not self.signed_in and not self.readers:     # what gives it the recordings says it too
             self.terminal.say("To sign it in to your plan later: jobos hermes sign-in")
-        self.agents_for_later([word for word in here if word not in given])
+        self.agents_for_later([word for word in here if word not in self.readers])
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
@@ -1238,6 +1250,30 @@ class Setup:
             newer.ask(self.dirs, self.terminal)
         elif newer.unsaid(self.dirs):
             self.terminal.say(newer.OFF)
+
+    def what_to_ask(self) -> None:
+        """The last lines: what the person can ask now, where an agent has the recordings. What has
+        to be there first is said. The time in the last question is one that has been recorded, and
+        before the first recording has arrived there is none."""
+        if not self.readers:
+            return
+        first = [] if self.shown is not None else ["a recording has arrived"]
+        if not self.signed_in:
+            first.append("Hermes Agent is signed in (`jobos hermes sign-in`)")
+        when = f"Once {' and '.join(first)}," if first else "Now"
+        questions = ["What did I do in the last hour?", "What was said in my last call?"]
+        if self.shown is not None:
+            questions.append(f"What stood on my screen at {_recorded_time(self.shown)}?")
+        self.terminal.say()
+        self.terminal.say(f"{when} you can ask {self.where_to_ask()}, for example:")
+        for question in questions:
+            self.terminal.say(f"  {question}")
+
+    def where_to_ask(self) -> str:
+        """Where a question about the recordings is asked, as a part of a sentence."""
+        agents = [_agent_name(word) + (" (`hermes` in a new terminal)" if word == _HERMES else "")
+                  for word in self.readers]
+        return f"in a new chat of {connect._in_a_row(agents, 'or')}"
 
     # What the steps share
 
