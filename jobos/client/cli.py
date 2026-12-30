@@ -736,6 +736,8 @@ def _status(args: argparse.Namespace) -> int:
     # The ring keeps the newest recording of each track, delivered or not.
     waiting = f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held else ""
     print(f"{_recordings(held)} in the ring at {pairing.ring_dir(dirs)}{waiting}.")
+    if known is not None and (unread := run.unread(dirs)) is not None:
+        print(_waits_unread(unread))
     if earlier:
         be, they, them = (("is", "It is", "it") if len(earlier) == 1
                           else ("are", "They are", "them"))
@@ -850,6 +852,8 @@ def _upload(args: argparse.Namespace) -> int:
         was = _was(done.aside)
         print(f"{_number(done.aside)} that {was} made before this pairing {was} moved to "
               f"{run.set_aside_dir(dirs)}. Nothing there is sent to this server.")
+    for unread in done.unread.values():
+        print(_waits_unread(unread))
     if done.unmoved is not None:
         print("A recording that was made before this pairing is not sent and could not be set "
               f"aside: {paths.refused(done.unmoved)}. The recorder tries it again while it runs.")
@@ -862,6 +866,11 @@ def _upload(args: argparse.Namespace) -> int:
               f"be deleted here. Nothing of {them} is sent, and the recorder deletes {them} as "
               "soon as it can.")
     return 0
+
+
+def _waits_unread(unread: OSError) -> str:
+    return (f"{paths.refused(unread)}. This recording waits until it can be read, and the others "
+            "are sent without it.")
 
 
 def _run(args: argparse.Namespace) -> int:

@@ -187,6 +187,12 @@ Each step of the setup is a command of its own. With the server and the recorder
    free.` The recorder then waits longer after each refusal, up to five minutes. The line is gone
    once the server answers and refuses nothing any more.
 
+   Where a recording cannot be read, one more line names its file. On Windows another program can
+   have it open for itself, and a disk can fail at one:
+   `/home/you/.local/share/jobos/ring/v-20260314T101500.mkv cannot be used: Permission denied. This
+   recording waits until it can be read, and the others are sent without it.` The recorder tries it
+   again every 15 seconds.
+
    Where the disk of this computer has less than about 2 gigabytes free, nothing is recorded. The
    line about the recorder says so, and with how much room it goes on by itself.
 

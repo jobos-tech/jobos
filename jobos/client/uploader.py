@@ -10,6 +10,7 @@ stopped.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -19,7 +20,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator, Mapping
 
 from jobos import files, programs, ring
 from jobos.client.api import Api, Refused
@@ -48,6 +49,14 @@ class _DeletedHere(Exception):
     """A person is deleting a segment at this computer, so nothing more of it is sent."""
 
 
+class _Unread(Exception):
+    """The file of a segment cannot be read. `error` is the system's, which names the file."""
+
+    def __init__(self, error: OSError):
+        super().__init__(str(error))
+        self.error = error
+
+
 @dataclass
 class Pass:
     """What one pass over the ring did."""
@@ -70,6 +79,10 @@ class Pass:
     sent, and the next pass tries it again."""
     unnoted: OSError | None = None
     """Why it could not be noted what the server has by now, None where it is noted."""
+    unread: dict[str, OSError] = field(default_factory=dict)
+    """Those of the waiting segments whose file could not be read when it was last tried, with the
+    system's error. On Windows another program can have one open for itself, and on any system a
+    disk can fail at one."""
 
 
 class Uploader:
@@ -117,7 +130,8 @@ class Uploader:
         out, also one that had begun before. Without it the ring is not kept."""
 
     def run_once(self, budget_seconds: float | None = None,
-                 quiet: float = ring.QUIET, done: Pass | None = None) -> Pass:
+                 quiet: float = ring.QUIET, done: Pass | None = None,
+                 unread: Mapping[str, OSError] | None = None) -> Pass:
         """Send what is finished and not yet delivered; remove what is delivered.
 
         The newest segment of a track counts as finished once it has not grown for `quiet`
@@ -133,6 +147,10 @@ class Uploader:
         the server has leaves the ring, and that makes room. It raises the `OSError` once it is
         through. The next pass asks the server again about what is still in the ring, and the
         answer is that it has it.
+
+        A segment that cannot be read waits, and the others are sent without it. `unread` is
+        `Pass.unread` of the pass before. Those are tried after the others, because a disk that
+        fails can take as long as the budget to say so.
 
         What the pass does it writes into `done`. A caller that has to know that also where the
         pass raises something hands one in.
@@ -165,7 +183,8 @@ class Uploader:
 
         finished = ring.closed(segments, self.clock(), quiet, writing)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
-        finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
+        before = unread or {}
+        finished.sort(key=lambda s: (s.name in before, s.track != ring.AUDIO, s.start, s.track))
         covered = self.covered()
         pending = [s for s in finished
                    if s.start >= since and delivered.get(s.name) != _mark(s)
@@ -173,6 +192,7 @@ class Uploader:
         earlier = [s for s in finished if s.start < since and delivered.get(s.name) != _mark(s)
                    and writing.get(s.track) != s.start]
         done.waiting = len(pending)
+        done.unread = {s.name: before[s.name] for s in pending if s.name in before}
 
         def over() -> bool:
             return budget_seconds is not None and time.monotonic() - started >= budget_seconds
@@ -180,6 +200,7 @@ class Uploader:
         for segment in pending:
             if over():
                 break
+            done.unread.pop(segment.name, None)
             if segment.name in self.covered():      # since this pass began
                 done.waiting -= 1
                 continue
@@ -191,6 +212,9 @@ class Uploader:
             except _DeletedThere:
                 (done.deleted if self._delete(segment) else done.undeleted).append(segment.name)
                 done.waiting -= 1
+                continue
+            except _Unread as failed:
+                done.unread[segment.name] = failed.error
                 continue
             if sent:
                 delivered[segment.name] = _mark(segment)
@@ -225,12 +249,14 @@ class Uploader:
         """Deliver one segment. False when it changed under the upload or the bytes that
         arrived were not the bytes that were read here; the next pass takes it up again. Nothing
         more is sent of a file once it is seen to have changed. Raises `_DeletedThere` where the
-        server says so in the place of taking it, and `_DeletedHere` once a person is deleting it
-        at this computer. A piece that is on its way at that moment still arrives."""
+        server says so in the place of taking it, `_DeletedHere` once a person is deleting it at
+        this computer, and `_Unread` where the file cannot be read. A piece that is on its way at
+        that moment still arrives."""
         path = self.ring_dir / segment.name
         try:
-            before = os.stat(path)
-            digest = _sha256(path)
+            with _reading(path):
+                before = os.stat(path)
+                digest = _sha256(path)
         except FileNotFoundError:
             return False       # pruned by the recorder in the meantime
         total = before.st_size
@@ -255,13 +281,15 @@ class Uploader:
                 if checksum_failures >= _CHECKSUM_TRIES:
                     return False
         try:
-            source = open(path, "rb")
+            with _reading(path):
+                source = open(path, "rb")
         except FileNotFoundError:
             return False       # deleted by the person, or pruned, since the question was asked
         with source:
             while not stands["complete"]:
-                source.seek(stands["received"])
-                data = source.read(self.piece)
+                with _reading(path):
+                    source.seek(stands["received"])
+                    data = source.read(self.piece)
                 if self.deleting(segment.name, ended):
                     raise _DeletedHere
                 # Looked at after the read: what was read from a file that has changed can reach
@@ -397,6 +425,33 @@ def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
         return set()
     return {segment.name for segment in ring.list_segments(ring_dir)
             if marks.get(segment.name) == _mark(segment)}
+
+
+@contextlib.contextmanager
+def _reading(path: Path) -> Iterator[None]:
+    """Raise `_Unread` where the system does not let the file at `path` be read in this block. That
+    the file has gone stays the error that it is. Only what reads the file belongs in the block:
+    another error of the system, as at the list of the deletions, has to end the pass."""
+    try:
+        yield
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        if error.filename is None:
+            error.filename = str(path)      # an open file that cannot be read is not named
+        raise _Unread(error) from error
+
+
+def cannot_read(path: Path) -> OSError | None:
+    """Why the recording at `path` cannot be read at this moment, None where it can or is gone."""
+    try:
+        with _reading(path), open(path, "rb") as file:
+            file.read(1)
+    except FileNotFoundError:
+        pass
+    except _Unread as failed:
+        return failed.error
+    return None
 
 
 def recording_end(path: Path | str, start: int, written: float,

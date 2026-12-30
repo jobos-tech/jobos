@@ -20,7 +20,7 @@ from jobos import files, paths, programs, ring
 from jobos.client import front_log, leave_out, pairing
 from jobos.client.api import (FRONT_BYTES, FRONT_STRETCHES, Api, Elsewhere, Refused, Unreachable,
                               encoded, system_name)
-from jobos.client.uploader import Pass, Uploader, delivered, open_files
+from jobos.client.uploader import Pass, Uploader, cannot_read, delivered, open_files
 
 INTERVAL = 15.0
 """Seconds between passes over the ring when there is nothing left to send."""
@@ -357,6 +357,14 @@ def unsent(dirs: paths.Dirs) -> list[ring.Segment]:
     none of them is of an earlier pairing (`of_an_earlier_pairing`)."""
     since = _ours(dirs)
     return [segment for segment in _undelivered(dirs) if segment.start >= since]
+
+
+def unread(dirs: paths.Dirs) -> OSError | None:
+    """Why the oldest of the `unsent` cannot be read at this moment, None where it can. The others
+    are sent without it, so one that stays unreadable is the oldest before long."""
+    for segment in unsent(dirs)[:1]:
+        return cannot_read(pairing.ring_dir(dirs) / segment.name)
+    return None
 
 
 def of_an_earlier_pairing(dirs: paths.Dirs) -> list[ring.Segment]:
@@ -855,7 +863,9 @@ class _Loop:
             # waits for it.
             quiet = 0.0 if closed else ring.QUIET
             budget = TRY_BUDGET if self.failures else PASS_BUDGET
-            self.last = uploader.run_once(budget_seconds=budget, quiet=quiet, done=done)
+            unread = self.last.unread if self.last else {}
+            self.last = uploader.run_once(budget_seconds=budget, quiet=quiet, done=done,
+                                          unread=unread)
             if self.last.sent:
                 log.info("%s", sent(self.last))
             if self.last.aside:
@@ -865,6 +875,9 @@ class _Loop:
                 log.warning("a segment that was recorded before this pairing cannot be set aside: "
                             "%s; it stays where it is and is not sent", unmoved)
             self.unmoved = unmoved
+            for name in self.last.unread.keys() - unread.keys():
+                log.warning("%s; this recording waits, and the others are sent",
+                            paths.refused(self.last.unread[name]))
             # A pass with nothing to send and no report to make has asked the server nothing.
             heard = bool(self.last.sent or self.last.deleted or self.last.undeleted)
             due = self.report()
@@ -895,7 +908,8 @@ class _Loop:
             if pairing.load(dirs) == current:
                 raise
             return 0.0
-        return 0.0 if self.last.waiting else self.interval
+        # Those that cannot be read are tried once in an interval.
+        return 0.0 if self.last.waiting > len(self.last.unread) else self.interval
 
     def report(self) -> bool:
         """Tell the server how this computer stands, unless it was told in the last minute

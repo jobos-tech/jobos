@@ -587,6 +587,11 @@ full disk, the pass goes on: what the server has leaves the ring all the same, w
 pass counts as failed at its end. Of a recording that is still in the ring the next one asks the
 server again, and hears that it has it.
 
+A recording that cannot be read waits, and the others are sent without it. On Windows another
+program can have one open for itself, and a disk can fail at one. No pass fails for it. The next
+ones try it after the others, because a disk that fails can take as long as a pass to say so. The
+log names it once, and `jobos client status` as long as it is the oldest one that waits.
+
 When the server does not answer, or refuses with an error that does not end the pairing, the
 uploader notes it in `unanswered.json` in the client's state directory, for `jobos client status` to
 say: the time of the first such pass in a row, the server's words for a refusal, and the time of the
