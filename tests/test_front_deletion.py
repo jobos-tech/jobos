@@ -604,6 +604,16 @@ class TheLogThatNobodyTouchedComesLate(NobodyTouchedIt, TheLogComesLate):
             with self.subTest(owner=owner, since=since):
                 self.assertEqual(self.untouched(0, 2000, client), [(begins, 1000)])
 
+    def test_a_time_that_begins_after_the_deletion_goes_by_its_file(self):
+        """The clock of a computer can be ahead of the server's by more than some seconds. Its file
+        was begun before the deletion, and has what went."""
+        now, self.now = self.now, T0 + 340
+        self.asks(self.client, T0 + 310, T0 + 320)
+        self.now = now
+        self.post(front_case.Case.log(self, (320, SHEET), start=320, end=600,
+                                      untouched=[(400, 600)]))
+        self.assertEqual((self.kept(), self.untouched(0, 2000)), ([], []))
+
 
 class ARecordingThatNobodyTouchedIsTurnedAway(NobodyTouchedIt, ARecordingIsTurnedAway):
     pass

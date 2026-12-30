@@ -313,7 +313,7 @@ class Front:
                     (0, first, last), *((1, since, until) for since, until in untouched)]
                 for nobody, since, until in said:
                     for begins, ends in without(max(since, first - BEFORE), min(until, last),
-                                                [past, *passed(since)]):
+                                                [past, *passed(min(since, first))]):
                         db.execute(_TOUCH, (client, nobody, begins, ends))
                 for begins, ends in without(first, last, [
                         past, *passed(first),
