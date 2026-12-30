@@ -38,7 +38,7 @@ from unittest import mock
 
 from jobos import cli, paths
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon_menu, pairing
+from jobos.client import describe, icon_menu, leave_out, pairing
 from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
@@ -429,7 +429,8 @@ if tool == "tccutil" and words[0] == "reset":
     # macOS knows the identifier of an application once it has opened it.
     if words[2] != IDENTIFIER or not mac["known"]:
         end(64, complaint=f'tccutil: No such bundle identifier "{words[2]}"')
-    mac[{"ScreenCapture": "screen", "Microphone": "microphone"}[words[1]]].pop("JobOS", None)
+    kept = {"ScreenCapture": "screen", "Microphone": "microphone", "Accessibility": "titles"}
+    mac.setdefault(kept[words[1]], {}).pop("JobOS", None)
     end(0, f"Successfully reset {words[1]} approval status for {words[2]}")
 if tool == "defaults" and words == ["delete", IDENTIFIER, "asked"]:
     if not mac["noted"]:
@@ -921,8 +922,37 @@ class AnotherBuild(Building):
                          "macOS lets JobOS record the screen, the sound the Mac plays and the "
                          "microphone.")
         self.assertEqual(self.mac.calls("tccutil"),
-                         [["reset", "ScreenCapture", "tech.jobos.recorder"]],
+                         [["reset", "ScreenCapture", "tech.jobos.recorder"],
+                          ["reset", "Accessibility", "tech.jobos.recorder"]],
                          "for the microphone macOS asks anew by itself")
+        self.assertNotIn("Safari", out, "the person had not said yes to that")
+
+    def test_whoever_had_allowed_the_titles_of_browsers_hears_that_it_is_over(self):
+        """macOS shows the switch as on for the new build and refuses it. Nobody is asked for that
+        by a build, so it is said what holds now and which command asks."""
+        leave_out.ask_browsers(paths.dirs())
+        _, out, err = self.build()
+        self.assertEqual(err, "")
+        self.assertIn(f"{self.FORGOTTEN}\nThat includes the titles of browser windows: private "
+                      "windows of Safari, Chrome, Edge and Brave are recorded like any other "
+                      "window from now on. `jobos client leave-out private on` asks about it "
+                      "again.\n", out)
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]])
+        self.mac.change(screen={}, noted=False)
+        _, out, _ = self.build()
+        self.assertIn("It is the same as the one that was there, and macOS does not let it", out)
+        self.assertNotIn("Safari", out, "it is allowed for this one as before")
+        for case, change in (("they have them recorded",
+                              lambda: leave_out.leave_private_out(paths.dirs(), False)),
+                             ("their list is damaged",
+                              lambda: leave_out.settings_file(paths.dirs()).write_text("{"))):
+            with self.subTest(case):
+                change()
+                _, out, err = self.build(build=case)
+                self.assertEqual(err, "")
+                self.assertIn(self.FORGOTTEN, out)
+                self.assertNotIn("Safari", out)
 
     def test_a_build_that_changes_nothing_leaves_what_macos_keeps_alone(self):
         self.build(build="the first build")

@@ -100,7 +100,10 @@ While macOS has its entry for the application before, it does not even ask about
 the switch of that entry in System Settings stands at on and has no effect. So where macOS goes by
 something else after a build than before it, the command has macOS forget that entry and ask about
 the new application. That is so after an ad hoc build that differs from the one before, and once
-where the kind of signature changes, as at the first build with the certificate.
+where the kind of signature changes, as at the first build with the certificate. The entry for the
+titles of browser windows ([Permissions](#permissions)) goes too, because macOS would show its
+switch as on and refuse the new application. A build does not ask about that one again: where you
+had allowed it, the build names the command that asks.
 
 JobOS keeps its certificate, with the key, in a keychain file of its own,
 `jobos-signing.keychain-db` in the directory `~/Library/Application Support/JobOS/config/signing`.

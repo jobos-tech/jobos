@@ -32,6 +32,9 @@ from which it differs in what macOS goes by, also where the kind of signature ha
 told to forget that entry, and is then asked about the new one as `jobos client allow` has it asked.
 The same is done where nothing differs for macOS and it does not let the application record the
 screen, as after a question that nobody has answered.
+
+macOS forgets the permission for the titles of browser windows as well then. A build does not ask
+about that one again: it says what holds without it, and which command asks (`private_mac`).
 """
 
 from __future__ import annotations
@@ -290,11 +293,13 @@ def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
     and nothing is asked, because macOS would show no question. `same` says that macOS goes by the
     same for both, and does not let the application record the screen.
 
-    Only the entry for the screen is in the way. The one for the microphone holds for the build
-    before alone, and macOS asks about the new one by itself. The application notes for itself
-    that it has asked before, and from then on opens System Settings before it has macOS ask.
-    That is of use only where macOS asks nothing any more, so the note goes too.
+    The entry for the screen is in the way, and so is the one for the titles of browser windows
+    where the new build differs for macOS. The one for the microphone holds for the build before
+    alone, and macOS asks about the new one by itself. The application notes for itself that it has
+    asked before, and from then on opens System Settings before it has macOS ask. That is of use
+    only where macOS asks nothing any more, so the note goes too.
     """
+    from jobos.client import private_mac
     from jobos.client.recorder import macos
 
     identifier = plistlib.loads(source("Info.plist").read_bytes())["CFBundleIdentifier"]
@@ -307,6 +312,10 @@ def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
         failed = done.returncode != 0 and (done.stderr.strip() or f"status {done.returncode}")
         subprocess.run(["defaults", "delete", identifier, "asked"], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not same and not failed:
+            subprocess.run(["tccutil", "reset", "Accessibility", identifier],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
     except OSError as error:
         failed = str(error)
     if failed:
@@ -324,6 +333,9 @@ def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
           "let it record the screen, so macOS was told to forget what it kept of it." if same else
           "It is a different build from the one that was there, so macOS was told to forget what "
           "it allowed that one.")
+    if not same:
+        for sentence in private_mac.after_another_build(paths.dirs()):
+            print(sentence)
     ask({"app": str(program)})
 
 

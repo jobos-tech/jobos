@@ -91,6 +91,21 @@ def how_it_is(hears: list[str] | None) -> list[str]:
     return [*filter(None, [has, recorded(lacks) if lacks else ""])]
 
 
+def after_another_build(dirs: paths.Dirs) -> list[str]:
+    """What is said where a build of the application has taken the place of one from which it
+    differs for macOS, which has forgotten then what it allowed that one. Nothing where the person
+    had not said yes to this, or their list cannot be read."""
+    try:
+        found = leave_out.current(dirs)
+    except leave_out.Unreadable:
+        return []
+    if not (found.private and found.ask_browsers):
+        return []
+    return [f"That includes the titles of browser windows: private windows of "
+            f"{front.named(list(leave_out.ASKED))} are recorded like any other window from now on. "
+            f"{COMMAND} asks about it again."]
+
+
 def in_the_status(hears: list[str] | None) -> list[str]:
     """The same in the one row of `jobos client status`."""
     if hears is None:
