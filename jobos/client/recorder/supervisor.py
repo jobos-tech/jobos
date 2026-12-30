@@ -52,7 +52,8 @@ from typing import Callable
 
 from jobos import about, files, paths, programs, ring
 from jobos.client import leave_out, pairing
-from jobos.client.recorder import AlreadyRunning, front, helper_environment, modules, needs, shared
+from jobos.client.recorder import (AlreadyRunning, front, helper_environment, modules, needs,
+                                   screens, shared)
 from jobos.client.recorder.calls import LOOK_SECONDS, Calls
 from jobos.client.recorder.listening import CALL_OVER, Listening
 
@@ -182,6 +183,9 @@ def defaults() -> dict:
         # `far_source` and `near_source` say what is recorded. Any other word is the name
         # under which an installed package registers a capture module (`modules`).
         "capture": modules.AUTO,
+        # Every screen of the computer, or the `main` one alone (`screens.chosen`). This one
+        # setting is read again while the recorder runs (`Ring.see_to_the_screens`).
+        "screens": screens.ALL,
         "root": str(root),
         "status_path": str(root / "status.json"),
         "log_path": str(found.state / "recorder.log"),
@@ -290,6 +294,15 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
 
 
 # -- small helpers -------------------------------------------------------------------------
+
+def _written(path: str | os.PathLike) -> tuple[int, int, int] | None:
+    """What is different of a file once it has been written anew, None where there is none."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size, found.st_ino
+
 
 def now() -> float:
     """The wall clock. Segment names and every time a writer keeps are read from here."""
@@ -1344,6 +1357,10 @@ class Ring:
         # Has the uploader make its next pass now (`ask`). `jobos client run`, which runs one
         # beside the recorder, sets it.
         self.wake: Callable[[], None] = lambda: None
+        # The settings file, which is read again for one of the settings (`see_to_the_screens`),
+        # and that file as the last pass has met it. Whoever starts the recorder names it.
+        self.settings: str | os.PathLike | None = None
+        self.settings_met: tuple[int, int, int] | None = None
         self.at = self.place()
         if self.away() and Path(os.path.abspath(cfg["log_path"])).is_relative_to(
                 os.path.abspath(cfg["root"])):
@@ -1657,6 +1674,25 @@ class Ring:
             log(self.logfh, trouble)
         self.list_trouble = trouble
 
+    def see_to_the_screens(self) -> None:
+        """Take up which screens the person wants recorded (`screens.chosen`) as the settings file
+        has it now. The capture module goes by it in this pass. No other setting is read again.
+
+        While the file cannot be read, the last word that could be counts on. Whoever has kept a
+        screen out of the recording does not find it there because of a comma."""
+        if not self.settings:
+            return
+        self.settings_met = _written(self.settings)
+        try:
+            said = files.read_json(self.settings) if self.settings_met else {}
+        except OSError:
+            return
+        if isinstance(said, dict):
+            before = screens.chosen(self.cfg)
+            self.cfg["screens"] = said.get("screens", screens.ALL)
+            if screens.chosen(self.cfg) != before:
+                log(self.logfh, f"screens: {screens.chosen(self.cfg)}")
+
     def allowed(self, answer: str) -> str:
         """The signal of this pass: what the capture module has answered, or "" while this
         computer is not paired, recording is paused or the disk has too little room.
@@ -1764,15 +1800,16 @@ class Ring:
         """Wait for the next pass, or until the process is told to end, and look in the meantime who
         uses the sound (`look`). The next pass comes as soon as a call is over. While the sound's
         writer has not begun its file, it comes as soon as it has, so that the file before it is
-        sent soon (`ask`). And it comes as soon as the person has paused what is recorded: the
-        menu and the command tell them at once that nothing is."""
+        sent soon (`ask`). And it comes as soon as the person has paused what is recorded or has
+        written the settings anew: the menu and the commands tell them at once what is recorded."""
         sound = self.writers[1]
         awaited = sound.alive() and not sound.begun()
         for _ in range(int(seconds * 4)):
             if self.stop_flag or awaited and sound.begun() or self.look():
                 return
             time.sleep(0.25)
-            if self.signal_text and self.stopped_since():
+            if self.signal_text and (self.stopped_since() or self.settings
+                                     and _written(self.settings) != self.settings_met):
                 return
 
     def run(self) -> int:
@@ -1788,6 +1825,7 @@ class Ring:
                 self.note()
                 self.let_go_of_the_pause()
                 self.see_to_the_list()
+                self.see_to_the_screens()
                 self.see_to_the_room()
                 if self.away():
                     # The module is not asked. It could open the screen, and nothing would be
@@ -1927,7 +1965,9 @@ def main(argv: list[str] | None = None) -> int:
         print(reason, file=sys.stderr)
         return 1
     try:
-        return Ring(cfg).run()
+        made = Ring(cfg)
+        made.settings = path
+        return made.run()
     except (AlreadyRunning, modules.Unusable) as refused:
         # Another recorder can also be found later, by one that waited for its ring (`Ring.follow`).
         print(refused, file=sys.stderr)

@@ -1,0 +1,113 @@
+"""The screens of a computer: which of them are recorded, and where each lies in the one picture
+that holds them all.
+
+A recording has one picture for all screens, so nothing behind the recorder has to know that there
+are several. `arrange` says how they lie in it. It is the same on every system, and asks none.
+
+The person decides whether every screen is recorded or the main one alone: the setting `screens` in
+`recorder.json`, which `jobos client screens` changes. The recorder reads it again while it runs
+(`supervisor.Ring.see_to_the_screens`), and a capture module goes by `chosen` with each pass.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from itertools import combinations
+from typing import NamedTuple, Sequence
+
+ALL, MAIN = "all", "main"
+"""The two words of the setting `screens`."""
+
+
+class Screen(NamedTuple):
+    """A screen of the computer."""
+
+    box: tuple[int, int, int, int]
+    """Left, top, width and height, as the system has the screens beside each other. They can be in
+    another unit than `size`."""
+    size: tuple[int, int]
+    """The width and the height in which it is recorded, in pixels."""
+    main: bool = False
+    """Whether it is the one that the system calls the main or the primary screen."""
+
+
+class Arranged(NamedTuple):
+    """Where the screens lie in the picture."""
+
+    size: tuple[int, int]
+    """The width and the height of the whole picture. Both are even."""
+    places: tuple[tuple[int, int, int, int], ...]
+    """Left, top, width and height of each screen in the picture, in the order in which the screens
+    were given. All of them are even, because a picture has one sample of color for two by two
+    pixels."""
+
+
+class Unknown(Exception):
+    """A capture module does not go by the setting `screens`, or cannot tell which screens there
+    are. The text is a sentence for the person, and says what is recorded."""
+
+
+def arrange(screens: Sequence[Screen], most: tuple[int, int]) -> Arranged:
+    """How the screens lie in one picture that is at most `most` wide and high.
+
+    Screens that stand beside each other lie beside each other, from left to right, with their upper
+    edges at the top. They lie one below the other where each stands above or below every other one,
+    which is so where the two have a column of the desktop in common. No gap is between them. What
+    they leave free of the picture is black, and whoever makes the picture sees to that.
+
+    Where the whole is larger than `most`, all of them are made smaller by one factor."""
+    if not screens:
+        return Arranged((0, 0), ())
+    along, across = (1, 0) if _in_a_column(screens) else (0, 1)
+    total = [0, 0]
+    total[along] = sum(one.size[along] for one in screens)
+    total[across] = max(one.size[across] for one in screens)
+    factor = min(Fraction(1), *(Fraction(limit, side) for limit, side in zip(most, total)))
+    sizes = [tuple(int(side * factor) & ~1 for side in one.size) for one in screens]
+    places: dict[int, tuple[int, int, int, int]] = {}
+    at = [0, 0]
+    for number in sorted(range(len(screens)), key=lambda one: screens[one].box[along]):
+        places[number] = (*at, *sizes[number])
+        at[along] += sizes[number][along]
+    at[across] = max(size[across] for size in sizes)
+    return Arranged((at[0], at[1]), tuple(places[number] for number in range(len(screens))))
+
+
+def _in_a_column(screens: Sequence[Screen]) -> bool:
+    """Whether each has a column of the desktop in common with every other."""
+    return all(one.box[0] < other.box[0] + other.box[2] and other.box[0] < one.box[0] + one.box[2]
+               for one, other in combinations(screens, 2))
+
+
+def chosen(settings: dict) -> str:
+    """Which screens the person wants recorded, by the settings of the recorder: `ALL` where they
+    say nothing of it. Any other word than the two counts as `MAIN`. Whoever has written one does
+    not want all of them, and nobody is to find a screen in the recording that they have tried to
+    keep out of it."""
+    return ALL if settings.get("screens", ALL) == ALL else MAIN
+
+
+def recorded(there: Sequence[Screen], wanted: str) -> list[Screen]:
+    """Those of the screens `there` that are recorded, by what `chosen` says."""
+    if wanted == ALL:
+        return list(there)
+    return ([one for one in there if one.main] or list(there))[:1]
+
+
+def sentence(there: Sequence[Screen], wanted: str) -> str:
+    """What a person is told of the screens `there` and of what is recorded of them."""
+    count = len(there)
+    if not count:
+        return ("JobOS finds no screen on this computer now. "
+                f"{'Every screen' if wanted == ALL else 'The main one'} is recorded, as soon as "
+                "there is one.")
+    if count == 1:
+        return "Your screen is recorded. " + (
+            "A second one is recorded as well, as soon as there is one." if wanted == ALL else
+            "Where there is a second one, only the main one is recorded.")
+    if wanted == ALL:
+        return (f"{'Both' if count == 2 else f'All {count}'} of your screens are recorded, "
+                f"{'one below the other' if _in_a_column(there) else 'side by side'} in one "
+                "picture.")
+    return ("Your main screen is recorded, and the other "
+            f"{'one is' if count == 2 else f'{count - 1} are'} in no picture.")

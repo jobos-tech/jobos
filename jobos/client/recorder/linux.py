@@ -74,7 +74,7 @@ from pathlib import Path
 from jobos import files, paths
 from jobos.client import pairing
 from jobos.client.recorder import (calls_linux, front, front_x11, helper, helper_environment,
-                                   shared)
+                                   screens, shared)
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -408,6 +408,14 @@ class Capture:
         (`screen`), and in the place of those that it holds back stands a plain one. A desktop on
         Wayland tells no program which windows are open."""
         return "plain" if local_session()[1] == "x11" else ""
+
+    @classmethod
+    def every_screen(cls, cfg: dict) -> list[screens.Screen]:
+        """As `shared.Capture` has it."""
+        raise screens.Unknown(
+            "On Wayland your desktop asks you which screen JobOS may see, and that one is recorded."
+            if local_session()[1] == "wayland" else
+            "The whole X display is recorded, with every screen on it.")
 
     def __init__(self, cfg, writers, die_with_parent):
         self.cfg = cfg

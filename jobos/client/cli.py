@@ -21,7 +21,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jobos import about, autostart, files, logfile, newer, paths, ring
-from jobos.client import deletions, describe, icon, leave_out_cli, leaving, pairing, run
+from jobos.client import (deletions, describe, icon, leave_out_cli, leaving, pairing, run,
+                          screens_cli)
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
@@ -92,6 +93,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     listing.set_defaults(run=_modules)
     macos_build.add_parser(actions)
     leave_out_cli.add_parser(actions)
+    screens_cli.add_parser(actions)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -914,6 +916,7 @@ def _run(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     recorder.wake = lambda: run.ask_for_a_pass(dirs)
+    recorder.settings = settings
     stop, broken = threading.Event(), []
 
     def deliver() -> None:

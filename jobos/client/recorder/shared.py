@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from jobos import files
+from jobos.client.recorder import screens
 
 RATE = 48000
 """Samples per second of each side of the sound."""
@@ -371,6 +372,17 @@ class Capture:
         answer (`jobos.client.recorder.front.sentences`), so it promises no more than the module
         does on this desktop at this moment."""
         return ""
+
+    @classmethod
+    def every_screen(cls, cfg: dict) -> list[screens.Screen]:
+        """The screens of this computer at this moment, in any order, for a module that goes by the
+        setting `screens`: it records those of `screens.recorded` in one picture, in which they lie
+        as `screens.arrange` says. Asked of the class, with the settings that a recorder would have.
+
+        Any other module raises `screens.Unknown`, whose text says for a person what is recorded.
+        `OSError` with a sentence, without its full stop, is for a system that gives no answer."""
+        raise screens.Unknown("JobOS does not tell the screens of this computer apart, so there is "
+                              "nothing to choose here.")
 
     @classmethod
     def needs(cls, cfg: dict) -> list[tuple[str, bool, str]] | None:
