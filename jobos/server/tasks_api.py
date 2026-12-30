@@ -9,7 +9,9 @@ A reader on a work computer reads the person's chats and delivers what it read. 
 client, and asks with the token of its pairing:
 
     GET  /v1/reader/plan?source=teams   what the server knows of the person's chats, for
-                                        the pass that is about to read them (`Tasks.plan`)
+                                        the pass that is about to read them (`Tasks.plan`),
+                                        and what the icon of that computer shows of the
+                                        tasks (`telling.for_the_icon`)
     POST /v1/reader/pass                what that pass read (`Tasks.file`)
 
 A plan and a delivery are held to the job and the computer of the token they came with.
@@ -84,7 +86,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
-from jobos.server import clock, drafts, forgetting, rests, tasks
+from jobos.server import clock, drafts, forgetting, rests, tasks, telling
 from jobos.server.refused import Refused
 
 PASS_BYTES = 4 * 1024 ** 2
@@ -112,8 +114,11 @@ _KEYS = {"draft": ("text",), "close": ("why", "note"), "mine": (), "wait": ("who
 def plan(handler, client, query: str) -> tuple[int, dict]:
     """`GET /v1/reader/plan`: what a reader of the application `source` is told before a
     pass, for the job of `client`. Without `source`, or with one that no reader delivers
-    from, the records refuse."""
-    return 200, handler.service.store.tasks.plan(client.job, _asked(query, "source"))
+    from, the records refuse. `front` and `say` are for the icon of its computer, which asks
+    no server. A reader that does not know them passes over them."""
+    store = handler.service.store
+    return 200, {**store.tasks.plan(client.job, _asked(query, "source")),
+                 **telling.for_the_icon(store, client.job, store.clock())}
 
 
 def delivery(handler, client) -> tuple[int, dict]:

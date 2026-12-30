@@ -33,6 +33,8 @@ OWNER = "owner-token-for-tests"
 PLAN, PASS = "/v1/reader/plan?source=teams", "/v1/reader/pass"
 KIB, MIB = 1024, 1024 ** 2
 LIMITS = {"reads": 5, "rotation": 3, "seconds": 40}
+ICON = {"front": 0, "say": []}
+"""What a plan has for JobOS's icon where no task is the person's to do."""
 
 TABLES = {"conversations", "messages", "tasks", "drafts", "readers", "reader_events",
           "reader_since"}
@@ -272,19 +274,20 @@ class AddressCase(unittest.TestCase):
 class Planning(AddressCase):
     def test_a_client_is_answered_with_the_plan_of_its_job(self):
         self.assertEqual(self.ask("GET", PLAN, token=self.laptop_token),
-                         (200, {"since": 0, "known": {}, "force": [], "limits": LIMITS}))
+                         (200, {"since": 0, "known": {}, "force": [], "limits": LIMITS, **ICON}))
         self.deliver(read(said(5)), **{"list": [listed(), listed(OTHER_CHAT, 1, unread=True)]})
         task = self.tasks.tasks("acme")[0]["id"]
         self.tasks.card("acme", task, "card-1", "working")
         self.clock.now += 61.5
         answer = self.plan()
         self.assertEqual(answer, {
-            "since": SINCE, "force": [CHAT], "limits": LIMITS, "known": {
+            **ICON, "since": SINCE, "force": [CHAT], "limits": LIMITS, "known": {
                 CHAT: {"index": 0, "section": "chats", "unread": False, "age": 70.75,
                        "last": str(SINCE + 5)},
                 OTHER_CHAT: {"index": 1, "section": "chats", "unread": True, "age": None,
                              "last": ""}}})
-        self.assertEqual(answer, self.tasks.plan("acme", "teams"), "as the records give it")
+        self.assertEqual(answer, {**self.tasks.plan("acme", "teams"), **ICON},
+                         "as the records give it")
 
     def test_a_plan_is_asked_for_an_application_that_a_reader_delivers_from(self):
         for query in ("", "?source=mail", "?source=", "?sources=teams", "?source=TEAMS",
@@ -373,7 +376,7 @@ class WhoMayAskAsAClient(AddressCase):
         self.assertEqual(set(self.kept("globex").values()), {0})
         query = f"&job=acme&client={self.laptop.id}&computer={self.laptop.id}"
         self.assertEqual(self.plan(self.other_token, query),
-                         {"since": 0, "known": {}, "force": [], "limits": LIMITS})
+                         {"since": 0, "known": {}, "force": [], "limits": LIMITS, **ICON})
         ours = {"job": "acme", "client": self.laptop.id}
         body = {**delivery(read(said(7, "For globex."), chat=OTHER_CHAT), since=SINCE + 1),
                 **ours}
@@ -935,7 +938,7 @@ class TheWholeWay(OwnerCase):
         self.assertEqual(status, 201, paired)
         token = paired["token"]
         self.assertEqual(self.ask("GET", PLAN, token=token),
-                         (200, {"since": 0, "known": {}, "force": [], "limits": LIMITS}))
+                         (200, {"since": 0, "known": {}, "force": [], "limits": LIMITS, **ICON}))
         # Its first pass reads a message of somebody else, which becomes a task.
         asked = said(5, "Please send the report by Friday.")
         status, answer = self.ask("POST", PASS, delivery(read(asked), **{"list": [listed()]}),

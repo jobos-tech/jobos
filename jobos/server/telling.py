@@ -6,6 +6,9 @@ says of that by itself can differ from what it stored: Friday, where the reply h
 word of its own account ever reaches the person. The server writes the message (`text`) from the
 rows that the page shows too, and a program of the agent sends it as it is.
 
+Who has no messenger has JobOS's icon on the computer that reads the chats. `for_the_icon` gives it
+numbers and no word of a chat, because whoever looks at the screen sees a notice.
+
 `due` says which message goes now. It reads the looks of the agent (`jobos.server.looks`), whose
 rows also have what became of the message about each. It writes nothing: whoever hands the message
 out notes that. Where nothing is ready it says what is wrong, because a silence would look like a
@@ -433,16 +436,23 @@ def due(store, job: str, now: float) -> dict | None:
         if _is_there(store, job, now) else None)
 
 
-def _news(store, job: str, now: float) -> dict | None:
-    """The message about what the looks of the agent have stored."""
+def _ripe(store, job: str, now: float) -> tuple[list[sqlite3.Row], dict[int, sqlite3.Row]]:
+    """The looks that can be told of now, and the tasks of which they tell, as `_about` gives them.
+    There is no task where nothing is to be told, and while it waits for another look."""
     looks = [look for look in store._all(
         "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' ORDER BY id",
         (job, now - KEPT)) if _goes(look, now)]
     about = _about(store, job, looks)
-    if not about:
-        return None
-    if now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
+    if about and now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
             "SELECT 1 FROM looks WHERE job = ? AND ended IS NULL", (job,)) is not None:
+        return looks, {}
+    return looks, about
+
+
+def _news(store, job: str, now: float) -> dict | None:
+    """The message about what the looks of the agent have stored."""
+    looks, about = _ripe(store, job, now)
+    if not about:
         return None
     tasks = [store.tasks.task(job, number) for number in sorted(about)]
     alone = _with_meetings(store, job, tasks[0]) if len(tasks) == 1 else None
@@ -508,3 +518,29 @@ def _nothing_read(store, job: str, now: float) -> dict | None:
     since = "yet" if good is None else f"since {_when(good, clock.of(store, job), now)}"
     return {"looks": [], "exact": [], "fault": fault,
             "text": f"{job}: {why}, so no message has been read {since}.\n{helps}"}
+
+
+# The icon
+
+def for_the_icon(store, job: str, now: float) -> dict:
+    """What JobOS's icon shows on the computer that reads the chats, which comes to it with the plan
+    of the reader: `front`, how many tasks are the person's to do, and `say`, the numbers of those
+    of which a notice says that a reply is ready.
+
+    Where no agent asks for work, nobody but the person is at the new tasks, and they count too.
+    `say` is empty where an agent sends messages for the job. Like `due` it names a task once, and
+    it notes that itself."""
+    looks = getattr(store, "looks", None)
+    today = looks.today(job, now) if looks else {"asked_at": None, "tells": True}
+    alone = today["asked_at"] is None or now - today["asked_at"] > looks.numbers.asked
+    front = sum(task["who"] == "you" or alone and task["who"] == "nobody"
+                for task in store.tasks.tasks(job, "open"))
+    if today["tells"]:
+        return {"front": front, "say": []}
+    with store.transaction() as db:
+        ready = {task["id"] for task in store.tasks.tasks(job, "ready")}
+        say = {number: look["id"] for number, look in _ripe(store, job, now)[1].items()
+               if number in ready}
+        db.executemany("UPDATE looks SET told = 'here', told_at = ?, tells = tells + 1 "
+                       "WHERE id = ?", [(now, look) for look in set(say.values())])
+    return {"front": front, "say": sorted(say)}

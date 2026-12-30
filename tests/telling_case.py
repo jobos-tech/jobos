@@ -4,6 +4,7 @@ by which JobOS tells them of it (`jobos.server.telling`)."""
 import calendar
 import contextlib
 import json
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import ring
@@ -106,12 +107,15 @@ CREATE TABLE IF NOT EXISTS looks (
 
 
 class Looks:
-    """What `telling` asks `store.looks` for: how many looks the job had today, and may have."""
+    """What `telling` asks `store.looks` for: how many looks the job had today and may have, when an
+    agent asked for work last, and whether one that can send messages does."""
 
-    used, most = 3, 20
+    numbers = SimpleNamespace(asked=120)
+    used, most, asked, tells = 3, 20, 0, True
 
     def today(self, job, now):
-        return {"used": self.used, "most": self.most, "asked_at": now, "tells": True}
+        return {"used": self.used, "most": self.most, "tells": self.tells,
+                "asked_at": None if self.asked is None else now - self.asked}
 
 
 class LooksCase(TellingCase):
@@ -183,5 +187,5 @@ class LooksCase(TellingCase):
                            (told, self.clock.now, look))
 
 
-__all__ = ["CHAT", "COUNT", "MEETING", "OTHER_CHAT", "REPLY", "SCREEN", "LooksCase", "TellingCase",
-           "at", "message", "thing"]
+__all__ = ["CHAT", "COUNT", "LOOKS", "MEETING", "OTHER_CHAT", "REPLY", "SCREEN", "Looks",
+           "LooksCase", "TellingCase", "at", "message", "thing"]
