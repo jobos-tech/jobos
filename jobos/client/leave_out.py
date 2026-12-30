@@ -307,7 +307,7 @@ def find(name: str, windows: list[front.Window]) -> list[Listed]:
     Windows without the ending of the file. The person has to choose where there is more than
     one."""
     for place in (lambda: [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one],
-                  lambda: [Listed(one.app, one.name) for one in windows],
+                  lambda: [Listed(one.app, one.name) for one in windows if one.app],
                   _installed):
         found = {one.app.lower(): one for one in place()
                  if name.lower() in (one.name.lower(), one.app.lower().removesuffix(".exe"))}

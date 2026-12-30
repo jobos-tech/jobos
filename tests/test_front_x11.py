@@ -364,6 +364,40 @@ class Names(Case):
         self.assertEqual([one.window.app for one in self.display().windows()], ["", "vault"])
 
 
+class TheFileManagerOnTheList(Case):
+    """In MATE the desktop is a window of the file manager Caja. Like the panels it is in sight at
+    every moment, and nobody can close it."""
+
+    def setUp(self):
+        super().setUp()
+        self.behind = self.of_a_kind("DESKTOP", "desktop_window", "Caja", (0, 0, *SCREEN))
+        self.panel = self.of_a_kind("DOCK", "mate-panel", "Mate-panel", (0, 1032, 1920, 48))
+        self.server.manage()
+
+    def of_a_kind(self, kind, *words):
+        *words, box = words
+        return self.server.add(*words, box=box, holds={
+            "_NET_WM_NAME": "Example", "_NET_WM_WINDOW_TYPE": (f"_NET_WM_WINDOW_TYPE_{kind}",)})
+
+    def left_out(self, *windows):
+        self.server.holds["_NET_CLIENT_LIST_STACKING"] = self.behind, *windows, self.panel
+        listed = {"apps": {"caja", "desktop_window", "mate-panel"}, "titles": ("example",)}
+        return [one.name for one in front.left_out(self.look(), [(0, 0, *SCREEN)], listed)]
+
+    def test_the_desktop_and_the_panels_are_recorded(self):
+        """Neither word of the class and no word of the title names them."""
+        self.assertEqual(self.left_out(), [])
+
+    def test_a_window_with_files_is_left_out(self):
+        files = self.of_a_kind("NORMAL", "caja", "Caja", (300, 200, 900, 600))
+        self.assertEqual(self.left_out(files), ["Caja"])
+
+    def test_one_that_is_wholly_behind_a_panel_is_not_seen(self):
+        for top, found in ((1040, []), (1020, ["Caja"])):
+            files = self.of_a_kind("NORMAL", "caja", "Caja", (300, top, 900, 40))
+            self.assertEqual(self.left_out(files), found, top)
+
+
 class Hides(Case):
     """Whether a password manager that lies behind a window, in the same place, can be seen."""
 

@@ -355,6 +355,13 @@ class Adding(Computer):
         [one] = leave_out.current(self.dirs).added
         self.assertEqual((one.app, one.name), ("Chat.exe", "My Chat"))
 
+    def test_an_empty_name_puts_nothing_on_the_list(self):
+        """As a script gives one whose variable is not set. The desktop itself has no name, and an
+        application without one would leave out every picture."""
+        self.windows = [window("", "", title="")]
+        self.assertIn("jobos: no application with the name", self.refuses("add", ""))
+        self.assertFalse(self.file.exists())
+
     def test_of_two_with_one_name_the_person_chooses(self):
         self.windows = [window("one.exe", "Chat"), window("two.exe", "Chat")]
         self.assertEqual(" ".join(self.refuses("add", "Chat").split()),
@@ -521,6 +528,18 @@ class TheWindows(Computer):
 
     def test_none(self):
         self.windows = []
+        self.assertEqual(self.says("windows"), "No window is open.\n")
+
+    def test_the_desktop_itself_and_the_task_bar_are_no_window_of_an_application(self):
+        """A look has them for what they cover."""
+        bar, behind = window("", "", (0, 560, 900, 40), ""), window("", "", (0, 0, 1920, 1080), "")
+        self.windows = [bar, window("chat.exe", "Chat", (0, 570, 90, 20)),
+                        window("firefox.exe", "Firefox"), behind]
+        self.assertEqual(self.says("windows"), """The windows from front to back:
+  Chat (chat.exe): cannot be seen
+  Firefox (firefox.exe): can be seen
+""")
+        self.windows = [bar, behind]
         self.assertEqual(self.says("windows"), "No window is open.\n")
 
     def test_where_they_cannot_be_looked_at(self):

@@ -176,6 +176,20 @@ class Film(Case):
         self.assertTrue(until(lambda: len(pictures) > 2))
         self.assertEqual((set(pictures), self.starts.read_text()), ({WITH}, "x"))
 
+    def test_the_desktop_of_a_file_manager_on_the_list_is_on_the_film_and_its_files_are_not(self):
+        self.list("caja")
+        desktop = self.server.add("desktop_window", "Caja", box=(0, 0, 64, 48), holds={
+            "_NET_WM_WINDOW_TYPE": ("_NET_WM_WINDOW_TYPE_DESKTOP",)})
+        files = self.server.add("caja", "Caja", box=(5, 5, 20, 20), drawn=False, holds=MINIMIZED)
+        self.server.holds["_NET_CLIENT_LIST_STACKING"] = desktop, files
+        pictures = self.feed()
+        self.assertTrue(until(lambda: len(pictures) > 5))
+        self.assertEqual((set(pictures), self.said()["left_out"]), ({WITHOUT}, []))
+        self.server.windows[files].drawn, self.server.windows[files].holds = True, {
+            "WM_CLASS": "caja\0Caja\0"}
+        self.assertTrue(until(lambda: PLAIN in pictures))
+        self.assertTrue(until(lambda: self.said()["left_out"] == ["Caja"]))
+
     def test_without_a_list_every_picture_is_plain(self):
         (self.front / "list.json").unlink()
         pictures = self.feed()

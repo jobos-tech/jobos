@@ -51,7 +51,9 @@ class Window:
 
     app: str
     """What the system calls the application: a bundle identifier, the name of a program's file, or
-    the class of a window. It is compared without regard to case."""
+    the class of a window. It is compared without regard to case. On Windows and on X11 the desktop
+    itself and the task bar or the panels have none, and no name and no title. They are always in
+    sight, so nothing on the list is to name them, and they cover what is behind them."""
     name: str
     """What a person calls it."""
     title: str

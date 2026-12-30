@@ -339,8 +339,9 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if not leave_out.browsers(how):
         listed["private"] = {}      # nobody goes by it there
     seen, left_out = front.seen(windows, screens), front.left_out(windows, screens, listed)
-    print("The windows from front to back:" if windows else "No window is open.")
-    for one in windows:
+    named = [one for one in windows if one.app]         # without the desktop and the task bar
+    print("The windows from front to back:" if named else "No window is open.")
+    for one in named:
         # By the object and not by its fields: two windows can be alike.
         state = "can be seen" if any(one is other for other in seen) else "cannot be seen"
         if any(one is other for other in left_out):

@@ -57,6 +57,11 @@ SURFACES = PREVIEWS | {
 application to another. None of them counts as the one in front. They are told by their class,
 because their titles are in the language of the system or empty."""
 
+DESKTOP = SURFACES - PREVIEWS
+"""Those of them that belong to the desktop itself. They are windows of the Explorer, as those with
+files are, and nobody can close them. So a look has them without an application. Otherwise the
+Explorer on the list would leave out every picture."""
+
 ANYWHERE = -32768, -32768, 32767, 32767
 """The edges of a window that can be at any place of any screen."""
 
@@ -90,6 +95,8 @@ def look() -> list[front.Window]:
     or on another virtual desktop can be seen in such a picture. Every window is in the look then,
     with no place of its own, and none covers another. So it is once more where Windows did that
     since the last look (`Views`): a picture can have been taken meanwhile.
+
+    The desktop itself and the task bar are in the look with their place alone (`of_the_desktop`).
 
     A window that its program keeps out of pictures (`WITHHELD`) is in the look without a place. So
     nothing is left out for it, and it is still known which program has it and that it is in front.
@@ -141,8 +148,8 @@ def look() -> list[front.Window]:
         kind = class_of(handle)
         process = maker(handle, kind)
         processes.add(process)
-        app, name = program(process)
-        title = titled(handle)
+        app, name, title = ("", "", "") if of_the_desktop(handle, kind, process) else (
+            *program(process), titled(handle))
         found.append(front.Window(
             app, name, title, (left, top, right - left, bottom - top),
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
@@ -475,6 +482,19 @@ def maker(handle: int, kind: str) -> int:
     function("user32", "GetWindowThreadProcessId", c_uint32, c_void_p, c_void_p)(
         handle, byref(number))
     return number.value
+
+
+def of_the_desktop(handle: int, kind: str, process: int) -> bool:
+    """Whether a window is the desktop itself or the task bar (`DESKTOP`), or one that these have
+    opened, as the tip of a button. On Windows 11 such a tip stayed for more than a minute, until
+    somebody moved the mouse. Another program can tie its window to the task bar as well, and that
+    one stays its own."""
+    if kind in SURFACES:
+        return kind in DESKTOP
+    # GA_ROOTOWNER, which is the window itself where no other one has opened it.
+    first = function("user32", "GetAncestor", c_void_p, c_void_p, c_uint32)(handle, 3)
+    return first not in (None, handle) and class_of(first) in DESKTOP \
+        and maker(first, "") == process
 
 
 class Program:

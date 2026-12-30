@@ -39,7 +39,7 @@ class Made:
 
     def __init__(self, process, title="", box=(0, 0, 800, 600), *, kind="Editor", style=FRAME,
                  visible=True, minimized=False, cloaked=0, affinity=0, region=0, inside=None,
-                 behind=None):
+                 behind=None, opener=None):
         self.process, self.title, self.box, self.kind = process, title, box, kind
         self.style, self.visible, self.minimized = style, visible, minimized
         self.cloaked = cloaked
@@ -47,6 +47,7 @@ class Made:
         self.region = region        # the kind of the region to which it is cut, 0 for none
         self.inside = inside        # the window that an application of the Store has in its frame
         self.behind = behind        # the one that does not answer, for which this one stands
+        self.opener = opener        # the window that has opened it, as for a menu
         self.gone, self.handle = False, next(HANDLES)
 
 
@@ -151,6 +152,13 @@ class Desktop:
             return next(iter(there[there.index(after) + 1 if after else 0:]), None)
         inside = self.window(parent).inside
         return inside.handle if inside and inside.kind == kind else None
+
+    def GetAncestor(self, handle, which):
+        assert which == 3, "GA_ROOTOWNER"
+        one = self.window(handle)
+        while one and one.opener:
+            one = one.opener
+        return one.handle if one else None
 
     def HungWindowFromGhostWindow(self, handle):
         behind = self.window(handle).behind
@@ -679,6 +687,63 @@ class Front(Case):
         self.assertEqual([one.front for one in self.look(owner, Made(20))], [False])
         self.desktop.ahead = None
         self.assertEqual([one.front for one in self.look(Made(20))], [False])
+
+
+class TheExplorerOnTheList(Case):
+    """Its windows with files are left out. The task bar and the desktop are its windows too. They
+    are in sight at every moment, and nobody can close them."""
+
+    def setUp(self):
+        super().setUp()
+        self.desktop.programs[60] = "C:\\Windows\\explorer.exe"
+        self.desktop.descriptions["C:\\Windows\\explorer.exe"] = "Windows Explorer"
+        self.bar = self.of_it("Shell_TrayWnd", (0, 1032, 1920, 48))
+        self.behind = self.of_it("Progman", (0, 0, *SCREEN))
+
+    def of_it(self, kind, box, **how):
+        return Made(60, "Example", box, kind=kind, **how)
+
+    def left_out(self, *windows):
+        listed = {"apps": {"explorer.exe"}, "titles": ("example",)}
+        return [one.name for one in front.left_out(self.look(*windows), [(0, 0, *SCREEN)], listed)]
+
+    def test_the_task_bar_and_the_desktop_are_recorded(self):
+        """Neither the application nor a word of the title names them."""
+        self.assertEqual(self.left_out(self.bar, self.behind), [])
+        for kind in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
+                     "TopLevelWindowForOverflowXamlIsland", "Progman", "WorkerW"):
+            self.assertEqual(self.left_out(self.of_it(kind, (0, 0, *SCREEN))), [], kind)
+
+    def test_a_window_with_files_is_left_out(self):
+        files = self.of_it("CabinetWClass", (300, 200, 900, 600))
+        self.assertEqual(self.left_out(self.bar, files, self.behind), ["Windows Explorer"])
+
+    def test_one_that_is_wholly_behind_the_task_bar_is_not_seen(self):
+        for top, found in ((1040, []), (1020, ["Windows Explorer"])):
+            files = self.of_it("CabinetWClass", (300, top, 900, 40))
+            self.assertEqual(self.left_out(self.bar, files, self.behind), found, top)
+
+    def test_what_the_task_bar_has_opened_is_recorded_and_what_a_window_with_files_has_is_not(self):
+        """The tips of both have a class that every program can have."""
+        files = self.of_it("CabinetWClass", (300, 1040, 900, 40))
+        menu = self.of_it("#32768", (700, 800, 60, 40), opener=self.bar)
+        for opener, found in ((self.bar, []), (self.behind, []), (menu, []),
+                              (files, ["Windows Explorer"]), (None, ["Windows Explorer"])):
+            tip = self.of_it("Xaml_WindowedPopupClass", (700, 980, 60, 40), opener=opener)
+            self.assertEqual(self.left_out(tip, menu, self.bar, files, self.behind), found,
+                             opener and opener.kind)
+
+    def test_a_window_that_another_program_ties_to_the_task_bar_stays_its_own(self):
+        vault = Made(20, "Example Bank", (700, 600, 300, 400), opener=self.bar)
+        self.assertEqual([(one.app, one.title) for one in self.look(vault, self.bar)],
+                         [("Vault.exe", "Example Bank"), ("", "")])
+
+    def test_the_view_of_all_windows_is_left_out(self):
+        for kind in sorted(IN_SMALL):
+            for opener in (None, self.bar):
+                view = self.of_it(kind, (0, 0, 9, 9), opener=opener)
+                self.assertEqual(self.left_out(view, self.bar, self.behind), ["Windows Explorer"],
+                                 kind)
 
 
 class Programs(Case):

@@ -309,18 +309,20 @@ class Display:
                 shown = viewable(attributes) and (here or not apart)
             if not in_small and (not shown or self.atoms["_NET_WM_STATE_HIDDEN"] in state):
                 continue
-            first, second = words(holds[WM_CLASS])
-            surface = {self.atoms["_NET_WM_WINDOW_TYPE_DESKTOP"],
-                       self.atoms["_NET_WM_WINDOW_TYPE_DOCK"]}
-            ahead = numbers(active)[:1] == (windows[number],) \
-                and not surface.intersection(numbers(holds["_NET_WM_WINDOW_TYPE"]))
+            # The desktop itself and the panels. In MATE the desktop is a window of the file
+            # manager, and nobody can close it.
+            surface = bool({self.atoms["_NET_WM_WINDOW_TYPE_DESKTOP"],
+                            self.atoms["_NET_WM_WINDOW_TYPE_DOCK"]}.intersection(
+                                numbers(holds["_NET_WM_WINDOW_TYPE"])))
+            first, second = ("", "") if surface else words(holds[WM_CLASS])
+            title = "" if surface else text(holds["_NET_WM_NAME"])
+            ahead = numbers(active)[:1] == (windows[number],) and not surface
             box, parts = covers(geometry, corner, shape, holds)
             if in_small:
                 box, parts = (0, 0, *extent(place)), []
             new = now - self.known[windows[number]] < front.HOLD_SECONDS
             found.append(Shown(front.Window(second, name_of_a_snap(second) or second,
-                                            text(holds["_NET_WM_NAME"]), box, False, ahead,
-                                            new=new), first, parts))
+                                            title, box, False, ahead, new=new), first, parts))
         return found
 
     def in_small(self, popups, came, name, screen) -> bool:

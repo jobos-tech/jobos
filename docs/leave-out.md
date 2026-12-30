@@ -84,6 +84,9 @@ So these things are recorded although the application is on the list:
   picture is recorded. Close the window or quit the application instead. Or have macOS minimize
   windows into the application's icon: System Settings, Desktop & Dock, "Minimize windows into
   application icon".
+- **The desktop and the task bar,** where you put the file manager on the list. Its windows with
+  files are left out, and the desktop with its icons and the task bar are recorded. On a Mac the
+  icons on the desktop are left out as well, because they are in a window of the Finder.
 - **The application inside another window,** as in that of a remote desktop.
 - **A call in the application, on Windows and on Linux.** The sound goes on there. Pause JobOS for
   such a call.

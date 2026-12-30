@@ -1193,6 +1193,15 @@ starts the grabbing program anew: nothing that a program hands over is older tha
 thread looks ten times a second besides, for a window that comes and goes while the feeder waits.
 What cannot be told counts as something to leave out, as on a Mac.
 
+The desktop itself and the task bar or the panels are windows too. On Windows they are those of the
+Explorer, which is also the file manager, and in MATE the desktop is a window of the file manager
+Caja. They are always in sight, and nobody can close them. So a look has them for what they cover,
+without an application, a name or a title, and nothing on the list names them. On Windows that holds
+for what they have opened as well: the tip of a button on the task bar can stay until somebody moves
+the mouse. With the file manager on the list its windows with files are left out. On a Mac the
+filter takes everything of the Finder out of the picture, also the icons on the desktop, and the
+picture goes on.
+
 A look has each window with its program, its title and its place (`front_windows.look`,
 `front_x11.Display.look`). On Windows it also asks a window of some browsers what it says of itself
 beside its title. Firefox gives a private window an identifier for the task bar whose end is the
