@@ -65,7 +65,7 @@ from pathlib import Path
 from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
-from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring
+from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring, words
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, front_log, icon, icon_windows, leaving, pairing
 from jobos.client import run as client_run
@@ -75,6 +75,7 @@ from jobos.client.reader import run as reader_run
 from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from jobos.client.uploader import Pass
 from jobos.own_files import Class, Entry, Kind
+from jobos.server import engines
 from jobos.server import run as server_run
 from jobos.server import running
 from jobos.setup import Terminal
@@ -279,6 +280,9 @@ class Plan:
     """What else a person has to know before the answer, in sentences."""
     entered: connect.Entered
     """The entries of this home in the settings of AI agents (`_entered`)."""
+    models: tuple[Path, ...] = ()
+    """The places that a speech model of this home can have (`_places_of_models`). The settings
+    name one, and can be gone when the summary is made."""
     stuck: str = ""
     """Why this command does not end the pairing, as sentences. The files stay then."""
     blocked: str = ""
@@ -441,7 +445,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                  else []),
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
-        entered=entered,
+        entered=entered, models=_places_of_models(dirs),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
         in_agents=in_agents, typed=typed, built=_application() is not None, since=since)
 
@@ -3113,7 +3117,8 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
                                 [*report.server, *own_server]),
                                ("Not JobOS's, and left:",
                                 [*foreign, *report.foreign, *_places_of_uv(plan.tool),
-                                 *(_modules_of_swift() if plan.built else ())])):
+                                 *(_modules_of_swift() if plan.built else ()),
+                                 *_speech_models(plan.models)])):
         if sentences:
             # A step that is done a second time can meet the same thing in the same way again.
             said += [heading, *map(_item, dict.fromkeys(sentences))]
@@ -3154,6 +3159,28 @@ def _modules_of_swift() -> list[str]:
     return [f"Apple's Swift compiler, which built the application, keeps modules in {kept}, "
             f"{describe.size(_size(_files_in(kept)))}. Every program that is built in Swift on "
             "this Mac uses them, so they stay."]
+
+
+def _places_of_models(dirs: paths.Dirs) -> tuple[Path, ...]:
+    """Where the package that fetches the models for the words of calls keeps the one that the
+    settings of this home's server name, and the one that `jobos words install` fetches where they
+    name none. Nothing where this home has no server."""
+    if not os.path.lexists(server_run.store_path(dirs)):
+        return ()
+    settings: dict = {}
+    with contextlib.suppress(OSError):
+        settings = server_run.settings(dirs)
+    named = engines.FasterWhisper(engines.options(settings)).model
+    return words._model_folder(named), words._model_folder(engines.MODEL)
+
+
+def _speech_models(places: Iterable[Path]) -> list[str]:
+    """Which of these models are there. One can be more than all that JobOS and uv have brought,
+    and another program that uses such a model finds it at the same place."""
+    sizes = [(place, _size(_files_in(place))) for place in places]
+    return [f"The speech model for the words of calls is in {place}, {describe.size(size)}. "
+            "Another program can use it too, so it stays. If none does, delete that directory."
+            for place, size in sizes if size]
 
 
 def _item(text: str) -> str:

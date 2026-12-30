@@ -204,7 +204,8 @@ class Computer(Fixture):
             self.addCleanup(change.stop)
         for name in ("FAKE_REFUSES", "FAKE_REFUSAL", "FAKE_LISTS", "XDG_BIN_HOME",
                      "FAKE_HERMES_FAILS", "FAKE_AGENT", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
-                     "GEMINI_CLI_HOME", "COPILOT_HOME"):
+                     "GEMINI_CLI_HOME", "COPILOT_HOME", "HF_HUB_CACHE", "HF_HOME",
+                     "XDG_CACHE_HOME"):
             os.environ.pop(name, None)
 
     @property

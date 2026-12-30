@@ -243,9 +243,10 @@ can meet:
   run is not uv's copy. The command says so. Where uv cannot remove it, the command gives the line
   for later. Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set,
   the line names the place: copy it whole, on Windows all of its lines.
-- **Not JobOS's to remove** are uv, ffmpeg, Hermes, `chrome-use` and a model that the recognizer has
-  fetched, for which the command does not look. What a pass of an installed package keeps stays in
-  any case, and is named. So are the modules that Apple's Swift compiler keeps once it has built the
+- **Not JobOS's to remove** are uv, ffmpeg, Hermes and `chrome-use`. What a pass of an installed
+  package keeps stays in any case, and is named. So is the speech model that was fetched for the
+  words of calls, some 460 MB: another program can use it too, and the command says which directory
+  to delete if none does. So are the modules that Apple's Swift compiler keeps once it has built the
   application on a Mac, some 250 MB: other programs that are built in Swift use them too. On Linux
   what the recorder and the server printed stays in the system's journal for as long as the system
   keeps it, with the names of recordings in it. On Windows what you have chosen in its settings for

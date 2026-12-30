@@ -707,6 +707,67 @@ class Words(Ends):
         self.assertTrue(out.startswith("JobOS is not set up on this computer: "))
 
 
+class SpeechModels(Ends):
+    """The model for the words of calls. It lies where the package that fetches it keeps its models,
+    with those that other programs have fetched."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub = self.tmp / "models"
+        self.enterContext(mock.patch.dict(os.environ, {"HF_HUB_CACHE": str(self.hub)}))
+
+    def fetched(self, name, size=3_000_000):
+        return self.put(self.hub / f"models--{name}" / "blobs" / "1", size).parent.parent
+
+    def named(self, *options):
+        """The directories that the summary names, each with the size of what is in it."""
+        said = [line for line in self.group(self.ends(*options), "Not JobOS's, and left:")
+                if "model" in line]
+        begins, ends = "The speech model for the words of calls is in ", (
+            ". Another program can use it too, so it stays. If none does, delete that directory.")
+        self.assertTrue(all(line.startswith(begins) and line.endswith(ends) for line in said), said)
+        return [tuple(line.removeprefix(begins).removesuffix(ends).rsplit(", ", 1))
+                for line in said]
+
+    def test_the_one_that_jobos_fetches_is_named_with_its_size_and_stays(self):
+        """Also where the settings go in the same run."""
+        self.server_is_here()
+        place = self.fetched("Systran--faster-whisper-small")
+        self.fetched("openai--another-one")
+        for options in ((), ("--delete-data",)):
+            self.assertEqual(self.named(*options), [(str(place), "3.0 MB")], options)
+        self.assertTrue((place / "blobs" / "1").exists())
+
+    def test_the_one_that_the_settings_name_is_named_as_well(self):
+        for name, folder in (("medium", "Systran--faster-whisper-medium"),
+                             ("acme/for-calls", "acme--for-calls")):
+            with self.subTest(name):
+                self.server_is_here()
+                files.write_json(self.dirs.config / "server.json", {"transcribe": {"model": name}})
+                place = self.fetched(folder, 5_000_000)
+                self.assertEqual(self.named(), [(str(place), "5.0 MB")])
+                small = self.fetched("Systran--faster-whisper-small")
+                self.assertEqual(self.named("--delete-data"),
+                                 [(str(place), "5.0 MB"), (str(small), "3.0 MB")])
+                shutil.rmtree(self.hub)
+
+    def test_where_the_settings_cannot_be_read_the_one_that_jobos_fetches_is_named(self):
+        self.server_is_here()
+        place = self.fetched("Systran--faster-whisper-small")
+        refused = PermissionError(13, "Permission denied")
+        with mock.patch.object(uninstall.server_run, "settings", side_effect=refused):
+            self.assertEqual(self.named(), [(str(place), "3.0 MB")])
+
+    def test_none_is_named_that_is_not_there_or_that_jobos_had_no_use_for(self):
+        self.server_is_here()
+        self.assertEqual(self.named(), [])
+        (self.hub / "models--Systran--faster-whisper-small" / "refs").mkdir(parents=True)
+        self.assertEqual(self.named("--delete-data"), [])
+        self.fetched("Systran--faster-whisper-small")
+        self.paired()
+        self.assertEqual(self.named(), [], "this computer was recorded and had no server")
+
+
 class AtLogin(Ends):
     """What can start a role of this home at login, and is not the entry that was made from here."""
 
