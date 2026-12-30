@@ -108,8 +108,9 @@ const OVER = "This reply awaits you no longer." + STAYS;
 const NEWER = "Your agent has written a newer reply." + STAYS;
 const AGAIN = "You changed what your agent wrote." + STAYS;
 
-/* What is said of a task for which a reply was asked while no agent asks for work. */
-const LATER = " is looked at first once an agent asks for work again.";
+/* What stands at a task for which the person asked for a reply, before the reason why there is
+   none, and in its line where that reason stands above the list. */
+const WANTED = "You asked for a reply.";
 
 /* What stands under the field for a word on a reply. */
 const BACK = "Your agent reads this and writes another reply. Nobody else reads it.";
@@ -435,7 +436,8 @@ function stopped() {
 /* Why nobody has looked at a task yet, in the words of the server. Only since when no agent asks is
    said as the page writes a time. */
 function reason(task) {
-  return !task.standing ? "" : task.standing.word === "nobody" ? stopped() : task.standing.sentence;
+  const stands = asking() === null ? null : task.standing;
+  return !stands ? "" : stands.word === "nobody" ? stopped() : stands.sentence;
 }
 
 /* Whether an agent asks for work, or null where none ever has. */
@@ -582,8 +584,9 @@ function standing(task) {
   if (task.state === "ready") {
     return ["a reply is ready"];
   }
-  if (asking() !== null && task.standing && task.standing.word !== "nobody") {
-    return [task.standing.sentence];
+  const stands = asking() === null ? null : task.standing;
+  if (stands && (stands.word !== "nobody" || stands.asked)) {
+    return [stands.word === "nobody" ? WANTED : stands.sentence];
   }
   return task.missing ? ["something is missing"] : task.to_do ? ["to do" + due(task)] : [];
 }
@@ -927,15 +930,17 @@ function replied(row, task) {
   part.block.hidden = !part.fields.length;
 }
 
-/* Show what the person said of the reply that awaits them, if they sent it back and no agent has
-   taken it since, or none wrote another one. Under it stands the field for another word, where an
-   agent looks at the chats by itself. */
+/* Show what the person said of the reply that awaits them, if they wanted another one: that waits
+   for an agent, or an agent stored none. Under it stands the field for another word, where an agent
+   looks at the chats by itself. */
 function backed(row, task, draft) {
   const part = row.whole.reply;
-  const back = draft ? draft.back : null;
-  anew(row, part.was, [back, back && task.standing], function () {
-    return !back ? [] : [worded("p", "", ["You sent it back: \"", { quoted: line(back.word) },
-      "\". " + (reason(task) || "Your agent wrote no other one.")])];
+  const back = draft && asking() !== null ? draft.back : null;
+  const why = draft ? reason(task) : "";
+  anew(row, part.was, [back, why], function () {
+    return !back && !why ? [] : [worded("p", "", (back
+      ? ["You sent it back: \"", { quoted: line(back.word) }, "\"."]
+      : ["You asked for another reply."]).concat(why ? " " + why : []))];
   });
   if (part.form && !part.form.parentNode && asking() !== null) {
     part.block.appendChild(part.form);
@@ -1330,18 +1335,17 @@ async function mine(part, number) {
 }
 
 /* Ask for a reply to the task of that number, or with a `word` in `body` for another one than the
-   last. -> what is said of it once the server has kept that, or null. Where no agent asks for work
-   the task stays where it is until one does. */
+   last. -> whether the server has kept that. Where no agent asks for work the task stays where it
+   is until one does. */
 async function asked(part, number, body) {
   const found = part.sent === left ? null : await answered(part,
     page.change("ask", { job: page.job().slug, task: number }, body));
-  if (!found) {
-    return null;
+  if (found) {
+    page.aloud("Task " + number + (found.task.state !== "working"
+      ? " is looked at first once an agent asks for work again."
+      : " is with your agent" + (body.word ? " again." : ".")));
   }
-  const says = found.task.state !== "working" ? LATER
-    : " is with your agent" + (body.word ? " again." : ".");
-  page.aloud("Task " + number + says);
-  return says;
+  return found !== null;
 }
 
 /* A button for something that nobody is to do by mistake (`act`). A click makes it ask, and a
@@ -1478,39 +1482,32 @@ function told(row, task) {
   }
 }
 
-/* Say why the open task has no reply yet, and let the person ask for one. Only somebody whose agent
-   looks at the chats by itself has this place in a task. A task that goes with another one has its
-   reply there. */
+/* Say why the open task has no reply yet, and let the person ask for one, if they have not. Only
+   somebody whose agent looks at the chats by itself has this place in a task. A task that goes with
+   another one has its reply there. */
 function unlooked(row, task) {
   const view = row.whole;
   const part = view.asks = view.asks || asksOf(String(task.id));
   const none = !awaiting(task).length;
-  const why = task.state === "working" ? "It is with your agent."
-    : none ? reason(task) : "";
+  const stands = none && task.standing || {};
+  const why = [stands.asked && stands.word !== "asked" ? WANTED : "", none && reason(task) ||
+    (task.state === "working" ? "It is with your agent." : "")].filter(Boolean).join(" ");
   if (!part.block.parentNode) {
     view.drafts.after(part.block);
   }
   anew(row, part.why, why, function () { return why ? [make("p", "none", why)] : []; });
-  if (!none || !task.standing || task.standing.word !== "nobody") {
-    part.went.textContent = "";
-  }
-  offers(row, part.button, none && !part.went.textContent && task.part_of === null &&
+  offers(row, part.button, none && !stands.asked && task.part_of === null &&
     ["new", "yours", "ready"].indexOf(task.state) >= 0);
 }
 
 /* That place: the reason, and where this sign-in may change something the button that asks for a
-   reply. `went` says that nobody takes it now. */
+   reply. */
 function asksOf(number) {
-  const part = { block: make("div", "asks"), why: make("div"), button: null,
-                 went: make("p", "hint"), denied: troubled(), sent: null };
-  part.block.append(part.why, part.went);
+  const part = { block: make("div", "asks"), why: make("div"), button: null, denied: troubled(),
+                 sent: null };
+  part.block.append(part.why);
   if (page.changes()) {
-    part.button = pressed("Draft a reply", async function () {
-      if (await asked(part, number, {}) === LATER) {
-        part.went.textContent = "It" + LATER;
-        offers(listed[number], part.button, false);
-      }
-    });
+    part.button = pressed("Draft a reply", function () { return asked(part, number, {}); });
     part.block.append(joined(make("p", "controls"), [part.button]), part.denied);
   }
   return part;

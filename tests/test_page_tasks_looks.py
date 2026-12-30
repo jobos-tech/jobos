@@ -12,6 +12,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 import unittest
 
 from jobos.server import drafts
+from jobos.server.looks import SENTENCES, Looks
 from tests.page_replies_case import ASKED, NORTH, Replied
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import UNBROKEN
@@ -20,7 +21,29 @@ from tests.test_page_tasks_shown import HEADS
 from tests.test_page_tasks_word import SAYING
 from tests.test_server_tasks import SINCE
 
+# What stands above the list for so many looks of so many a day, and under it in the command.
+MANY = (((0, 20), "0 of the 20 looks of today are used."),
+        ((1, 20), "1 of the 20 looks of today is used."),
+        ((20, 20), "20 of the 20 looks of today are used."),
+        ((22, 20), "22 looks of today are used, more than the 20 that are set for a day."),
+        ((0, 1), "The one look of today is not used yet."),
+        ((1, 1), "The one look of today is used."),
+        ((2, 0), "Your agent looks at nothing by itself, as you have set it."))
+
 OLD = "Older than three days, or from before your agent drafted replies."
+TRIED = {"word": "tried", "sentence": SENTENCES["tried"], "asked": False}
+STANDINGS = Looks.standings
+
+
+def standings(looks, job, now):
+    """What `Looks.standings` gives, and with each whether the person `asked` for a look that nobody
+    has begun, also where that does not say so itself."""
+    wanted = {task for look in looks._that_wait(looks._today(job, now)) if look["why"] == "asked"
+              for task in looks.left(look)}
+    return {task: {"asked": task in wanted, **one}
+            for task, one in STANDINGS(looks, job, now).items()}
+
+
 STOPPED = (r"No agent asks for work since \d\d:\d\d [AP]M\. "
            r"Replies are drafted while Hermes's gateway runs\.")
 
@@ -45,6 +68,7 @@ class Looked(Replied):
         """The person is at a computer that records."""
         cls.store.clock = cls.clock
         cls.store.looks._there = lambda job, now: now
+        cls.store.looks.standings = lambda *asked: standings(cls.store.looks, *asked)
         super().records()
 
     @classmethod
@@ -217,14 +241,6 @@ class WhyThereIsNoReply(Looked):
 class HowManyLooks(Looked):
     """The line above the list, for each number of looks, and for messages about several tasks."""
 
-    MANY = (((0, 20), "0 of the 20 looks of today are used."),
-            ((1, 20), "1 of the 20 looks of today is used."),
-            ((20, 20), "20 of the 20 looks of today are used."),
-            ((22, 20), "22 looks of today are used, more than the 20 that are set for a day."),
-            ((0, 1), "The one look of today is not used yet."),
-            ((1, 1), "The one look of today is used."),
-            ((2, 0), "Your agent looks at nothing by itself, as you have set it."))
-
     STEPS = SAYING + PASSING + """
     seen.many = [];
     for (let round = 0; round < <many>; round += 1) {
@@ -237,7 +253,7 @@ class HowManyLooks(Looked):
 
     @classmethod
     def filed(cls):
-        cls.many, day = len(cls.MANY), {"used": 0, "most": 20}
+        cls.many, day = len(MANY), {"used": 0, "most": 20}
         cls.ask(5, "Can you count them?", chat=NORTH, title="Ben Sample")
         cls.asks()
         today = type(cls.store.looks).today
@@ -247,11 +263,11 @@ class HowManyLooks(Looked):
         def of(used, most):
             return lambda: day.update(used=used, most=most)
 
-        cls.changes = iter([of(*numbers) for numbers, _ in cls.MANY])
+        cls.changes = iter([of(*numbers) for numbers, _ in MANY])
 
     def test_the_looks_of_the_day_are_counted_above_the_list(self):
         self.assertEqual([above for above, _ in self.seen["many"]],
-                         [sentence for _, sentence in self.MANY])
+                         [sentence for _, sentence in MANY])
 
     def test_messages_about_several_tasks_are_one_sentence(self):
         said = [failing for _, failing in self.seen["many"]]
@@ -266,11 +282,12 @@ ASKS = SAYING + HEADS + PASSING + """
       return item(number).querySelector(".back");
     }
     /* What the view of a task has for asking: why there is no reply, the button for one, what the
-       person said of the reply that is there, and whether there is a field for another word. */
+       person said of the reply that is there, and whether there is a field for another word. Above
+       that is what its line in the list says. */
     async function asking(number) {
       await openClosed(number);
       return { why: says(number, ".asks .none"), button: says(number, ".asks button"),
-               went: says(number, ".asks .hint").filter(Boolean), was: says(number, ".was p"),
+               was: says(number, ".was p"),
                form: form(number) !== null && visible(form(number)) };
     }
     function word(number) {
@@ -327,13 +344,16 @@ class AskedFor(Looked):
                  document.activeElement === item(<ready>).querySelector(".line"),
                  says(<ready>, ".drafts .by"), says(<ready>, ".drafts b").length];
     seen.sent = sent.splice(0);
+    await change();
+    await again();
+    seen.begun = (await asking(<new>)).why;
 
     await change();
     pass(130);
     await again();
     await open(<missing>);
     await press(button(<missing>, "Draft a reply"));
-    seen.later = [await asking(<missing>), one("#copied").textContent];
+    seen.later = [await asking(<missing>), one("#copied").textContent, told("stands")[<missing>]];
     await open(<leads>);
     type(word(<leads>), "in one sentence");
     await press(button(<leads>, "Send back"));
@@ -357,10 +377,11 @@ class AskedFor(Looked):
         cls.changes = iter((
             cls.asks,
             lambda: drafts.wrong(cls.store, "acme", cls.ready, cls.clock.now, "command"),
+            lambda: cls.store.looks.next("acme", False, cls.clock.now),
             lambda: cls.waits(130)))
 
     def test_somebody_whose_agent_never_asked_is_offered_none_of_it(self):
-        nothing = {"why": [], "button": [], "went": [], "was": [], "form": False}
+        nothing = {"why": [], "button": [], "was": [], "form": False}
         self.assertEqual(self.seen["never"], {
             str(task): nothing for task in (self.new, self.missing, self.held, self.part,
                                             self.leads, self.ready)})
@@ -376,9 +397,11 @@ class AskedFor(Looked):
             str(self.leads): ([], True), str(self.ready): ([], True)})
 
     def test_what_was_asked_for_is_with_the_agent_at_once(self):
+        """Until an agent has begun, the page says that it is looked at next."""
         view, heading, aloud, on_the_line = self.seen["drafted"]
-        self.assertEqual(view, {"why": ["It is with your agent."], "button": [], "went": [],
+        self.assertEqual(view, {"why": ["It is looked at next, as you asked."], "button": [],
                                 "was": [], "form": False})
+        self.assertEqual(self.seen["begun"], ["It is with your agent."])
         self.assertEqual((heading, aloud, on_the_line), (
             ["With your agent · 1", str(self.new)], f"Task {self.new} is with your agent.", True))
 
@@ -400,7 +423,7 @@ class AskedFor(Looked):
         """The field is empty then, and the keyboard's place is at the task."""
         view, aloud, typed, on_the_line, [line], bold = self.seen["back"]
         self.assertEqual((view["why"], view["button"], view["form"]),
-                         (["It is with your agent."], [], False))
+                         (["It is looked at next, as you asked."], [], False))
         self.assertEqual((aloud, typed, on_the_line, bold),
                          (f"Task {self.ready} is with your agent again.", "", True, 0))
         self.assertRegex(line, r'M, you sent it back .*M: "shorter, and <b>we</b> said Thursday"$')
@@ -410,9 +433,11 @@ class AskedFor(Looked):
 
     def test_where_no_agent_asks_the_page_says_that_it_is_kept(self):
         """The reply stays where it is, with what the person said of it."""
-        view, aloud = self.seen["later"]
-        self.assertEqual((view["button"], view["went"], aloud), (
-            [], ["It is looked at first once an agent asks for work again."],
+        view, aloud, line = self.seen["later"]
+        [why] = view["why"]
+        self.assertRegex(why, r"^You asked for a reply\. " + STOPPED + "$")
+        self.assertEqual((view["button"], line, aloud), (
+            [], "You asked for a reply.",
             f"Task {self.missing} is looked at first once an agent asks for work again."))
         view, aloud, reply = self.seen["kept"]
         [was] = view["was"]
@@ -462,6 +487,39 @@ class SentBackAfterAChange(Looked):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NothingCameOfIt(Looked):
+    """Two replies to which the person wanted another one, with a word and without, and the agent
+    stored none. So they await the person again."""
+
+    STEPS = ASKS + """
+    seen.back = await asking(<back>);
+    seen.asked = await asking(<asked>);
+    seen.plain = await asking(<plain>);
+    """
+
+    @classmethod
+    def filed(cls):
+        cls.back, cls.asked, cls.plain = (
+            cls.ask(number, "Can you count them?", chat=f"19:{number}@thread.v2")
+            for number in (5, 6, 7))
+        for task in (cls.back, cls.asked, cls.plain):
+            cls.settle(task, text="Yes.")
+        cls.asks()
+        with cls.store.transaction() as db:
+            db.execute("UPDATE drafts SET back = 'shorter', back_at = 1 WHERE task = ?",
+                       (cls.back,))
+        cls.store.looks.standings = lambda *_: dict.fromkeys((cls.back, cls.asked), TRIED)
+
+    def test_the_reply_from_before_says_that_the_agent_stored_no_other_one(self):
+        nothing = "Your agent looked twice and stored nothing."
+        for name, was in (("back", [f'You sent it back: "shorter". {nothing}']),
+                          ("asked", [f"You asked for another reply. {nothing}"]), ("plain", [])):
+            with self.subTest(reply=name):
+                self.assertEqual(self.seen[name], {
+                    "why": [], "button": [], "was": was, "form": True})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class AskedOnAPageThatOnlyReads(Looked):
     """A page whose sign-in changes nothing says why there is no reply, and offers nothing."""
 
@@ -495,7 +553,7 @@ class LooksPlaced(Looked, Placed):
     await open(<new>);
     button(<new>, "Draft a reply").click();
     await sleep(600);
-    seen.new = [says(<new>, ".asks .hint").length, one("#looks").textContent !== "",
+    seen.new = [says(<new>, ".asks .none").length, one("#looks").textContent !== "",
                 texts(all("#failing p")).length, outside(), low()];
     await open(<count>);
     function low() {
