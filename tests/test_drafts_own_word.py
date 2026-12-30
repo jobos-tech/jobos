@@ -8,7 +8,7 @@ from unittest import mock
 from jobos.server import changes, drafts, forgetting
 from tests import test_page_changes as signed_in
 from tests import test_server_tasks_api as served
-from tests.replies_case import ASKED, REPLY, RepliesCase, with_the_others
+from tests.replies_case import ASKED, REPLY, RepliesCase
 from tests.test_server_tasks import SINCE, own
 
 FORGET = "/v1/owner/jobs/acme/drafts/forget"
@@ -172,7 +172,6 @@ class TheRequests(served.OwnerCase):
     def setUp(self):
         super().setUp()
         self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
-        with_the_others(self)
         self.task = self.filed(text=ASKED)
         self.tasks.draft("acme", self.task, REPLY)
 
@@ -236,7 +235,6 @@ class FromThePage(signed_in.PageCase):
 
     def setUp(self):
         super().setUp()
-        with_the_others(self)
         self.tasks.draft("acme", self.task, REPLY)
         self.sends = {"token": self.key, "headers": self.own}
 

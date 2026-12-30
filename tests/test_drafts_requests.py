@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jobos.server import page
 from tests import test_server_tasks_api as served
-from tests.replies_case import ASKED, REPLY, with_the_others
+from tests.replies_case import ASKED, REPLY
 from tests.test_server_tasks import CHAT, said
 
 SETTLE = f"{served.TASKS}/settle"
@@ -17,7 +17,6 @@ class RequestsCase(served.OwnerCase):
     def setUp(self):
         super().setUp()
         self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
-        with_the_others(self)
 
     def for_chat(self, task):
         status, answer = self.ask("GET", f"{served.TASKS}/{task}?as=chat")

@@ -3,26 +3,16 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from jobos.server import clock, drafts, forgetting
+from jobos.server import clock, drafts
 from jobos.server.refused import Refused
 from jobos.server.store import Store
-from tests import replies_stand_in
 from tests.test_server_tasks import CHAT, SINCE, Clock, delivery, own, read, said
 
 ASKED = "Did the count of the north shelves include the returns?"
 REPLY = "No, the returns are counted apart from Monday on."
 TABLES = ("tasks", "drafts", "draft_sources", "changes")
 """What a result can write to."""
-
-
-def with_the_others(case):
-    """Put a stand-in into the place of what the replies need and this JobOS does not have."""
-    if not hasattr(forgetting, "forget"):
-        patch = mock.patch.object(forgetting, "forget", replies_stand_in.forget, create=True)
-        patch.start()
-        case.addCleanup(patch.stop)
 
 
 class RepliesCase(unittest.TestCase):
@@ -38,7 +28,6 @@ class RepliesCase(unittest.TestCase):
         for job in ("acme", "globex"):
             self.store.add_job(job)
             self.store.job_settings.change(job, {"zone": "UTC"}, "command")
-        with_the_others(self)
         self.tasks = self.store.tasks
 
     def deliver(self, *messages, job="acme", **more):
