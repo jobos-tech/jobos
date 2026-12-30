@@ -1225,7 +1225,8 @@ POST /v1/status                           report what the recorder is doing
 PUT  /v1/segments/<name>                  deliver a segment, whole or in pieces
 POST /v1/front                            deliver what this pairing noted of which window was in
                                           front
-POST /v1/delete                           delete what this pairing delivered of a stretch
+POST /v1/delete                           delete what this pairing delivered of a stretch, or say
+                                          what that would be
 POST /v1/leave                            end the pairing
 GET  /v1/reader/plan?source=...           what the server knows of the person's chats, for a
                                           reader that is about to read them
@@ -1667,6 +1668,13 @@ nothing for the others, and a deletion that names a computer goes by it for good
 screen of a deleted moment is answered with the error `not_kept`, which then says when it was
 deleted: by the clock of the job, which the sentence names, or in UTC where the job has no time zone
 that the computer knows.
+
+The computer on which the server runs can be recorded for the job itself. Then `jobos server delete`
+also removes what the ring there still has of the stretch and the server had
+(`deletions.remove_deleted_there`): no pass asks about a recording that is delivered, and the newest
+of each track stays in the ring until a later one is there. What the system does not remove at once
+goes on that computer's list of deletions, as it does where a delivery is turned away. No other
+computer is told of a deletion before it delivers.
 
 What has arrived of a delivery that was not finished goes too, where the recording may hold a moment
 of the stretch. Of a recording that ended before the stretch and stays, every upload of other bytes
