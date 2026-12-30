@@ -2,6 +2,7 @@
 person promised something in a meeting, and colleagues who ask for something in the chats."""
 
 import json
+import secrets
 
 from jobos import ring
 from jobos.server import drafts, promises, statements
@@ -14,6 +15,27 @@ ASKED = "Can you send me the crew list?"
 
 GONE = {"state": "closed", "why": promises.NO_PROMISE}
 """Where the line of a statement stands that is no promise of the person any more."""
+
+
+def noted(store, computer, at: float, text: str = CREW["text"], quote: str | None = CREW["quote"],
+          began: float | None = None, **more) -> int:
+    """A promise of the person as an agent notes it, in the records `store` of a test that has no
+    sound of a meeting. The number of its line. The meeting that `began` on that `computer` goes on
+    for an hour, and with None there is none. `more` are other columns of the statement."""
+    now = store.clock()
+    row = {"job": computer.job, "id": f"s_{secrets.token_hex(6)}", "kind": "action", "whose": "me",
+           "source": "meeting", "client": computer.id, "side": "me", "at": at, "until": at + 3,
+           "writer": "chat", "recorded": now, "changed": now, "quote": quote, "text": text, **more}
+    with store.transaction() as db:
+        if began is not None:
+            db.execute("INSERT INTO meetings (job, id, client, start, \"end\", sound, state, "
+                       "changed_at) VALUES (?, ?, ?, ?, ?, '', 'ready', ?)",
+                       (computer.job, f"m_{int(began)}", computer.id, began, began + 3600, now))
+        db.execute(f"INSERT INTO statements ({', '.join(row)}) "
+                   f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+        promises.follow(store.tasks, db, row["job"], row["id"], now)
+        [number] = db.execute("SELECT id FROM tasks WHERE message = ?", (row["id"],)).fetchone()
+    return number
 
 
 class Case(rests_case.Case):
@@ -114,4 +136,4 @@ class Case(rests_case.Case):
 
 
 __all__ = ["ASKED", "CHAT", "CREW", "Case", "GONE", "OTHER_CHAT", "PILOT", "SAID", "SIGNS", "T0",
-           "message", "own"]
+           "message", "noted", "own"]

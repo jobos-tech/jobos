@@ -9,6 +9,9 @@ needs no reply and bring back what was set aside. `jobos.server.tasks` and
 `jobos.server.drafts` have the rules. The list says that a reply is ready and no more, as the
 page does: whoever takes one has it before them with what it rests on.
 
+What the person promised in a meeting stands on the same list (`jobos.server.promises`). In the
+place of a message it has the words of its statement, and where they come from.
+
 Where an agent looks at the chats by itself (`jobos.server.looks`), they also say why a task has no
 reply yet, and take a request for one. As long as no agent of the job has asked for such work they
 say nothing of it.
@@ -32,7 +35,7 @@ import unicodedata
 from collections.abc import Iterable
 
 from jobos import paths
-from jobos.server import clock, drafts, run, tasks
+from jobos.server import clock, drafts, promises, run, tasks
 from jobos.server.looks import NEVER, sentence
 from jobos.server.store import Store
 
@@ -73,6 +76,13 @@ WHY = {"sent": "its draft was sent", "answered": "you answered it in your own wo
        "own_words": "you answered in your own words", "not_named": "it does not name you",
        "short": "it is only a word or two", "no_promise": "it is no promise of yours any more"}
 """Why a task is set aside or closed, said of that task."""
+
+PROMISED = "you promised it"
+"""What stands in the place of whoever asks where nobody does, and with it at a message about the
+same thing."""
+
+UNREAD = "not checked by you"
+"""What is said of a promise that an agent has noted and that the person has not accepted yet."""
 
 WANTED = "You asked for a reply."
 """What stands at such a task before the reason why it has none, and alone in its line of the list
@@ -188,7 +198,7 @@ def _tasks(args: argparse.Namespace) -> int:
         return 0
     if not found:
         _say(f"No task of {args.job} is {'set aside' if state == 'aside' else state}.")
-    lines = _lines(found)
+    lines = _lines(found, by)
     for heading, under in groups:
         _say(heading)
         for task in under:
@@ -295,9 +305,34 @@ def _task(args: argparse.Namespace) -> int:
     _say(_summary(task))
     gone = {"aside": "set aside", "closed": "closed"}.get(task["state"])
     if gone:
-        _say(f"It is {gone}: {WHY.get(task['why'], task['why'])}. "
-             f"`jobos server task {args.job} {task['id']} --mine` opens it again.")
+        again = f" `jobos server task {args.job} {task['id']} --mine` opens it again."
+        _say(f"It is {gone}: {WHY.get(task['why'], task['why'])}."
+             f"{'' if task['why'] == promises.NO_PROMISE else again}")
     _say()
+    promised = promises.is_one(task)
+    if promised:
+        _promise(args.job, task, by)
+    else:
+        _conversation(task, by)
+    if task["parts"]:
+        _say()
+        _say("Also part of this task:")
+        for part in task["parts"]:
+            _say(_summary(part))
+        _say(f"`jobos server task {args.job} ID --mine` makes one of them a task of its own.")
+    if task["part_of"] is not None:
+        _say()
+        _say(f"This is part of task {task['part_of']} and goes where that one goes. "
+             f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
+    _say_drafts(task, by)
+    if looks["asked_at"] is not None and task["part_of"] is None and not promised:
+        _say_looks(task, _stopped(looks, by), f"`jobos server task {args.job} {task['id']}")
+    _say_whose(by)
+    return 0
+
+
+def _conversation(task: dict, by: clock.Clock) -> None:
+    """Print the message of a task, and what was said before and after it."""
     _say("The message:")
     if task["asked"] is None:
         _say("  It is no longer in the records.")
@@ -310,21 +345,41 @@ def _task(args: argparse.Namespace) -> int:
         _say(heading if said else none)
         for message in said:
             _message(message, by)
-    if task["parts"]:
-        _say()
-        _say("Also part of this task:")
-        for part in task["parts"]:
-            _say(_summary(part))
-        _say(f"`jobos server task {args.job} ID --mine` makes one of them a task of its own.")
-    if task["part_of"] is not None:
-        _say()
-        _say(f"This is part of task {task['part_of']} and goes where that one goes. "
-             f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
-    _say_drafts(task, by)
-    if looks["asked_at"] is not None and task["part_of"] is None:
-        _say_looks(task, _stopped(looks, by), f"`jobos server task {args.job} {task['id']}")
-    _say_whose(by)
-    return 0
+
+
+def _promise(job: str, task: dict, by: clock.Clock) -> None:
+    """Print what the person promised, where, and in which words, and how it goes off the list."""
+    said, its = task["promised"], f"`jobos server statement {{}} {job} {task['message']}"
+    if said is None:
+        _say("The statement is no longer in the memory.")
+        return
+    stands = task["why"] != promises.NO_PROMISE
+    _say(f"{'You promised it' if stands else 'It was noted as a promise of yours'}, "
+         f"{_where(said, by)}:")
+    _quote(said["text"])
+    if said["quote"]:
+        _say("    in the words:")
+        _quote(said["quote"])
+    if not stands:
+        _say(f"{its.format('show')}` says what has become of it.")
+        return
+    if said["standing"] == "unread":
+        _say(f"Noted by your agent, {UNREAD}. {its.format('accept')}` accepts it.")
+    if task["state"] != "closed":
+        _say(f"`jobos server task {job} {task['id']} --done` takes it off the list. The memory keeps "
+             "it.")
+    _say(f"{its.format('correct')} --whose NAME` says whose it is, where it is not yours.")
+
+
+def _where(said: dict, by: clock.Clock) -> str:
+    """Where a promise comes from, in the words of the page: the meeting by when it began, or by
+    when the words were said where there is no meeting any more, the document by its title, or the
+    day for which it was noted."""
+    if said["source"] == "document":
+        return f"document {_line(said['title'])}" if said["title"] else "document that is gone"
+    if said["source"] == "day":
+        return f"noted for {said['day']}"
+    return f"meeting of {_when(said['at'] if said['began'] is None else said['began'], by)}"
 
 
 def _say_looks(task: dict, stopped: str, command: str) -> None:
@@ -369,7 +424,8 @@ def _say_drafts(task: dict, by: clock.Clock) -> None:
             _rests(task["rests_on"], by)
     if task["lost"] is not None:
         _say()
-        _say(f"A deletion took its reply, {_when(task['lost'], by)}, with what it rested on.")
+        took = "what your agent said of it" if promises.is_one(task) else "its reply"
+        _say(f"A deletion took {took}, {_when(task['lost'], by)}, with what it rested on.")
     if len(task["drafts"]) > len(ready):
         _say()
         _say("Drafts:")
@@ -381,7 +437,8 @@ def _say_drafts(task: dict, by: clock.Clock) -> None:
     if ready:
         _say()
         _reply(task, ready, by)
-    elif not needs and not task["drafts"] and task["part_of"] is None:
+    elif not needs and not task["drafts"] and task["part_of"] is None \
+            and not promises.is_one(task):
         _say()
         _say("It has no draft yet.")
 
@@ -594,12 +651,18 @@ def _say_counted(counted: dict) -> None:
              f"nine of ten within {most}.")
 
 
-def _lines(found: list[dict]) -> dict[int, str]:
+def _lines(found: list[dict], by: clock.Clock) -> dict[int, str]:
     """The lines of tasks that stand below each other, by their numbers, in columns: the number,
     the state, who asked or whom the person waits for, the title of the conversation, what is
-    asked, and what there is to do. A column that is empty in all of them is left out."""
-    rows = [(task["state"], _line(task["who"] == "other" and task["whom"] or task["author"]),
-             _line(task["title"]), _asked(task["what"] or task["text"]), _stands(task))
+    asked, and what there is to do. A promise says in the place of the first two that it is one,
+    and where it was made. A column that is empty in all of them is left out."""
+    def place(task: dict) -> str:
+        if promises.is_one(task):
+            return _where(task["promised"], by) if task["promised"] else ""
+        return _line(task["title"])
+
+    rows = [(task["state"], _line(task["whom"]) if task["who"] == "other" and task["whom"]
+             else _by_whom(task), place(task), _asked(task["what"] or task["text"]), _stands(task))
             for task in found]
     wide = [min(max(map(len, column)), WIDEST) for column in zip(*rows)]
     return {task["id"]: f"{task['id']:>4}  " + "  ".join(
@@ -613,10 +676,23 @@ def _asked(text: str) -> str:
     return (words[:FIRST] + "..." if len(words) > FIRST else words) or "(no words)"
 
 
+def _by_whom(task: dict) -> str:
+    """Who asks, or that nobody does."""
+    return PROMISED if promises.is_one(task) else _line(task["author"])
+
+
 def _stands(task: dict) -> str:
-    """What there is to do with a task, or why it is closed, where its heading does not say it."""
+    """What there is to do with a task, or why it is closed, where its heading does not say it, and
+    what is to be known of a promise."""
+    said, one = task.get("promised"), promises.is_one(task)
     if task["state"] == "closed":
         return WHY.get(task["why"], task["why"])
+    known = f"{PROMISED} too" if said and not one else \
+        UNREAD if said and said["standing"] == "unread" else ""
+    return ", ".join(filter(None, (_to_do_with(task), known)))
+
+
+def _to_do_with(task: dict) -> str:
     if task["state"] == "ready":
         return "a reply is ready"
     if task["state"] == "aside":
@@ -638,7 +714,7 @@ def _due(task: dict) -> str:
 def _summary(task: dict) -> str:
     """The line of a task that stands alone: its number, its state, who asked, the title of the
     conversation where it has one, and the first words of the message."""
-    said = (_line(task["author"]), _line(task["title"]), _asked(task["text"]))
+    said = (_by_whom(task), _line(task["title"]), _asked(task["text"]))
     return f"{task['id']:>4}  {task['state']:7}  " + "  ".join(filter(None, said))
 
 

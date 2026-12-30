@@ -1,7 +1,8 @@
 /* The view of the tasks: the messages of the job's chats under the headings that say whose each of
    them is, what was set aside and why, and what the job's readers reported. A task that is open has
    the reply that an agent wrote, with what it rests on, in a field in which the person changes it
-   before they copy it. They send it themselves, in the chat: nothing here does.
+   before they copy it. They send it themselves, in the chat: nothing here does. What they promised
+   in a meeting stands on the same list, in the words of its statement.
 
    Its one word in the address is the task that is open. */
 
@@ -78,7 +79,8 @@ const WHY = {
   no_reply: "it needs no reply",
   own_words: "you answered in your own words",
   not_named: "it does not name you",
-  short: "it is only a word or two"
+  short: "it is only a word or two",
+  no_promise: "it is no promise of yours any more"
 };
 const SENT = {
   same: "sent as it was written",
@@ -485,17 +487,58 @@ function headOf(heading, many) {
   return heads[heading.says];
 }
 
-/* The first characters of a message, as many as `most`, on one line between quotation marks. */
-function begins(text, most) {
+/* The first characters of a text, as many as `most`, on one line. */
+function shortened(text, most) {
   const signs = Array.from(line(text));
-  return signs.length ? "\"" + signs.slice(0, most).join("") +
-    (signs.length > most ? "...\"" : "\"") : "(no words)";
+  return signs.slice(0, most).join("") + (signs.length > most ? "..." : "");
+}
+
+/* The same of a message, between quotation marks. */
+function begins(text, most) {
+  const first = shortened(text, most);
+  return first ? "\"" + first + "\"" : "(no words)";
 }
 
 /* What is asked: in the words of an agent that has looked at the task, and before that the first
    words of the message, as many as `jobos server tasks` shows. */
 function asks(task) {
-  return line(task.what) || begins(task.text, FIRST);
+  return line(task.what) || firstOf(task, FIRST);
+}
+
+/* The first words of a task. Those of a message are what somebody wrote. A promise has the words of
+   its statement, which nobody said like that, so they stand in no quotation marks. */
+function firstOf(task, most) {
+  return isPromise(task) ? shortened(task.text, most) || "(no words)" : begins(task.text, most);
+}
+
+/* Whether a task is something that the person promised, and no message. */
+function isPromise(task) {
+  return task.source === "memory";
+}
+
+/* Where a promise comes from, as `worded` takes it: the meeting by when it began, or by when the
+   words were said where there is no meeting any more, the document by its title, or the day for
+   which it was noted. */
+function madeIn(said) {
+  const moment = said.began === null ? said.at : said.began;
+  const day = dayOf(moment);
+  if (said.source === "document") {
+    return said.title === null ? ["document that is gone"]
+      : ["document ", { quoted: line(said.title) }];
+  }
+  return [said.source === "day" ? "noted for " + nearDay(said.day)
+    : "meeting of " + (day === dayOf() ? "today" : nearDay(day)) + ", " + minute(moment)];
+}
+
+/* The same in the line of the list, which has room for a few signs: the day and the time, or the
+   title. */
+function madeShort(said) {
+  const moment = said.began === null ? said.at : said.began;
+  if (said.source === "document") {
+    return line(said.title || "") || "a document";
+  }
+  return said.source === "day" ? shortDay(said.day)
+    : shortDay(dayOf(moment)) + ", " + minute(moment);
 }
 
 /* When a message came: its time where that was today, and its day where it was not. */
@@ -539,23 +582,32 @@ function itemOf(number) {
 /* Write what the server says of a task into its item: who asked, or for whom the person waits, the
    conversation where it has a title of its own, what is asked, what there is to do, and when the
    message came. That a reply is ready stands there, and the reply itself in the open task alone:
-   whoever copies one has it before them with what it rests on. */
+   whoever copies one has it before them with what it rests on. A promise says in the place of the
+   first two that it is one, and where it was made. */
 function filled(row, task) {
   row.item.classList.toggle("ready", task.state === "ready");
   row.item.classList.toggle("aside", task.state === "aside");
   put(row.number, String(task.id));
-  put(row.who, line(task.who === "other" && task.whom || task.author));
+  put(row.who, line(task.who === "other" && task.whom ||
+    (isPromise(task) ? "You promised it" : task.author)));
   /* A conversation with one person goes by that person's name, which the line has. */
-  put(row.where, line(task.title) === line(task.author) ? "" : line(task.title));
+  put(row.where, isPromise(task) ? task.promised ? madeShort(task.promised) : ""
+    : line(task.title) === line(task.author) ? "" : line(task.title));
   put(row.words, asks(task));
-  lines(row.stands, "span", "", [standing(task)].filter(function (parts) { return parts.length; }));
+  lines(row.stands, "span", "", [known(task)].filter(function (parts) { return parts.length; }));
   put(row.came, came(task.filed));
   returned(row, task);
 }
 
+/* Whether the person can bring a task back. The line of a statement that is no promise of theirs
+   any more comes back with the statement alone. */
+function opens(task) {
+  return task.state === "aside" || task.state === "closed" && task.why !== "no_promise";
+}
+
 /* The button that brings back a task which is set aside or closed, beside its line. */
 function returned(row, task) {
-  const gone = page.changes() && (task.state === "aside" || task.state === "closed");
+  const gone = page.changes() && opens(task);
   if (gone && !row.again) {
     row.again = { block: make("div", "again"), denied: troubled(), sent: null };
     row.again.block.append(pressed("Open again", function () {
@@ -589,6 +641,16 @@ function standing(task) {
     return [stands.word === "nobody" ? WANTED : stands.sentence];
   }
   return task.missing ? ["something is missing"] : task.to_do ? ["to do" + due(task)] : [];
+}
+
+/* The same with what is to be known of a promise: that nobody but an agent has read it, or at the
+   message about the same thing that there is one. */
+function known(task) {
+  const parts = standing(task);
+  const said = task.state === "aside" || task.state === "closed" ? null : task.promised;
+  const more = !said ? "" : !isPromise(task) ? "you promised it too"
+    : said.standing === "unread" ? "not checked by you" : "";
+  return !more ? parts : parts.length ? parts.concat(", " + more) : [more];
 }
 
 /* By when there is something to do, where a day was named. */
@@ -704,17 +766,18 @@ function viewOf(number) {
                  chats: make("p", "chat"), link: make("a", "button", "Open the chat"),
                  drafts: make("div", "drafts"), asks: null, word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
-                 open: null, own: null, again: null };
+                 open: null, none: null, done: null, own: null, other: null, again: null };
   view.link.target = "_blank";
   view.link.rel = "noopener noreferrer";
   view.block.append(view.beside, view.said, view.parts, view.reply.block, view.chats,
     view.drafts, view.word.block, view.dismiss);
   if (page.changes()) {
     const waits = waiterOf(view, number);
+    view.none = closer(view, number, "No reply needed", "dismissed");
+    view.done = closer(view, number, "Done", "done");
     view.own = pressed("I do it myself", function () { return mine(view, number); });
     view.open = joined(make("div"), [joined(make("p", "controls"), [
-      closer(view, number, "No reply needed", "dismissed"), closer(view, number, "Done", "done"),
-      view.own, waits.button]), waits.form]);
+      view.none, view.done, view.own, waits.button]), waits.form]);
     view.dismiss.appendChild(view.open);
   } else {
     const named = page.job().slug + " " + number;
@@ -1402,6 +1465,17 @@ function closer(view, number, says, why) {
   });
 }
 
+/* The button that says of a promise that it is not the person's. The statement says so from then
+   on, as after a correction in Memory, and the line goes with it. Whose it is can be said there. */
+function disowned(view, number) {
+  return surely(view, "Not mine", async function () {
+    if (await answered(view, page.change("correct", { job: page.job().slug,
+      statement: whole.message }, { whose: "" })) && opened === number && !page.typing()) {
+      open(null);
+    }
+  });
+}
+
 /* Show a part of the view of a task, or hide it. The keyboard's place goes from what is hidden to
    the line of the task. */
 function offers(row, part, shows) {
@@ -1431,16 +1505,24 @@ function anew(row, part, now, write) {
 
 /* Write what the server said of the open task into its view: what is said of it, the message and
    what was said around it, the replies that await the person, and the other drafts. A task that is
-   set aside or closed can only be opened again, and the words of its replies be forgotten. */
+   set aside or closed can only be opened again, and the words of its replies be forgotten. A
+   promise has no chat, and nothing is said or asked there of a reply. */
 function told(row, task) {
   const view = row.whole;
   const gone = task.state === "aside" || task.state === "closed";
   const chat = chatOf(task);
+  const promise = isPromise(task);
   view.task = textOf(task);
   offers(row, view.open, !gone);
+  offers(row, view.none, !promise);
+  if (promise && view.done && !view.other) {
+    view.other = disowned(view, String(task.id));
+    view.done.after(" ", view.other);
+  }
   offers(row, view.own, !gone && task.state !== "yours");
-  offers(row, view.again, gone);
-  offers(row, view.dismiss, !gone || view.again);
+  offers(row, view.again, opens(task));
+  offers(row, view.dismiss, !gone || view.again && opens(task));
+  offers(row, view.chat.block, !promise);
   COUNTS.forEach(function (one, index) {
     const chosen = one.how === holds(task);
     if (view.chat.buttons.length) {
@@ -1450,9 +1532,10 @@ function told(row, task) {
       put(view.chat.means, one.means);
     }
   });
-  anew(row, view.said, [task.asked, task.earlier, task.later], function () {
+  anew(row, view.said, promise ? [task.promised, task.why, dayOf()]
+    : [task.asked, task.earlier, task.later], function () {
     view.messages = {};
-    return saidOf(view, task);
+    return promise ? promiseOf(task) : saidOf(view, task);
   });
   anew(row, view.parts, [task.part_of, task.parts], function () { return partsOf(view, task); });
   const beside = besideOf(task);
@@ -1477,7 +1560,7 @@ function told(row, task) {
   }
   anew(row, view.drafts, [task.drafts, task.lost, task.closed, task.part_of, dayOf()],
     function () { return draftsOf(task); });
-  if (asking() !== null) {
+  if (asking() !== null && !promise) {
     unlooked(row, task);
   }
 }
@@ -1527,6 +1610,37 @@ function saidOf(view, task) {
   return parts;
 }
 
+/* What the person promised: the words of the statement, where it was made, with the way to that
+   moment of the meeting, and what was said there. That nobody but an agent has read it stands
+   below, with the way to where the person accepts it. */
+function promiseOf(task) {
+  const said = task.promised;
+  const block = make("div", "message own");
+  if (!said) {
+    return [make("p", "none", "The statement is no longer in the memory.")];
+  }
+  const stands = task.why !== "no_promise";
+  const address = said.began === null ? null
+    : leads({ kind: "meeting", client: said.client, at: said.at });
+  const place = worded(address ? "a" : "span", "place",
+    [stands ? "You promised it, " : "It was noted as a promise of yours, "].concat(madeIn(said)));
+  if (address) {
+    place.href = address;
+  }
+  block.append(joined(make("p", "by"), [place]), passage("words", said.text));
+  if (said.quote) {
+    block.append(make("p", "label", "in the words:"), passage("quote", said.quote));
+  }
+  if (stands && said.standing === "unread") {
+    const unread = make("p", "label", "Noted by your agent, not checked by you. ");
+    const memory = make("a", "", "Memory");
+    memory.href = page.link("memory", {});
+    unread.append(memory, " has it to accept or correct.");
+    block.append(unread);
+  }
+  return [make("h3", "", stands ? "What you promised" : "The statement"), block];
+}
+
 /* The messages that go with a task, because one result is for them all or because they ask the
    same. They stand on no list, so the task that leads has their words, each with the way to its own
    view, and the view of such a part has the way back. When a part came onto the list is not said,
@@ -1548,11 +1662,12 @@ function partsOf(view, task) {
   const list = make("ol", "rests");
   task.parts.forEach(function (part) {
     const title = line(part.title) === line(part.author) ? "" : line(part.title);
-    const place = worded("a", "place", ["From ", { quoted: line(part.author) }].concat(
-      title ? [" in ", { quoted: title }] : []));
+    const place = worded("a", "place", isPromise(part)
+      ? ["You promised it"].concat(part.promised ? [", "].concat(madeIn(part.promised)) : [])
+      : ["From ", { quoted: line(part.author) }].concat(title ? [" in ", { quoted: title }] : []));
     place.href = page.link("tasks", { task: part.id });
     list.appendChild(joined(make("li"), [make("span", "number", String(part.id)),
-      joined(make("div"), [place, passage("words", begins(part.text, CUT))].concat(
+      joined(make("div"), [place, passage("words", firstOf(part, CUT))].concat(
         apart(part.id)))]));
   });
   return task.parts.length ? [make("h3", "", "Also part of this task"), list] : [];
@@ -1590,10 +1705,11 @@ function draftsOf(task) {
   const rest = others.filter(function (draft) { return !sentOf(task, draft); });
   const parts = [];
   if (task.lost !== null) {
-    parts.push(make("p", "none", "A deletion took its reply " + at(task.lost) +
+    parts.push(make("p", "none", "A deletion took " + (isPromise(task)
+      ? "what your agent said of it " : "its reply ") + at(task.lost) +
       ", with what it rested on."));
   }
-  if (!task.drafts.length && task.part_of === null) {
+  if (!task.drafts.length && task.part_of === null && !isPromise(task)) {
     parts.push(make("p", "none", "It has no draft yet."));
   }
   others.forEach(function (draft) {
