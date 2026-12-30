@@ -42,8 +42,10 @@ class Apart(shared.Case):
         asked = capture.feeder_command()
         pipeline = " ".join(linux.pipeline(3, 5, *asked[asked.index("feed") + 2:]))
         found["Wayland"] = int(re.search(r"key-int-max=(\d+) ", pipeline)[1]) / cfg["fps"]
+        full_hd = windows.Monitor("", (0, 0, 1920, 1080), True, 0)
         for module, screen in ((macos, {"shape": (0, 1920, 1080)}),
-                               (windows, {"mode": (1920, 1080, 0), "encoder": "libx264"})):
+                               (windows, {"screens": [full_hd], "tested": full_hd.size,
+                                          "encoder": "libx264"})):
             # Without its start, which asks the system for the screen and more.
             capture = module.Capture.__new__(module.Capture)
             vars(capture).update(screen, cfg=cfg)

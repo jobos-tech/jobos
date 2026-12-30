@@ -77,7 +77,8 @@ class TheFilmOf(unittest.TestCase):
         """A program of its own codes the picture. The writer gets it raw and takes it as it is."""
         grab = windows.grab_command(FFMPEG, WIDTH, HEIGHT, 0, 10, "gdigrab", once=True)
         grab[grab.index("gdigrab") - 1:grab.index("desktop") + 1] = raw("bgra")
-        writer = capture(windows, mode=(WIDTH, HEIGHT, 0), encoder="libx264")
+        writer = capture(windows, encoder="libx264", tested=(WIDTH, HEIGHT),
+                         screens=[windows.Monitor("", (0, 0, WIDTH, HEIGHT), True, 0)])
         handed = io.BytesIO()
         shared.Dated(handed, WIDTH, HEIGHT, b"NV12", 10).write(self.run_program(grab, SCREEN))
         self.write(writer.video_arguments()[1], handed.getvalue())
