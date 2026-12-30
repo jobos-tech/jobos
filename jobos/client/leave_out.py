@@ -391,12 +391,17 @@ def sentences(dirs: paths.Dirs) -> list[str]:
 
 def asked(dirs: paths.Dirs) -> tuple[str, list[str]]:
     """`how` and `sentences`, for whoever needs both. The module and the desktop are asked once."""
-    from jobos.client.recorder import gnome_extension
+    from jobos.client.recorder import front_gnome, gnome_extension
 
     cfg = _settings(dirs)
     answer = _how(cfg)
-    said = front.sentences(answer, True) if answer or _tells_windows(cfg) \
-        else gnome_extension.sentences() or front.sentences(answer, False)
+    if answer or not _on_wayland(cfg):
+        said = front.sentences(answer, True)
+    elif front_gnome.there():
+        # It answers again, and the recorder has not asked it since.
+        said = [gnome_extension.SENTENCES["fails"]]
+    else:
+        said = gnome_extension.sentences() or front.sentences(answer, False)
     return answer if answer in front.PROMISED else "", said
 
 
@@ -460,7 +465,13 @@ def _how(cfg: dict) -> str:
 def _tells_windows(cfg: dict) -> bool:
     """Whether the desktop tells which windows are open. One on Wayland does not, unless it is a
     GNOME with JobOS's extension."""
-    from jobos.client.recorder import front_gnome, linux
+    from jobos.client.recorder import front_gnome
 
-    return SYSTEM != "linux" or not _built_in(cfg) or linux.local_session()[1] != "wayland" \
-        or front_gnome.there()
+    return not _on_wayland(cfg) or front_gnome.there()
+
+
+def _on_wayland(cfg: dict) -> bool:
+    """Whether JobOS's own module for Linux records a desktop on Wayland here."""
+    from jobos.client.recorder import linux
+
+    return SYSTEM == "linux" and _built_in(cfg) and linux.local_session()[1] == "wayland"

@@ -269,12 +269,15 @@ class Menu:
 
     def _can_leave_out(self, status: dict) -> tuple[str, list[str]]:
         """How the recorder that wrote `status` leaves something out, empty where it does not, and
-        the sentences that are true of it. It is asked once for each start of a recorder. Both are
-        empty where nobody can say it, because the recorder's settings are damaged, and then it is
-        asked again at the next look."""
+        the sentences that are true of it. It is asked once for each start of a recorder, and again
+        where that says that it has changed, as on GNOME with Wayland. Both are empty where nobody
+        can say it, because the recorder's settings are damaged, and then it is asked again at the
+        next look."""
         from jobos.client import leave_out
 
-        recorder = status.get("pid"), status.get("started")
+        capture = status.get("capture")
+        recorder = (status.get("pid"), status.get("started"),
+                    capture.get("leaves_out") if isinstance(capture, dict) else None)
         if self._can is None or self._can[0] != recorder:
             found = _asked(leave_out.asked, self.dirs)      # on a Mac a program is started for it
             if found is None:

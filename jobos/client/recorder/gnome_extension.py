@@ -60,9 +60,10 @@ SENTENCES = {
     "all off": "GNOME's extensions are switched off, and with them the one that tells JobOS the "
                f"open windows. So JobOS leaves nothing out here: {RECORDED}. `gsettings set "
                f"{SETTINGS} {ALL_OFF} false` switches the extensions on.",
-    "fails": "GNOME does not run the extension that tells JobOS the open windows, so JobOS leaves "
-             f"nothing out here: {RECORDED}. {PAUSE} For a newer GNOME `jobos update` can bring an "
-             "extension that fits.",
+    "fails": "The extension of the desktop that tells JobOS the open windows gave no answer, so "
+             f"JobOS leaves nothing out at this moment: {RECORDED}. {PAUSE} JobOS asks the "
+             "extension every ten seconds, and your list counts again from its next answer on. For "
+             "a newer GNOME `jobos update` can bring an extension that fits.",
 }
 """What a person is told for each answer of `state` with which nothing is left out."""
 
@@ -75,7 +76,7 @@ def state() -> str:
     waits       it is installed and switched on, and this login began before that
     off         it is installed and switched off
     all off     it is switched off with all the others
-    fails       it is switched on, and GNOME does not run it
+    fails       it is switched on and gives no answer, most likely because GNOME does not run it
 
     Empty where the desktop is no GNOME that could run it, and on X11, which tells its windows to
     every program."""

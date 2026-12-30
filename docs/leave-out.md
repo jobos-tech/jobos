@@ -269,6 +269,11 @@ answers a program that was started as JobOS is, and every other one gets an erro
 that runs under your account can have itself started in that way too, and could then read the titles
 of your windows. Without the extension GNOME tells them to no program.
 
+A computer that is very busy can be too slow for the extension's answer, as in the first seconds
+after an unlock. The pictures are plain gray then until the answer comes. If none comes for half a
+minute, JobOS records on without leaving anything out, asks again every ten seconds, and leaves out
+what is on the list again from the next answer on.
+
 Where GNOME does not run the extension, nothing is left out, and the two commands above say why:
 
 - **Another GNOME.** The extension is for GNOME 45 to 50, and a newer one does not run it. `jobos

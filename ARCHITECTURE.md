@@ -1197,10 +1197,13 @@ Alt+Tab. So no window hides another by the rule there. The extension answers a p
 line is that of JobOS. That keeps the list from a program that asks for it in passing, and not from
 one of the same account that passes itself off as JobOS. Where the extension gives no answer, the
 desktop is recorded as every other one on Wayland, through the feeder that encodes in GStreamer, and
-the recorder asks again every ten seconds. Where an extension stops answering while it is relied on,
-the pictures are plain for half a minute, and then that feeder takes over. GNOME runs only an
-extension that names the version of its shell, so the recorder brings an installed one up to the one
-in its package before it starts a feeder.
+the recorder asks again every ten seconds. An extension that has answered in a login is relied on
+there. Where it then gives no answer, also in the first seconds after an unlock, the pictures are
+plain for half a minute, and then that feeder takes over until the next answer. While a film is
+recorded, `capture.json` says which of the two it is (`leaves_out`), and `jobos client leave-out`,
+the status and the icon go by that and not by a look of their own. GNOME runs only an extension that
+names the version of its shell, so the recorder brings an installed one up to the one in its package
+before it starts a feeder.
 
 The feeder of such a desktop (`gnome.py`) reads the raw pictures of each screen that the person has
 shared from a GStreamer of its own, puts them into one as [several screens](#capture-per-system) of

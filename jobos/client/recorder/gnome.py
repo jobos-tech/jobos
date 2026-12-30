@@ -32,8 +32,8 @@ from jobos.client.recorder import front, front_gnome, linux, screens, shared
 
 FAILING_SECONDS = 30
 """How long the extension may give no answer before the feeder that goes by it ends. Every picture
-is plain until then. The next feeder records without the windows where the extension still does not
-answer: the recording is not to end with it."""
+is plain until then. The next feeder does without the windows unless the extension answers by then:
+the recording is not to end with it."""
 
 MOST = 16384, 16384
 """How large a picture x264 takes at the most, and so how large the one of all screens can be."""
@@ -325,7 +325,13 @@ def desktop(address, directory, fps) -> int:
         # The loop ends with 0 where the reader has gone, which needs no new session, and where the
         # computer has slept or the extension is given up. The next file is not to begin then with
         # a reader for whom nothing changes on the screen.
-        return code or (1 if out.gone else linux.NEW_FILE)
+        if code or out.gone:
+            return code or 1
+        if tells():
+            return linux.NEW_FILE
+        print(f"GNOME feeder: {judge.error}. So nothing is left out until the extension answers "
+              "again", file=sys.stderr)
+        return linux.NOT_TOLD
     except OSError as exc:
         print(f"GNOME feeder: {exc}", file=sys.stderr)
         return linux.NO_PICTURE

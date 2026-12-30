@@ -180,6 +180,15 @@ class Anew(Case):
         self.assertNotIn("Leave out Firefox from now on", self.texts())
         self.assertEqual(self.asked, 2)
 
+    def test_and_again_where_the_recorder_says_that_it_has_changed(self):
+        self.menu.shown()
+        for how, capture in enumerate(({"leaves_out": "plain"}, {"leaves_out": ""}, "a word")):
+            self.means, self.says = ("", [case.NO_WINDOWS]) if how else (self.means, self.says)
+            self.recorder_says(capture=capture)
+            for _ in range(2):
+                self.assertEqual("Leave out Firefox from now on" in self.texts(), not how)
+            self.assertEqual(self.asked, how + 2)
+
 
 class TheLastLook(Case):
     """It lies where the recorder's settings say, because whoever looks at the windows goes by

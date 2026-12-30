@@ -424,9 +424,16 @@ class Film(Program):
             self.shown.touch()
             self.bus.windows = OSError("it broke")
             self.assertTrue(self.comes(lambda: self.code))
-        self.assertEqual(self.code, [linux.NEW_FILE])
+        self.assertEqual(self.code, [linux.NOT_TOLD])
         self.assertIn(PLAIN, pictures[begun:])
         self.assertNotIn(WITH, pictures)
+
+    def test_one_that_fails_from_the_start_has_the_same_time(self):
+        self.bus.windows = OSError("it is busy")
+        with mock.patch.object(gnome, "FAILING_SECONDS", 2):
+            pictures = self.feed()
+            self.assertTrue(self.comes(lambda: self.code))
+        self.assertEqual((self.code, set(pictures)), ([linux.NOT_TOLD], {PLAIN}))
 
     def test_one_that_fails_for_a_moment_is_not_given_up(self):
         pictures = self.feed()
@@ -927,6 +934,36 @@ class Passes(passes.Passes):
         self.capture.holder.say(consent="granted")
         self.assertEqual(self.tick()["screens"], said["screens"])
 
+    def ends(self, code):
+        """The feeder ends with this exit code. Returns the report once the next one runs."""
+        self.video.feeder.returncode = code
+        self.tick()
+        self.assertEqual(self.capture.holder.signals[-1:], [signal.SIGHUP])
+        self.video.next_start_at = 0
+        self.capture.holder.say(consent="granted")
+        return self.tick()
+
+    def unlocks(self):
+        """The screen is locked and unlocked. Returns the report of the first film after that."""
+        self.wayland(LockedHint="yes")
+        self.assertNotIn("leaves_out", self.tick())
+        self.wayland()
+        self.tick()
+        self.video.next_start_at = 0
+        self.capture.holder.say(consent="granted")
+        return self.tick()
+
+    GOES_BY_IT = ["jobos.client.recorder.gnome", "desktop"]
+    GOES_WITHOUT = ["jobos.client.recorder.linux", "feed"]
+
+    def test_one_that_has_answered_in_this_login_is_relied_on(self):
+        """In the first seconds after an unlock a busy desktop can be too slow for the question."""
+        self.there = True
+        self.recording()
+        self.there = False
+        for report in (self.unlocks(), self.ends(linux.NEW_FILE), self.ends(linux.NO_PICTURE)):
+            self.assertEqual((self.feeder(), report["leaves_out"]), (self.GOES_BY_IT, "plain"))
+
     def test_where_it_is_given_up_the_next_feeder_records_as_without_it(self):
         self.there = True
         self.recording()
@@ -936,14 +973,30 @@ class Passes(passes.Passes):
         self.capture.ask_at = 0
         self.tick()
         self.assertTrue(seen.exists())
-        self.video.feeder.returncode = linux.NEW_FILE
-        self.tick()
-        self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
-        self.video.next_start_at = 0
-        self.capture.holder.say(consent="granted")
-        self.tick()
-        self.assertEqual(self.feeder(), ["jobos.client.recorder.linux", "feed"])
+        report = self.ends(linux.NOT_TOLD)
+        self.assertEqual((self.feeder(), report["leaves_out"]), (self.GOES_WITHOUT, ""))
         self.assertFalse(seen.exists())     # or the status would go on saying so
+        self.unlocks()
+        self.assertEqual(self.feeder(), self.GOES_WITHOUT)
+        # Its next answer counts for the rest of the login again.
+        self.there = True
+        self.unlocks()
+        self.there = False
+        self.unlocks()
+        self.assertEqual(self.feeder(), self.GOES_BY_IT)
+
+    def test_what_it_has_answered_in_an_earlier_login_does_not_count(self):
+        self.there = True
+        self.recording()
+        self.there = False
+        self.fact("sessions", f"8 {linux.os.getuid()} user seat0\n")
+        self.fact("session-8", (self.facts / "session-5").read_text())
+        for _ in range(2):
+            self.tick()
+            self.video.next_start_at = 0
+            self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["leaves_out"], "")
+        self.assertEqual(self.feeder(), self.GOES_WITHOUT)
 
 
 if __name__ == "__main__":

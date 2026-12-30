@@ -96,6 +96,43 @@ class HowItStands(Case):
                       SAID["waits"])
 
 
+class WhatIsRecordedNow(Case):
+    """What the module for Linux answers a command that asks how applications are left out."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = {"state_dir": str(self.data)}
+
+    def report(self, ago=0, **said):
+        files.write_json(self.data / "capture.json", {"updated_at": time.time() - ago, **said})
+
+    def how(self):
+        return linux.Capture.leaves_out(self.cfg)
+
+    def test_without_a_recorder_the_desktop_is_asked(self):
+        self.assertEqual(self.how(), "")
+        self.installed()
+        self.assertEqual(self.how(), "plain")
+        self.report()       # nothing is recorded at this moment, as while the screen is locked
+        self.assertEqual(self.how(), "plain")
+        self.session = "none"
+        self.assertEqual(self.how(), "")
+
+    def test_the_film_that_is_recorded_counts_and_not_whether_the_extension_answers_now(self):
+        self.installed()
+        self.report(leaves_out="")
+        self.assertEqual(self.how(), "")
+        self.bus.windows, self.session = OSError("it is busy"), "none"      # and logind is as well
+        self.report(leaves_out="plain")
+        self.assertEqual(self.how(), "plain")
+
+    def test_an_old_report_is_none(self):
+        self.installed()
+        for ago, how in ((9, ""), (11, "plain"), (-11, "plain")):
+            self.report(ago, leaves_out="")
+            self.assertEqual(self.how(), how, ago)
+
+
 class Installing(Case):
     def test_it_is_unpacked_and_switched_on_beside_the_others(self):
         self.assertEqual(gnome_extension.install(), "waits")
@@ -237,6 +274,13 @@ class WhatAPersonIsTold(Gnome, commands.Computer):
                     SAID[state] + " On the list for when it does:"))
                 self.assertEqual(leave_out_cli.in_the_status(
                     self.dirs, commands.described.status(), self.clock.now), [SAID[state]])
+
+    def test_a_film_without_the_windows_is_told_of_until_the_recorder_begins_the_next(self):
+        gnome_extension.install()
+        self.logs_in()
+        self.assertEqual(leave_out.asked(self.dirs), ("", [SAID["fails"]]))
+        self.how = "plain"
+        self.assertEqual(leave_out.asked(self.dirs), ("plain", front.sentences("plain", True)))
 
     def test_the_command_installs_it(self):
         self.assertEqual(self.flat("extension", "on"), SAID["waits"])

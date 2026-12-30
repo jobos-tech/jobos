@@ -105,8 +105,10 @@ a login on a seat."""
 
 NO_PICTURE = 3
 NEW_FILE = 4
+NOT_TOLD = 5
 """Exit codes by which a feeder asks for a fresh ScreenCast session: it got no picture at all,
-or its stream can no longer continue the file being written."""
+its stream can no longer continue the file being written, or the desktop has not told it its windows
+for so long that the next feeder is to do without them."""
 
 SLEPT_SECONDS = 5
 """The stream repeats its last picture while the screen is still, so bytes arrive all the time.
@@ -152,6 +154,10 @@ LOGIND_SECONDS = 60
 EXTENSION_SECONDS = 10
 """How often the desktop is asked whether it tells its windows by now, while a feeder runs to which
 it did not."""
+
+REPORT_SECONDS = 10
+"""How old the last report of a recorder can be to say what is recorded at this moment. A running
+one writes it in each pass."""
 
 DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
@@ -517,7 +523,13 @@ class Capture:
     def leaves_out(cls, cfg: dict) -> str:
         """As `shared.Capture` has it. On X11 every picture passes the judge of the feeder
         (`screen`), and in the place of those that it holds back stands a plain one. So it is on
-        Wayland where GNOME has the extension that tells its windows, and there alone."""
+        Wayland where GNOME has the extension that tells its windows, and there alone.
+
+        While a film is recorded on Wayland, it is as its feeder has it (`report`), whether or not
+        the extension answers at this moment."""
+        said = _read(Path(cfg["state_dir"], "capture.json"))
+        if "leaves_out" in said and abs(time.time() - said["updated_at"]) < REPORT_SECONDS:
+            return said["leaves_out"]
         kind = local_session()[1]
         return "plain" if kind == "x11" or kind == "wayland" and front_gnome.there() else ""
 
@@ -557,7 +569,9 @@ class Capture:
         self.request = state / "allow-screen.request"
         self.front = state / "front"    # with the list of what is left out of the picture
         self.given = screens.ALL        # what the last feeder of an X display was to record
-        self.tells = False              # whether the desktop tells its windows to the feeder
+        self.tells = False              # whether the feeder goes by the windows of the desktop
+        self.told_in = ""               # the login in which the desktop has told them, until a
+                                        # feeder has waited for them in vain
         self.ask_at = 0.0               # monotonic time at which it is asked again
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
@@ -808,6 +822,8 @@ class Capture:
             return
         if code == NO_PICTURE:
             self.error = "no picture from the Wayland stream"
+        elif code == NOT_TOLD:
+            self.told_in = ""
         elif code != NEW_FILE:
             return
         self._renew_share()
@@ -1122,15 +1138,21 @@ class Capture:
 
     def _follow_extension(self) -> None:
         """Ask before a feeder starts whether the desktop tells its windows, which decides which one
-        it is, and have a feeder replaced to which it did not once it does. One that is told them
-        ends by itself where the desktop stops doing so (`gnome.desktop`)."""
+        it is, and have a feeder replaced to which it did not once it does.
+
+        A desktop that has told them in this login is relied on. A busy one can be too slow for the
+        question, as in the first seconds after an unlock, and a feeder that does without the
+        windows would record a password manager then. The one that goes by them makes its pictures
+        plain while there is no answer, and ends by itself where none comes (`gnome.desktop`)."""
         from jobos.client.recorder import gnome_extension
 
-        runs = self.video.feeder is not None
+        login, runs = self.session[0], self.video.feeder is not None
         if runs and (self.tells or time.monotonic() < self.ask_at):
             return
         self.ask_at = time.monotonic() + EXTENSION_SECONDS
-        tells = front_gnome.there()
+        tells = self.told_in == login or front_gnome.there()
+        if tells:
+            self.told_in = login
         if not runs:
             self.tells = tells
             gnome_extension.refresh()
@@ -1181,6 +1203,8 @@ class Capture:
             error             the last fault, "" without one
             screens           what `screens.told` has of several screens, on X11 and on a GNOME
                               that tells its windows
+            leaves_out        what `leaves_out` answers for the film that is being recorded, on
+                              Wayland alone, where it can change
             updated_at        when this report was made
         """
         if segments:
@@ -1201,6 +1225,8 @@ class Capture:
                 **(shared.read(self.front / SCREENS) if kind == "x11" else
                    self.partly or shared.read(self.front / SCREENS)
                    if kind == "wayland" and self.tells else {}),
+                **({"leaves_out": "plain" if self.tells else ""}
+                   if kind == "wayland" and self.video.feeder else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
