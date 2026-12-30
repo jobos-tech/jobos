@@ -18,6 +18,10 @@ with a verb:
     feed    reads the session's pictures through GStreamer, encodes them as H.264 and writes
             them to the writer's ffmpeg, which only cuts the files
 
+A desktop on Wayland tells no program its windows, and nothing is left out of what `feed` writes. On
+GNOME an extension of JobOS's own can tell them. Where it answers, `gnome.py` has the feeder that
+takes the place of `feed`, and the writer's ffmpeg encodes what that one lets through.
+
 The holder is a process of its own because it alone needs the D-Bus and GLib bindings (`dbus`
 and `gi`), which come as packages of the distribution, and because its dialog may stay open
 for as long as the person likes while the supervisor goes on with its passes.
@@ -71,11 +75,12 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
 from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import (calls_linux, front, front_x11, helper, helper_environment,
-                                   screens, shared)
+from jobos.client.recorder import (calls_linux, front, front_gnome, front_x11, helper,
+                                   helper_environment, screens, shared)
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -131,6 +136,10 @@ unlock and the end of a pause try it at once."""
 
 LIGHT_SECONDS = 2
 """How long a screen that was dark has to be back before a session is opened."""
+
+EXTENSION_SECONDS = 10
+"""How often the desktop is asked whether it tells its windows by now, while a feeder runs to which
+it did not."""
 
 DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
@@ -440,9 +449,10 @@ class Capture:
     @classmethod
     def leaves_out(cls, cfg: dict) -> str:
         """As `shared.Capture` has it. On X11 every picture passes the judge of the feeder
-        (`screen`), and in the place of those that it holds back stands a plain one. A desktop on
-        Wayland tells no program which windows are open."""
-        return "plain" if local_session()[1] == "x11" else ""
+        (`screen`), and in the place of those that it holds back stands a plain one. So it is on
+        Wayland where GNOME has the extension that tells its windows, and there alone."""
+        kind = local_session()[1]
+        return "plain" if kind == "x11" or kind == "wayland" and front_gnome.there() else ""
 
     @classmethod
     def every_screen(cls, cfg: dict) -> list[screens.Screen]:
@@ -476,6 +486,8 @@ class Capture:
         self.request = state / "allow-screen.request"
         self.front = state / "front"    # with the list of what is left out of the picture
         self.given = screens.ALL        # what the last feeder of an X display was to record
+        self.tells = False              # whether the desktop tells its windows to the feeder
+        self.ask_at = 0.0               # monotonic time at which it is asked again
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
         self.session = None     # (id, type) of the session being recorded
@@ -636,14 +648,22 @@ class Capture:
 
     def video_arguments(self):
         """What encodes the picture, for the status, and the arguments by which the writer's
-        ffmpeg takes what a feeder gives it: raw pictures on X11, and on Wayland a stream that is
-        encoded already."""
+        ffmpeg takes what a feeder gives it: raw pictures on X11 and where a desktop on Wayland
+        tells its windows, and on every other one a stream that is encoded already."""
         if not self.wayland:
             encoder = self.video.video_encoder()
             _filters, _form, before, after = ENCODERS[encoder]
             finest = shared.finest(self.cfg["video_crf"])
             return encoder, [word.format(**self.cfg, finest=finest) for word in (
                 *before, "-f", "matroska", "-i", "-", *after, *AS_THEY_COME)]
+        if self.tells:
+            _filters, _form, before, after = ENCODERS["libx264"]
+            finest = shared.finest(self.cfg["video_crf"])
+            # The writer lasts. So each picture is encoded at once, as in the other pipeline, or
+            # ffmpeg would name a file seconds later than its first picture was taken.
+            return "libx264", [word.format(**self.cfg, finest=finest) for word in (
+                *shared.UNSTUDIED, *before, "-f", "matroska", "-i", "-", "-fps_mode", "passthrough",
+                *after, "-tune", "zerolatency", *AS_THEY_COME)]
         # The stream is bare H.264 without times; ffmpeg dates the pictures by counting them at
         # the frame rate. It names its first file when it opens it, which is after it has
         # studied its input, so it is told to study next to nothing: the name must be the time
@@ -675,6 +695,9 @@ class Capture:
             self.given = screens.chosen(cfg)
             return self._program("screen", self.front, cfg["ffmpeg"], self.video.video_encoder(),
                                  cfg["fps"], *([self.given] if self.given == screens.MAIN else []))
+        if self.tells:
+            return helper("gnome", "desktop", self.socket, self.front, cfg["fps"],
+                          python=cfg.get("python"))
         return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
                              cfg["video_crf"], cfg["video_preset"])
 
@@ -688,9 +711,12 @@ class Capture:
             self.error = "no picture from the Wayland stream"
         elif code != NEW_FILE:
             return
-        # The holder stays and replaces its session: the next reader of the present one would
-        # wait for the screen to change. The next pass waits for the holder's answer before a
-        # new feeder is given the new stream.
+        self._renew_share()
+
+    def _renew_share(self) -> None:
+        """Have the holder stay and replace its session: the next reader of the present one would
+        wait for the screen to change. The next pass waits for the holder's answer before a new
+        feeder is given the new stream."""
         self.holder.send_signal(signal.SIGHUP)
         self.portal = "closed"
         self.video.next_start_at = time.time() + 1
@@ -969,7 +995,24 @@ class Capture:
         if not self.wayland and self.video.feeder and self.given != screens.chosen(self.cfg):
             # The next feeder begins in this pass.
             self.video.stop("other screens are to be recorded")
+        if self.wayland:
+            self._follow_extension()
         return display
+
+    def _follow_extension(self) -> None:
+        """Ask before a feeder starts whether the desktop tells its windows, which decides which one
+        it is, and have a feeder replaced to which it did not once it does. One that is told them
+        ends by itself where the desktop stops doing so (`gnome.desktop`)."""
+        runs = self.video.feeder is not None
+        if runs and (self.tells or time.monotonic() < self.ask_at):
+            return
+        self.ask_at = time.monotonic() + EXTENSION_SECONDS
+        tells = front_gnome.there()
+        if not runs:
+            self.tells = tells
+        elif tells:
+            self.video.stop("the desktop tells its windows now")
+            self._renew_share()
 
     def _look_later(self) -> None:
         """Set the time of the next look at the default devices: in thirty seconds, or at the end
@@ -1073,6 +1116,25 @@ LAST_LOOK_SECONDS = 2
 or wait for a desktop that has been given the saved token. A look takes a second, and another one
 where a witness does not answer. The supervisor kills a holder that has not ended after three
 (`Capture.close`)."""
+
+
+class Stream(NamedTuple):
+    """A screen in a ScreenCast session."""
+
+    node: int
+    """The number by which PipeWire knows its pictures."""
+    box: front.Box | None = None
+    """Its place on the desktop, in the unit in which the desktop places its windows. None where the
+    portal did not tell it."""
+
+    @classmethod
+    def told(cls, node, about) -> Stream:
+        """A stream as the portal tells of it."""
+        try:
+            (left, top), (width, height) = about["position"], about["size"]
+            return cls(int(node), (int(left), int(top), int(width), int(height)))
+        except (LookupError, TypeError, ValueError):
+            return cls(int(node))
 
 
 class Portal:
@@ -1207,9 +1269,9 @@ class Portal:
             self.keeps = None
         return self.stopping
 
-    def open(self, token: str, interactive: bool) -> tuple[int, str]:
-        """Open a session on one monitor; return the stream's PipeWire node and a new restore
-        token, "" if the portal gave none.
+    def open(self, token: str, interactive: bool) -> tuple[list[Stream], str]:
+        """Open a session on one monitor; return its stream and a new restore token, "" if the
+        portal gave none.
 
         With `interactive` the person has as long as they like. Without it the desktop has
         `ANSWER_SECONDS` for each answer. The token is given to it only while the screen is on, and
@@ -1232,7 +1294,7 @@ class Portal:
             options["restore_token"] = token
         self._call(self.cast.SelectSources, self.session, **options)
         started = self._call(self.cast.Start, self.session, "")
-        return int(started["streams"][0][0]), str(started.get("restore_token", ""))
+        return [Stream.told(*started["streams"][0])], str(started.get("restore_token", ""))
 
     def remote(self) -> int:
         """A new PipeWire connection that sees the session's stream, as a file descriptor."""
@@ -1281,9 +1343,9 @@ class Portal:
         self.glib.timeout_add(int(1000 * seconds), loop.quit)
         self._run(loop)
 
-    def serve(self, server, node) -> str:
-        """Give every feeder that connects to `server` a connection of its own, until something
-        ends the session.
+    def serve(self, server, streams) -> str:
+        """Give every feeder that connects to `server` a connection of its own to the `streams`,
+        until something ends the session.
 
         Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
         after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
@@ -1354,7 +1416,7 @@ class Portal:
         def connect(*_):
             try:
                 with server.accept()[0] as client:
-                    send_remote(client, self.remote(), node)
+                    send_remote(client, self.remote(), streams)
             except (OSError, self.dbus.DBusException) as exc:
                 print(f"PipeWire connection: {exc}", file=sys.stderr)
             return True
@@ -1422,7 +1484,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 wait_for_light(portal)
             token = token_path.read_text().strip() if token_path.exists() else ""
             try:
-                node, replacement = portal.open(token, interactive)
+                streams, replacement = portal.open(token, interactive)
             except Exception:
                 # A desktop whose screen has gone dark since the last look refuses as well, and
                 # that is no person's refusal.
@@ -1436,7 +1498,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             if portal.let_go():
                 return
             print(json.dumps({"consent": "granted"}), flush=True)
-            outcome = portal.serve(server, node)
+            outcome = portal.serve(server, streams)
             if outcome == "closed":
                 print(json.dumps({"closed": True, "why": portal.why}), flush=True)
             if outcome != "reopen":
@@ -1508,20 +1570,40 @@ def run_holder(address, token, pause, mode) -> int:
 
 # -- the feeder on Wayland ------------------------------------------------------------------
 
-def send_remote(client, fd: int, node) -> None:
-    """Send a feeder the PipeWire connection `fd` and the stream's node, and let go of `fd`."""
+def send_remote(client, fd: int, streams: list[Stream]) -> None:
+    """Send a feeder the PipeWire connection `fd` and what it finds there, and let go of `fd`."""
     try:
-        socket.send_fds(client, [str(node).encode()], [fd])
+        socket.send_fds(client, [json.dumps(streams).encode()], [fd])
     finally:
         os.close(fd)
 
 
-def receive_remote(client) -> tuple[int, int]:
-    """The PipeWire connection and the stream's node that the holder sends."""
-    node, fds, _, _ = socket.recv_fds(client, 32, 1)
+def receive_streams(client) -> tuple[int, list[Stream]]:
+    """The PipeWire connection and the streams that the holder sends."""
+    said, fds, _, _ = socket.recv_fds(client, 65536, 1)
     if not fds:
         raise OSError("the portal holder returned no PipeWire connection")
-    return fds[0], int(node)
+    told = json.loads(said)
+    # The holder of a recorder that an update has left running says the number of its one stream.
+    return fds[0], [Stream(told)] if isinstance(told, int) else [
+        Stream(node, box and tuple(box)) for node, box in told]
+
+
+def receive_remote(client) -> tuple[int, int]:
+    """The same for a feeder that reads one stream: the connection and the stream's node."""
+    fd, streams = receive_streams(client)
+    return fd, streams[0].node
+
+
+def dies_with(parent: int):
+    """What a feeder with the number `parent` gives `Popen` as the `preexec_fn` of its GStreamer.
+    The kernel then kills that one with the feeder, however the feeder ends."""
+    def before():
+        # prctl(PR_SET_PDEATHSIG, SIGKILL). If the feeder died before this call, there is
+        # nobody left whose death would be reported.
+        if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != parent:
+            os._exit(1)
+    return before
 
 
 def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
@@ -1560,18 +1642,10 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
     holds even when the feeder itself is killed. ffmpeg then sees the end of its input and
     can finish its file.
     """
-    feeder = os.getpid()
-
-    def die_with_feeder():
-        # prctl(PR_SET_PDEATHSIG, SIGKILL). If the feeder died before this call, there is
-        # nobody left whose death would be reported.
-        if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != feeder:
-            os._exit(1)
-
     try:
         proc = subprocess.Popen(pipeline(fd, node, fps, gop, crf, preset),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                pass_fds=[fd], preexec_fn=die_with_feeder)
+                                pass_fds=[fd], preexec_fn=dies_with(os.getpid()))
     finally:
         os.close(fd)
     try:
@@ -1698,10 +1772,11 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
         display.close()
 
 
-if __name__ == "__main__":
-    programs = {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size}
+def main(module: str, programs: dict) -> int:
+    """Run the one of `programs` that the command line names, for the `module` that has them.
+    Returns its exit code."""
     if len(sys.argv) < 2 or sys.argv[1] not in programs:
-        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed|screen|size ARGUMENT...")
+        sys.exit(f"usage: python -m {module} {'|'.join(programs)} ARGUMENT...")
     try:
         code = programs[sys.argv[1]](*sys.argv[2:])
     except KeyboardInterrupt:
@@ -1717,4 +1792,9 @@ if __name__ == "__main__":
         # Python would try to write that once more as the program ends, complain about the
         # closed pipe in the recorder's log and put a status of its own in the place of `code`.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-    sys.exit(code)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main("jobos.client.recorder.linux",
+                  {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size}))

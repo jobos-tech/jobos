@@ -509,15 +509,15 @@ class Grabber:
     steady = False
     """Whether the program hands over a picture at every tick of its rate (`Steady`)."""
 
-    def __init__(self, command, size, changed=None):
+    def __init__(self, command, size, changed=None, **options):
         """`changed` is the condition that is notified of each picture and of the end, for whoever
-        reads several programs."""
+        reads several programs. `options` are more words for `Popen`."""
         self.changed = changed or threading.Condition()
         self.picture, self.count, self.ended, self.said = None, 0, False, b""
         self.size = size
         self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        bufsize=0, **HIDDEN)
+                                        bufsize=0, **HIDDEN, **options)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.listener = threading.Thread(target=self.listen, daemon=True)
         self.reader.start()
@@ -851,7 +851,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
     `command` can also be a function that starts the program, or several, and returns what stands
-    for them (`Together`). It is called for each new start.
+    for them (`Together`). It is called for each new start. Where the program ran before that, what
+    stands for it says in `started` since when.
 
     The loop ends with 0 when the reader is gone, when `same_screen()` says that the screen has
     another shape now, when the computer has slept, and when the screen has been out of reach
@@ -883,8 +884,9 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
-        return clock() if judge else None, command() if several else \
-            (Steady if steady else Grabber)(command, size)
+        now = clock() if judge else None
+        one = command() if several else (Steady if steady else Grabber)(command, size)
+        return getattr(one, "started", now), one
     several = callable(command)
     (started, grabber), seen, picture, taken = begin(), 0, None, None
     began = good = last = checked = clock()

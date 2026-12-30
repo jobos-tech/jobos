@@ -229,11 +229,14 @@ class OnEverySystem(unittest.TestCase):
         self.assertEqual(self.capture.front, Path(self.writers[0].cfg["state_dir"], "front"))
         self.assertIsNone(self.capture.feeder_command("audio"))
 
-    def test_what_is_on_the_list_is_left_out_on_x11_alone(self):
-        """A desktop on Wayland does not tell which windows are open, and where nobody is logged in
-        at the screen, nobody knows what the next desktop will be."""
-        for kind, how in (("x11", "plain"), ("wayland", ""), ("none", "")):
-            with mock.patch.object(linux, "local_session", return_value=("5", kind, False)):
+    def test_what_is_on_the_list_is_left_out_where_the_desktop_tells_its_windows(self):
+        """A desktop on Wayland does not tell which windows are open, unless it is GNOME with the
+        extension that does. Where nobody is logged in at the screen, nobody knows what the next
+        desktop will be."""
+        for kind, there, how in (("x11", False, "plain"), ("wayland", False, ""),
+                                 ("wayland", True, "plain"), ("none", True, "")):
+            with mock.patch.object(linux, "local_session", return_value=("5", kind, False)), \
+                    mock.patch.object(linux.front_gnome, "there", return_value=there):
                 self.assertEqual(linux.Capture.leaves_out(self.writers[0].cfg), how)
 
     def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
@@ -314,6 +317,8 @@ class Desktop(unittest.TestCase):
             made.mkdir()
         self.enterContext(mock.patch.dict(os.environ, {
             "PATH": str(self.bin), "XDG_RUNTIME_DIR": str(self.root / "runtime"),
+            # The session bus of this computer is no part of the test.
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root / 'no-bus'}",
             # Left over from an earlier login. No process the module starts may be given them.
             "DISPLAY": ":99", "XAUTHORITY": "/stale/cookie", "WAYLAND_DISPLAY": "stale"}))
         # The X servers of this computer are no part of the test.
