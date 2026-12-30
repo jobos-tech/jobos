@@ -3,8 +3,8 @@ recorded.
 
 It is no part of the recorder, because it has to be there when the recorder is not, and because a
 fault in it must not end a recording. What it shows and says it has read from files that others
-write (`jobos.client.watch`), and it keeps nothing but a note of itself. So it can be ended at any
-moment, and nothing is lost.
+write (`jobos.client.watch`), and it keeps nothing but a note of itself and which replies it has said
+to be ready (`SAID`). So it can be ended at any moment, and nothing is lost.
 
 What the person sees is the work of a face, a program for each system that knows no rule and no word
 of JobOS. The two talk over pipes, in lines of one JSON object each:
@@ -39,6 +39,7 @@ role of `jobos.autostart`, and comes and goes with the recorder's.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import importlib
 import json
@@ -56,7 +57,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, NamedTuple
 
 from jobos import about, autostart, files, logfile, paths
-from jobos.client import watch
+from jobos.client import pairing, watch
 
 PASS_SECONDS = 2.0
 """How old what the icon shows can be."""
@@ -80,6 +81,16 @@ application whose question stands for a no."""
 LOCK, NOTE = "icon.lock", "icon.json"
 """The files of the icon in the directory `front` of the state directory: the lock that it holds for
 as long as it runs, and what it says of itself."""
+
+SAID = "replies.json"
+"""The file beside these two that stays when the icon ends: the numbers of the tasks of which it has
+said that a reply is ready, and the pairing that they belong to. An icon that starts later does not
+say them again. It has all of them: one that was dropped would be said again while the last plan
+names it."""
+
+JOB_MOST = 40
+"""How much of the name of the job the title of such a notification has. Windows takes 63 characters
+for a title, and the end of this one says what it is about."""
 
 NOTIFICATIONS = {
     "allowed": "",
@@ -312,6 +323,7 @@ class Icon:
         self.asked = False
         self.opens = False          # whether the menu is about to be seen
         self.watch = watch.Watch(dirs, autostart._system())
+        self.said: dict = {}                # as `SAID` has it, once it was read
         self.look_at = time.monotonic()
         self.faults: set[str] = set()       # where something has failed, by the lines of code
         self.me = {"pid": os.getpid(), "started": supervisor.process_start(os.getpid()),
@@ -332,6 +344,9 @@ class Icon:
             word = self.tried(self.look)
             if word is not None:
                 self.face.say(*word)
+            word = self.tried(self.ready)
+            if word is not None:
+                self.face.say(*word, keep=True)
         key = self.face.chosen(max(0.0, min(PASS_SECONDS, self.look_at - time.monotonic())))
         self.opens = key == "open"
         if self.face.refused():
@@ -354,6 +369,37 @@ class Icon:
     def look(self) -> watch.Word | None:
         """What the watch has to say at this moment."""
         return self.watch.look(time.time(), watch.at_the_computer(_locked(), self.face.idle()))
+
+    def ready(self) -> watch.Word | None:
+        """That replies have become ready, by the numbers that the reader of the chats has kept of
+        the server's last plan. Each is said once. The words name the job and the tasks and nobody
+        else, because whoever looks at the screen sees them, also while the person shares it.
+
+        On a Mac nothing is said before macOS shows the notifications of JobOS."""
+        from jobos.client.reader import run as reader
+
+        known = pairing.load(self.dirs)
+        if known is None or (autostart._system() == "darwin"
+                             and self.face.notifications != "allowed"):
+            return None
+        kept = _front(self.dirs) / SAID
+        if self.said.get("client") != known.client:
+            said = autostart._wrote(kept)
+            whole = said.get("client") == known.client and isinstance(said.get("tasks"), list)
+            self.said = said if whole else {"client": known.client, "tasks": []}
+        new = [one for one in reader.yours(self.dirs, time.time()).say
+               if one not in self.said["tasks"]]
+        if not new:
+            return None
+        self.said["tasks"] += new
+        with contextlib.suppress(OSError):      # a full disk, on which it is said once all the same
+            files.write_json(kept, self.said)
+        job = watch._short(str(known.job.get("slug")), JOB_MOST)
+        if len(new) == 1:
+            return watch.Word(f"{job}: a reply is ready", f"Task {new[0]}")
+        *others, last = watch._some(new)
+        return watch.Word(f"{job}: {len(new)} replies are ready",
+                          f"Tasks {', '.join(others)} and {last}")
 
     def tried(self, does: Callable[..., Any], *words: str) -> Any:
         """What `does` returns, None where it fails. No fault in the watch or in the menu ends the

@@ -165,7 +165,7 @@ class Shows:
     def say(self, title, text, keep=False):
         self.given.append((title, text))
         self.kept += [title] * keep
-        self.told = self.refuses and not keep
+        self.told |= self.refuses and not keep      # as `Face` keeps it until it is asked
 
     def ask(self):
         self.asked.append(self.now)
