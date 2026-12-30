@@ -72,7 +72,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos import about, entrypoints, programs
+from jobos import about, entrypoints, network, programs
 from jobos.server import memory
 
 log = logging.getLogger("jobos.server.engines")
@@ -627,6 +627,7 @@ class FasterWhisper:
         except Exception:
             pass
         # Not inside the `except`, where the error still holds what the first load had read.
+        network.for_models()
         return make(self._place(), **form)
 
     def _place(self, **where: bool) -> str:

@@ -304,6 +304,20 @@ class Publisher(LoadsCase):
                                                 "not be loaded: OSError: no library.")
         self.assertEqual(self.stand_ins.noted(), [["imported", "1"]], "it is imported once")
 
+    def test_before_a_load_that_may_fetch_the_package_is_told_what_to_trust(self):
+        """And not for a model that is here, which nobody is asked for."""
+        def told():
+            self.calls.append(("model", ("told",), {}))
+
+        with mock.patch.object(engines.network, "for_models", told):
+            self.package(None)
+            engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+            self.assertEqual(self.loads(), [("small", HERE)])
+            self.calls.clear()
+            self.package(FileNotFoundError("no snapshot of the model on this computer"), None)
+            engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+        self.assertEqual(self.loads(), [("small", HERE), ("told", {}), ("small", FORM)])
+
     def test_a_model_that_is_a_directory_is_loaded_from_there(self):
         model = str(self.stand_ins.root / "a-model")
         self.package(None)

@@ -9,6 +9,7 @@ way around, and no check of a certificate is ever left out because one has faile
 
 from __future__ import annotations
 
+import contextlib
 import os
 import ssl
 import sys
@@ -34,6 +35,29 @@ def context() -> ssl.SSLContext:
     made.verify_flags &= ~ssl.VERIFY_X509_STRICT
     made.set_alpn_protocols(["http/1.1"])       # as `http.client` has it in one that it makes
     return made
+
+
+def for_models() -> None:
+    """Have `huggingface_hub`, the package that fetches the model for calls, check certificates
+    without that flag as well (see `context`), from now on and in this process.
+
+    It asks the publisher of the model with a client that it makes itself, and lets a program give
+    it another one. The one that it gets here has the context that its own would have, less the
+    flag, and what the package has set in its own: its hook for each request, that it follows to
+    another address, and no limit for the time. Where the package has no such way, or something of
+    this fails, it goes on with its own client."""
+    with contextlib.suppress(Exception):
+        import huggingface_hub
+        own = huggingface_hub.get_session()
+        checks = sys.modules[type(own).__module__].create_ssl_context()
+        checks.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        same = {name: getattr(own, name) for name in ("event_hooks", "follow_redirects", "timeout")}
+
+        def client() -> object:
+            return type(own)(verify=checks, **same)
+
+        client().close()                    # one that cannot be made fails here, not in a fetch
+        huggingface_hub.set_client_factory(client)
 
 
 def for_uv(system: str | None = None) -> dict[str, str]:

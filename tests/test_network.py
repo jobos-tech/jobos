@@ -1,9 +1,11 @@
-"""What JobOS trusts, and what it tells uv to trust (`jobos.network`)."""
+"""What JobOS trusts, and what it has uv and the package of the models trust (`jobos.network`)."""
 
 import json
 import os
 import ssl
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,13 +47,9 @@ class Case(unittest.TestCase):
         store.write_text(authority.pem, encoding="ascii")
         os.environ["SSL_CERT_FILE"] = str(store)
 
-
-class Context(Case):
-    """Two ends that speak TLS with each other in memory."""
-
     def shakes(self, certificate, name="tower.example.com", context=None):
-        """The handshake of a client that asks for `name` with a server that shows `certificate`.
-        Raises what the client raises."""
+        """The handshake in memory of a client that asks for `name` with a server that shows
+        `certificate`. Raises what the client raises."""
         there, back = ssl.MemoryBIO(), ssl.MemoryBIO()
         server = company.shows(self.tmp, certificate).wrap_bio(there, back, server_side=True)
         client = (context or network.context()).wrap_bio(back, there, server_hostname=name)
@@ -68,6 +66,8 @@ class Context(Case):
             self.shakes(*asked, **more)
         return raised.exception.verify_message
 
+
+class Context(Case):
     def test_an_authority_of_the_store_is_trusted(self):
         authority = Authority()
         self.trusts(authority)
@@ -144,6 +144,96 @@ class Requests(Case):
                          ["the context"] * 2)
         self.assertEqual([call.args[0] for call in made.call_args_list],
                          ["api.github.com", "tower.example.com"])
+
+
+class Client:
+    """In the place of the client of the package `httpx2`, as far as it is needed here."""
+
+    def __init__(self, *, verify=None, event_hooks=None, follow_redirects=False, timeout=5.0):
+        self.verify, self.closed = verify or sys.modules["httpx2"].create_ssl_context(), False
+        self.event_hooks, self.follow_redirects = event_hooks or {}, follow_redirects
+        self.timeout = timeout
+
+    def close(self):
+        self.closed = True
+
+
+Client.__module__ = "httpx2"
+
+
+class ForModels(Case):
+    """The package that fetches the models, as a stand-in that makes its client as the package
+    does."""
+
+    def setUp(self):
+        super().setUp()
+        self.asks = {"request": [print]}
+        self.httpx2, self.hub = types.ModuleType("httpx2"), types.ModuleType("huggingface_hub")
+        self.httpx2.Client = Client
+        self.httpx2.create_ssl_context = lambda: ssl.create_default_context()
+        self.hub.get_session, self.hub.set_client_factory = self.session, self.takes
+        self.takes(self.own)
+        self.enterContext(mock.patch.dict(sys.modules, {
+            "httpx2": self.httpx2, "huggingface_hub": self.hub}))
+
+    def own(self):
+        return self.httpx2.Client(event_hooks=self.asks, follow_redirects=True, timeout=None)
+
+    def takes(self, factory):
+        self.factory, self.client = factory, None
+
+    def session(self):
+        self.client = self.client or self.factory()
+        return self.client
+
+    def test_it_trusts_the_authorities_that_jobos_trusts(self):
+        older = Authority(older=True)
+        self.trusts(older)
+        shown = older.signs("tower.example.com")
+        self.assertIn("Missing", self.refused(shown, context=self.session().verify),
+                      "else its own client would do")
+        network.for_models()
+        self.shakes(shown, context=self.session().verify)
+        self.assertIn("ostname mismatch", self.refused(shown, "elsewhere.example.com",
+                                                       self.session().verify))
+        self.assertIn("expired", self.refused(older.signs("tower.example.com", -3 * DAY, -DAY),
+                                              context=self.session().verify))
+        self.assertRegex(self.refused(Authority(older=True).signs("tower.example.com"),
+                                      context=self.session().verify),
+                         "issuer certificate|signature failure|self.signed")
+
+    def test_its_client_keeps_what_the_package_has_set(self):
+        for times in (1, 2):
+            with self.subTest(times=times):
+                network.for_models()
+                client = self.session()
+                self.assertEqual((client.event_hooks, client.follow_redirects, client.timeout),
+                                 (self.asks, True, None))
+                self.assertFalse(client.closed)
+
+    def test_the_package_gets_a_new_client_whenever_it_asks_for_one(self):
+        """It closes the one that it has and asks for another, as after an error of the network."""
+        network.for_models()
+        self.assertIsNot(self.factory(), self.factory())
+
+    def test_where_that_cannot_be_the_package_keeps_its_own_client(self):
+        class Older(Client):
+            def __init__(self, *, event_hooks=None, follow_redirects=False, timeout=5.0):
+                super().__init__(event_hooks=event_hooks, follow_redirects=follow_redirects,
+                                 timeout=timeout)
+
+        Older.__module__ = "httpx2"
+        for name, broken in (("no package", {"huggingface_hub": None}),
+                             ("an older package", {"huggingface_hub": types.ModuleType("older")}),
+                             ("no client library", {"httpx2": types.ModuleType("other")})):
+            with self.subTest(name), mock.patch.dict(sys.modules, broken):
+                network.for_models()
+                self.assertEqual(self.factory, self.own)
+        self.takes(self.own)
+        with mock.patch.object(self.httpx2, "Client", Older):
+            network.for_models()
+            self.assertEqual(self.factory, self.own, "a client that takes no context")
+            self.assertIsNone(self.session().timeout)
 
 
 class ForUv(Case):
