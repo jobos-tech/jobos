@@ -21,8 +21,9 @@ What they rest on:
   deleted, and where no recording begins within `ring.LATE_SECONDS` after one that ended. A picture
   that still waits for its reading ends nothing (`_places`).
 - Asked for an *application*, the search takes a picture that was taken while another one was in
-  front for one that lacks the words. That is told by the log of the windows (`front`), so of a time
-  without a log nothing is found (`_while`).
+  front for one that lacks the words, and one of its own for the times in which it was in front
+  (`front.of_picture`). A place ends where it was left. All that is told by the log of the windows
+  (`front`), so of a time without a log nothing is found (`_while`).
 - A *computer* is all its pairings, under the one that stands for it (`timeline.computers`).
 
 Each pairing is gone through from its newest recording back, and no farther than the answer needs.
@@ -102,7 +103,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     - `client`, the pairing, and `from` and `to`, cut to what was asked;
     - `at`, the exact moment of its last picture, and `moment`, the same as text with its three
       decimals. The request `frame` takes that text as `at` and shows this picture. Where the next
-      recording has a picture of the very same moment, it shows that one;
+      recording has a picture of the very same moment, it shows that one. The moment can lie before
+      `from`: a picture stands until the next one, also over a look into another application;
     - `size`, the width and the height of this picture as it was recorded. A `box` is in these
       measures, and `frame` can give the picture in others;
     - `title`, that of the window in this picture (`digest.heading`);
@@ -128,7 +130,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     found = heapq.merge(
         *(_places(store.screen_text, client.id, words, first,
                   min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
-                  None if app is None else _while(store.front, client.id, app))
+                  _always if app is None else _while(store.front, client.id, app))
           for client in paired if clients is None or client.id in clients),
         key=lambda place: (-place["to"], place["client"]))
     # Whether there is an older one is told by the one after the last that is given.
@@ -222,7 +224,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them,
     without one that may still be going on.
     `around` has the pictures of the `AROUND` seconds before the stretch and after it. `windows` are
-    those that were in front, and are missing where the computer has no log of that time.
+    those that were in front in the stretch and in the same time around it, and are missing where
+    the computer has no log of all that.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
     its name was in front. Each computer then has `unnoted` as well, what was recorded and has no
@@ -247,28 +250,20 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
         held = _held(store, job, pairings, start, end)
         pictures: list[dict] = []
         around: list[dict] = []
-        left_out = _left_out(store, pairings, start - AROUND, end + AROUND)
+        windows = store.front.between(pairings, start - AROUND, end + AROUND)
+        left_out = [window for window in windows if window["left_out"]]
         for picture in _read(store.screen_text, job, pairings, start - AROUND, end + AROUND):
             if picture["to"] > start and picture["from"] < end:
                 pictures.append(picture)
             elif not digest.plain(picture, left_out):
                 around.append(picture)
-        windows = store.front.between(pairings, start, end)
-        log = {"windows": windows} if windows else {}
-        if app is not None:
-            its = front.named(windows, app)
-            for picture in pictures:
-                # What stood there when the stretch began counts by what was in front then.
-                at = max(picture["at"], start)
-                picture["told"] = any(window["start"] <= at < window["until"] for window in its)
-            log["unnoted"] = unnoted(store, job, pairings, start, end)
         computers.append({
             "client": computer.id, "name": computer.name,
             **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
             "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
-            "pictures": pictures, "around": around,
+            "pictures": pictures, "around": around, **({"windows": windows} if windows else {}),
             "meetings": [meeting for meeting in there if meeting["client"] in pairings],
-            **log})
+            **({} if app is None else {"unnoted": unnoted(store, job, pairings, start, end)})})
     return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers,
             **({} if app is None else {"application": app})}
 
@@ -479,28 +474,42 @@ def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list
 
 # The places of one pairing
 
-def _while(log: front.Front, client: str, app: str) -> Callable[[dict, dict], bool]:
-    """A function that says of a recording of a pairing and one of its pictures whether an
-    application with `app` in its name was in front when the picture was taken."""
+Times = Callable[[dict, dict], list[tuple[float, float, dict]]]
+"""A function that says of a recording and one of its pictures for which times the picture counts,
+as `front.of_picture` does. No time is given for one that does not."""
+
+
+def _while(log: front.Front, client: str, app: str) -> Times:
+    """The times for which the pictures of a pairing show an application with `app` in its name."""
+    its = front.having(app)
 
     @functools.lru_cache(maxsize=2)     # Where two recordings overlap, their pictures take turns.
-    def windows(start: float, end: float) -> list[dict]:
+    def turns(start: float, end: float) -> list[dict]:
         # The log goes into a new file when the recording does. What lies between two files is told
         # by the windows on both sides (`front.joined`), so both are asked for.
-        return front.named(log.between([client], start - ring.LATE_SECONDS,
-                                       end + ring.LATE_SECONDS), app)
+        return front.turns(log.between([client], start - ring.LATE_SECONDS,
+                                       end + ring.LATE_SECONDS))
 
-    return lambda recording, picture: any(
-        window["start"] <= picture["at"] < window["until"]
-        for window in windows(recording["start"], recording["end"]))
+    def times(recording: dict, picture: dict) -> list[tuple[float, float, dict]]:
+        # A place has thousandths of a second, and so has the word with which a search goes on.
+        parts = front.of_picture(picture, turns(recording["start"], recording["end"]))
+        found = [(round(begins, 3), round(ends, 3), turn) for begins, ends, turn in parts
+                 if its(turn["name"])]
+        return [one for one in found if one[0] < one[1]]
+
+    return times
+
+
+def _always(_: dict, picture: dict) -> list[tuple[float, float, dict]]:
+    """Where no application was asked for, a picture counts for all the time for which it stands."""
+    return [(picture["from"], picture["to"], {"start": -math.inf, "until": math.inf})]
 
 
 def _places(texts: Texts, client: str, words: list[str], first: float, until: float,
-            gone: list[tuple[int, int]],
-            counts: Callable[[dict, dict], bool] | None = None) -> Iterator[dict]:
+            gone: list[tuple[int, int]], times: Times = _always) -> Iterator[dict]:
     """The places of a pairing between `first` and `until`, the newest first. Each has `picture`,
-    its last one, and the `size` of that, beside `client`, `from` and `to`. A picture of which
-    `counts` says no is one that lacks the words."""
+    its last one, and the `size` of that, beside `client`, `from` and `to`. A picture counts for its
+    `times`, and one that has none is one that lacks the words."""
     place = None
     rows = _rows(texts, client, words, first, until)
     for recording, picture in _backward(_opened(texts, client, rows, gone), until):
@@ -510,16 +519,21 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
             continue
         # One whose reading failed has no line, and so it lacks every word.
         shown = screen_text.searched("\n".join(line["text"] for line in picture["lines"]))
-        there = all(word in shown for word in words) and (
-            counts is None or counts(recording, picture))
+        there = times(recording, picture) if all(word in shown for word in words) else []
         if place is not None and not (there and recording["run"] == place["run"]):
             yield place
             place = None
-        if there:
+        for begins, ends, turn in reversed(there):
+            if ends <= first:
+                break
+            # The application was left where one turn ended before the other began.
+            if place is not None and turn["until"] < place["turn"]["start"]:
+                yield place
+                place = None
             if place is None:
-                place = {"client": client, "to": picture["to"], "picture": picture,
+                place = {"client": client, "to": ends, "picture": picture,
                          "size": recording["size"], "run": recording["run"]}
-            place["from"] = max(first, picture["from"])
+            place["from"], place["turn"] = max(first, begins), turn
     if place is not None:
         yield place
 

@@ -24,9 +24,9 @@ class InAnApplication(Case):
         self.shown(T0, *((at, "The north shelves") for at in range(0, 300, 60)), ended=T0 + 300)
         self.noted((0, SHEET), (50, MAIL), (170, SHEET), (290, NOTES), end=300)
         self.assertEqual(self.found("shelves"), [(0, 300)])
-        self.assertEqual(self.found("shelves", app="calc"), [(180, 300), (0, 60)],
+        self.assertEqual(self.found("shelves", app="calc"), [(180, 290), (0, 50)],
                          "a place ends where the application was left")
-        self.assertEqual(self.found("shelves", app="mail"), [(60, 180)])
+        self.assertEqual(self.found("shelves", app="mail"), [(60, 170)])
         self.assertEqual(self.found("south", app="calc"), [])
         self.assertEqual(self.found("shelves", app="text editor"), [],
                          "no picture was taken while it was in front")
@@ -50,15 +50,88 @@ class InAnApplication(Case):
     def test_the_moment_at_which_a_picture_was_taken_decides(self):
         self.shown(T0, (0, "one", 9.204), (60, "one", 70), (120, "one", 125), ended=T0 + 180)
         self.noted((0, MAIL), (9.204, SHEET), (70, NOTES), (124.9, SHEET), (125, MAIL), end=180)
-        self.assertEqual(self.found("one", app="calc"), [(0, 60)])
-        self.assertEqual(self.found("one", app="editor"), [(60, 120)])
-        self.assertEqual(self.found("one", app="mail"), [(120, 180)])
+        self.assertEqual(self.found("one", app="calc"), [(9.204, 60)])
+        self.assertEqual(self.found("one", app="editor"), [(70, 120)])
+        self.assertEqual(self.found("one", app="mail"), [(125, 180)])
+
+    def test_a_picture_stands_for_no_time_of_another_application(self):
+        """It goes on until the next one is taken, and another application can have come before."""
+        self.shown(T0, (0, "one of the letters"), (15, "one of the shelves"), ended=T0 + 60)
+        self.noted((0, MAIL), (5, SHEET), end=60)
+        self.assertEqual(self.found("one", app="mail"), [(0, 5)])
+        self.assertEqual(self.found("one", app="calc"), [(15, 60)])
+        for app in ("mail", "calc"):
+            self.assertEqual(self.found("letters", app=app, start=T0 + 5, end=T0 + 15), [], app)
+
+    def test_a_picture_has_all_the_times_of_its_application_and_each_is_a_place(self):
+        """A look into another application is over before the next picture is taken, and the screen
+        looks as it did before."""
+        self.shown(T0, (0, "one"), (200, "-"), ended=T0 + 300)
+        self.noted((0, SHEET), (100, MAIL), (103, SHEET), (150, OUT), (152, SHEET), end=300)
+        found = [(152, 200), (103, 150), (0, 100)]
+        self.assertEqual(self.found("one", app="calc"), found)
+        self.assertEqual({place["at"] for place in self.places("one", app="calc")}, {T0})
+        self.assertEqual(self.found("one", app="mail"), [])
+        self.assertEqual(self.found("one", app="calc", start=T0 + 120, end=T0 + 160),
+                         [(152, 160), (120, 150)])
+        pages, after = [], {}
+        while after is not None:
+            answer = self.search("one", app="calc", limit=1, **after)
+            pages += [(place["from"] - T0, place["to"] - T0) for place in answer["places"]]
+            after = answer["next"] and {"after": answer["next"]}
+        self.assertEqual(pages, found)
+
+    def test_a_moment_of_the_log_is_no_finer_than_one_of_a_picture(self):
+        """The word that asks for the older places has thousandths of a second."""
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        self.noted((0, SHEET), (100, MAIL), (100.00077, SHEET), end=300)
+        answer = self.search("one", app="calc", limit=1)
+        self.assertEqual(answer["places"][0]["from"], T0 + 100.001)
+        [older] = self.search("one", app="calc", after=answer["next"])["places"]
+        self.assertEqual((older["from"], older["to"]), (T0, T0 + 100))
+
+    def test_a_moment_is_known_to_a_second(self):
+        """A recording is named by the second in which it began, and its pictures are counted from
+        there: one that shows a window can seem to have been taken before that came."""
+        for came, mail, calc in ((60.6, [(0, 60)], [(60.6, 180)]), (61, [(0, 61)], [(120, 180)]),
+                                 (64.9, [(0, 64.9)], [(120, 180)])):
+            with self.subTest(came=came):
+                self.studio = self.client = self.paired(f"studio {came}")
+                self.shown(T0, (0, "one"), (60, "one"), (120, "one"), ended=T0 + 180)
+                self.noted((0, MAIL), (came, SHEET), end=180)
+                only = {"clients": [self.client.id]}
+                self.assertEqual(self.found("one", app="mail", **only), mail)
+                self.assertEqual(self.found("one", app="calc", **only), calc)
+
+    def test_of_the_two_in_that_second_it_is_the_one_that_was_there_for_longer(self):
+        """And where one of them is what was left out, the other one."""
+        self.shown(T0, (0, "one"), (5, "-"), (60, "one"), (65, "-"), ended=T0 + 300)
+        self.noted((0, MAIL), (0.4, SHEET), (0.8, MAIL), (5, NOTES), (59, SHEET), (60.9, OUT),
+                   end=300)
+        self.assertEqual(self.found("one", app="mail"), [(0.8, 5), (0, 0.4)])
+        self.assertEqual(self.found("one", app="calc"), [(60, 60.9)])
+        self.shown(T0 + 300, (0, "one"), (1.2, "-"), ended=T0 + 600)
+        self.noted((300, SHEET), (300.8, MAIL), end=600)
+        self.assertEqual(self.found("one", app="calc")[0], (300, 300.8))
+        self.assertEqual(self.found("one", app="mail")[0], (0.8, 5))
+
+    def test_an_application_that_was_left_before_the_picture_was_taken_has_none_of_it(self):
+        """Although the picture stands for that time too."""
+        self.shown(T0, (0, "one", 9), ended=T0 + 300)
+        self.noted((0, SHEET), end=5)
+        self.assertEqual(self.found("one", app="calc"), [])
+
+    def test_the_first_picture_of_a_recording_is_of_the_first_window_of_its_log(self):
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        for begins, found in ((0.7, [(0.7, 300)]), (1.2, [])):
+            self.take(self.log((begins, SHEET), start=begins, end=300), self.log(end=begins))
+            self.assertEqual(self.found("one", app="calc"), found)
 
     def test_a_time_without_a_log_has_no_application(self):
         self.shown(T0, (0, "one"), (60, "one"), (120, "one"), ended=T0 + 180)
         self.assertEqual(self.found("one", app="calc"), [])
         self.take(self.log((0, SHEET), end=50), self.log((61, SHEET), start=61, end=180))
-        self.assertEqual(self.found("one", app="calc"), [(120, 180), (0, 60)])
+        self.assertEqual(self.found("one", app="calc"), [(120, 180), (0, 50)])
 
     def test_the_moments_between_two_files_of_the_log_are_no_such_time(self):
         """A recording and the log go into a new file at the same time, and the first picture of a
@@ -68,9 +141,9 @@ class InAnApplication(Case):
         self.take(self.log((0, SHEET), end=299.4), self.log((300.7, SHEET), start=300.7, end=600))
         self.assertEqual(self.found("one", app="calc"), [(0, 600)])
         self.take(self.log((300.7, MAIL), start=300.7, end=600))
-        self.assertEqual(self.found("one", app="calc"), [(0, 300)])
-        self.assertEqual(self.found("one", app="mail"), [(360, 600)],
-                         "nothing says which of the two was in front between the files")
+        self.assertEqual(self.found("one", app="calc"), [(0, 299.4)])
+        self.assertEqual(self.found("one", app="mail"), [(300.7, 600)],
+                         "the first picture is of the window with which the log goes on")
 
     def test_what_was_left_out_is_no_application(self):
         self.shown(T0, (0, "one"), (60, "one"), ended=T0 + 120)
@@ -79,8 +152,11 @@ class InAnApplication(Case):
 
     def test_a_picture_that_waits_ends_nothing(self):
         self.shown(T0, (0, "one"), (60, WAITS), (120, "one"), ended=T0 + 180)
-        self.noted((0, SHEET), (50, MAIL), (70, SHEET), end=180)
+        self.noted((0, SHEET), end=180)
         self.assertEqual(self.found("one", app="calc"), [(0, 180)])
+        self.noted((0, SHEET), (50, MAIL), (70, SHEET), end=180)
+        self.assertEqual(self.found("one", app="calc"), [(120, 180), (0, 50)],
+                         "that the application was left is known without the picture")
 
     def test_a_place_shows_its_last_picture_with_the_application(self):
         self.shown(T0, (0, "one a"), (60, "one b", 61.5), (120, "one c"), ended=T0 + 180)

@@ -2173,8 +2173,14 @@ front](#which-window-was-in-front)), the text goes by it:
 - The first row says which applications were in front and for how long, the longest first and what
   was left out last. It has 200 characters at most and counts the applications for which it has no
   room.
+- A picture is one of the application that was in front when it was taken, also where that was
+  before the stretch began. It is told for the times in which that application was in front while
+  the picture stands, and never under the name of another one. What nobody noted of that time is
+  told without a name, as all is where there is no log. The moment of a picture is known to a
+  second: where another application came within it, the picture is one of the two, and counts for
+  the one that was in front for longer.
 - The title of a scene is the application and the title of the window that was in front for most of
-  it. The topmost row is told as the other rows are, unless the title has all of it.
+  these times. The topmost row is told as the other rows are, unless the title has all of it.
 - A time in which something was left out stands between the windows, and the plain pictures of it
   are no scene. A picture is one of these where it has no words and was taken in such a time, or
   stands for a time that is such a one for the most part, because the log and the film can differ by
@@ -2317,9 +2323,11 @@ beginning alone, it would need a statement of its own for every deletion, and no
 every Python has it.
 
 A search can be for one application, by a part of its name (`app`). A picture that was taken while
-another application was in front then counts as one that lacks the words, so a place ends where the
-application was left. The log of the windows says which one was in front, and of a time without a
-log nothing is found.
+another application was in front then counts as one that lacks the words. One of its own counts for
+the times in which it was in front, as in the text of a stretch, so a place ends where the
+application was left, and begins anew where somebody came back to it and the screen still looked the
+same. The log of the windows says which one was in front, and of a time without a log nothing is
+found.
 
 An answer that is not the last one has a word, `next`, that asks for the older places. It names for
 each pairing of which a place was given the moment to go on from, because two computers can show the

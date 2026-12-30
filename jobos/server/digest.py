@@ -23,9 +23,12 @@ The text is made of these:
   by, so they are learned from the time around it as well, of which nothing else is used.
 - A *row* is what stands side by side on the screen (`_rows`). So a menu is one row and not eight,
   and a table comes back in its rows.
-- The *title* of a scene is that of the window that was in front for most of it, by the log and
-  with the application (`_window`). Without a log it is the topmost row of its first picture. That
-  is mostly the title of a window, and on a Mac the bar of menus, which begins with the name of the
+- By the log a picture is one of the application that was in front when it was taken, and is told
+  for the times in which that was in front while the picture stands (`_times`). So no words stand
+  under the name of another application, and no name over a time of which the log has nothing.
+- The *title* of a scene is that of the window that was in front for most of these times, with the
+  application (`_window`). Without a log it is the topmost row of its first picture. That is mostly
+  the title of a window, and on a Mac the bar of menus, which begins with the name of the
   application.
 - An *entry* is what the text has under one title: a scene, with those of the same title that
   follow it (`_entries`). Its rows are told in the order in which they were first seen (`_share`),
@@ -52,7 +55,7 @@ import heapq
 import itertools
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Iterator
 
 from jobos import ring
@@ -114,6 +117,17 @@ class _Row:
     def told(self) -> str:
         """The row as the text has it."""
         return f"  {self.mark} {_cut(self.text, ROW)}"
+
+
+@dataclass
+class _Part:
+    """A time for which a picture is told. `turn` is that of its application in which the time lies
+    (`front.turns`), and None where nobody noted one."""
+
+    picture: dict
+    begins: float
+    ends: float
+    turn: dict | None
 
 
 @dataclass
@@ -191,13 +205,14 @@ def tell(asked: dict, room: int = ROOM) -> str:
     - `name`;
     - `pictures`, those that were read and whose stretch holds a moment of what was asked, in the
       order of time and none reaching into the next: each with `recording`, `at`, `from`, `to` and
-      `lines` (`screen_text.Texts.recording`). Nothing is told of one that has `told` as False, as
-      one of another application, but the desktop's own lines are learned from it;
+      `lines` (`screen_text.Texts.recording`). The desktop's own lines are learned from all of them,
+      also in a text about one application;
     - `recorded`, `deleted`, `unread` and `failed`, each a list of stretches as pairs of their ends,
       in the order of time and cut to what was asked;
     - `meetings`, as `meetings.shown` gives them;
-    - `windows`, those that were in front by the log, cut to what was asked, as
-      `front.Front.between` gives them; missing where the computer has no log of that time;
+    - `windows`, those that were in front by the log, as `front.Front.between` gives them, also
+      shortly before what was asked and after it: a picture that stands there can have been taken
+      earlier. They are missing where the computer has no log of that time;
     - `unnoted`, what was recorded and has no log of the windows, as a list of stretches; it can be
       missing where the text is about every application;
     - `around`, which can be missing: those of its pictures that were read and whose stretches lie
@@ -412,19 +427,21 @@ def _title(rows: list[_Row]) -> str:
     return rows[0].text if rows else NO_WORDS
 
 
-def _window(windows: list[dict], begins: float, ends: float) -> dict | None:
-    """The one of these windows that was in front for most of the time between the two moments, of
-    two alike the earlier one. What was left out is none, and None is given where there is none."""
-    longest: dict[tuple, float] = {}
-    for window in windows:
-        lasted = min(ends, window["until"]) - max(begins, window["start"])
-        if lasted > 0 and not window["left_out"]:
-            which = window["app"], window["name"], window["title"]
-            longest[which] = longest.get(which, 0) + lasted
-    if not longest:
+def _window(windows: list[dict], parts: list[_Part]) -> dict | None:
+    """The window that was in front for most of the time of these parts, which lie in one turn, as
+    its name and its title are told. Of two alike it is the earlier one. None is given where nobody
+    noted what was in front, and where something was left out."""
+    turn = parts[0].turn
+    if turn is None or turn["name"] is None:
         return None
-    _, name, title = max(longest, key=longest.get)
-    return {"name": _on_one_row(name) or front.NAMELESS, "title": _on_one_row(title or "")}
+    longest: dict[str | None, float] = {}
+    for part in parts:
+        for window in front.during(windows, part.begins, part.ends):
+            lasted = min(part.ends, window["until"]) - max(part.begins, window["start"])
+            longest[window["title"]] = longest.get(window["title"], 0) + lasted
+    # In the moments between two files of the log no window is in front, though the application is.
+    title = max(longest, key=longest.get, default=None)
+    return {"name": _on_one_row(turn["name"]) or front.NAMELESS, "title": _on_one_row(title or "")}
 
 
 def _on_one_row(text: str) -> str:
@@ -442,40 +459,63 @@ def plain(picture: dict, left_out: list[dict]) -> bool:
                    for one in left_out) > ends - begins)
 
 
+def _times(picture: dict, turns: list[dict],
+           its: Callable[[str | None], bool] | None) -> list[_Part]:
+    """The times for which a picture is told. `turns` are those of its computer (`front.turns`), and
+    `its` is given for the text about one application, and says whether a name is that one's.
+
+    By the log a picture is one of its own application, for the times in which that was in front
+    (`front.of_picture`). What nobody noted of the time for which it stands is told without a name,
+    unless it is a moment between two files of the log. Where nobody noted what was in front when
+    the picture was taken, all is told so for which it stands, but what was left out."""
+    parts = [_Part(picture, *one) for one in front.of_picture(picture, turns)]
+    if its is not None:
+        return [part for part in parts if its(part.turn["name"])]
+    begins, ends = picture["from"], picture["to"]
+    known = [(turn["start"], turn["until"]) for turn in front.during(turns, begins, ends)
+             if parts or turn["name"] is None]
+    beside = [_Part(picture, since, until, None)
+              for since, until in front.without(begins, ends, known)
+              if not parts or until - since > ring.LATE_SECONDS]
+    return sorted([*parts, *beside], key=lambda part: part.begins)
+
+
 def _entries(computer: dict, start: float, end: float, application: str | None) -> list[_Entry]:
     """The entries of one computer, cut to the stretch from `start` to `end`, before anything is
-    told of them. A scene goes into the entry of the one before it where it has the same title and
-    begins no more than `APART` seconds later.
+    told of them. What a scene has of one turn of an application goes into the entry before it where
+    it has the same title and begins no more than `APART` seconds later.
 
     The desktop's own lines come from the scenes of the stretch and of the time around it, in one
     order of time: a window that stood there before the stretch began is one scene with what the
     stretch shows of it. A plain picture has none of these lines and teaches nothing.
     """
     pictures, windows = computer["pictures"], computer.get("windows") or []
-    left_out = [window for window in windows if window["left_out"]]
-    if application is not None:
-        windows = front.named(windows, application)
+    turns = front.turns(windows)
+    left_out = [turn for turn in turns if turn["name"] is None]
+    its = None if application is None else front.having(application)
     shown = [picture for picture in pictures if not plain(picture, left_out)]
     desktop = _desktop(_scenes(sorted([*(computer.get("around") or ()), *shown],
                                       key=lambda picture: picture["from"])))
-    # Pictures that look alike can have others between them that are not told, and a plain one looks
-    # like that of a film.
-    scenes = [list(those) for scene in _scenes(pictures) for counts, those in itertools.groupby(
-        scene, key=lambda picture: picture.get("told", True) and not plain(picture, left_out))
-        if counts]
     entries: list[_Entry] = []
-    for scene in scenes:
-        seen = [(picture, _rows(picture["lines"], desktop)) for picture in scene]
-        begins, ends = max(start, scene[0]["from"]), min(end, scene[-1]["to"])
-        window = _window(windows, begins, ends)
-        title = (_title(seen[0][1]) if window is None else
-                 ": ".join(filter(None, (window["name"], window["title"]))))
-        if (not entries or begins - entries[-1].ends > APART
-                or notes.compared(title) != notes.compared(entries[-1].title)):
-            entries.append(_Entry(title, window and notes.compared(window["title"]), begins,
-                                  begins))
-        entries[-1].seen += seen
-        entries[-1].ends = ends
+    # A plain picture looks like that of a film as far as its words go, so a scene can have both.
+    for scene in _scenes(pictures):
+        parts = [replace(part, begins=max(start, part.begins), ends=min(end, part.ends))
+                 for picture in scene if not plain(picture, left_out)
+                 for part in _times(picture, turns, its)
+                 if max(start, part.begins) < min(end, part.ends)]
+        for _, those in itertools.groupby(parts, key=lambda part: id(part.turn)):
+            those = list(those)
+            seen = [(picture, _rows(picture["lines"], desktop)) for picture, _ in
+                    itertools.groupby(part.picture for part in those)]
+            begins, window = those[0].begins, _window(windows, those)
+            title = (_title(seen[0][1]) if window is None else
+                     ": ".join(filter(None, (window["name"], window["title"]))))
+            if (not entries or begins - entries[-1].ends > APART
+                    or notes.compared(title) != notes.compared(entries[-1].title)):
+                entries.append(_Entry(title, window and notes.compared(window["title"]), begins,
+                                      begins))
+            entries[-1].seen += seen
+            entries[-1].ends = those[-1].ends
     return entries
 
 
@@ -530,10 +570,10 @@ def _grown_from(entry: _Entry, row: _Row, text: str, texts: list[str]) -> str | 
 
 # What is told beside the words
 
-def _aside(asked: dict, computer: dict) -> list[tuple[float, float, str]]:
+def _aside(asked: dict, computer: dict, windows: list[dict]) -> list[tuple[float, float, str]]:
     """What is told of a computer beside its words, each with from when to when: the times without a
-    recording, those that were deleted, those of which nothing was read, those in which something
-    was left out, and the meetings.
+    recording, those that were deleted, those of which nothing was read, those of the `windows` in
+    which something was left out, and the meetings.
 
     The next file of a recording can begin `ring.LATE_SECONDS` after the one before it ended, so
     only a longer time counts as one without a recording. The seconds that lie between a recording
@@ -549,7 +589,7 @@ def _aside(asked: dict, computer: dict) -> list[tuple[float, float, str]]:
                         ("failed", "recorded, could not be read")):
         found += [(begins, ends, words) for begins, ends in computer[kind]]
     found += [(window["start"], window["until"], "left out")
-              for window in computer.get("windows") or () if window["left_out"]]
+              for window in windows if window["left_out"]]
     return found + [(max(start, meeting["start"]), min(asked["end"], meeting["end"]),
                      f"a meeting, {meeting['id']}: {_TRANSCRIPTS[meeting['transcript']]}")
                     for meeting in computer["meetings"]]
@@ -580,11 +620,11 @@ def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
                       until, f"{since} to {until}  {said}", entry)
 
     top = [f"{computer['name']}:"] if len(asked["computers"]) > 1 else []
-    if "windows" in computer:
-        top.append(_in_front(computer["windows"], asked.get("application"),
-                             bool(computer.get("unnoted"))))
+    windows = front.cut(computer.get("windows") or (), asked["start"], asked["end"])
+    if windows:
+        top.append(_in_front(windows, asked.get("application"), bool(computer.get("unnoted"))))
     beside = sorted((timed(begins, ends, f"({words})")
-                     for begins, ends, words in _aside(asked, computer)),
+                     for begins, ends, words in _aside(asked, computer, windows)),
                     key=lambda one: (-one.lasted, one.begins))
     told = _fitting([one.head for one in beside], room // 4)
     if told < len(beside):

@@ -16,6 +16,7 @@ from tests.test_text_digest import T0, Case, asked, computer, line, shot
 from tests.text_search_case import P
 
 WEB = ("firefox", "Firefox", "Mail - user@example.com")
+PAGE = ("firefox", "Firefox", "Another page")
 LEFT_OUT = "14:10:00 to 14:10:21  (left out)"
 
 
@@ -44,7 +45,7 @@ class WhatWasInFront(Case):
 
     def test_it_names_the_applications_the_longest_first_and_what_was_left_out_last(self):
         self.assertEqual(self.row((0, SHEET), (600, OUT), (780, WEB), (2000, OUT), (2100, SHEET),
-                                  (2700, ("firefox", "Firefox", "Another page"))),
+                                  (2700, PAGE)),
                          "In front: Firefox 35 min, LibreOffice Calc 20 min, left out 5 min")
         self.assertEqual(self.row((0, OUT)), "In front: left out 1 h 0 min")
         self.assertEqual(self.row((0, SHEET), (3590.2, WEB)),
@@ -84,19 +85,72 @@ class WhatWasInFront(Case):
 
 class TheHeadOfAnEntry(Case):
     def test_it_has_the_application_and_the_title_of_the_window_that_was_in_front_longest(self):
-        log = windows((0, SHEET), (10, WEB), (200, NOTES), (300, NOTES), (500, SHEET))
-        self.told(logged(shot(0, 300, "A menu", "Inbox 12"), shot(300, 600, "Booked on Friday"),
+        log = windows((0, WEB), (10, PAGE), (200, NOTES), (500, SHEET))
+        self.told(logged(shot(0, 200, "A menu", "Inbox 12"), shot(200, 600, "Booked on Friday"),
                          log=log),
                   "In front: LibreOffice Calc 52 min, Text Editor 5 min, Firefox 3 min",
-                  "14:00:00 to 14:05:00  Firefox: Mail - user@example.com",
-                  "  = A menu", "  = Inbox 12",
-                  "14:05:00 to 14:10:00  Text Editor: found stock.txt", "  = Booked on Friday")
+                  "14:00:00 to 14:03:20  Firefox: Another page", "  = A menu", "  = Inbox 12",
+                  "14:03:20 to 14:08:20  Text Editor: found stock.txt", "  = Booked on Friday")
 
     def test_a_window_counts_with_all_of_its_times_in_the_entry(self):
-        log = windows((0, WEB), (100, SHEET), (220, WEB))
-        self.told(logged(shot(0, 300, "one"), log=log),
-                  "In front: Firefox 58 min, LibreOffice Calc 2 min",
+        log = windows((0, WEB), (100, PAGE), (220, WEB))
+        self.told(logged(shot(0, 300, "one"), log=log), "In front: Firefox 1 h 0 min",
                   "14:00:00 to 14:05:00  Firefox: Mail - user@example.com", "  = one")
+
+    def test_the_words_of_one_application_never_stand_under_another_one(self):
+        """A picture goes on until the next one is taken, and by then another application can have
+        been in front for longer than its own."""
+        log = windows((0, WEB), (5, SHEET))
+        self.told(logged(shot(0, 15, "A letter"), shot(15, 60, "A table"), log=log),
+                  "In front: LibreOffice Calc 1 h 0 min, Firefox 5 s",
+                  "14:00:00 to 14:00:05  Firefox: Mail - user@example.com", "  = A letter",
+                  "14:00:15 to 14:01:00  LibreOffice Calc: north-shelves-count.ods", "  = A table")
+
+    def test_two_applications_on_one_screen_are_two_entries(self):
+        """Two windows side by side look alike, whichever of them is in front."""
+        log = windows((0, WEB), (60, SHEET), (120, WEB))
+        self.told(logged(shot(0, 60, "one", "two"), shot(60, 120, "one", "two"),
+                         shot(120, 180, "one", "two", "three"), log=log),
+                  "In front: Firefox 59 min, LibreOffice Calc 1 min",
+                  "14:00:00 to 14:01:00  Firefox: Mail - user@example.com", "  = one", "  = two",
+                  "14:01:00 to 14:02:00  LibreOffice Calc: north-shelves-count.ods",
+                  "14:02:00 to 14:03:00  Firefox: Mail - user@example.com", "  = three")
+
+    def test_a_look_into_another_application_does_not_end_an_entry_and_a_minute_does(self):
+        """The screen looks as before when somebody is back, so no other picture is taken."""
+        for back, ends in ((160, ["14:00:00 to 14:05:00"]),
+                           (161, ["14:00:00 to 14:01:40", "14:02:41 to 14:05:00"])):
+            with self.subTest(back=back):
+                text = digest.tell(logged(shot(0, 300, "one"), log=windows(
+                    (0, WEB), (100, SHEET), (back, WEB))))
+                self.assertEqual([row for row in text.split("\n")[1:] if row[0] != " "],
+                                 [f"{when}  Firefox: Mail - user@example.com" for when in ends])
+                self.assertEqual(text.count("  = one"), 1)
+
+    def test_what_nobody_noted_of_the_time_of_a_picture_is_told_without_a_name(self):
+        """The log can end while the picture stands. Up to ten seconds are the moments between two
+        files of the log."""
+        head = "14:00:00 to 14:00:15  LibreOffice Calc: north-shelves-count.ods"
+        for noted_again, rows in ((26, ["14:00:15 to 14:00:26  north.ods"]), (25, [])):
+            with self.subTest(noted_again=noted_again):
+                self.told(logged(shot(0, 60, "north.ods", "Suppliers"), log=windows(
+                              (0, SHEET), (15, None), (noted_again, WEB), end=60)),
+                          f"In front: Firefox {60 - noted_again} s, LibreOffice Calc 15 s", head,
+                          "  = north.ods", "  = Suppliers", *rows)
+
+    def test_a_picture_that_was_taken_where_nothing_is_noted_has_no_name(self):
+        """Also where the log begins while it stands, unless that is within a second."""
+        for begins, head in ((2, "14:00:00 to 14:05:00  Notes"),
+                             (0.7, "14:00:00 to 14:05:00  Firefox: Mail - user@example.com")):
+            with self.subTest(begins=begins):
+                self.assertIn(head, digest.tell(logged(
+                    shot(0, 300, "Notes"), log=windows((begins, WEB)))).split("\n"))
+
+    def test_between_two_files_of_the_log_no_title_is_known(self):
+        """Of an application that was in front on both sides."""
+        log = windows((0, WEB), (299.4, None), (300.7, PAGE))
+        self.told(logged(shot(299.5, 300.5, "one"), log=log), "In front: Firefox 1 h 0 min",
+                  "14:04:59 to 14:05:00  Firefox", "  = one")
 
     def test_without_a_log_for_that_time_it_is_as_before(self):
         self.told(logged(shot(0, 300, "Mail", "one"), shot(300, 600, "Notes", "two"),
@@ -155,10 +209,15 @@ class TheHeadOfAnEntry(Case):
                   "  = 12", "  = Table")
 
     def test_the_seconds_outside_of_what_was_asked_do_not_count(self):
-        log = windows((0, SHEET), (40, WEB))
+        log = windows((-300, PAGE), (40, WEB))
+        self.told(logged(shot(-200, 100, "one"), log=log), "In front: Firefox 1 h 0 min",
+                  "14:00:00 to 14:01:40  Firefox: Mail - user@example.com", "  = one")
+
+    def test_what_stood_there_before_is_of_the_application_that_was_in_front_then(self):
+        log = windows((-300, SHEET), (40, WEB))
         self.told(logged(shot(-200, 100, "one"), log=log),
                   "In front: Firefox 59 min, LibreOffice Calc 40 s",
-                  "14:00:00 to 14:01:40  Firefox: Mail - user@example.com", "  = one")
+                  "14:00:00 to 14:00:40  LibreOffice Calc: north-shelves-count.ods", "  = one")
 
 
 class WhatWasLeftOut(Case):
@@ -254,8 +313,6 @@ class Always(Case):
                     at = until + rng.choice([0, 0, 0, 400])
                 if log:
                     one["windows"] = log
-                for picture in one["pictures"] if turn % 2 else ():
-                    picture["told"] = rng.random() < 0.6
             if turn % 2:
                 what["application"] = "n" * rng.choice([1, 900])
             whole = digest.tell(what, 10 ** 7)
@@ -416,12 +473,23 @@ class OfOneApplication(Listener):
         self.assertEqual([row for row in rows if row[0] == " "],
                          ["  = Insert", *(f"  = {word}" for word in words)])
 
-    def test_a_picture_from_before_the_stretch_counts_by_what_was_in_front_as_it_began(self):
+    def test_a_picture_from_before_the_stretch_is_of_what_was_in_front_when_it_was_taken(self):
         self.noted((0, SHEET), (20, MAIL), (60, SHEET), end=P)
         self.assertEqual(self.rows("calc", 30, 60), ['In front: nothing with "calc" in its name'])
-        self.assertEqual(self.rows("mail", 30, 60), [
-            "In front: Mail 30 s", "14:00:30 to 14:01:00  Mail: Inbox - user@example.com",
-            "  = north.ods", "  = Suppliers"])
+        self.assertEqual(self.rows("mail", 30, 60), ["In front: Mail 30 s"])
+        self.assertEqual(self.text(30, 60), "In front: Mail 30 s")
+        head = "14:00:10 to 14:00:20  LibreOffice Calc: north-shelves-count.ods"
+        self.assertEqual(self.text(10, 60).split("\n"), [
+            "In front: Mail 40 s, LibreOffice Calc 10 s", head, "  = north.ods", "  = Suppliers"])
+        self.assertEqual(self.rows("calc", 10, 60), [
+            "In front: LibreOffice Calc 10 s", head, "  = north.ods", "  = Suppliers"])
+
+    def test_a_stretch_after_the_end_of_the_log_has_its_words(self):
+        """Which application they are of, is not noted, and so none is told of one."""
+        self.noted((0, SHEET), end=20)
+        self.assertEqual(self.text(30, 60).split("\n"),
+                         ["14:00:30 to 14:01:00  north.ods", "  = Suppliers"])
+        self.assertEqual(self.rows("calc", 30, 60), [""])
 
     def test_an_application_has_to_be_named(self):
         for app in ("", "%20", "%20&client=c_of_none"):

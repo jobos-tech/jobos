@@ -24,7 +24,9 @@ A title is a word that stood on the screen, and goes as such a word does:
 
 from __future__ import annotations
 
+import bisect
 import math
+import operator
 import sqlite3
 from typing import Callable, Collection, Iterable, NamedTuple
 
@@ -41,6 +43,11 @@ NAMELESS = "not named"
 
 LONGEST = 300
 """How many characters are kept of an application, of its name and of a title."""
+
+EXACT_SECONDS = 1
+"""How long after its moment a picture can have been taken. A recording is named by the second in
+which it was begun, and the moments of its pictures are counted from there. The log has tenths of a
+second."""
 
 DAY = 24 * 3600
 
@@ -86,6 +93,22 @@ def install(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def during(windows: list[dict], first: float, last: float) -> list[dict]:
+    """Those of these windows, or of these turns, that were in front at a moment from `first` up to
+    `last`. They are one computer's and in the order of time, so a long list is not gone through
+    for each question. Where the logs of two pairings overlap, the window that came later counts."""
+    begins = operator.itemgetter("start")
+    there = windows[max(0, bisect.bisect_right(windows, first, key=begins) - 1):
+                    bisect.bisect_left(windows, last, key=begins)]
+    return [window for window in there if first < window["until"]]
+
+
+def cut(windows: Iterable[dict], first: float, last: float) -> list[dict]:
+    """What of these windows lies between the two moments."""
+    return [{**window, "start": max(window["start"], first), "until": min(window["until"], last)}
+            for window in windows if window["start"] < last and first < window["until"]]
+
+
 def without(first: float, last: float,
             spans: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
     """What is left of the time from `first` up to `last` without these spans, in its order."""
@@ -128,6 +151,34 @@ def turns(windows: Iterable[dict]) -> list[dict]:
     One application is taken out of the turns, and never out of the windows before they are made
     turns: two of its windows with another one between them would follow each other then."""
     return joined(windows, "name")
+
+
+def of_picture(picture: dict, every: list[dict]) -> list[tuple[float, float, dict]]:
+    """The times for which a picture shows its application, in their order: each from when to when,
+    and the turn in which it lies. `every` are the `turns` of the computer around the picture, which
+    was taken `at` a moment and stands for the time from `from` up to `to`.
+
+    A picture belongs to the application that was in front at the moment at which it was taken. Of
+    the time for which it stands it has all in which that one was in front, and nothing of another
+    one's. That can be several times: where somebody looked into another application and was back
+    before the next picture was taken, the screen looked as it did before.
+
+    The moment is known to `EXACT_SECONDS`. Where another application came to the front within
+    them, the picture can be of either, and is of the one that was in front for longer while it
+    stands. So the first picture of a recording is of the first window of the log that was begun
+    with it. Where something was left out in these seconds, it is of the application all the same.
+
+    There is nothing where nobody noted what was in front at that moment."""
+    begins, at, ends = picture["from"], picture["at"], picture["to"]
+    there = during(every, begins, ends)
+    near = [turn for turn in there
+            if turn["start"] < min(at + EXACT_SECONDS, ends) and at < turn["until"]]
+    if not near:
+        return []
+    its = max(near, key=lambda turn: (turn["name"] is not None,
+                                      min(ends, turn["until"]) - max(at, turn["start"])))
+    return [(max(begins, turn["start"]), min(ends, turn["until"]), turn)
+            for turn in there if turn["name"] == its["name"]]
 
 
 def lasting(windows: Iterable[dict]) -> list[tuple[str | None, float, int]]:
@@ -262,9 +313,9 @@ class Front:
         with `client`, `start`, `until`, `app`, `name`, `title` and `left_out`. One that stayed in
         front over the end of a file of the log is one window (`joined`). Whether a pairing exists,
         and of which job it is, is for the caller to know."""
-        return joined(({**dict(row), "start": max(row["start"], start),
-                        "until": min(row["until"], end), "left_out": row["app"] is None}
-                       for row in self._rows("*", clients, start, end)), "app", "name", "title")
+        return joined(cut(({**dict(row), "left_out": row["app"] is None}
+                           for row in self._rows("*", clients, start, end)), start, end),
+                      "app", "name", "title")
 
     def noted(self, clients: Collection[str], start: float,
               end: float) -> list[tuple[float, float]]:
