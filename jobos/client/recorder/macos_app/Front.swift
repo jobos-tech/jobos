@@ -418,7 +418,8 @@ final class Looks {
 /// it is, and while the filter does not leave a new private one out yet. After that second the
 /// private one makes the film plain, and the other one counts as an ordinary one. Not so with a
 /// browser that is asked: a window of which it has not said for half a second what it is is left
-/// out as a private one is, until it has (`Said.untold`).
+/// out as a private one is, until it has (`Said.untold`). Where such a window goes before that, the
+/// second half of the rule counts for it too, and the film stands still for as long (`waited`).
 ///
 /// Any thread may call it.
 final class Judge {
@@ -429,6 +430,12 @@ final class Judge {
     /// A window, by its process and its number.
     private struct Seen: Hashable {
         let process: pid_t, number: CGWindowID
+
+        init(process: pid_t, number: CGWindowID) {
+            (self.process, self.number) = (process, number)
+        }
+
+        init(_ window: Window) { self.init(process: window.process, number: window.number) }
     }
     /// Stands for what cannot be told where otherwise a window does.
     private static let unknown = Seen(process: -1, number: 0)
@@ -449,7 +456,7 @@ final class Judge {
     private var privates: Set<CGWindowID> = []      // the private windows that the last look saw
     private var last: [pid_t: Double] = [:] // when a look saw one of a browser last
     private var born: [CGWindowID: Double] = [:]    // when a look saw each window first
-    private var held = false                // whether the film waits for one of a browser
+    private var waited: [Seen: Double] = [:]        // when the film did last for one of a browser
     private var seen: [Seen: Double] = [:]  // when a look saw a window last that a picture can show
     private var shown = false               // whether the last look did
     private var uncut = false               // whether that was one for the filter to leave out
@@ -471,7 +478,7 @@ final class Judge {
     func allows(_ taken: Double) -> Bool {
         if lock.withLock({ matters(taken) }) { looks.see(self, taken) }
         return lock.withLock {
-            let allowed = isClear(taken, Judge.goneSeconds) && !held
+            let allowed = isClear(taken, Judge.goneSeconds) && !waits(taken)
             if allowed { plain = false }
             return allowed
         }
@@ -481,7 +488,19 @@ final class Judge {
     func clear(for seconds: Double) -> Bool { lock.withLock { isClear(clock(), seconds) } }
 
     private func isClear(_ moment: Double, _ seconds: Double) -> Bool {
-        seen.allSatisfy { moment >= $0.value + seconds || isOut($0.key, moment) }
+        hasNone(of: seen, moment, seconds)
+    }
+
+    /// Whether a picture of that moment shows none of these, each with when a look saw it last.
+    private func hasNone(of these: [Seen: Double], _ moment: Double, _ seconds: Double) -> Bool {
+        these.allSatisfy { moment >= $0.value + seconds || isOut($0.key, moment) }
+    }
+
+    /// Whether a picture of that moment can show a window for which the film waits, or for which it
+    /// did before that one was closed or went to another screen. It is not written, and no plain
+    /// one takes its place.
+    private func waits(_ moment: Double) -> Bool {
+        !hasNone(of: waited, moment, Judge.goneSeconds)
     }
 
     /// Whether something can be there now that is to be left out.
@@ -643,8 +662,9 @@ final class Judge {
         return found
     }
 
-    /// Whether the film waits for a browser, or for the filter to leave its new window out.
-    var waits: Bool { lock.withLock { held } }
+    /// Whether the film waits for a browser, or for the filter to leave its new window out, or
+    /// until such a window is in no picture any more.
+    var waits: Bool { lock.withLock { waits(clock()) } }
 
     /// Whether the process runs and the list names its application.
     func lists(_ process: pid_t) -> Bool { lock.withLock { ours.contains(process) } }
@@ -675,7 +695,7 @@ final class Judge {
     }
 
     private func isOut(_ window: Window, _ taken: Double) -> Bool {
-        isOut(Seen(process: window.process, number: window.number), taken)
+        isOut(Seen(window), taken)
     }
 
     /// Take a look that was made at the moment `now`, for a picture that was taken at the moment
@@ -692,7 +712,7 @@ final class Judge {
         } else {
             error = windows == nil && matters(taken) ? "macOS gives no list of the windows" : ""
         }
-        (names, shown, uncut, held) = ([], false, false, false)
+        (names, shown, uncut) = ([], false, false)
         if let windows, let list {
             born = Dictionary(windows.map { ($0.number, born[$0.number] ?? now) }) { one, _ in one }
             let hidden = windows.filter { !list.has($0.app) && list.isPrivate($0) }
@@ -706,20 +726,24 @@ final class Judge {
                 if !names.contains(name) { names.append(name) }
                 if isOut(one, taken) { continue }
                 if isPrivate && now - (born[one.number] ?? now) < Judge.holdSeconds {
-                    held = true
+                    waited[Seen(one)] = now
                     continue
                 }
-                (shown, seen[Seen(process: one.process, number: one.number)]) = (true, now)
+                (shown, seen[Seen(one)]) = (true, now)
                 if list.has(one.app) && cut[one.process] == nil { uncut = true }
             }
-            held = held || windows.contains {
-                waits($0, now) && !$0.box.within(screen).isEmpty && !isOut($0, taken)
+            for one in windows {
+                if waits(one, now) {
+                    if one.box.within(screen).isEmpty || isOut(one, taken) { continue }
+                    waited[Seen(one)] = now
+                } else if !list.names(one) { waited[Seen(one)] = nil }     // it is an ordinary one
             }
         }
         if !error.isEmpty { seen[Judge.unknown] = now }
         // What was seen a minute ago is in no picture any more. When that was last is told on.
         let newest = seen.values.max()
         seen = seen.filter { now - $0.value < 60 || $0.value == newest }
+        waited = waited.filter { now - $0.value < 60 }
         if shown || !error.isEmpty { (plain, unsure) = (true, !shown) }
         failing = error.isEmpty ? nil : failing ?? now
         return (names, shown, error) != before

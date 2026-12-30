@@ -193,6 +193,9 @@ KINDS = [
     kinds("one that came after the question is not known by the answer",
           [[NORMAL, HERE, "News"]], [[2, HERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"},
           later=[2]),
+    kinds("nor as a sheet",
+          [[NORMAL, HERE, "News"]], [[2, THERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"},
+          later=[2]),
     kinds("a window in the Dock is in both lists, and hinders nobody",
           [[NORMAL, HERE, "News"], [PRIVATE, [400, 400, 900, 600], "Mail"]],
           [[3, THERE, "Open"], [1, HERE, "News"], [2, [400, 400, 900, 600], "Mail"]],
@@ -241,6 +244,32 @@ STORIES = [
           [browses(PAGE), *stream(0.05, 3.05), shows(1.0, SECRET, PAGE), (1.32, WITHOUT_SECRET)],
           written(0.05, 0.95) + written(1.45, 3.05), 3.09, wants=False, cut=1,
           asked=[[0.0, GNU, [1]], [1.0, GNU, [2]]], now=now(3.09, ["Gnu (private)"], 1.05)),
+    story("one that is closed within its first second is in no picture that comes after that and "
+          "was taken before, and nothing is plain",
+          [browses(PAGE), *stream(0.05, 2.45), shows(1.0, SECRET, PAGE), shows(1.3, PAGE),
+           (1.38, {"picture": 1.25})],
+          written(0.05, 0.95) + written(1.85, 2.45), 2.49, wants=False),
+    story("so it is with one that has not said yet what it is",
+          [browses(PAGE), (0.5, {"answers": {GNU: None}}), *stream(0.05, 2.45),
+           shows(1.0, SECRET, PAGE), shows(1.3, PAGE), (1.38, {"picture": 1.25})],
+          written(0.05, 0.95) + written(1.85, 2.45), 2.49, wants=False),
+    story("a screen that stands still has its next picture as soon as none can show it",
+          [browses(PAGE), (0.05, {"picture": 0.04}), shows(1.0, SECRET, PAGE),
+           (1.05, {"picture": 1.04}), shows(1.3, PAGE)],
+          [[0.05, 0.04], [1.75, "single"]], 4.0, wants=False),
+    story("one that the filter leaves out costs no picture when it is closed",
+          [browses(PAGE), *stream(0.05, 1.95), shows(1.0, SECRET, PAGE), (1.22, WITHOUT_SECRET),
+           shows(1.5, PAGE)], written(0.05, 0.95) + written(1.35, 1.95), 1.99),
+    story("nor does an ordinary one that has said what it is",
+          [browses(PAGE), *stream(0.05, 1.95),
+           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE), PAGE), shows(1.3, PAGE)],
+          written(0.05, 0.95) + written(1.05, 1.95), 1.99, wants=False),
+    mac.both("one that is moved to another screen is in no such picture of the first",
+             [browses(PAGE), *mac.streams(0.05, 2.45), shows(1.0, SECRET, PAGE),
+              shows(1.3, tells(GNU, "Mail", 2, PRIVATE, [2000, 150, 900, 600]), PAGE),
+              (1.38, {"picture": 1.25, "of": 0}), (1.42, WITHOUT_SECRET)],
+             written(0.05, 0.95) + written(1.55, 2.45),
+             mac.later(0.05, 1.25) + mac.later(1.55, 2.45), 2.49, wants=[False, False], cut=[1, 1]),
     story("one of which the browser says nothing is in none either: it is left out after half a "
           "second, until which the film waits",
           [browses(PAGE), (0.5, {"answers": {GNU: None}}), *stream(0.05, 3.05),
@@ -383,6 +412,10 @@ class TheHelper(mac.Built):
         for one, answer in zip(STORIES, self.judged(STORIES)):
             answer["asked"].sort()
             with self.subTest(one["case"]):
+                if "screens" in one:
+                    answer["film"] = [
+                        [[at, what] for at, of, what in answer["film"] if of == number]
+                        for number in range(len(one["screens"]))]
                 for name in ("film", "looks", "wants", "cut", "now", "asked", "browsers"):
                     if one.get(name) is not None:
                         self.assertEqual(answer[name], one[name], name)
