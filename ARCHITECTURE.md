@@ -1405,6 +1405,22 @@ systems, by writing them as a Matroska stream (`shared.Dated`). ffmpeg would dat
 ticks of their rate, which are tenths of a second at ten pictures a second, and two that arrive near
 the middle of a tenth would get the same time.
 
+Ten pictures a second go from the first ffmpeg to the feeder, also while nothing changes, and the
+feeder drops those that equal the one before. Whatever is done to a picture until then is done to
+every one, so the first ffmpeg converts nothing. It hands over the display's own pixels, and the
+second codes the colors of the pictures that are encoded, or has the graphics chip do it. On nearly
+every display the pixels have the form that ffmpeg calls `bgr0`, and there the first passes on the
+bytes without touching them (`-c:v copy`). Even a filter or an encoder that changes nothing copies
+each picture once more, and one of 3,840 by 2,160 pixels has 33 megabytes. The X server says of
+itself how its pixels lie (`front_x11.Display.bgr0`). Those of a display with 16 bits, or with
+another order of bytes, are converted to `bgr0`. For the same reason the feeder holds each piece of
+a picture against the one before as soon as it has read it, and reads all pieces into the same small
+room (`shared.Steady`).
+
+The recorder says in which form it wants the pictures when it starts the feeder. A recorder that
+goes on after an update has its old code and starts the new feeder. So the feeder still knows the
+forms that earlier versions asked for (`linux.FORMS`).
+
 x264 gets four threads that share each picture of that feeder. By itself it works on several
 pictures at once and holds as many back, and a screen at rest gives it one a second, so a file would
 grow for the first time after 50 seconds on a computer with 24 threads. It also makes a picture

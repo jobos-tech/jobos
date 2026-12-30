@@ -197,9 +197,16 @@ What it writes has one of two forms:
 - **Raw pictures**, one after the other, with nothing between them. The arguments say what one
   is: `-f rawvideo -pix_fmt nv12 -video_size 1280x720`. ffmpeg counts bytes, so every picture
   has to be whole. It takes the colors for BT.601 where it is not told otherwise. Where the
-  feeder codes them by BT.709 in limited range, as the recorder does on every system, the
+  feeder codes them by BT.709 in limited range, as those of JobOS do on every system but X11, the
   arguments have `shared.COLORS` in front of `-i` and once more behind it. The colors are then
   taken as they are, and the film says how they are coded, so that a player does not guess.
+
+  A feeder can also hand over the red, the green and the blue of a screen as they are, for example
+  with `-pix_fmt bgr0`. JobOS's own does so on X11: most pictures of a screen equal the one before
+  and go no further than the feeder, and nothing is converted for them then. `shared.SCREEN_COLORS`
+  stand in front of `-i` in that case, and behind it
+  `-vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p` and `shared.COLORS`.
+
   With `-use_wallclock_as_timestamps 1` a picture gets the time at which it
   arrives, and then the feeder need not keep a rate. It writes the last picture again after a
   second in which nothing has changed: no picture means no key frame, and a file that does not

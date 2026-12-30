@@ -1,5 +1,5 @@
 """The look at the windows of an X display (`jobos.client.recorder.front` says what a look is for),
-how large that display is, and which part of it each screen shows.
+how large that display is, how its pixels lie, and which part of it each screen shows.
 
 The window manager keeps a list of the windows that it manages, from back to front. The X server
 says of each what it is, where it is, and whether something behind it shows through. Nobody has to
