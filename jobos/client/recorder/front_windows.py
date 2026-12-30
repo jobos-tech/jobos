@@ -128,7 +128,7 @@ def look() -> list[front.Window]:
         found.append(front.Window(
             app, name, title, (left, top, right - left, bottom - top),
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
-            *(says(handle, process, app) if title else ())))
+            *says(handle, process, app, title)))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process)[0])
     return found
@@ -156,15 +156,17 @@ class Asked:
             function("ole32", "CoUninitialize", None)()
 
 
-def says(handle: int, process: int, app: str) -> tuple[str | None, bool]:
+def says(handle: int, process: int, app: str, title: str) -> tuple[str | None, bool]:
     """What the window says of itself beside its title, None while the answer is out, and whether
-    the pictures are to wait for it (`front.Window`). An answer counts for as long as the window is
-    there. A handle that another process has by now is that of another window."""
-    question = QUESTIONS.get(app.lower())
-    if question is None:
+    the pictures are to wait for it (`front.Window`). A window without a title is not asked, because
+    the menus and the tips of a browser have none. An answer counts for as long as the window is
+    there, also while it has no title. A handle that another process has by now is that of another
+    window."""
+    question, asked = QUESTIONS.get(app.lower()), ASKED.get(handle)
+    known = asked is not None and asked.process == process
+    if question is None or not (known or title):
         return "", False
-    asked = ASKED.get(handle)
-    if asked is None or asked.process != process:
+    if not known:
         asked = ASKED[handle] = Asked(handle, process, question)
         threading.Thread(target=asked.ask, daemon=True).start()
     waits = asked.said is None and time.monotonic() - asked.since < front.HOLD_SECONDS

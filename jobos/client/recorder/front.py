@@ -19,7 +19,8 @@ directory:
                 "private": {name of a browser: {"ends": [...], "first": [...]}}}, by which its
                 private windows are known (`is_private`, `undecided`). The names and the words are
                 in small letters. The recorder and the command that changes the list write it, and
-                every judge reads it.
+                every judge reads it. The one that an older JobOS has written has no `private`, and
+                JobOS's own browsers count then.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -100,8 +101,10 @@ def is_private(window: Window, listed: dict) -> bool:
     or what else the window says (`Window.mark`). An end is what the browser itself puts behind the
     title of the page, letter by letter and as a rule with its own name. So a page that is called
     "Private Browsing explained" makes no window a private one. Nor does one that is called as a
-    private window ends, because the end of an ordinary window stands behind it. Firefox on a Mac is
-    the exception: behind the title of a page in an ordinary window it puts nothing."""
+    private window ends, because the end of an ordinary window stands behind it, in Edge with the
+    name of the profile, also where there is only one. Two kinds of ordinary windows have nothing
+    there, and such a page makes them private: those of Firefox on a Mac, and those that Edge opens
+    for a single page as an application."""
     known = _browser(window, listed)
     if known is None:
         return False
@@ -110,13 +113,16 @@ def is_private(window: Window, listed: dict) -> bool:
 
 
 def undecided(windows: list[Window], screen: tuple[int, int], listed: dict) -> bool:
-    """Whether a new window can be seen of which its browser has not said yet if it is a private
-    one: it has not answered, or the title is one that every window of it has at first."""
-    def waits(window):
-        known = _browser(window, listed)
-        return known is not None and (window.mark is None or window.title in known["first"])
-    return any(one.new and waits(one) and _shows(one, windows[:place], screen)
+    """Whether a window can be seen of which nobody knows yet if it is a private one."""
+    return any(has_yet_to_say(one, listed) and _shows(one, windows[:place], screen)
                for place, one in enumerate(windows))
+
+
+def has_yet_to_say(window: Window, listed: dict) -> bool:
+    """Whether a browser has yet to say if its new window is a private one: it has not answered, or
+    the title is one that every window of it has at first."""
+    known = _browser(window, listed) if window.new else None
+    return known is not None and (window.mark is None or window.title in known["first"])
 
 
 def _browser(window: Window, listed: dict) -> dict | None:
@@ -192,6 +198,15 @@ NOTHING = {"apps": frozenset(), "titles": (), "private": {}}
 """What a judge has of an empty `list.json`."""
 
 
+def _own_browsers() -> dict:
+    """What JobOS itself brings for `private`, for a list that has no word of it. An older JobOS
+    wrote that one, whose recorder can go on after an update and start the feeder of the newer. It
+    does not say that private windows are to be recorded."""
+    from jobos.client import leave_out
+
+    return leave_out.private_windows()
+
+
 class Judge:
     """Whether a picture of the screen may be written.
 
@@ -242,6 +257,7 @@ class Judge:
         self.plain = False                  # from then on until a picture may be written again
         self.unsure = False                 # whether that is because nobody could tell the windows
         self.held = False                   # whether the last look saw a window that is undecided
+        self.holding = False                # and whether that was so when `allows` answered last
         self.names: list[str] = []          # the applications that the last look saw
         self.since: float | None = None     # when that began, None while nothing is left out
         self.failing: float | None = None   # since when the windows cannot be told
@@ -263,6 +279,10 @@ class Judge:
         after the picture has arrived, also for one that is written again."""
         if self.listed != NOTHING:      # nobody pays for a look where nothing can be left out
             self.see()
+        # The other thread can look at any moment, and learn that the window for which the pictures
+        # wait is a private one. `see` notes that it saw one before it lets the pictures go. Here it
+        # is the other way round, so one of the two always holds this picture back.
+        self.holding = self.held
         allowed = taken >= self.seen_at + self.gone_seconds
         if allowed:
             self.plain = False
@@ -274,8 +294,9 @@ class Judge:
         return self.clock() >= self.seen_at + self.gone_seconds
 
     def holds(self) -> bool:
-        """Whether a picture that may be written has to wait all the same, by the last look."""
-        return self.held
+        """Whether the picture of which `allows` was asked last has to wait, although it may be
+        written."""
+        return self.holding
 
     def wait(self) -> float:
         """How long the feeder may wait for a new picture: as long as ever, or a tenth of a second
@@ -322,7 +343,7 @@ class Judge:
                 self.seen_at, self.plain, self.unsure = now, True, not names
             self.since = None if not names else now if self.since is None else self.since
             self.failing = None if not error else now if self.failing is None else self.failing
-            self.names, self.error, self.held = names, error, held
+            self.names, self.error, self.held = names, error, held  # `held` last, for `allows`
             if front:
                 self.front, self.front_at = front, now
             elif now - self.front_at > front_log.FRONT_SECONDS:
@@ -338,14 +359,17 @@ class Judge:
             self.log.lost()
             return False
         ahead = next((one for one in windows if one.front), None)
-        # One of the list can be in front and in no picture, and then the film goes on. A window
-        # with two names is there once for each, and one of the two alone says that it is in front.
-        if plain or ahead and any(_is_listed(one, self.listed) for one in windows if
-                                  (one.name, one.title, one.box)
-                                  == (ahead.name, ahead.title, ahead.box)):
+        # A window with two names is there once for each, and one of the two alone says that it is
+        # in front.
+        same = [one for one in windows if ahead and (one.name, one.title, one.box)
+                == (ahead.name, ahead.title, ahead.box)]
+        # One of the list can be in front and in no picture, and then the film goes on.
+        if plain or any(_is_listed(one, self.listed) for one in same):
             return self.log.look(time.time(), front_log.LEFT_OUT)
-        if self.held:
-            return False        # it can be the title of a private window that comes to the front
+        # So can one of a browser that has yet to say what it is, as on a screen that is not
+        # recorded. Its title can be that of a private window.
+        if self.held or any(has_yet_to_say(one, self.listed) for one in same):
+            return False
         return self.log.look(time.time(), ahead and (
             ahead.app, ahead.name, ahead.title if self.keep_titles else None))
 
@@ -383,8 +407,9 @@ class Judge:
         try:
             said = files.read_json(self.directory / "list.json")
             apps, titles = ([words.lower() for words in said[key]] for key in ("apps", "titles"))
+            private = said["private"] if "private" in said else _own_browsers()
             private = {app: {"ends": tuple(filter(None, one["ends"])), "first": tuple(one["first"])}
-                       for app, one in said.get("private", {}).items()}
+                       for app, one in private.items()}
         except (OSError, LookupError, TypeError, AttributeError):
             return
         self.listed = {"apps": frozenset(apps), "titles": tuple(filter(None, titles)),

@@ -18,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import paths
+from jobos import files, paths
 from jobos.client import leave_out
 from jobos.client.leave_out import Listed
 from jobos.client.recorder import front, linux, modules
@@ -322,6 +322,26 @@ class InForce(Case):
                 self.assertIn(app, self.in_force()["private"])
                 self.assertEqual(self.names("added"), ["Signal"])
         self.assertEqual(leave_out.browsers("plain"), ["Edge", "Firefox"])
+
+    def test_one_of_an_older_jobos_learns_of_private_windows_also_beside_a_damaged_list(self):
+        """The one in force stays then. That it says nothing of them is no word of the person's."""
+        older = {"apps": [SIGNAL], "titles": [], "keep_titles": False}
+        self.writes("{")
+        for system, app in (("mac", "org.mozilla.firefox"), ("linux", "firefox")):
+            self.on(system)
+            for more, private in (({}, True), ({"private": {}}, False)):
+                with self.subTest(system, more=more):
+                    files.write_json(leave_out.list_file(self.dirs.state), {**older, **more})
+                    self.assertRaises(leave_out.Unreadable, self.put)
+                    found = self.in_force()
+                    self.assertIs(app in found.pop("private"), private)
+                    self.assertEqual(found, older)
+
+    def test_where_that_cannot_be_written_the_damage_is_said_all_the_same(self):
+        files.write_json(leave_out.list_file(self.dirs.state), {"apps": [], "titles": []})
+        self.writes("{")
+        with mock.patch.object(files, "write_json", side_effect=OSError(28, "No space left")):
+            self.assertRaises(leave_out.Unreadable, self.put)
 
     def test_a_list_that_says_the_same_is_left_alone(self):
         """Whoever goes by it reads another file anew."""

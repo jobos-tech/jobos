@@ -239,7 +239,7 @@ class CannotTell(Case):
 class EmptyList(Case):
     def setUp(self):
         super().setUp()
-        self.list()
+        self.list(private={})
 
     def test_nobody_pays_for_a_look_with_a_picture(self):
         judge = self.judge()
@@ -260,7 +260,7 @@ class EmptyList(Case):
         self.windows = [window("vault.exe")]
         judge = self.judge()
         self.assertFalse(judge.allows(self.now))
-        self.list()
+        self.list(private={})
         judge.read_list()
         self.assertFalse(judge.allows(self.now))
         self.assertTrue(judge.allows(self.now + 0.5))

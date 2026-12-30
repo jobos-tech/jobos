@@ -130,6 +130,13 @@ window that it opens for a single page as an application. Chrome says nothing on
 private windows could be told, and on a Mac no browser but Firefox does. Such a browser is not in
 the file for that system, and its private windows are recorded.
 
+A list without `private` is one that an older JobOS has written. On Linux a recorder goes on while
+an update replaces its package, and one that a person started by hand goes on after that. It writes
+the list as it knows it and starts the feeder of the newer JobOS with each file. That list does not
+say that private windows are recorded, so JobOS's own browsers count beside it. Where the person's
+file is damaged, the recorder adds them to the list in force, because the helper application of a
+Mac does not have them.
+
 One rule decides which windows can be seen and which of them are left out
 (`jobos/client/recorder/front.py`), and the cases in `tests/front_cases.json` hold every program to
 it that applies the rule in another language. Whoever has the pictures applies it, on a Mac the
@@ -149,12 +156,13 @@ The same looks tell a log which window is in front (`jobos/client/front_log.py`,
 the helper application of a Mac). Its files are `front/w-*.jsonl` beside the list. A window that
 stood in front for a second has a line, with the moment at which it came, the application and the
 title, and so has another title in the same window that stood for three. Of an application on the
-list or a private window a line says that something was left out and nothing else, and while nobody
-can tell the windows there is no line. The cases in `tests/front_log_cases.json` hold both writers
-to the same files. A file that nobody has written for ten seconds goes to the server with the report
-of each minute, after the recordings, and is deleted once the server has it. One that does not know
-`POST /v1/front` is asked again after an hour, and the files wait for 30 days. A deletion removes
-the files of its time before anything of them is sent.
+list or a private window a line says that something was left out and nothing else. While nobody can
+tell the windows there is no line, nor while a new window of a browser in front has not said what it
+is. The cases in `tests/front_log_cases.json` hold both writers to the same files. A file that
+nobody has written for ten seconds goes to the server with the report of each minute, after the
+recordings, and is deleted once the server has it. One that does not know `POST /v1/front` is asked
+again after an hour, and the files wait for 30 days. A deletion removes the files of its time before
+anything of them is sent.
 
 One recorder writes a ring. A recorder claims its ring before it writes anything, and one that is
 started for a ring that is claimed says that a recorder already runs, and ends. The claim is a lock

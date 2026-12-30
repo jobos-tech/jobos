@@ -1,10 +1,11 @@
 """The film and the log of the windows while a browser opens a window: the pictures wait until it
 has said whether the window is a private one, and no picture shows one that is."""
 
+import dataclasses
 import unittest
 from unittest import mock
 
-from jobos.client import front_log
+from jobos.client import front_log, leave_out
 from jobos.client.recorder import front, shared
 from tests import test_front_feeder as feeder
 from tests import test_front_judge as judge_case
@@ -14,6 +15,24 @@ FOX = {"fox.exe": {"ends": ["Fox (Private)"], "first": ["", "Fox"]}}
 
 def window(title, *, app="fox.exe", new=True, mark="", ahead=True):
     return front.Window(app, "Fox", title, (100, 100, 200, 200), True, ahead, mark, new)
+
+
+class Between(front.Judge):
+    """A judge whose other thread looks once more right after the feeder has read when something
+    was seen last."""
+
+    then = None
+
+    @property
+    def seen_at(self):
+        was, then, self.then = self.last, self.then, None
+        if then:
+            then()
+        return was
+
+    @seen_at.setter
+    def seen_at(self, moment):
+        self.last = moment
 
 
 class Waiting(judge_case.Case):
@@ -52,6 +71,31 @@ class Waiting(judge_case.Case):
         self.windows = [window("Fox", new=False, mark="Shelves - Fox (Private)")]
         self.assertEqual(self.asked(), (False, False, 0.1, [front_log.LEFT_OUT]))
 
+    def test_the_answer_can_come_between_the_two_questions_of_the_feeder(self):
+        """The other thread looks whenever it likes. A picture that was taken before that look can
+        show the window, so it is not written."""
+        self.windows = [window("Shelves - Fox", mark=None)]
+        self.assertTrue(self.it.allows(self.now))
+        self.windows = [window("Shelves - Fox", mark="Shelves - Fox (Private)")]
+        self.it.see()
+        self.assertTrue(self.it.holds())
+        self.assertEqual(self.asked()[:2], (False, False), "the next question is about both")
+
+    def test_it_can_come_inside_the_first_of_them(self):
+        """Between the two things that the judge reads for its answer."""
+        with mock.patch.object(front, "Judge", Between):
+            self.it = self.judge()
+        self.windows = [window("Shelves - Fox", mark=None)]
+        self.it.see()
+
+        def answers():
+            self.windows = [window("Shelves - Fox", mark="Shelves - Fox (Private)")]
+            Between.see(self.it)
+        self.it.then = answers
+        with mock.patch.object(self.it, "see"):     # the feeder's own look was the one above
+            self.assertEqual((self.it.allows(self.now), self.it.holds()), (True, True))
+        self.assertEqual(self.it.names, ["Fox (private)"], "the other thread knows by now")
+
     def test_after_a_second_the_window_counts_as_an_ordinary_one(self):
         self.windows = [window("Fox", new=False, mark=None)]
         self.assertEqual(self.asked()[:3], (True, False, shared.REPEAT_SECONDS))
@@ -65,6 +109,32 @@ class Waiting(judge_case.Case):
         self.asked()
         self.windows = OSError("no list")
         self.assertEqual(self.asked()[:2], (False, False))
+
+    def test_nothing_is_noted_of_a_new_window_in_front_on_a_screen_that_is_not_recorded(self):
+        """The film goes on beside it, and the first title of a private one can be any."""
+        there = {"box": (1900, 100, 200, 200)}
+        second = front.Window("Navigator", "Fox", "Shelves", there["box"], False, True)
+        for others in ([], [second]):       # on X11 a window can have two names
+            with self.subTest(others):
+                self.windows = [dataclasses.replace(window("Shelves", mark=None, ahead=not others),
+                                                    **there), *others]
+                self.assertEqual(self.asked()[::3], (True, []))
+                self.windows[0] = dataclasses.replace(self.windows[0], mark="Fox (Private)")
+                self.assertEqual(self.asked()[::3], (True, [front_log.LEFT_OUT]))
+                self.windows[0] = dataclasses.replace(self.windows[0], mark="", new=False)
+                self.assertEqual(self.asked()[3], [((others or self.windows)[0].app, "Fox",
+                                                    "Shelves")])
+
+    def test_a_list_of_an_older_jobos_does_not_have_private_windows_recorded(self):
+        """It has no word of them. Such a recorder can go on after an update, and starts the feeder
+        of the newer JobOS."""
+        self.windows = [window("Shelves \u2014 Mozilla Firefox Private Browsing", app="firefox")]
+        for private, allowed in (({}, True), (None, False)):
+            with self.subTest(private), mock.patch.object(leave_out, "SYSTEM", "linux"):
+                self.list("vault.exe", **({} if private is None else {"private": private}))
+                self.now += 1
+                self.it.read_list()
+                self.assertIs(self.it.allows(self.now), allowed)
 
     def test_the_list_says_whether_private_windows_are_left_out(self):
         self.windows = [window("Shelves - Fox (Private)")]

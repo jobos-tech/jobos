@@ -18,6 +18,7 @@ What is on the list stays on this computer. The recorder reports none of it to t
 from __future__ import annotations
 
 import configparser
+import contextlib
 import functools
 import importlib.resources
 import json
@@ -205,10 +206,19 @@ def put_in_force(person: Path, state: Path) -> None:
     by what the private windows of each browser are known, and nothing where they are recorded.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
-    Raises `Unreadable`, and the file stays as it is then, and `OSError` where it cannot be
-    written."""
-    said = in_force(_merged(_read(person)))
+    Raises `Unreadable`, and `OSError` where the file cannot be written. Where the person's list
+    cannot be read, the file stays as it is, but for one thing: if an older JobOS has written it, it
+    has no `private`, and gets it. That it has none does not say that private windows are to be
+    recorded."""
     path = list_file(state)
+    try:
+        said = in_force(_merged(_read(person)))
+    except Unreadable:
+        with contextlib.suppress(OSError):      # the next pass tries it again
+            held = files.read_json(path)
+            if isinstance(held, dict) and "private" not in held:
+                files.write_json(path, {**held, "private": private_windows()}, private=True)
+        raise
     if files.read_json(path) != said:
         files.write_json(path, said, private=True)
 
@@ -231,9 +241,14 @@ def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
             "titles": [], "keep_titles": found.titles,
-            "private": {app: {"ends": one["ends"], "first": one.get("first", [])}
-                        for one in _browsers() for app in one.get(SYSTEM, ())
-                        if found.private}}
+            "private": private_windows() if found.private else {}}
+
+
+def private_windows() -> dict:
+    """By what the private windows of each browser are known on this system, as `private` in
+    `front/list.json` has it."""
+    return {app: {"ends": one["ends"], "first": one.get("first", [])}
+            for one in _browsers() for app in one.get(SYSTEM, ())}
 
 
 def seen_now(state: Path, now: float) -> dict:

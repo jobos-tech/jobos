@@ -463,6 +463,17 @@ class Browsers(Case):
         self.assertEqual(self.said(one, other)[0], ("PRIVATE", False))
         self.assertEqual(self.asked, [one.handle, other.handle], "each was asked once")
 
+    def test_it_counts_also_while_the_window_has_no_title(self):
+        """A browser can take the title away for a moment, and the window shows the same page."""
+        one = Made(30, "Shelves - Fox")
+        self.answers = {one.handle: "PRIVATE"}
+        self.said(one)
+        one.title = ""
+        self.assertEqual(self.said(one), [("PRIVATE", False)])
+        one.process = 31
+        self.assertEqual(self.said(one), [("", False)], "a menu of another process")
+        self.assertEqual(self.asked, [one.handle])
+
     def test_a_handle_that_stands_for_another_window_is_asked_anew(self):
         one = Made(30, "Shelves - Fox")
         self.answers = {one.handle: "PRIVATE"}
