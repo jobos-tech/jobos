@@ -6,7 +6,8 @@ JobOS can leave applications out of what it records. The password managers that 
 list from the start, and you can put any other application on it. Look whether yours is there.
 
 It also leaves out the private windows of browsers, wherever the browser tells it which windows are
-private. On a Mac that is Firefox alone ([Private windows of
+private. On a Mac that is Firefox from the start, and Safari, Chrome, Edge and Brave once you have
+allowed JobOS to read the titles of their windows ([Private windows of
 browsers](#private-windows-of-browsers)).
 
 It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayland once an
@@ -32,6 +33,7 @@ jobos client pause --for 5m
 
 - [The list](#the-list)
 - [Private windows of browsers](#private-windows-of-browsers)
+- [Safari, Chrome, Edge and Brave on a Mac](#safari-chrome-edge-and-brave-on-a-mac)
 - [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
 - [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
@@ -100,9 +102,10 @@ So these things are recorded although the application is on the list:
 
 ## Private windows of browsers
 
-**On a Mac JobOS leaves out the private windows of Firefox and of no other browser.** Those of
-Safari, Chrome, Edge and Brave are recorded there like every other window, because nothing tells
-JobOS which of their windows are private.
+**On a Mac JobOS leaves out the private windows of Firefox from the start, and those of Safari,
+Chrome, Edge and Brave only if you allow it what that takes.** Until then they are recorded there
+like any other window ([Safari, Chrome, Edge and Brave on a
+Mac](#safari-chrome-edge-and-brave-on-a-mac)).
 
 JobOS goes by what a browser says of its own window, in every language that the browser has. Some
 browsers say it on one system and not on another:
@@ -110,13 +113,13 @@ browsers say it on one system and not on another:
 | Browser | macOS | Windows | Linux with X11 |
 |---|---|---|---|
 | Firefox | left out (162) | left out (162) | left out (162 and ESR 153) |
-| Edge | recorded (159) | left out (159) | left out (159) |
-| Chrome | recorded (159) | left out (159) | recorded (159) |
-| Brave | recorded (159) | left out (159) | recorded (159) |
+| Edge | left out if you allow it (159) | left out (159) | left out (159) |
+| Chrome | left out if you allow it (159) | left out (159) | recorded (159) |
+| Brave | left out if you allow it (159) | left out (159) | recorded (159) |
 | Opera | recorded, not tried | left out (142) | recorded (143) |
 | Vivaldi | recorded, not tried | recorded (8.3) | recorded (8.3) |
 | Chromium | recorded, not tried | recorded, not tried | recorded (156) |
-| Safari | recorded (27) | | |
+| Safari | left out if you allow it (27) | | |
 
 The version that was tried stands in brackets. The systems were macOS 27, Windows 11 and Debian 13
 with Xfce. On GNOME with Wayland the column for X11 holds as well once [the
@@ -158,6 +161,39 @@ undoes it:
 jobos client leave-out private off
 ```
 
+## Safari, Chrome, Edge and Brave on a Mac
+
+These four browsers tell only a screen reader which of their windows are private. macOS lets a
+program hear that with one permission, and this permission reaches much further. macOS 27.2 calls it
+"Device Control and Data Access" and says of it in System Settings: "Apps with this access can view
+and send email, edit contacts and photos, monitor your keyboard, track websites, record your screen,
+control any app on your Mac, and more."
+
+JobOS does one thing with it: it reads the titles of the windows of these four browsers. It asks no
+other application, and looks at nothing else in a window. Of what it hears it keeps whether the
+window is a private one, and not the words.
+
+So JobOS asks you before macOS does. `jobos setup` does it once on a Mac, after the recording has
+begun, and this command does it later:
+
+```
+jobos client leave-out private on
+```
+
+It shows what macOS says of the permission, and gives you two answers. Enter takes `Not now.`:
+macOS is not asked, and private windows of the four are recorded like any other window. After `Yes,
+macOS asks next.` macOS shows a window that says that JobOS would like to control this Mac and
+access your data. Choose Open System Settings there, turn JobOS on in the list and give the password
+of the account. Nothing has to be started again.
+
+To take it back, turn JobOS off in the same list: System Settings, Privacy & Security, Device
+Control and Data Access.
+
+Neither an update nor a start of JobOS has macOS ask for the permission. Before your yes JobOS does
+not even look whether it has it, because macOS puts every program that looks on that list, switched
+off. `jobos client leave-out` says whose private windows are left out on your Mac, and `jobos client
+status` has it in one row.
+
 ## What the recording of a Mac shows
 
 While an application on the list is open, the recording goes on. It shows the rest of the screen, and
@@ -171,11 +207,12 @@ missing from it. If the picture stays gray, `jobos client status` says why.
 With several screens only those turn gray on which a window of the application can be seen, and the
 others are recorded meanwhile. `jobos client status` says that too.
 
-A [private window](#private-windows-of-browsers) of Firefox turns nothing gray. While one is open,
-the menus of Firefox are missing from the picture as well, because a menu does not say to which
-window it belongs, and a new ordinary window of Firefox comes into the picture a moment late. An
-ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same words of
-another language, counts as a private one: Firefox puts nothing behind the title of a page there.
+A [private window](#private-windows-of-browsers) turns nothing gray. While a browser has one open,
+its menus are missing from the picture as well, because a menu does not say to which window it
+belongs, and a new ordinary window of that browser comes into the picture a moment late. In Firefox
+an ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same words
+of another language, counts as a private one: Firefox puts nothing behind the title of a page there.
+So does Safari, where the title ends in `, Private Browsing`.
 
 ## What the recording of a Windows computer shows
 

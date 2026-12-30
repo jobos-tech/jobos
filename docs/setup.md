@@ -106,10 +106,16 @@ client allow` has brought the dialog up again. macOS is asked about the helper a
 calls JobOS. Where you start the recorder yourself there, the setup names the line that has macOS
 ask about your terminal instead.
 
-Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
-starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
-Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give notifications
-([macOS asks first](icon.md#macos-asks-first)).
+Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac a question
+follows once it records: whether JobOS may read the titles of the windows of Safari, Chrome, Edge
+and Brave, so that it leaves their private windows out. The setup shows what macOS says of the
+permission that this takes, and Enter is no ([Safari, Chrome, Edge and Brave on a
+Mac](leave-out.md#safari-chrome-edge-and-brave-on-a-mac)). With `--yes` neither you nor macOS is
+asked, and the setup names the command for later.
+
+Where the recorder starts at login, [JobOS's icon](icon.md) comes next. The setup says where the
+icon is, or what a Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give
+notifications ([macOS asks first](icon.md#macos-asks-first)).
 
 Where this computer is the server, a question follows: whether the words on your screens and what is
 said in your calls shall be read, both, one of the two, or neither for now ([What reads the

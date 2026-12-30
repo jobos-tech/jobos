@@ -127,8 +127,13 @@ from the browsers' own texts. A window is private if it is one of that browser a
 by letter. As a rule a page cannot bring that about by its title, because the browser puts the end
 of an ordinary window behind it. Firefox puts nothing there on a Mac, and neither does Edge in a
 window that it opens for a single page as an application. Chrome says nothing on X11 by which its
-private windows could be told, and on a Mac no browser but Firefox does. Such a browser is not in
-the file for that system, and its private windows are recorded.
+private windows could be told. Such a browser is not in the file for that system, and its private
+windows are recorded.
+
+On a Mac Safari, Chrome, Edge and Brave say it in the title that a screen reader hears, and not in
+the list of windows. They stand in the file under `mac_asked` and in the list in force under
+`asked`, a key that an older helper application does not look at. Safari too puts nothing behind the
+title of an ordinary window, so there a page can bring it about as well.
 
 A list without `private` is one that an older JobOS has written. On Linux a recorder goes on while
 an update replaces its package, and one that a person started by hand goes on after that. It writes
@@ -1134,6 +1139,29 @@ than a third of a second in the trial. Where the first private window of a brows
 film stands still until the filter leaves it out. A menu of the browser has no title that would say
 whose it is, so the menus are missing until half a second after the last private window has gone.
 The sound of the browser goes on, because macOS leaves out the sound of whole applications alone.
+
+The browsers under `asked` are asked for the titles that a screen reader hears (`Titles.swift`),
+where macOS lets the helper hear them. macOS has a single permission for that and for all else that
+a program can learn of the windows of others and do with them. Nothing but the person's word has
+macOS ask for it (`private_mac.py`). Before that nothing even looks whether it is there, because
+macOS 27.2 puts a program that looks on the page of this permission in System Settings. So `asked`
+is empty until the person has said yes, which their list keeps as `ask_browsers`.
+
+The helper asks a browser for its windows, and each window for its number and its title. A test
+reads the sources and fails for any other function or attribute of that interface, and for another
+place that looks for the permission (`tests/test_titles_mac.py`). That keeps a promise to the
+person, and Chromium has a reason of its own: once a program asks for the role of the application it
+gets every page ready for a screen reader, which makes the pages slower. For the windows and their
+titles it does not.
+
+A window of these browsers is private or ordinary for as long as it is there, so it is asked until
+it has given a title and never again. What it said is kept by its number, because a window on
+another space is not among those that its application names. The function that tells the number is
+no public one. Without it the helper asks nobody, since going by place and size would take two more
+attributes. No look at the windows waits for an answer. A window that has not given one holds the
+film for a second at the most, as a new one of Firefox does. A browser that refuses is waited for no
+more and asked again after half a minute. `now.json` has under `hears` which browsers the helper can
+ask, and the commands go by that, because the permission can be taken away while the recorder runs.
 
 A filter can still come too late, and it knows no titles. So the helper judges each picture before
 it writes it (`Judge` in `Front.swift`). A picture is written if a look at the windows that is made

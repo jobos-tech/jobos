@@ -133,12 +133,25 @@ downloaded it, which is one more reason to build it where it runs.
 
 ## Permissions
 
-Both are in System Settings, under Privacy & Security:
+All are in System Settings, under Privacy & Security. JobOS records with the first two, and asks you
+about the third before macOS does:
 
 | Permission | What it is for |
 |---|---|
 | Screen & System Audio Recording | the pictures of the screen and the sound the Mac plays |
 | Microphone | your own voice |
+| Device Control and Data Access, on macOS 26 and older Accessibility | which windows of Safari, Chrome, Edge and Brave are private |
+
+The third is not asked for by `jobos client allow`, by a start or by a build. [The page on what is
+left out](../../docs/leave-out.md#safari-chrome-edge-and-brave-on-a-mac) says what macOS says of it,
+what JobOS does with it and which command asks. In the application `Titles.swift` alone uses it: it
+asks these browsers for their windows, and each window for its number and once for its title. A test
+reads the sources and fails for anything beyond that (`tests/test_titles_mac.py`).
+
+macOS 27.2 puts a program on the page of this permission, switched off, as soon as the program looks
+whether it has it. A program that a terminal has started puts the terminal there. So nothing looks
+before the person has said yes to JobOS's question, and then the application does it in its own
+name. What follows is about the first two.
 
 macOS gives a permission to the application that is responsible for a process, and that is the
 one that started the chain of programs. So there are two cases:
@@ -212,21 +225,26 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 |---|---|
 | `JobOS` | asks for the permissions that are missing, as described above |
 | `JobOS agent PLIST` | prints whether macOS starts the launchd agent of that file at login: `on`, `off` where it is switched off under Login Items in System Settings, or `unknown` |
-| `JobOS state` | prints what macOS allows, for example `{"every_screen":true,"leaves_out":2,"microphone":"granted","screen":true}` |
+| `JobOS titles` | has macOS ask for the third permission, and ends |
+| `JobOS titles allowed` | prints whether macOS allows it, as `{"allowed":false}` |
+| `JobOS state` | prints what macOS allows of the first two, for example `{"every_screen":true,"hears_titles":true,"leaves_out":2,"microphone":"granted","screen":true}` |
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |
 | `JobOS screen WIDTH HEIGHT FPS SCREEN SCREEN...` | the same with all of these screens in one picture |
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
 | `JobOS run PROGRAM ARGUMENT...` | runs a program as its child and passes a request to stop on to it |
 | `JobOS face PROGRAM ARGUMENT...` | the same for the program of JobOS's icon, for which it shows the icon and gives the notifications |
 | `JobOS windows` | prints the windows on the screen, from front to back, with their titles |
+| `JobOS windows front DIRECTORY` | the same, and with it what the windows of the browsers under `asked` in `list.json` there say to a screen reader, where macOS lets the application hear that |
 | `JobOS judge FILE` | answers the cases in a file, for the tests |
 
 `screen` and `sound` are for the capture module; the head of `main.swift` describes what they write
 and how they end. A `SCREEN` is `DISPLAY,LEFT,TOP,WIDTH,HEIGHT`: the number by which macOS knows the
 screen, and its place in the picture. With `front DIRECTORY` as their last words they leave out the
 applications that `list.json` in that directory names, and `screen` writes into `now.json` beside it
-what it sees. A build whose `state` has no `leaves_out` does not know these words, and one without
-`every_screen` knows no `SCREEN`.
+what it sees. A build whose `state` has no `leaves_out` does not know these words, one without
+`every_screen` knows no `SCREEN`, and one without `hears_titles` neither knows `titles` nor asks a
+browser. `hears_titles` says no more than that: whether macOS allows it is what `titles allowed`
+says.
 
 `run` is for a launchd agent that starts the recorder through the application, so that macOS counts
 everything the recorder starts as JobOS. `PROGRAM` is a path; the `PATH` is not searched.
