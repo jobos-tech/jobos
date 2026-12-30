@@ -51,10 +51,10 @@ and what was decided and promised in them, a program that gives the same tools t
 another kind, a list of what these agents have read of a job,
 and a command that signs a Hermes agent in to the ChatGPT, Claude or Grok plan that
 you pay for ([Signing the agent in to your plan](agents.md#signing-the-agent-in-to-your-plan)). Of a
-list of tasks the server's side, its place on the server's page and the reader of your chats that
-delivers to it are built, and nothing drafts a reply yet. Not everything that is built has been
-tried on a real computer: the table under [Status](../ARCHITECTURE.md#status) keeps the list and
-says of each part what was tried.
+list of tasks the server's side, its place on the server's page, the reader of your chats that
+delivers to it and the tools with which an agent drafts a reply are built. Not everything that is
+built has been tried on a real computer: the table under [Status](../ARCHITECTURE.md#status) keeps
+the list and says of each part what was tried.
 
 ## How it is built
 

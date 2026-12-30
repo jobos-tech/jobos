@@ -108,9 +108,12 @@ most 12,000 characters, or of about twice that on a day on which the clock is pu
 unless you keep the pass from the screens with `--evening-screens off` ([The daily
 pass](agents.md#the-daily-pass)). Where you have the pass name the work with `--name-work on`, they
 go there by the stretches of the day, with the titles of your pieces of work, in an answer of at
-most 17,000 characters, and those of one earlier day with something to name in another. With the
-records of meetings switched on, the transcript of a meeting goes there a few minutes after its end,
-without anybody asking for it ([The record of each meeting](agents.md#the-record-of-each-meeting)).
+most 17,000 characters, and those of one earlier day with something to name in another. Where the
+reader of your work chats is on, the first 200 characters of each message that was set aside in the
+last day, and of what you wrote after it, go there with the daily pass as well, unless you keep it
+from the screens. With the records of meetings switched on, the transcript of a meeting goes there a
+few minutes after its end, without anybody asking for it ([The record of each
+meeting](agents.md#the-record-of-each-meeting)).
 With `--deliver TARGET` the day's record and a message about each meeting also go through the
 service that you named, as every message of your agent does there.
 

@@ -88,6 +88,8 @@ class On(Case):
         self.assertIn('"User Name" or "Name, User"', out)
         self.assertIn("colleague whose name is written the same", out)
         self.assertIn("in another language the chat stays marked as read", out)
+        self.assertIn("The daily pass of an agent, where one is on, is given the beginning of each "
+                      "message that JobOS set aside", out)
         self.assertNotIn("before", out)
         self.assertNotIn("cannot work", out)
 

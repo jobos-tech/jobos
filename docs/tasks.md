@@ -10,8 +10,9 @@ what that puts on your computer.
 JobOS can keep the list of what you owe an answer to. A reader on the recorded computer reads your
 work chats, and the server makes a task of each message that somebody sends there. What is not
 meant for you, what asks nothing and what you seem to have answered is set aside: it is counted
-beside the list with the reason, and you can bring it back. JobOS never types into a chat and never
-sends, and nothing drafts a reply yet. It reads your chats. The channels of a team are not read.
+beside the list with the reason, and you can bring it back. An agent drafts a reply when you ask it
+to. JobOS never types into a chat and never sends. It reads your chats. The channels of a team are
+not read.
 
 The reader works in your own Google Chrome, in one tab that stays behind yours, and reads Microsoft
 Teams on the web, at the hosts of its commercial service, `teams.cloud.microsoft` and
