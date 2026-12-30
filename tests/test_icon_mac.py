@@ -275,16 +275,21 @@ func places() -> [CGFloat] {
         .map { $0.frame.minX }
 }
 
+let lastSaid = Date()
 say(ofTheWatch)
 wait(1.5)
 let before = places()
-// The icon takes more room to its left, as it does beside a sign of macOS that comes.
+// The icon takes more room to its left, as it does beside a sign of macOS that comes. On a busy Mac
+// the bar needs a while for it.
 status.item.button!.title = "a text of some length"
-wait(1)
+while places()[0] == before[0], Date().timeIntervalSince(lastSaid) < StatusItem.bubbleSeconds - 2 {
+    wait(0.1)
+}
+wait(0.5)
 let moved = [before, places()]
 status.item.button!.title = ""
 // The time of the bubbles before this one ends meanwhile, and leaves it standing.
-wait(StatusItem.bubbleSeconds - 3.5)
+wait(StatusItem.bubbleSeconds - 1 - Date().timeIntervalSince(lastSaid))
 let last = stands()
 wait(4)
 
