@@ -39,9 +39,9 @@ The picture ends at once and the sound within about a second, and nothing is rec
 unlock the screen. That holds on Windows, on macOS, and on Linux with GNOME and KDE Plasma on
 Wayland and with Xfce. On Windows the sound goes on until Windows itself says that the screen is
 locked. That took a slow laptop three seconds as a rule, and nine at the most. On Ubuntu it went on
-for three seconds once, on a computer that was short of memory, and on Debian with Xfce for four
-seconds once in six locks, while other programs kept every processor busy. On macOS a display that
-sleeps counts as a locked screen.
+for three seconds once, on a computer that was short of memory. On Debian with Xfce it ended within
+1.1 seconds in each of ten locks, while other programs kept every processor busy. On macOS a display
+that sleeps counts as a locked screen.
 
 On another desktop, on GNOME or KDE Plasma with X11, or behind another program that locks the
 screen, JobOS may learn of the lock some seconds late or not at all, and then it records on behind
