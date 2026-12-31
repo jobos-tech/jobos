@@ -323,6 +323,17 @@ class Readers(Held):
         self.assertEqual(self.says(ONE, "recall more", reads=True), "recall it | recall more")
         self.assertEqual(self.says(ONE, "recall it"), "recall it")
 
+    def test_a_question_of_somebody_who_reads_along_has_hermes_fetch_nothing(self):
+        """Hermes puts a file or a page into a prompt that names it like this, before any model
+        reads that. The owner and an admin can want it."""
+        asked = "tell @Ben what @file:notes.txt and @url:https://example.com/a say"
+        self.says(ONE, asked)
+        self.says(OTHER, asked, reads=True)
+        own, others = (call["said"].removeprefix(asking.IN_BOT) for call in self.calls())
+        self.assertEqual(own, asked)
+        self.assertEqual(
+            others, "tell @Ben what \uff20file:notes.txt and \uff20url:https://example.com/a say")
+
     def test_a_gateway_with_an_older_plugin_is_not_asked(self):
         self.marked()
         self.is_not_asked()

@@ -70,7 +70,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths, programs, talk
-from jobos.hermes_plugin import evening, readers, section
+from jobos.hermes_plugin import evening, marks, readers, section
 from jobos.server.refused import Refused
 
 PAGE = "page"
@@ -356,7 +356,8 @@ class Asking:
         JPEG, a PNG or a WebP that the agent looks at, and `seconds` is the longest time, which
         counts from the turn of the question on. `reads` is for whoever may not see the tasks and
         the replies of the job, and so for each chat that such a one reads too: the tools for these
-        refuse in it. `first` has the question go before the others of the job that wait, as one
+        refuse in it, and Hermes puts no file or page that the question names into it
+        (`marks.inert`). `first` has the question go before the others of the job that wait, as one
         whose answer is of no use in a minute.
 
         Never raises for what a person can do something about: the sentence of the answer says it.
@@ -610,12 +611,14 @@ class Asking:
             return FAILED, "", "open"
         command += ["chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
                     ",".join(evening.TOOLSETS)]
-        before = BEFORE if one.chat == PAGE else IN_BOT
+        said = (BEFORE if one.chat == PAGE else IN_BOT) + one.text
+        if chat.place == section.FOR_READERS:
+            said = marks.inert(said)
         with self._as_a_file(one.picture) as attached:
             while True:
                 goes_on = ["--resume", chat.session] if chat.session else []
-                ended = _run([*_apart(), *command, *attached, *goes_on], before + one.text, env,
-                             where, until, one.stop)
+                ended = _run([*_apart(), *command, *attached, *goes_on], said, env, where, until,
+                             one.stop)
                 if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
                     break
                 chat.session = ""       # the person has deleted it
