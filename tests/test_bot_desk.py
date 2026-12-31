@@ -163,13 +163,32 @@ class Tell(Case):
     def test_a_deletion_takes_what_waits_but_for_whether_it_records(self):
         self.desk.tell("meetings", "1", Screen(("one",)))
         self.desk.tell("recording", "1", Screen(("Nothing is recorded.",)))
+        self.deleted()
+        self.deliver()
+        self.assertEqual(self.got()[OWNER], ["Nothing is recorded."])
+
+    def test_and_what_was_read_already_while_another_was_on_its_way(self):
+        """What waits for somebody is read at once, and each message takes its time."""
+        self.desk.tell("meetings", "1", Screen(("one",)))
+        self.desk.tell("meetings", "2", Screen(("two",)))
+        sends = self.line._send
+
+        def deletes(*given):
+            sent = sends(*given)
+            self.deleted()
+            return sent
+        with mock.patch.object(self.line, "_send", deletes):
+            self.assertTrue(self.deliver())
+        self.assertEqual(self.got()[OWNER], ["one"])
+        self.assertEqual(self.store._all("SELECT * FROM bot_words"), [])
+
+    def deleted(self):
+        """The owner deletes what was recorded in some stretch."""
         with self.store.transaction() as db:
             db.execute("INSERT INTO deletions (job, first, last, keep_notes, day_notes, asked_at, "
                        "state, removed, recordings, bytes, meetings, notes, statements, work, "
                        "replies) VALUES ('acme', 0, 1, 0, '[]', 0, 'done', '{}', 0, 0, 0, 0, 0, 0, "
                        "0)")
-        self.deliver()
-        self.assertEqual(self.got()[OWNER], ["Nothing is recorded."])
 
 
 class Failing(Case):

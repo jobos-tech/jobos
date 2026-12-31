@@ -213,10 +213,15 @@ class Outbox:
             (job, self._store.clock(), since, person, person, person))
         return [Told(*row[:4], bool(row[4]), row[5], _read(row[6])) for row in rows]
 
-    def begin(self, message: int, person: int) -> None:
-        """A message is on its way to somebody from now on, and does not wait for them any more."""
+    def begin(self, message: int, person: int) -> bool:
+        """A message is on its way to somebody from now on, and does not wait for them any more.
+        False where its words went since they were read, as with a deletion. It is sent to nobody
+        then."""
         with self._store.transaction() as db:
+            if not db.execute("SELECT 1 FROM bot_words WHERE message = ?", (message,)).fetchone():
+                return False
             db.execute("INSERT INTO bot_sent VALUES (?, ?)", (message, person))
+            return True
 
     def never_left(self, message: int, person: int) -> None:
         """It has surely not arrived, so it waits for them again."""
@@ -392,9 +397,8 @@ class Line:
             if self._rest > time.monotonic() or not self._wait(who):
                 raise TelegramError(429, "it is to be sent later")
             person = self.reached(who, told.least)
-            if person is None:
+            if person is None or not outbox.begin(told.number, who):
                 continue
-            outbox.begin(told.number, who)
             try:
                 self._send(person, told.part, told.screen, told.quiet)
             except TelegramError as error:
