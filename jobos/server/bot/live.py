@@ -114,6 +114,11 @@ class Calls(live.Follower, Feature):
             return None
         return names(store, job)
 
+    def model(self, job: str) -> str:
+        """What the page says of the speech model for the calls of this job, where somebody wants
+        their words and the model is not here yet. Empty otherwise."""
+        return self._listener.model(job) if self.wants(job) is not None else ""
+
     def began(self, call: Call) -> None:
         desk = self.desk(call.job)
         store = self.bots.store

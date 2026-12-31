@@ -9,7 +9,8 @@ import unittest
 from unittest import mock
 
 from jobos import cli, files
-from jobos.server import bot_cli
+from jobos.client import pairing
+from jobos.server import bot_cli, live_model
 from jobos.server.bot import connecting, people, telegram
 from tests import telegram_stand_in
 from tests.bot_case import ADMIN, KEEPER, NAMES, OWNER, READER, STRANGER, BotCase
@@ -88,6 +89,23 @@ class Connect(Case):
                 if says:
                     self.assertIn(says, said)
                 self.assertEqual("--replies" in said, says is not None)
+                self.printed("disconnect", "acme", "--yes")
+
+    def test_what_the_server_fetches_for_the_calls_is_said_with_its_size(self):
+        """Where this computer is recorded for the job, and the model is not here."""
+        self.patched(live_model, "missing", lambda settings: self.missing)
+        fetches = ("\nThe server fetches the speech model for calls, about 150 MB from Hugging "
+                   "Face. Names and words come from the moment it is here.\n")
+        for paired, self.missing in ((False, "base"), (True, "base"), (True, None)):
+            with self.subTest(paired=paired, missing=self.missing):
+                if paired and not pairing.load(self.dirs):
+                    client, token = self.store.pair(self.store.invite("acme"), "studio", "linux")
+                    pairing.save(self.dirs, pairing.Pairing("http://127.0.0.1:8760", client.id,
+                                                            token, {"slug": "acme"}))
+                self.there.writes(OWNER, "/start", *NAMES[OWNER])
+                said = self.printed("connect", "acme", typed=f"{TOKEN}\n\n")
+                self.assertEqual(said.count(fetches), int(paired and self.missing is not None))
+                self.assertEqual("speech model" in said, fetches in said)
                 self.printed("disconnect", "acme", "--yes")
 
     def test_nobody_says_that_it_is_them(self):

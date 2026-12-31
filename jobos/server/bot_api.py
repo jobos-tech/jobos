@@ -67,15 +67,17 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
 
 def standing(bots, job: str) -> dict:
-    """How the bot of a job stands, who is on it and who wrote to it. `connecting` is the one that
-    somebody is waited for in, until the moment `until`."""
+    """How the bot of a job stands, who is on it and who wrote to it. `model` is what there is to
+    say of the speech model for calls while it is not here, and empty otherwise. `connecting` is the
+    one that somebody is waited for in, until the moment `until`."""
     store, begun = bots.store, bots.begun.at(job)
-    there = store.people.bot(job)
+    there, calls = store.people.bot(job), bots.features.get("live")
     return {
         "bot": there and {
             "name": there.name, "link": people.link(there.name),
             "connected_at": there.connected_at, "token": bool(people.token(bots.dirs, job)),
             "well_at": there.well_at, "failed_at": there.failed_at, "failure": there.failure},
+        "model": calls.model(job) if calls else "",
         "people": [{"number": one.number, "name": one.name, "at": one.at, "role": one.role,
                     "blocked": one.blocked} for one in store.people.all(job)],
         "wrote": [one._asdict() for one in store.people.strangers(job)],

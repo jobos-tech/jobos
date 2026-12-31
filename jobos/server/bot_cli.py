@@ -21,7 +21,7 @@ import time
 import warnings
 
 from jobos import paths
-from jobos.server import clock, run, running
+from jobos.server import clock, live, run, running
 from jobos.server.bot import connecting, menu, people
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.connecting import Connecting
@@ -120,12 +120,13 @@ def _connect(args: argparse.Namespace) -> int:
         finally:
             bots.end()
         replies = told_elsewhere(store, there.job)
+        model = live.Listener(store, dirs, run.settings(dirs)).model(there.job)
     finally:
         store.close()
     print(f"@{there.name} is the bot of {there.job} now, and {_named(owner)} is its owner. Others "
           "press Start in it too, and you are asked on your phone what they may see.")
-    if replies:
-        print(replies)
+    for said in filter(None, (replies, model)):
+        print(said)
     _say_whether_it_runs(dirs)
     return 0
 

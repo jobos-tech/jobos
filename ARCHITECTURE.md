@@ -4553,6 +4553,16 @@ the switch for the person's name is on, or a meeting chat is open. It has the lo
 for its memory as the other passes do (`memory.Room`), and ends with the call, with the server, and
 where the memory runs short.
 
+That process needs a model which `jobos words install` does not bring, because most computers never
+use it: `base`, unless the settings name another. The server fetches it before a call needs it
+(`live_model.py`), as soon as this computer is recorded for a job whose bot somebody wants the words
+of calls from. `Listener` asks for that at each look. The package `faster-whisper` fetches it in a
+process of its own, of which there is one at the most, while the disk keeps the room that
+`words.KEEP_FREE` names. What a try that failed has left half goes, because the package begins anew
+each time, and the next try comes five minutes later. Until the model is here a call is not heard.
+Transcript, the page and the command that connects a bot say what is being fetched, or why it could
+not be.
+
 It reads what was added to the open file, opens that anew for each read, because Windows removes no
 file that somebody has open, and has an ffmpeg for each side decode it. Each side is cut where who
 speaks pauses for 0.6 seconds, and after nine seconds at the quietest place of the last two and a

@@ -140,7 +140,9 @@ The model comes from Hugging Face, where it is published, about 490 MB for `smal
 there, as after a change of the setting `model`, is downloaded for the first transcript. If that is
 cut off, the next transcript downloads what is missing. What had arrived of the large file then is
 not used again and not removed: a file of up to 480 MB, whose name ends in `.incomplete`, stays in
-the package's cache, `~/.cache/huggingface/hub`, until you delete it.
+the package's cache, `~/.cache/huggingface/hub`, until you delete it. A call that [the bot in
+Telegram](telegram.md#in-a-call) follows is heard with another model, `base`, which the server
+fetches by itself where a job has a bot.
 
 JobOS does not look for a newer model. To have one fetched anew, remove the model's directory from
 that cache, such as `models--Systran--faster-whisper-small`. The large file of the model can lie

@@ -20,8 +20,8 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import pairing
-from jobos.server import (battery, deletion, engines, hearing, live, live_hearing, meetings,
-                          memory, transcribe)
+from jobos.server import (battery, deletion, engines, hearing, live, live_hearing, live_model,
+                          meetings, memory, transcribe)
 from jobos.server.archive import Archive
 from jobos.server.live import Call
 from tests.bot_case import NOW, BotCase
@@ -101,7 +101,11 @@ class Case(BotCase):
         self.heard_for = 0                      # for how many seconds the others were heard
         self.free = 8 * memory.GIGABYTE
         self.ticks = float(math.ceil(time.monotonic()))
+        self.fetches: list[Child] = []          # the processes that fetch the speech model
+        self.missing = None                     # the one that is not here
         self.patched(live, "start_child", self.start)
+        self.patched(live, "start_fetch", self.start_fetch)
+        self.patched(live_model, "missing", lambda settings: self.missing)
         self.patched(live.text_pass, "end_child", self.end)
         self.patched(live.Sounding, "seconds", lambda _: self.heard_for)
         self.patched(live.engines, "choose", lambda settings: (object(), self.lacks))
@@ -119,6 +123,10 @@ class Case(BotCase):
         self.assertTrue(work.is_dir())
         self.children.append(Child(work, task))
         return self.children[-1]
+
+    def start_fetch(self, model):
+        self.fetches.append(Child(None, model))
+        return self.fetches[-1]
 
     def end(self, child):
         child.is_ended = True
@@ -180,7 +188,7 @@ class WhenItListens(Case):
         self.look()
         self.call(SINCE, SINCE + 10)
         self.look()
-        self.assertEqual((self.children, self.follower.told), ([], []))
+        self.assertEqual((self.children, self.follower.of("began", "ended")), ([], []))
         self.assertFalse(self.listener.is_listening())
 
     def test_nobody_is_listened_to_without_a_bot(self):
@@ -821,6 +829,73 @@ class TheScreenNow(Case):
         self.refused("ffprobe was not found on the server")
 
 
+class TheSpeechModel(Case):
+    """When the server fetches the model with which a call is heard. What the fetching itself does
+    is held by `tests.test_live_model`."""
+
+    def setUp(self):
+        super().setUp()
+        self.missing = "base"
+
+    def here(self):
+        """The model has come."""
+        self.missing = None
+        self.fetches[-1].ends(0)
+
+    def test_it_is_fetched_as_soon_as_the_job_has_a_bot_and_not_in_a_call(self):
+        self.call(None)
+        self.store.people.disconnect(self.job)
+        self.look()
+        self.assertEqual(self.fetches, [])
+        self.connect(self.job)
+        self.look()
+        self.assertEqual([one.task for one in self.fetches], ["base"])
+
+    def test_nobody_fetches_it_who_wants_to_be_told_of_no_name(self):
+        self.follower.names = None
+        self.look()
+        self.assertEqual(self.fetches, [])
+        self.follower.names = []
+        self.look()
+        self.assertEqual(len(self.fetches), 1)
+
+    def test_nor_does_a_server_whose_own_computer_is_not_recorded(self):
+        self.store.revoke(self.client.id)
+        self.look()
+        self.assertEqual((self.fetches, self.listener.model(self.job)), ([], ""))
+
+    def test_a_call_waits_for_it_and_is_heard_from_the_moment_it_is_here(self):
+        for _ in range(3):
+            self.look()
+        self.assertEqual((len(self.fetches), self.children), (1, []))
+        self.assertIn("The server fetches the speech model for calls, about 150 MB",
+                      self.listener.lacks(self.job))
+        self.assertFalse(self.listener.catch_up(0))
+        self.here()
+        self.look()
+        self.assertEqual(len(self.children), 1)
+        self.child.says(ready=True)
+        self.until(lambda: not self.listener.lacks(self.job))
+
+    def test_it_is_fetched_no_longer_once_the_bot_is_gone_or_the_server_ends(self):
+        self.look()
+        self.store.people.disconnect(self.job)
+        self.look()
+        self.assertTrue(self.fetches[0].is_ended)
+        self.connect(self.job)
+        self.look()
+        self.assertFalse(self.fetches[1].is_ended)
+        self.listener.end()
+        self.assertTrue(self.fetches[1].is_ended)
+
+    def test_what_is_said_of_it_is_for_the_job_whose_computer_this_is(self):
+        self.assertIn("The server fetches the speech model for calls",
+                      self.listener.model(self.job))
+        self.assertEqual(self.listener.model("globex"), "")
+        self.missing = None
+        self.assertEqual(self.listener.model(self.job), "")
+
+
 class StartedOnWindows(unittest.TestCase):
     def test_it_has_a_group_of_its_own_no_window_and_the_lowest_priority(self):
         directory = tempfile.TemporaryDirectory()
@@ -828,10 +903,13 @@ class StartedOnWindows(unittest.TestCase):
         with mock.patch.object(transcribe, "WINDOWS", True), \
                 mock.patch.object(live.subprocess, "Popen") as started:
             live.start_child(Path(directory.name), {})
-        given = started.call_args.kwargs
-        self.assertNotIn("start_new_session", given)
-        for flag in (transcribe.NEW_GROUP, 0x08000000, 0x40):
-            self.assertTrue(given["creationflags"] & flag, hex(flag))
+            live.start_fetch("base")
+        for call in started.call_args_list:
+            self.assertNotIn("start_new_session", call.kwargs)
+            for flag in (transcribe.NEW_GROUP, 0x08000000, 0x40):
+                self.assertTrue(call.kwargs["creationflags"] & flag, hex(flag))
+        self.assertEqual([call.args[0][-2] for call in started.call_args_list],
+                         ["jobos.server.live_hearing", "jobos.server.live_model"])
 
 
 RECOGNIZER = '''"""Prints that it heard something from the first loud sample to the last one."""

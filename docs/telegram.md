@@ -62,7 +62,8 @@ The command says how a bot is made, asks for its token, and waits for you:
    owner of the bot.
 
 It waits for a quarter of an hour, and can be begun again. The view Telegram of the [server's
-page](page.md#looking-at-a-day) does the same in a browser.
+page](page.md#looking-at-a-day) does the same in a browser. Where the speech model for calls is not
+on this computer yet, both say that the server fetches it ([In a call](#in-a-call)).
 
 The bot has to be for JobOS alone. Telegram gives each message to one reader, so a bot that another
 program reads, such as your Hermes, does not work here. JobOS says so when it finds that out.
@@ -320,8 +321,12 @@ one comes with its recordings, five to ten minutes later, so nobody is told of a
 computer reports once a minute, and by that you are told that a call began or ended there.
 
 They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) do, and on Linux the
-program `pactl`. A call is heard only while "Somebody said your name" is on in Settings, which it is
-at first, or while a meeting chat is open. In those trials the hearing took less than a fifth of one
+program `pactl`. A call is heard with a smaller model than its recordings, `base`. Where the
+server's computer does not have it, the server fetches it by itself, about 150 MB from Hugging Face,
+as soon as a bot can use it: the job is the one of that computer, and "Somebody said your name" is
+on. A call that begins before the model is here is heard from that moment on, and Transcript says so
+until then. A call is heard only while "Somebody said your name" is on in Settings, which it is at
+first, or while a meeting chat is open. In those trials the hearing took less than a fifth of one
 core of the faster processor, half of one of the slower, and a whole one where it fell behind. It
 has the lowest priority, and ends where the memory runs short, or where a laptop has less than 30
 percent left on its battery. Where the computer falls behind, it hears the newest first. A name is

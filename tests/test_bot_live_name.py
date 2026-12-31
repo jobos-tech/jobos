@@ -212,6 +212,12 @@ class WhenItIsWanted(Said):
         self.write(OWNER, "/settings")
         self.assertIn(["Somebody said your name: on"], self.last(OWNER).rows)
 
+    def test_the_page_is_told_of_the_speech_model_where_somebody_wants_names(self):
+        self.listener.fetches = "The server fetches it."
+        self.assertEqual(self.calls.model(self.job), "The server fetches it.")
+        self.store.outbox.turn(self.job, "name", False)
+        self.assertEqual(self.calls.model(self.job), "")
+
     def test_a_job_without_a_bot_wants_nothing(self):
         self.store.people.disconnect(self.job)
         self.assertIsNone(self.calls.wants(self.job))

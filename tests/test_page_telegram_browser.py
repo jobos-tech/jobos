@@ -17,9 +17,11 @@ from pathlib import Path
 from jobos import files, paths
 from jobos.server import bot_cli
 from jobos.server.bot import connecting, desk, members, people
+from jobos.server.bot import live as live_bot
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.feature import Person
 from tests import telegram_stand_in as stand_in
+from tests.live_case import Listener
 from tests.test_page_browser import chrome
 from tests.test_page_computers_browser import Paired
 
@@ -437,10 +439,14 @@ class OnlyReads(OfABot):
         super().connected()
         cls.store.people.wrote("acme", 99, "", "")
         cls.store.people.well("acme")
+        cls.listener = Listener(cls.store)
+        cls.listener.job, cls.listener.fetches = "acme", "The server fetches <it>."
+        cls.bots.add(live_bot.Calls(cls.listener))
 
     @classmethod
     def fails(cls):
         cls.now += 60
+        cls.listener.fetches = ""
         cls.store.people.failed("acme", "Telegram cannot be reached: no network")
 
     @classmethod
@@ -453,6 +459,11 @@ class OnlyReads(OfABot):
         self.assertEqual(well["says"][1], "It works. Telegram last answered at 00:30.")
         self.assertEqual(well["wrote"][0]["name"], "Somebody without a name")
         self.assertEqual(self.seen["sent"], [])
+
+    def test_the_speech_model_is_spoken_of_until_it_is_here(self):
+        self.assertEqual(self.seen["well"]["says"][2], "The server fetches <it>.")
+        self.assertEqual([says for says in self.seen["fails"]["says"]
+                          if not says or "fetches" in says], [], "nor is there an empty line")
 
     def test_a_bot_that_does_not_work_says_since_when_and_why(self):
         self.assertEqual(self.seen["fails"]["trouble"], [

@@ -687,7 +687,7 @@ class TheProcess(unittest.TestCase):
                 mock.patch.object(live_hearing, "_alone", lambda: order.append("alone") or print), \
                 mock.patch.object(transcribe, "_end_with_server") as watched, \
                 mock.patch.object(live_hearing, "main", lambda *_: order.append("hears") or 7):
-            self.assertEqual(live_hearing._as_child(), 7)
+            self.assertEqual(live_hearing.as_child(live_hearing.main), 7)
         lowered.assert_called_once_with(0, 0, 19)
         watched.assert_called_once_with()
         self.assertEqual(order, ["ends first", "alone", "hears"])

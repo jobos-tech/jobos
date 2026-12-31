@@ -658,6 +658,16 @@ class FasterWhisper:
         from faster_whisper import download_model
         return download_model(self.model, **where)
 
+    def fetch(self) -> None:
+        """Have the model on this computer, fetched from its publisher, and load nothing."""
+        turn_reports_off()
+        try:
+            from faster_whisper import download_model
+        except (ImportError, OSError) as error:
+            raise EngineError(self.unloaded(error)) from None
+        network.for_models()
+        download_model(self.model)
+
     def loaded(self) -> Any:
         """The model, which is loaded when it is first asked for."""
         if self._loaded is None:

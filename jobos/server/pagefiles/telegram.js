@@ -379,6 +379,7 @@ function has(section) {
   parts.since = make("span");
   says.append(parts.link, parts.since);
   parts.works = section.appendChild(make("p"));
+  parts.model = section.appendChild(make("p", "hint"));
   const those = part(section, "People");
   parts.people = those.appendChild(make("ul", "people"));
   parts.invites = linked();
@@ -423,6 +424,7 @@ function stands(found) {
   put(parts.since, " is the bot of this job since " + at(bot.connected_at) + ".");
   put(parts.works, works(bot));
   parts.works.className = wrong ? "trouble" : "";
+  put(parts.model, found.model);
   leads(parts.invites, bot.link);
   parts.wrote.hidden = !found.wrote.length;
   listed(parts.people, found.people, found.roles);

@@ -14,10 +14,12 @@ from unittest import mock
 
 from jobos import files, paths
 from jobos.server.bot import connecting, desk, people
+from jobos.server.bot import live as live_bot
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.feature import Person
 from tests import telegram_stand_in as stand_in
 from tests import test_server_tasks_api as served
+from tests.live_case import Listener
 from tests.test_page_changes import PageCase
 
 BOT = "/v1/owner/jobs/acme/bot"
@@ -305,6 +307,16 @@ class HowItStands(Case):
                          (self.clock.now, None))
         self.file.unlink()
         self.assertFalse(self.stands()["bot"]["token"])
+
+    def test_what_is_said_of_the_speech_model_on_its_way(self):
+        """The part of the bot that follows the calls knows it."""
+        self.connected()
+        self.assertEqual(self.stands()["model"], "", "a bot without that part")
+        listener = Listener(self.store)
+        listener.job, listener.fetches = "acme", "The server fetches it."
+        self.bots.add(live_bot.Calls(listener))
+        self.assertEqual(self.stands()["model"], "The server fetches it.")
+        self.assertEqual(self.done("disconnect")["model"], "")
 
     def test_it_is_taken_away_with_its_people_and_its_token(self):
         self.connected()

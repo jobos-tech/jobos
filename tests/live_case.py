@@ -24,6 +24,7 @@ class Listener:
         self.said: list[dict] = []
         self.heard_to: float | None = None
         self.sentence = ""                      # why nothing is heard
+        self.fetches = ""                       # what is said of the speech model on its way
         self.waited: list[float] = []           # how long each `catch_up` could take
         self.behind: list[dict] = []            # what is being said, and comes by `catch_up`
 
@@ -52,6 +53,9 @@ class Listener:
 
     def lacks(self, job):
         return self.sentence if self.now(job) else ""
+
+    def model(self, job):
+        return self.fetches if job == self.job else ""
 
     def own(self, job):
         return self.client if job == self.job else None

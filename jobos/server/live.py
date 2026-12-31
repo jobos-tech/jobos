@@ -38,7 +38,7 @@ import jobos
 from jobos import files, paths, ring
 from jobos.client import describe, pairing
 from jobos.client.recorder import listening
-from jobos.server import (battery, engines, live_hearing, memory, text_pass, timeline,
+from jobos.server import (battery, engines, live_hearing, live_model, memory, text_pass, timeline,
                           transcribe)
 from jobos.server.bot.desk import attempted
 from jobos.server.store import Client
@@ -143,9 +143,19 @@ def threads() -> int:
 
 def start_child(work: Path, task: dict) -> subprocess.Popen:
     """Start the process that hears a call, with `task` in its working directory `work`, which is
-    there. It is started as the one that makes a transcript is, so that all that it starts can be
-    ended with it (`text_pass.end_child`)."""
+    there."""
     files.write_json(work / "task.json", {**task, "work": str(work)})
+    return _started("live_hearing", str(work / "task.json"))
+
+
+def start_fetch(model: str) -> subprocess.Popen:
+    """Start the process that fetches a model."""
+    return _started("live_model", model)
+
+
+def _started(module: str, argument: str) -> subprocess.Popen:
+    """Start a module of the server as the one that makes a transcript is started, so that all that
+    it starts can be ended with it (`text_pass.end_child`)."""
     environment = dict(os.environ)
     # So that it finds this JobOS also where that was not installed but is run from a directory.
     environment["PYTHONPATH"] = os.pathsep.join(filter(None, [
@@ -155,7 +165,7 @@ def start_child(work: Path, task: dict) -> subprocess.Popen:
             else {"start_new_session": True})
     return subprocess.Popen(
         [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
-         "-P", "-m", "jobos.server.live_hearing", str(work / "task.json")],
+         "-P", "-m", f"jobos.server.{module}", argument],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=environment, **more)
 
@@ -193,6 +203,7 @@ class Listener:
         self.follower: Follower | None = None
         self._store, self._dirs, self._settings = store, dirs, settings or {}
         self._room, self._low = room or memory.Room(), low
+        self._model = live_model.Model(self._settings, start_fetch)
         self._work = dirs.state / "live"
         self._told = threading.Condition(threading.RLock())     # around all that follows
         self._call: Call | None = None          # the last one, as it is known now
@@ -265,6 +276,12 @@ class Listener:
         with self._told:
             return self._lacks if self.now(job) else ""
 
+    def model(self, job: str) -> str:
+        """What there is to say of the speech model for the calls of this job while it is not here
+        (`live_model.says`). Empty where it is, and where this computer is not recorded for the
+        job, whose calls nobody hears at once then."""
+        return self._model.told() if self.own(job) is not None else ""
+
     def own(self, job: str) -> str | None:
         """The pairing of the server's own computer where that is recorded for the job, None
         otherwise. No other computer is heard."""
@@ -302,7 +319,8 @@ class Listener:
             self.end()
 
     def end(self) -> None:
-        """End the process that hears, and forget what was said."""
+        """End the process that hears and the one that fetches, and forget what was said."""
+        self._model.look(False)
         self._end_child()
         with self._told:
             self._call, self._goes_on, self._turns, self._upto = None, False, [], None
@@ -311,10 +329,11 @@ class Listener:
     def look(self) -> None:
         """See how the call stands, tell the follower, and look after the process."""
         if self.follower is None or not self._store.people.bots():
-            if self._call is not None:
-                self.end()
+            self.end()
             return
-        call = self._recorded()
+        client = self._here()
+        self._model.look(client is not None and self.follower.wants(client.job) is not None)
+        call = self._recorded(client)
         if call is None:
             # The recorder was stopped or paused, or its file could not be read at this moment.
             if self._goes_on and time.monotonic() - self._seen > GRACE:
@@ -342,10 +361,9 @@ class Listener:
         client = paired and self._store.client_by_token(paired.token)
         return client if client and client.ended_at is None else None
 
-    def _recorded(self) -> Call | None:
+    def _recorded(self, client: Client | None) -> Call | None:
         """The last call at this computer, as its recorder tells it in its status. None where it
         knows of none, or where the status is older than that of a recorder which runs."""
-        client = self._here()
         if client is None:
             return None
         try:
@@ -404,6 +422,10 @@ class Listener:
     def _start(self, call: Call, names: list[str]) -> None:
         """Start the process for a call, unless something stands against it. `_lacks` says then
         what."""
+        if lacks := self._model.lacks():
+            # At the first look after it has come, the process is started.
+            self._lacks, self._not_before = lacks, 0.0
+            return
         if time.monotonic() < self._not_before:
             return
         self._not_before = time.monotonic() + memory.LOOK

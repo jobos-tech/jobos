@@ -43,7 +43,7 @@ from typing import Callable, Iterator, NamedTuple
 import jobos
 from jobos import about, autostart, files, network, paths, programs
 from jobos.client import pairing
-from jobos.server import clock, engines, memory, run, text_engines
+from jobos.server import clock, engines, live_hearing, memory, run, text_engines
 from jobos.server.store import Store, StoreError
 
 KINDS = ("screens", "calls")
@@ -63,8 +63,10 @@ system and by whether its processor is an ARM one. Measured with uv 0.14 in Dece
 of the six with a cache that was empty. One package that the screens need is not built for Windows
 on ARM."""
 
-MODELS = {engines.MODEL: 490}
-"""What a model of the recognizer for calls takes, fetched and on the disk, in millions of bytes."""
+MODELS = {engines.MODEL: 490, live_hearing.LIVE_MODEL: 150}
+"""What a model of the recognizer for calls takes, fetched and on the disk, in millions of bytes.
+The second one hears a call while it goes on, and the server fetches it where a job has a bot
+(`jobos.server.live_model`)."""
 
 KEEP_FREE = 5000
 """How many millions of bytes stay free beside what is fetched. The recordings need the disk too,
@@ -185,6 +187,12 @@ def _has_model(name: str) -> bool:
     name."""
     return (os.path.isdir(name) and not engines.is_only_a_name(name)
             or any((_model_folder(name) / "snapshots").glob("*/model.bin")))
+
+
+def half_fetched(name: str) -> set[Path]:
+    """The files of a model that have not arrived whole. A fetch that was cut off leaves one, and
+    the next begins another."""
+    return set((_model_folder(name) / "blobs").glob("*.incomplete"))
 
 
 def _uv_cache() -> Path:
@@ -608,9 +616,7 @@ class Install:
         return f"The process that tried the recognizer {what}. What it said last is in {self.log}."
 
     def _half_fetched(self) -> set[Path]:
-        """The files of the model that have not arrived whole."""
-        return (set((_model_folder(self.plan.model) / "blobs").glob("*.incomplete"))
-                if self.plan.model else set())
+        return half_fetched(self.plan.model) if self.plan.model else set()
 
     # The second step.
 

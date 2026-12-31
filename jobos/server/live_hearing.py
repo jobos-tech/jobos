@@ -674,7 +674,8 @@ def _alone() -> Callable[[dict], None]:
     return say
 
 
-def _as_child() -> int:
+def as_child(work: Callable[[list[str], Callable[[dict], object]], int]) -> int:
+    """Do the work of a process that the server has started, `main` here, and return its status."""
     # As the process that makes a transcript: the lowest priority, whatever the server's own is,
     # the first to end where the memory runs out, and an end when the server is gone.
     if hasattr(os, "setpriority"):
@@ -683,8 +684,8 @@ def _as_child() -> int:
     memory.end_first()
     say = _alone()
     threading.Thread(target=transcribe._end_with_server, daemon=True).start()
-    return main(sys.argv[1:], say)
+    return work(sys.argv[1:], say)
 
 
 if __name__ == "__main__":
-    sys.exit(_as_child())
+    sys.exit(as_child(main))
