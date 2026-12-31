@@ -8,20 +8,26 @@ microphone is open looks the same. The server's own computer is judged by its so
 What was told stands in the records by its key, which is the computer and the second at which the
 call began. So a server that is started anew in a meeting does not tell its beginning again, and
 still tells its end. The end of a meeting is told where its beginning was.
+
+That somebody said the person's name is shown and not told (`desk.Desk.show`). The words of a call
+come into no record, and a message that is told waits there for its people.
 """
 
 from __future__ import annotations
 
+import threading
+import time
+import zlib
 from typing import NamedTuple
 
-from jobos.server import clock, live, timeline
-from jobos.server.bot import times
-from jobos.server.bot.feature import MENU, Bold, Feature, Screen
+from jobos.server import addressing, clock, live, timeline
+from jobos.server.bot import desk, times
+from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen
 from jobos.server.live import Call
 from jobos.server.store import Client
 
-MEETINGS = "meetings"
-"""The kind of the messages about a beginning and an end."""
+MEETINGS, NAME = "meetings", "name"
+"""The kinds of the messages about a beginning and an end, and about the person's name."""
 
 NEWS = 1200.0
 """A call that has gone on for longer when the others are first heard in it is no news any more: the
@@ -29,6 +35,21 @@ server was away when it began, or a program has held the microphone since the mo
 
 BEGAN_LASTS, OVER_LASTS = 300.0, 1800.0
 """For how many seconds it is worth to be told that a meeting began, and that it is over."""
+
+BEFORE, AFTER = 120.0, 20.0
+"""Of the sentences before a name the last two are shown, where they began no more than so many
+seconds before it. Those that begin within so many seconds behind it follow into the message."""
+
+NAME_LASTS = 120.0
+"""For how many seconds after a sentence with the name it is worth to be told of it."""
+
+QUIET = 600.0
+"""For how many seconds a name is quiet for whoever said that they were not meant."""
+
+WHO = {"them": "Them", "me": "You"}
+"""How a side of a call is called, by the word that a turn has for it."""
+
+IS_OVER = "This call is over."
 
 
 class Heard(NamedTuple):
@@ -38,18 +59,39 @@ class Heard(NamedTuple):
     others: bool
 
 
+class Mention:
+    """A name that somebody said, and the message that each person has about it. Its words are the
+    listener's, so what is deleted there is not shown here either."""
+
+    def __init__(self, call: Call, name: str, turn: dict, until: float):
+        self.call, self.name = call, name
+        self.start, self.end = turn["start"], turn["end"]
+        self.until = until                      # when it is too late to tell somebody
+        self.lock = threading.Lock()            # held while its messages change
+        self.screen: Screen | None = None       # as they were shown last
+        self.messages: dict[int, int] = {}      # the number of each, by the person
+
+
 class Calls(live.Follower, Feature):
-    """Tells that a meeting began and that it is over."""
+    """Tells that a meeting began and that it is over, and that somebody said the person's name."""
 
     name = "live"
-    tells = (MEETINGS,)
+    tells = (MEETINGS, NAME)
 
     def __init__(self, listener: live.Listener):
         """`listener` hears the calls at the server's own computer, and tells this part of them."""
         self._listener = listener
+        self._mentions: dict[str, Mention] = {}         # the last one of each job
+        self._quiet: dict[tuple[str, int, int, str], float] = {}
         listener.follower = self
 
-    # What the listener tells
+    # What the listener asks and tells
+
+    def wants(self, job: str) -> list[str] | None:
+        store = self.bots.store
+        if store.people.bot(job) is None or not store.outbox.is_on(job, NAME):
+            return None
+        return names(store, job)
 
     def began(self, call: Call) -> None:
         desk = self.desk(call.job)
@@ -74,6 +116,78 @@ class Calls(live.Follower, Feature):
              f"\nIt began at {times.written(by, call.since, now)} and took "
              f"{times.length(call.ended - call.since)}."),
             ((MENU,),)), until=call.ended + OVER_LASTS)
+
+    def said(self, call: Call, turn: dict) -> None:
+        line = self.desk(call.job)
+        if line is None or not self.bots.store.outbox.is_on(call.job, NAME):
+            return
+        last = self._mentions.get(call.job)
+        if last is None or last.call != call or turn["start"] >= last.end + AFTER:
+            name = self._called(call.job, turn["text"]) if turn["side"] == "them" else None
+            if name is None:
+                return
+            late = turn["end"] + NAME_LASTS - self.bots.store.clock()
+            last = self._mentions[call.job] = Mention(call, name, turn, time.monotonic() + late)
+        line.later(lambda: self._show(line, last))
+
+    # The name
+
+    def _called(self, job: str, text: str) -> str | None:
+        """The person's name that stands in a sentence, None where none does."""
+        return next((name for name in _said_as(names(self.bots.store, job))
+                     if addressing.stands(name, text)), None)
+
+    def _show(self, line: desk.Desk, mention: Mention) -> None:
+        """Bring the messages about a name up to date. The first one of each person makes a sound,
+        and what follows changes it."""
+        with mention.lock:
+            screen = self._mentioned(mention)
+            if screen is None or screen == mention.screen:
+                return
+            mention.screen = screen
+            for person in line.people():
+                if self._is_quiet(person.number, mention):
+                    continue
+                shown = line.show(person, screen, on=mention.messages.get(person.number),
+                                  until=mention.until)
+                if shown is not None:
+                    mention.messages[person.number] = shown
+
+    def _mentioned(self, mention: Mention) -> Screen | None:
+        """The message about a name, None where its sentence is not there any more."""
+        turns = self._listener.turns(mention.call.job)
+        said = next((turn for turn in turns if turn["start"] == mention.start
+                     and turn["side"] == "them"), None)
+        if said is None:
+            return None
+        before = [turn for turn in turns
+                  if mention.start - BEFORE <= turn["start"] < mention.start][-2:]
+        after = [turn for turn in turns if mention.start < turn["start"] < mention.end + AFTER]
+        parts = [Bold(f"Somebody said {mention.name}:"), f" {said['text']}"]
+        for words, some in (("Before it", before), ("After it", after)):
+            if some:
+                parts += ["\n\n", Bold(words), "".join(f"\n{line_of(turn)}" for turn in some)]
+        return Screen(tuple(parts), ((
+            Button("Not meant", f"not:{mention.call.since}:{_mark(mention.name)}"),),))
+
+    def _is_quiet(self, who: int, mention: Mention) -> bool:
+        key = mention.call.job, who, mention.call.since, _mark(mention.name)
+        return self._quiet.get(key, 0.0) > self.bots.store.clock()
+
+    def pressed(self, press: Press) -> Screen | str | None:
+        """"Not meant": the name is quiet for this person for a while, in this call."""
+        word, _, rest = press.data.partition(":")
+        since, _, mark = rest.partition(":")
+        call = self._listener.now(press.job)
+        if call is None or word != "not" or since != str(call.since):
+            return IS_OVER
+        name = next((name for name in _said_as(names(self.bots.store, press.job))
+                     if _mark(name) == mark), None)
+        if name is None:
+            return None
+        self._quiet[press.job, press.who.number, call.since, mark] = \
+            self.bots.store.clock() + QUIET
+        return f"{name} is quiet for ten minutes of this call."
 
     # What the reports of the other computers tell
 
@@ -100,6 +214,32 @@ class Calls(live.Follower, Feature):
         return self.bots.store._one(
             "SELECT 1 FROM bot_messages WHERE job = ? AND kind = ? AND key = ?",
             (call.job, MEETINGS, _key(call))) is not None
+
+
+def names(store, job: str) -> list[str]:
+    """What the person of a job is called, by its settings: the name, and then the others."""
+    given = store.job_settings.all(job)
+    return [name for name in (given["person"], *given["others"]) if name]
+
+
+def _said_as(given: list[str]) -> list[str]:
+    """How somebody with these names is called in a talk. That is also the first word of a whole
+    name, without a title such as "Dr."."""
+    found = dict.fromkeys(given)
+    for name in given:
+        words = [word for word in name.split() if len(word) > 1 and not word.endswith(".")]
+        found.update(dict.fromkeys(words[:1]))
+    return sorted(found, key=len, reverse=True)
+
+
+def _mark(name: str) -> str:
+    """A name in the data of a button, which has no room for a long one."""
+    return f"{zlib.crc32(name.casefold().encode()):x}"
+
+
+def line_of(turn: dict) -> str:
+    """A turn of a call as a line of a message."""
+    return f"{WHO[turn['side']]}: {turn['text']}"
 
 
 def _key(call: Call) -> str:

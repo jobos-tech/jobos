@@ -399,13 +399,15 @@ class Line:
 
     # What is shown
 
-    def show(self, part: str, who: int, screen: Screen, on: int | None, least: str) -> int | None:
+    def show(self, part: str, who: int, screen: Screen, on: int | None, least: str,
+             until: float | None = None) -> int | None:
         """Send somebody a screen, or have it take the place of the message `on`. Returns the number
         of the message that has its buttons, and None where they did not get it.
 
-        It waits for a network that is away for `PATIENCE` seconds. What may have arrived is not
+        It waits for a network that is away for `PATIENCE` seconds. With `until`, a moment of
+        `time.monotonic`, it gives up then, whatever it waited for. What may have arrived is not
         sent again."""
-        until, pause = time.monotonic() + PATIENCE, PAUSES[0]
+        last, pause = time.monotonic() + PATIENCE, PAUSES[0]
         is_new = on is None or screen.keys is not None
         with self._turn(who):
             while (person := self.reached(who, least)) and self._wait(who, is_new):
@@ -413,6 +415,8 @@ class Line:
                     if is_new:
                         self._deliver_to(who)       # what was told before this comes before it
                         self._wait(who)
+                    if until is not None and time.monotonic() > until:
+                        return None
                     return self._send(person, part, screen, on=None if is_new else on)
                 except TelegramError as error:
                     if error.status == 403:
@@ -423,7 +427,7 @@ class Line:
                         if not error.maybe:
                             self._refused(person)
                         return None
-                    if time.monotonic() + pause > until or self.stop.wait(pause):
+                    if time.monotonic() + pause > last or self.stop.wait(pause):
                         return None
                     pause = min(2 * pause, PAUSES[1])
         return None
@@ -613,12 +617,13 @@ class Desk:
         self._line.store.outbox.withdraw(self.job, kind, key)
 
     def show(self, who: Person | int, screen: Screen, on: int | None = None,
-             least: str = "subscriber") -> int | None:
+             least: str = "subscriber", until: float | None = None) -> int | None:
         """Send one person a message, or have it take the place of the message `on`. Returns its
         number for the next `on`, or None where they did not get it: they are not of the role
-        `least` any more, have blocked the bot, or the network was away for too long. It waits for
-        its turn, so what is shown from outside of a press is shown in `later`."""
-        return self._line.show(self._part, _number(who), screen, on, least)
+        `least` any more, have blocked the bot, or the network was away for too long. `until` is the
+        moment of `time.monotonic` after which it is too late for it. It waits for its turn, so what
+        is shown from outside of a press is shown in `later`."""
+        return self._line.show(self._part, _number(who), screen, on, least, until)
 
     def ask(self, who: Person | int, what: str, words: Screen | str, seconds: float = 300,
             on: int | None = None, least: str = "subscriber", yields: bool = False) -> int | None:

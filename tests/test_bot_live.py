@@ -105,6 +105,7 @@ class AtTheServersComputer(Case):
         self.calls.ended(live.Call(self.job, self.studio.id, SINCE, SINCE + 60))
 
     def test_nobody_wants_words_for_that(self):
+        self.store.outbox.turn(self.job, "name", False)
         self.assertIsNone(self.calls.wants(self.job))
 
 
