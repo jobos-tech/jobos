@@ -45,7 +45,7 @@ computer lacks, and [Installing JobOS](docs/install.md) has the lines for it. Wi
 
 ## The first hour
 
-In a new terminal, because the one that installed JobOS may not find its command yet:
+In a new terminal, because the old one may not find `jobos` yet:
 
 ```
 jobos setup
@@ -53,18 +53,19 @@ jobos setup
 
 This says what will be recorded and how to stop it. Then it asks:
 
-- **Where are the recordings kept?** On this computer, or on another one that has JobOS already
-  ([More computers](docs/setup.md#more-computers)).
+- **Where are the recordings kept?** On this computer, or on [another one that has JobOS
+  already](docs/setup.md#more-computers).
 - **What is the job called?** A job is a customer, an employer or a project that should not mix
   with the others.
 - **Should JobOS start now, and at every login?** It asks this twice: for what keeps the
   recordings, and for what records.
 - **May AI agents look into the recordings?** Without one, it offers Hermes Agent.
-- **May JobOS ask GitHub daily for a newer one?** The request says nothing about you
-  ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
+- **May JobOS ask GitHub daily for a newer one?** The request [says nothing about
+  you](docs/privacy.md#what-jobos-asks-github).
 
 On macOS, and on Linux with Wayland, the system asks you as well, and nothing is recorded before you
-allow it.
+allow it. macOS holds back all notifications while JobOS records, [until you change one
+setting](docs/setup.md#notifications-on-a-mac).
 
 The setup makes a first recording of twenty seconds and offers to open your screen from it in your
 browser, so that you see it works. Later JobOS's icon opens that page (*Open the page of
@@ -75,8 +76,8 @@ jobos server page --open
 ```
 
 It shows the newest picture that was recorded. Above it stands a bar for each computer with its last
-twelve hours, and in the bar a block where something was recorded: in the first hour a small one,
-near the right end. Click into a block to see the screen at that moment, and play the recording from
+twelve hours, and a block in it where something was recorded: in the first hour a small one, near
+the right end. Click into a block to see the screen at that moment, and play the recording from
 there. What is recorded now shows within about ten minutes.
 
 ## What you can do with it
@@ -134,7 +135,7 @@ unless you set after how many days the pictures go.
 | Remove JobOS | `jobos uninstall` |
 
 `jobos uninstall` shows what it would remove and asks first. Your recordings stay unless you say yes
-to a second question ([Removing JobOS](docs/install.md#removing-jobos)).
+to a [second question](docs/install.md#removing-jobos).
 
 ## Where it stands
 
@@ -163,8 +164,8 @@ each part what was tried. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report 
 - [Giving an agent the recordings](docs/agents.md)
 - [What is recorded, and where it goes](docs/privacy.md)
 
-Three more are for whoever writes a program that works with JobOS: [the
-protocol](docs/protocol.md), [capture modules](docs/capture.md) and [passes](docs/passes.md).
+Three more are for whoever writes a program for JobOS: [the protocol](docs/protocol.md), [capture
+modules](docs/capture.md) and [passes](docs/passes.md).
 
 ### More
 

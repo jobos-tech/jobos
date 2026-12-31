@@ -395,13 +395,14 @@ status` says so. `jobos uninstall` switches it on again where JobOS had switched
 
 ## Notifications on a Mac
 
-While a program records the screen, macOS shows no notifications there, and JobOS records for as
-long as you work. So you no longer see it when a mail or a message comes, or when your calendar
-reminds you. What was held back is in the Notification Center, which a click on the clock opens.
+While JobOS records, your Mac shows you no banner of your mail, your chats or your calendar. One
+switch gives them back: in System Settings, under Notifications, choose Allow Notifications for the
+time "when mirroring or sharing the display".
 
-To see notifications as before, open System Settings, Notifications, and choose Allow Notifications
-for the time "when mirroring or sharing the display". They are then also seen in a call in which you
-show your screen.
+macOS holds back the notifications of every program while the screen is recorded, and JobOS records
+for as long as you work. What was held back is in the Notification Center, which a click on the
+clock opens. With the switch on, your notifications are also seen in a call in which you show your
+screen.
 
 This was seen on macOS 27.2 with JobOS's own notifications and with those of one other program,
 which was made for the trial.
