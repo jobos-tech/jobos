@@ -110,18 +110,21 @@ first. To leave JobOS's folder out of the scan does not change that. This was tr
 machines for a minute at a time, with four busy programs on four processors, and on the Mac with
 twelve on six. Where a slow computer with Windows is that busy for longer, more is missing at the
 moment in which one film ends and the next begins, about every five minutes. In a virtual machine on
-a slow laptop these were 80 seconds of the picture, while a film ran in the browser.
+a slow laptop these were 80 and 88 seconds of the picture, while a film ran in the browser.
 
-**When the clock of the computer is set back,** new sound can take the place of sound that was
-recorded before. A recording of sound is named by the full five minutes at which it begins, and the
-server keeps one of each name. So when such a mark comes a second time, as after a step from 17:33
-back to 17:29, up to five minutes of sound are replaced, also where the server had them already, and
-their words are gone from the transcript. A step of an hour can take the sound of that hour. Both
-were seen in trials. The pictures of both times stayed there: a film is named by the second in which
-it begins, so the first one is lost only where two begin in the same second. A computer that has
-Linux beside Windows can set its clock back by itself: one of the two can begin with a clock that is
-hours off, until the network has set it right. Summer time, winter time and another time zone change
-nothing.
+**When the clock of the computer is set,** back or forward by more than five seconds, the recorder
+begins new files. About six seconds of the picture were missing then on Ubuntu 24.04, half a second
+on Debian with Xfce and none on a Mac, and of the sound one second at the most.
+
+Where the clock is set back, new sound can also take the place of sound that was recorded before. A
+recording of sound is named by the full five minutes at which it begins, and the server keeps one of
+each name. So when such a mark comes a second time, as after a step from 17:33 back to 17:29, up to
+five minutes of sound are replaced, also where the server had them already, and their words are gone
+from the transcript. A step of an hour can take the sound of that hour. Both were seen in trials.
+The pictures of both times stayed there: a film is named by the second in which it begins, so the
+first one is lost only where two begin in the same second. A computer that has Linux beside Windows
+can set its clock back by itself: one of the two can begin with a clock that is hours off, until the
+network has set it right. Summer time, winter time and another time zone change nothing.
 
 **When the computer loses its power,** the last seconds are missing: [how
 many](capture.md#a-computer-that-loses-its-power).
@@ -668,12 +671,12 @@ delete ends before that name, the recording stays, with what it shows in those s
 deletion end half a minute later where the computer was that busy.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
-that were heard in them, the records that an agent wrote of those meetings and the
-[statements](memory.md) with words from them. The record of a meeting stays where nobody spoke in
-any of its recordings that go, as in the quiet minutes after a talk, and no call of the meeting goes
-with them. Where an earlier JobOS made the
-transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
-with later words of that meeting go too. A record also goes where JobOS cannot tell any more whether
+that were heard in them, with the words so far of one that still goes on, the records that an agent
+wrote of those meetings and the [statements](memory.md) with words from them. The record of a
+meeting stays where nobody spoke in any of its recordings that go, as in the quiet minutes after a
+talk, and no call of the meeting goes with them. Where an earlier JobOS made the transcript of a
+meeting, nobody can tell in which recording a word was heard, and the statements with later words of
+that meeting go too. A record also goes where JobOS cannot tell any more whether
 it holds words of that time, because the recordings of its meeting have changed since it was
 written. The command names such a record by itself. `--keep-notes` keeps the records and the
 statements. Where enough of a meeting is left, it has a new transcript with the words of the
