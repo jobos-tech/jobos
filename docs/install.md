@@ -21,14 +21,14 @@ on one where two people are logged in at the same time.
   screens](screen-words.md#the-words-on-the-screens)).
 - `ffmpeg`, on the server and on every recorded computer.
 - Memory: about 330 MB for the recorder and 100 MB for the server and the icon. On the computer that
-  has the server, what reads the words takes up to 720 MB more while it works, and waits where that
-  is not free ([How much memory it takes](setup.md#how-much-memory-it-takes)).
+  has the server, what reads the words takes up to 720 MB more while it works. On Linux it waits
+  where that is not free ([How much memory it takes](setup.md#how-much-memory-it-takes)).
 - On a recorded computer, what its system needs for the screen and the sound:
 
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
-| Linux with X11 | `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
-| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3 |
+| Linux with X11 | `loginctl` of systemd, `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
+| Linux with Wayland | `loginctl` of systemd, `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3 |
 | Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2 |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 and 27.3 on Apple silicon |
 
@@ -113,15 +113,15 @@ packed archive of this repository's main branch,
 `https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz`, which it fetches itself:
 the computer needs no Git for it. Where uv is installed first, its installer also changes the `PATH`
 of terminals that are opened afterward. Nothing else is changed: no package manager is run, nothing
-is started, and nothing needs elevated rights. Both scripts are short and begin with a comment that
-says what they do, to be read before they are piped into a shell.
+is started, and nothing needs elevated rights. Each script begins with a comment that says what it
+does, to be read before it is piped into a shell.
 
 The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
 packages of the speech recognizer that makes transcripts
 ([Meetings and transcripts](meetings.md#meetings-and-transcripts)) are built for that Python on Linux,
 Windows and macOS, and for no newer Python on all three. `jobos update` brings the installed JobOS
-up to date later ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)), and so does a script
-that is run again.
+up to date later ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)), and so does a
+script that is run again, on Windows once nothing of JobOS runs there.
 
 On a Mac without Xcode's command line tools, the `python3` of macOS and its `install_name_tool` are
 programs of Apple's that open a dialog, which offers to install the tools. uv starts both, the

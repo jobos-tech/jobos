@@ -148,7 +148,7 @@ each part what was tried. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report 
 
 ## The guide
 
-[The guide](docs/README.md) has a page for each topic:
+[The guide](docs/README.md) has a page for each topic, among them:
 
 - [Installing JobOS](docs/install.md)
 - <a name="setting-a-computer-up"></a>[Setting a computer up](docs/setup.md)
@@ -194,4 +194,4 @@ Agent](https://github.com/NousResearch/hermes-agent), to which JobOS adds its to
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE).
