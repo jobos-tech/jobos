@@ -163,6 +163,19 @@ class Supervised(unittest.TestCase):
                          ("locked", None, None))
         self.assertFalse(self.capture.changed(), "both writers have ended")
 
+    def test_it_comes_at_once_when_the_screen_is_unlocked(self):
+        """What the person does and says next is recorded, and not only after five seconds."""
+        self.session = (True, True)
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.assertFalse(self.capture.changed())
+        self.assertTrue(self.capture.is_locked())
+        self.session = (True, False)
+        for _ in range(2):
+            self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+            self.assertFalse(self.capture.is_locked(), "a yes would end the sound")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertFalse(self.capture.changed())
+
     def test_a_lock_is_not_asked_for_where_nothing_is_recorded(self):
         pause = Path(self.cfg["pause_path"])
         for gate, enter in ("paused", pause.touch), ("unbound", self.paired.unlink):

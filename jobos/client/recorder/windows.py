@@ -497,9 +497,11 @@ class Capture(shared.Capture):
         return session_state()
 
     def changed(self):
-        """The screen has been locked while something is recorded. What is said in front of a locked
-        computer is not to be in the sound, and one call within the process tells it."""
-        return self.gate == "recording" and self.is_locked()
+        """Whether the next pass is to come at once: the screen has been locked while something is
+        recorded, or it is locked no more. What is said in front of a locked computer is not to be
+        in the sound, and what comes after the unlock is. One call within the process tells it."""
+        return self.gate in ("recording", "locked") and (
+            self.is_locked() != (self.gate == "locked"))
 
     def is_locked(self):
         return self.login()[1]
