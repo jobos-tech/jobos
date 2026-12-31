@@ -908,6 +908,19 @@ class WhatTheRecorderDoes(recorders.Case):
                 self.doCleanups()
                 self.setUp()
 
+    def test_a_side_that_the_programs_before_had_lost_brings_no_others(self):
+        audio = self.made.writers[1]
+        self.one_pass()
+        name = Path(self.root, ring.segment_name("a", T0 + 100))
+        name.write_bytes(head() + b"".join(cluster(n, TALK, TALK) for n in range(20)))
+        audio.await_file = lambda: None         # the file of the new ones takes a while
+        self.t = T0 + 120.0
+        audio.renew = True
+        self.assertEqual(self.anew(audio, 1), [0])
+        with open(name, "ab") as out:
+            out.write(b"".join(cluster(n, TALK, None) for n in range(20, 26)))
+        self.assertEqual(self.anew(audio, 3), [])
+
     def test_a_writer_that_has_ended_is_started_and_nothing_is_tried(self):
         self.made.capture.lasting = ()
         audio = self.loses_a_side(100, begins=False)
@@ -954,8 +967,8 @@ class WhatTheRecorderDoes(recorders.Case):
         self.assertNotIn(100, self.finished())
 
     def test_nor_do_such_files_hide_that_the_open_one_grows(self):
-        """The two newest names are counted for it. The writer would begin anew every few minutes
-        for as long as the clock takes to come to those names again."""
+        """The two that were written last are counted for it. The writer would begin anew every few
+        minutes for as long as the clock takes to come to that time again."""
         for start in (3700, 4000):
             recorders.put(self.root, "a", T0 + start, mtime=T0 + start + 100)
         audio = self.made.writers[1]
@@ -965,6 +978,7 @@ class WhatTheRecorderDoes(recorders.Case):
         for _ in range(int(self.made.cfg["stall_seconds"]) // 5 + 4):
             with open(name, "ab") as out:
                 out.write(b"more")
+            os.utime(name, (self.t, self.t))
             self.t += 5
             self.one_pass()
         self.assertIs(audio.proc, encoder)
