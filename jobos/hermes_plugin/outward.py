@@ -117,6 +117,10 @@ KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "!",
 CURL_VALUES = "AbcCDeEHmoPQrtuUwxyYz"
 """The options of curl with one letter that take a value and send nothing."""
 
+_ENDING = re.compile(r"\.(?:bat|cmd|com|exe|ps1)$", re.IGNORECASE)
+_UNQUOTED = re.compile(r"(?<![^\s;|&(])(?:[a-z]:|\\)\\[^\s'\";|&<>()]+", re.IGNORECASE)
+"""How the file of a program ends on Windows, and a path of Windows that stands without quotes."""
+
 _PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
 _MODULE = re.compile(r"-[^-WX]*?m(.*)$", re.DOTALL)
 _ASSIGNED = re.compile(r"\w+=")
@@ -183,9 +187,10 @@ def _commands(text: str) -> list[list[str]]:
     """The commands of a line for a shell, each as its words without their quotes. What is handed to
     a program as its input is none of them, unless that program is a shell."""
     def body(found: re.Match) -> str:
-        runs = not SHELLS.isdisjoint(re.findall(r"\w+", found[1]))
+        runs = not SHELLS.isdisjoint(re.findall(r"\w+", found[1].lower()))
         return f"{found[1]}{found[4]}\n{found[5] if runs else ''}"
     text = _BODY.sub(body, text.replace("\\\n", " "))
+    text = _UNQUOTED.sub(lambda path: path[0].replace("\\", "/"), text)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
@@ -206,6 +211,12 @@ def _commands(text: str) -> list[list[str]]:
     return commands
 
 
+def _name(word: str) -> str:
+    """The name of a program as Windows reads it: what stands behind the last separator of either
+    kind, without the ending of a program. Its letters stay as they are, for whoever reads of it."""
+    return _ENDING.sub("", re.split(r"[/\\]", word)[-1])
+
+
 def _sender(words: list[str], own: Callable[[], int]) -> str:
     """The program that reaches somebody else in the words of one command, or nothing."""
     words = [word.strip("`") for word in words]
@@ -213,7 +224,8 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
         first, words = words[0], words[1:]
         if first in KEYWORDS or _ASSIGNED.match(first):
             continue
-        name = first.rpartition("/")[2].removesuffix(".exe")
+        shown = _name(first)
+        name = shown.lower()        # a name in capitals is the same program on Windows and macOS
         if name in SHELLS or name == "eval":
             return sends(" ".join(words) if name == "eval" else _script(words), own)
         if _PYTHON.match(name):
@@ -234,7 +246,7 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
                 or name in READING and not _only_reads(name, words)
                 or name == "rsync" and any(map(_names_a_host, words))
                 or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words, own))
-        return name if gone else ""
+        return shown if gone else ""
     return ""
 
 
