@@ -9,6 +9,7 @@ that never was.
 import errno
 import os
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,24 +20,44 @@ from tests import test_segment_end as recordings
 
 
 class Disk:
-    """The disk under the recordings in `directory`, from now to the end of the test."""
+    """The disk under the recordings in `directory`, from now to the end of the test.
 
-    def __init__(self, case, directory):
-        self.directory, self.has = Path(directory), {}
+    That of a Mac (`mac`) has a memory of its own, which a loss of power takes as well. `fsync` puts
+    a file there and `F_FULLFSYNC` on the disk."""
+
+    FULL = 51
+    """What the headers of macOS have for `F_FULLFSYNC`."""
+
+    def __init__(self, case, directory, mac=False):
+        self.directory, self.has, self.mac = Path(directory), {}, mac
         self.refuses = None         # the error with which it takes nothing
         self.written = []           # the names of the files that were written out, in their order
+        self.through = []           # those that a Mac was asked to have on the disk itself
         self.sync = os.fsync
         case.enterContext(mock.patch.object(os, "fsync", self.fsync))
+        requests = {"F_FULLFSYNC": self.FULL, "fcntl": self.fcntl} if mac else {}
+        case.enterContext(mock.patch.object(files, "fcntl", types.SimpleNamespace(**requests)))
+
+    def behind(self, handle):
+        """The recording that is open as `handle`, as a list of one or none."""
+        found = os.fstat(handle)
+        these = [path for path in self.recordings() if os.path.samestat(found, path.stat())]
+        if these and self.refuses is not None:
+            raise self.refuses
+        return these
 
     def fsync(self, handle):
-        found = os.fstat(handle)
-        for path in self.recordings():
-            if os.path.samestat(found, path.stat()):
-                if self.refuses is not None:
-                    raise self.refuses
-                self.written.append(path.name)
+        for path in self.behind(handle):
+            self.written.append(path.name)
+            if not self.mac:
                 self.has[path.name] = path.read_bytes()
         self.sync(handle)
+
+    def fcntl(self, handle, request):
+        assert request == self.FULL, request
+        for path in self.behind(handle):
+            self.through.append(path.name)
+            self.has[path.name] = path.read_bytes()
 
     def recordings(self):
         return [path for path in self.directory.iterdir() if ring.parse_name(path.name)]
@@ -133,14 +154,32 @@ class WhileItIsRecorded(recordings.Recording):
         self.assertEqual(states, ["running"] * 2)
 
 
+class WhileAMacRecords(recordings.Recording):
+    def test_what_is_recorded_is_handed_to_the_drive_and_not_waited_for(self):
+        """Every five seconds that would keep the drive at work, and take the longer the more
+        another program has written."""
+        disk = Disk(self, self.root, mac=True)
+
+        def goes_on():
+            self.moment += 5
+            for encoder in self.encoders:
+                encoder.write(b"more")
+
+        self.record(goes_on, goes_on, lambda: None)
+        self.assertEqual(set(disk.written), {one.path.name for one in self.encoders})
+        self.assertEqual(disk.through, [])
+
+
 class OnceTheServerHasIt(unittest.TestCase):
     """The server's word that it has a recording lets the ring drop its file. Until that has
     happened both have one, and the recorder sends a file again that has changed since."""
 
+    MAC = False
+
     def setUp(self):
         self.ring = self.enterContext(tempfile.TemporaryDirectory())
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()), "sent.json")
-        self.disk = Disk(self, self.ring)
+        self.disk = Disk(self, self.ring, self.MAC)
         self.server = recordings.Server()
         self.names = [ring.segment_name(ring.VIDEO, recordings.T0 + 300 * number)
                       for number in range(2)]
@@ -187,6 +226,19 @@ class OnceTheServerHasIt(unittest.TestCase):
         with mock.patch.object(files, "open", refused, create=True), \
                 mock.patch.object(files, "PATIENCE", 0):
             self.assertEqual(self.sends(), [(name, self.film) for name in self.names])
+
+
+class OnceTheServerHasItFromAMac(OnceTheServerHasIt):
+    MAC = True
+
+    def test_a_volume_without_that_request_is_written_out_as_far_as_it_goes(self):
+        """A network drive has none, for example."""
+        def refused(handle, request):
+            raise OSError(errno.ENOTSUP, "Operation not supported")
+
+        with mock.patch.object(files.fcntl, "fcntl", refused):
+            self.assertEqual(self.sends(), [(name, self.film) for name in self.names])
+        self.assertEqual(self.disk.written, self.names)
 
 
 if __name__ == "__main__":

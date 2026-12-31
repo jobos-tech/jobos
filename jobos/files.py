@@ -11,6 +11,11 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    import fcntl
+except ImportError:             # on Windows
+    fcntl = None
+
 WINDOWS = os.name == "nt"
 
 PATIENCE = 20
@@ -99,15 +104,25 @@ def _umask() -> int:
     return umask
 
 
-def write_out(path: Path | str) -> None:
+def write_out(path: Path | str, through: bool = False) -> None:
     """Have the system write a file to the disk as it is now.
 
     What a program has written is in the memory of the system at first, for half a minute and
     longer, and a loss of power takes it from there. Another program can have the file open and go
     on writing it. Raises `OSError` where the file is gone or the system does not do this.
+
+    A Mac hands the file to its drive, which can keep it in a memory of its own for a while. With
+    `through` the drive has to write that to the disk as well, which takes longer. The other systems
+    have it do so in any case.
     """
     # For writing, because Windows writes no other to the disk. Nothing is written to it here.
     with open(path, "r+b") as file:
+        if through and hasattr(fcntl, "F_FULLFSYNC"):
+            try:
+                fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
+                return
+            except OSError:
+                pass            # not every volume knows this request, or the disk fails
         os.fsync(file.fileno())
 
 

@@ -257,10 +257,11 @@ class Uploader:
         that moment still arrives."""
         path = self.ring_dir / segment.name
         # A loss of power leaves this file as the disk has it, and the server has it whole by then.
-        # A shorter one would count as changed and be sent into the place of the whole one. One
-        # that the system does not write out is sent all the same.
+        # A shorter one would count as changed and be sent into the place of the whole one. So this
+        # waits for the drive of a Mac as well. One that the system does not write out is sent all
+        # the same.
         with contextlib.suppress(OSError):
-            files.patiently(files.write_out, path)
+            files.patiently(files.write_out, path, True)
         try:
             with _reading(path):
                 before = os.stat(path)
