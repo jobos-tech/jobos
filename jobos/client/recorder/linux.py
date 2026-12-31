@@ -1241,9 +1241,9 @@ class Capture:
             self.holder is not None and self.holder.poll() is not None)
 
     def _feeder_saw_a_lock(self) -> bool:
-        """Whether a feeder of the screen has ended with that word, and it is not known yet that the
-        lock is over. At a change of files that can be the feeder of another film than the one that
-        runs (`supervisor.Lookout`)."""
+        """Whether a feeder of the screen has said that word, and it is not known yet that the lock is
+        over. At a change of files that can be the feeder of another film than the one that runs
+        (`supervisor.Lookout`)."""
         return shared.LOCKED in self.video.lookout.heard()
 
     def _covered(self) -> bool:
@@ -2631,15 +2631,19 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
     output, each new one, and the last one again once a second; or those of its main screen alone,
     where `main` is `wanted`. In the place of those in which a window can be seen that is left out,
     a plain one is written; `directory` has the list. `form` is one of `FORMS`. Returns the exit
-    code, `shared.LOCKED` once the screen has been locked."""
+    code, `shared.LOCKED` once the screen has been locked.
+
+    The recorder goes by that word alone, so it has to come at once, whatever this program waits
+    for: the encoder takes no more pictures while the disk does not take its film, and the files of
+    the judge are on that disk as well. So a thread looks for the lock too, from before the first
+    file until the last one is written, and whoever sees it says so before anything else
+    (`shared.tell`)."""
     try:
         display = front_x11.Display()
         part, there = recorded_part(display, wanted), every_monitor(display)
     except OSError as exc:
         print(f"X11 feeder: {exc}", file=sys.stderr)
         return NO_PICTURE
-    with contextlib.suppress(OSError):
-        files.write_json(Path(directory, SCREENS), screens.told(there, wanted))
 
     def same_screen():
         try:
@@ -2652,20 +2656,40 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             return display.locked()
         except OSError:
             return False        # as above, which ends the feeder
+    over = threading.Event()
+    watch = threading.Thread(target=shared.Ending(is_locked, shared.tell).watch, args=(over,),
+                             daemon=True)
+    watch.start()
+    with contextlib.suppress(OSError):
+        files.write_json(Path(directory, SCREENS), screens.told(there, wanted))
     width, height = (side & ~1 for side in part[2:])
     (letters, each, _filters), own = FORMS[form], form == "bgr0"
     out = shared.Dated(sys.stdout.buffer, width, height, letters, float(fps), awake)
     judge = front.Judge(display.look, [part], Path(directory), awake,
                         gone_seconds=front_x11.GONE_SECONDS, idle=display.idle)
     try:
-        return shared.feed_screen(
+        code = shared.feed_screen(
             grab_command(ffmpeg, form, *part[2:], fps, part[:2], copies=own and display.bgr0),
             int(width * height * each), out, same_screen=same_screen, clock=awake, judge=judge,
             plain=front.plain(width, height, bgr0=own), steady=True,
-            until=shared.film_ends(os.environ), ended=shared.Ending(is_locked).look)
+            until=shared.film_ends(os.environ), ended=shared.Ending(is_locked, shared.tell).look)
+        if code == shared.LOCKED:
+            # The recorder ends the encoder now. That waits for the end of its input, and the judge
+            # below for the disk.
+            let_go_of_the_pipe()
+        return code
     finally:
         judge.close()
+        over.set()
+        watch.join(5)
         display.close()
+
+
+def let_go_of_the_pipe() -> None:
+    """Close the pipe to ffmpeg, for which the film is over then. What is still in the buffer goes
+    nowhere. Python would try to write that once more as the program ends, complain about the closed
+    pipe in the recorder's log and put a status of its own in the place of the exit code."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def terminated(*_signal) -> None:
@@ -2699,9 +2723,7 @@ def main(module: str, programs: dict, in_order=()) -> int:
         sys.stdout.flush()
     except BrokenPipeError:
         # ffmpeg ended before its feeder, and what it did not take is still in the buffer.
-        # Python would try to write that once more as the program ends, complain about the
-        # closed pipe in the recorder's log and put a status of its own in the place of `code`.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        let_go_of_the_pipe()
     return code
 
 

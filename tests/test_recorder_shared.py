@@ -25,7 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.client.recorder import shared, supervisor
+from jobos.client.recorder import helper_environment, shared, supervisor
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -1061,6 +1061,76 @@ class Screen(unittest.TestCase):
         for held_up, slept in ((0, 8), (0, 3600), (8, 8), (61, 0)):
             with self.subTest(held_up=held_up, slept=slept):
                 self.assertEqual(self.written(held_up, slept), 3)
+
+
+class AWordBeforeTheEnd(unittest.TestCase):
+    """With which code a feeder is about to end, while it still runs."""
+
+    def ending(self):
+        """A look that finds nothing, a lock, a pause, and what each of them has said."""
+        with tempfile.NamedTemporaryFile() as flag:
+            for locked, paused, code in ((False, False, 0), (True, False, shared.LOCKED),
+                                         (False, True, shared.PAUSED)):
+                told = []
+                with mock.patch.dict(os.environ, {shared.PAUSE_FLAG: flag.name} if paused else {}):
+                    yield shared.Ending(lambda: locked, told.append), code, told
+
+    def test_whoever_looks_says_it(self):
+        for ending, code, told in self.ending():
+            with self.subTest(code=code):
+                self.assertEqual((ending.look(), told), (code, [code] if code else []))
+
+    def test_a_thread_that_watches_says_it_once(self):
+        with mock.patch.object(shared, "ASK_SECONDS", 0.0):
+            for ending, code, told in self.ending():
+                if code:
+                    with self.subTest(code=code):
+                        ending.watch(threading.Event())
+                        self.assertEqual(told, [code])
+
+    def child(self, does):
+        """A program that has done this. It ends with 4 once its input is closed."""
+        child = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import pathlib, sys, threading\n"
+             "from jobos.client.recorder import shared\n"
+             f"{does}\nprint(flush=True)\nsys.stdin.read()\nsys.exit(4)"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            env=helper_environment(dict(os.environ)))
+        for end in (child.wait, child.stdout.close, child.stdin.close):
+            self.addCleanup(end)
+        self.assertEqual(child.stdout.readline(), b"\n")
+        return child
+
+    @unittest.skipUnless(sys.platform == "linux", "a feeder says it so on Linux alone")
+    def test_the_name_of_the_process_says_it_until_the_exit_code_does(self):
+        for code in (shared.LOCKED, shared.PAUSED):
+            with self.subTest(code=code):
+                child = self.child(f"one = threading.Thread(target=shared.tell, args=({code},))\n"
+                                   "one.start()\none.join()")
+                self.assertEqual((shared.said(child), child.poll()), (code, None))
+                # The number of a program that has ended can be that of another one by now.
+                for ended in (0, 3):
+                    other = mock.Mock(pid=child.pid, **{"poll.return_value": ended})
+                    self.assertEqual(shared.said(other), ended)
+                with mock.patch.object(shared.sys, "platform", "darwin"):
+                    self.assertIsNone(shared.said(child))
+                child.stdin.close()
+                child.wait(60)
+                self.assertEqual(shared.said(child), 4)
+
+    @unittest.skipUnless(sys.platform == "linux", "a feeder says it so on Linux alone")
+    def test_any_other_name_says_nothing(self):
+        for name in (b"jobos-locked2", b"a-jobos-locked", b"jobos-lock", b"\xff\xfe", b""):
+            with self.subTest(name=name):
+                child = self.child(f"pathlib.Path('/proc/self/comm').write_bytes({name!r})")
+                self.assertIsNone(shared.said(child))
+
+    def test_without_a_name_the_exit_code_says_it(self):
+        for code in (None, 0, shared.LOCKED):
+            nobody = mock.Mock(pid=2 ** 22 + 7, **{"poll.return_value": code})
+            self.assertEqual(shared.said(nobody), code)
+        with mock.patch.object(shared.Path, "write_bytes", side_effect=PermissionError):
+            shared.tell(shared.LOCKED)
 
 
 class TheLog(unittest.TestCase):

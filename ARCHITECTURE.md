@@ -1170,7 +1170,9 @@ Between two passes the supervisor asks the capture module four times a second wh
 happened for which the next pass is to come at once (`changed`). A lock and an unlock are such a
 thing. Windows and macOS tell them to the recorder in one call. On X11 the feeder tells of the lock:
 it asks before each picture whether one of the programs that lock the screen has its window on the
-display (`front_x11.LOCKERS`), and ends with `shared.LOCKED`. logind has word of the lock of
+display (`front_x11.LOCKERS`), and ends with `shared.LOCKED`. It says so by the name of its process
+before it ends (`shared.tell`), because Linux hands over an exit code only once no thread of the
+process waits for the disk, and on a busy one that takes seconds. logind has word of the lock of
 light-locker one to two seconds later, and of that of xfce4-screensaver never. Until the lock is
 over the program `locked` asks the display twice a second, because the recorder itself waits for no
 X server. GNOME ends the share at a lock, and on Plasma the holder does.

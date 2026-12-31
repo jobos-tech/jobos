@@ -113,6 +113,37 @@ class Judged(Case):
             with self.assertRaises(OSError):
                 judge.look()        # its connection to the X server is closed
 
+    def test_at_a_lock_the_encoder_does_not_wait_for_the_files(self):
+        """At any other end it closes its film once the exit code is there, by which the recorder
+        goes then."""
+        close = front.Judge.close
+        for code in (0, shared.NO_PICTURE, shared.LOCKED):
+            done = []
+
+            def files_are_written(judge):
+                close(judge)
+                done.append("files")
+            with self.subTest(code=code), \
+                    mock.patch.object(shared, "feed_screen", return_value=code), \
+                    mock.patch.object(front.Judge, "close", files_are_written), \
+                    mock.patch.object(linux, "let_go_of_the_pipe", lambda: done.append("pipe")):
+                self.assertEqual(self.screen(), code)
+                self.assertEqual(done, ["pipe", "files"] if code == shared.LOCKED else ["files"])
+
+    def test_a_lock_is_said_also_while_the_last_files_are_written(self):
+        """The film is over for another reason by then."""
+        close, told = front.Judge.close, []
+
+        def files_are_written(judge):
+            close(judge)
+            self.server.add("light-locker", "Light-locker", popup=True)
+            self.assertTrue(until(lambda: told))
+        with mock.patch.object(shared, "feed_screen", return_value=0), \
+                mock.patch.object(shared, "tell", told.append), \
+                mock.patch.object(front.Judge, "close", files_are_written):
+            self.assertEqual(self.screen(), 0)
+        self.assertEqual(told, [shared.LOCKED])
+
     def test_the_feeder_knows_when_its_film_is_over(self):
         with mock.patch.dict(os.environ, {shared.FILM_ENDS: "1009.0"}), \
                 mock.patch.object(shared, "feed_screen", return_value=0) as feeds:

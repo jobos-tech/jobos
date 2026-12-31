@@ -1852,6 +1852,16 @@ class Stopping(unittest.TestCase):
             self.assertEqual(child.mock_calls[-2:],
                              [mock.call.kill(), mock.call.wait(timeout=3)])
 
+    def test_a_feeder_that_has_said_that_it_ends_is_left_to_finish_its_files(self):
+        """Nobody waits for it either."""
+        encoder, feeder = self.process(4), self.process()
+        with mock.patch.object(shared, "said", lambda program: (
+                shared.LOCKED if program is feeder else program.poll())):
+            self.assertEqual(self.stop(encoder, feeder), 4)
+        encoder.send_signal.assert_called_once_with(signal.SIGINT)
+        feeder.send_signal.assert_not_called()
+        feeder.kill.assert_not_called()
+
     def test_an_encoder_has_its_five_seconds_also_where_the_computer_sleeps_meanwhile(self):
         """It goes on with the end of its file when the computer has woken. A screen that locks
         right before the computer sleeps has the encoders ended at that moment."""

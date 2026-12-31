@@ -915,7 +915,8 @@ class Lookout:
     it for a lock or for a pause. At a change of files it can be the feeder of the file before that
     says it, or that of the next one, and a writer can have let go of it by then. So every feeder is
     known here from its start to its end. Where one has said so, the question is asked anew, however
-    young the last answer is, and nothing is started before that (`Writer.stopped`)."""
+    young the last answer is, and nothing is started before that (`Writer.stopped`). On an X display
+    a feeder says the word before it ends (`shared.tell`), and it counts from then on."""
 
     def __init__(self, ask: Callable[[], bool] = lambda: False,
                  end: Callable[[], None] = lambda: None) -> None:
@@ -948,15 +949,14 @@ class Lookout:
         """The words with which feeders have ended and on which nobody has acted so far:
         `shared.LOCKED` for a lock and `shared.PAUSED` for a pause. Whatever a feeder has said, it
         is not kept once it has ended."""
-        codes = [(feeder, feeder.poll()) for feeder in self.feeders]
+        codes = [(feeder, shared.said(feeder)) for feeder in self.feeders]
         self.feeders = [feeder for feeder, code in codes if code is None]
         self.words |= {code for _feeder, code in codes} & {shared.LOCKED, shared.PAUSED}
         return self.words
 
     def forget(self) -> None:
-        """What the feeders have said is over, for whoever knows it from elsewhere. None of them runs
-        any more, but for one that was told to end and could not yet. Its word would come too
-        late."""
+        """What the feeders have said is over, for whoever knows it from elsewhere. One that was told
+        to end can still run, or one that finishes its files. Its word would come too late."""
         self.feeders, self.words = [], set()
 
 
@@ -1291,7 +1291,7 @@ class Writer:
     def _tell(cls, encoders, feeders) -> None:
         """Tell these programs to end, each in its own way (`_stop_pair`) and once."""
         for process in feeders if WINDOWS else (*encoders, *feeders):
-            if process is None or process in cls.told or process.poll() is not None:
+            if process is None or process in cls.told or shared.said(process) is not None:
                 continue
             cls.told.add(process)
             try:
@@ -1315,6 +1315,10 @@ class Writer:
         Windows has no signal that ffmpeg would take so: there only the feeder is ended, and the
         encoder writes the trailer when its input ends with it.
 
+        A feeder that has said that it is about to end (`shared.tell`) counts as one that has ended.
+        It finishes its files, which can take longer than all of that on a busy disk, and a signal
+        would leave one half written.
+
         The five seconds are counted in waits and read from no clock. A computer can go to
         sleep while an encoder ends, for one because its screen locks right before, which ends
         the encoders. No program runs then, and the wall clock goes on: on waking the five
@@ -1328,11 +1332,11 @@ class Writer:
         for process in (*encoders, *feeders):
             if process is None:
                 continue
-            while process.poll() is None and waits > 0:
+            while shared.said(process) is None and waits > 0:
                 time.sleep(STOP_LOOK)
                 waits -= 1
                 meanwhile()
-            if process.poll() is None:
+            if shared.said(process) is None:
                 try:
                     process.kill()
                     process.wait(timeout=3)

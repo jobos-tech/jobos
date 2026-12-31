@@ -53,11 +53,15 @@ LOCKED, PAUSED = 9, 10
 because recording has been paused. The recorder begins nothing behind such a word before it has
 asked again (`supervisor.Lookout`)."""
 
+NAMES = {LOCKED: b"jobos-locked", PAUSED: b"jobos-paused"}
+"""The names by which a feeder on Linux says such a word before it has ended (`tell`). The system
+keeps no more than 15 characters of a name."""
+
 PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
 """The variable that tells a feeder where the flag of a pause is."""
 
 ASK_SECONDS = 0.5
-"""How often the feeder of the sound asks whether it has to end (`Ending`)."""
+"""How often a feeder asks whether it has to end while its loop can be waiting (`Ending.watch`)."""
 
 SLEPT_SECONDS = 5.0
 """A feeder ends where the computer has slept for longer than this from one round of its loop to the
@@ -531,10 +535,14 @@ class Ending:
     `locked` says whether the screen is locked. Where the flag of a pause is, the environment says
     (`PAUSE_FLAG`), and without that word only `locked` is asked. Every flag counts, also that of a
     deletion and one whose time is over: the recorder judges what it says, and removes such a one
-    before it starts a feeder. Here the flag is not opened, because it has just been written too."""
+    before it starts a feeder. Here the flag is not opened, because it has just been written too.
 
-    def __init__(self, locked) -> None:
+    `tell` is called with the exit code as soon as a look has found one. That is for a system on
+    which the recorder learns of the lock from this feeder alone."""
+
+    def __init__(self, locked, tell: Callable[[int], None] = lambda code: None) -> None:
         self.locked, self.pause = locked, os.environ.get(PAUSE_FLAG)
+        self.tell = tell
         self.code = 0           # the exit code of the feeder, once it has to end
 
     def look(self) -> int:
@@ -544,15 +552,49 @@ class Ending:
         started it."""
         self.code = (LOCKED if self.locked() else
                      PAUSED if self.pause and os.path.exists(self.pause) else 0)
+        if self.code:
+            self.tell(self.code)
         return self.code
 
     def watch(self, over: threading.Event) -> None:
         """Ask again and again, until the feeder has to end or `over` is set. That is for a thread
         of the sound's feeder, whose loop waits for nothing while it reads the devices
-        (`interleave`)."""
+        (`interleave`), and for one of a feeder of the screen that has to `tell` while its loop
+        waits for the encoder or for a file."""
         while not over.wait(ASK_SECONDS):
             if self.look():
                 return
+
+
+def tell(code: int) -> None:
+    """Say with which code of `NAMES` this feeder is about to end, so that the recorder knows it
+    before that (`said`).
+
+    A feeder finishes its files first, and it can be waiting for the encoder, which has a file too.
+    Either takes seconds on a disk that another program keeps busy. An exit code cannot be on time
+    then, however the feeder ends: Linux hands it over once the last thread of the process is out of
+    its call to the disk. The name of the process is on no disk, and nothing is left of it that
+    somebody would have to remove."""
+    try:
+        Path("/proc/self/comm").write_bytes(NAMES[code])
+    except OSError:
+        pass            # The exit code says it later.
+
+
+def said(program: subprocess.Popen) -> int | None:
+    """The exit code of a program that the recorder has started, or the one with which a feeder has
+    said that it is about to end (`tell`). None while the program goes on.
+
+    Only a program whose end the recorder has not seen yet is asked for its name. Until then the
+    system gives its number to no other one. A name that is none of `NAMES` says nothing."""
+    code = program.poll()
+    if code is None and sys.platform == "linux":
+        try:
+            name = Path(f"/proc/{program.pid}/comm").read_bytes()
+        except OSError:
+            return None
+        return next((code for code, one in NAMES.items() if name == one + b"\n"), None)
+    return code
 
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,

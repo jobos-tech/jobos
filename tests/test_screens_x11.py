@@ -128,16 +128,21 @@ class Feeder(Case):
         self.assertIs(self.feeds(meanwhile=shorter)[3], False)
 
     def test_the_feeder_is_told_when_the_display_is_locked(self):
-        said = []
+        """And the recorder is told at the same moment."""
+        said, told = [], []
 
         def feed_screen(_command, _size, _out, ended, **_options):
             said.append(ended())
+            self.assertEqual(told, [])
             self.server.add("light-locker", "Light-locker", popup=True)
             said.append(ended())
+            self.assertEqual(set(told), {shared.LOCKED})
             self.server.close()
             said.append(ended())        # `same_screen` ends the feeder then
             return shared.LOCKED
         with mock.patch.object(shared, "feed_screen", feed_screen), \
+                mock.patch.object(shared, "tell", told.append), \
+                mock.patch.object(linux, "let_go_of_the_pipe"), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock()):
             self.assertEqual(linux.screen(str(self.front), "ffmpeg", "bgr0", "10"), shared.LOCKED)
         self.assertEqual(said, [0, shared.LOCKED, 0])
