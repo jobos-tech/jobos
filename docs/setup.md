@@ -8,6 +8,7 @@ that. It also says how one server takes the recordings of several computers.
 
 - [The same by hand](#the-same-by-hand)
 - [KDE Plasma](#kde-plasma)
+- [Headphones over Bluetooth](#headphones-over-bluetooth)
 - [Starting at login](#starting-at-login)
 - [What reads the words](#what-reads-the-words)
   - [A JobOS that uv did not install](#a-jobos-that-uv-did-not-install)
@@ -380,6 +381,21 @@ kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key WhenScreenSharing
 Plasma reads the rule when a share opens. So a change counts after `jobos client pause` and `jobos
 client resume`, or from your next login. While the rule is on and JobOS records, `jobos client
 status` says so. `jobos uninstall` switches it on again where JobOS had switched it off.
+
+## Headphones over Bluetooth
+
+Such headphones play music well, or they are a headset with a microphone, and never both at once.
+The system changes over to the headset as soon as a program opens their microphone, and everything
+sounds as on a telephone until the last program has closed it. JobOS listens to the default
+microphone for as long as it records. So if that is the one of your headphones, music and videos
+sound poor all day on Windows, on a Mac and on Ubuntu 26.04.
+
+Choose the computer's own microphone as the default input in the sound settings of the system, and
+the sound is good again. In the program you call with, you can still choose the microphone of the
+headphones. JobOS then records your voice with the computer's microphone.
+
+This is what Microsoft, Apple and the source code of Ubuntu's sound service say. It was not tried
+with real headphones.
 
 ## Starting at login
 
