@@ -1,5 +1,6 @@
 """`jobos update` on Windows: a window of its own asks uv, once nothing of JobOS runs any more."""
 
+import contextlib
 import inspect
 import os
 import re
@@ -286,6 +287,21 @@ class Update(Computer):
         self.assertEqual((self.events, self.journal()), ([], None))
         self.assertEqual(self.roles, {"server": "entry", "client": "entry"})
 
+    def test_a_window_that_takes_long_to_begin_is_waited_for_with_a_word(self):
+        waits = []
+
+        @contextlib.contextmanager
+        def waiting(say, sentence, seconds):
+            waits.append((sentence, seconds, self.clock.at))
+            yield
+            waits.append(self.clock.at)
+
+        with mock.patch.object(autostart, "still_waiting", waiting):
+            self.run_with(Window(self, begins=3))
+        self.assertEqual(waits[0], ("Still waiting for the window in which it goes on",
+                                    update.BEGIN_SECONDS, 0))
+        self.assertGreater(waits[1], 0, "the window had not begun by then")
+
     def test_a_window_that_does_not_open_leaves_every_role_running(self):
         refused = OSError(1260, "This program is blocked by group policy")
         self.assert_nothing_was_ended(self.run_with(refused),
@@ -508,12 +524,19 @@ class Lines(unittest.TestCase):
         timer = threading.Timer(1, meanwhile)
         timer.start()
         self.addCleanup(timer.join)
-        done = subprocess.run([scripts.POWERSHELL, "-NoProfile", "-Command", lines], input=b"\n",
-                              env=env, cwd=self.tmp, capture_output=True, timeout=120)
+        with open(self.tmp / "printed.txt", "wb") as printed:
+            done = subprocess.run([scripts.POWERSHELL, "-NoProfile", "-Command", lines],
+                                  input=b"\n", env=env, cwd=self.tmp, stdout=printed,
+                                  stderr=subprocess.PIPE, timeout=120)
         timer.join()
         self.err = done.stderr.decode(errors="replace")
         noted = self.notes.read_text(encoding="utf-8").splitlines() if self.notes.exists() else []
-        return done.stdout.decode(errors="replace").replace("\r\n", "\n"), noted
+        return self.printed(), noted
+
+    def printed(self):
+        """What the window shows by now."""
+        said = (self.tmp / "printed.txt").read_bytes().decode(errors="replace")
+        return said.replace("\r\n", "\n")
 
     def holding(self):
         """For each call of a stand-in whether the window held its mark."""
@@ -542,6 +565,33 @@ class Lines(unittest.TestCase):
 
         _, asked = self.run_lines(waits_for=[command.pid, 99999999], meanwhile=ends)
         self.assertEqual((noted, asked), ([True, False], [ASKED, FINISHED]))
+
+    def test_a_command_that_takes_long_to_end_is_said_to_be_waited_for(self):
+        """Once, after some seconds, and with the longest time that it can take."""
+        command = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        says = ("\nStill waiting for the command that has opened this window to end the programs "
+                "of JobOS. This takes 2 minutes at the most.\n")
+
+        def ends():
+            until = time.monotonic() + 30
+            while says not in self.printed() and time.monotonic() < until:
+                time.sleep(0.05)
+            time.sleep(2.5)     # in which it could be said again
+            command.communicate(b"\n")
+
+        with mock.patch.object(autostart, "STILL_SECONDS", 1):
+            out, noted = self.run_lines(waits_for=[command.pid, 99999999], meanwhile=ends)
+        self.assertEqual((noted, self.err, out.count(says)), ([ASKED, FINISHED], "", 1), out)
+        out, _ = self.run_lines()
+        self.assertNotIn("Still waiting", out)
+
+    def test_what_goes_on_in_the_directory_of_the_tool_is_said_to_be_waited_for(self):
+        self.program_of_the_tool()
+        with mock.patch.object(autostart, "STILL_SECONDS", 1):
+            out, noted = self.run_lines(seconds=3)
+        self.assertEqual((noted, out.count(
+            "\nStill waiting for what runs from the directory of JobOS to end. This takes a minute "
+            "at the most.\n")), ([FINISHED], 1), out)
 
     def test_the_mark_is_held_while_uv_works_and_never_while_jobos_is_asked(self):
         """The installed JobOS would take the window for one that it must not disturb. The person

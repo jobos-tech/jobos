@@ -2933,7 +2933,10 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         _take_entries_out(plan, report, terminal)
         if has_left and not still:
             # An agent can take minutes, in which somebody can have started a role again.
-            still = _end_roles(plan, report, terminal)
+            with autostart.still_waiting(
+                    terminal.say, "Still looking whether something of JobOS was started again",
+                    len(_roles()) * ASK_SECONDS):
+                still = _end_roles(plan, report, terminal)
         if has_left and not still:
             terminal.say("Removing the files.")
             if _remove_files(plan, delete, report):
@@ -3515,6 +3518,15 @@ def _end_roles(plan: Plan, report: Report, terminal: Terminal,
     return {role for role in roles or _roles() if not _end(role, plan, report, terminal)}
 
 
+def _longest(role: str) -> int:
+    """For how many seconds at the most `_end` waits for a role: for its entry to end it, for
+    `_stop`, and for the three looks that follow. PowerShell can take `ASK_SECONDS` for each of
+    these on Windows, and on the other systems they take no time."""
+    stop = {"server": running, "icon": icon}.get(role, client_cli).STOP_SECONDS
+    looks = 3 * ASK_SECONDS if autostart._system() == "win32" else 0
+    return autostart.longest_stop(role) + stop + GONE_SECONDS + looks
+
+
 def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
     """End one role and look for it again. Returns whether nothing of it is left: what was asked to
     end it can fail and the role be gone, and it can go well and the role still be there. A role of
@@ -3541,20 +3553,22 @@ def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
     if entry or ran is not False:
         terminal.say(f"Removing what starts the {noun} at login." if ran is False else
                      f"Ending the {noun}.")
-    if entry:
-        try:
-            if role == "client" and not plan.ring.whole:
-                autostart._way(role).remove()       # without a look at the ring for its words
-            else:
-                autostart.off(role)
-        except (autostart.Unsupported, autostart.Failed, OSError) as error:
-            why.append(_why(error))
-    if _running(role, plan)[0] is not False:
-        why += _stop(role, plan.dirs, plan.ring)
-        until = time.monotonic() + GONE_SECONDS
-        while _running(role, plan)[0] is not False and time.monotonic() < until:
-            time.sleep(0.25)
-    (runs, pid), (still, stays) = _running(role, plan), _at_login(role, plan.dirs)
+    with contextlib.nullcontext() if ran is False else autostart.still_waiting(
+            terminal.say, f"Still waiting for the {noun} to end", _longest(role)):
+        if entry:
+            try:
+                if role == "client" and not plan.ring.whole:
+                    autostart._way(role).remove()       # without a look at the ring for its words
+                else:
+                    autostart.off(role)
+            except (autostart.Unsupported, autostart.Failed, OSError) as error:
+                why.append(_why(error))
+        if _running(role, plan)[0] is not False:
+            why += _stop(role, plan.dirs, plan.ring)
+            until = time.monotonic() + GONE_SECONDS
+            while _running(role, plan)[0] is not False and time.monotonic() < until:
+                time.sleep(0.25)
+        (runs, pid), (still, stays) = _running(role, plan), _at_login(role, plan.dirs)
     before = "\n".join(report.removed)
     ended = bool(ran) and f"The {noun} has ended" not in before
     has_ended = [] if ran is False or runs is not False else [

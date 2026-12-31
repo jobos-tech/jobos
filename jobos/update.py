@@ -669,6 +669,15 @@ def _end(way) -> None:
         way.stop()
 
 
+def _longest(role: str) -> int:
+    """For how many seconds at the most the end of a role is waited for."""
+    return autostart.longest_stop(role) + autostart.STARTED_SECONDS
+
+
+def _say(line: str) -> None:
+    print(line, flush=True)
+
+
 def _start(way, others: bool = False) -> None:
     """Have an entry that is there start its role. One that is switched off stays so, and one of
     another JobOS, as `others` says, stays as that one has written it."""
@@ -1046,8 +1055,11 @@ class _Finish:
             ends = {**self.journal["ends"], role: _now()}
             _write_journal(self.dirs, {**self.journal, "ends": ends})
             self.journal["ends"] = ends
-            _end(autostart._way(role))
-            if not _gone(role):
+            with autostart.still_waiting(
+                    _say, f"Still waiting for the {_NOUN[role]} to end", _longest(role)):
+                _end(autostart._way(role))
+                gone = _gone(role)
+            if not gone:
                 raise autostart.Failed("it was told to end, and still runs")
 
     def copy_records(self) -> str | None:
@@ -1523,6 +1535,13 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
     what, again = (("What reads the words is put beside JobOS", Beside.AGAIN) if beside else
                    ("JobOS is brought up to date", _again_with(copy)))
     failed = ("uv did not put it beside JobOS" if beside else "uv did not bring JobOS up to date")
+    # What each of the two waits says once it has taken some seconds. A look at what runs takes time
+    # of its own beside the second between two of them.
+    ends = autostart.at_the_most(
+        "Still waiting for the command that has opened this window to end the programs of JobOS",
+        sum(map(_longest, _NOUN)))
+    leaves = autostart.at_the_most(
+        "Still waiting for what runs from the directory of JobOS to end", 2 * seconds)
     then = (f"""
 if ($done) {{
     & {quoted(python)} -P -m jobos {' '.join(map(quoted, beside.then))}
@@ -1531,7 +1550,13 @@ if ($done) {{
 Write-Host '{what} in this window. Leave it open until it asks for Enter.'
 $done = $false
 $whole = $true
-Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
+$command = @(Get-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue)
+$second = 0
+while ($command | Where-Object {{ -not $_.HasExited }}) {{
+    if ($second -eq {autostart.STILL_SECONDS}) {{ Write-Host '{ends}' }}
+    Start-Sleep -Seconds 1
+    $second++
+}}
 foreach ($time in 0..{AGAIN_TIMES}) {{
     if ($time) {{
         {holds}
@@ -1542,6 +1567,7 @@ foreach ($time in 0..{AGAIN_TIMES}) {{
         $left = @(Get-Process | Where-Object {{
             $_.Path -and $_.Path.StartsWith({under}, 'OrdinalIgnoreCase') }})
         if (-not $left) {{ break }}
+        if ($second -eq {autostart.STILL_SECONDS}) {{ Write-Host '{leaves}' }}
         Start-Sleep -Seconds 1
     }}
     if ($left) {{ break }}
@@ -1653,7 +1679,10 @@ def _hand_over(dirs: paths.Dirs, found: Found, journal: dict, fetched: bool,
     except OSError as error:
         return f": {_refused(error)}.", 1
     try:
-        if not _has_begun(window, mark):
+        with autostart.still_waiting(_say, "Still waiting for the window in which it goes on",
+                                     BEGIN_SECONDS):
+            begun = _has_begun(window, mark)
+        if not begun:
             window.kill()
             return ".", 1
         update = _Finish(dirs, found)

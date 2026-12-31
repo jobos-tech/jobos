@@ -115,13 +115,16 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import math
 import os
 import plistlib
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from typing import Callable, Iterator
 
 from jobos import files, logfile, paths, programs
 
@@ -142,6 +145,9 @@ TOOL_SECONDS = 120
 
 POLL_SECONDS = 0.5
 """How often a role that was told to end, or one that was started, is looked at again."""
+
+STILL_SECONDS = 10
+"""After how many seconds somebody who waits is told that the command does too (`still_waiting`)."""
 
 STARTED_SECONDS = 5
 """For how long `on` looks for a role that it has started, before it asks the system whether
@@ -373,6 +379,44 @@ def roles() -> tuple[str, ...]:
     from jobos.client import icon
 
     return (*ROLES, "icon") if icon.has_face() else ROLES
+
+
+def longest_stop(role: str) -> int:
+    """For how many seconds at the most an entry waits for its role to end. systemd and launchd end
+    it by force after `STOP_SECONDS`, and on Windows it is left to run then."""
+    if _system() != "win32":
+        return STOP_SECONDS + 10
+    from jobos.client import cli, icon
+    from jobos.server import running
+
+    return {"server": running, "icon": icon}.get(role, cli).STOP_SECONDS
+
+
+def at_the_most(sentence: str, seconds: float) -> str:
+    """`sentence`, which says what a person waits for and has no period, and for how long that can
+    be."""
+    minutes = max(1, math.ceil(seconds / 60))
+    return (f"{sentence}. This takes {'a minute' if minutes == 1 else f'{minutes} minutes'} at the "
+            "most.")
+
+
+@contextlib.contextmanager
+def still_waiting(say: Callable[[str], object], sentence: str, seconds: float) -> Iterator[None]:
+    """Have `say` print once that something still waits (`at_the_most`), where what is done here
+    takes longer than `STILL_SECONDS`. Whoever reads nothing for a minute takes the command for one
+    that hangs. After the end of this nothing is printed any more."""
+    def tells() -> None:
+        with contextlib.suppress(OSError, ValueError):      # the terminal is gone
+            say(at_the_most(sentence, seconds))
+
+    timer = threading.Timer(STILL_SECONDS, tells)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        timer.join()
 
 
 def told(role: str) -> dict:
