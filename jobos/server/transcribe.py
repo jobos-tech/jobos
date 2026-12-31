@@ -208,8 +208,8 @@ NOTHING = "Nothing was said that the recognizer made out."
 """What stands where a transcript has no turn."""
 
 NO_WORDS_YET = "No words of this meeting are there yet."
-"""The same for a meeting that may still be going on: somebody can be talking since its first
-minute, and the words come some minutes later."""
+"""The same while more of a meeting's sound is to be listened to. Somebody can have talked since its
+first minute."""
 
 
 def lines(document: dict, by: clock.Clock) -> list[str]:

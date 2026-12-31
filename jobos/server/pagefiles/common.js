@@ -51,7 +51,6 @@ export const SAYS = {
   how: "To see the screen, click a bar or use the arrow keys on it. Drag over it for a stretch.",
   heard: "A moment within a meeting shows here what was said in it.",
   unsaid: "Nothing was said in this meeting that the recognizer made out.",
-  no_words: "No words of this meeting are there yet.",
   nothing_read: "Nothing is read for this job yet: no reader has delivered its chats. To switch " +
     "one on, run jobos client reader on --name NAME on the computer that is recorded, with the " +
     "name that your chats show for you, and --name again with the one that colleagues call you by.",

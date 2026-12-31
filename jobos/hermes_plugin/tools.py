@@ -1376,17 +1376,16 @@ def _until(meeting: dict, missing: list[dict], has_words: bool, clock: Clock) ->
     ended (`hung_up`), the agent is told that: it would write into a record that the call goes on.
     `missing` has the stretches without words, and `has_words` is whether there is one at all."""
     upto = clock.written(minute(meeting["said_until"]), "%H:%M")
-    words = f"These are its words up to {upto}"
-    waits = f"{words}, and more of its sound waits to be made into words."
+    words, sound, later = f"These are its words up to {upto}", "its sound", ""
+    if not has_words:
+        words, sound = f"Its sound was listened to up to {upto}", "it"
+        later = ", and later words come some minutes after they were said"
+    waits = f"{words}, and more of {sound} waits to be made into words."
     if not meeting.get("so_far"):
         return waits
-    if not has_words:
-        words = f"Its sound was listened to up to {upto}"
-        waits = f"{words}, and more of it waits to be made into words."
-        words += ", and later words come some minutes after they were said"
     ended = meeting.get("hung_up")
     if ended is None:
-        return f"This meeting may still be going on. {words}."
+        return f"This meeting may still be going on. {words}{later}."
     told = f"The last call of this meeting ended at {clock.written(minute(ended), '%H:%M')}"
     return ((f"{told}, and no more words of it are to come." if _is_told_whole(meeting, missing)
              else f"{told}. {waits}")
@@ -1462,9 +1461,9 @@ def transcript(settings: dict, args: dict) -> dict:
                 f"record has a part for each of them. {note}")
     if so_far:
         told = _until(meeting, missing, bool(found["turns"]), clock)
-        if found["turns"] or not meeting.get("so_far") or _is_told_whole(meeting, missing):
+        if found["turns"] or _is_told_whole(meeting, missing):
             note = f"{told} {note}"
-        else:       # somebody can be talking since the first minute
+        else:       # somebody can have talked since the first minute
             note = f"No words of this meeting are there yet. {told}"
     lost = [hole for hole in missing if hole["reason"] != BEING_MADE]
     if lost:

@@ -206,7 +206,7 @@ def _transcript(args: argparse.Namespace) -> int:
     said, last = _lines(document, by), _until(meeting, document, by)
     whose = by.said() if said or last else ""       # else there is no time to say it of
     if not document["turns"]:
-        said.append(transcribe.NO_WORDS_YET if meeting["so_far"] else transcribe.NOTHING)
+        said.append(transcribe.NO_WORDS_YET if last else transcribe.NOTHING)
     print("\n".join([*said, *filter(None, [whose, last])]))
     return 0
 
@@ -258,14 +258,14 @@ def _until(meeting: dict, document: dict, by: clock.Clock) -> str:
     """How far the words of a meeting go, of which more can come, and nothing where all of them are
     there. Whether a meeting goes on is known to nobody, so no more is said than that it may."""
     upto = by.written(meetings.nearest(document["said_until"]), "%H:%M")
-    words = f"These are its words up to {upto}"
-    if meeting["so_far"] and not document["turns"]:
-        return (f"The meeting may still be going on. Its sound was listened to up to {upto}, and "
-                "later words come some minutes after they were said.")
+    words, sound, later = f"These are its words up to {upto}", "its sound", ""
+    if not document["turns"]:
+        words, sound = f"Its sound was listened to up to {upto}", "it"
+        later = ", and later words come some minutes after they were said"
     if meeting["so_far"]:
-        return f"The meeting may still be going on. {words}."
+        return f"The meeting may still be going on. {words}{later}."
     if meeting["transcript"] != "ready":
-        return f"{words}, and more of its sound waits to be made into words."
+        return f"{words}, and more of {sound} waits to be made into words."
     return ""
 
 

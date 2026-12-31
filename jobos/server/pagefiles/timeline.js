@@ -1434,14 +1434,13 @@ function without(hole) {
    is a word of it. */
 function until(meeting, spoken) {
   const upto = minute(nearest(meeting.said_until));
-  const words = "These are its words up to " + upto;
+  const words = (spoken ? "These are its words up to " : "Its sound was listened to up to ") + upto;
   if (meeting.so_far) {
-    return "The meeting may still be going on. " + (spoken ? words
-      : "Its sound was listened to up to " + upto + ", and later words come some minutes after " +
-        "they were said") + ".";
+    return "The meeting may still be going on. " + words +
+      (spoken ? "." : ", and later words come some minutes after they were said.");
   }
   return meeting.transcript === "ready" ? ""
-    : words + ", and more of its sound waits to be made into words.";
+    : words + ", and more of " + (spoken ? "its sound" : "it") + " waits to be made into words.";
 }
 
 /* The lines of a transcript: its turns, the stretches without words in their places, and behind
@@ -1583,9 +1582,11 @@ async function hear(meeting, again = false) {
   const why = own.reason ? ": " + own.reason : ".";
   if (own.transcript === "ready" || partly(own)) {
     spelled(linesOf(answer), meeting.client);
-    heard.textContent = partly(own) && !own.so_far ? "This meeting has " + stands(own) + why
-      : answer.turns.length ? "" : own.so_far ? SAYS.no_words
-        : answer.missing.length ? "" : SAYS.unsaid;
+    const waits = partly(own) || own.so_far;
+    heard.textContent = !answer.turns.length && waits
+      ? "No words of this meeting are there yet" + why
+      : waits && !own.so_far ? "This meeting has " + stands(own) + why
+        : answer.turns.length || answer.missing.length ? "" : SAYS.unsaid;
   } else {
     spelled([]);
     heard.textContent = "This meeting has no " + (COMING.includes(own.transcript)

@@ -32,6 +32,7 @@ MORE = "These are its words up to {}, and more of its sound waits to be made int
 NO_WORDS = "No words of this meeting are there yet."
 YET = ("The meeting may still be going on. Its sound was listened to up to {}, and later words "
        "come some minutes after they were said.")
+LISTENED = "Its sound was listened to up to {}, and more of it waits to be made into words."
 MADE = "{} to {}: this stretch is being made into words"
 LOST = "{} to {}: this stretch could not be made into words: The recognizer ended."
 

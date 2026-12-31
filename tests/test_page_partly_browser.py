@@ -15,7 +15,7 @@ from unittest import mock
 
 from tests import test_page_browser
 from tests.test_page_browser import chrome
-from tests.test_so_far_page import MORE, Call, turn
+from tests.test_so_far_page import LISTENED, MORE, Call, turn
 
 MEMORY = "The server goes on when there is more memory."
 GONE = "No recognizer is installed."
@@ -120,8 +120,7 @@ class Silent(Partial):
     STEPS = """
     await begun();
     await enter();
-    await call("found", 5, false);
-    seen.waits = await later();
+    await states(told);
     await call("say", 3, []);
     seen.whole = await later();
     """
@@ -132,11 +131,15 @@ class Silent(Partial):
         for number in range(3):
             cls.say(number, [])
 
-    def test_nobody_is_told_that_nothing_was_said_while_words_are_missing(self):
-        self.assertEqual(self.seen["waits"]["heard"],
-                         f"This meeting has words up to {self.minute('12:15')} for now.")
-        self.assertEqual(self.seen["whole"]["heard"], "Nothing was said in this meeting that the "
-                                                      "recognizer made out.")
+    def test_nobody_is_told_that_nothing_was_said_while_some_of_the_sound_waits(self):
+        listened = LISTENED.format(self.minute("12:15"))
+        for name, reason in (("waits", "."), ("held", f": {MEMORY}"), ("gone", f": {GONE}"),
+                             ("runs", ".")):
+            with self.subTest(name):
+                self.assertEqual((self.seen[name]["heard"], self.seen[name]["lines"]),
+                                 (f"No words of this meeting are there yet{reason}", [listened]))
+        self.assertEqual((self.seen["whole"]["heard"], self.seen["whole"]["lines"]), (
+            "Nothing was said in this meeting that the recognizer made out.", []))
 
 
 class Sized(Partial):
