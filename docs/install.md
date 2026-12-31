@@ -299,17 +299,17 @@ can meet:
   run is not uv's copy. The command says so. Where uv cannot remove it, the command gives the line
   for later. Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set,
   the line names the place: copy it whole, on Windows all of its lines.
-- **Not JobOS's to remove** are uv, ffmpeg, Hermes and `chrome-use`. What a pass of an installed
-  package keeps stays in any case, and is named. So are the speech models that were fetched for the
-  words of calls, some 490 MB, and 150 MB more where a job had a bot in Telegram: another program
-  can use them too, and the command says what to delete if none does. So are the modules that
-  Apple's Swift compiler keeps once it has built the application on a Mac, some 250 MB: other
-  programs that are built in Swift use them too. macOS keeps a small cache for the graphics of the
-  application, some 250 KB with nothing in it that was recorded, and the command names its
-  directory. On Linux what the recorder and the server printed
-  stays in the system's journal for as long as the system keeps it, with the names of recordings in
-  it. On Windows what you have chosen in its settings for JobOS's icon and its notifications stays,
-  in entries that Windows itself has made.
+- **Not JobOS's to remove** are uv, ffmpeg, Hermes and `chrome-use`, and on Linux the setting by
+  which your programs run without a login. What a pass of an installed package keeps stays in any
+  case, and is named. So are the speech models that were fetched for the words of calls, some 490
+  MB, and 150 MB more where a job had a bot in Telegram: another program can use them too, and the
+  command says what to delete if none does. So are the modules that Apple's Swift compiler keeps
+  once it has built the application on a Mac, some 250 MB: other programs that are built in Swift
+  use them too. macOS keeps a small cache for the graphics of the application, some 250 KB with
+  nothing in it that was recorded, and the command names its directory. On Linux what the recorder
+  and the server printed stays in the system's journal for as long as the system keeps it, with the
+  names of recordings in it. On Windows what you have chosen in its settings for JobOS's icon and
+  its notifications stays, in entries that Windows itself has made.
 - **A second copy of JobOS** on the account ([`--home
   DIR`](privacy.md#a-second-copy-on-one-account)) is removed with `jobos --home DIR uninstall`. The
   directory `DIR` itself stays. As long as another copy starts at login or runs, the tool stays,

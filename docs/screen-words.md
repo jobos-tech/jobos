@@ -321,11 +321,12 @@ and 25 hours at the most:
 ```
 
 Under the title of a window, `=` marks what stood there when it came to the front, and `+` what was
-first seen later. Each row is told once, where it was first seen. Beside the windows the text tells
-the meetings and the times without a recording, those that were deleted and those that were not
-read. The text has 12,000 characters at most. Of a longer stretch it says less about each window
-and counts what it leaves out. The stretch, the computer and an application are named as for the
-search.
+first seen later. Each row is told once, where it was first seen. Where the computer records at that
+moment, the last line says `(being recorded now: it shows here within about ten minutes)`. Beside
+the windows the text tells the meetings and the times without a recording, those that were deleted
+and those that were not read. The text has 12,000 characters at most. Of a longer stretch it says
+less about each window and counts what it leaves out. The stretch, the computer and an application
+are named as for the search.
 
 Where the clock is put forward or back within the stretch, there are two texts of up to 12,000
 characters each, one for each side of the change. The times in a text have no offset from UTC, so a

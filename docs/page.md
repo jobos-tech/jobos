@@ -214,11 +214,12 @@ of a window shows its first moment large.
 
 Watch plays the recordings of the stretch one after the other, from its first moment to its last,
 and the mark on the bar goes with them. A recording is five minutes long at the most, and at the end
-of each the page waits until the server has made the next one ready. What was not recorded, what has
-sound and no picture, and what was deleted is passed over, and a line under the player says from
-when to when that was and why. To move within the stretch, click its bar or one of the six pictures.
-A click beside the stretch ends the watching, and so does the button, which says Stop meanwhile. The
-speed that you set in the browser's player stays for the recordings that follow.
+of each the page waits until the server has made the next one ready. Where that takes longer than a
+moment, the page says so beside the button, and beside Play from here as well. What was not
+recorded, what has sound and no picture, and what was deleted is passed over, and a line under the
+player says from when to when that was and why. To move within the stretch, click its bar or one of
+the six pictures. A click beside the stretch ends the watching, and so does the button, which says
+Stop meanwhile. The speed that you set in the browser's player stays for the recordings that follow.
 
 ## A video file of a stretch
 
@@ -409,7 +410,7 @@ wrote. Open again puts a task under Yours with one click, and there it stays unt
 The list is asked for again once a minute while the tab is in front. Where the last delivery of a
 reader failed, the page says so with the reader's reason. Where nothing waits for you, it says when
 the last message was read, and until the reader of a computer has delivered for that job, how to
-switch one on.
+switch one on. Below that stands when the page has looked last. Look again has it look at once.
 
 ## Memory
 

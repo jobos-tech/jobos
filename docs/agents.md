@@ -980,7 +980,9 @@ jobos server usage acme
 ```
 
 This prints how many requests the job's agent made to a model in the last seven days and how many
-tokens they took: by what the requests were for, by model and by day.
+tokens they took: by what the requests were for, by model and by day. Before the first request it
+says how the job is given to an agent, and where a Hermes agent has it, that nothing was asked of a
+model through it yet.
 
 ```
 AI usage of acme, 2026-03-08 to 2026-03-14.

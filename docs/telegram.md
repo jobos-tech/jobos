@@ -310,10 +310,11 @@ What is said in the twenty seconds after it comes into the same message, without
 reply** opens the [meeting chat](#the-meeting-chat) and asks for one.
 
 The names are those that you set for the job ([What you set for a
-job](job.md#what-you-set-for-a-job)), as whole words, whether written large or small. Of a longer
-name the first word counts too, so with "Maria Santos" both do. Only what the others say counts. A
-name that is also an everyday word comes too often. Set another one for the job then, such as your
-last name.
+job](job.md#what-you-set-for-a-job)), as whole words, whether written large or small. While none is
+set, the view Telegram, `jobos server bot status` and the bot's Settings say so. Of a longer name
+the first word counts too, so with "Maria Santos" both do. Only what the others say counts. A name
+that is also an everyday word comes too often. Set another one for the job then, such as your last
+name.
 
 How late a name comes depends on the processor. In trials on Debian 13, with GNOME and with Xfce,
 and on Windows 11, half of the names came within about 5 seconds after they were said and all of
