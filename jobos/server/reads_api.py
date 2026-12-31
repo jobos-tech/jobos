@@ -179,6 +179,7 @@ SILENT = {
     "downloads": "a person has a stretch saved as files, on the page or by a command",
     "segments": "the tool for a picture looks here for the newest recording, and hands on none",
     "text": "how far the screens are read, in numbers",
+    "bot": "no tool asks for it",
     "changes": "no tool asks for it",
     "front": "no tool asks for it",
     "pieces": "no tool asks for it",

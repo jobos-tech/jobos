@@ -93,7 +93,7 @@ class Connect(Case):
         self.assertIsNotNone(self.store.people.bot("acme"))
         [asked] = self.there.of("setMyCommands")
         self.assertEqual([one["command"] for one in asked["commands"]],
-                         [word for word, _ in connecting.COMMANDS])
+                         [*connecting.COMMANDS])
 
     def test_the_owner_hears_of_it_on_the_phone(self):
         there = self.connecting()

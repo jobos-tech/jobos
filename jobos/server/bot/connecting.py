@@ -32,9 +32,9 @@ LASTS = 15 * 60.0
 LOOK = 20
 """For how many seconds Telegram holds a request while nobody writes."""
 
-COMMANDS = (("menu", "Open the menu"), ("status", "Whether it records"),
-            ("ping", "Whether the server and the computers answer"),
-            ("whoami", "What your role is"), ("help", "What this bot does"))
+COMMANDS = {"menu": "Open the menu", "status": "Whether it records",
+            "ping": "Whether the server and the computers answer",
+            "whoami": "What your role is", "help": "What this bot does"}
 """What Telegram offers behind the stroke beside the message field."""
 
 ANOTHER = ("another program reads this bot already, such as a Hermes to which you gave the same "
@@ -105,7 +105,7 @@ class Connecting:
             raise
         # The bot works without what comes here, so a network that goes away now takes nothing back.
         attempted(lambda: self.telegram.call("setMyCommands", commands=[
-            {"command": word, "description": about} for word, about in COMMANDS]),
+            {"command": word, "description": about} for word, about in COMMANDS.items()]),
             f"the list of commands of the bot of {self.job}")
 
     def welcome(self, bots, owner: Person) -> None:

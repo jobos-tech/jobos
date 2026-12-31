@@ -99,7 +99,8 @@ class TheRecordsForm(unittest.TestCase):
         wanted = self.layout(new)
         self.assertEqual(wanted[1:], [
             [("clients", "client", "id"), ("tasks", "task", "id")],
-            ["deletions_name_replies", "deletions_name_statements", "deletions_name_work"]])
+            ["deletions_name_replies", "deletions_name_statements", "deletions_name_work",
+             "deletions_take_bot_words"]])
         self.assertEqual(len(wanted[0]), 1)
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):

@@ -695,7 +695,7 @@ class TheRecordsForm(unittest.TestCase):
         self.assertEqual([len(columns) for _, columns, *_ in wanted], [21, 22, 7, 7])
         self.assertEqual([[name for name, _ in triggers] for *_, triggers in wanted],
                          [["deletions_name_statements", "deletions_name_work",
-                           "deletions_name_replies"], [], [], []])
+                           "deletions_name_replies", "deletions_take_bot_words"], [], [], []])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
                 path = self.of_form(number)
