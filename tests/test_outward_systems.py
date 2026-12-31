@@ -106,6 +106,167 @@ QUIET = (
 )
 """Texts for PowerShell that only speak of such a program, or are broken off."""
 
+OWN = (
+    ("Send-MailMessage -To ada@example.com -Subject 'Price list' -SmtpServer mail.example.com",
+     "Send-MailMessage"), ("Send-MailMessage @letter", "Send-MailMessage"),
+    ("send-mailmessage -To ada", "send-mailmessage"),
+    ("& 'Send-MailMessage' -To ada", "Send-MailMessage"),
+    (r"Microsoft.PowerShell.Utility\Send-MailMessage -To ada", "Send-MailMessage"),
+    ("Send-MgUserMail -UserId user@example.com -BodyParameter $letter", "Send-MgUserMail"),
+    ("Publish-Module -Name Acme -NuGetApiKey $key", "Publish-Module"),
+    ("publish-script a.ps1", "publish-script"),
+    # To an address: a body, a file, a form, or a method that is no reading
+    ("Invoke-RestMethod -Method Post -Uri https://example.com/a -Body (Get-Content week.csv -Raw)",
+     "Invoke-RestMethod"),
+    ("irm https://example.com/a -Body $text", "irm"), ("IRM https://a.example -b a", "IRM"),
+    ("Invoke-WebRequest https://example.com/a -Method Put -InFile week.csv", "Invoke-WebRequest"),
+    ("iwr https://example.com -Form @{ file = Get-Item week.csv }", "iwr"),
+    ("irm -infi a https://a.example", "irm"),
+    ("irm https://example.com/a -Method Delete", "irm"),
+    ("irm https://example.com -Me PATCH", "irm"),
+    ("irm https://example.com -Method:Post", "irm"),
+    ("irm https://example.com -CustomMethod PURGE", "irm"),
+    ("irm https://example.com -CM PURGE", "irm"),
+    ("irm https://example.com -Method $method", "irm"),
+    ("irm $url -Method Post", "irm"), ("$a = irm https://example.com -Method Post", "irm"),
+    ("(irm (Get-Url) -Body a).id", "irm"),
+    ("irm https://a.example -Headers @{ A = 'b' } -Body a", "irm"),
+    ("irm http://localhost:8000 -Body a; irm https://example.com -Body a", "irm"),
+    ("$a = @{ Uri = 'https://example.com'; Method = 'Post' }; Invoke-RestMethod @a",
+     "Invoke-RestMethod"),
+    ("$a = @{\n  Uri = 'https://example.com'\n  Body = Get-Content a\n}\nirm @a", "irm"),
+    ("$a = @{ Uri = 'http://localhost:' + $port; Body = 'b' }; irm @a", "irm"),
+    ("$a = @{ Uri = 'https://example.com' }; $a.Body = 'b'; irm @a", "irm"), ("irm @a", "irm"),
+    ("$a = @{ Uri = 'https://example.com' }; $a['InFile'] = 'b'; irm @a", "irm"),
+    ("curl -Uri https://example.com -Method Post", "curl"),
+    ("wget https://example.com -Body a", "wget"),
+    ("curl https://example.com -InFile week.csv", "curl"),
+    ("curl -d a https://example.com", "curl"),
+    ("curl https://example.com -TimeoutSec 5 -Body a", "curl"),
+    ("curl -Tweek.csv https://a.example", "curl"),
+    ("Start-BitsTransfer -Source a -Destination https://a.example -TransferType Upload",
+     "Start-BitsTransfer"),
+    ("Start-BitsTransfer a https://example.com/a -Tr:UploadReply", "Start-BitsTransfer"),
+    # On another computer
+    ("Enter-PSSession shop", "Enter-PSSession"),
+    ("$s = New-PSSession -ComputerName shop", "New-PSSession"),
+    ("etsn shop", "etsn"), ("nsn shop", "nsn"), ("Connect-PSSession shop", "Connect-PSSession"),
+    ("New-CimSession -ComputerName shop", "New-CimSession"), ("icm shop { ls }", "icm"),
+    ("Invoke-Command -ComputerName shop -ScriptBlock { ls }", "Invoke-Command"),
+    ("icm -cn shop { ls }", "icm"),
+    ("Invoke-Command -Session $s { ls }", "Invoke-Command"),
+    ("Invoke-Command { ls } -HostName shop", "Invoke-Command"),
+    ("Invoke-CimMethod -ComputerName shop -ClassName Win32_Process -MethodName Create",
+     "Invoke-CimMethod"),
+    # With an object of Office, of Windows or of .NET
+    ("$o = New-Object -ComObject Outlook.Application; $m = $o.CreateItem(0); $m.To = 'ada'; "
+     "$m.Send()",
+     "Outlook.Application"),
+    ("$m = New-Object -Com 'CDO.Message'; $m.Send()", "CDO.Message"),
+    ('$o = [Runtime.InteropServices.Marshal]::GetActiveObject("Outlook.Application"); '
+     '$o.CreateItem(0).Send()',
+     "Outlook.Application"),
+    ("$o = New-Object -ComObject outlook.application; $o.Session.SendAndReceive($true)",
+     "outlook.application"),
+    ("$x = New-Object -ComObject Excel.Application; $x.Workbooks.Open('a.xlsx').SendMail('ada')",
+     "Excel.Application"),
+    ("$h = New-Object -ComObject MSXML2.XMLHTTP; $h.open('POST', $u, $false); $h.send($b)",
+     "MSXML2.XMLHTTP"),
+    ("$h = New-Object -ComObject WinHttp.WinHttpRequest.5.1; $h.Send($b)",
+     "WinHttp.WinHttpRequest"),
+    ("(New-Object Net.Mail.SmtpClient('mail.example.com')).Send($letter)", "Net.Mail.SmtpClient"),
+    ("$s = [System.Net.Mail.SmtpClient]::new('a'); $s.SendMailAsync($m).Wait()",
+     "System.Net.Mail.SmtpClient"),
+    ("[Web.Mail.SmtpMail]::Send($m)", "Web.Mail.SmtpMail"),
+    ("(New-Object Net.WebClient).UploadFile('https://example.com', 'week.csv')", "Net.WebClient"),
+    ("$w = New-Object 'System.Net.WebClient'; $w.uploadstring($u, $t)", "System.Net.WebClient"),
+    ("$c = [System.Net.Http.HttpClient]::new(); $c.PostAsync($u, $b).Result",
+     "System.Net.Http.HttpClient"),
+    ("$c = New-Object Net.Http.HttpClient; $c.SendAsync($q)", "Net.Http.HttpClient"),
+    ("$q = [Net.WebRequest]::Create($u); $s = $q.GetRequestStream()", "Net.WebRequest"),
+    ("$q = [Net.HttpWebRequest]::Create($u); $q.Method = 'DELETE'; $q.GetResponse()",
+     "Net.HttpWebRequest"),
+    # What starts something else
+    ("Start-Process mailto:ada@example.com", "Start-Process"),
+    ("start 'MAILTO:ada?subject=a'", "start"),
+    ("Start-Process git -ArgumentList 'push', 'origin' -Wait", "git"),
+    ("Start-Process git -ArgumentList @('push', 'origin')", "git"), ("saps git push", "git"),
+    ("Start-Process -NoNewWindow -Wait -FilePath 'C:\\Program Files\\Git\\git.exe' -Args '-C \"a "
+     "b\" push'", "git"),
+    ("Start-Process -Verb RunAs -WorkingDirectory C:\\acme jobos -ArgumentList @('server', 'a')",
+     "jobos"),
+    ("Start-Process powershell -ArgumentList '-Command', 'git push' -WindowStyle Hidden", "git"),
+    ("Start-Process curl.exe '-F file=@week.csv https://example.com'", "curl"),
+    ("iex 'git push'", "git"), ('Invoke-Expression -Command "git push"', "git"),
+)
+"""Texts for PowerShell that send with what it has of its own, and the name that a refusal gives."""
+
+OWN_QUIET = (
+    "Invoke-WebRequest https://example.com -OutFile page.html",
+    "irm http://127.0.0.1:8760/v1/tasks",
+    "irm https://example.com/a.json | ConvertTo-Json", "irm https://example.com -Method Get", "irm",
+    "irm https://example.com -Me:HEAD", "irm https://example.com -Method Default", "irm $url",
+    "irm https://example.com -MaximumRedirection 5 -ContentType a -Credential $c "
+    "-InformationAction Ignore",
+    "irm http://localhost:8000/a -Method Post -Body a", "irm -Uri:http://localhost:8000/a -Body:a",
+    "$a = @{ Uri = 'https://example.com'; Headers = @{ A = 'b' } }; irm @a",
+    "$a = @{ Uri = 'https://example.com' }; $body = 'b'; $b = @{ f = 1; me = 2 }; irm @a",
+    "$a = @{ Uri = 'http://localhost:8000'; Method = 'Post'; Body = 'b' }; irm @a",
+    "$a = @{ Method = 'Post' }; irm https://example.com -Headers @{ B = 'c' }",
+    "curl https://example.com -UseBasicParsing -TimeoutSec 10",
+    "curl -sSL https://example.com -o a.html",
+    "curl -I https://example.com", "curl -m 5 -b a=1 https://example.com",
+    "curl -disablekeep https://a.example",
+    "wget https://example.com -OutFile a.html", "curl http://localhost:8000 -Body a",
+    "irm https://example.com/install.ps1 | iex", "iex (irm https://example.com/install.ps1)",
+    "Start-BitsTransfer https://example.com/a.zip a.zip",
+    "Start-BitsTransfer a b -TransferType Download",
+    "Invoke-Command { ls }", "Invoke-Command -ScriptBlock $a", "icm $a", "icm",
+    "Get-CimInstance Win32_Process",
+    "Test-NetConnection -ComputerName example.com -Port 443",
+    "Invoke-CimMethod Win32_Process Create",
+    "Get-Help Send-MailMessage", "Get-Command Publish-Module, irm, Enter-PSSession",
+    "Resend-Report",
+    "$o = New-Object -ComObject Outlook.Application; $o.Session.GetDefaultFolder(6).Items | "
+    "Select-Object SenderName, SentOn, Subject", "$m.Send()", "$w.UploadFile($u, 'a')",
+    "$send = 1; (New-Object -ComObject Outlook.Application).Session.Accounts | % { $_.SendCount }",
+    "$x = New-Object -ComObject Excel.Application; $b = $x.Workbooks.Open('a.xlsx'); "
+    "$b.SaveAs('b.xlsx')",
+    "(New-Object Net.WebClient).DownloadString('https://example.com')",
+    "[Net.Mail.MailAddress]'ada@example.com'",
+    "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; iwr https://example.com -OutFile a",
+    "$c = [Net.Http.HttpClient]::new(); $c.GetStringAsync($u).Result; (Get-Item a).Delete()",
+    "$q = [Net.WebRequest]::Create($u); $q.Method = 'HEAD'; $q.GetResponse()",
+    "$a = @{ Uri = $u; Method = 'Post' }; $a.Count; Get-Command Invoke-WebRequest",
+    "Write-Output 'Net.WebClient has .UploadFile, and Outlook.Application has .Send'",
+    "Start-Process notepad.exe mail.txt", "Start-Process C:\\acme\\week.xlsx",
+    "start https://example.com",
+    "Start-Process git -ArgumentList 'log --grep push'", "Start-Process", "start .",
+    "Start-Process -Wait a.exe",
+    "Write-Output mailto:ada", "iex", "iex $text",
+)
+"""Texts that use the same and send nothing."""
+
+BARE = (
+    ("Send-MailMessage -To ada@example.com -SmtpServer mail.example.com", "Send-MailMessage"),
+    ("irm https://example.com/a -Method Post -Body $text", "irm"),
+    (r"cd C:\acme; irm https://a.example -Body a", "irm"),
+    ("$a = irm https://example.com -Method Post", "irm"), ("$a='it'; git push", "git"),
+    ("cd acme; Send-MailMessage -To ada", "Send-MailMessage"),
+    ("[Net.WebClient]::new().UploadFile($u, 'week.csv')", "Net.WebClient"),
+    ("$env:A = 'b'; irm @a", "irm"), ("[void](irm https://example.com -Body a)", "irm"),
+    ("(New-Object Net.WebClient).UploadFile('https://example.com', 'week.csv')", "Net.WebClient"),
+    ("Get-Content week.csv | ForEach-Object { git push }", "git"),
+    ("  Publish-Module -Name Acme", "Publish-Module"),
+)
+BARE_QUIET = (
+    "cat > a.ps1 <<'END'\n$a = irm https://example.com -Method Post\nPublish-Module a\nEND",
+    "Get-ChildItem mail",
+    "[ -f mail ] && echo yes", "$HOME/bin/sum-returns mail", "./publish-pages.sh", "send-report",
+    "$A mail",
+)
+"""Lines of a terminal in which a PowerShell runs, such as one that Hermes types into."""
+
 GIVEN = ("-Command", "-command", "-c", "-Co", "-comman", "/c", "/Command", "--command", "\u2013c",
          "-CommandWithArgs", "-cwa", "-NoProfile -ExecutionPolicy Bypass -Command",
          "-nop -ep Bypass -c",
@@ -135,16 +296,28 @@ CMD = (
     ('cmd /c "FOR %f IN (*.csv) DO scp %f shop:"', "scp"), ('cmd /c "call git push"', "git"),
     ('cmd /c "powershell -Command \\"git push\\""', "git"), ("cmd <<'END'\ngit push\nEND", "git"),
     ('cmd /c "git ^\n push"', "git"),
+    ('cmd /c start "" git push', "git"), ("cmd /c start /b /wait git push", "git"),
+    ("cmd /c start /D acme git push", "git"),
+    ('cmd /c "start \\"An upload\\" /min git push"', "git"),
+    (r'start "" "C:\Program Files\Git\git.exe" push', "git"), ("start mailto:ada", "start"),
+    ('cmd /c start "" "mailto:ada@example.com?subject=a"', "start"),
     ('cmd /c "echo it\'s & git push & echo it\'s"', "git"),
     ('cmd /c "echo \\"a^\\" & git push"', "git"),
 )
 CMD_QUIET = (
+    r'cmd /c start "" "C:\acme\mail list.xlsx"', "start https://example.com", "start week.xlsx",
+    'start "mail ada" notes.txt', "start", "start /d", 'start "" "C:\\acme\\jobos server\\a.txt"',
     'cmd /c "echo mail ada"', 'cmd /c "echo a ; mail ada"', "cmd /c echo 'a & mail ada'", "cmd /c",
     'cmd /c "echo \\"a & mail ada\\""', 'cmd /c "type mail.txt"',
     'cmd /c dir "C:\\Program Files"', 'cmd /c "if exist mail del mail"', "cmd /c mkdir mail", "cmd",
     'cmd /c "if exist mail.txt (type mail.txt) else (echo mail)"', "cmd /?", "cmd mail ada",
 )
 """Command lines with cmd: those that send with a program, each with its name, and the others."""
+
+
+def powershell(text):
+    """The command line by which bash has PowerShell run a text."""
+    return f"powershell -NoProfile -Command {shlex.quote(text)}"
 
 
 class Case(unittest.TestCase):
@@ -172,9 +345,43 @@ class Windows(Case):
                           r"grep \\bmail\\b a"))
 
     def test_what_powershell_is_given_to_run_is_looked_at(self):
-        self.refused((f"powershell -NoProfile -Command {shlex.quote(text)}", name)
-                     for text, name in INSIDE)
-        self.let_through(f"powershell -NoProfile -Command {shlex.quote(text)}" for text in QUIET)
+        self.refused((powershell(text), name) for text, name in INSIDE)
+        self.let_through(map(powershell, QUIET))
+
+    def test_what_powershell_sends_by_itself_is_refused(self):
+        self.refused((powershell(text), name) for text, name in OWN)
+        self.let_through(map(powershell, OWN_QUIET))
+
+    def test_every_name_of_a_command_or_a_parameter_counts(self):
+        """The class below asks a PowerShell for these, where there is one."""
+        self.refused((powershell(f"{name} -ComputerName shop"), name) for name in (
+            "cnsn", "ncms", "icim", "Invoke-WmiMethod", "Invoke-CimMethod", "Invoke-Command"))
+        self.refused((powershell(f"Invoke-Command -{name} a {{ ls }}"), "Invoke-Command")
+                     for name in ("CimSession", "ConnectionUri", "ContainerId", "CU", "HostName",
+                                  "SSHConnection", "Uri", "VMGuid", "VMId", "VMName"))
+        self.refused((powershell(f"Start-Process -{name} git push"), "git") for name in (
+            "Args", "ArgumentList", "FilePath", "LoadUserProfile", "LUP", "NNW", "NoNewWindow",
+            "PassThru", "Path", "PSPath", "UseNewEnvironment", "Wait"))
+        self.refused((powershell(f"Start-Process -{name} a git push"), "git") for name in (
+            "Credential", "Environment", "RedirectStandardError", "RedirectStandardInput",
+            "RedirectStandardOutput", "RSE", "RSI", "RSO", "RunAs", "Verb", "WindowStyle",
+            "WorkingDirectory"))
+
+    def test_a_body_for_the_server_of_jobos_is_one_for_somebody_else(self):
+        for text in ("irm http://127.0.0.1:8760/v1 -Method Post",
+                     "curl -Body a -Uri localhost:8760",
+                     "$a = @{ Uri = 'http://[::1]:8760'; Body = 'yes' }; irm @a"):
+            for port, sends in ((8760, True), (9000, False)):
+                with self.subTest(text=text, port=port):
+                    found = outward.sends(powershell(text), lambda port=port: port)
+                    self.assertEqual(bool(found), sends)
+
+    def test_a_line_that_only_powershell_can_read_is_read_as_its_own(self):
+        self.refused(BARE)
+        self.let_through(BARE_QUIET)
+        for text, name in BARE:
+            with self.subTest(text=text):
+                self.assertEqual(outward.reaches("process_manage", {"data": f"{text}\n"}), name)
 
     def test_a_shell_runs_nothing_of_a_text_between_apostrophes(self):
         self.let_through(("git commit -m 'Use `ssh` for it'", "echo '$(mail ada)' `date`"))
@@ -225,9 +432,9 @@ $all = foreach ($text in (Get-Content -Raw -Encoding UTF8 -LiteralPath 'FILE' | 
 ConvertTo-Json -Compress -Depth 4 -InputObject @($all)
 """
 
-    def said(self, powershell, *words):
-        """What a PowerShell writes that is started with these words."""
-        done = subprocess.run([powershell, "-NoProfile", "-NonInteractive", *words],
+    def said(self, one, *words):
+        """What this PowerShell writes when it is started with these words."""
+        done = subprocess.run([one, "-NoProfile", "-NonInteractive", *words],
                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -240,28 +447,68 @@ ConvertTo-Json -Compress -Depth 4 -InputObject @($all)
             "-c", "--Comm", "\u2013command",
             "-ex Bypass -o Text -inp Text -ep Bypass -of Text -co")]
         ways += [(given, coded) for given in ("-e", "-ec", "-Enco")]
-        for powershell in POWERSHELLS:
+        for one in POWERSHELLS:
             for way in ways:        # one behind the other: each of them takes many threads
-                with self.subTest(powershell=powershell, way=way):
-                    self.assertEqual(self.said(powershell, *way), "seen")
+                with self.subTest(powershell=one, way=way):
+                    self.assertEqual(self.said(one, *way), "seen")
+
+    PARAMETERS = r"""
+foreach ($name in 'Invoke-RestMethod', 'Invoke-WebRequest', 'Invoke-Command', 'Start-Process') {
+    $command = Get-Command $name
+    foreach ($one in $command.Parameters.Values) {
+        foreach ($long in @($one.Name) + @($one.Aliases)) {
+            foreach ($letters in 1..$long.Length) {
+                $short = $long.Substring(0, $letters)
+                try { $found = $command.ResolveParameter($short).Name } catch { continue }
+                $alone = $command.Parameters[$found].SwitchParameter
+                '{0} {1} {2} {3}' -f $name, $short, $found, $alone
+            }
+        }
+    }
+}
+"""
+    SENDS = {"Invoke-RestMethod": {"Body", "InFile", "Form", "Method", "CustomMethod"},
+             "Invoke-Command": {"ComputerName", "Session", "HostName", "SSHConnection",
+                                "ConnectionUri", "VMName", "VMId", "ContainerId"}}
+    SENDS["Invoke-WebRequest"] = SENDS["Invoke-RestMethod"]
+
+    def test_a_shortened_parameter_is_the_one_that_it_takes_it_for(self):
+        for one in POWERSHELLS:
+            told = {tuple(line.split()) for line in self.said(
+                one, "-Command", self.PARAMETERS).splitlines()}
+            self.assertGreater(len(told), 400)
+            for name, short, found, alone in sorted(told):
+                with self.subTest(powershell=one, name=name, short=short, found=found):
+                    if sends := self.SENDS.get(name):
+                        text = f"{name} -{short} Post https://a.example"
+                        self.assertEqual(outward.sends(powershell(text)),
+                                         name if found in sends else "")
+                    elif len(short) > 2 and found in self.STARTS:
+                        value = "" if alone == "True" or found == "FilePath" else "a "
+                        self.assertEqual(outward.sends(powershell(
+                            f"{name} -{short} {value}git push")), "git")
+
+    STARTS = ("Credential", "Environment", "FilePath", "LoadUserProfile", "NoNewWindow", "PassThru",
+              "RedirectStandardError", "RedirectStandardInput", "RedirectStandardOutput",
+              "UseNewEnvironment", "Verb", "Wait", "WindowStyle", "WorkingDirectory")
 
     def test_the_commands_of_a_text_are_those_that_it_finds(self):
-        texts = [text for text, _name in INSIDE] + list(QUIET)
+        texts = [text for text, _name in INSIDE + OWN] + list(QUIET + OWN_QUIET)
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder, "texts.json")
             file.write_text(json.dumps(texts), encoding="utf-8")
-            for powershell in POWERSHELLS:
-                answer = self.said(powershell, "-Command", self.COMMANDS.replace("FILE", str(file)))
+            for one in POWERSHELLS:
+                answer = self.said(one, "-Command", self.COMMANDS.replace("FILE", str(file)))
                 whole = 0
                 for text, told in zip(texts, json.loads(answer), strict=True):
                     if told["broken"]:      # such as `&&` in Windows PowerShell
                         continue
                     whole += 1
-                    with self.subTest(powershell=powershell, text=text):
+                    with self.subTest(powershell=one, text=text):
                         # What begins with a sign or a number is no command, and neither is a
                         # function that is given its name.
                         found = [words[0] for words in Text(text).commands
-                                 if re.match(r"[a-z.]", words[0], re.I) and words[0] != "function"]
+                                 if re.match(r"[a-z.%]", words[0], re.I) and words[0] != "function"]
                         self.assertEqual(sorted(found), sorted(filter(None, told["names"])))
                 self.assertGreater(whole, len(texts) * 3 // 4)
 

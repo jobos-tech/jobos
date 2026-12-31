@@ -34,12 +34,13 @@ _PIECE = re.compile(r"""
   | (?P<plain> (?: \$\{[^}]*\} | `. | \$(?!\() | @(?!['"({]) | [^\s;|&<>(){}'",=`$@] )+ | . )
 """, re.VERBOSE | re.DOTALL)
 """What a text consists of: a gap between two words, to which a comment, the comma of a list and the
-file for an output belong, the end of a command, the sign `&` in front of what is to be run, texts in
-quotes, which can have lines of their own, brackets, an equals sign, and everything else."""
+file for an output belong, the end of a command, the sign `&` in front of what is to be run, texts
+in quotes, which can have lines of their own, brackets, an equals sign, and everything else."""
 
 _QUOTED = {
     '"': re.compile(r'(?P<close>"(?!"))|\$\(|(?:[^"`$]|`.|""|\$(?!\())+', re.DOTALL),
-    "@": re.compile(r'(?P<close>(?<=\n)"@)|\$\(|(?:[^"`$]|`.|\$(?!\()|(?<!\n)"|"(?!@))+', re.DOTALL)}
+    "@": re.compile(r'(?P<close>(?<=\n)"@)|\$\(|(?:[^"`$]|`.|\$(?!\()|(?<!\n)"|"(?!@))+',
+                    re.DOTALL)}
 """What a text in double quotes consists of, and one with lines of its own: its end, a `$(` behind
 which something is run, and everything else."""
 
@@ -48,11 +49,11 @@ _SIGNS = {"n": "\n", "r": "\r", "t": "\t"}
 
 
 class Text:
-    """What stands in a text: its `commands`, each as its words, and what it `sets`, each as a name
-    and the first word of its value. A bracket is one word, with all that is in it, and a statement
-    that begins with a variable or a number counts as a command, because none has such a name.
-    `code` is the text without what stands in its quotes, unless that is a name and nothing
-    else."""
+    """What stands in a text: its `commands`, each as its words, and what it `sets` in a table or as
+    a part of something, each as a name and its value. A bracket is one word, with all that is in
+    it, and a statement that begins with a variable or a number counts as a command, because none
+    has such a name. `code` is the text without what stands in its quotes, unless that is a name
+    and nothing else."""
 
     def __init__(self, text: str) -> None:
         self.text, self.at = text.translate(ALIKE), 0
@@ -70,7 +71,7 @@ class Text:
         def ends(sign: str) -> None:
             nonlocal name, runs, called, apart
             if name:
-                self.sets.append((name, "".join(words[:1])))
+                self.sets.append((name, " ".join(words)))
             if runs:
                 self.commands.append(words[:])
             words.clear()
@@ -94,9 +95,9 @@ class Text:
                     break
                 continue
             if kind == "set" and words and (table and not name or words[0][:1] in ("$", "[")):
-                runs, given = False, re.findall(r"\w+", words[-1])
+                runs, part = False, re.search(r"(?:^|[.\[])(\w+)\]?$", words[-1])
                 ends(sign)
-                name = "".join(given[-1:])
+                name = part[1] if part else ""
                 continue
             if not words:
                 if kind == "plain" and sign.lower() in KEYWORDS and not called:

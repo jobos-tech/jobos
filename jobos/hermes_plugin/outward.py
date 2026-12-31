@@ -69,10 +69,13 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # By a command
 
 SENDERS = frozenset(("mail", "mailx", "msmtp", "mutt", "neomutt", "s-nail", "sendmail", "ssmtp",
-                     "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "hermes_cli", "jobos"))
+                     "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "hermes_cli", "jobos",
+                     "send-mailmessage", "enter-pssession", "etsn", "new-pssession", "nsn",
+                     "connect-pssession", "cnsn", "new-cimsession", "ncms"))
 """Programs that reach somebody or another computer however they are called. `hermes`, whose module
 is `hermes_cli`, sends to messengers and begins chats that belong to no turn, and with `jobos` an
-agent could say yes in the person's place."""
+agent could say yes in the person's place. The last ones are PowerShell's own, for a letter and for
+a session on another computer, with their short names."""
 
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
@@ -107,6 +110,38 @@ ALONE = frozenset("--no-cli-pager --debug --quiet".split())
 """Options of these programs that can stand before the verb: those that take the next word, and
 those that take none."""
 
+WEB = frozenset(("invoke-restmethod", "irm", "invoke-webrequest", "iwr"))
+"""PowerShell's commands that ask an address for something or give it something. Windows PowerShell
+has `curl` and `wget` for the second one as well."""
+
+THERE = {"invoke-command": "", "icm": "", "invoke-cimmethod": "-", "icim": "-",
+         "invoke-wmimethod": "-"}
+COMPUTER = ("cimsession", "cn", "computername", "connectionuri", "containerid", "cu", "hostname",
+            "session", "sshconnection", "uri", "vmguid", "vmid", "vmname")
+"""PowerShell's commands that run something, and their parameters with which that is on another
+computer. The first one also takes it as its first word."""
+
+OBJECTS = tuple((re.compile(rf"(?<![-\w$.])[\w.]*\b(?:{named})\b", re.IGNORECASE),
+                 re.compile(rf"[.:](?:{sends})", re.IGNORECASE)) for named, sends in (
+    (r"(?:excel|outlook|powerpoint|word)\.application|cdo\.message|msxml2\.\w*xmlhttp|"
+     r"winhttprequest|smtpclient|smtpmail|httpclient",
+     r"send(?:andreceive|forreview|mail)?(?:async)?\b"),
+    (r"httpclient", r"(?:delete|patch|post|put)\w*async\b"),
+    (r"webclient", r"(?:upload|openwrite)\w*"),
+    (r"(?:ftp|http)?webrequest",
+     r"\w*getrequeststream|method=(?!(?:get|head|options)\b)\S")))
+"""The programs of Office and the classes of Windows and .NET that can send, each with the methods
+by which they do. A program that only reads the person's calendar names none of these."""
+
+STARTERS = frozenset(("start", "start-process", "saps"))
+STARTED = ("args", "argumentlist", "filepath", "loaduserprofile", "lup", "nnw", "nonewwindow",
+           "passthru", "path", "pspath", "usenewenvironment", "wait")
+STARTED_WITH = ("credential", "environment", "redirectstandarderror", "redirectstandardinput",
+                "redirectstandardoutput", "rse", "rsi", "rso", "runas", "verb", "windowstyle",
+                "workingdirectory")
+"""What starts the program that is named behind it, in cmd and in PowerShell, with the parameters
+that stand before that program or its words, and those that take a word of their own."""
+
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
           "command": "", "call": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
           "stdbuf": "ioe", "xargs": "InPLdEsa"}
@@ -134,6 +169,12 @@ _IF = re.compile(rf"\bif\s+(?:/i\s+)?(?:not\s+)?(?:(?:exist|defined|errorlevel)\
                  rf"{_SIDE}\s*(?:==|\s(?:equ|neq|lss|leq|gtr|geq)\s)\s*{_SIDE})", re.IGNORECASE)
 """The options of cmd up to the one behind which stands what it runs, and a condition in that."""
 
+_TYPED = re.compile(r"\s*(?:\$[\w:.]+\s*=|\[[A-Za-z]|\(?[A-Z][a-z]+-[A-Z])")
+"""How a line begins that PowerShell can read and bash cannot."""
+_TABLE = re.compile(r"@\w")
+_WRITES = re.compile(r"mailto:", re.IGNORECASE)
+_LINE = re.compile(r"""\"([^\"]*)\"|'([^']*)'|([^\s,'\"()]+)""")
+
 _PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
 _MODULE = re.compile(r"-[^-WX]*?m(.*)$", re.DOTALL)
 _ASSIGNED = re.compile(r"\w+=")
@@ -145,6 +186,8 @@ _BODY = re.compile(r"^([^\n]*)<<-?[ \t]*(['\"]?)(\w+)\2([^\n]*)\n(.*?)^[ \t]*\3[
 _LINES = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.", re.DOTALL)
 """Where a backslash in front of a new line can join two lines: not between apostrophes."""
 _ENDS = set(";&|()\n")
+_READS = ("GET", "HEAD", "OPTIONS", "DEFAULT")
+"""The methods of HTTP that only read. The last is PowerShell's name for none at all."""
 
 
 def turn_of(message: Any) -> int | None:
@@ -188,6 +231,8 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     """The program in a command line that reaches somebody else, or nothing. It is found behind
     `sudo`, `env` and the like, behind a pipe, in a substitution and in what a shell is given to
     run."""
+    if _TYPED.match(text):
+        return _in_windows("powershell", text, own)
     for given in _BODY.finditer(text):
         for word in re.split(r"[;&|]", given[1])[-1].split():
             if found := _in_windows(_name(word.strip("'\"")).lower(), given[5], own):
@@ -208,13 +253,21 @@ def _in_windows(name: str, text: str, own: Callable[[], int]) -> str:
     """The same for a text that a shell of Windows is given, or nothing for any other program. In
     cmd a command can stand behind a condition, and behind an `@`, which keeps it from being
     shown."""
-    commands = []
     if name in POWERSHELLS:
-        commands = Text(text).commands
-    elif name == "cmd":
-        commands = [[words[0].lstrip("@"), *words[1:]]
-                    for words in _commands(_IF.sub("&", text), cmd=True) if words]
-    return next(filter(None, (_sender(words, own) for words in commands)), "")
+        typed = Text(text)
+        found = (_sender(words, own, typed.sets) for words in typed.commands)
+        return next(filter(None, found), "") or _by_object(typed)
+    commands = _commands(_IF.sub("&", text), cmd=True) if name == "cmd" else []
+    found = (_sender([words[0].lstrip("@"), *words[1:]], own) for words in commands if words)
+    return next(filter(None, found), "")
+
+
+def _by_object(typed: Text) -> str:
+    """The object with which a text for PowerShell sends, or nothing. It is one of `OBJECTS` that is
+    named there, and so is one of its methods that send."""
+    code = typed.code + "".join(f" .{name}={value}" for name, value in typed.sets)
+    return next((found[0] for named, sends in OBJECTS
+                 if (found := named.search(code)) and sends.search(code)), "")
 
 
 def _commands(text: str, cmd: bool = False) -> list[list[str]]:
@@ -256,8 +309,10 @@ def _name(word: str) -> str:
     return _ENDING.sub("", re.split(r"[/\\]", word)[-1])
 
 
-def _sender(words: list[str], own: Callable[[], int]) -> str:
-    """The program that reaches somebody else in the words of one command, or nothing."""
+def _sender(words: list[str], own: Callable[[], int],
+            sets: list[tuple[str, str]] | None = None) -> str:
+    """The program that reaches somebody else in the words of one command, or nothing. `sets` is
+    what the text sets in which PowerShell has them, and None in every other shell."""
     words = [word.strip("`") for word in words]
     while words:
         first, words = words[0], words[1:]
@@ -270,6 +325,14 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
         if name in POWERSHELLS or name == "cmd":
             given = _for_cmd(words) if name == "cmd" else _for_powershell(name, words)
             return shown if given is None else _in_windows(name, given, own)
+        if name in ("iex", "invoke-expression"):
+            text = " ".join(word for word in words if word[:1] != "-")
+            return _in_windows("powershell", text, own)
+        if name in STARTERS:
+            if any(map(_WRITES.match, words)):
+                return shown
+            words = _started(words, sets is not None)
+            continue
         if _PYTHON.match(name):
             words = _module(words)
             continue
@@ -282,12 +345,24 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
             return next(filter(None, (_sender(words[at + 1:], own)
                                       for at, word in enumerate(words)
                                       if word in ("-exec", "-execdir", "-ok", "-okdir"))), "")
+        given = _given(words, sets or [])
+        alias = sets is not None and first.lower() in ("curl", "wget")
+        if alias:       # whose option -T sends a file, and this only says how long to wait
+            words = [word for word in words if _parameter([word], "timeoutsec", "disablekeepalive",
+                                                          least=3) is None]
         said = " ".join(filter(_PLAIN.match, words))
         gone = (name in SENDERS or name in BY_WORD and _says_so(said)
                 or name in PUBLISHES and _publishes(name, words)
                 or name in READING and not _only_reads(name, words)
                 or name == "rsync" and any(map(_names_a_host, words))
-                or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words, own))
+                or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words, own)
+                or (name in WEB or alias) and _changes(given, 3 if alias else 1)
+                and _elsewhere(given, own)
+                or sets is not None and name.startswith(("publish-", "send-"))
+                or name == "start-bitstransfer"
+                and (_parameter(given, "transfertype") or "").lower().startswith("u")
+                or name in THERE and (_parameter(given, *COMPUTER) is not None
+                                      or "".join(given[:1])[:1].isalnum() and not THERE[name]))
         return shown if gone else ""
     return ""
 
@@ -332,6 +407,57 @@ def _for_powershell(name: str, words: list[str]) -> str | None:
     # PowerShell, or a file for a newer one.
     file = name == "pwsh" or "".join(words[at:at + 1]).lower().endswith(".ps1")
     return "" if file else " ".join(words[at:])
+
+
+def _given(words: list[str], sets: list[tuple[str, str]]) -> list[str]:
+    """The words of a command of PowerShell, with each parameter and its value on their own. For a
+    table that it is given, `@name`, stands what the text sets by names long enough to be meant. A
+    table that the text does not have could hold a body."""
+    if any(map(_TABLE.match, words)):
+        told = [part for name, value in sets if len(name) > 2 for part in (f"-{name}", value)]
+        words = [*words, *(told or ("-Body", ""))]
+    return [part for word in words
+            for part in (word.split(":", 1) if word[:1] == "-" else [word])]
+
+
+def _parameter(words: list[str], *names: str, least: int = 1) -> str | None:
+    """The word behind the first parameter of a command of PowerShell that is one of `names`, or
+    None without one. PowerShell takes a name that is shortened, here to no less than `least`
+    letters."""
+    for at, word in enumerate(words):
+        given = word[1:].lower()
+        if word[:1] == "-" and len(given) >= least and any(
+                name.startswith(given) for name in names):
+            return "".join(words[at + 1:at + 2])
+    return None
+
+
+def _changes(words: list[str], least: int) -> bool:
+    """Whether a call of Invoke-RestMethod or Invoke-WebRequest sends a body, a file or a form, or
+    asks for a change."""
+    method = _parameter(words, "method", "custommethod", "cm", least=least) or "GET"
+    return (method.upper() not in _READS
+            or _parameter(words, "body", "infile", "form", least=least) is not None)
+
+
+def _started(words: list[str], typed: bool) -> list[str]:
+    """The program behind `start` of cmd or `Start-Process` of PowerShell, and its words. cmd takes
+    options with a slash and a title before it. PowerShell, for which this is `typed`, hands on one
+    line, in which a blank parts two words wherever it stood before."""
+    found: list[str] = []
+    at = 0
+    while at < len(words):
+        word, at = words[at], at + 1
+        takes = _parameter([word], *STARTED_WITH, least=3) is not None
+        if takes or _parameter([word], *STARTED, least=3) is not None:
+            at += takes
+        elif not found and (not word or re.fullmatch(r"/\w+|[^/\\]* [^/\\]*", word)):
+            at += word.lower() == "/d"
+        elif typed and found:
+            found += ["".join(parts) for parts in _LINE.findall(word.removeprefix("@"))]
+        else:
+            found.append(word)
+    return found
 
 
 def _module(words: list[str]) -> list[str]:
@@ -404,7 +530,7 @@ def _uploads(name: str, words: list[str]) -> bool:
                     method = word[number:] or following
                 if letter == "X" or letter in CURL_VALUES:
                     break
-        if method and method.upper() not in ("GET", "HEAD", "OPTIONS"):
+        if method and method.upper() not in _READS:
             return True
     return False
 
