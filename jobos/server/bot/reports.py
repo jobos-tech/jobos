@@ -67,7 +67,9 @@ job's clock, and about nothing outside of it. Store nothing for it: call no tool
 
 Look into the record first:
 1. `jobos_meetings` with `days` {days}. Of each meeting in that time read the record, with \
-`jobos_recall` and its `record_id`, or where it has none the words, with `jobos_transcript`.
+`jobos_recall` and its `record_id`, or where it has none the words, with `jobos_transcript`. A \
+record does not say who called a thing finished, or when. Where it has such a thing, read the \
+words of that meeting too.
 2. `jobos_work` with `days` {days}. Where that does not say what the time went to, \
 `jobos_activity`, for one day of that time after the other.
 3. `jobos_recall` with `days` {days}, for what was decided, promised and left open.
