@@ -481,9 +481,10 @@ def _answers(err: str) -> str:
 
     return " ".join(answer for question, answer in (
         (cli.MACOS_MICROPHONE, "Choose Allow for the microphone."),
-        (cli.MACOS_SCREEN, "Choose Open System Settings, turn JobOS on in the list there and give "
-                           "the password of your account. Then choose Later, because JobOS needs "
-                           "no new start. It records a few seconds after your last answer."))
+        (cli.MACOS_SCREEN, "Choose Open System Settings, turn JobOS on there and give the "
+                           "password of your account. Then choose Allow for the private window "
+                           "picker, and Later for Quit & Reopen. It records a few seconds after "
+                           "your last answer."))
         if question in err)
 
 

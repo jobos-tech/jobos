@@ -1347,15 +1347,21 @@ def _answered(answer: dict) -> int:
 
 
 MACOS_MICROPHONE = "for the microphone (choose Allow)"
-MACOS_SCREEN = ("for the screen (choose Open System Settings, turn JobOS on in the list there and "
-                "give the password of the account), and then whether JobOS is to be quit and "
-                "opened again (choose Later, because JobOS needs no new start)")
+MACOS_SCREEN = (
+    "for the screen (choose Open System Settings, turn JobOS on in the list there and give the "
+    "password of the account). Two more windows can follow, and either can lie on top of the "
+    "other. Where macOS says that JobOS \"is requesting to bypass the system private window "
+    "picker\", choose Allow. Where it says that JobOS \"may not be able to record the contents of "
+    "your screen until it is quit\", choose Later, because JobOS needs no new start")
 MACOS_STEPS = f"{MACOS_MICROPHONE}, {MACOS_SCREEN}"
-"""The questions of macOS about the application, in the order in which it asks them, each with its
-answer. The password is that of the account at the Mac."""
+"""The questions of macOS about the application, each with its answer. The application asks for the
+screen once the microphone is answered. The two windows after that come as macOS likes: it offers to
+quit the application once the password is given, and asks about the window picker once the recorder
+starts. Both have a button that is wrong for them, so they are told apart by their own words, which
+are those of macOS 27. The password is that of the account at the Mac."""
 
 MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
-              f"{MACOS_STEPS}. When the recording starts, it can ask once more (choose Allow).")
+              f"{MACOS_STEPS}.")
 
 NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart while it asks "
               "about the microphone counts as Don't Allow, and it does not ask about that again.")

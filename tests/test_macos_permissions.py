@@ -25,6 +25,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -37,7 +38,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, paths
+from jobos import cli, paths, update
 from jobos.client import cli as client_cli
 from jobos.client import describe, icon_menu, leave_out, pairing, private_mac
 from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
@@ -70,6 +71,18 @@ MICROPHONE_REFUSED = (
 NO_RESTART = (
     "Do not restart the Mac before macOS has been answered: a restart while it asks about the "
     "microphone counts as Don't Allow, and it does not ask about that again.")
+
+WINDOWS = {"is requesting to bypass the system private window picker": "Allow",
+           "may not be able to record the contents of your screen until it is quit": "Later"}
+"""What macOS 27 says of the application in the two windows that follow the password, each with the
+button to press there. The first has another one that reads as the step before did (Open System
+Settings), so whoever goes by the order of the windows presses that."""
+
+
+def buttons(text):
+    """The button that `text` names for each of these windows: the first one behind its words."""
+    found = {says: re.search(r"\bchoose (\w+)", text.partition(says)[2]) for says in WINDOWS}
+    return {says: name and name[1] for says, name in found.items()}
 """The end of whatever a command says while a question of macOS can stand on the screen."""
 
 on_a_stand_in_mac = unittest.skipUnless(
@@ -614,9 +627,10 @@ class Allow(OnAMac):
         self.assertIn("macOS asks about the application JobOS", first)
         steps = [first.find(step) for step in (
             "microphone (choose Allow)", "Open System Settings", "turn JobOS on", "password",
-            "choose Later", "When the recording starts, it can ask once more")]
+            "Two more windows can follow, and either can lie on top of the other")]
         self.assertNotIn(-1, steps, first)
-        self.assertEqual(steps, sorted(steps), "in the order in which macOS asks")
+        self.assertEqual(steps, sorted(steps), "in the order in which the application asks")
+        self.assertEqual(buttons(first), WINDOWS)
         for word in ("microphone", "Allow", "screen", "Open System Settings", "turn JobOS on"):
             self.assertIn(word, first)
         self.assertEqual(last, "macOS lets JobOS record the screen, the sound the Mac plays and "
@@ -740,9 +754,9 @@ class Allow(OnAMac):
         """The command speaks to whoever passes its words on, as an agent does. The icon runs it
         for a click, and speaks to the person who has clicked."""
         microphone, screen = "Choose Allow for the microphone.", (
-            "Choose Open System Settings, turn JobOS on in the list there and give the password of "
-            "your account. Then choose Later, because JobOS needs no new start. It records a few "
-            "seconds after your last answer.")
+            "Choose Open System Settings, turn JobOS on there and give the password of your "
+            "account. Then choose Allow for the private window picker, and Later for Quit & "
+            "Reopen. It records a few seconds after your last answer.")
         for missing, steps, answers in (
                 (("microphone", "screen"), client_cli.MACOS_STEPS, f"{microphone} {screen}"),
                 (("screen",), client_cli.MACOS_SCREEN, screen),
@@ -824,6 +838,20 @@ class TheReadme(unittest.TestCase):
             "A microphone that was refused can only be turned on in System Settings, under "
             "Microphone. So answer before you restart the Mac: a restart while that question "
             "stands counts as a refusal.", flat("helpers/macos/README.md"))
+
+    def test_every_text_about_the_two_windows_goes_by_what_they_say(self):
+        """macOS lays one over the other, and not always the same one, so a text that counts them
+        up sends the person to a button of the other window."""
+        for where, text in (("allow", client_cli.MACOS_ASKS),
+                            ("nobody is there", client_cli.MACOS_ANSWER.format(
+                                client_cli.MACOS_SCREEN)),
+                            ("refused", client_cli.MACOS_REFUSES),
+                            ("updated, asked", update.ANSWER_MACOS),
+                            ("updated, not asked", update.ASK_MACOS),
+                            ("the document", flat("helpers/macos/README.md"))):
+            with self.subTest(where):
+                self.assertEqual(buttons(text), WINDOWS)
+                self.assertIn("either can lie on top of the other", text)
 
 
 class Building(OnAMac):

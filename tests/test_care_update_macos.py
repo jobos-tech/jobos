@@ -30,23 +30,25 @@ STAYS = ("The application JobOS, through which the recorder works, is built agai
 
 ALLOWED = ("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.\n")
 
+QUESTIONS = (
+    "for the microphone (choose Allow), for the screen (choose Open System Settings, turn JobOS on "
+    "in the list there and give the password of the account). Two more windows can follow, and "
+    "either can lie on top of the other. Where macOS says that JobOS \"is requesting to bypass the "
+    "system private window picker\", choose Allow. Where it says that JobOS \"may not be able to "
+    "record the contents of your screen until it is quit\", choose Later, because JobOS needs no "
+    "new start")
+
 NOTHING = (
     "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
-    "Somebody at the Mac has to answer macOS's questions about JobOS: for the microphone (choose "
-    "Allow), for the screen (choose Open System Settings, turn JobOS on in the list there and "
-    "give the password of the account), and then whether JobOS is to be quit and opened again "
-    "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
-    "seconds after the last answer. Where it does not, `jobos client allow` at the Mac has macOS "
-    f"ask again. {NO_RESTART}\n")
+    f"Somebody at the Mac has to answer macOS's questions about JobOS: {QUESTIONS}. The recording "
+    "begins by itself a few seconds after the last answer. Where it does not, `jobos client "
+    f"allow` at the Mac has macOS ask again. {NO_RESTART}\n")
 
 
 ASK = (
     "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
-    "Run `jobos client allow` at the Mac and answer macOS's questions: for the microphone (choose "
-    "Allow), for the screen (choose Open System Settings, turn JobOS on in the list there and "
-    "give the password of the account), and then whether JobOS is to be quit and opened again "
-    "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
-    f"seconds after the last answer. {NO_RESTART}\n")
+    f"Run `jobos client allow` at the Mac and answer macOS's questions: {QUESTIONS}. The recording "
+    f"begins by itself a few seconds after the last answer. {NO_RESTART}\n")
 """Where the command itself has asked nothing."""
 
 

@@ -199,11 +199,12 @@ In both cases:
 
 1. macOS asks for the microphone. Choose Allow.
 2. macOS asks for the screen. Choose Open System Settings and turn the application on in the list
-   there; macOS wants your password for that. If it then offers Quit & Reopen, choose Later:
-   JobOS needs no new start.
-3. When the first recording starts, macOS asks once more: the application "is requesting to
-   bypass the system private window picker and directly access your screen and audio". Choose
-   Allow. The recording runs while this question is open.
+   there; macOS wants your password for that.
+3. Two more windows can follow, and either can lie on top of the other, so go by what they say.
+   Where the application "is requesting to bypass the system private window picker and directly
+   access your screen and audio", choose Allow. Where it "may not be able to record the contents of
+   your screen until it is quit", choose Later: JobOS needs no new start. The recording runs while
+   they are open.
 
 The program waits for the first answer for as long as that question stands, because it asks for the
 screen only after it. A second one that is started meanwhile asks nothing and ends with the first.
