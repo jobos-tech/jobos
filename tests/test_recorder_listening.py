@@ -580,6 +580,7 @@ class WhatTheRecorderDoes(recorders.Case):
         status = self.made.status(self.made.turns(sig, listing), listing)
         self.made.write_status(status)
         self.made.ask(status)
+        recorders.all_written(self.made)
         return status
 
     def begins(self, start):

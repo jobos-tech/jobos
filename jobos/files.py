@@ -38,6 +38,42 @@ def patiently(action: Callable[..., Any], *arguments: Any) -> Any:
     return action(*arguments)
 
 
+def without_access_time(path: str | os.PathLike, flags: int) -> int:
+    """The `opener` of an `open` that reads, and with which the system does not note when that was.
+
+    Linux notes it of a file or a directory that has changed since the last time. On ext4 whoever
+    reads waits for that until the disk has taken what was written before: 16 seconds for a file
+    that was in the memory, beside a program that wrote all the time. Linux lets only the owner of a
+    file do without it, so another one is opened as always. Other systems have no such flag.
+    """
+    if quiet := getattr(os, "O_NOATIME", 0):
+        try:
+            return os.open(path, flags | quiet)
+        except PermissionError:
+            pass
+    return os.open(path, flags)
+
+
+def read_text(path: Path | str, encoding: str = "utf-8", errors: str | None = None) -> str:
+    """The text in a file, read `patiently` and `without_access_time`."""
+    def read() -> str:
+        with open(path, encoding=encoding, errors=errors, opener=without_access_time) as file:
+            return file.read()
+
+    return patiently(read)
+
+
+def names(directory: Path | str) -> list[str]:
+    """`os.listdir`, `without_access_time`."""
+    if not hasattr(os, "O_NOATIME"):
+        return os.listdir(directory)
+    handle = without_access_time(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return os.listdir(handle)
+    finally:
+        os.close(handle)
+
+
 def remove(path: Path | str) -> bool:
     """Delete a file. False when there was none."""
     try:
@@ -240,6 +276,6 @@ def read_json(path: Path | str, default: Any = None) -> Any:
     one there, and such a file holds what the person wrote.
     """
     try:
-        return json.loads(patiently(Path(path).read_text, "utf-8-sig"))
+        return json.loads(read_text(path, "utf-8-sig"))
     except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return default

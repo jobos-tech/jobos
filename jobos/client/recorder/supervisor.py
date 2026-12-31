@@ -421,7 +421,7 @@ class Listing:
     def __init__(self, root: str, prefixes) -> None:
         self._by_prefix: dict[str, list[tuple[str, int, float]]] = {p: [] for p in prefixes}
         try:
-            names = os.listdir(root)
+            names = files.names(root)
         except OSError:
             names = []
         for name in names:
@@ -1358,7 +1358,7 @@ class Writer:
     def _track(self) -> list[str]:
         """The names of this track's files as they are in the ring now."""
         try:
-            names = os.listdir(self.cfg["root"])
+            names = files.names(self.cfg["root"])
         except OSError:
             return []
         return [name for name in names
@@ -2195,8 +2195,8 @@ class Ring:
 
     def ask(self, status: dict) -> None:
         """Have the uploader look for a file of the sound that is closed. It takes one for finished
-        when the next one is there and the status, which has just been written, names that as the
-        open one (`jobos.ring.closed`)."""
+        when the next one is there and the status names that as the open one (`jobos.ring.closed`).
+        So it is woken by the thread that writes the status, after it."""
         begun = {prefix: name for prefix, name in status["writing"].items()
                  if name and os.path.exists(os.path.join(self.cfg["root"], name))}
         name, film, sends = begun.get(ring.AUDIO), begun.get(ring.VIDEO), False
@@ -2205,7 +2205,7 @@ class Ring:
         if self.closed_early and film and film != self.closed_early:
             sends, self.closed_early = True, None
         if sends:
-            self.wake()
+            self.notes.lay(wake=self.wake)
 
     def close_on_request(self) -> bool:
         """Follow a request to close the film before the end of its period (`ask_for_the_film`):

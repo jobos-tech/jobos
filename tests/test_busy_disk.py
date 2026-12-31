@@ -3,10 +3,12 @@
 On a disk as slow as one with spinning plates, beside a program that wrote all the time, the system
 took up to 23 seconds for a file of a few hundred bytes. The recorder has to see meanwhile that the
 person pauses. The disk is pretended here: while it is busy, whoever has it make, keep, move or
-remove a file waits until it is idle again.
+remove a file waits until it is idle again. So does whoever reads a file or a directory, unless they
+ask Linux not to note the time of that.
 """
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -18,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, files, paths, setup
+from jobos import autostart, files, paths, ring, setup
 from jobos.client import cli, icon_menu, pairing, run, uploader, watch
 from jobos.client.recorder import linux, notes
 from jobos.client.recorder import shared as capturing
@@ -27,13 +29,15 @@ from jobos.server import present, transcribe, unattended
 from tests import test_recorder_ring_away as away
 from tests import test_recorder_supervisor as shared
 from tests import test_segment_end as recordings
+from tests.test_recorder_supervisor import all_written
 
 
 class BusyDisk:
     """The disk of the test from now to its end. It is busy while `idle` is not set.
 
     What the thread of the test asks of it meanwhile is in `held`: the recorder makes its passes in
-    that one, and would wait there."""
+    that one, and would wait there. Of what is read those files count that are in the directory of
+    the test."""
 
     CALLS = ((os, "fsync"), (os, "replace"), (os, "unlink"), (os, "remove"), (os, "utime"),
              (tempfile, "mkstemp"))
@@ -45,6 +49,11 @@ class BusyDisk:
         for module, name in self.CALLS:
             case.enterContext(mock.patch.object(
                 module, name, self.waiting(name, getattr(module, name))))
+        self.directory = os.path.realpath(case.tmp)
+        for where in ("builtins.open", "io.open"):
+            case.enterContext(mock.patch(where, self.opening(open)))
+        if hasattr(os, "O_NOATIME"):        # no other system can be asked not to note the time
+            case.enterContext(mock.patch.object(os, "listdir", self.listing(os.listdir)))
         case.addCleanup(self.idle.set)
 
     def waiting(self, name, call):
@@ -57,6 +66,25 @@ class BusyDisk:
                     raise AssertionError("nobody has the disk idle again")
             return call(*given, **more)
         return waits
+
+    def opening(self, call):
+        def opens(path, mode="r", *given, opener=None, **more):
+            if set(mode) <= set("rbt") and opener is not files.without_access_time:
+                self.is_read(path)
+            return call(path, mode, *given, opener=opener, **more)
+        return opens
+
+    def listing(self, call):
+        def lists(path="."):
+            self.is_read(path)
+            return call(path)
+        return lists
+
+    def is_read(self, path):
+        if (not self.idle.is_set() and threading.current_thread() is self.passes
+                and not isinstance(path, int) and os.path.exists(path)
+                and os.path.realpath(path).startswith(self.directory)):
+            self.held.append(f"to read {os.path.basename(path)}")
 
     @contextlib.contextmanager
     def of_the_test(self):
@@ -72,20 +100,23 @@ def pause(flag):
         pass
 
 
-def all_written(made):
-    """Wait until the thread of the notes has written everything."""
-    until = time.monotonic() + 20
-    while made.notes.busy():
-        if time.monotonic() > until:
-            raise AssertionError("the thread of the notes does not end")
-        time.sleep(0.005)
+def written_out(made):
+    """Wait for the thread of `write_out`. Windows removes no file of the test that it has open."""
+    if made.writing_out:
+        made.writing_out.join(20)
 
 
 class ThePasses(recordings.Recording):
     def setUp(self):
         super().setUp()
+        self.addCleanup(written_out, self.made)
         self.disk = BusyDisk(self)
         self.made.logfh = io.StringIO()
+
+    def launch(self, command, **kwargs):
+        """What a program does that the recorder starts holds up that one."""
+        with self.disk.of_the_test():
+            return super().launch(command, **kwargs)
 
     def said(self):
         return files.read_json(self.cfg["status_path"])
@@ -94,8 +125,15 @@ class ThePasses(recordings.Recording):
         self.moment += 5
 
     def test_none_waits_for_a_file(self):
-        """The third is the one after the status of the first two could not be written."""
         self.record(self.disk.idle.clear, *[self.goes_on] * 6, self.disk.idle.set)
+        self.assertEqual(self.disk.held, [])
+
+    def test_none_waits_for_the_list_that_the_person_has_changed(self):
+        there = Path(self.cfg["leave_out_path"])
+        there.parent.mkdir(parents=True, exist_ok=True)
+        there.write_text("{}", encoding="utf-8")
+        self.record(*[self.goes_on] * 2, self.disk.idle.clear, *[self.goes_on] * 2,
+                    self.disk.idle.set)
         self.assertEqual(self.disk.held, [])
 
     def test_a_pause_counts_while_the_disk_is_busy(self):
@@ -109,6 +147,7 @@ class ThePasses(recordings.Recording):
         def looks():
             signals.append(self.made.signal_text)
 
+        self.assertFalse(os.path.exists(self.cfg["pause_path"]))
         self.record(self.disk.idle.clear, self.goes_on, looks,
                     lambda: pause(self.cfg["pause_path"]), encoders_end, looks, self.disk.idle.set)
         self.assertEqual((bool(signals[0]), signals[1]), (True, ""))
@@ -132,6 +171,32 @@ class ThePasses(recordings.Recording):
         self.assertEqual(there, [1, 2, 7], "one step is taken after each pass")
         self.assertEqual([one["number"] for one in self.made.capture.written], [1, 2, 7, 8, 9],
                          "eight passes and the end, without those that did not begin")
+
+    def test_none_waits_for_what_the_uploader_is_woken_with(self):
+        """It is woken once it finds in the status which file of the sound is closed."""
+        there, request = [], Path(self.tmp, "deliver-now.request")
+
+        def wake():
+            there.append(self.said()["writing"]["a"])
+            files.write_json(request, {"id": "now"})
+
+        def next_files():
+            self.disk.idle.clear()
+            self.moment += ring.PERIOD
+
+        def the_first_end():
+            with self.disk.of_the_test():
+                for encoder in self.encoders[:2]:
+                    encoder.finish()
+
+        self.made.wake = wake
+        self.record(lambda: None, next_files, the_first_end, *[self.goes_on] * 3,
+                    lambda: there.append("busy"), self.disk.idle.set,
+                    lambda: all_written(self.made))
+        self.assertEqual(self.disk.held, [])
+        [name] = [one.path.name for one in self.encoders[2:] if one.path.name.startswith("a-")]
+        self.assertEqual(there, ["busy", name])
+        self.assertTrue(request.exists())
 
     def test_only_the_first_that_meets_the_busy_disk_waits_a_moment_for_it(self):
         waits, waited = self.made.notes._changed.wait_for, []
@@ -171,6 +236,7 @@ class ThePasses(recordings.Recording):
 class TheEnd(recordings.Recording):
     def setUp(self):
         super().setUp()
+        self.addCleanup(written_out, self.made)
         self.disk = BusyDisk(self)
         self.made.logfh = io.StringIO()
         self.path = Path(self.cfg["status_path"])
@@ -276,11 +342,52 @@ class WhenTheRingIsBack(away.OnAVolume):
         made.write_status(made.status([{}, {}]))
         self.named.mkdir()
         made.follow()
-        self.assertEqual(disk.held, [])
+        self.assertEqual([one for one in disk.held if not one.startswith("to read")], [],
+                         "it looks once for what an earlier run has left, and not in each pass")
         made.write_status(made.status([{}, {}]))
         disk.idle.set()
         all_written(made)
         self.assertEqual((left.exists(), (self.named / "status.json").exists()), (False, True))
+
+
+class WhatIsRead(shared.Case):
+    """Linux notes when a file or a directory was read that has changed since the last time. On ext4
+    the reader waits for that until the disk has taken what was written before."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = Path(self.tmp, "said.json")
+        self.file.write_text('{"id": "a word"}', encoding="utf-8")
+
+    @unittest.skipUnless(hasattr(os, "O_NOATIME"), "for Linux")
+    def test_the_time_of_it_is_not_noted(self):
+        for path, read in ((self.file, files.read_json), (self.file, files.read_text),
+                           (Path(self.root), files.names), (Path(self.root), ring.list_segments)):
+            with self.subTest(path.name, by=read.__name__):
+                os.utime(path, (1_000_000_000, time.time()))
+                read(path)
+                self.assertEqual(path.stat().st_atime, 1_000_000_000)
+
+    def test_what_another_account_owns_is_read_as_well(self):
+        """The system lets only the owner ask for this."""
+        real, asked = os.open, []
+
+        def opens(path, flags, *given, **more):
+            asked.append(flags)
+            if flags & 0o1000000:
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            return real(path, flags, *given, **more)
+
+        with mock.patch.object(os, "O_NOATIME", 0o1000000, create=True), \
+                mock.patch.object(os, "open", opens):
+            self.assertEqual(files.read_json(self.file), {"id": "a word"})
+        self.assertEqual(len(asked), 2)
+
+    def test_a_directory_is_listed_and_one_that_is_not_there_is_said_to_be_missing(self):
+        self.assertEqual(sorted(files.names(self.tmp)), sorted(os.listdir(self.tmp)))
+        with self.assertRaises(FileNotFoundError):
+            files.names(Path(self.tmp, "nowhere"))
+        self.assertEqual(ring.list_segments(Path(self.tmp, "nowhere")), [])
 
 
 class WhatHasToLast(shared.Case):
@@ -298,6 +405,12 @@ class WhatHasToLast(shared.Case):
         made = self.new_ring()
         made.write_status(made.status([{}, {}]))
         self.assertTrue(os.path.exists(self.cfg["status_path"]))
+        self.assertEqual(self.synced, [])
+
+    def test_nor_need_the_request_that_wakes_the_uploader(self):
+        dirs = paths.dirs({"JOBOS_HOME": self.home})
+        run.ask_for_a_pass(dirs)
+        self.assertTrue(run.request_file(dirs).exists())
         self.assertEqual(self.synced, [])
 
     def write(self, module, report):

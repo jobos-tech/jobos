@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from jobos import files
+
 PERIOD = 300
 """Seconds one segment covers."""
 
@@ -121,7 +123,7 @@ def list_segments(root: Path | str) -> list[Segment]:
     exist is an empty ring.
     """
     try:
-        names = os.listdir(root)
+        names = files.names(root)
     except FileNotFoundError:
         return []
     found = []

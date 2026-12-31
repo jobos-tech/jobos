@@ -252,7 +252,7 @@ def ask_for_a_pass(dirs: paths.Dirs) -> None:
     that cannot be written is done without: the loop then waits as long as it would have.
     """
     try:
-        files.write_json(request_file(dirs), {"id": secrets.token_hex(8)})
+        files.write_json(request_file(dirs), {"id": secrets.token_hex(8)}, lasting=False)
     except OSError:
         pass
 

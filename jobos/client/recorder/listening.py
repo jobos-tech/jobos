@@ -32,7 +32,7 @@ import os
 import struct
 from typing import Iterable
 
-from jobos import ring
+from jobos import files, ring
 
 LOUD_BYTES = 900
 """A second in which the far side took more than this is loud, unless all its packets have one size:
@@ -161,7 +161,7 @@ class SoundFile:
         """
         if self.lost:
             return []
-        with open(self.path, "rb") as file:
+        with open(self.path, "rb", opener=files.without_access_time) as file:
             file.seek(self.at)
             data = file.read()
         found: list[tuple[int, int]] = []

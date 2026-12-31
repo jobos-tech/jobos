@@ -73,7 +73,7 @@ def whose(flag: Path) -> str | None:
 def _text(flag: Path) -> str | None:
     """What the flag says, None where there is none."""
     try:
-        return files.patiently(flag.read_text, "utf-8", "replace")
+        return files.read_text(flag, errors="replace")
     except FileNotFoundError:
         return None
 

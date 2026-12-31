@@ -464,7 +464,7 @@ def seen_now(state: Path, now: float) -> dict:
 def _read(path: Path) -> dict:
     """The person's list, with whatever else its file holds. It is empty where there is none."""
     try:
-        found = json.loads(files.patiently(path.read_text, "utf-8-sig"))
+        found = json.loads(files.read_text(path, "utf-8-sig"))
     except FileNotFoundError:
         found = {}
     except OSError as error:

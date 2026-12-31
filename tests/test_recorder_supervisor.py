@@ -49,6 +49,16 @@ def writes_since(writer, moment):
     writer.encoders = [(writer.proc, ring.segment_name(writer.prefix, moment))]
 
 
+def all_written(made):
+    """Wait until the thread of the notes has written everything. A pass does so for a quarter of a
+    second, and a computer with much else to do can take longer."""
+    until = time.monotonic() + 20
+    while made.notes.busy():
+        if time.monotonic() > until:
+            raise AssertionError("the thread of the notes does not end")
+        time.sleep(0.005)
+
+
 def segment_files(root):
     return sorted(name for name in os.listdir(root) if ring.parse_name(name))
 
@@ -717,17 +727,21 @@ class OneListingPerPass(Case):
         for index in range(6):
             put(self.root, "v", T0 + 300 * index, 30)
             put(self.root, "a", T0 + 300 * index, 5)
-        made = self.running_ring()
+        made, reads, listdir = self.running_ring(), [], os.listdir
+
+        def lists(directory="."):       # by its path, or by its descriptor (`files.names`)
+            reads.append(os.path.samestat(os.stat(directory), os.stat(self.root)))
+            return listdir(directory)
+
         # A pass may give a writer a new file or restart it; nothing here may start one.
         with mock.patch.object(S.Writer, "start"), \
                 mock.patch.object(S.Writer, "_stop_pair"), \
-                mock.patch.object(os, "listdir", wraps=os.listdir) as listdir:
+                mock.patch.object(os, "listdir", lists):
             listing = made.listing()
             per = [writer.tick(True, listing) for writer in made.writers]
             made.prune(listing)
             status = made.status(per, listing)
-        reads = [call for call in listdir.call_args_list if call.args and call.args[0] == self.root]
-        self.assertEqual(len(reads), 1)
+        self.assertEqual(sum(reads), 1)
         # Pruning keeps the shared listing true, so the status counts what is left on disk.
         on_disk = segment_files(self.root)
         self.assertEqual(status["segments"]["video"] + status["segments"]["audio"], len(on_disk))
