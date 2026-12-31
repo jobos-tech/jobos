@@ -200,9 +200,11 @@ somewhat more. Where the recordings themselves take the room, as after weeks wit
 server makes room by taking them. You can make some yourself by deleting a day of them, as
 `jobos client delete --day 2026-03-14` does.
 
-While JobOS records the screen, macOS does not show notifications there, unless you have allowed
-that in System Settings. One that comes then, such as that JobOS records again, is said by the icon
-in a bubble under it. It also stands in the Notification Center, which a click on the clock opens.
+While JobOS records the screen, macOS shows no notifications there, neither JobOS's nor those of
+other programs, unless you have allowed that ([Notifications on a
+Mac](setup.md#notifications-on-a-mac)). One of JobOS's that comes then, such as that JobOS records
+again, is said by the icon in a bubble under it. It also stands in the Notification Center, which a
+click on the clock opens.
 
 ### When Windows shows no notification
 

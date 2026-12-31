@@ -8,6 +8,7 @@ that. It also says how one server takes the recordings of several computers.
 
 - [The same by hand](#the-same-by-hand)
 - [KDE Plasma](#kde-plasma)
+- [Notifications on a Mac](#notifications-on-a-mac)
 - [Headphones over Bluetooth](#headphones-over-bluetooth)
 - [Starting at login](#starting-at-login)
 - [What reads the words](#what-reads-the-words)
@@ -298,8 +299,10 @@ Each step of the setup is a command of its own. With the server and the recorder
    delivered, which includes those that are being recorded at the moment. Recordings from before the
    computer was paired for its job are not in that second number, because they are not sent: where
    there are any, one more line says how many ([More computers](#more-computers)). The newest
-   recording of the picture and of the sound stays in the ring also when the server has it. The
-   last line is about the reader of [Tasks](tasks.md#tasks), which is off until you switch it on.
+   recording of the picture and of the sound stays in the ring also when the server has it. The line
+   after it is about the reader of [Tasks](tasks.md#tasks), which is off until you switch it on.
+   Below that the status names the AI agents that `jobos connect` has given the recordings, and says
+   when there is [a newer JobOS](update.md#being-told-of-a-newer-jobos).
 
    Where the server has not answered this computer, one more line says since when, on this
    computer's clock, and when the recorder tries again: `The server at http://192.0.2.10:8760 has
@@ -390,6 +393,19 @@ Plasma reads the rule when a share opens. So a change counts after `jobos client
 client resume`, or from your next login. While the rule is on and JobOS records, `jobos client
 status` says so. `jobos uninstall` switches it on again where JobOS had switched it off.
 
+## Notifications on a Mac
+
+While a program records the screen, macOS shows no notifications there, and JobOS records for as
+long as you work. So you no longer see it when a mail or a message comes, or when your calendar
+reminds you. What was held back is in the Notification Center, which a click on the clock opens.
+
+To see notifications as before, open System Settings, Notifications, and choose Allow Notifications
+for the time "when mirroring or sharing the display". They are then also seen in a call in which you
+show your screen.
+
+This was seen on macOS 27.2 with JobOS's own notifications and with those of one other program,
+which was made for the trial.
+
 ## Headphones over Bluetooth
 
 Most such headphones play music well or have a microphone, and not both at once. Windows, macOS and
@@ -435,9 +451,7 @@ for one account, and nothing here asks for elevated rights:
 | macOS | a launchd agent, `tech.jobos.server` or `tech.jobos.client` |
 | Windows | a value of the `Run` key in the account's registry, `JobOS server` or `JobOS client` |
 
-JobOS's icon comes and goes with the recorder's entry ([JobOS's icon](icon.md)). Windows shows a
-notification of its own for each new entry, "Python is now configured to run when you log in", and
-calls each of them Python in Settings, under Apps, Startup.
+JobOS's icon comes and goes with the recorder's entry ([JobOS's icon](icon.md)).
 
 A server or a recorder that you started by hand in a terminal is left running by `on` and by
 `off`. `on` installs the entry without starting a second one, and the entry takes over at the next
@@ -495,12 +509,12 @@ entry had started it.
 - **Windows:** both are run through `pythonw.exe`, so that no window opens. Where the Python that
   runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so. It changes
   nothing either, and says so, where it was to start the server or the recorder and finds no ffmpeg,
-  neither through your terminal nor by a path in the settings. When an entry is installed, Windows
-  shows a notification that Python, and not JobOS, is set to run when you log in. Windows lists both
-  under Settings, Apps, Startup as "Python". What you switch off there does not start at the next
-  login: `jobos client autostart status` and `jobos server autostart status` say so, and `autostart
-  on` switches it on again. `jobos client status` says it of a recorder that runs. While the recorder
-  runs, Windows shows its microphone sign in the taskbar.
+  neither through your terminal nor by a path in the settings. For each new entry Windows shows a
+  notification, "Python is now configured to run when you log in", and it lists each under Settings,
+  Apps, Startup as "Python", that of the icon too. What you switch off there does not start at the
+  next login: `jobos client autostart status` and `jobos server autostart status` say so, and
+  `autostart on` switches it on again. `jobos client status` says it of a recorder that runs. While
+  the recorder runs, Windows shows its microphone sign in the taskbar.
 
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.
@@ -539,9 +553,10 @@ command before it fetches anything.
 
 On Windows nothing can be put beside a JobOS that runs. So the command opens a window for its last
 step, which ends the server and the recorder where an entry for the login had started them, and
-starts them again some seconds later. Leave the window open until it asks for Enter. What you
-started yourself, and an AI agent that was given `jobos mcp`, you have to end before, and the
-command says so before it fetches anything.
+starts them again some seconds later. Leave the window open until it asks for Enter, and type no
+other `jobos` command before that: uv cannot replace a program that runs. What you started yourself,
+and an AI agent that was given `jobos mcp`, you have to end before, and the command says so before
+it fetches anything.
 
 Both recognizers also need Microsoft's Visual C++ runtime on Windows, which a new Windows lacks. The
 command and the setup ask whether winget shall install it. That is a question of its own, and Enter
@@ -754,8 +769,8 @@ With a proxy on the server's computer the server goes on listening on that compu
 
 Recordings can also come from a program that is not the JobOS client. Whatever pairs as a client
 does and delivers as a client does is a client to the server, and
-[`docs/protocol.md`](protocol.md) describes every request that this takes. The two of the
-reader of chats are not in it yet. A short script with `wget`, written from the document, was tried
-on Debian 13: it paired, reported, delivered a file in two pieces and left. That was before the
-document told a client what to do about a deletion and about a server whose disk has too little
-room.
+[`docs/protocol.md`](protocol.md) describes every request that this takes. The one with which
+JobOS's reader of chats asks what the server knows of them already, `/v1/reader/plan`, is not in it
+yet. A short script with `wget`, written from the document, was tried on Debian 13: it paired,
+reported, delivered a file in two pieces and left. That was before the document told a client what
+to do about a deletion and about a server whose disk has too little room.
