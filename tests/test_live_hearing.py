@@ -360,7 +360,7 @@ class WhichModel(unittest.TestCase):
     def test_a_call_is_heard_with_a_smaller_one_than_its_recordings(self):
         self.assertEqual(live_hearing.chosen({})["transcribe"]["model"], "base")
         self.assertEqual(self.model(model="small"), "base")
-        self.assertEqual(self.model(model="/home/me/large"), "base")
+        self.assertEqual(self.model(model="/models/large"), "base")
 
     def test_one_that_is_as_small_is_used_for_both(self):
         for name in ("tiny", "tiny.en", "base", "base.en"):
