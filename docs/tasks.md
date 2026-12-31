@@ -87,8 +87,8 @@ and of a meeting, and of how many the reader cannot tell.
 
 ## The list
 
-The view Tasks of the server's page shows the list ([Looking at a day](page.md#looking-at-a-day)).
-On the server's computer four commands show it, change it and say how the reading goes:
+The [view Tasks](page.md#tasks) of the server's page shows the list. On the server's computer four
+commands show it, change it and say how the reading goes:
 
 ```
 jobos server tasks acme
@@ -146,8 +146,8 @@ with it.
 When you ask your agent for a reply to a message ([A reply to a
 colleague](agents.md#a-reply-to-a-colleague)), what it writes waits under Yours. You read it, change
 it, copy it and send it in the chat yourself: JobOS does none of this for you. The server's page has
-the reply in the open task, in a field in which you can change it ([Looking at a
-day](page.md#looking-at-a-day)). In a terminal `jobos server task` ends with it:
+the reply in the open task, in a field in which you can change it ([Tasks](page.md#tasks)). In a
+terminal `jobos server task` ends with it:
 
 ```
 Your reply, written 2026-03-14 10:31 by your agent, is yours to send:

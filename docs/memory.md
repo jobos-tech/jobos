@@ -152,10 +152,10 @@ Nothing is sent: you paste the text where you want it. An unread statement is ta
 `--unread`, and the text marks it.
 
 None of these commands needs a running server, and `list`, `search` and `show` take `--json`. The
-server's page shows the statements in its view Memory
-([Looking at a day](page.md#looking-at-a-day)). Like the notes they are in the server's records, and
-nothing makes them again from the recordings. A deletion of a stretch takes the statements with
-words from it, unless you keep them ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+server's page shows the statements in its [view Memory](page.md#memory). Like the notes they are in
+the server's records, and nothing makes them again from the recordings. A deletion of a stretch
+takes the statements with words from it, unless you keep them ([Deleting a
+stretch](privacy.md#deleting-a-stretch)).
 
 The commands were tried on Debian 13 at a terminal at which a script typed, beside a real server and
 after it was stopped, with a meeting and a document that were made for the test and with statements

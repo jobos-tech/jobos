@@ -56,8 +56,8 @@ windows](leave-out.md#what-is-noted-of-the-windows)). Where it has not noted tha
 title that stood on the screen for the longest time, and where it has noted less than half of a
 stretch it can have that too. Where the words on the screens are not read either, it has none.
 
-The view Work of the server's page shows the same list and changes the same names, and each time in
-it opens the recording ([Looking at a day](page.md)).
+The [view Work](page.md#work) of the server's page shows the same list and changes the same names,
+and each time in it opens the recording.
 
 ## Giving time a name
 

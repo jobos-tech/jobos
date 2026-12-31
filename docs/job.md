@@ -45,8 +45,8 @@ themselves](agents.md#replies-that-come-by-themselves)). It is 20 until you set 
 with 0 it looks at none.
 
 `job show` prints what is set, and the command that sets what is not. `--json` prints it for a
-program. The view Settings of the server's page shows the same and changes it too ([Looking at a
-day](page.md#looking-at-a-day)).
+program. The [view Settings](page.md#settings) of the server's page shows the same and changes it
+too.
 
 The time zone makes the clock of the job, and what JobOS shows of one job goes by it:
 
@@ -137,13 +137,12 @@ Behind `--` stands the program that `run` starts, with everything that it is giv
 environment too, and the job's value wins over one that is there. The exit status is the program's.
 A program that is not found ends the command with 127, and one that does not start with 126.
 
-The view Environment variables of the server's page ([Looking at a day](page.md#looking-at-a-day)) shows
-no value until you ask for one, because the page can stand on a screen that is recorded. It has a
-card for each environment with the names and the descriptions of its variables, the day on which
-each was changed last, and which of them are empty. Copy puts a value on the clipboard without
-showing it. Show opens it under its line, until you press Hide or Change, the variable is changed
-somewhere else, or you leave the view. A browser can refuse to let the page copy, and the line says
-so then.
+The view Environment variables of [the server's page](page.md) shows no value until you ask for one,
+because the page can stand on a screen that is recorded. It has a card for each environment with the
+names and the descriptions of its variables, the day on which each was changed last, and which of
+them are empty. Copy puts a value on the clipboard without showing it. Show opens it under its line,
+until you press Hide or Change, the variable is changed somewhere else, or you leave the view. A
+browser can refuse to let the page copy, and the line says so then.
 
 Below the cards you add a variable, and Change and Remove stand in the line of each. The page asks
 before a value takes the place of another and before a variable is removed. Where a command or

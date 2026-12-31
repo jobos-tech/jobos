@@ -62,8 +62,8 @@ The command says how a bot is made, asks for its token, and waits for you:
    owner of the bot.
 
 It waits for a quarter of an hour, and can be begun again. The view Telegram of the [server's
-page](page.md#looking-at-a-day) does the same in a browser. Where the speech model for calls is not
-on this computer yet, both say that the server fetches it ([In a call](#in-a-call)).
+page](page.md) does the same in a browser. Where the speech model for calls is not on this computer
+yet, both say that the server fetches it ([In a call](#in-a-call)).
 
 The bot has to be for JobOS alone. Telegram gives each message to one reader, so a bot that another
 program reads, such as your Hermes, does not work here. JobOS says so when it finds that out.
@@ -472,8 +472,9 @@ says so when the network is back within a day, and to which question it was, so 
 
 The button **Settings of the job** under Settings shows what your agent does by itself for this job,
 how often in a day it looks at your work chats, and how you write, each with what it means. The
-owner and the admins change it there, as on the [page](page.md) and with `jobos server job set
-acme`. The time zone, the description of the job and your names are set only in those two places.
+owner and the admins change it there, as on the [page](page.md#settings) and with `jobos server job
+set acme`. The time zone, the description of the job and your names are set only in those two
+places.
 
 ## When the bot does not answer
 
@@ -501,7 +502,7 @@ jobos server bot disconnect acme
 
 asks, and then forgets the bot, its people and its token. So does Disconnect on the page. `jobos
 server changes acme` still lists what was changed of the bot. Those lines have its name, and the
-number in Telegram of each person who was given a role or taken off it ([Looking at a
-day](page.md)). What the bot has sent stays in the chats. To delete the bot itself, send
-`/deletebot` to `@BotFather`. `jobos uninstall` deletes the token as well ([Removing
-JobOS](install.md#removing-jobos)).
+number in Telegram of each person who was given a role or taken off it ([What was changed, and by
+which way](page.md#what-was-changed-and-by-which-way)). What the bot has sent stays in the chats. To
+delete the bot itself, send `/deletebot` to `@BotFather`. `jobos uninstall` deletes the token as
+well ([Removing JobOS](install.md#removing-jobos)).

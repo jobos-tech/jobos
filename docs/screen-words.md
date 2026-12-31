@@ -217,8 +217,8 @@ before still has them.
 
 ## Searching the words
 
-The view Search of the server's page finds the words and shows a picture of each place ([Looking at
-a day](page.md#looking-at-a-day)). In a terminal
+The [view Search](page.md#search) of the server's page finds the words and shows a picture of each
+place. In a terminal
 
 ```
 jobos server search acme found stock
@@ -389,8 +389,7 @@ laptop, 2026-03-14:
 of the applications with that in their name, each with its time and its title. Without a day the
 command is about today, and `--last`, `--from`, `--to` and `--client` narrow it as they do the
 search. On the server's page the same applications stand in a row under the bar of the computer, and
-the view Search offers them in the field Application ([Looking at a
-day](page.md#looking-at-a-day)).
+the [view Search](page.md#search) offers them in the field Application.
 
 On GNOME with Wayland the windows are noted once [JobOS's
 extension](leave-out.md#gnome-with-wayland) runs. JobOS does not ask the other desktops with Wayland

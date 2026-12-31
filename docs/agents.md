@@ -303,10 +303,10 @@ a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, m
 ### Asking on the server's page
 
 You can ask your agent on the server's page as well as in a terminal: open the page with `jobos
-server page` and choose Ask ([Looking at a day](page.md)). For each question JobOS starts the
-command `hermes` on the server's computer and shows what that answers. Where you gave the job to
-several Hermes agents, the one that got it last is asked. Where only an agent of another kind has
-the job, the view names it, and you ask in its own chat.
+server page` and choose [Ask](page.md#ask). For each question JobOS starts the command `hermes` on
+the server's computer and shows what that answers. Where you gave the job to several Hermes agents,
+the one that got it last is asked. Where only an agent of another kind has the job, the view names
+it, and you ask in its own chat.
 
 In such a chat the agent has JobOS's tools and no others, as in the daily pass. What stood on a
 screen or in a message can hold a sentence that somebody wrote for an agent, and with these tools it
@@ -1016,12 +1016,12 @@ job](job.md#what-you-set-for-a-job)), and for a job with a time zone the last li
 is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
 that comes twice is named both times with how far the clock is from UTC in it.
 
-The view AI usage of the server's page ([Looking at a day](page.md#looking-at-a-day)) shows the same sums
-for today, 7, 30 or 90 days. Its chart has a bar for each day, whose height is the day's new input
-and output together and whose parts are what the requests were for. The line under the chart says
-what the bar under the pointer took. A press on a bar shows that day by its hours, and a button
-leads back to the days. Today is shown by its hours at once. With the keyboard, the Tab key leads to
-the bars, the arrow keys, Home and End lead from bar to bar, and Enter opens a day.
+The view AI usage of [the server's page](page.md) shows the same sums for today, 7, 30 or 90 days.
+Its chart has a bar for each day, whose height is the day's new input and output together and whose
+parts are what the requests were for. The line under the chart says what the bar under the pointer
+took. A press on a bar shows that day by its hours, and a button leads back to the days. Today is
+shown by its hours at once. With the keyboard, the Tab key leads to the bars, the arrow keys, Home
+and End lead from bar to bar, and Enter opens a day.
 
 Under the chart, each part of the agent that asked for something has a line with what it took, and
 with the sentences above that are about this part. A press on the line leaves the part alone in the
@@ -1354,21 +1354,22 @@ own name from its next start on; until then its readings are among those of a pr
 name.
 
 A line is kept for a year. `--clear` removes all lines of the job at once, and the list of changes
-then says how many there were ([Looking at a day](page.md#looking-at-a-day)). A deletion of a
-stretch leaves the lines, because that something was read stays true when it is gone. Before `jobos
-server delete` asks whether to go on, it names the agents that have read that time and says how
-often ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+then says how many there were ([What was changed, and by which
+way](page.md#what-was-changed-and-by-which-way)). A deletion of a stretch leaves the lines, because
+that something was read stays true when it is gone. Before `jobos server delete` asks whether to go
+on, it names the agents that have read that time and says how often ([Deleting a
+stretch](privacy.md#deleting-a-stretch)).
 
 The server writes a line within a second after its answer, and no agent waits for that. Where the
 records cannot be written, as on a full disk, the log of the server says so, and up to 10,000 lines
 wait until they can. Lines that still wait when the server is killed are missing from the list.
 
-The view Read by agents of the server's page ([Looking at a day](page.md#looking-at-a-day)) shows
-the same list for today, 7 days, 30 days or a year. A day in the field "What was read of" shows what
-was read of that day in the whole year, and a button leads back to the period. The time in a line is
-a link to that moment, stretch or day on the timeline, and that of a search over several days is
-none. Clear the list asks before the lines go. The view asks the server when you open it and when
-you choose something, and not again by itself.
+The view Read by agents of [the server's page](page.md) shows the same list for today, 7 days, 30
+days or a year. A day in the field "What was read of" shows what was read of that day in the whole
+year, and a button leads back to the period. The time in a line is a link to that moment, stretch or
+day on the timeline, and that of a search over several days is none. Clear the list asks before the
+lines go. The view asks the server when you open it and when you choose something, and not again by
+itself.
 
 ### Keeping the pictures from your agents
 

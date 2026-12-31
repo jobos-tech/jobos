@@ -288,9 +288,9 @@ status` ends with
 There is a newer JobOS, from 30 December. `jobos update` brings it.
 ```
 
-and the view Computers of [the server's page](page.md) says the same of the JobOS on the server's
-computer. The line is gone after the update. No notification comes, and JobOS never brings itself
-up to date.
+and the [view Computers](page.md#computers) of the server's page says the same of the JobOS on the
+server's computer. The line is gone after the update. No notification comes, and JobOS never brings
+itself up to date.
 
 `jobos update --look` says whether JobOS looks, when it last did and what came of it, and updates
 nothing. `jobos update --look on` and `jobos update --look off` switch it. If you want to stay with

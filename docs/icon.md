@@ -101,9 +101,9 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
 - **Open the page of today** opens the server's page in your browser, at the timeline of today. The
   server shows its page only to a browser on its own computer. If your recordings go to another
   computer, the menu names that one in the place of this item. If other people have accounts on your
-  Mac or your computer with Windows, run `jobos server page` instead and paste the address ([Looking
-  at a day](page.md#looking-at-a-day)). On Linux the server signs in a browser of its own account
-  alone.
+  Mac or your computer with Windows, run `jobos server page` instead and paste the address ([Signing
+  a browser in](page.md#signing-a-browser-in)). On Linux the server signs in a browser of its own
+  account alone.
 
 Behind `What is left out`:
 

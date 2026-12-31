@@ -2,36 +2,66 @@
 
 [All pages of the guide](README.md)
 
-This part of the guide is for whoever wants to see what was recorded. After it you can open the
-server's page in a browser, find a moment of a day and play the recording from there. You can also
-sign a browser in that changes nothing, before you show your screen to others.
+This page is for whoever wants to see what was recorded. After it you can open the server's page in
+a browser, find a moment of a day, play the recording from there and save a part of it as a video.
+You can also sign a browser in that changes nothing, before you show your screen to others.
 
 ```
-jobos server page
+jobos server page --open
 ```
 
-prints an address that opens the server's page in a browser on the same computer, and `jobos server
-page --open` hands it to that computer's browser. Where no browser takes it, the command says so,
-and you open the address yourself. The page shows one job in several views, and a link under its
-head leads to each. Timeline shows the last twelve hours or one day: a bar for each computer, on
-which you see what was recorded, where the computer played sound and which meetings there were, the
-screen at any moment, the recording played from there with its sound, and the transcript of a
-meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-transcripts)). From
-there you can also save a part of a day as a video file. Search finds when words stood on a screen
-or were said in a meeting. Ask has a field for a question to your agent, and the answer stands under
-it ([Asking on the server's page](agents.md#asking-on-the-servers-page)). Tasks shows what awaits
-your answer, with the replies that your agent wrote. Autopilot, which is there where you have
-switched that on, shows what your agent works and what it asks ([The
-autopilot](autopilot.md#what-you-see-of-it)). Memory lists what was decided, promised and left open
-in the job ([What was decided and promised](memory.md#what-was-decided-and-promised)).
-Environment variables lists the variables of the job, shows a value when you ask for it, and lets
-you change them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the
-models of the job's agent took, for each day or hour ([What the agent's models
-took](agents.md#what-the-agents-models-took)). Read by agents lists what the agents of the job were
-given, and when ([What your agents have read](agents.md#what-your-agents-have-read)). Computers says
-what each computer does now. Telegram connects a bot of your own to the job, and has the people who
-may use it ([A bot in Telegram](telegram.md)). Settings shows what you have set for the job and lets
-you change it ([What you set for a job](job.md#what-you-set-for-a-job)).
+opens the server's page in a browser on the same computer, and so does **Open the page of today** in
+the [menu of JobOS's icon](icon.md#the-menu). Where no browser takes it, the command says
+so. `jobos server page` alone prints an address, which you open yourself.
+
+- [The views](#the-views)
+- [Choosing a day](#choosing-a-day)
+- [The bars](#the-bars)
+- [The picture, the sound and the transcript](#the-picture-the-sound-and-the-transcript)
+- [A stretch of a day](#a-stretch-of-a-day)
+- [A video file of a stretch](#a-video-file-of-a-stretch)
+- [The keys](#the-keys)
+- [Work](#work)
+- [Search](#search)
+- [Ask](#ask)
+- [Tasks](#tasks)
+- [Memory](#memory)
+- [Settings](#settings)
+- [Computers](#computers)
+- [Signing a browser in](#signing-a-browser-in)
+- [Before you show your screen to others](#before-you-show-your-screen-to-others)
+- [What was changed, and by which way](#what-was-changed-and-by-which-way)
+- [From another computer](#from-another-computer)
+- [What was tried](#what-was-tried)
+- [Saving a stretch with a command](#saving-a-stretch-with-a-command)
+
+## The views
+
+The page shows one job in several views, and a link under its head leads to each:
+
+- [**Timeline**](#choosing-a-day) shows the last twelve hours or one day: a bar for each computer,
+  on which you see what was recorded, where the computer played sound and which meetings there were,
+  the screen at any moment, the recording played from there with its sound, and the transcript of a
+  meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-transcripts)).
+- [**Work**](#work) says what a day went to, and for how long.
+- [**Search**](#search) finds when words stood on a screen or were said in a meeting.
+- [**Ask**](#ask) has a field for a question to your agent, and the answer stands under it.
+- [**Tasks**](#tasks) shows what awaits your answer, with the replies that your agent wrote.
+- **Autopilot,** which is there where you have switched that on, shows what your agent works and
+  what it asks ([The autopilot](autopilot.md#what-you-see-of-it)).
+- [**Memory**](#memory) lists what was decided, promised and left open in the job.
+- **Environment variables** lists the variables of the job, shows a value when you ask for it, and
+  lets you change them ([The variables of a job](job.md#the-variables-of-a-job)).
+- **AI usage** shows what the models of the job's agent took, for each day or hour ([What the
+  agent's models took](agents.md#what-the-agents-models-took)).
+- **Read by agents** lists what the agents of the job were given, and when ([What your agents have
+  read](agents.md#what-your-agents-have-read)).
+- [**Computers**](#computers) says what each computer does now.
+- **Telegram** connects a bot of your own to the job, and has the people who may use it ([A bot in
+  Telegram](telegram.md)).
+- [**Settings**](#settings) shows what you have set for the job and lets you change it.
+
+## Choosing a day
 
 The page opens on the last twelve hours, so the call of an evening is still there after midnight. It
 shows their newest picture at once, from the computer that recorded last, and a day that you choose
@@ -57,13 +87,15 @@ not offer it: they send the text of a page to Google or Microsoft for that ([Wha
 where it goes](privacy.md)).
 
 Every time on the page is by the clock of the job ([What you set for a
-job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the
-title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by the
-clock of the computer on which your browser runs. The line says that instead and, unless the sign-in
-only reads, has a link to where you set one. When a command sets a time zone while the page is open,
-load the page again. The page writes a day in the language of your browser, and a time by 24 hours,
-as in `21:20`, which is how your agent and the commands write it. The two fields for a stretch are
-the browser's own and can show the same time as `09:20 PM`.
+job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under
+the title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by
+the clock of the computer on which your browser runs. The line says that instead and, unless the
+sign-in only reads, has a link to where you set one. When a command sets a time zone while the page
+is open, load the page again. The page writes a day in the language of your browser, and a time by
+24 hours, as in `21:20`, which is how your agent and the commands write it. The two fields for a
+stretch are the browser's own and can show the same time as `09:20 PM`.
+
+## The bars
 
 On a bar, a low block is where the computer was recorded, and a high one is where it played sound:
 somebody spoke in a call, or a video played. The server judges each recording of five minutes as a
@@ -110,6 +142,8 @@ picture on the bar, or to the first and the last second of a recording that has 
 Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
 the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
 
+## The picture, the sound and the transcript
+
 Above the player stands which computer and which moment you see. In a window that is wide and not
 high, as most are, it stands under the player beside the button, so that the picture is as large as
 the window lets it be. Where the server knows which window was in front of the computer then, its
@@ -132,6 +166,11 @@ what you read or have marked meanwhile stays where it is.
 
 In recordings that an earlier JobOS made, strong colors can differ from those on the screen, and
 they stay so.
+
+On a recorded computer the sound that the page plays is recorded like any other sound, so about a
+minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
+
+## A stretch of a day
 
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
 beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
@@ -164,6 +203,8 @@ when to when that was and why. To move within the stretch, click its bar or one 
 A click beside the stretch ends the watching, and so does the button, which says Stop meanwhile. The
 speed that you set in the browser's player stays for the recordings that follow.
 
+## A video file of a stretch
+
 Download makes a video file of the stretch, for you to keep or to give to somebody. The panel first
 says what the file would hold: when it begins and ends, about how much room it takes, and each time
 of the stretch that is not in it, with the reason, as where nothing was recorded or where there is
@@ -190,6 +231,10 @@ you delete it, also when the recording is deleted for its age. When you delete a
 was made from, it goes too. The line under the list says how much room the downloads of all jobs
 take, with what is held for those that are still to be built, and how much they may take together.
 
+A command does the same: [Saving a stretch with a command](#saving-a-stretch-with-a-command).
+
+## The keys
+
 Some keys need no bar with the focus. `j` chooses the next meeting and `k` the one before, and both
 choose the last one where none is chosen. For a chosen stretch, `w` watches it or stops, `d` does
 what Download does, `[` and `]` move its beginning by a minute, back and forth, `{` and `}` do the
@@ -197,8 +242,7 @@ same with its end, and Esc takes back the question about a file, or stops the wa
 takes the stretch back. While you type in a field, none of them does this. The line Keys under the
 bars opens a table of the keys.
 
-On a recorded computer the sound that the page plays is recorded like any other sound, so about a
-minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
+## Work
 
 Work says what a day went to. Its first line has the hours, as in `6 h 10 min of work in 6 pieces`.
 Below it stands each piece of work: its title, how long it took on this day, a sentence for what was
@@ -227,6 +271,8 @@ number leads to its day. "Copy the table" copies it for a spreadsheet, and "Copy
 line for each day and piece, for a report. The server works these hours out when you ask for them,
 which can take some seconds. A title leads to the piece of work itself: where it stopped, with the
 picture of its last minute, then its days, the newest first, and what was joined to it.
+
+## Search
 
 Search has one field and two lists: the places at which your words stood on the recorded screens,
 and those at which they were said in the meetings, the newest first. The key `/` leads to the field
@@ -260,6 +306,8 @@ The words that you search for are not in the address, because a browser keeps th
 history. The time and the application are. The words stay while you look at another view, and are
 gone when you choose another job or load the page again.
 
+## Ask
+
 Ask has one field, for a question about the job such as `What was said about the pilot today?`.
 Press Enter, and your own agent answers from what was recorded, with JobOS's tools and no others
 ([Asking on the server's page](agents.md#asking-on-the-servers-page)). The question stands under the
@@ -277,6 +325,8 @@ button leads back to the answer. The words stand there without a link where the 
 come, and where they are a time themselves and not the one that the agent gave with them. The
 questions and the answers are there again when you load the page anew, for a day at the longest and
 until the server ends.
+
+## Tasks
 
 Tasks lists the messages of the job's chats under headings that say whose each of them is
 ([The list](tasks.md#the-list)), and its link says to how many a reply is ready. A click on a
@@ -326,6 +376,8 @@ reader failed, the page says so with the reader's reason. Where nothing waits fo
 the last message was read, and until the reader of a computer has delivered for that job, how to
 switch one on.
 
+## Memory
+
 Memory lists the statements of the job, the newest first, under the days and the meetings or
 documents that they are from. Each says in one sentence what was decided or promised, or what is
 left open. "The quote" under it opens the words that it rests on: for a meeting with the side on
@@ -350,6 +402,8 @@ most, and press Prepare for chat. The page shows the text that `jobos server sta
 and a button that copies it. An unread statement is marked in it. Nothing is sent: you paste the
 text where you want it.
 
+## Settings
+
 Settings has a field for each thing that can be set for the job, and under them the newest 20
 changes of the job. The field of the time zone offers the names that your browser lists. While it is
 empty, a button writes the browser's own zone into it. What you put into How you write goes to your
@@ -359,6 +413,8 @@ while you look at another view, and is gone when you choose another job or load 
 Where the settings were changed since the page read them, by a command or in another tab, Save
 changes nothing at first: the page shows what is set now, keeps what you typed, and saves it when
 you press again.
+
+## Computers
 
 Computers has a block for each computer that is paired for the job. It says what the computer does
 now, such as `It records.`, `Recording is paused there.` or `Its screen is locked, so nothing is
@@ -373,28 +429,34 @@ and one that pairs another computer. The last line of the view says when there i
 than the one on the server's computer, and has the command that brings it ([Being told of a newer
 JobOS](update.md#being-told-of-a-newer-jobos)).
 
-The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and ends
-when the server starts again; `jobos server page` then prints a new address. Opened in a tab that
-shows the page already, an address begins a clean page there, and one that was used before signs
-that tab out. The page loads nothing from another computer, and the server shows it to a browser on
-its own computer only.
+## Signing a browser in
+
+The address that `jobos server page` prints signs one browser in, once, within two minutes. The
+sign-in lasts twelve hours and ends when the server starts again; `jobos server page` then prints a
+new address. Opened in a tab that shows the page already, an address begins a clean page there, and
+one that was used before signs that tab out. The page loads nothing from another computer, and the
+server shows it to a browser on its own computer only.
 
 A browser that is started with an address can show it to the other accounts of the computer, as
 every program does on Linux. There the server signs in a browser of its own account alone. One of
 another account is told so, and the address stays good for yours. The administrator's account is not
-kept out, because it can read the owner token as well. On a Mac and on Windows the server does not know
-whose browser it is. If other people have accounts on such a computer, paste the address and leave
-`--open` out, and answer no where `jobos setup` offers to open the page.
+kept out, because it can read the owner token as well. On a Mac and on Windows the server does not
+know whose browser it is. If other people have accounts on such a computer, paste the address and
+leave `--open` out, and answer no where `jobos setup` offers to open the page.
 
-Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
-With that sign-in nothing can be changed and no value of a variable can be read. The page says
-"reads only" beside its name then. In the place of the buttons of a task it shows the command that
-dismisses it, or that opens it again. A reply can be copied all the same, and neither asked for nor
-sent back. In Ask the field is off, and what was asked before can be read.
-A stretch has no button Download, the downloads are listed without buttons, Work has none
-that changes a name, no statement in Memory has a button that changes it, Settings shows what is set
-as text, Environment variables has the names and the descriptions alone, Telegram shows the bot and
-its people without a control, and Read by agents has no button that clears the list.
+## Before you show your screen to others
+
+Sign the browser in with `jobos server page --read-only`. With that sign-in nothing can be changed
+and no value of a variable can be read. The page says "reads only" beside its name then. In the
+place of the buttons of a task it shows the command that dismisses it, or that opens it again. A
+reply can be copied all the same, and neither asked for nor sent back. In Ask the field is off, and
+what was asked before can be read. A stretch has no button Download, the downloads are listed
+without buttons, Work has none that changes a name, no statement in Memory has a button that changes
+it, Settings shows what is set as text, Environment variables has the names and the descriptions
+alone, Telegram shows the bot and its people without a control, and Read by agents has no button
+that clears the list.
+
+## What was changed, and by which way
 
 ```
 jobos server changes acme
@@ -403,25 +465,25 @@ jobos server changes acme
 lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
 `command` for a command in a terminal, `program` for a program that holds the owner token, `bot` for
 somebody who did it in the job's bot in Telegram, and `server` for the server, when it has built a
-download. There is a line for each task that was
-dismissed, done, taken or put to wait for somebody, or that a program closed because it needs no
-reply, for each two that were joined and each that was parted again, for each reply that was asked
-for or called wrong, for each chat of which you said what counts there, for each setting of the job
-that was set or cleared, for each of its variables that was added, changed or removed, for each
-statement that was accepted, corrected, withdrawn or brought back, for each download that was asked
-for, built, canceled or deleted, for a bot in Telegram that was connected or disconnected, for each
-role on it that was given or taken, and for each of its kinds of message that was switched on or
-off. Statements that were accepted together have one line with
-their number, and so have replies whose words were forgotten, tasks of which it was forgotten what
-an agent had said, and the list of what agents have read when it is cleared. Each change of a piece
-of work has a line too, and the names that an agent gives to the time of a day have one together. A
-line names a task, a download and a piece of work by their numbers, a statement by its identifier,
-somebody on the bot by the number that Telegram has for them, and the others by their names. It
-holds no word of a task or of a statement, no title and no value.
+download.
+
+There is a line for each change of a task and its reply, of what the autopilot has to do or repeats,
+of a workstream, a piece of work, a setting, a variable, a statement or a download, and of the bot
+in Telegram with its people and its kinds of message. What was done to several at once has one line
+with their number: statements that were accepted together, replies whose words were forgotten, tasks
+of which it was forgotten what an agent had said, and the list of what agents have read when it is
+cleared. The names that an agent gives to the time of a day have one line together.
+
+A line names a statement by its identifier, somebody on the bot by the number that Telegram has for
+them, a setting and a variable by their names, and the others by their numbers. It holds no word of
+a task or of a statement, no title and no value.
+
 Without a job the command lists the changes of every job. It gives the newest 50, or as many as
 `--limit` says, up to 1000. What was deleted is in a list of its own, in which a deletion by the
 name of an application has an entry for each stretch that it took ([Deleting a
 stretch](privacy.md#deleting-a-stretch)).
+
+## From another computer
 
 To see the page from another computer, forward the server's port to yours with the same number
 on both sides, run `jobos server page` on the server's computer and open the address it prints
@@ -434,34 +496,21 @@ ssh -L 8760:127.0.0.1:8760 SERVER
 Log in there with the account that the server runs under. On Linux your browser counts as one of the
 account that you logged in with.
 
-The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME, in
-Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
-moment that was clicked, the recording played from there, and a meeting with its transcript beside
-the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
-computer that was paired several times, the keys of a bar, an older link to a moment, and a
-recording that plays on into the next one were tried as well, before the repair that leaves a key
-with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
-window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables,
-requests and statements that were made for the test: a recording that plays on over a new pairing,
-the views and their addresses, the clock of a job, the views Settings, Environment variables, AI
-usage, Memory and Read by agents, the sign-in that only reads, the last twelve hours and the picture
-with which they open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged,
-typed, trimmed and watched to its end over a break, a file of a stretch, which was asked for,
-followed in the list, saved, canceled and deleted, the applications that were in front, with an
-invented day of 600 windows, and the view Computers, beside which a real recorder of a test picture
-was paused, resumed and stopped. The headings of the view Tasks, its buttons, what it says of the
-tasks that were set aside and of the looks of an agent, the replies and the promises have run in
-Chrome without a window alone, with messages, replies and statements that were made for the test: no
-agent wrote one, and none was pasted into a real chat. In Safari on macOS 27.2 the page signed in,
-and a script dismissed a task there with a button that the page had before these. Nobody has clicked
-one of them in a window yet, and none of this was tried on Windows. The page has not been tried
-through a forwarded port. The view Search has run without a window as well, in the same two browsers
-on Debian 13 and with recordings of made pages, whose words Tesseract had read. Its field
-Application has run in Chrome alone, with invented windows. Nobody has searched the words of a real
-desktop with it yet. The view Ask was used in a window of Firefox ESR on Debian 13 with Xfce: a
-question was pressed with the mouse, another was typed and sent with Enter, and a time in an answer
-led to its picture on the timeline. Nobody has used it in Safari, in Edge or with a screen reader.
-The view Autopilot has run in Chrome without a window alone, with tasks that were made for the test.
+## What was tried
+
+**In a window, with what the computer itself had recorded:** in Firefox on Debian 13 and on Ubuntu
+26.04, in Safari on macOS 27 and in Microsoft Edge on Windows 11. A day with its bars, the screen at
+a moment that was clicked, the recording played from there, the view Work, and Search for a word
+that had stood on the screen were used on each of them. A meeting with its transcript beside the
+player was used on Debian, on macOS 27.2 and on Windows. Ask was used on Debian and on Windows.
+
+**Without a window,** in Chrome and in Firefox on Debian 13 and with records that were made for the
+test: a stretch that was dragged, typed, trimmed and watched to its end, a file of a stretch, the
+keys, the clock of a job, the sign-in that only reads, and the views Environment variables, AI
+usage, Memory, Read by agents, Computers and Settings. The buttons of Tasks and the view Autopilot
+have run in this way in Chrome alone.
+
+**Nobody has tried** the page with a screen reader or through a forwarded port.
 
 ## Saving a stretch with a command
 
