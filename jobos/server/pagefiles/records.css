@@ -37,6 +37,10 @@
   background: var(--surface);
 }
 
+.record h2 .titled {
+  font-weight: inherit;
+}
+
 .record .hint {
   margin-top: 0;
 }

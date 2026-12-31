@@ -811,7 +811,9 @@ class OfADay(Working):
         links: leads("#view-work .record"), markup: place.querySelectorAll("b, img").length,
         top: place.getBoundingClientRect().bottom <=
           view.querySelector(".said").getBoundingClientRect().top,
-        high: place.querySelector("h2").getBoundingClientRect().height
+        high: place.querySelector("h2").getBoundingClientRect().height,
+        weights: Array.from(view.querySelectorAll(".record .titled, .worked h2")).map(
+          function (one) { return getComputedStyle(one).fontWeight; })
       };
     }
     async function goes(name) {
@@ -896,6 +898,8 @@ class OfADay(Working):
             self.assertTrue(seen["line"].startswith("Your agent wrote this on "), seen["line"])
             self.assertIn(self.written("18:25"), seen["line"])
             self.assertLess(seen["high"], 40, "the title takes one line")
+            self.assertGreater(len(seen["weights"]), 1)
+            self.assertEqual(len(set(seen["weights"])), 1, "it is a heading like the others")
         before = self.seen["before"]
         self.assertEqual((before["title"], before["more"]), ("The day before", "Show all"))
         self.assertTrue(LONG.startswith(before["text"][:-2]))
