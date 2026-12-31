@@ -45,6 +45,8 @@ class AskedAgain(TakingCase):
                 self.assertEqual([self.state(one) for one in (task, again)], ["working"] * 2)
                 self.assertEqual(self.parts(task), [(again, "Ben Sample", AGAIN)])
                 self.assertEqual(self.drafts_of(again), [])
+                self.assertEqual(self.tasks.task("acme", again)["to_do"],
+                                 TO_DO if says.get("outcome", "to_do") == "to_do" else "")
                 self.assertEqual(self.log_of(again), [
                     f"Joined: it asks for the same as task {task}, which your agent has."])
                 self.ends(task)
@@ -153,6 +155,17 @@ class AskedAgain(TakingCase):
         third = self.again(again, "Hello?")
         self.assertEqual([part for part, _, _ in self.parts(task)], [again, third])
         self.assertEqual((self.state(task), self.parts(again)), ("working", []))
+
+    def test_a_look_at_a_task_with_a_part_has_both_to_settle(self):
+        """As it had without an autopilot: the part is one of its own tasks."""
+        chat = self.chat()
+        first = self.looked(chat=chat, agent="no")
+        second = self.again(first, chat=chat, agent="no")
+        drafts.ask(self.store, "acme", second, None, self.clock.now, "page")
+        look = self.next()
+        self.assertEqual(self.looks.left(self.looks.of("acme", look)), [first, second])
+        self.given(look)
+        self.assertEqual(self.stores(look, second, first)["left"], [])
 
     def test_what_the_agent_has_not_is_led_by_the_new_message(self):
         """As everywhere where there is no autopilot."""
