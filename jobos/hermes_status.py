@@ -20,7 +20,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from jobos import hermes, hermes_plugin, hermes_records, hermes_replies, paths
+from jobos import autostart, hermes, hermes_plugin, hermes_records, hermes_replies, paths
 from jobos.hermes import HermesFailed, by_hand
 from jobos.hermes_plugin import clock, evening, following, replies, tasks, tools
 from jobos.server import looks, run
@@ -135,8 +135,10 @@ class Agent:
         has = f"The Hermes agent at {self.home} has the JobOS tools for {self.title}"
         if error := said.get("error"):
             if error.startswith(tools.STOPPED):
-                error = ("the JobOS server does not run. `jobos server run` starts it, and `jobos "
-                         "server autostart on` has it start at login.")
+                then = ("" if autostart.has_entry("server") else
+                        ", and `jobos server autostart on` has it start at login")
+                error = ("the JobOS server does not run. "
+                         f"`{autostart.start_with('server')}` starts it{then}.")
             return self.fails(f"{has}, and they do not work: {error}")
         newest = ("there is no recording yet" if self.newest is None else
                   f"the newest recording begins at {self._time(self.newest)}")

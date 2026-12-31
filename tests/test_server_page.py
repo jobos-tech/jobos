@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, paths, ring
+from jobos import autostart, cli, files, paths, ring
 from jobos.server import page, run, running
 from jobos.server.app import Refusal, Service, make_server
 from jobos.server.archive import Archive
@@ -754,8 +754,18 @@ class Command(unittest.TestCase):
         self.assertIn("two minutes", out)
         self.assertEqual(opened.call_count, 0, "a browser is opened only when asked for")
         status, answer = self.exchange(port, ticket)
-        self.assertEqual((status, sorted(answer)), (201, ["changes", "expires_in", "key"]))
+        self.assertEqual((status, sorted(answer)), (201, ["at_login", "changes", "expires_in",
+                                                          "key"]))
+        self.assertIs(answer["at_login"], False)
         self.assertNotIn(run.owner_token(self.dirs), out, "the owner token stays where it is")
+
+    def test_the_page_is_told_that_an_entry_starts_the_server(self):
+        """With the sign-in, because a server that does not answer cannot be asked."""
+        port = self.serve()
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            out = self.run_command("server", "page")[1]
+            status, answer = self.exchange(port, re.search("#ticket=(.*)", out)[1])
+        self.assertEqual((status, answer["at_login"]), (201, True))
 
     def test_with_open_it_hands_the_address_to_the_browser(self):
         port = self.serve()
@@ -839,11 +849,16 @@ class Command(unittest.TestCase):
 
     def test_without_a_server_it_says_so_in_one_sentence(self):
         code, out, err, opened = self.run_command("server", "page", "--open")
-        self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err.count("\n"), 1)
-        self.assertTrue(err.startswith("jobos: "), err)
-        self.assertIn("jobos server run", err)
+        self.assertEqual((code, out, err), (1, "", "jobos: no server runs on this computer; start "
+                                                   "it with: jobos server run\n"))
         self.assertEqual(opened.call_count, 0)
+
+    def test_without_a_server_that_starts_at_login_it_names_the_command_of_its_entry(self):
+        """The other one fills the terminal, and the server ends with its window."""
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            code, _, err, _ = self.run_command("server", "page")
+        self.assertEqual((code, err), (1, "jobos: no server runs on this computer; start it with: "
+                                          "jobos server autostart on\n"))
 
     def test_a_server_that_gives_no_ticket_is_said_plainly(self):
         """A server that has shown that it holds the owner token can still fail on the

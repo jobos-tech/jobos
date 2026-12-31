@@ -20,7 +20,7 @@ import sys
 import time
 import warnings
 
-from jobos import paths
+from jobos import autostart, paths
 from jobos.server import clock, live, run, running
 from jobos.server.bot import connecting, menu, people
 from jobos.server.bot.bots import Bots
@@ -219,7 +219,8 @@ def _works(bot: people.Bot, token: bool, runs: bool | None, by: clock.Clock) -> 
         return (f"It does not work: its token is gone. Take it away with `jobos server bot "
                 f"disconnect {bot.job}`, and connect it again.")
     if runs is False:
-        return "It answers nobody, because the server does not run. Start it with: jobos server run"
+        return ("It answers nobody, because the server does not run. Start it with: "
+                f"{autostart.start_with('server')}")
     if bot.failed_at is not None:
         return f"It does not work since {by.written(bot.failed_at, _MINUTE)}: {bot.failure}."
     if bot.well_at is None:
@@ -380,4 +381,4 @@ def _named(one: Person | people.Stranger) -> str:
 
 def _say_whether_it_runs(dirs: paths.Dirs) -> None:
     if running.runs(dirs) is False:
-        print("The bot answers once the server runs: jobos server run")
+        print(f"The bot answers once the server runs: {autostart.start_with('server')}")

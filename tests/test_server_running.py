@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, paths
+from jobos import autostart, cli, files, paths
 from jobos import proof as jobos_proof
 from jobos.server import run, running
 from jobos.server.app import Service
@@ -90,10 +90,18 @@ class Stop(Case):
         thread = self.serve()
         self.assertTrue((self.dirs.state / "server.json").exists())
         code, out, err = self.run_command("server", "stop")
-        self.assertEqual((code, out.strip(), err), (0, "The server has ended.", ""))
+        self.assertEqual((code, out, err), (
+            0, "The server has ended. To start it again: jobos server run\n", ""))
         self.assertFalse((self.dirs.state / "server.json").exists(),
                          "the command returned before the server had ended")
         self.assertTrue(self.ended(thread))
+
+    def test_one_that_starts_at_login_is_had_back_by_its_entry(self):
+        self.serve()
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            said = self.run_command("server", "stop")
+        self.assertEqual(said, (
+            0, "The server has ended. To start it again: jobos server autostart on\n", ""))
 
     def test_stop_says_so_when_no_server_runs(self):
         code, out, err = self.run_command("server", "stop")

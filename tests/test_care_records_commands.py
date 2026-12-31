@@ -10,7 +10,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from jobos import cli, files, paths, ring
+from jobos import autostart, cli, files, paths, ring
 from jobos.server import app, clock, deletion, run, running
 from jobos.server import cli as server_cli
 from tests.care_records_case import NOW, P, T0, Case, content
@@ -546,6 +546,9 @@ class TheServer(CommandCase):
         self.assertEqual(self.deletes(*self.words), (
             1, "", "jobos: no server runs on this computer, and only a running server deletes: "
             "start it with `jobos server run`\n"))
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            self.assertTrue(self.deletes(*self.words)[2].endswith(
+                "start it with `jobos server autostart on`\n"))
 
     def test_a_server_of_an_older_jobos(self):
         unknown = app.Refusal(404, "not_found", "there is nothing at this address")

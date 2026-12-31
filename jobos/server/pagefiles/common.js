@@ -63,6 +63,16 @@ export const SAYS = {
     "the server's computer."
 };
 
+/* Have the sentences that name the command which starts the server name the one of its entry, for a
+   server that starts at login. The other command fills a terminal, and the server ends with its
+   window. The page is told which it is when it signs in: a server that does not answer cannot be
+   asked. */
+export function startedAtLogin() {
+  ["unloaded", "unreachable"].forEach(function (name) {
+    SAYS[name] = SAYS[name].replace("jobos server run", "jobos server autostart on");
+  });
+}
+
 /* What `lines` wrote last into each element, so that it writes anew only what has changed. */
 const written = new WeakMap();
 

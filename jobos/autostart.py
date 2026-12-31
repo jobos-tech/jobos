@@ -467,6 +467,24 @@ def status(role: str) -> dict:
             "how": way.how, "detail": f"{entry}\n{now}"}
 
 
+def has_entry(role: str) -> bool:
+    """Whether the entry that starts `role` at login is installed. A system that cannot be asked
+    reads as one without it. It is not asked whether the role runs, as `status` asks, so a server
+    can ask this about itself."""
+    try:
+        return _way(role).installed()
+    except (Unsupported, Failed, OSError):
+        return False
+
+
+def start_with(role: str) -> str:
+    """The command that a person is told where `role` does not run. Where an entry starts it at
+    login, that is the one that has the entry start it, now and at every login. The other one fills
+    the terminal in which it is typed, the role ends with that window, and nothing runs then before
+    the next login."""
+    return f"{_switch(role)} on" if has_entry(role) else f"jobos {_WORDS[role]} run"
+
+
 def unheard(role: str) -> str:
     """What became of a role whose entry is installed and which has written nothing of itself so
     far, with where what it printed can be read. `on` has started such a role already, and once

@@ -461,8 +461,8 @@ class Server:
                 answer = response.read()
         except (OSError, http.client.NotConnected) as error:
             raise Away(f"The JobOS server does not answer at {self.address} "
-                       f"({str(error) or 'it has ended'}). "
-                       "Start it with: jobos server run") from None
+                       f"({str(error) or 'it has ended'}). Start it with `jobos server run` or, "
+                       "where it starts at login, with `jobos server autostart on`.") from None
         if response.status in (200, 201):
             self.left_out = response.getheader("X-JobOS-Left-Out") == "1"
             return answer

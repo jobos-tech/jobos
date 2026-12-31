@@ -24,7 +24,7 @@ from unittest import mock
 
 from jobos import autostart, cli, files, paths
 from jobos.client import cli as client_cli
-from jobos.client import icon, pairing
+from jobos.client import describe, icon, pairing
 from jobos.client.recorder import macos, supervisor, windows
 from jobos.server import run, running
 
@@ -227,6 +227,16 @@ class Fixture(unittest.TestCase):
     def program(self, name):
         """The stand-in for a system tool, where this test's `PATH` has that tool."""
         return [PYTHON, str(self.fake), name] if name in self.tools else None
+
+    def assertStartedByItsEntry(self, role):
+        """The command that a person is told for a role that does not run: that of its entry for as
+        long as one is there, and before and after it the one that fills a terminal."""
+        by_hand, by_entry = f"jobos {role} run", f"jobos {role} autostart on"
+        self.assertEqual((autostart.has_entry(role), autostart.start_with(role)), (False, by_hand))
+        autostart.on(role)
+        self.assertEqual((autostart.has_entry(role), autostart.start_with(role)), (True, by_entry))
+        autostart.off(role)
+        self.assertEqual(autostart.start_with(role), by_hand)
 
     def copy(self, home):
         """A second, separate copy of JobOS on the account, for as long as the block runs."""
@@ -800,6 +810,17 @@ class Systemd(Fixture):
         self.assertEqual((code, out, err), (0, found["detail"] + "\n", ""))
         self.assertEqual(self.changes(), before)
 
+    def test_a_role_that_does_not_run_is_started_by_its_entry_where_it_has_one(self):
+        """`jobos server run` beside an entry would fill the terminal, and the server would end with
+        its window. The two commands of the recorder are those that its status names."""
+        for role in ("server", "client"):
+            self.assertStartedByItsEntry(role)
+        self.assertEqual((describe.BY_HAND, describe.AT_LOGIN),
+                         ("jobos client run", "jobos client autostart on"))
+        autostart.on("server")
+        self.tools.clear()
+        self.assertEqual(autostart.start_with("server"), "jobos server run", "nobody can be asked")
+
     def test_status_says_so_when_it_cannot_tell_whether_the_role_runs(self):
         with mock.patch.object(autostart, "runs", side_effect=PermissionError("not yours")):
             found = autostart.status("client")
@@ -1098,6 +1119,9 @@ class Launchd(Fixture):
         self.assertIn("was started now", autostart.on("server"))
         self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server"),
                                               self.bootstrap(f"{AGENT}.server")])
+
+    def test_a_role_that_does_not_run_is_started_by_its_entry_where_it_has_one(self):
+        self.assertStartedByItsEntry("server")
 
     def test_status_says_whether_the_agent_is_there_and_whether_the_role_runs(self):
         found = autostart.status("client")
@@ -1464,6 +1488,9 @@ class RunKey(Fixture):
         self.assertTrue(err.startswith("jobos: "), err)
         self.assertFalse(autostart.status("server")["installed"], "asking does not fail")
 
+    def test_a_role_that_does_not_run_is_started_by_its_entry_where_it_has_one(self):
+        self.assertStartedByItsEntry("server")
+
     def test_status_says_whether_the_value_is_there_and_whether_the_role_runs(self):
         found = autostart.status("client")
         self.assertEqual((found["installed"], found["running"], found["how"]), (
@@ -1557,6 +1584,9 @@ class Elsewhere(Fixture):
             self.assertIn("sunos5", str(refused.exception))
             self.assertIn("jobos client run", str(refused.exception))
         self.assertIsNone(self.manager())
+
+    def test_a_role_that_does_not_run_is_started_by_hand(self):
+        self.assertEqual(autostart.start_with("client"), describe.BY_HAND)
 
     def test_status_still_says_whether_the_role_runs(self):
         self.recorder_runs()

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, paths, ring
+from jobos import autostart, cli, files, paths, ring
 from jobos.server import meetings, run
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
@@ -743,7 +743,10 @@ class Commands(Home):
             code, out, _ = self.run_command("server", "meetings", "acme")
         self.assertEqual(code, 0)
         self.assertIn("No meetings are found for acme yet.", out)
-        self.assertIn("jobos server run", out)
+        self.assertTrue(out.endswith(" about once a minute: jobos server run\n"), out)
+        with self.an_ffprobe(), mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            _, out, _ = self.run_command("server", "meetings", "acme")
+        self.assertTrue(out.endswith(" about once a minute: jobos server autostart on\n"), out)
 
     def test_the_meetings_are_listed_oldest_first_with_time_computer_and_length(self):
         tower, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")

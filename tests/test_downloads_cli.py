@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, ring
+from jobos import autostart, files, ring
 from jobos.server import building, clock, downloads, downloads_cli, pieces, running
 from jobos.server.building import Made
 from jobos.server.downloads import GIGABYTE
@@ -78,6 +78,9 @@ class Adding(Case):
             self.assertEqual(self.add(*self.STRETCH, "--yes"), (
                 0, self.HOLDS + "Download 1 of acme is asked for. No server runs on this computer "
                                 "now. It is built when one does: jobos server run\n" + STANDS, ""))
+            with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+                self.assertIn(" when one does: jobos server autostart on\n",
+                              self.add(*self.STRETCH, "--yes")[1])
 
     def test_it_says_how_far_before_the_stretch_the_file_begins_and_what_is_not_in_it(self):
         for before, begins, said in ((2.7, "10:15:57", "3 seconds"), (0.3, "10:15:59", "1 second")):

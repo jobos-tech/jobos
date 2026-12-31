@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import BinaryIO
 
-from jobos import files, paths
+from jobos import autostart, files, paths
 from jobos.client import describe
 from jobos.server import clock, meetings, run, running, tasks_cli
 from jobos.server.archive import GIGABYTE, MIN_FREE_GB, Archive
@@ -167,7 +167,8 @@ def _add(args: argparse.Namespace) -> int:
             return 1
         made, _ = kept.ask(args.job, first, last, plan["clients"], "command")
     builds = ("The running server builds it." if running.find(paths.dirs()) else
-              "No server runs on this computer now. It is built when one does: jobos server run")
+              "No server runs on this computer now. It is built when one does: "
+              f"{autostart.start_with('server')}")
     terminal.say(f"Download {made['number']} of {args.job} is asked for. {builds}")
     terminal.say(f"Where it stands: jobos server download list {args.job}")
     return 0

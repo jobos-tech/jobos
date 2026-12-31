@@ -161,7 +161,8 @@ class SigningIn(served.AddressCase):
         status, answer = self.ask("POST", self.TICKET, body)
         self.assertEqual((status, sorted(answer)), (201, ["expires_in", "ticket"]), answer)
         status, answer = self.ask("POST", self.SESSION, {"ticket": answer["ticket"]}, token=None)
-        self.assertEqual((status, sorted(answer)), (201, ["changes", "expires_in", "key"]), answer)
+        self.assertEqual((status, sorted(answer)),
+                         (201, ["at_login", "changes", "expires_in", "key"]), answer)
         self.assertEqual(answer["expires_in"], 12 * HOUR)
         self.assertIs(self.service.page.may_change(answer["key"]), answer["changes"])
         return answer

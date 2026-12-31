@@ -5,8 +5,9 @@ A script that takes the JSON is given such a meeting only where it says that it 
 import json
 import shlex
 import unittest
+from unittest import mock
 
-from jobos import files, ring
+from jobos import autostart, files, ring
 from jobos.server import engines, meetings, transcribe
 from tests.test_server_meetings import LOUD, QUIET, T0, Home, P
 
@@ -240,6 +241,8 @@ class TheWords(GoesOn):
                  "server makes: jobos server run\n")
         self.assertEqual([self.refused(), self.refused("--json"), self.refused("--json", "--open")],
                          [waits] * 3)
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            self.assertEqual(self.refused(), waits.replace("run\n", "autostart on\n"))
         self.store.heard.failed(self.files[0], "It was cut off.")
         self.assertEqual(self.refused(), waits, "that recording is tried once more")
         for number in range(1, 4):

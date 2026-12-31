@@ -256,7 +256,8 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
     GET  /                         the page, and under /page/ its style sheets and its scripts
     POST /v1/page/session          exchange a ticket for a page key; `changes` says whether
-                                   that key may change something
+                                   that key may change something, and `at_login` whether an entry
+                                   starts the server at login
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's pieces,
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the two searches,

@@ -1948,7 +1948,8 @@ POST /v1/owner/stop                       end the server
 
 GET  /                                    the page, and under /page/ its style sheets and scripts
 POST /v1/page/session                     exchange a ticket for a page key; the answer says
-                                          whether that key may change something
+                                          whether that key may change something, and whether an
+                                          entry starts the server at login
 GET  /v1/page/download/<pass>             the file of a download that the pass is for
 ```
 
@@ -2055,6 +2056,12 @@ on, and removes the file when it ends. The Hermes plugin finds the server there,
 is a request and not a signal because Windows has no signal that one program can send another,
 and it carries the owner token of this installation, so that the server of a second copy of
 JobOS is not ended by it.
+
+Whatever says that no server runs names the command that starts it (`autostart.start_with`). Where
+an entry starts the server at login that is `jobos server autostart on`, by the rule that the
+recorder's status has too: `jobos server run` would fill the terminal, and the server would end with
+its window. The page learns which it is when it signs in, because it cannot ask a server that does
+not answer. The Hermes plugin has no way to know it, and names both commands.
 
 The listener speaks plain HTTP, as Hermes's does. On one computer that is loopback. Between
 computers, use it on a network you trust or put it behind what you already use for Hermes: a

@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from jobos import cli, files
+from jobos import autostart, cli, files
 from jobos.client import pairing
 from jobos.server import bot_cli, live_model
 from jobos.server.bot import connecting, people, telegram
@@ -68,6 +68,11 @@ class Connect(Case):
                       "@acme_example_bot is the bot of acme now, and Maria (@maria) is its owner. ",
                       said)
         self.assertTrue(said.endswith("The bot answers once the server runs: jobos server run\n"))
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            bot_cli._say_whether_it_runs(self.dirs)
+        self.assertEqual(out.getvalue(),
+                         "The bot answers once the server runs: jobos server autostart on\n")
         self.assertNotIn("--replies", said, "no agent of this job drafts any")
         self.assertEqual([one.number for one in self.store.people.all("acme")], [OWNER])
         self.assertEqual((self.texts(OWNER), self.texts(STRANGER)),
@@ -160,7 +165,11 @@ class Status(Case):
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.now))    # by this computer
         said = self.printed("status", "acme")
         self.assertIn(f"@acme_example_bot is the bot of acme since {when}.\n", said)
-        self.assertIn("It answers nobody, because the server does not run.", said)
+        self.assertIn("It answers nobody, because the server does not run. Start it with: jobos "
+                      "server run\n", said)
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            self.assertIn(" does not run. Start it with: jobos server autostart on\n",
+                          self.printed("status", "acme"))
         self.assertIn("On it: 1 owner, 1 admin, 1 subscriber, 1 maintenance only.", said)
         with mock.patch.object(bot_cli.running, "runs", return_value=True):
             self.assertIn("has not asked Telegram", self.printed("status", "acme"))

@@ -486,8 +486,9 @@ jobos server bot status acme
 
 says whether it works, and if not, since when and why. The view Telegram of the page says the same.
 
-- **The server does not run.** Start it with `jobos server run`, or have it start at login
-  ([Starting at login](setup.md#starting-at-login)).
+- **The server does not run.** `jobos server autostart on` starts it now and at every login
+  ([Starting at login](setup.md#starting-at-login)). `jobos server run` starts it for as long as its
+  terminal stays open.
 - **Telegram cannot be reached.** The server tries again by itself, at the latest after a minute.
   Where a proxy is set for the account of the server, the bot goes through it. It has to be an HTTP
   proxy: one for SOCKS does not work.

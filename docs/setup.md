@@ -201,8 +201,9 @@ the setup says that `jobos client leave` ends that pairing first.
 
 On such a computer the setup also names what is missing, each with the command that brings it. It
 asks about one thing: where there is no AI agent, it offers each time to install Hermes Agent, as in
-a first run, so an answer of "No" or "Not now" is not for good. What the recorder needs is looked for while it runs as well: one that runs
-goes on with a program that was removed, and fails at its next start. Where the server is this
+a first run, so an answer of "No" or "Not now" is not for good. What the recorder needs is looked
+for while it runs as well: one that runs goes on with a program that was removed, and fails at its
+next start. Where the server is this
 computer, the setup looks for what reads the words on your screens and in calls, and for an AI agent
 that has the recordings. On GNOME it names the command for [JobOS's
 extension](leave-out.md#gnome-with-wayland). That there is nothing to set up it says only where
@@ -354,9 +355,10 @@ Each step of the setup is a command of its own. With the server and the recorder
    stretches. A picture is written for your account alone.
 
 5. `jobos client stop`, or Ctrl-C in the recorder's terminal, ends the recorder; it delivers
-   what it recorded last before it ends. `jobos server stop` ends the server. `jobos client
-   pause` and `jobos client resume` stop and allow recording while the recorder runs, and a
-   paused recorder delivers what it recorded last within seconds, once it has closed its files.
+   what it recorded last before it ends. `jobos server stop` ends the server, and names the
+   command that starts it again. `jobos client pause` and `jobos client resume` stop and allow
+   recording while the recorder runs, and a paused recorder delivers what it recorded last within
+   seconds, once it has closed its files.
    With `--for 30m`, `jobos client pause` ends by itself: the recorder goes on after half an hour.
    A second `jobos client run` beside a running recorder says that a recorder already runs, and
    ends.
@@ -479,6 +481,10 @@ its start and where what it printed can be read: on Linux with `journalctl --use
 jobos-server.service` or `jobos-client.service`, on macOS and Windows in `server.log` or
 `client.log`. A program that needs longer than those five seconds to come up is no failure: `on`
 says so, and the command with `status` in the place of `on` says later whether it runs.
+
+A server that starts at login and does not run is started with `jobos server autostart on`, and not
+with `jobos server run`: that one fills the terminal, and the server ends with its window. The page
+and the commands name the one that is right for your computer.
 
 On Linux and macOS the system starts the server or the recorder again when it fails, and not
 after `jobos server stop` or `jobos client stop`. On Linux a server that fails again is started

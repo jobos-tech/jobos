@@ -663,7 +663,7 @@ class StoodIn(Viewed):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Given(StoodIn):
     """The object `page`. The server does not say here whether a key may change something, as one
-    from before there were two kinds does not."""
+    from before there were two kinds does not, nor whether it starts at login."""
 
     STEPS = """
     await until("the object that a view gets", function () { return window.page; });
@@ -695,6 +695,7 @@ class Given(StoodIn):
     seen.texts = [byId("title").textContent, document.title, byId("said").textContent,
       byId("copied").textContent, document.activeElement.id];
     seen.kept = JSON.parse(kept());
+    seen.unloaded = common.SAYS.unloaded;
     /* A view that leaves the player as it is, when the job ends and when the sign-in ends. */
     function held() {
       return [byId("picture").hasAttribute("src"), byId("player").hasAttribute("src")];
@@ -745,7 +746,8 @@ class Given(StoodIn):
             found = route(handler, method, path)
             if path == "/v1/page/session":
                 status, answer = found
-                answer.pop("changes", None)
+                for word in ("changes", "at_login"):
+                    answer.pop(word, None)
                 found = status, {**answer, **cls.ANSWERS}
             return found
         cls.instead(page, "admits", admitted)
@@ -768,7 +770,15 @@ class Given(StoodIn):
 
     def test_a_change_without_an_answer_says_so_and_leaves_the_page_signed_in(self):
         self.assertEqual((self.seen["alone"], self.seen["still"]),
-                         ({"is": True, "answer": None, "says": UNREACHABLE}, True))
+                         ({"is": True, "answer": None, "says": self.named(UNREACHABLE)}, True))
+
+    def named(self, sentence):
+        """`sentence`, with the command that starts the server which this one goes by."""
+        return sentence.replace("jobos server run", "jobos server autostart on") \
+            if self.ANSWERS.get("at_login") else sentence
+
+    def test_a_view_that_could_not_be_loaded_names_the_same_command(self):
+        self.assertEqual(self.seen["unloaded"], self.named(UNLOADED))
 
     def test_a_change_with_a_key_that_the_server_does_not_know_signs_the_page_out(self):
         """And the view hears nothing of the change: it was left with the sign-in."""
@@ -809,16 +819,18 @@ class Given(StoodIn):
                                               "What it says.", "What is read out.", "job"])
 
     def test_the_tab_keeps_the_key_and_whether_it_may_change_something(self):
-        self.assertEqual(sorted(self.seen["kept"]), ["changes", "key"])
-        self.assertIs(self.seen["kept"]["changes"], self.ANSWERS.get("changes") is True)
+        self.assertEqual(sorted(self.seen["kept"]), ["at_login", "changes", "key"])
+        for word in ("at_login", "changes"):
+            self.assertIs(self.seen["kept"][word], self.ANSWERS.get(word) is True)
         self.assertTrue(self.service.page.holds(self.seen["kept"]["key"]))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class GivenAKeyThatChanges(Given):
-    """The same from a server that says of a key that it may change something."""
+    """The same from a server that says of a key that it may change something, and of itself that it
+    starts at login."""
 
-    ANSWERS = {"changes": True}
+    ANSWERS = {"changes": True, "at_login": True}
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

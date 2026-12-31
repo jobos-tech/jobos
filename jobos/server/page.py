@@ -77,7 +77,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable
 from urllib.parse import urlencode
 
-from jobos import paths, programs
+from jobos import autostart, paths, programs
 from jobos.server import play
 from jobos.server.refused import Refused
 
@@ -590,8 +590,11 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
         if key is None:
             raise _app().Refusal(403, "bad_ticket", "this ticket is unknown, used or older "
                                  "than two minutes; get a new one with: jobos server page")
+        # Whether an entry starts the server at login decides which command the page names once the
+        # server does not answer, and then it cannot be asked any more.
         return 201, {"key": key, "expires_in": KEY_SECONDS,
-                     "changes": handler.service.page.may_change(key)}
+                     "changes": handler.service.page.may_change(key),
+                     "at_login": autostart.has_entry("server")}
     if method == "GET" and path in FILES:
         handler.of_page = True
         _local(handler)
@@ -697,7 +700,8 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
 
     found = running.find(dirs)
     if found is None:
-        raise ValueError("no server runs on this computer; start it with: jobos server run")
+        raise ValueError("no server runs on this computer; start it with: "
+                         f"{autostart.start_with('server')}")
     there = address(running.reach(found.get("host")), found["port"], run.owner_token(dirs),
                     read_only)
     if words:

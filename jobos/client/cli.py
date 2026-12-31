@@ -955,8 +955,10 @@ def _status(args: argparse.Namespace) -> int:
 
 
 def _starts_at_login() -> bool:
-    """Whether the entry that starts the recorder at login is installed. A system on which
-    that cannot be asked reads as one without the entry."""
+    """Whether the entry that starts the recorder at login is installed, and with it which of the
+    two commands of `describe` starts one that does not run: the rule by which the server's is
+    named too (`autostart.start_with`). A system on which that cannot be asked reads as one without
+    the entry."""
     try:
         return bool(autostart.status("client")["installed"])
     except (autostart.Unsupported, autostart.Failed):

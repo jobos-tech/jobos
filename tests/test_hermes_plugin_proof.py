@@ -242,7 +242,8 @@ class Asking(Case):
                 said = self.call("jobos_computers", settings)
                 self.assertEqual(said, {"error": (
                     f"The JobOS server does not answer at http://127.0.0.1:{stand_in.port} (it has "
-                    "ended). Start it with: jobos server run"), "failed": True})
+                    "ended). Start it with `jobos server run` or, where it starts at login, with "
+                    "`jobos server autostart on`."), "failed": True})
                 self.assertEqual(set(stand_in.requests()), {("GET", "/v1/owner/proof")})
 
     def test_the_nonce_is_new_at_every_question(self):

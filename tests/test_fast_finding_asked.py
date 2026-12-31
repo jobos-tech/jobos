@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest import mock
 
-from jobos import files, ring
+from jobos import autostart, files, ring
 from jobos.server import engines, meetings, notes, text_api, transcribe
 from tests.test_fast_finding import OneGoesOn
 from tests.test_server_meetings import T0, Home, P
@@ -237,7 +237,10 @@ class TheCommands(Home):
         self.store.mark_meeting("acme", self.open, "failed", "It failed.")
         code, out, err = self.run_command("server", "transcribe", "acme", self.open)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("will be made again", out)
+        self.assertIn(" will be made again when the server runs: jobos server run\n", out)
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            _, out, _ = self.run_command("server", "transcribe", "acme", self.open)
+        self.assertIn(" when the server runs: jobos server autostart on\n", out)
         meeting = self.store.meeting("acme", self.open)
         self.assertEqual((meeting["state"], meeting["open"]), ("waiting", 1))
         self.store.record_segment(meeting["client"], "acme", ring.segment_name(

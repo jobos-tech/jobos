@@ -17,7 +17,8 @@
    views: the day, the pairing that is asked, the moment, the stretch and the task that is open. So
    a view, a moment, a stretch and a task each have an address that can be kept. */
 
-import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from "./common.js";
+import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence, startedAtLogin }
+  from "./common.js";
 import { chosen, whose } from "./clock.js";
 
 /* The views of the page, in the order of the row of links. The section of the view NAME is the
@@ -332,12 +333,14 @@ async function change(name, parts, body) {
 
 /* Signing in */
 
-/* A sign-in: its key, and whether that may change something. It is read out of what the server
-   answered to a ticket and out of what this tab keeps, and is null where there is no key. A server
-   that does not say whether a key may change something gave one that may not. */
+/* A sign-in: its key, whether that may change something, and whether the server starts at login. It
+   is read out of what the server answered to a ticket and out of what this tab keeps, and is null
+   where there is no key. A server that does not say whether a key may change something gave one that
+   may not. */
 function session(found) {
   return found && typeof found.key === "string"
-    ? { key: found.key, changes: found.changes === true } : null;
+    ? { key: found.key, changes: found.changes === true, at_login: found.at_login === true }
+    : null;
 }
 
 /* The sign-in that this tab keeps. Null where it keeps none, or something else in its place. */
@@ -429,6 +432,9 @@ async function begin() {
   }
   state.key = signed.key;
   state.changes = signed.changes;
+  if (signed.at_login) {
+    startedAtLogin();
+  }
   byId("reads").hidden = signed.changes;
   say("");
   try {

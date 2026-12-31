@@ -8,7 +8,7 @@ import types
 import unittest
 from unittest import mock
 
-from jobos import hermes, hermes_status
+from jobos import autostart, hermes, hermes_status
 from jobos.hermes_plugin import tools
 from jobos.server import meetings, run
 from jobos.server.store import Store
@@ -157,6 +157,10 @@ class DoesNotWork(Status):
                 self.assertEqual(self.status(code=1)[0], (
                     f"The Hermes agent at {self.root} has the JobOS tools for Acme Ltd, and they "
                     f"do not work: {said}"))
+        self.answers = {"error": tools.STOPPED}
+        with mock.patch.object(autostart, "has_entry", {"server": True}.get):
+            self.assertTrue(self.status(code=1)[0].endswith(
+                ": the JobOS server does not run. `jobos server autostart on` starts it."))
 
     def test_a_plugin_that_is_off_or_gone(self):
         self.install()

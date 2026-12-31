@@ -28,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-from jobos import files, paths, proof
+from jobos import autostart, files, paths, proof
 from jobos.server import run
 
 STOP_SECONDS = 15
@@ -62,7 +62,7 @@ def _stop(args: argparse.Namespace) -> int:
     if not ended:
         print(f"jobos: the server did not end within {STOP_SECONDS} seconds", file=sys.stderr)
         return 1
-    print("The server has ended.")
+    print(f"The server has ended. To start it again: {autostart.start_with('server')}")
     return 0
 
 

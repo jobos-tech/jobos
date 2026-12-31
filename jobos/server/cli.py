@@ -679,7 +679,7 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
     found = running.find(dirs)
     if found is None:
         raise ValueError("no server runs on this computer, and only a running server deletes: "
-                         "start it with `jobos server run`")
+                         f"start it with `{autostart.start_with('server')}`")
     host, port, token = running.reach(found.get("host")), found["port"], run.owner_token(dirs)
     connection = running.connected(host, port, token, DELETE_SECONDS)
     if connection is None:

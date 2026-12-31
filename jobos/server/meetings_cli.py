@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from jobos import paths
+from jobos import autostart, paths
 from jobos.server import clock, engines, hearing, meetings, passes, run, transcribe
 from jobos.server.store import Store
 
@@ -88,7 +88,7 @@ def _meetings(args: argparse.Namespace) -> int:
         print(f"No meetings are found for {args.job} yet.")
         if unmeasured:
             print("Some of its sound has not been looked at. The running server does that "
-                  "about once a minute: jobos server run")
+                  f"about once a minute: {autostart.start_with('server')}")
         return 0
     for meeting in found:
         print(f"{meeting['id']}  {by.span(meeting['began'], meeting['until'], '%H:%M')}"
@@ -187,11 +187,13 @@ def _said_in(store: Store, root: Path, recorded: dict, missing: str | None,
         until = document.get("said_until", meeting["end"])
         document |= {"so_far": meeting["so_far"], "said_until": until}
     job = recorded["job"]
+    # The system is asked which command starts the server, so only where it is named.
+    start = autostart.start_with("server") if meeting["transcript"] == "waiting" else ""
     lacks = {
         "ready": f"has lost its transcript. {_again(job, meeting)}",
         "waiting": ("waits for its transcript"
                     + (f": {meeting['reason']}" if meeting["reason"] else
-                       ", which the running server makes: jobos server run")),
+                       f", which the running server makes: {start}")),
         "running": "has no transcript yet: it is being made",
         "unavailable": f"has no transcript: {meeting['reason']}",
     }.get(meeting["transcript"])
@@ -240,7 +242,7 @@ def _transcribe(args: argparse.Namespace) -> int:
               f"jobos server meetings {args.job}")
     else:
         print(f"The transcript of {args.meeting} will be made again when the server runs: "
-              "jobos server run")
+              f"{autostart.start_with('server')}")
     return 0
 
 
