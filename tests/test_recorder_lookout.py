@@ -189,6 +189,39 @@ class WhileAPassWaits(Case):
         """As a pause has it, and the end of the recorder."""
         self.told_once(self.ring.stop_writers)
 
+    def locked_between_two_passes(self, after):
+        """The screen is locked so long `after` the beginning of a pass, while the recorder waits
+        for the next one. That reads from the disk before it asks for the gate, and the disk is
+        busy, so this takes it four seconds."""
+        Path(self.cfg["bound_path"]).touch()        # this computer is paired
+        passes, self.passed, self.locks = [], 10.0, 10.0 + after
+
+        def gate(_desktop_signal):
+            passes.append(self.passed)
+            self.ring.stop_flag = len(passes) == 2
+            return "" if self.ring.stop_flag else "a screen"
+
+        def see_to_the_room():
+            self.passed += 4 if passes else 0
+
+        with mock.patch.object(self.ring.capture, "signal", gate), \
+                mock.patch.object(self.ring, "see_to_the_room", see_to_the_room), \
+                mock.patch.object(S.signal, "signal"):
+            self.ring.run()
+        self.assertEqual(passes, [10.0, 14.0 + after], "it comes at once")
+        self.assertEqual(self.programs, self.first)
+        self.ended_soon(self.first[2:])
+
+    def test_a_lock_that_the_module_tells_ends_the_sound_before_the_next_pass(self):
+        """However short a time ago the pass before has asked."""
+        self.ring.capture.changed = lambda: self.passed >= self.locks
+        self.locked_between_two_passes(after=0.25)
+
+    def test_so_does_one_that_the_feeder_of_the_film_has_seen(self):
+        """It ends then, which brings the next pass as well."""
+        self.first[0].ended = 12.0, shared.LOCKED
+        self.locked_between_two_passes(after=2.0)
+
     def test_a_pass_that_slept_after_its_question_begins_nothing(self):
         """The module has said what may be recorded, and then the computer goes to sleep. After the
         wake both writers would begin in front of the locked screen."""

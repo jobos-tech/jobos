@@ -905,6 +905,9 @@ class Lookout:
     its turn and while it waits. At a yes the programs of the sound are told to end. No other feeder
     of it is started in that pass (`Writer.stopped`), and the next pass comes at once.
 
+    A pass also reads from the disk before it asks for the gate, and that takes seconds where the
+    disk is busy. So the module is asked at the end of each wait between two passes as well.
+
     A film that runs needs none of it, because its feeder looks for the lock itself
     (`shared.feed_screen`)."""
 
@@ -918,11 +921,13 @@ class Lookout:
         """Forget what was seen, and look from now on where something is recorded (`on`)."""
         self.on, self.locked = on, False
 
-    def look(self) -> None:
+    def look(self, anew: bool = False) -> None:
         """Called before a writer has its turn, and again and again by whoever waits. The age of the
         last answer is that by the wall clock, which goes on everywhere while the computer sleeps.
-        One from the future says that the clock was set back."""
-        if self.on and not self.locked and not 0 <= now() - self.asked_at < LOOK_OUT_SECONDS:
+        One from the future says that the clock was set back. With `anew` it is asked however old
+        that answer is."""
+        if self.on and not self.locked and (
+                anew or not 0 <= now() - self.asked_at < LOOK_OUT_SECONDS):
             self.asked_at = now()
             if self.ask():
                 self.locked = True
@@ -2457,6 +2462,7 @@ class Ring:
                 self.write_status(status)
                 self.ask(status)
                 self.rest(PASS_SECONDS if sig else self.cfg["signal_poll_seconds"])
+                self.lookout.look(anew=True)
         finally:
             self.stop_writers()
             if self.seen_written():
