@@ -340,6 +340,9 @@ class WhatIsRefused(Case):
             self.refused("\"Stand-up\" on 2026-12-28 at 09:00 is there twice",
                          said(STAND_UP, COUNT, again))
         self.refused("\"Office closed\" on 2027-01-01 is there twice", said(CLOSED, CLOSED))
+        # Python has one object for all texts of one such letter.
+        for one in ({**STAND_UP, "title": "A"}, {**CLOSED, "title": "A"}):
+            self.refused("\"A\" on 20", said(one, one))
         self.keeps(said(STAND_UP, {**STAND_UP, "begin": "10:00", "end": "10:15"},
                         {**STAND_UP, "title": "Coffee"},
                         {"title": "Stand-up", "day": "2026-12-28", "all_day": True}))

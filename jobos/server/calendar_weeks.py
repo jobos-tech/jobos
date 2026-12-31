@@ -584,8 +584,9 @@ def _once(meetings: list[dict], all_day: list[dict], by: clock.Clock) -> None:
     found: dict[tuple, str] = {}
     for one in (*meetings, *all_day):
         when = one.get("start") or one["day"]
-        title = found.setdefault((one["title"].casefold(), when), one["title"])
-        if title is not one["title"]:
+        same = one["title"].casefold(), when
+        if same in found:
             on = when if isinstance(when, str) else by.at(when).strftime("%Y-%m-%d at %H:%M")
-            raise _bad(f"\"{title}\" on {on} is there twice: give each meeting once, and leave out "
-                       "what a list beside the calendar repeats")
+            raise _bad(f"\"{found[same]}\" on {on} is there twice: give each meeting once, and "
+                       "leave out what a list beside the calendar repeats")
+        found[same] = one["title"]
