@@ -771,10 +771,13 @@ with the same people, the ten newest things on the list that [you promised in a
 meeting](tasks.md#what-you-promised-in-a-meeting) to anybody, the notes and statements that have to
 do with the matter, how you write (`--style` under [What you set for a
 job](job.md#what-you-set-for-a-job)), and earlier drafts with what you said of them or sent in their
-place. That is at most 20,000 characters in all, and the agent can look for more in the meetings and
-on the screens. What JobOS takes for a password or a key is left out of the messages first, and so
-is the value of a variable of the job whose name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY`. The
-rest goes to the provider of the agent's model ([What leaves the computer, and what does
+place. What you sent is among them only where it has seven of ten of the different words of the
+draft and is at most twice as long, and where the draft has eight different words or more. Otherwise
+it could be the message of a colleague who has your name. That is at most 20,000 characters in all,
+and the agent can look for more in the meetings and on the screens. What JobOS takes for a password
+or a key is left out of the messages first, and so is the value of a variable of the job whose name
+ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY`. The rest goes to the provider of the agent's model
+([What leaves the computer, and what does
 not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 The agent is told to name what a draft rests on, with a quote of each thing. The server looks up

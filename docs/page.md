@@ -476,6 +476,10 @@ new address. Opened in a tab that shows the page already, an address begins a cl
 one that was used before signs that tab out. The page loads nothing from another computer, and the
 server shows it to a browser on its own computer only.
 
+Where your agent runs `jobos server page`, the address that it gets changes nothing, as with
+`--read-only`: with the other one it could say yes to a step in your place. `jobos server page
+--open` opens the whole page in your browser also when your agent runs it, and tells it no address.
+
 A browser that is started with an address can show it to the other accounts of the computer, as
 every program does on Linux. There the server signs in a browser of its own account alone. One of
 another account is told so, and the address stays good for yours. The administrator's account is not
@@ -493,7 +497,8 @@ what was asked before can be read. A stretch has no button Download, the downloa
 without buttons, Work has none that changes a name, no statement in Memory has a button that changes
 it, Settings shows what is set as text, Environment variables has the names and the descriptions
 alone, Telegram shows the bot and its people without a control, and Read by agents has no button
-that clears the list.
+that clears the list. Settings and Autopilot name the command that opens a page on which you can
+change things.
 
 ## What was changed, and by which way
 

@@ -4149,6 +4149,12 @@ one list of them. The options of `jobos server job set`, the requests and the li
 changes are made from it, and a setting that is on or off is one more entry. JobOS makes no value
 up.
 
+How the person writes is theirs alone to set. An agent that drafts a reply goes by that text before
+anything else, and what a colleague wrote can ask an agent for another one. So the command refuses
+it to whatever a turn of Hermes started (`jobos/server/hermes_turn.py`), and the request that saves
+settings takes it with a page key and refuses it with 403 `persons` to a program with the owner
+token. The refusal says where the person sets it and asks the agent to give them the text.
+
 A change checks everything that it names before it writes any of it. Each setting has the number of
 the line that its last change left in the record of changes, and the highest is the revision of the
 job's settings. Whoever saves what was read before names the revision that was read, and is refused,
@@ -4630,12 +4636,12 @@ A yes is said by the person and by no agent for them, and not in the person's ow
 where the agent reads what colleagues wrote. So `jobos server autopilot` refuses each of its words
 that changes something, and each option that sets something, to whatever a turn of Hermes started
 (`autopilot_cli._not_by_an_agent`). It goes by two variables that Hermes 1.1.2 puts into the
-environment of such a program. `HERMES_SESSION_ID` is there for every command in the terminal of a
-chat, and `HERMES_TURN_LINEAGE` for the Python of its tool `execute_code` as well. A variable of
-JobOS's own would not do: the agent is at work in Hermes's gateway, which has the environment of
-whoever started it, and keeps that for every later chat. The words come from the parser, and a new
-one is refused until it stands in `ANYBODYS`. A program that takes both variables away is not
-stopped, nor is one that speaks to the server with the owner token.
+environment of such a program (`jobos/server/hermes_turn.py`). `HERMES_SESSION_ID` is there for
+every command in the terminal of a chat, and `HERMES_TURN_LINEAGE` for the Python of its tool
+`execute_code` as well. A variable of JobOS's own would not do: the agent is at work in Hermes's
+gateway, which has the environment of whoever started it, and keeps that for every later chat. The
+words come from the parser, and a new one is refused until it stands in `ANYBODYS`. A program that
+takes both variables away is not stopped, nor is one that speaks to the server with the owner token.
 
 A fault that would meet every task, such as an agent whose model needs a sign-in, lets the job rest
 (`RESTS`), so that not each task of a queue fails for it. Every step that the server decides leaves
@@ -5292,7 +5298,9 @@ A change from the page has to come from this computer, to an address of that lis
 may change something, and from the server's own page, which the browser names in `Origin`. Its body
 is held against the list last. `jobos server page --read-only` gives a key that opens nothing of
 this list. The page then says beside its name that it reads only, and makes no control that would
-change something.
+change something. A turn of Hermes is given such a key whatever it asks for, because with the other
+one it could say a yes on the page in the person's place. With `--open` the whole page goes to the
+person's own browser, and the command does not print the address.
 
 Each change that the page can make leaves a line in the records, whichever way it was made
 (`jobos/server/changes.py`): the moment, the way, the job, a word for what was changed and the name
