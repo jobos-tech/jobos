@@ -181,6 +181,32 @@ class Messages(Case):
         self.write(READER, "More")
         self.assertEqual([press.what for press, *_ in self.part.got], ["1", ""])
 
+    def test_what_comes_too_late_for_a_question_is_for_no_part_that_holds(self):
+        """That part can be the chat of a meeting, and others get answers from the same one."""
+        self.part.takes_all = True
+        self.desk.ask(ADMIN, "1", "What shall it say?", seconds=60, least="admin")
+        self.now += 61
+        self.write(ADMIN, "Tell nobody yet")
+        self.assertEqual((self.part.got, self.last(ADMIN).text), ([], bots.TOO_LATE.parts[0]))
+        self.write(ADMIN, "What was said?")
+        self.assertEqual([text for _, text, _ in self.part.got], ["What was said?"])
+
+    def test_nor_what_somebody_writes_who_may_not_answer_it_any_more(self):
+        self.part.takes_all = True
+        self.desk.ask(ADMIN, "1", "What shall it say?", least="admin")
+        self.store.people.give("acme", "owner", ADMIN, "subscriber")
+        self.write(ADMIN, "Tell nobody yet")
+        self.assertEqual((self.part.got, self.last(ADMIN).text), ([], bots.TOO_LATE.parts[0]))
+
+    def test_but_a_key_of_that_part_is_for_it(self):
+        self.part.takes_all, self.part.is_key = True, lambda text: text == "End"
+        for later in (0, 61):
+            self.desk.ask(ADMIN, "1", "What shall it say?", seconds=60)
+            self.now += later
+            self.write(ADMIN, "End")
+        self.assertEqual([(press.what, text) for press, text, _ in self.part.got],
+                         [("", "End"), ("", "End")])
+
 
 class Menu(BotCase):
     def test_who_am_i(self):

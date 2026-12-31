@@ -103,7 +103,7 @@ class Who(Case):
         self.press(ADMIN, "Edit")
         self.store.people.give("acme", "owner", ADMIN, "subscriber")
         self.write(ADMIN, "Yes, they are in it.")
-        self.assertEqual(self.last(ADMIN).text, "JobOS, Acme Ltd")
+        self.assertEqual(self.last(ADMIN).text, bots.TOO_LATE.parts[0])
         self.assertEqual(self.press(ADMIN, "Edit"), bots.NOT_YOURS)
         self.assertEqual(self.replies(12), [REPLY])
 
@@ -592,14 +592,23 @@ class NeverToTheAgent(Case):
                 self.writes()
                 self.assertEqual(self.last(OWNER).text, bots.TOO_LATE.parts[0])
 
-    def test_the_agent_is_done_at_the_moment_at_which_they_come(self):
-        """The time for the edit is over, and the question to the agent ends between the look at who
-        takes the words and the look at them."""
+    def test_and_the_agent_is_still_at_the_question(self):
         self.held = True
         self.ask()
         self.card(12)
         self.press(OWNER, "Edit")
         self.now += tasks.WAITS + 1
+        self.write(OWNER, self.WORDS)
+        self.assertEqual(self.last(OWNER).text, bots.TOO_LATE.parts[0])
+        self.held = False
+        self.work()
+        self.assertEqual([text for _, text, *_ in self.agent.asked], ["What did I do?"])
+
+    def test_the_agent_is_done_at_the_moment_at_which_something_comes(self):
+        """The question to the agent ends between the look at who takes the words and the look at
+        them."""
+        self.held = True
+        self.ask()
         said = records.Memory.said
 
         def ends(memory, *given):

@@ -360,17 +360,20 @@ class Reception:
             data = menu.COMMANDS.get(word.partition("@")[0].lower(), f"{MENU.of}:")
             return self._do(who, lambda: self._button(who, data, None))
         holder = self._holder(who)
-        if asked and (asked.part not in self.line.features or not who.may(asked.least)
+        if asked and (asked.part not in self.line.features
                       or holder and self.line.features[holder].is_key(text)):
             asked = None
-        name = asked.part if asked and not asked.late else holder
+        if asked and (asked.late or not who.may(asked.least)):
+            # Never for the holder: these words can be a reply to one person, and the chat of a
+            # meeting is shared with others.
+            return self._do(who, lambda: Came(MENU.of, ROLES[0], TOO_LATE))
+        name = asked.part if asked else holder
         if name is None:
-            return self._do(who, lambda: Came(MENU.of, ROLES[0], TOO_LATE) if asked else
-                            self._button(who, f"{MENU.of}:", None))
+            return self._do(who, lambda: self._button(who, f"{MENU.of}:", None))
         if not text and picture is None:
             return self._do(who, lambda: Came(MENU.of, ROLES[0], NO_WORDS))
         press, least = Press(Desk(self.line, name), who), self.line.features[name].least
-        if asked and not asked.late:
+        if asked:
             press, least = press._replace(on=asked.message, what=asked.what), asked.least
         return self._do(who, lambda: Came(name, least, self.line.features[name].said(
             press, text, self.line.telegram.file(picture) if picture is not None else None)))
