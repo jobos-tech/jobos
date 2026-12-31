@@ -428,9 +428,10 @@ output and no standard error at all. `jobos server run` and `jobos client run` t
 `server.log` and `client.log` in the state directory. At one mebibyte the file becomes the one
 older file, `NAME.1`, and a new one is begun. Beside the log the program notes the number of its
 process, which is how `off` on Windows tells a role that the entry started from one that a person
-started. On macOS the agent names the same two files for what its role prints; the role has a
-standard error there, so the bound does not apply. The recorder keeps a log of its own on every
-system, `recorder.log` in the state directory.
+started. On macOS the agent names the same two files for what its role prints. launchd would make
+them readable for every account, so JobOS makes them first and closes those that are there. The role
+has a standard error there, so the bound does not apply. The recorder keeps a log of its own on
+every system, `recorder.log` in the state directory.
 
 What a command prints holds other people's text in places: a note, a transcript, the name of a
 computer or of a file. So `jobos` does two things to its standard output and its standard error
@@ -5950,7 +5951,10 @@ One Hermes profile serves one job. The plugin in that profile is configured with
 answers for that job only, so an agent that works for one job has no tool that reaches another.
 Profiles of one operating-system account are separate by arrangement, not by a security boundary:
 anyone who needs jobs to be unable to reach each other's data runs them under separate accounts or
-machines, which is also what Hermes advises for its profiles.
+machines, which is also what Hermes advises for its profiles. `jobos hermes install` asks before it
+takes an agent from the job that it works for, and names the two commands that give the other job an
+agent of its own. Without a terminal it changes the agent and names them for the job that has none
+now.
 
 The plugin talks to the server's owner API on loopback and refuses any other address. It reads
 where the server listens from the state file of the running server, and says that no server runs
@@ -6543,7 +6547,8 @@ request of an agent whose setting names no job has no line and is counted as suc
 
 `what` is what the request was for, by the run of a cron job that Hermes names where the hook is
 called: `chats` where none executes, `daily_pass` for a run of the plugin's job for that, also one
-that `hermes cron run` set off, `replies` for a look at a chat, and `scheduled` for every other run
+that `hermes cron run` set off, `meetings` for a run that writes the record of a meeting, which is
+known by the form of its name, `replies` for a look at a chat, and `scheduled` for every other run
 and where Hermes cannot be asked. A helper asks in a session of its own, and Hermes tells it of no
 run. So when a helper is sent off, its session is noted with the chat and the purpose of whoever
 sent it, and the helper of a helper takes what was noted for the first. Its requests then count to
