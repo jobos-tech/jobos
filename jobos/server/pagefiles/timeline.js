@@ -8,7 +8,7 @@
    words of the meeting whose transcript is shown: that one may still be going on. */
 
 import {
-  SAYS, Trouble, byId, drawn, empty, make, presses, quoted, reveal, sentence
+  SAYS, Trouble, byId, drawn, empty, fetching, make, presses, quoted, reveal, sentence
 } from "./common.js";
 import {
   dayOf, lastHours, longDay, marks, minute, moved, nearest, shortDay, startOf, time, whose
@@ -1335,6 +1335,7 @@ async function play(clients, at, after) {
   const turn = turned();
   const signal = underWay.signal;
   const client = clients[0];
+  const came = fetching(byId("playing"));
   trouble.textContent = "";
   button.disabled = true;
   let response;
@@ -1359,6 +1360,8 @@ async function play(clients, at, after) {
       }
     }
     return;
+  } finally {
+    came();
   }
   if (turn !== turnOf.screen) {
     return;

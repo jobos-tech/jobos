@@ -8,7 +8,7 @@
 
 import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, passage, pressed, put,
          quoted, sentence, sure, teller, troubled, typedIn, worded } from "./common.js";
-import { ago, dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
+import { ago, dayOf, minute, nearDay, shortDay, time, when, whose } from "./clock.js";
 import { BESIDE, refusing, turnOf } from "./turns.js";
 
 /* How many events of the job's readers are listed, the newest. */
@@ -153,6 +153,10 @@ const NO_FAULT = ["busy", "shown"];
 let page = null;
 let again = null;
 
+/* Whether the person has pressed "Look again" and was not told yet that the page has looked. A
+   screen reader says so then, and not once a minute. */
+let presses = false;
+
 /* Whether nothing was asked for yet since the view came into sight. */
 let fresh = true;
 
@@ -216,7 +220,10 @@ export function init(given) {
   says = new WeakMap();
   typed = new Map();
   again = page.minute(heard, missed);
-  byId("again").addEventListener("click", look);
+  byId("again").addEventListener("click", function () {
+    presses = true;
+    look();
+  });
   toggle = pressed("Show", toggled, "quiet show");
 }
 
@@ -265,6 +272,7 @@ function emptied() {
   byId("channels").hidden = byId("promises").hidden = true;
   byId("read-meetings").textContent = "";
   byId("awaited").textContent = "";
+  byId("looked").textContent = "";
   byId("unopened").textContent = "";
   byId("looks").textContent = "";
 }
@@ -376,6 +384,13 @@ async function heard(found) {
   put(awaited, shown.length ? "" : !answers[0].readers.length ? SAYS.nothing_read
     : SAYS.nothing_open + (found.last === null ? ""
       : " The last message was read " + at(found.last) + "."));
+  /* Where nothing waits, nothing else shows that the page has looked. */
+  const now = "This page looked at " + time(Date.now() / 1000) + ".";
+  put(byId("looked"), shown.length ? "" : now);
+  if (presses) {
+    presses = false;
+    page.aloud(now);
+  }
 }
 
 /* Show what is set aside, or hide it. A task that is open there is closed with that. */

@@ -258,11 +258,13 @@ function partOf(one) {
                  comes: make("div", "comes"), says: make("p"), read: make("p", "hint") };
   const head = item.appendChild(make("h2"));
   head.appendChild(quoted("", one.question));
-  part.comes.append(part.says, part.read);
+  part.comes.append(part.says);
   if (page.changes()) {
     part.stop = pressed("Stop", function () { return stops(one.number); });
     part.comes.appendChild(make("p", "controls")).appendChild(part.stop);
   }
+  /* This line comes after a while and grows. Above the button it would move that under a click. */
+  part.comes.append(part.read);
   item.append(make("p", "hint", "Asked at " +
     (day === dayOf() ? minute(one.at) : when(one.at))), part.comes);
   return part;

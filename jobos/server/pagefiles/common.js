@@ -226,6 +226,19 @@ export function reveal(last) {
   last.scrollIntoView({ block: "nearest" });
 }
 
+/* Say in `place`, beside the button that asked for a recording, that it is on its way, where that
+   takes longer than a moment: on a slow computer it took half a minute, and the button was taken
+   for broken. Returns what takes the words away again. */
+export function fetching(place) {
+  const timer = setTimeout(function () {
+    place.textContent = "Getting the recording ...";
+  }, 1500);
+  return function () {
+    clearTimeout(timer);
+    place.textContent = "";
+  };
+}
+
 /* Buttons */
 
 /* A button that changes something, or that opens or closes a part of the page. Another button can

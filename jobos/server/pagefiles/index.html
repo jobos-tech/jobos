@@ -109,7 +109,7 @@
         </p>
         <ul id="within" class="meetings"></ul>
         <ul id="pictures" class="pictures" aria-label="Six pictures of the stretch"></ul>
-        <p class="watch"><button type="button" id="watch" class="button">Watch</button></p>
+        <p class="watch"><button type="button" id="watch" class="button">Watch</button> <span id="watching" class="hint" role="status"></span></p>
         <div id="question" class="question" role="alert" aria-atomic="false"></div>
         <div id="listed" class="applications" hidden>
           <h3 id="listed-head">In front</h3>
@@ -131,6 +131,7 @@
           </div>
           <p id="controls" class="controls">
             <button type="button" id="play" class="button" disabled>Play from here</button>
+            <span id="playing" class="hint" role="status"></span>
           </p>
           <p id="trouble" class="trouble" role="alert"></p>
         </section>
@@ -173,6 +174,7 @@
     <p class="hint">What others wrote to you in this job's chats, and what you promised in its meetings. Open a message to read it whole, with what was said before it and after it, and the reply where your agent has written one. You answer in the chat itself: JobOS sends nothing.</p>
     <div id="failing" class="failing"></div>
     <p id="awaited" class="said" role="status" aria-live="polite"></p>
+    <p id="looked" class="hint"></p>
     <p id="unopened" class="trouble" role="alert"></p>
     <p id="looks" class="hint"></p>
     <ul id="open" class="tasks"></ul>

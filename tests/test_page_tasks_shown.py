@@ -647,6 +647,10 @@ class Empty(Shown):
     """A job on whose list nothing waits, and one of whose chats nothing was read."""
 
     STEPS = """
+    function looked() {
+      return [one("#looked").textContent, one("#copied").textContent];
+    }
+    seen.looked = [looked()];
     item(<thanks>).querySelector(".line").click();
     await sleep(600);
     Array.from(one("#open .whole").querySelectorAll("button")).filter(function (button) {
@@ -657,6 +661,15 @@ class Empty(Shown):
     });
     await sleep(1500);
     seen.nothing = [one("#awaited").textContent, all("#open > *").length, one("#aside").hidden];
+    seen.looked.push(looked());
+    const now = Date.now;
+    for (const second of [31, 32]) {
+      Date.now = function () { return Date.UTC(2026, 11, 24, 15, 46, second); };
+      one("#again").click();
+      await sleep(600);
+      seen.looked.push(looked());
+    }
+    Date.now = now;
     seen.channels = [one("#channels").checkVisibility()];
     one("#job").value = "globex";
     one("#job").dispatchEvent(new Event("change"));
@@ -675,6 +688,16 @@ class Empty(Shown):
         self.assertRegex(says, r"^Nothing waits for you\. The last message was read on Thursday, "
                                r"December 24 at 13:4\d\.$")
         self.assertEqual((items, hidden), (0, True), "and nothing is said of what is set aside")
+
+    def test_where_nothing_waits_it_says_when_the_page_has_looked(self):
+        """Otherwise a press on "Look again" would change nothing. A screen reader says it of a
+        press alone, because the page looks once a minute by itself."""
+        listed, empty, *pressed = self.seen["looked"]
+        self.assertEqual(listed, ["", ""], "the list shows it itself")
+        self.assertRegex(empty[0], r"^This page looked at \d\d:\d\d:\d\d\.$")
+        self.assertEqual(empty[1], "")
+        self.assertEqual(pressed, [2 * [f"This page looked at 15:46:{second}."]
+                                   for second in (31, 32)])
 
     def test_where_nothing_was_read_it_says_what_switches_the_reader_on(self):
         self.assertIn("no reader has delivered its chats", self.seen["unread"])

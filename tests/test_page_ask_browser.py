@@ -161,7 +161,13 @@ class Asked(Asks):
     seen.opens = asking();
     button("What did I do in the last hour?").focus();
     seen.first = await later(function () { document.activeElement.click(); });
+    function stands() {
+      return [button("Stop").getBoundingClientRect().top, visible(".comes .hint").length];
+    }
+    seen.stands = [stands()];
     await happens("reads");
+    await later(function () { });
+    seen.stands.push(stands());
     field().value = "And before that?";
     seen.busy = await later(function () { enter(); });
     seen.sent = sent.length;
@@ -263,6 +269,11 @@ class Asked(Asks):
         [asked] = self.seen["busy"]["asked"]
         self.assertRegex(asked["comes"][1],
                          r"^Read so far: what was said in the meeting of .*10:02")
+
+    def test_the_button_stays_in_its_place_when_that_comes(self):
+        """The line comes after some seconds, and a click on Stop would miss it."""
+        (before, none), (after, line) = self.seen["stands"]
+        self.assertEqual((none, line, after), (0, 1, before))
 
     def test_a_second_question_waits_in_the_field(self):
         busy = self.seen["busy"]

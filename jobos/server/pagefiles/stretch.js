@@ -12,7 +12,7 @@
    the part of it that lies in the range, and all else is of the whole. */
 
 import {
-  SAYS, Trouble, byId, drawn, empty, joined, make, pressed, put, reveal, sentence
+  SAYS, Trouble, byId, drawn, empty, fetching, joined, make, pressed, put, reveal, sentence
 } from "./common.js";
 import * as clock from "./clock.js";
 import * as downloads from "./downloads.js";
@@ -480,8 +480,22 @@ export function watches(client, at) {
     stretch.from <= at && at < stretch.to;
 }
 
+/* Wait until the player has its next file, or there is none. */
+async function comes(file) {
+  const came = fetching(byId("watching"));
+  try {
+    await file;
+  } finally {
+    came();
+  }
+}
+
 /* Watch the stretch from one of its moments on. */
-export async function watch(at) {
+export function watch(at) {
+  return comes(started(at));
+}
+
+async function started(at) {
   const watched = state.watched;
   const { clients, from, to } = state.chosen;
   const signal = view.turn();
@@ -603,13 +617,13 @@ function plays(file, blob, from, to) {
       if (state.watched === watched) {
         watched.lines = [];
         watched.next = at < to ? watched.next : [];
-        follow();
+        comes(follow());
       }
     },
     failed: function () {
       if (state.watched === watched) {
         failed(file, SAYS.unplayable);
-        follow();
+        comes(follow());
       }
     }
   });

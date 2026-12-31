@@ -65,7 +65,7 @@ SIZES = {
     "agent.js": 2_000,
     "answer.js": 5_000,
     "ask.css": 3_000,
-    "ask.js": 12_000,
+    "ask.js": 13_000,
     "autopilot.css": 3_000,
     "autopilot.js": 20_000,
     "turns.js": 2_000,
