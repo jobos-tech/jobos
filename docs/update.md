@@ -44,7 +44,7 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   `jobos update --finish` starts the icon again later.
 - On GNOME with Wayland the [extension of the desktop](leave-out.md#gnome-with-wayland) becomes the
   one of the newer JobOS as well. GNOME takes a changed one up at your next login, and until then
-  the one from before goes on. The command says nothing of it.
+  the one from before goes on. Where you use it and it has changed, the command says so at its end.
 - A newer JobOS can record more than the one that you once said yes to, and an update asks you
   nothing. So on a computer that is recorded the command ends with [what you were not told
   yet](#what-is-recorded-after-an-update).

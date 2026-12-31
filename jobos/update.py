@@ -71,6 +71,7 @@ from jobos import (about, autostart, connect, files, hermes, network, newer, pat
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
+from jobos.client.recorder import gnome_extension
 from jobos.server import cli as server_cli
 from jobos.server import deletion, engines, run, store
 
@@ -868,6 +869,8 @@ class _Finish:
             # Behind the journal: a disk without room for that has none for the certificate either.
             self.announce_build()
             sys.stdout.flush()
+        # The recorder does this at its start as well, and says nothing of it.
+        changed = not self.found.roles["client"].other and gnome_extension.refresh()
         for role in _recorder_last(ends):
             self.end(role)
         # The records and the plugin of the agents go with the server, whosever it is.
@@ -917,6 +920,11 @@ class _Finish:
         spoken = [role for role in ended if gaps[role] is None] + ["server"] * bool(self.newer)
         for line in _idle(self.dirs, spoken):
             print(line)
+        if changed:
+            # One that gives no answer is in use too: a newer GNOME does not run the older one.
+            with contextlib.suppress(OSError):
+                if gnome_extension.state() in ("runs", "fails"):
+                    print(gnome_extension.CHANGED)
         status = self.close()
         # Last of all: whatever ends the command while it waits for the person finds both roles
         # running and every other step taken.

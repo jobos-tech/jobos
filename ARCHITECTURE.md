@@ -4826,6 +4826,9 @@ the plugin's files to each agent on JobOS's list. An agent that was given JobOS 
 list is known where it is Hermes's default one and its settings name the token file of this JobOS.
 The entries of [`jobos connect`](#entering-a-job-into-an-agent) name the Python of the JobOS that
 made them, and each that does not start the installed one is written anew.
+Where the installed extension of GNOME is not that of this JobOS, it is replaced before the recorder
+starts, which would do the same and say nothing. GNOME loads the new one at the next login. So the
+command says at its end that one is needed, if the extension is in use in this login.
 An install over JobOS that is no upgrade has removed the recognizers, and everything else runs as
 before. So where the server's records have words that were read and nothing reads any now, the
 second half says that and what brings them back. It asks nothing and installs nothing.

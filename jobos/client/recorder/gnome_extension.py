@@ -67,6 +67,10 @@ SENTENCES = {
 }
 """What a person is told for each answer of `state` with which nothing is left out."""
 
+CHANGED = ("JobOS's extension of the desktop has changed. Log out and in once, and the new one "
+           "counts.")
+"""What a person is told at the end of an update that has brought another one."""
+
 
 def state() -> str:
     """How it stands with the extension on the desktop of this login:
@@ -131,16 +135,19 @@ def install() -> str:
     return said
 
 
-def refresh() -> None:
+def refresh() -> bool:
     """Bring an extension that is installed up to the one of this JobOS, which counts from the next
-    login on. GNOME runs an extension only where that names the version of the shell, so after an
-    update of GNOME the older one does not run. Nothing is done where none is installed, and
-    nothing is said where it cannot be done: `state` tells whether the installed one runs."""
+    login on, and return whether it was another one. GNOME runs an extension only where that names
+    the version of the shell, so after an update of GNOME the older one does not run. Nothing is
+    done where none is installed, and nothing is said where it cannot be done: `state` tells
+    whether the installed one runs."""
     try:
         if any((place() / name).read_bytes() != (SOURCE / name).read_bytes() for name in FILES):
             _unpack()
+            return True
     except OSError:
         pass
+    return False
 
 
 def remove() -> None:
