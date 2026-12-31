@@ -206,6 +206,23 @@ class Stops(Computer):
                      "Bring it up to date in the way in which it was installed. Nothing was "
                      "changed." + OTHER_MEANS)
 
+    def test_a_tool_whose_receipt_uv_has_lost_is_the_install_lines_to_bring_back(self):
+        """It lies where uv keeps it, and uv upgrades nothing without a receipt."""
+        self.set_up()
+        (self.tool / "uv-receipt.toml").unlink()
+        main = "https://raw.githubusercontent.com/jobos-tech/jobos/main"
+        for system, line in (("linux", f"curl -LsSf {main}/install.sh | sh"),
+                             ("darwin", f"curl -LsSf {main}/install.sh | sh"),
+                             ("win32", f"irm {main}/install.ps1 | iex")):
+            with self.on(system), mock.patch.dict(os.environ,
+                                                  {"UV_TOOL_DIR": str(self.tool.parent)}):
+                self.refused("uv has lost its receipt of this JobOS, and upgrades nothing without "
+                             "one. Nothing was changed. The install line installs JobOS anew:\n"
+                             f"    {line}\n" + OTHER_MEANS.lstrip())
+        (self.tool / "uv-receipt.toml").touch()
+        with self.on("linux"), mock.patch.dict(os.environ, {"UV_TOOL_DIR": str(self.tool.parent)}):
+            self.assertIsNone(update._hindrance(update.look(self.dirs), copy=False))
+
     def test_on_windows_a_program_of_another_kind_that_runs_from_the_directory_of_the_tool(self):
         """As an agent keeps one running that was given `jobos mcp`."""
         self.system = "win32"

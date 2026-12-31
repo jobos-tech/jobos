@@ -123,8 +123,12 @@
             $jobos = Find-Program "jobos" @($bin)
             $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
             Write-Host "JobOS runs on this computer, and Windows cannot replace a program that"
-            Write-Host "runs. Nothing was changed. This brings JobOS up to date all the same:`n"
-            Write-Host "    $call update`n`nTo use the install line instead:`n"
+            if (Test-Path -LiteralPath "$tool/uv-receipt.toml") {
+                Write-Host "runs. Nothing was changed. This brings JobOS up to date all the same:`n"
+                Write-Host "    $call update`n`nTo use the install line instead:`n"
+            } else {        # without which uv upgrades nothing, so `jobos update` cannot either
+                Write-Host "runs. Nothing was changed. To bring JobOS up to date:`n"
+            }
             Write-Host "  1. End the recorder, server and icon:`n`n         $call client stop"
             Write-Host "         $call server stop`n         $call client icon off`n"
             Write-Host '     Close every AI agent that was given `jobos mcp`. If `jobos` no longer'
@@ -161,8 +165,7 @@
             # JobOS that does not run, has no receipt or has left its command alone is replaced
             # whole. Any other is not: were the source not to build, nothing would be left.
             $whole = (Test-Path -LiteralPath "$tool/uv-receipt.toml") -and (Read-Version $bin)
-            $force = @()
-            if ($left -or ($had -and -not $whole)) { $force = @("--force") }
+            $force = @(if ($left -or ($had -and -not $whole)) { "--force" })
             & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }

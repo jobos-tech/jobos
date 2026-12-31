@@ -120,6 +120,10 @@ already exists: jobos.exe` then, or a `jobos` command says `uv trampoline failed
 script path`. Your recordings and your settings are all there. Run the install line, and then `jobos
 update --finish`, which starts again what the update had ended.
 
+uv can also lose its receipt of a JobOS that runs on, and upgrades nothing without one. `jobos
+update` then says so and names the install line, which installs JobOS anew. While JobOS runs on
+Windows, that line first names what to end.
+
 ## The install line
 
 **The install line** brings JobOS up to date as well. It is the way where uv cannot upgrade JobOS,

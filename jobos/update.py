@@ -558,6 +558,12 @@ def _hindrance(found: Found, copy: bool) -> str | None:
                     "The install line installs it, and brings JobOS up to date as well:",
                     "install it, one after the other in PowerShell, and bring JobOS up to date as "
                     "well:") + f"\n{_by_other_means(copy)}")
+    if not found.of_uv and about.in_uvs_place(_environment()):
+        return ("uv has lost its receipt of this JobOS, and upgrades nothing without one. Nothing "
+                "was changed. " + _with_install_line(
+                    "The install line installs JobOS anew:",
+                    "install JobOS anew, one after the other in PowerShell:")
+                + f"\n{_by_other_means(copy)}")
     if not found.of_uv:
         return (f"this JobOS was not installed with uv, whose receipt is not in {_environment()}. "
                 "Bring it up to date in the way in which it was installed. Nothing was changed. "

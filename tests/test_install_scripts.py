@@ -151,6 +151,13 @@ To use the install line instead:
 """What `install.ps1` says where a program runs from the directory of uv's tool. `{jobos}` stands
 for what starts the command in that PowerShell: its name, or its path where it has to be that."""
 
+NO_UPDATE = """\
+JobOS runs on this computer, and Windows cannot replace a program that
+runs. Nothing was changed. To bring JobOS up to date:
+
+""" + IN_THE_WAY[IN_THE_WAY.index("  1. End the recorder"):]
+"""And where uv has lost its receipt of that JobOS, which `jobos update` cannot upgrade then."""
+
 STAND_IN = '''"""A stand-in for the programs an install script runs: `uv`, the `jobos` that uv has
 installed, what fetches uv's installer, and that installer. Each is a small script of the
 program's name that starts this one with the name in front.
@@ -1286,6 +1293,26 @@ class InstallPs1(SecondRun, Stage):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.endswith(UNKNOWN + self.last), out)
+
+    def test_an_update_that_cannot_go_on_without_uvs_receipt_is_not_named(self):
+        """Each of the two would send the person to the other one."""
+        self.stand_in("uv", self.bin)
+        self.install_before()
+        (self.kept / "jobos" / "uv-receipt.toml").unlink()
+        running = self.program_of_the_tool()
+        for source in (None, str(self.source)):
+            with self.subTest(source=source):
+                done = self.run_script(JOBOS_SOURCE=source)
+                self.assertStopped(done, f"a program of JobOS runs from {self.kept / 'jobos'}, so "
+                                         "nothing was changed", ASKED)
+                self.assertEqual(done[1], NO_UPDATE.replace("{jobos}", f'& "{self.jobos}"'))
+        # The steps that are named are enough.
+        self.end(running)
+        code, out, err = self.run_script()
+        self.assertEqual(code, 0, err)
+        self.assertIn(" --force ", self.calls()[-2])
+        self.assertTrue(out.endswith(self.last), out)
+        self.assertTrue((self.kept / "jobos" / "uv-receipt.toml").exists())
 
     def test_the_steps_beside_a_jobos_that_runs_are_enough(self):
         """A person types what the first step names, in the PowerShell that has refused, and runs

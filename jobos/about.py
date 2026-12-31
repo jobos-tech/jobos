@@ -158,6 +158,18 @@ def _usual_place() -> str | None:
     return os.path.join(data, "uv", "tools") if os.path.isabs(data) else None
 
 
+def in_uvs_place(environment: Path) -> bool:
+    """Whether this is the directory in which uv, as it works in this terminal, keeps JobOS.
+
+    That tells a JobOS of uv's where the receipt is missing, as after an install that uv could not
+    finish. uv upgrades none without a receipt, and installs one anew only where it is forced."""
+    tools = os.environ.get("UV_TOOL_DIR") or _usual_place()     # an empty one is none to uv
+    try:
+        return tools is not None and os.path.samefile(os.path.join(tools, "jobos"), environment)
+    except OSError:
+        return False        # no tool of that name is there
+
+
 def named_places() -> dict[str, str]:
     """The variables of `tool_places` that a line for a person's terminal has to name. There are
     none where uv works in the right directory without them, which is so for nearly everybody.

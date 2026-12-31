@@ -5292,8 +5292,12 @@ it, and the script then speaks of the recognizers alone.
 
 uv can leave a JobOS that runs without its receipt, as where it was forced and could not write the
 command. To uv the command is another program's from then on: it installs nothing over it, and
-removes the environment that it has just made. So a script adds `--force` there too. On Windows uv
-can also remove all of JobOS but the command, where that runs while uv works
+removes the environment that it has just made. So a script adds `--force` there too. `jobos update`
+cannot upgrade such a JobOS. It knows it by its place, the directory `jobos` where uv keeps its
+tools (`about.in_uvs_place`), and names the install line. While JobOS runs, `install.ps1` names
+`jobos update` as the shorter way only where the receipt is there.
+
+On Windows uv can also remove all of JobOS but the command, where that runs while uv works
 ([Updating](#updating)). `install.ps1` adds `--force` in that case as well, and ends as after an
 install over a JobOS that was there. It looks into uv's directory for commands alone, and takes only
 a `jobos` that gives no version for what is left of JobOS. One that does is that of another JobOS on

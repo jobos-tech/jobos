@@ -351,6 +351,26 @@ class Place(unittest.TestCase):
                 self.assertEqual(about.tool_places()["UV_TOOL_DIR"], str(data / "uv" / "tools"))
                 self.assertEqual(about.named_places(), {})
 
+    def test_the_directory_tells_a_jobos_of_uvs_without_a_receipt(self):
+        """An install that uv could not finish can leave it there without one."""
+        usual, other = self.data / "uv" / "tools", self.home / "others"
+        for tools in (usual, other):
+            self.install(tools, None)
+        data = {"XDG_DATA_HOME": str(self.data), "APPDATA": str(self.data)}
+        for system in ("linux", "darwin", "win32"):
+            for told, place in (({}, usual), ({"UV_TOOL_DIR": ""}, usual),
+                                ({"UV_TOOL_DIR": str(other)}, other)):
+                with self.subTest(system=system, told=told), self.on(system, **data, **told):
+                    self.assertEqual(
+                        [about.in_uvs_place(tools / "jobos") for tools in (usual, other)],
+                        [place == usual, place == other])
+        with self.on("linux", UV_TOOL_DIR=str(self.home / "nowhere")):
+            self.assertFalse(about.in_uvs_place(usual / "jobos"))
+        # Another tool of uv's can have JobOS in its environment.
+        (usual / "another").mkdir()
+        with self.on("linux", **data):
+            self.assertFalse(about.in_uvs_place(usual / "another"))
+
     def test_in_every_other_directory_they_are_named(self):
         """Also in one that would be uv's own with another environment or on another system."""
         share, data = self.home / ".local" / "share" / "uv" / "tools", self.data / "uv" / "tools"
