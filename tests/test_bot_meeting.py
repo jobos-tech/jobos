@@ -38,6 +38,7 @@ class Asks:
         self.asked: list[Question] = []
         self.answers: list[asking.Answer] = []
         self.interrupted: list[str] = []
+        self.left: list[str] = []
         self.hinders: dict | None = None
         self.meanwhile = lambda: None           # what happens while the agent is at it
 
@@ -51,6 +52,9 @@ class Asks:
     def interrupt(self, job, chat):
         self.interrupted.append(chat)
         return True
+
+    def leave(self, job, chat):
+        self.left.append(chat)
 
     def hindered(self, job):
         return self.hinders
@@ -492,12 +496,13 @@ class Closed(Meets):
     def test_by_end(self):
         self.write(OWNER, "End")
         self.is_closed(meeting.CLOSED)
-        self.assertEqual(self.asks.interrupted, [f"meeting:{self.studio.id}:{SINCE}"])
+        one = [f"meeting:{self.studio.id}:{SINCE}"]
+        self.assertEqual((self.asks.interrupted, self.asks.left), (one, one))
 
     def test_a_question_goes_on_while_somebody_else_is_there(self):
         self.open(ADMIN)
         self.write(ADMIN, "End")
-        self.assertEqual((self.asks.interrupted, len(self.rows())), ([], 1))
+        self.assertEqual((self.asks.interrupted, self.asks.left, len(self.rows())), ([], [], 1))
 
     def test_ten_minutes_after_the_call(self):
         self.now += 100

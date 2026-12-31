@@ -202,6 +202,7 @@ class Meeting(Feature):
                    for other in self._opened(one.job)):
             key = _key(one.client, one.since)
             self._asking.interrupt(one.job, key)
+            self._asking.leave(one.job, key)
             with self._guard:
                 self._talks.pop(key, None)
 
