@@ -631,7 +631,10 @@ status is written over the one before, because there is none for a second file.
 A segment is on the disk before the server hears of it. A loss of power would otherwise leave the
 ring with a shorter file than the server has, which counts as changed and would be sent into the
 place of the whole one. On a Mac both sides wait for the drive as well (`F_FULLFSYNC`), because
-`fsync` alone leaves a file in its memory there.
+`fsync` alone leaves a file in its memory there. The server writes a file and the directories with
+its name to the disk before it says that it has the recording. Where the disk fails or is full, it
+refuses the delivery and has the file sent again. Any other error at a directory is passed over,
+because some file systems refuse that request every time.
 
 The client always dials out; the server never opens a connection to a client, so a client needs no
 open port, no tunnel and no inbound firewall rule. The server says that it has a segment only while
@@ -2468,13 +2471,16 @@ boundary ([Capture per system](#capture-per-system)). They would have none for k
 seconds apart or more, on macOS about nine: a file that ffmpeg cuts could then begin too late, and
 its recording would show as a stretch of its own.
 
-The picture of a moment is the first that was recorded at or after it. To find it, ffmpeg decodes
-from the key frame before it, which is at most five seconds of the recording. The server looks in
-the file that was being written at the moment and then, because that file may have ended just
-before, in one that began within ten seconds after. Where the files of one pairing of a computer
-follow those of another there, it looks in the files of both. Two pairings of one name that recorded
-at the same time, for longer than those ten seconds or for a time that nobody reported, are taken
-for two computers, and the asker has to choose.
+The picture of a moment is the first that was recorded at or after it, in the same film less than
+five seconds later. A recorder writes one every second and pauses for up to three. A longer pause is
+a hole in the film, as where the computer was too busy to give the recorder a turn, and at a moment
+in it nothing was recorded. To find the picture, ffmpeg decodes from the key frame before it, which
+is at most five seconds of the recording. The server looks in the file that was being written at the
+moment and then, because that file may have ended just before, in one that began within ten seconds
+after. Where the files of one pairing of a computer follow those of another there, it looks in the
+files of both. Two pairings of one name that recorded at the same time, for longer than those ten
+seconds or for a time that nobody reported, are taken for two computers, and the asker has to
+choose.
 
 A picture whose words were read has an exact moment, known to the thousandth of a second. Asked for
 it with its fraction, as `1773496890.204` or `1773496890.000`, the server takes the file in which
@@ -2952,6 +2958,10 @@ part of the desktop. `jobos/server/memory.py` has what JobOS does about it.
   ended a program that it had started. Where Linux does not start the process itself for want of
   memory, it is the same. Nothing is noted against the recording or the picture, and it does not
   count as a try.
+- A full disk is treated in the same way for the recordings of calls. The process ends with status
+  73 then, because it could write no reason. ffmpeg tells a full disk from a damaged recording in
+  words alone, so after it has failed the process writes a small block of its own, and the system
+  says whether there is room.
 
 Free is what `/proc/meminfo` gives as `MemAvailable` and as `SwapFree`, together. A computer that
 has swap writes to it before a program is ended, so there the reading goes on beside programs that

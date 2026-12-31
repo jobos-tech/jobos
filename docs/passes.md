@@ -158,11 +158,12 @@ computer that was paired again is there once for each pairing. Each has these at
 ### The screen at a moment
 
 `frame(job, at)` gives the screen of the job's computer at the moment `at`, a whole number of
-seconds, as a JPEG: the first picture that was recorded at or after it. A `float` is an exact
-moment, to the thousandth of a second. The `at` of a place that a search found, as a `float`, gives
-the picture whose words were read. `clients`, a list of identifiers, says in which pairings to look,
-so `[recording["client"]]` is the computer that made a recording. `width` scales the picture to that
-many pixels across. Each call starts ffmpeg and waits for it.
+seconds, as a JPEG: the first picture that was recorded at or after it, less than five seconds
+later, or up to ten where a new recording begins. A `float` is an exact moment, to the thousandth of
+a second. The `at` of a place that a search found, as a `float`, gives the picture whose words were
+read. `clients`, a list of identifiers, says in which pairings to look, so `[recording["client"]]`
+is the computer that made a recording. `width` scales the picture to that many pixels across. Each
+call starts ffmpeg and waits for it.
 
 Where there is no picture to give, the call raises an error whose attribute `code` is one of
 these words:

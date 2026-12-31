@@ -116,7 +116,8 @@ Where more words can come, the last line says so:
 The meeting may still be going on. These are its words up to 14:50.
 ```
 
-A recording that cannot be made into words is tried once more. Where a later one was heard before
+A recording that cannot be made into words is tried once more. While the disk of the server's
+computer is full it waits instead, and that counts as no try. Where a later one was heard before
 that, a line stands in its place, such as `14:35 to 14:40: this stretch is being made into words`.
 After the second try the line says why there are none:
 
