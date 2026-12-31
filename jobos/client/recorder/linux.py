@@ -2523,8 +2523,9 @@ def encode(fd, stream, fps, gop, crf, preset, deadline, out) -> int:
 
     Returns the feeder's exit code: 0 when the stream ended, NO_PICTURE when nothing came by
     the monotonic time `deadline`, and NEW_FILE when the pictures changed their size or
-    stopped coming. ffmpeg, downstream, describes every file by the first description it saw
-    and dates pictures by counting them, so neither a new size nor a gap may reach it. Several
+    stopped coming, and when the computer slept or its clock was set (`shared.Rounds`). ffmpeg,
+    downstream, describes every file by the first description it saw and dates pictures by counting
+    them, so neither a new size nor a gap may reach it. Several
     descriptions can come in one read, and one can be spread over two.
 
     Where this process had no turn for a while, the pictures of that time come all at once, as many
@@ -2549,7 +2550,8 @@ def encode(fd, stream, fps, gop, crf, preset, deadline, out) -> int:
         data = os.read(proc.stdout.fileno(), 65536)
         if not data:
             return NO_PICTURE
-        rounds, period = shared.Rounds(awake, time.monotonic), time.time() // ring.PERIOD
+        rounds = shared.Rounds(awake, time.monotonic, time.time)
+        period = time.time() // ring.PERIOD
         size, held, changed = None, b"", False
         while data:
             _now, passed, over = rounds.next()

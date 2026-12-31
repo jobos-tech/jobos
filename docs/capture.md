@@ -417,11 +417,12 @@ starts both programs again on a new file and asks for `video_arguments` anew.
 
 ### A computer that slept or was busy
 
-A feeder ends where the computer has slept for more than five seconds: its file would go on under
-the time at which it began. The recorder then begins new files. Where ffmpeg reads a device itself,
-nothing ends it, and the module has to. The module for Linux looks at two clocks in `changed` and
-ends both writers in the next pass. Until then a filter in ffmpeg keeps the sound that comes after
-the sleep out of the file from before it.
+A feeder ends where the computer has slept for more than five seconds, and where its clock was set
+by more than that, back or forward: its file would go on under the time at which it began. The
+recorder then begins new files. Where ffmpeg reads a device itself, nothing ends it, and the module
+has to. The module for Linux looks at two clocks in `changed` and ends both writers in the next
+pass. Until then a filter in ffmpeg keeps the sound that comes after the sleep out of the file from
+before it.
 
 A feeder that only had no turn goes on, as where all processors are at work for a while ([When a
 part is missing](privacy.md#when-a-part-is-missing) says what that costs on each system).
@@ -433,7 +434,9 @@ for Windows does. It puts silence only where something is missing, and the rest 
 picture has the time at which it is written. Where the time for a new file came meanwhile, the
 feeder of the picture ends, because its film is over. That of the sound goes on and writes nothing
 for that time: ffmpeg would put all of it at the beginning of the new file and move everything
-behind it. A feeder that stood still for more than a minute ends in any case.
+behind it. A feeder that stood still for more than a minute ends in any case. Their third clock,
+`wall`, is the one that somebody can set. It counts as set by what it has gone ahead of `clock` or
+fallen behind it since the last round.
 
 A pause ends both writers as soon as the recorder finds it, for which it looks four times a second
 between two passes. The command and the menu make a file for it, and on a disk that another program

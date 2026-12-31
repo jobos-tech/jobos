@@ -6,6 +6,7 @@ that answer from files there. The portal is made of mocks. The supervisor's writ
 stand-ins that start no process. Only the last tests run a real ffmpeg, on a generated stream.
 """
 
+import contextlib
 import io
 import json
 import os
@@ -1981,11 +1982,17 @@ class Feeder(Desktop):
             with self.subTest(held_up=held_up, slept=slept):
                 self.assertEqual(self.passes(held_up, slept), (linux.NEW_FILE, b"before\n"))
 
+    def test_a_clock_that_was_set_ends_the_feeder(self):
+        for sets in (-3600.0, -360.0, -5.1, 5.1, 3600.0):
+            with self.subTest(sets=sets), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(self.passes(sets=sets), (linux.NEW_FILE, b"before\n"))
+                self.assertIn("the clock was set", said.getvalue())
+
     def test_a_feeder_that_had_no_turn_goes_on_unless_a_file_was_to_begin_meanwhile(self):
-        """And so it does where somebody set the clock, by however much."""
+        """And so it does where the clock made a small step."""
         for passed, ends in (({"held_up": 8}, False), ({"held_up": 30}, False),
-                             ({"slept": 4}, False), ({"sets": 3600.0}, False),
-                             ({"sets": -900.0}, False), ({"held_up": 8, "said": 1195.0}, True),
+                             ({"slept": 4}, False), ({"sets": 4.9}, False),
+                             ({"sets": -4.9}, False), ({"held_up": 8, "said": 1195.0}, True),
                              ({"held_up": 1, "said": 1199.5}, False)):
             with self.subTest(**passed):
                 self.assertEqual(self.passes(**passed), (

@@ -66,8 +66,9 @@ ASK_SECONDS = 0.5
 
 SLEPT_SECONDS = 5.0
 """A feeder ends where the computer has slept for longer than this from one round of its loop to the
-next. The supervisor then starts a new segment, so that the name of a file still says when its
-content began. A loop that was only held up goes on (`Rounds`)."""
+next, and where the clock was set by more than this, back or forward. The supervisor then starts a
+new segment, so that the name of a file still says when its content began. A loop that was only held
+up goes on (`Rounds`)."""
 
 STOOD_STILL_SECONDS = 60.0
 """But not one that had no turn for longer than this, whatever the clocks say of a sleep. A system
@@ -504,24 +505,36 @@ class Capture:
 
 
 class Rounds:
-    """The rounds of a feeder's loop: how much time there was from one to the next, and how much of
-    it the computer slept.
+    """The rounds of a feeder's loop: how much time there was from one to the next, how much of it
+    the computer slept, and by how much its clock was set.
 
     Where all processors are at work, a loop can wait ten seconds and more for one of them. By a
     single clock that looks like a sleep. So there are two: `clock` goes on while the computer
-    sleeps, and `running` stands still then. Nobody who sets the computer's clock moves either."""
+    sleeps, and `running` stands still then. Nobody who sets the computer's clock moves either.
 
-    def __init__(self, clock, running) -> None:
-        self.clock, self.running = clock, running
-        self.last = clock(), running()
+    `wall` is the clock that is set, by hand or by the network. The files are named by it, and what
+    follows on a leap has no place in the file that is open: that one would say of it that it was an
+    hour earlier or later. ffmpeg does not see to it. It cuts a file where the present period is
+    less far on than at its last look, and an hour back or forward is just as far. It dates the
+    pictures of a Mac by that clock as well, and after a leap back it puts all of them at one moment
+    until the next key frame, which can take minutes."""
+
+    def __init__(self, clock, running, wall) -> None:
+        self.clocks = clock, running, wall
+        self.last = clock(), running(), wall()
 
     def next(self) -> tuple[float, float, bool]:
         """Begin another one: the present moment by `clock`, the seconds since the last one, and
-        whether the feeder has to end, because the computer slept or nobody ran it for long."""
-        (before, ran), self.last = self.last, (self.clock(), self.running())
-        passed = self.last[0] - before
-        slept = passed - (self.last[1] - ran)
-        return self.last[0], passed, slept > SLEPT_SECONDS or passed > STOOD_STILL_SECONDS
+        whether the feeder has to end, because the computer slept, nobody ran it for long or the
+        clock was set. The last of these is said in the log."""
+        before, self.last = self.last, tuple(clock() for clock in self.clocks)
+        passed, ran, showed = (now - then for now, then in zip(self.last, before))
+        leapt = showed - passed
+        if abs(leapt) > SLEPT_SECONDS:
+            say(f"the clock was set {'back' if leapt < 0 else 'forward'} by {abs(round(leapt))} s, "
+                "so a new file begins")
+        return (self.last[0], passed, passed - ran > SLEPT_SECONDS or passed > STOOD_STILL_SECONDS
+                or abs(leapt) > SLEPT_SECONDS)
 
 
 # The sound feeder.
@@ -607,7 +620,8 @@ def told(program: subprocess.Popen) -> int | None:
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
                running=time.monotonic, wall=time.time, ended=lambda: False):
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
-    clock, until the reader is gone, the computer has slept or `ended()` says that it is to end.
+    clock, until the reader is gone, the computer has slept, its clock was set or `ended()` says
+    that it is to end.
 
     A side has `read()`, which collects what its device has delivered, `take(n, more)`, which hands
     over at most n samples of that, and `follow()`, which moves to the system's default device
@@ -632,9 +646,9 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     passed. Nor is anything written for a time before the first block of the stream: ffmpeg names
     the first file when that comes.
 
-    `clock` and `running` are the two of `Rounds`, and `wall` is the clock by which ffmpeg cuts.
+    `clock`, `running` and `wall` are those of `Rounds`. By the last ffmpeg cuts.
     """
-    rounds, period = Rounds(clock, running), wall() // ring.PERIOD
+    rounds, period = Rounds(clock, running, wall), wall() // ring.PERIOD
     start = follow_at = rounds.last[0]
     sent, begun = 0, False
     while True:
@@ -1244,10 +1258,10 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     stands for it says in `started` since when.
 
     The loop ends with 0 when the reader is gone, when `same_screen()` says that the screen has
-    another shape now, when the computer has slept, and when the screen has been out of reach
-    for `LOST_SECONDS` after pictures had come. It ends with `NO_PICTURE` when no picture came
-    at all. A grabber that ends is started again, unless its exit code is one of `final`, which
-    is then returned at once.
+    another shape now, when the computer has slept or its clock was set, and when the screen has
+    been out of reach for `LOST_SECONDS` after pictures had come. It ends with `NO_PICTURE` when no
+    picture came at all. A grabber that ends is started again, unless its exit code is one of
+    `final`, which is then returned at once.
 
     `still` is a command that writes one picture of the screen as it is now. It supplies the
     first picture of a screen that does not change, for a grabber that delivers changes only.
@@ -1273,8 +1287,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
 
     `steady` is for a program that goes on handing over pictures while nothing changes (`Steady`).
 
-    `clock` and `running` are the two of `Rounds`. A loop that was held up goes on with the newest
-    picture, which gets the time at which it is written. Where the judge has missed something
+    `clock`, `running` and `wall` are those of `Rounds`. A loop that was held up goes on with the
+    newest picture, which gets the time at which it is written. Where the judge has missed something
     meanwhile (`front.Judge.missed`), the program is started anew: a picture that waits to be read
     can show what nobody has seen. Where the time for a new file came meanwhile, by `wall`, the
     feeder ends: its film is over, and nobody would find a picture that it gets long after its
@@ -1296,7 +1310,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
         return getattr(one, "started", now), one
     several = callable(command)
     (started, grabber), seen, picture, taken = begin(), 0, None, None
-    rounds, period = Rounds(clock, running), wall() // ring.PERIOD
+    rounds, period = Rounds(clock, running, wall), wall() // ring.PERIOD
     began = good = checked = rounds.last[0]
     over_at = float("inf") if until is None else began + until - wall()
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False

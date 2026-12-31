@@ -414,17 +414,27 @@ class Sound(unittest.TestCase):
                 self.assertAlmostEqual(self.ended, 2 + held_up + slept, delta=0.1)
                 self.assertLess(len(samples), 2 * shared.RATE)
 
-    def test_it_goes_on_after_a_short_sleep_and_a_clock_that_was_set(self):
-        for held_up, slept, sets, missing in ((0, 4, 0, 4), (58, 0, 0, 58), (0, 0, 3600, 0),
-                                              (0, 0, -3600, 0), (0.9, 0, 0, 0)):
+    def test_it_goes_on_after_a_short_sleep_and_a_small_step_of_the_clock(self):
+        for held_up, slept, sets, missing in ((0, 4, 0, 4), (58, 0, 0, 58), (0, 0, 4.9, 0),
+                                              (0, 0, -4.9, 0), (58, 0, -4.9, 58), (0.9, 0, 0, 0)):
             with self.subTest(held_up=held_up, slept=slept, sets=sets):
-                found = self.goes_through(held_up, slept, sets=sets, ends=70.0, began=4000)
-                length = sum(len(samples) for _, samples in found) / shared.RATE
-                self.assertAlmostEqual(length, 69.9, delta=0.15 if held_up or slept else 0.03)
-                self.assertEqual(len(found), 1 if not sets else 2)
-                silent = sum(self.holds_its_place(moment, samples, 4000 + (sets if later else 0))
-                             for later, (moment, samples) in enumerate(found))
-                self.assertAlmostEqual(silent, missing, delta=0.3)
+                [(moment, samples)] = self.goes_through(held_up, slept, sets=sets, ends=70.0,
+                                                        began=4000)
+                self.assertAlmostEqual(len(samples) / shared.RATE, 69.9,
+                                       delta=0.15 if held_up or slept else 0.03)
+                self.assertAlmostEqual(self.holds_its_place(moment, samples, 4000), missing,
+                                       delta=0.3)
+
+    def test_it_ends_where_the_clock_was_set(self):
+        """Back or forward. ffmpeg would go on in the file that is open, whose name says when the
+        sound of that time was."""
+        for sets in (-3600, -360, -5.1, 5.1, 3600):
+            with self.subTest(sets=sets), contextlib.redirect_stderr(io.StringIO()) as said:
+                [(_, samples)] = self.goes_through(sets=sets, began=4000)
+                self.assertAlmostEqual(self.ended, 2, delta=0.1)
+                self.assertLess(len(samples), 2 * shared.RATE)
+                self.assertIn(f"the clock was set {'back' if sets < 0 else 'forward'} by "
+                              f"{abs(round(sets))} s, so a new file begins\n", said.getvalue())
 
     def test_it_follows_the_default_device_every_two_seconds(self):
         far, near = Device(1), Device(2)
@@ -453,9 +463,15 @@ class Sound(unittest.TestCase):
 class SoundInFiles(unittest.TestCase):
     """What counts is what a file holds, so it is read. ffmpeg cuts the files by the words of the
     recorder, here every three seconds. The loop has no turn for eight seconds once, and a file
-    that is late by them is told from one that is late by what ffmpeg needs to begin."""
+    that is late by them is told from one that is late by what ffmpeg needs to begin.
+
+    Nobody waits for that time, and the clock by which ffmpeg cuts is that of this computer. It
+    stays behind the two of the loop as if somebody had set it, for which a feeder ends."""
 
     PERIOD, STOP = 3, 8
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 2 * self.STOP))
 
     def late(self, stops, file=max):
         """By how many seconds the sound is late in the last `file`, or in the first: where that
@@ -1031,12 +1047,21 @@ class Screen(unittest.TestCase):
         return None if out.pictures == most else each * out.pictures
 
     def test_it_ends_at_the_moment_that_its_recorder_has_named(self):
-        """Although nobody ends it. A clock that somebody sets meanwhile makes it neither longer nor
+        """Although nobody ends it. A small step of the clock meanwhile makes it neither longer nor
         shorter: what is told by that clock counts from its start on by the other."""
-        for sets in (0, -3600, 3600):
+        for sets in (0, -4, 4):
             with self.subTest(sets=sets):
                 self.assertAlmostEqual(self.lasts(1009.0, sets=sets), 9, delta=1)
         self.assertIsNone(self.lasts(None))
+
+    def test_it_ends_where_the_clock_was_set(self):
+        """No picture is written after that into the film whose name is by the clock from before."""
+        for sets in (-3600, -360, -5.1, 5.1, 3600):
+            with self.subTest(sets=sets):
+                self.assertEqual(self.written(0, sets=sets), 3)
+                self.assertIn(f"the clock was set {'back' if sets < 0 else 'forward'} by "
+                              f"{abs(round(sets))} s, so a new file begins\n",
+                              self.said.getvalue())
 
     def test_a_film_that_begins_just_before_a_boundary_goes_on_through_its_period(self):
         """By its own beginning the feeder would take it for one of the period that is over."""
@@ -1044,23 +1069,24 @@ class Screen(unittest.TestCase):
 
     def test_it_ends_where_a_new_film_was_due_while_it_had_no_turn(self):
         """Its own film is over then, and the server finds no picture in it that comes much later.
-        A shorter time goes by like a pass of the recorder that was late, and so does a clock that
-        was set."""
+        A shorter time goes by like a pass of the recorder that was late."""
         for passes, pictures in (((8, 0, 1195.0), 3), ((30, 0, 1195.0), 3), ((5.1, 0, 1199.0), 3),
-                                 ((4, 0, 1199.0), 8), ((8, 0, 1185.0), 8),
-                                 ((0, 0, 1000.0, 3600), 8)):
+                                 ((4, 0, 1199.0), 8), ((8, 0, 1185.0), 8)):
             with self.subTest(passes=passes):
                 self.assertEqual(self.written(*passes), pictures)
 
     def test_it_goes_on_where_the_loop_was_only_held_up(self):
-        for held_up, slept in ((8, 0), (30, 0), (58, 0), (0, 4), (30, 4)):
-            with self.subTest(held_up=held_up, slept=slept):
-                self.assertEqual(self.written(held_up, slept), 8)
+        for held_up, slept, sets in ((8, 0, 0), (30, 0, 0), (58, 0, 0), (0, 4, 0), (30, 4, 0),
+                                     (30, 0, 4.9), (0, 0, -4.9)):
+            with self.subTest(held_up=held_up, slept=slept, sets=sets):
+                self.assertEqual(self.written(held_up, slept, sets=sets), 8)
+                self.assertNotIn("the clock", self.said.getvalue())
 
     def test_it_ends_where_the_computer_slept_or_the_loop_stood_still_for_a_minute(self):
         for held_up, slept in ((0, 8), (0, 3600), (8, 8), (61, 0)):
             with self.subTest(held_up=held_up, slept=slept):
                 self.assertEqual(self.written(held_up, slept), 3)
+                self.assertNotIn("the clock", self.said.getvalue(), "nobody has set it")
 
 
 class AWordBeforeTheEnd(unittest.TestCase):

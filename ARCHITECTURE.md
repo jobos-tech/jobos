@@ -1065,12 +1065,13 @@ second, the next file was named ten seconds after its first picture. The encoder
 none back.
 
 A computer whose processors are all at work can leave a feeder without a turn for ten seconds and
-more. The feeder goes on after that. It ends only where the computer slept, and the next file then
-says when its content began. `shared.Rounds` tells the two apart by two clocks, of which one stands
-still during a sleep. The film stands still for the time without a turn. The sound of that time is
-silent on macOS, because nothing says there which part of it was lost. Windows is asked to keep five
-seconds, and says of each packet when it was heard. So there each sound that was kept is in its
-place, and only the rest is silent. Going on needs care in three places where an end did not:
+more. The feeder goes on after that. It ends only where the computer slept or its clock was set, and
+the next file then says when its content began. `shared.Rounds` tells a sleep from a wait by two
+clocks, of which one stands still during a sleep. The film stands still for the time without a turn.
+The sound of that time is silent on macOS, because nothing says there which part of it was lost.
+Windows is asked to keep five seconds, and says of each packet when it was heard. So there each
+sound that was kept is in its place, and only the rest is silent. Going on needs care in three
+places where an end did not:
 
 - ffmpeg cuts the files of the sound at the first samples behind a boundary. What is due for a time
   in which a boundary was passed would all stand at the beginning of the new file, and move
@@ -1124,12 +1125,23 @@ names a file in the moment in which it writes its first packet. Where a change o
 such a time, the new file is named by the end of it, and what it holds stands too late by as much:
 by 8.9 seconds in the one trial.
 
-The clock of a computer can be set back while the recorder runs. Windows keeps the local time in it,
-so a Linux on the same computer begins hours ahead east of Greenwich until it has asked the network.
-The filters end the sound at a leap back as well, and the next file begins at once. The files from
-before have later names than those that follow until the clock has come to them again. The writer
-of the sound knows them by their names and by the time of their last write (`Writer.from_before`),
-so that the status names the file that is open and not the newest name.
+The clock of a computer can be set by hours while the recorder runs. Windows keeps the local time in
+it, so a Linux on the same computer begins hours ahead east of Greenwich, and hours behind west of
+it, until it has asked the network. Each file is named by the clock and holds one stretch without a
+gap, so what follows on such a step has no place in the file that is open. ffmpeg goes on in it all
+the same: it cuts a file where the present period is less far on than at its last look, and an hour
+later or earlier is just as far. So every program that feeds an encoder ends where the clock was set
+by more than five seconds, back or forward (`shared.Rounds`), and on Linux the filters of the sound
+end it there. The recorder begins new files at once, and its log says by how much the clock was set.
+The step is measured by a clock that nobody sets and that goes on while the computer sleeps, so
+neither a sleep nor a computer that was busy looks like one. Where ffmpeg reads the screen or a
+device itself and no filter ends it, as without a capture module, the times in the open file are off
+until the next one.
+
+The files from before a step back have later names than those that follow until the clock has come
+to them again. A writer whose files ffmpeg cuts knows them by their names and by the time of their
+last write (`Writer.from_before`), so that the status names the file that is open and not the newest
+name.
 
 The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
 WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version
