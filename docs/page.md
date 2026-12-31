@@ -265,7 +265,9 @@ Press Enter, and your own agent answers from what was recorded, with JobOS's too
 ([Asking on the server's page](agents.md#asking-on-the-servers-page)). The question stands under the
 field, the newest one first, with what the agent has read so far and the button Stop, and then the
 answer. One question is answered at a time, for five minutes at the most. The agent knows the
-questions before it, so you can ask on. Before the first one some stand there to press.
+questions before it, so you can ask on. Before the first one some stand there to press. In a chat of
+its own Hermes puts a file or a page into a question that names it, as `@file:notes.txt` does. From
+here it puts in neither, because what you paste can be the words of somebody else.
 
 Of an answer the page shows paragraphs, lists, bold words and code. Everything else stands there as
 text, also an address, which leads nowhere. One thing becomes a link: words that the agent has given

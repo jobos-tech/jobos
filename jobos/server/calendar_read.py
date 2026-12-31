@@ -41,7 +41,7 @@ from typing import NamedTuple
 
 from jobos import paths, ring
 from jobos.client import front_log, leave_out
-from jobos.hermes_plugin import AGENT, marks
+from jobos.hermes_plugin import AGENT
 from jobos.server import asking, calendar_weeks, clock, front_api, live, timeline
 
 CHAT = "calendar"
@@ -209,8 +209,8 @@ class Reader:
         self._store.reads.leave(job, AGENT, "picture", picture.at, picture.at, picture.client)
         try:
             self._service.asking.leave(job, CHAT)
-            came = self._service.asking.ask(job, CHAT, marks.inert(QUESTION.format(
-                day=f"{calendar_weeks.weekday(day)}, {day},", time=time, moment=moment)),
+            came = self._service.asking.ask(job, CHAT, QUESTION.format(
+                day=f"{calendar_weeks.weekday(day)}, {day},", time=time, moment=moment),
                 picture.jpeg)
         finally:
             with self._guard:

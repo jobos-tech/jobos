@@ -133,6 +133,11 @@ recordings](agents.md#giving-a-hermes-agent-the-recordings)), and each takes som
 bot says that the agent is at it, and shows what came of it in the same place. **Stop** ends it.
 Nobody checks what the agent writes, so read a report before you tell it to others.
 
+In a chat of its own Hermes puts a file of your computer or a page into a question that names it, as
+`@file:notes.txt` and `@url:https://example.com` do. From this bot it puts in neither, whoever asks:
+a message that you forward to it, and what is said in a call, are the words of somebody else. Your
+agent reads the name as it stands there.
+
 Where a subscriber asks, the agent can look at the record, but it can neither show a task or a
 drafted reply nor store anything. For that, Hermes's gateway has to have been started since JobOS
 put its present tools there. Until then the bot asks nothing for a subscriber, and says what the

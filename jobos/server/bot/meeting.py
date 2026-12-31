@@ -26,7 +26,6 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, NamedTuple
 
-from jobos.hermes_plugin import marks
 from jobos.server import asking, clock, live, live_hearing
 from jobos.server.bot import live as calls
 from jobos.server.bot import times
@@ -310,7 +309,7 @@ class Meeting(Feature):
         if look is not None:
             store.reads.leave(call.job, AGENT, "picture", look.at, look.at, call.client)
         state, answer, sentence = self._asking.ask(
-            call.job, _key(call.client, call.since), marks.inert(asked),
+            call.job, _key(call.client, call.since), asked,
             picture=look.jpeg if look else picture, seconds=SECONDS, reads=True, first=True)
         if state != asking.ANSWERED:
             talk.given, talk.upto = set(), 0.0      # the next one can go to a new chat

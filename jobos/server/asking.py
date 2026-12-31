@@ -15,12 +15,14 @@ directory of its own kind (`place`), which is empty, so that no file of wherever
 started is read into it. By that directory the plugin also knows where an answer is shown
 (`jobos.hermes_plugin.section`), and which tools refuse in a chat whose answers somebody reads who
 may not see the tasks of the job (`jobos.hermes_plugin.readers`). Where the gateway that runs may
-not refuse them, such a question is not asked (`Asking._withholds`). What was typed reaches the
-agent as a question and never as a command of Hermes (`BEFORE`).
+not refuse them, such a question is not asked (`Asking._withholds`).
+
+What was typed reaches the agent as a question and never as a command of Hermes (`BEFORE`). Nor does
+Hermes put a file or a page into it that its words name (`marks.inert`), whoever asks and wherever:
+what the owner asks about can be a message that somebody else wrote and that they paste or forward.
 
 A picture that comes with a question is a file of the server's for as long as Hermes is asked, in a
-directory apart from those of the chats: a question can have Hermes read a file of its own
-directory.
+directory apart from those of the chats, which stay empty.
 
 Hermes keeps the chat, as it keeps every other one, and the next question goes on in it, by the
 identifier that Hermes says at the end of an answer. A chat with a name cannot be used: Hermes makes
@@ -366,8 +368,7 @@ class Asking:
         JPEG, a PNG or a WebP that the agent looks at, and `seconds` is the longest time, which
         counts from the turn of the question on. `reads` is for whoever may not see the tasks and
         the replies of the job, and so for each chat that such a one reads too: the tools for these
-        refuse in it, and Hermes puts no file or page that the question names into it
-        (`marks.inert`). `first` has the question go before the others of the job that wait, as one
+        refuse in it. `first` has the question go before the others of the job that wait, as one
         whose answer is of no use in a minute.
 
         Never raises for what a person can do something about: the sentence of the answer says it.
@@ -622,9 +623,7 @@ class Asking:
             return FAILED, "", "open"
         command += ["chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
                     ",".join(evening.TOOLSETS)]
-        said = (BEFORE if one.chat == PAGE else IN_BOT) + one.text
-        if chat.place == section.FOR_READERS:
-            said = marks.inert(said)
+        said = marks.inert((BEFORE if one.chat == PAGE else IN_BOT) + one.text)
         with self._as_a_file(one.picture) as attached:
             while True:
                 goes_on = ["--resume", chat.session] if chat.session else []

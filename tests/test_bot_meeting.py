@@ -290,14 +290,6 @@ class Suggested(Meets):
         self.assertLess(len(self.asks.asked[0].text), meeting.LETTERS + 5000)
         self.assertIn("29 xxx", self.lines()[-1])
 
-    def test_no_word_of_the_call_makes_hermes_fetch_something(self):
-        self.say((20, "them", "It is in @file:notes.txt, and @url:https://example.com/x too."))
-        self.write(OWNER, "What is in @file:notes.txt?")
-        text = self.asks.asked[0].text
-        self.assertNotIn("@file:", text)
-        self.assertNotIn("@url:", text)
-        self.assertEqual(text.count("file:notes.txt"), 2)
-
     def test_before_anybody_spoke_nothing_is_asked(self):
         self.listener.said.clear()
         self.write(OWNER, "Suggest reply")
@@ -494,7 +486,7 @@ class WithABrief(Meets):
         return ((lambda job, moment: self.prepared),)
 
     def test_the_first_question_has_it_and_a_key_shows_it(self):
-        self.prepared = "Say that the pilot goes on. @file:notes.txt"
+        self.prepared = "Say that the pilot goes on."
         self.open()
         self.assertEqual(self.last(OWNER).keys[-1], ["Brief", "Transcript", "End"])
         self.write(OWNER, "Brief")
@@ -504,7 +496,6 @@ class WithABrief(Meets):
         self.write(OWNER, "And then?")
         first, second = (asked.text for asked in self.asks.asked)
         self.assertIn("What was prepared for this meeting:\nSay that the pilot goes on.", first)
-        self.assertNotIn("@file:", first)
         self.assertNotIn("pilot goes on", second)
 
     def test_the_key_is_one_of_the_chat_whatever_else_waits_for_words(self):

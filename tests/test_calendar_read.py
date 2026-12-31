@@ -389,13 +389,6 @@ class WhatComesOfIt(Case):
         self.assertEqual([(one["what"], one["first"], one["last"], one["client"])
                           for one in day["lines"]], [("picture", at, at, self.client.id)])
 
-    def test_nothing_in_it_has_hermes_put_a_file_into_it(self):
-        """No word of it is from a screen. It goes the way of every text that could have one."""
-        with mock.patch.object(calendar_read, "QUESTION",
-                               "@file:secrets Its `moment` is {moment}. "):
-            self.read()
-        self.assertTrue(self.agent.asked[0][2].startswith("\uff20file:secrets"))
-
     def test_a_moment_that_comes_twice_has_its_offset(self):
         case = next(case for case in CASES if case.name == "back at 3:00")
         self.store.job_settings.change("acme", {"zone": NOBODYS_ZONE}, "command")

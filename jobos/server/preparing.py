@@ -12,8 +12,8 @@ that what the agent made of them is right, so the person is told that nobody has
 
 The agent is asked in a chat for those who may not see the tasks of the job (`reads`), whoever wants
 it, because everybody on the bot can read what was prepared. A chat is no place that an entry can
-name for the same reason. In such a chat Hermes also puts no file and no page into the question that
-its words name (`marks.inert`): others can write the title of a meeting and what it is about.
+name for the same reason. Others can write the title of a meeting and what it is about, and as in
+every question to the agent Hermes puts no file and no page into this one that such words name.
 
 What fits a meeting without any agent, for a call that begins now, is `fitting`.
 """

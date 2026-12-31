@@ -323,16 +323,20 @@ class Readers(Held):
         self.assertEqual(self.says(ONE, "recall more", reads=True), "recall it | recall more")
         self.assertEqual(self.says(ONE, "recall it"), "recall it")
 
-    def test_a_question_of_somebody_who_reads_along_has_hermes_fetch_nothing(self):
+    def test_no_question_has_hermes_fetch_something_whoever_asks_and_wherever(self):
         """Hermes puts a file or a page into a prompt that names it like this, before any model
-        reads that. The owner and an admin can want it."""
-        asked = "tell @Ben what @file:notes.txt and @url:https://example.com/a say"
-        self.says(ONE, asked)
-        self.says(OTHER, asked, reads=True)
-        own, others = (call["said"].removeprefix(asking.IN_BOT) for call in self.calls())
-        self.assertEqual(own, asked)
-        self.assertEqual(
-            others, "tell @Ben what \uff20file:notes.txt and \uff20url:https://example.com/a say")
+        reads that. What the owner asks about can be a message that somebody else wrote."""
+        names = ("file:notes.txt", "folder:plans", "url:https://example.com/a", "git:3",
+                 "issue:12", "diff", "staged")
+        typed, given = ("tell @Ben and ben@example.com of " + ", ".join(sign + one for one in names)
+                        for sign in ("@", "\uff20"))
+        self.answered(typed)
+        self.says(ONE, typed)
+        self.says(OTHER, typed, reads=True)
+        self.assertEqual([call["said"] for call in self.calls()],
+                         [before + given for before in (asking.BEFORE, asking.IN_BOT,
+                                                        asking.IN_BOT)])
+        self.assertEqual(self.last()["question"], typed, "the page shows it as it was typed")
 
     def test_a_gateway_with_an_older_plugin_is_not_asked(self):
         self.marked()
