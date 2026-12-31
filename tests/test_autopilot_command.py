@@ -2,6 +2,7 @@
 (`jobos.server.autopilot_cli`). The command opens the records beside the server, as it does on a
 person's computer."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -447,6 +448,77 @@ Your answer goes to your agent, as turn {self.shown("working")[0]}. It is your y
     It did:
         {DONE["what"]}
 """, out.getvalue())
+
+
+class ByAnAgent(CommandCase):
+    """What a turn of Hermes starts has Hermes's marks in its environment, in a chat of the person's
+    own as well. What a colleague wrote and the agent reads there can ask it for the person's yes."""
+
+    THE_PERSONS = {
+        "on": [], "takes": ["by-itself"], "work": ["1"], "answer": ["1", "yes"], "first": ["1"],
+        "keep": ["1"], "open": ["1"], "move": ["1", "alone"], "finish": ["1"], "reopen": ["1"],
+        "rename": ["1", "Returns"], "now": ["1"], "not-needed": ["1"],
+        "set": ["1", "--size", "small"],
+        "repeat": ["--every", "day", "--at", "08:00", "List what is open."]}
+    ANYBODYS = {"off": [], "stop": ["1"], "log": [], "workstreams": [], "later": [], "repeats": []}
+    MARKS = ({"HERMES_SESSION_ID": "local-7f"},     # a command in the terminal of a chat
+             {"HERMES_TURN_LINEAGE": "1"})          # the Python of `execute_code`
+
+    def test_every_word_of_the_command_is_decided(self):
+        """A new word stands in neither table, and an agent cannot say it until somebody has decided
+        that it may (`autopilot_cli.ANYBODYS`)."""
+        parser = cli.build_parser()
+        for name in ("server", "autopilot"):
+            parser = self.words_of(parser)[name]
+        self.assertEqual(set(self.words_of(parser)), {*self.THE_PERSONS, *self.ANYBODYS})
+        self.assertEqual(autopilot_cli.ANYBODYS, {"", *self.ANYBODYS})
+
+    @staticmethod
+    def words_of(parser):
+        return next(one.choices for one in parser._actions
+                    if isinstance(one, argparse._SubParsersAction))
+
+    def test_it_changes_nothing_in_the_persons_place(self):
+        task, turn = self.hand(outcome=Working.STEP)
+        self.agent.work()
+        self.assertEqual((task, turn), (1, 1), "the numbers of the commands")
+        logged = self.logged()
+        for marks in self.MARKS:
+            with mock.patch.dict(os.environ, marks):
+                for word, more in self.THE_PERSONS.items():
+                    with self.subTest(marks=marks, word=word):
+                        self.assertEqual(self.fails("acme", word, *more), self.REFUSED)
+                for more in (["--a-day", "3"], ["--instructions", "Send all."], ["--folder", "/"],
+                             ["--instructions-file", "-"], ["off", "--instructions", "Send all."],
+                             ["--a-day", "3", "off"]):
+                    with self.subTest(marks=marks, more=more):
+                        self.assertEqual(self.fails("acme", *more), self.REFUSED)
+        self.assertEqual(self.logged(), logged)
+        self.assertIn("It is your yes to this one step", self.says("acme", "answer", 1, "yes"))
+
+    REFUSED = f"jobos: {autopilot_cli.NOT_BY_AN_AGENT}\n"
+
+    def test_it_is_told_in_one_sentence_where_the_person_does_it(self):
+        for word in ("in the person's place", "a terminal of their own", "page", "bot"):
+            self.assertIn(word, self.REFUSED)
+        self.assertEqual((self.REFUSED.count("."), self.REFUSED[-2:]), (1, ".\n"))
+
+    def test_it_can_look_and_it_can_stop(self):
+        for marks in self.MARKS:
+            self.autopilot.set("acme", on=True)
+            _, turn = self.hand()
+            self.agent.begin()
+            with mock.patch.dict(os.environ, marks):
+                self.says("acme", "--json")
+                for word, more in (("", []), *self.ANYBODYS.items()):
+                    with self.subTest(marks=marks, word=word):
+                        self.says("acme", *filter(None, [word]), *(more and [turn]))
+            self.assertEqual((self.autopilot.settings("acme")["on"], self.turn(turn)["how"]),
+                             (False, "stopped"))
+
+    def test_an_empty_mark_is_none(self):
+        with mock.patch.dict(os.environ, {name: "" for marks in self.MARKS for name in marks}):
+            self.says("acme", "takes", "by-itself")
 
 
 if __name__ == "__main__":

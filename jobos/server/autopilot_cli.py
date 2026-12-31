@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 import re
+from collections.abc import Callable
 
 from jobos import paths
 from jobos.server import (autopilot, autopilot_view, clock, later_cli, notes_cli, run, taking,
@@ -31,6 +32,21 @@ NAMES = {"instructions": "the instructions", "folder": "the folder",
 
 LINES = 50
 """How many lines of the log are listed without a word on how far back they go."""
+
+ANYBODYS = frozenset(("", "later", "log", "off", "repeats", "stop", "workstreams"))
+"""The words that an agent may say as well, and the command without one: they show something or stop
+it. Every other word is for the person alone, and so is a new one until it stands here."""
+
+SETS = ("instructions", "instructions_file", "folder", "a_day")
+"""The options that set something, whatever word they stand with."""
+
+FROM_HERMES = ("HERMES_SESSION_ID", "HERMES_TURN_LINEAGE")
+"""The marks in the environment of what a turn of Hermes Agent 1.1.2 starts, and of what that starts
+in its turn: the chat, for a command in its terminal, and one for the Python of its tool
+`execute_code` as well, which has not the first."""
+
+NOT_BY_AN_AGENT = ("an agent cannot do this in the person's place: they do it themselves, in a "
+                   "terminal of their own or, where it is there, on the page of JobOS or in its bot.")
 
 TAKES = {taking.HANDED_OVER: "works only what you hand to it",
          taking.BY_ITSELF: "takes by itself what is work for your agent"}
@@ -98,6 +114,20 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                           f"last {LINES}. A line is kept for {autopilot.LOG_DAYS} days")
     log.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     log.set_defaults(run=guarded(_refused(_log)))
+    for word, parser in {"": pilot, **words.choices}.items():
+        parser.set_defaults(run=guarded(_not_by_an_agent(word, parser.get_default("run"))))
+
+
+def _not_by_an_agent(word: str, run: Callable[[argparse.Namespace], int]) -> Callable:
+    """The command with this word, refused where a turn of Hermes started it and it is not one of
+    `ANYBODYS`. That holds in a chat of the person's own too: what a colleague wrote and the agent
+    reads there can ask it for the person's yes. It is no wall: a program can take the marks away."""
+    def command(args: argparse.Namespace) -> int:
+        sets = any(getattr(args, name, None) is not None for name in SETS)
+        if (sets or word not in ANYBODYS) and any(map(os.environ.get, FROM_HERMES)):
+            raise ValueError(NOT_BY_AN_AGENT)
+        return run(args)
+    return command
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:

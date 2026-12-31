@@ -327,6 +327,12 @@ and once. It ends with the turn in which the agent sent something, with a no of 
 step, and when you hand the task over again. JobOS keeps when and by which way you said it, and when
 the agent said that it takes the step.
 
+**No agent can say yes for you,** also not when you ask it to. In every chat with Hermes, your own
+as well, `jobos server autopilot` shows the agent how things stand and lets it stop them, and
+refuses everything else. You answer, hand over and set things yourself: in a terminal of your own,
+on the page or in the bot. What a colleague wrote to you, and your agent reads, could ask it for
+your yes.
+
 While no yes of yours holds, JobOS's plugin in Hermes refuses what it sees reaching somebody else or
 another computer:
 
@@ -343,6 +349,15 @@ is a second line behind the text of a turn and no wall: it does not see what a p
 agent writes itself, what the agent does on a web page, or files on this computer. And your yes
 opens the way for whatever the agent sends in that turn, because JobOS does not compare it with the
 step that you agreed to.
+
+Nor is it a wall that no agent says yes for you. Hermes leaves two marks on what it starts,
+`HERMES_SESSION_ID` and `HERMES_TURN_LINEAGE`, and by them `jobos` knows that it is not you:
+
+| What is left | What it means for you |
+|---|---|
+| A program can take both marks away, or speak to JobOS's server without `jobos` | It runs in your name, and nobody can tell it from you. Such a program can say yes |
+| A program that the agent writes can call every other command of `jobos` | Only `jobos server autopilot` looks at the marks |
+| A terminal or an editor that the agent opened has the marks as well | `jobos` refuses you there too. Open a terminal of your own |
 
 ## Stopping it
 

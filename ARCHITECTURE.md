@@ -4481,14 +4481,25 @@ hook `pre_llm_call` sees, and a helper by the chat that sent it off. Once the pe
 chat themselves, it is no turn any more. None of this is a wall. A program that the agent writes can
 send, and so can a page that it operates.
 
+A yes is said by the person and by no agent for them, and not in the person's own chats either,
+where the agent reads what colleagues wrote. So `jobos server autopilot` refuses each of its words
+that changes something, and each option that sets something, to whatever a turn of Hermes started
+(`autopilot_cli._not_by_an_agent`). It goes by two variables that Hermes 1.1.2 puts into the
+environment of such a program. `HERMES_SESSION_ID` is there for every command in the terminal of a
+chat, and `HERMES_TURN_LINEAGE` for the Python of its tool `execute_code` as well. A variable of
+JobOS's own would not do: the agent is at work in Hermes's gateway, which has the environment of
+whoever started it, and keeps that for every later chat. The words come from the parser, and a new
+one is refused until it stands in `ANYBODYS`. A program that takes both variables away is not
+stopped, nor is one that speaks to the server with the owner token.
+
 A fault that would meet every task, such as an agent whose model needs a sign-in, lets the job rest
 (`RESTS`), so that not each task of a queue fails for it. Every step that the server decides leaves
 a line in `autopilot_log` before it is taken, with its reason in words of JobOS.
 
 The switch, the instructions and the folder have no address at the listener. A command alone sets
-them, because behind them stands a terminal. The page may hand a task over, answer and stop, and the
-records refuse the first two while the switch is off. The identifier of a turn's chat tells its
-requests from those of the person's own chats in [what the agent's models
+them, because behind them stands a terminal, and an agent cannot give it. The page may hand a task
+over, answer and stop, and the records refuse the first two while the switch is off. The identifier
+of a turn's chat tells its requests from those of the person's own chats in [what the agent's models
 took](#what-the-agents-models-took).
 
 ### What the agent takes by itself

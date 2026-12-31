@@ -1,6 +1,7 @@
 """The tests of JobOS."""
 
 import functools
+import os
 
 from jobos import programs
 from jobos.client.recorder import supervisor
@@ -30,3 +31,8 @@ supervisor.disk_free = _with_more_room_than_any_reserve(supervisor.disk_free)
 # Homebrew puts directories of its own there. `HOMEBREW` has the real ones.
 HOMEBREW = programs.HOMEBREW
 programs.HOMEBREW = ("/nowhere/homebrew/bin", "/nowhere/local/bin")
+
+# Nor on who runs the tests. In a terminal of Hermes, where an agent does, `jobos server autopilot`
+# refuses what the person alone may say. A test of that sets these marks itself.
+for _mark in ("HERMES_SESSION_ID", "HERMES_TURN_LINEAGE"):
+    os.environ.pop(_mark, None)
