@@ -35,6 +35,11 @@ AWAY_SECONDS = 600
 not two, because a person who listens in a call touches nothing for a while, and a call that is not
 recorded is what they would miss most."""
 
+DARK_SECONDS = 30
+"""The same while the recorder says that the screen is off. Whoever switches a monitor off has touched
+the computer just before and is gone. A recorder can also be wrong about it, and then the person
+works on and touches the computer all the time."""
+
 GAP_SECONDS = 300
 """After how long without a recording the person is told."""
 
@@ -79,11 +84,22 @@ class Word(NamedTuple):
     text: str
 
 
-def at_the_computer(locked: bool, idle: float | None) -> bool:
+def at_the_computer(locked: bool, idle: float | None, dark: bool) -> bool:
     """Whether somebody is at the computer: its screen is not locked, and `idle`, the seconds since
-    the last key or movement of the mouse, are few. None for `idle` is a system that does not tell
-    them, and there the screen alone counts."""
-    return not locked and (idle is None or idle < AWAY_SECONDS)
+    the last key or movement of the mouse, are few. For a screen that is `dark` (`says_dark`) they
+    are fewer. None for `idle` is a system that does not tell them, and there the screen alone
+    counts."""
+    if locked or idle is None:
+        return not (locked or dark)
+    return idle < (DARK_SECONDS if dark else AWAY_SECONDS)
+
+
+def says_dark(dirs: paths.Dirs, now: float) -> bool:
+    """Whether a recorder runs that says that the screen is off."""
+    status = _read(_recorder_dir(dirs) / "status.json")
+    capture = status.get("capture")
+    return (isinstance(capture, dict) and capture.get("gate") == "dark"
+            and describe.runs(status, now))
 
 
 class Watch:

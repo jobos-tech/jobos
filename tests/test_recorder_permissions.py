@@ -281,6 +281,18 @@ class AtADock(wayland.Holding):
         self.assertEqual(self.hold(), [(0.01, self.NEEDED), (6.04, self.granted(2, 2))])
         self.assertEqual(self.world.given, ["", docked])
 
+    def test_while_no_screen_is_on_none_lacks_a_permission(self):
+        """A monitor on DisplayPort is gone for GNOME when somebody switches it off."""
+        desk = self.allow(DESK)
+        self.world.here = []
+        self.world.at(9, self.world.change, LAPTOP)
+        self.world.at(15, self.world.change)
+        self.world.at(21, self.world.change, DESK)
+        self.assertEqual(self.hold(), [
+            (0, {"waiting": "dark"}), (10, self.NEEDED), (16, {"waiting": "dark"}),
+            (22.03, self.granted(1, 1))])
+        self.assertEqual(self.world.given, ["", desk])
+
     def test_a_screen_that_comes_is_recorded_where_that_was_allowed(self):
         """GNOME goes on with the share of the other one. So the holder ends it, as GNOME does
         where a screen goes, and the recorder opens the larger one."""

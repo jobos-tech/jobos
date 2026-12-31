@@ -1791,8 +1791,12 @@ class Portal:
         self._run(loop)
 
     def screens(self) -> list[tuple[tuple[int, int], str]]:
+        """What `arrangement` says, and nothing where the desktop does not tell its screens."""
+        return self.arrangement() or []
+
+    def arrangement(self) -> list[tuple[tuple[int, int], str]] | None:
         """The screens that GNOME has switched on: where each begins on the desktop, and its maker,
-        model and serial number, by which GNOME knows the screens of a permission. Empty where the
+        model and serial number, by which GNOME knows the screens of a permission. None where the
         desktop does not tell them."""
         try:
             found = self.bus.call_blocking(DISPLAY_CONFIG, DISPLAY_CONFIG_PATH, DISPLAY_CONFIG,
@@ -1800,7 +1804,7 @@ class Portal:
             return [((int(left), int(top)), "\n".join(str(word) for word in monitors[0][1:]))
                     for left, top, _scale, _turned, _primary, monitors, *_ in found]
         except (self.dbus.DBusException, LookupError, TypeError, ValueError):
-            return []
+            return None
 
     def recorded(self, streams) -> tuple[list[str] | None, list[str] | None, dict]:
         """For which screens the permission of a session with these `streams` is: their names, None
@@ -2023,12 +2027,17 @@ def wait_for_screens(portal, token) -> str:
     `token()` has one for the screens that are there, and otherwise when it has.
 
     The supervisor is told once that a permission is needed. It ends the holder where a person asks
-    for the dialog.
+    for the dialog. While GNOME says that no screen is on, none lacks a permission, and the
+    supervisor is told of a dark screen: a monitor on DisplayPort is gone for the computer when
+    somebody switches it off.
     """
-    if found := token():
-        return found
-    print(json.dumps({"consent": "needed", "waiting": "screens"}), flush=True)
+    said = None
     while not (found := token()):
+        waits = {"waiting": "dark"} if portal.arrangement() == [] else {
+            "consent": "needed", "waiting": "screens"}
+        if waits != said:
+            print(json.dumps(waits), flush=True)
+            said = waits
         portal.rest(SCREENS_SECONDS)
     return found
 

@@ -169,11 +169,11 @@ grow every second while it records, also while the screen stands still and nobod
 notices as well when the recorder runs and writes nothing.
 
 You count as being at the computer while the screen is not locked and you have pressed a key or
-moved the mouse in the last ten minutes. Other time is not counted, so a night or a lunch break
-brings no notification. GNOME tells JobOS when the last key was pressed, and so does every desktop
-on X11. Where another desktop on Wayland does not, you count as being there for as long as the
-screen is not locked. Whoever is away hears of it from [a bot in Telegram](telegram.md), if you
-connect one.
+moved the mouse in the last ten minutes, or in the last half a minute while the screen is off. Other
+time is not counted, so a night or a lunch break brings no notification. GNOME tells JobOS when the
+last key was pressed, and so does every desktop on X11. Where another desktop on Wayland does not,
+you count as being there for as long as the screen is on and not locked. Whoever is away hears of it
+from [a bot in Telegram](telegram.md), if you connect one.
 
 | What JobOS says | When |
 |---|---|

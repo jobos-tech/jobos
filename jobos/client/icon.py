@@ -371,8 +371,10 @@ class Icon:
 
     def look(self) -> watch.Word | None:
         """What the watch has to say at this moment."""
-        self.there = watch.at_the_computer(_locked(), self.face.idle())
-        return self.watch.look(time.time(), self.there)
+        now = time.time()
+        self.there = watch.at_the_computer(_locked(), self.face.idle(),
+                                           watch.says_dark(self.dirs, now))
+        return self.watch.look(now, self.there)
 
     def ready(self) -> watch.Word | None:
         """That replies have become ready, by the numbers that the reader of the chats has kept of

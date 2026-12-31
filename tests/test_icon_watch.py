@@ -130,7 +130,8 @@ class Desk(unittest.TestCase):
                 self.write(track)
         if front is not None:
             self.front(**front)
-        found = self.watch.look(self.now, watch.at_the_computer(locked, idle))
+        there = watch.at_the_computer(locked, idle, watch.says_dark(self.dirs, self.now))
+        found = self.watch.look(self.now, there)
         if found is not None:
             self.said.append((self.now - T0, found))
         return found
@@ -221,6 +222,36 @@ class NothingIsRecorded(Desk):
         self.assertEqual(self.nothing(HOUR, locked=True), [])
         self.assertEqual(self.nothing(105), [])
         self.assertEqual(len(self.nothing(15)), 1)
+
+    def dark(self, *idle, gate="dark"):
+        """The recorder says that the screen is dark, at one look for each of these times since the
+        last key. Returns what the watch says."""
+        words = []
+        for seconds in idle:
+            self.status(capture={"gate": gate})
+            words.append(self.look(picture=False, sound=False, idle=seconds))
+        return [found for found in words if found is not None]
+
+    def test_a_screen_that_was_switched_off_is_no_gap(self):
+        """Whoever does that has touched the computer a moment before."""
+        self.passes(60)
+        self.assertEqual(self.dark(*range(0, 1200, watch.LOOK_SECONDS)), [])
+        self.assertEqual(self.dark(*[None] * 100), [], "a system that does not tell the time")
+        # With another reason the person can still be there, as somebody who reads.
+        self.assertEqual(len(self.dark(*[100.0] * 20, gate="opening")), 1)
+
+    def test_who_works_on_is_told_although_the_recorder_takes_the_screen_for_dark(self):
+        self.passes(60)
+        self.assertEqual(self.dark(*[14.0] * 19), [])
+        [found] = self.dark(14.0)
+        self.assertEqual(found.title, "JobOS is not recording")
+        self.assertIn("The screen is off", found.text)
+
+    def test_that_the_screen_was_dark_counts_no_longer_once_the_recorder_has_ended(self):
+        self.passes(60)
+        self.dark(0.0)
+        self.ended()
+        self.assertEqual(len(self.nothing(600, idle=100.0)), 1)
 
     def test_a_person_who_only_listens_in_a_call_is_at_the_computer(self):
         self.passes(60)

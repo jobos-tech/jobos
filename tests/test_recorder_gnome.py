@@ -1046,6 +1046,13 @@ class Passes(passes.Passes):
         self.capture.holder.say(consent="needed", waiting="screens")
         return self.tick()
 
+    def test_nobody_is_asked_while_no_screen_is_on(self):
+        self.assertEqual(self.waits_for_screens()["gate"], "consent_needed")
+        self.capture.holder.say(waiting="dark")
+        self.assertEqual(self.tick()["gate"], "dark")
+        self.capture.holder.say(consent="needed", waiting="screens")
+        self.assertEqual(self.tick()["gate"], "consent_needed")
+
     def test_a_person_is_asked_while_the_screens_of_no_permission_are_there(self):
         status = self.waits_for_screens()
         for _ in range(2):

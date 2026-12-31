@@ -237,11 +237,14 @@ class ThePasses(unittest.TestCase):
 
     def test_the_watch_is_told_whether_somebody_is_there(self):
         made = self.made()
-        for age, locked, there in ((599.0, False, True), (600.0, False, False),
-                                   (None, False, True), (0.0, True, False)):
+        for age, locked, dark, there in (
+                (599.0, False, False, True), (600.0, False, False, False),
+                (None, False, False, True), (0.0, True, False, False),
+                (29.0, False, True, True), (30.0, False, True, False)):
             self.looks.clear()
             self.face.age = age
-            with mock.patch.object(icon, "_locked", lambda: locked):
+            with (mock.patch.object(icon, "_locked", lambda: locked),
+                  mock.patch.object(watch, "says_dark", lambda *_: dark)):
                 self.passes(made, 15)
             self.assertEqual([one for _at, one in self.looks], [there])
 
