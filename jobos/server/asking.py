@@ -200,7 +200,7 @@ GOES_ON = (" Hermes could not be interrupted, so it may be at work on this for a
 
 _REASONS = (
     ("no_sign_in", re.compile(r"not connected to any AI provider|has no model provider set|"
-                              r"no usable credentials|sign in again|"
+                              r"no API keys or providers found|no usable credentials|sign in again|"
                               r"rejected your (?:saved )?(?:sign-in|API key)", re.IGNORECASE)),
     ("no_credit", re.compile(r"credits? exhaust|its usage limit resets|"
                              r"usage limit has been reached", re.IGNORECASE)),

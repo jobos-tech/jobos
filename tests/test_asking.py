@@ -26,6 +26,8 @@ SEEN = {
         "`/login` in chat, or add a key with `hermes auth add <provider>`.",
         "Profile 'work' has no model provider set. Provider selection is per profile: run "
         "`hermes -p work model` or set model.provider in its config.yaml.",
+        "It looks like Hermes isn't configured yet -- no API keys or providers found.\n\n"
+        "  Run:  hermes setup",
         "No usable credentials found for provider 'openai-api'.",
         "OpenAI API rejected your API key, so the model can't be reached. Update it in Settings "
         "\u2192 Providers, or run `hermes setup` in a terminal.\n\nProvider said: HTTP 401: "

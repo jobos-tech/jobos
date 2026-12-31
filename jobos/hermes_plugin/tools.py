@@ -144,11 +144,14 @@ def dated(handler):
     return handle
 
 
-STOPPED = ("The JobOS server on this computer does not run, and `jobos server run` starts it: "
-           "tell the person both. `jobos server autostart on` has it start at login.")
+STOPPED = ("The JobOS server on this computer does not run, and `jobos server autostart on` starts "
+           "it: tell the person both. `jobos server run` starts it for as long as that terminal is "
+           "open.")
 """What a tool says where no server runs. What the person needs comes first, and the agent is
 asked to pass it on: from a sentence that ended with the commands a model told the person that the
-server does not run, and neither command."""
+server does not run, and neither command. The first command is right as well where the server has
+started at login so far. The other one would start it in a terminal there, and it would end with
+that."""
 
 
 def _job_set(mcp: bool) -> str:

@@ -271,9 +271,10 @@ class Calls(Served):
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
                 self.assertEqual(json.loads(text)["error"], (
-                    "The JobOS server on this computer does not run, and `jobos server run` starts "
-                    "it: tell the person both. `jobos server autostart on` has it start at login. "
-                    f"This is according to {self.dirs.state / 'server.json'}."))
+                    "The JobOS server on this computer does not run, and `jobos server autostart "
+                    "on` starts it: tell the person both. `jobos server run` starts it for as long "
+                    "as that terminal is open. This is according to "
+                    f"{self.dirs.state / 'server.json'}."))
                 self.assertIs(failed, True)
         self.serve()        # on another port
         text, failed = self.call(program, "jobos_computers")

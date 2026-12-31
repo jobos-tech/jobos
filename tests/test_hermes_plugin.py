@@ -611,8 +611,9 @@ class Tools(unittest.TestCase):
                 (self.earlier | {"server": "http://127.0.0.1:9"},
                  "Nothing answers at http://127.0.0.1:9 ("),
                 (self.earlier | {"server": "http://127.0.0.1:9"},
-                 "The JobOS server on this computer does not run, and `jobos server run` starts"),
-                ({"state_file": str(self.tmp / "no-such-state")}, "jobos server autostart on"),
+                 "The JobOS server on this computer does not run, and `jobos server autostart on` "
+                 "starts it: "),
+                ({"state_file": str(self.tmp / "no-such-state")}, "`jobos server run` starts it "),
                 ({"token_file": ""}, "jobos hermes install"),
                 ({"token_file": str(self.tmp / "no-such-file")}, "no-such-file")):
             for name in ("jobos_computers", "jobos_timeline", "jobos_screen"):

@@ -96,6 +96,8 @@ class WhereTheRecorderRuns(Again):
         self.assertTrue(self.err.startswith(f"jobos: cannot read {settings}: "), self.err)
 
     def test_the_words_that_are_not_read_are_named_with_their_command(self):
+        # Also where a recognizer is installed for the Python that runs the tests.
+        self.enterContext(mock.patch.object(engines, "_importable", lambda name: False))
         for lacks, command in (((SCREENS, CALLS), "`jobos words install` brings both. "),
                                ((CALLS,), "`jobos words install calls` brings it. ")):
             with self.subTest(command):

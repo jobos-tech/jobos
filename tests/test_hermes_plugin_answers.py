@@ -76,8 +76,9 @@ NO_DAY = "`day` is {!r}, which is not a day like 2026-03-14."
 NO_MOMENT = "`at` is {!r}, which is not a moment like 2026-03-14T10:17:30."
 AT = {"at": "2026-03-14T10:17:30"}
 
-STOPPED_SERVER = ("The JobOS server on this computer does not run, and `jobos server run` starts "
-                  "it: tell the person both. `jobos server autostart on` has it start at login. ")
+STOPPED_SERVER = ("The JobOS server on this computer does not run, and `jobos server autostart on` "
+                  "starts it: tell the person both. `jobos server run` starts it for as long as "
+                  "that terminal is open. ")
 """How the sentence about a stopped server begins: with what the agent is to tell the person. A
 model that read the command at its end told the person that the server does not run, and no more."""
 
