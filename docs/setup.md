@@ -73,11 +73,16 @@ apt update` in front of an `apt`, and Enter then goes on without it. With `--yes
 can answer, the line is named and not run. On another system you install what is named and have it
 checked again. On a Mac without the helper application the setup offers to build that.
 
-A Windows without `winget`, as a new Windows 10 is, gets that first by the same line. Microsoft's
-own module for PowerShell fetches App Installer, which `winget` is a part of, for your account
-alone: that needs no administrator and no account at Microsoft. Where the line does not get that
-far, as without a way to the PowerShell Gallery, the setup names App Installer in the Microsoft
-Store.
+A Windows can be without `winget`: one in a virtual machine, that of a company without the Microsoft
+Store, and a new one for some time after the first login. Instead of a line the setup offers there
+to fetch ffmpeg itself. These are 119 MB from [one of the builds for
+Windows](https://github.com/GyanD/codexffmpeg) that [ffmpeg.org](https://ffmpeg.org) points to,
+which take a minute or two, and 221 MB on the disk. JobOS knows the SHA-256 of this one file and
+takes no other. The programs lie in a directory of its own, `%LOCALAPPDATA%\JobOS\state\ffmpeg`:
+nothing else is installed, no administrator is needed, and your `PATH` stays as it is. Enter fetches
+it, and so does `--yes`, because no password is asked for. Where that fails, the setup says why, and
+Enter tries it again. It also names the page from which you get ffmpeg by hand, and the file in
+which you tell JobOS where it lies.
 
 On a Mac without [Homebrew](https://brew.sh) the line begins with Homebrew's own, which brings
 Apple's command line tools as well where the Mac lacks them. The helper application is built with

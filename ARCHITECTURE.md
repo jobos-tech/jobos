@@ -1683,9 +1683,11 @@ the `PATH` is also looked for in the directory in which winget links what it ins
 program that was started before the installation may lack that directory on its `PATH`. Where winget
 makes no link, it puts the package's own directory on the `PATH`, and writes that path wrongly where
 the name of the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in
-winget's package of ffmpeg as well, and the newest version there is taken. On a Mac such a name is
-looked for where Homebrew links its programs, because the terminal in which Homebrew was installed
-does not have that directory on its `PATH`, and a command that is given over SSH can lack it.
+winget's package of ffmpeg as well, and the newest version there is taken. Last comes what JobOS has
+fetched itself (`programs.fetched`). So an ffmpeg that the person installs later takes its place,
+and a `winget` that comes later without one changes nothing. On a Mac such a name is looked for
+where Homebrew links its programs, because the terminal in which Homebrew was installed does not
+have that directory on its `PATH`, and a command that is given over SSH can lack it.
 
 Where the computer has the package manager for which JobOS knows the names, `apt`, `winget` or
 Homebrew, both then name one line that installs all that is missing (`needs.one_line`), and what is
@@ -1699,20 +1701,30 @@ that is gone ends `apt update` with an error, and the others go on giving packag
 `gst-inspect-1.0` nothing is known of the parts of GStreamer, so the line has those of their
 packages that are not installed, and no second line is needed.
 
-A Mac comes without Homebrew, and a new Windows 10 without `winget`. What has to come first there is
-a value of its own (`needs.first`), with the line of its makers, what is said above it and after a
-run that did not bring it, and why it cannot be had here. On Windows Microsoft's module for
-PowerShell brings `winget`, for this account alone and so without an administrator, and `winget`
-installs ffmpeg in the same PowerShell. A command that fails ends that line. On a Mac the line is
-Homebrew's own, word for word, and after an `&&` the install of ffmpeg by the path at which that
-puts `brew`, with the variable that keeps Homebrew from asking once more after minutes of silence.
-Homebrew's installer also brings Apple's command line tools, with which the helper application is
-built, so on a Mac without both the setup asks about the application after the line. The installer
-ends at once for root, in an account that does not administer the Mac, and on every Mac with an
-Intel processor: these get a sentence and no line. Before the line is run, `curl` asks for the
-installer alone. Without a network the shell would hand `bash` an empty script, which ends well, and
-then report that `brew` is not there. A line that failed and changed nothing is followed by one
-sentence and by the question, and not by the list of what is missing.
+A Mac comes without Homebrew. What has to come first there is a value of its own (`needs.first`),
+with the line of its makers, what is said above it and after a run that did not bring it, and why it
+cannot be had here. The line is Homebrew's own, word for word, and after an `&&` the install of
+ffmpeg by the path at which that puts `brew`, with the variable that keeps Homebrew from asking once
+more after minutes of silence. Homebrew's installer also brings Apple's command line tools, with
+which the helper application is built, so on a Mac without both the setup asks about the application
+after the line. The installer ends at once for root, in an account that does not administer the Mac,
+and on every Mac with an Intel processor: these get a sentence and no line. Before the line is run,
+`curl` asks for the installer alone. Without a network the shell would hand `bash` an empty script,
+which ends well, and then report that `brew` is not there. A line that failed and changed nothing is
+followed by one sentence and by the question, and not by the list of what is missing.
+
+A Windows can be without `winget`. To install that first would take several servers more, each of
+which can fail, so no line is named there and JobOS fetches ffmpeg itself (`jobos/own_ffmpeg.py`).
+The setup asks, with Enter for a yes, and does it with `--yes` too, since no password is needed. The
+code names one archive with its size and its SHA-256, and opens nothing else. The request goes the
+way of the daily look for a newer JobOS (`network.connection`). Where the connection breaks off, a
+new one is asked for the rest, and this is given up after five tries in a row that brought nothing
+more. Python reads the root certificates that the store of Windows has, and Windows fetches one into
+it only when it has to check a certificate that needs it. So where Python refuses a server, `curl`
+of Windows is had to connect to it, and Python tries once more (`network.have_windows_ask`). Two
+programs and their license are taken out, under names that JobOS gives. `ffmpeg.exe` gets its name
+last, so nothing that a fetch left halfway is taken for an ffmpeg, and the next fetch removes it.
+The directory is in the state directory, with all else that can be brought again.
 
 ### The reader
 

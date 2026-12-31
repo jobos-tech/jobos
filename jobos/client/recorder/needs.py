@@ -15,8 +15,10 @@ same programs under their own names. Where the computer has the package manager 
 knows the names, `apt`, `winget` or Homebrew, one line installs all that is missing (`one_line`),
 and what is said of each need is what it is for. Elsewhere each need names its package.
 
-A new Windows 10 comes without `winget`, and there the line has Microsoft's own module bring it
-first. A Mac comes without Homebrew and without Apple's command line tools, with which the helper
+A Windows can be without `winget`. No line is named there: JobOS fetches ffmpeg itself, and the
+setup asks whether it shall (`Need.fetched`).
+
+A Mac comes without Homebrew and without Apple's command line tools, with which the helper
 application is built. Homebrew's own installer brings both, so there the line runs that one first.
 The installer refuses an account that does not administer the Mac, and root, and every Mac with an
 Intel processor. Whoever runs this there is told so and is given no line.
@@ -55,6 +57,8 @@ class Need:
     spare: bool = False
     """Whether the recorder records without it as this computer is now. `detail` says when it is
     needed."""
+    fetched: bool = False
+    """Whether JobOS fetches it itself where it is missing (`jobos.own_ffmpeg`)."""
 
     def line(self) -> str:
         """The line about it, as `jobos client check` and `jobos setup` show it."""
@@ -74,14 +78,6 @@ _MANAGERS = {"linux": ("apt", "ffmpeg"), "darwin": ("brew", "ffmpeg"),
 _INSTALLER = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 _HOMEBREW = f'/bin/bash -c "$(curl -fsSL {_INSTALLER})"'
 """The line with which its makers have Homebrew installed, as https://brew.sh shows it."""
-
-
-_WINGET = ("Install-PackageProvider -Name NuGet -Force -Scope CurrentUser -ErrorAction Stop; "
-           "Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery "
-           "-Scope CurrentUser -ErrorAction Stop; Repair-WinGetPackageManager -ErrorAction Stop")
-"""Microsoft's own way to `winget` in PowerShell, for this account alone, which needs no
-administrator. One command that fails ends the whole: the others would fail for that reason alone,
-each in several rows of its own."""
 
 
 class First(NamedTuple):
@@ -199,6 +195,11 @@ def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     return f"{count}The recorder {then}.", True
 
 
+def fetches(found: list[Need]) -> bool:
+    """Whether JobOS itself fetches some of what `check` has `found` missing."""
+    return any(need.fetched and not need.found for need in found)
+
+
 def one_line(found: list[Need], system: str, again: bool = False) -> str:
     """The line that installs all of what `check` has `found` missing, or could not look into, as
     far as packages bring it. Empty where none does.
@@ -215,12 +216,7 @@ def one_line(found: list[Need], system: str, again: bool = False) -> str:
     if system == "win32":
         # winget is told its own source. One that knows a second source stops where that one does
         # not answer, installs nothing, and asks for this option.
-        line = f"winget install {names[0]} --source winget"
-        # A PowerShell of its own, because the one of the person can be set to run no module. It
-        # finds the winget that it has just brought. No `$` stands in the line: typed in a
-        # PowerShell, that one would replace it.
-        return line if not (manager := first(system)) else (
-            f'powershell -NoProfile -ExecutionPolicy Bypass -Command "{manager.line}; {line}"')
+        return f"winget install {names[0]} --source winget"
     if system == "darwin":
         if manager := first(system):
             # By its path, because this terminal does not find it by its name. Homebrew would ask
@@ -325,17 +321,9 @@ def _brew() -> str | None:
 
 def first(system: str) -> First | None:
     """The package manager that has to come first. None where this computer has the one for which
-    JobOS knows names, and where JobOS knows no way to it."""
-    if system not in ("darwin", "win32") or _has_manager(system):
+    JobOS knows names, and where JobOS knows no way to it or does without."""
+    if system != "darwin" or _has_manager(system):
         return None
-    if system == "win32":
-        return First("winget", _WINGET, (
-            "This Windows has no `winget` yet, which comes with App Installer from Microsoft. This "
-            "line brings it and then ffmpeg. It needs no administrator and asks nothing. It takes "
-            "a few minutes, and for about one of them nothing moves in the window:"), (
-            "`winget` was not installed, as happens where the PowerShell Gallery cannot be "
-            "reached: App Installer in the Microsoft Store brings it too, or install ffmpeg from "
-            "elsewhere and name its place as \"ffmpeg\" in the recorder's settings."))
     from jobos.client.recorder import macos_build
 
     # Measured on macOS 27.3.1: 706 MB in 4 minutes 52 seconds, 538 MB of them Apple's tools.
@@ -349,6 +337,11 @@ def first(system: str) -> First | None:
         "Homebrew was not installed, because its installer broke off, as it does without the "
         "password or where the network goes away: what it said last stands above."),
         _INSTALLER, _refused_by_homebrew())
+
+
+def _is_fetched(system: str) -> bool:
+    """Whether JobOS fetches ffmpeg itself on this computer: a Windows without `winget`."""
+    return system == "win32" and not _has_manager(system)
 
 
 def _refused_by_homebrew() -> str:
@@ -376,9 +369,11 @@ def _brought(what: str, use: str, *packages: str) -> Need:
 
 
 def _no_ffmpeg(name: str, system: str) -> Need:
-    """The need for an ffmpeg that is not found by `name`. A package brings the one that is looked
-    up by its own name, and none at a place that the settings name."""
+    """The need for an ffmpeg that is not found by `name`. A package or JobOS itself brings the one
+    that is looked up by its own name, and none at a place that the settings name."""
     manager = first(system)
+    if name == "ffmpeg" and _is_fetched(system):
+        return Need("ffmpeg", False, no_ffmpeg(name, system, in_line=True), fetched=True)
     if name == "ffmpeg" and (manager or _has_manager(system)):
         use = no_ffmpeg(name, system, in_line=True)
         if manager and manager.refuses:
@@ -390,14 +385,14 @@ def _no_ffmpeg(name: str, system: str) -> Need:
 def no_ffmpeg(name: str, system: str, in_line: bool = False) -> str:
     """What to do where the recorder would find no ffmpeg by `name`, the word in its settings. Where
     this terminal finds one all the same, that one is named, and why it does not count. `in_line`
-    says that a line below it installs one (`one_line`), so that none is named here."""
+    says that below it stands what brings one, so that no command is named here."""
     how = {"linux": "Debian and Ubuntu: sudo apt install ffmpeg",
            "darwin": "with Homebrew: brew install ffmpeg",
            "win32": "winget install Gyan.FFmpeg --source winget, then open a new terminal"}.get(
                system)
-    if first(system):
-        # No command of a package manager that is not there. The check has the line that brings it,
-        # for the ffmpeg that is looked up by its own name.
+    if first(system) or _is_fetched(system):
+        # No command of a package manager that is not there. The check says what brings the ffmpeg
+        # that is looked up by its own name.
         how = "`jobos client check` says how" if name == "ffmpeg" else ""
     # Only what was tried is named. For another system the sentence names no package.
     named = f" ({how})" if how and not in_line else ""

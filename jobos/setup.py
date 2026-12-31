@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
+from jobos import (about, connect, files, hermes, newer, own_ffmpeg, paths, ring, rows,
+                   words)
 from jobos.client import cli as client_cli
 from jobos.client import (banners_mac, describe, dialog, leave_out, pairing, plasma, private_mac,
                           told)
@@ -662,9 +663,10 @@ class Setup:
 
     def missing_needs(self) -> bool | None:
         """Name what the recorder needs and lacks on a computer that is set up, as `jobos client
-        check` names it, with the line that installs it. Nobody is asked. A recorder that runs goes
-        on with a program whose file is gone, and is not started anew here. Returns whether anything
-        is missing, None where the recorder's settings cannot be read."""
+        check` names it, with the line that installs it. Nobody is asked, but for the ffmpeg that
+        JobOS fetches itself: no line brings that, and the check names this setup for it. A recorder
+        that runs goes on with a program whose file is gone, and is not started anew here. Returns
+        whether anything is missing, None where the recorder's settings cannot be read."""
         from jobos.client.recorder import needs, supervisor
 
         settings = supervisor.settings_path()
@@ -674,6 +676,11 @@ class Setup:
             print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
             return None
         found = needs.check(cfg, self.system)
+        if needs.fetches(found):
+            if not self.check():
+                return None
+            found = needs.check(supervisor.load_config(settings), self.system)
+            return any(not need.found for need in found)
         gone = [need for need in found if not need.found]
         if not gone:
             return False
@@ -739,8 +746,10 @@ class Setup:
         it, without what is there. Where the system's package manager has what is missing, one line
         installs it, which is run in this terminal if the person says so, and never where nobody can
         be asked. Everything is looked at again after that. Where no line does, the person installs
-        it and has it checked again, or goes on without. Where only a value in the recorder's
-        settings is missing, they are told where the settings are. What could not be looked into is
+        it and has it checked again, or goes on without. On a Windows without `winget` JobOS fetches
+        ffmpeg itself, also where nobody can be asked: no password is needed for that, and Enter is
+        a yes after each try that failed. Where only a value in the recorder's settings is missing,
+        they are told where the settings are. What could not be looked into is
         shown too, and nothing is offered for it. The one thing that is built here, if the person
         wants it, is the helper application for macOS, as `jobos client helper build` builds it. On
         a Mac that has neither Homebrew nor the tools for that, it is asked about once the line has
@@ -755,6 +764,8 @@ class Setup:
         built = False       # whether the helper application was built in this step
         ran = False         # whether the line that installs what is missing was run in it
         failed = None       # what was missing when it last did not end well, and that line
+        tried = False       # whether JobOS has tried in it to fetch ffmpeg itself
+        choices = ["Yes.", "I have installed it: check again.", "Go on without it."]
         lacked = None       # the package manager that had to come first at the look before
         while True:
             try:
@@ -786,6 +797,17 @@ class Setup:
                     built = macos_build.build(None, self.system) == 0
                     if built:
                         continue
+            if needs.fetches(found):
+                if tried and not self.asks:
+                    return True
+                if not again:
+                    self.terminal.say(own_ffmpeg.OFFER)
+                answer = self.offer("Try it again?" if again else "Fetch it now?", choices)
+                if answer == 2:
+                    return True
+                tried = tried or answer == 0
+                failed = (found, line) if answer == 0 and not self.brings_ffmpeg(settings) else None
+                continue
             if line:
                 if not again:
                     for row in (needs.above(found, line, self.system), "", f"    {line}"):
@@ -794,8 +816,7 @@ class Setup:
                     return True
                 # A line that was run and did not bring everything is not what Enter runs again.
                 answer = self.terminal.choose(
-                    f"Run it {'again' if again else 'now'}, in this terminal?",
-                    ["Yes.", "I have installed it: check again.", "Go on without it."],
+                    f"Run it {'again' if again else 'now'}, in this terminal?", choices,
                     2 if ran else 0)
                 if answer == 2:
                     return True
@@ -811,6 +832,20 @@ class Setup:
             again = self.offer(f"{question} What now?", [choice, "Go on without it."], 1) == 0
             if not again:
                 return True
+
+    def brings_ffmpeg(self, settings: Path) -> bool:
+        """Have JobOS fetch ffmpeg itself, and say where it is then, or why it was not fetched and
+        how the person has one by hand, with the recorder's `settings`. Whether it was fetched."""
+        try:
+            place = own_ffmpeg.bring(self.terminal.progress, self.system)
+        except own_ffmpeg.Failed as error:
+            place, said = None, f"{error}. {own_ffmpeg.by_hand(settings)}"
+        else:
+            said = f"ffmpeg {own_ffmpeg.VERSION} is in {place}."
+        finally:
+            self.terminal.progress("")
+        self.terminal.say(said)
+        return place is not None
 
     def installs(self, line: str) -> bool:
         """Run the line that installs what is missing in this terminal, and say in one sentence

@@ -48,17 +48,18 @@ Intel and AMD none has been tried.
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it says what it is for. Where packages bring what is missing and the computer has `apt`,
 or runs Windows or macOS, its last line installs all of them, and [`jobos setup`](setup.md) offers
-to run that line. Elsewhere it names the Debian and Ubuntu package that brings each. On macOS it
-names the command that builds the helper application. On Linux it looks for programs where a
-recorder finds them that starts at login, and your terminal can find more. An ffmpeg that a Hermes
-agent has brought for itself counts on no system: it is on the `PATH` of the agent's shell alone,
-and its path changes with its version. Where your terminal finds an ffmpeg that does not count, the
-line names it and says why. A sentence below the list says whether the recorder starts without what
-is missing. Without ffmpeg it does not. `jobos client status` names a program that is gone as well.
-While GNOME runs [JobOS's extension](leave-out.md#gnome-with-wayland), ffmpeg encodes the pictures,
-and the check says that JobOS records without GStreamer's x264 encoder. Keep that one: without it no
-picture is recorded once GNOME does not run the extension. On Wayland the check looks for the parts
-of GStreamer with the program `gst-inspect-1.0`. Where that is missing, one line that is marked
+to run that line. On a Windows without `winget` it names the setup, which fetches ffmpeg itself.
+Elsewhere it names the Debian and Ubuntu package that brings each. On macOS it names the command
+that builds the helper application. On Linux it looks for programs where a recorder finds them that
+starts at login, and your terminal can find more. An ffmpeg that a Hermes agent has brought for
+itself counts on no system: it is on the `PATH` of the agent's shell alone, and its path changes
+with its version. Where your terminal finds an ffmpeg that does not count, the line names it and
+says why. A sentence below the list says whether the recorder starts without what is missing.
+Without ffmpeg it does not. `jobos client status` names a program that is gone as well. While GNOME
+runs [JobOS's extension](leave-out.md#gnome-with-wayland), ffmpeg encodes the pictures, and the
+check says that JobOS records without GStreamer's x264 encoder. Keep that one: without it no picture
+is recorded once GNOME does not run the extension. On Wayland the check looks for the parts of
+GStreamer with the program `gst-inspect-1.0`. Where that is missing, one line that is marked
 `unknown` says that they could not be checked, and counts as nothing missing, because the recorder
 itself does not use the program: install it to have them checked. The same line comes where the
 program has not answered after two minutes, as can happen the first time that it runs on a slow
@@ -157,8 +158,8 @@ setup` offers to run the line that installs what is missing of them:
 - **Windows:** `winget install Gyan.FFmpeg --source winget`. The option names winget's own
   source: without it a winget that cannot reach another of its sources installs nothing. Then
   run `jobos client check`: where it still misses ffmpeg, open a new terminal. On a Windows
-  without `winget`, as a new Windows 10 is, the last line of that check brings it first
-  ([Setting a computer up](setup.md)).
+  without `winget` nothing has to be installed: `jobos setup` fetches ffmpeg into a directory of
+  JobOS's own ([Setting a computer up](setup.md)).
 - **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings where
   [Homebrew](https://brew.sh) is installed, and the helper application. `jobos client helper
   build` compiles it with Xcode's command line tools and puts it into the Applications directory
@@ -202,6 +203,7 @@ Some proxies let known addresses through and no others. In December 2026 these w
 | The install line | `raw.githubusercontent.com`, `astral.sh`, `releases.astral.sh`, and those of `jobos update` |
 | `jobos update` | `github.com`, `codeload.github.com`, `pypi.org`, `files.pythonhosted.org` |
 | The daily look | `api.github.com` |
+| ffmpeg, on a Windows without `winget` | `github.com`, `release-assets.githubusercontent.com` |
 | The words | `pypi.org`, `files.pythonhosted.org`, and for calls `huggingface.co`, `cas-server.xethub.hf.co`, `us.aws.cdn.hf.co` |
 
 A company can have rules on recording and on installing programs. Ask for them before the first

@@ -211,8 +211,10 @@ class OfHermesOnWindows(OfHermes, accounts.WithTheRunKey):
 
 class ByTheCheck(OfHermes, accounts.Account):
     def test_an_ffmpeg_of_hermes_is_missing_on_the_two_other_systems_too(self):
-        """The line that is named last installs the computer's own."""
+        """The line that is named last installs the computer's own. This Windows has winget."""
         self.enterContext(mock.patch.object(needs, "_refused_by_homebrew", lambda: ""))
+        self.enterContext(mock.patch.object(needs, "_has_manager",
+                                            lambda system: system == "win32"))
         hers = self.brought()
         for system, line in (("darwin", "brew install ffmpeg"),
                              ("win32", "winget install Gyan.FFmpeg --source winget")):

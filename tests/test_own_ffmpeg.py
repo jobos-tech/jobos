@@ -22,8 +22,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from jobos import network, own_ffmpeg, own_files, paths, programs
+from jobos import network, own_ffmpeg, own_files, paths, programs, setup
+from jobos.client.recorder import needs, supervisor
 from tests import company
+from tests import test_setup as first_runs
 
 FOLDER = f"ffmpeg-{own_ffmpeg.VERSION}-essentials_build"
 PARTS = {"ffmpeg.exe": random.Random(1).randbytes(150_000),
@@ -76,7 +78,8 @@ class Case(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.enterContext(mock.patch.dict(os.environ, {"JOBOS_HOME": directory.name}))
+        self.enterContext(mock.patch.dict(os.environ, {
+            "JOBOS_HOME": directory.name, "LOCALAPPDATA": str(Path(directory.name, "Local"))}))
         self.state = paths.prepare(paths.dirs()).state
         self.place = self.state / "ffmpeg"
         self.archive, self.answers, self.ranges = packed(), [], True
@@ -179,6 +182,23 @@ class Whole(Case):
         self.assertEqual({what for _name, what in seen}, {own_files.Class.WORKING})
         self.assertEqual({name for name, _what in seen},
                          {"ffmpeg", "ffmpeg.zip", "ffmpeg.part", *PARTS})
+
+
+class FromTheQuestion(Case):
+    """The step of the setup, with the fetch itself and no stand-in for it."""
+
+    def test_after_one_enter_the_recorder_has_its_ffmpeg(self):
+        person = first_runs.Person([None])
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": ""}))
+        with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.object(
+                needs, "listed", lambda ffmpeg, what: {"libx264", "libopus", "ddagrab", "gdigrab"}):
+            self.assertTrue(setup.Setup(person, None, system="win32").check())
+        self.assertEqual(person.questions, ["Fetch it now?"])
+        self.assertTrue(said.getvalue().endswith(
+            f"ffmpeg 9.1 is in {self.place}.\nThis computer has what the recorder needs.\n"))
+        self.assertThere()
+        with mock.patch.object(programs, "sys", mock.Mock(platform="win32")):
+            self.assertIsNone(supervisor.cannot_start(supervisor.load_config()))
 
 
 class Broken(Case):

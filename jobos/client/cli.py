@@ -20,7 +20,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from jobos import about, autostart, files, logfile, newer, own_files, paths, proof, ring
+from jobos import (about, autostart, files, logfile, newer, own_ffmpeg, own_files, paths, proof,
+                   ring)
 from jobos.client import (deletions, describe, dialog, icon, leave_out_cli, leaving, pairing,
                           plasma, run, screens_cli)
 from jobos.client.api import (NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Stranger, Unreachable,
@@ -1243,6 +1244,8 @@ def _check(args: argparse.Namespace) -> int:
     print(said)
     if line := needs.one_line(found, _system()):
         print(f"{needs.above(found, line, _system())}\n\n    {line}")
+    elif needs.fetches(found):
+        print(own_ffmpeg.BY_THE_SETUP)
     return 1 if missing else 0
 
 

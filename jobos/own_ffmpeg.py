@@ -68,6 +68,25 @@ HOPS = 5
 
 PIECE = 65536
 
+_FACTS = (f"version {VERSION} from {MAKERS}, one of the builds for Windows that https://ffmpeg.org "
+          f"points to. These are {BYTES // 1_000_000} MB, which take a minute or two, and "
+          f"{ON_THE_DISK // 1_000_000} MB on the disk. It is for JobOS in your account alone: "
+          "nothing else is installed, and no administrator is needed.")
+OFFER = ("This Windows has no `winget`, which would install ffmpeg, so JobOS fetches it itself: "
+         + _FACTS)
+BY_THE_SETUP = ("This Windows has no `winget`, which would install ffmpeg. `jobos setup` fetches "
+                "it: " + _FACTS)
+"""What the setup says before it fetches ffmpeg, and what a command says that does not fetch it."""
+
+
+def by_hand(settings: Path) -> str:
+    """How a person has an ffmpeg whom GitHub gives none, with the file of the recorder's `settings`
+    and what is to stand there. The makers have the same programs on a server of their own."""
+    return ("The other way is by hand: `ffmpeg-release-essentials.zip` from "
+            "https://www.gyan.dev/ffmpeg/builds/ has it too. Unpack that and name the place of its "
+            f"`ffmpeg.exe` in {settings}, a file that you may have to make: "
+            '{"ffmpeg": "C:/ffmpeg/bin/ffmpeg.exe"}')
+
 
 class Failed(Exception):
     """ffmpeg was not fetched. The text is a sentence that says why, without its last period."""
