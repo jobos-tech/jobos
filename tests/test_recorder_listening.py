@@ -324,6 +324,7 @@ class WhenSilenceCosts(Ring):
             if found := file.more():
                 rows.append({"start": file.start, "far": sum(size for _second, size in found),
                              "seconds": found[-1][0] + 1 - file.start})
+            file.close()
         for moment, held in moments:
             so_far = [row for row in rows if row["start"] < moment]
             loud = meetings.sounding(so_far, moment)
@@ -409,6 +410,29 @@ class WhatCannotBeFollowed(Ring):
         self.assertEqual(self.listening.taken, {T0 + 400: (TALK, 70, 90)})
 
 
+class WhichFileStaysOpen(Ring):
+    def setUp(self):
+        super().setUp()
+        self.listening = listening.Listening(self.period, keeps=True)
+        self.addCleanup(self.listening.close)
+
+    def test_one_whose_read_failed_is_opened_again(self):
+        """As where the disk that holds the ring was away for a moment."""
+        self.play(50, far=TALK)
+        self.listening.file.held.close()
+        self.listening.file.held = mock.Mock(read=mock.Mock(side_effect=OSError))
+        self.play(99)
+        self.assertEqual(self.closes, [95])
+
+    def test_none_does_where_nobody_says_when_it_is_to_be_let_go_of(self):
+        """The server listens too. It knows of no pause, after which a file can be removed."""
+        self.listening = listening.Listening(self.period)
+        self.play(100, far=TALK)
+        self.assertIsNone(self.listening.file.held)
+        self.play(190)
+        self.assertEqual(self.closes, [145, 210])
+
+
 class WhenASideHasLostItsInput(Ring):
     def test_it_is_known_when_the_next_file_begins(self):
         """ffmpeg writes on without it, from file to file."""
@@ -455,6 +479,7 @@ class WhatIsRead(unittest.TestCase):
                 out.write(content[begin:end])
             for second, count in file.more():
                 took[second - T0] += count
+        file.close()
         self.assertFalse(file.lost)
         return dict(took)
 
@@ -508,9 +533,10 @@ class WhatIsRead(unittest.TestCase):
                     if one["stream_index"] == titles.index("far"):
                         second = int(float(one["pts_time"]) - first + 0.0005)
                         took[T0 + second] += int(one["size"])
-                heard = collections.Counter()
-                for second, count in listening.SoundFile(path).more():
+                heard, file = collections.Counter(), listening.SoundFile(path)
+                for second, count in file.more():
                     heard[second] += count
+                file.close()
                 self.assertEqual(heard, took)
                 self.assertGreater(min(heard[T0 + n] for n in range(8)), listening.LOUD_BYTES)
 
@@ -586,6 +612,46 @@ class WhatTheRecorderDoes(recorders.Case):
     def begins(self, start):
         """The encoder of the sound begins the file of this second."""
         recorders.put(self.root, "a", T0 + start, size=start, mtime=self.t)
+
+    def opens(self):
+        """The files of the sound that the recorder opens from now on."""
+        opened = []
+
+        def opens(*given, **how):
+            opened.append(open(*given, **how))
+            return opened[-1]
+        self.enterContext(mock.patch.object(listening, "open", opens, create=True))
+        return opened
+
+    def test_each_file_is_opened_once(self):
+        """While other programs take every processor of a Windows computer, that can take many
+        seconds with a file that is being written."""
+        opened = self.opens()
+        self.one_pass()
+        for start in (100, 150):
+            name = Path(self.root, ring.segment_name("a", T0 + start))
+            for more in (head(), *(cluster(n, TALK, TALK) for n in range(3))):
+                with open(name, "ab") as out:
+                    out.write(more)
+                self.t += 5
+                self.one_pass()
+        self.assertEqual([(os.path.basename(file.name), file.closed) for file in opened],
+                         [(ring.segment_name("a", T0 + 100), True),
+                          (ring.segment_name("a", T0 + 150), False)])
+        self.assertEqual(sorted(self.made.listening.taken), [
+            *range(T0 + 100, T0 + 103), *range(T0 + 150, T0 + 153)], "and read as it grows")
+
+    def test_it_is_closed_before_the_status_says_that_nothing_is_recorded(self):
+        """A deletion waits for that word, and Windows removes no file that a program has open."""
+        opened, closed, write = self.opens(), [], self.made.write_status
+        self.made.write_status = lambda status: (
+            closed.append([file.closed for file in opened]), write(status))
+        self.one_pass()
+        Path(self.root, ring.segment_name("a", T0 + 100)).write_bytes(head())
+        self.one_pass()
+        self.one_pass(sig="")
+        self.one_pass()
+        self.assertEqual(closed, [[], [False], [True], [True, False]])
 
     def test_a_quiet_far_side_gives_the_sound_alone_a_new_file(self):
         self.one_pass()
@@ -912,6 +978,7 @@ class ARecorderHearsTheEndOfACall(unittest.TestCase):
                  if segment.track == ring.AUDIO]
         self.assertEqual(len(files), 3, files)
         self.assertEqual(sent, [files[:1], files[:2]])
+        self.assertIsNone(made.listening.file.held, "a recorder that has ended has none open")
         self.assertEqual(len(set(feeders)), 1, "one feeder for all of them")
 
         def side(name, number):

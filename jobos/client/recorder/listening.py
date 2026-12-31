@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import os
 import struct
-from typing import Iterable
+from typing import BinaryIO, Iterable
 
 from jobos import files, ring
 
@@ -141,6 +141,7 @@ class SoundFile:
 
     def __init__(self, path: str) -> None:
         self.path, self.name = path, os.path.basename(path)
+        self.held: BinaryIO | None = None       # the file, from a call of `more` until `close`
         self.start = ring.parse_name(self.name)[1]
         self.at = 0             # how much of it was read
         self.lost = False       # whether it has something that cannot be followed
@@ -161,9 +162,10 @@ class SoundFile:
         """
         if self.lost:
             return []
-        with open(self.path, "rb", opener=files.without_access_time) as file:
-            file.seek(self.at)
-            data = file.read()
+        if self.held is None:
+            self.held = open(self.path, "rb", buffering=0, opener=files.without_access_time)
+        self.held.seek(self.at)
+        data = self.held.read()
         found: list[tuple[int, int]] = []
         at = 0
         try:
@@ -173,6 +175,12 @@ class SoundFile:
             self.lost = True
         self.at += at
         return found
+
+    def close(self) -> None:
+        """Let go of the file. The next call of `more` opens it again and reads on."""
+        if self.held:
+            self.held.close()
+            self.held = None
 
     def _element(self, data: bytes, at: int, found: list[tuple[int, int]]) -> int | None:
         """Read the element at this place of `data`. Returns the place of the next one, None where
@@ -230,10 +238,15 @@ class SoundFile:
 
 class Listening:
     """How loud the far side was in the last minutes, and whether the file of the sound is to be
-    closed for its silence. `period` is the length of a file in seconds."""
+    closed for its silence. `period` is the length of a file in seconds.
 
-    def __init__(self, period: int) -> None:
-        self.period = period
+    With `keeps` the file that is being written stays open from one call of `hear` to the next,
+    until `close`. While other programs take every processor of a Windows computer, an open of such
+    a file took up to 23 seconds, and a read from one that was open already took no time. Whoever
+    keeps it says when to let go of it, because Windows removes no file that is open."""
+
+    def __init__(self, period: int, keeps: bool = False) -> None:
+        self.period, self.keeps = period, keeps
         self.file: SoundFile | None = None
         # What the far side took, by the second: its bytes, its smallest and its largest packet.
         self.taken: dict[int, tuple[int, int, int]] = {}
@@ -259,11 +272,14 @@ class Listening:
             try:
                 packets = self.file.more()
             except OSError:
+                self.close()        # and the next call opens it again
                 continue
             for second, size in packets:
                 took, least, most = self.taken.get(second, (0, size, size))
                 self.taken[second] = took + size, min(least, size), max(most, size)
                 self.end = max(self.end, second)
+        if not self.keeps:
+            self.close()
         kept = self.end - QUIET_SECONDS - TALK_WITHIN_SECONDS
         self.taken = {second: took for second, took in self.taken.items() if second >= kept}
         if 0 < self.taken.get(self.end - 1, (0,))[0] <= LOUD_BYTES:
@@ -272,6 +288,11 @@ class Listening:
             self.quiet_since, self.again = None, False
         elif self.quiet_since is None:
             self.quiet_since = self._beginning(self.end - QUIET_SECONDS)
+
+    def close(self) -> None:
+        """Let go of the file that is open. The next call of `hear` reads on in it."""
+        if self.file:
+            self.file.close()
 
     def _change(self, file: SoundFile) -> None:
         """Go on with the next file. One that was closed in a quiet for which it was to be closed is
@@ -283,6 +304,7 @@ class Listening:
         if (close := self._due(file.start)) != NEW_ENCODER:
             self._note(close, file.start)
         self.ended = self.file.name if self.file and self.file.one_sided() else ""
+        self.close()
         self.file = file
 
     def _loud(self, second: int) -> bool:

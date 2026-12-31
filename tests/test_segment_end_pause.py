@@ -82,6 +82,7 @@ class Recorded(support.Computer):
         self.recorder = S.Ring(dict(S.defaults(), min_free_bytes=0))
         self.addCleanup(self.recorder.lock.close)
         self.addCleanup(self.recorder.logfh.close)
+        self.addCleanup(self.recorder.listening.close)
 
     def launch(self, command, **_kwargs):
         if command[0] == "feeder":
@@ -100,10 +101,11 @@ class Recorded(support.Computer):
     def records(self):
         """One pass of the recorder, as `Ring.run` makes it."""
         made, self.passing = self.recorder, True
-        have = bool(made.allowed("screen 1"))
+        sig = made.allowed("screen 1")
         listing = made.listing()
-        made.write_status(made.status([writer.tick(have, listing) for writer in made.writers],
-                                      listing))
+        if sig:
+            made.listen(listing)
+        made.write_status(made.status(made.turns(sig, listing), listing))
         self.passing = False
         if self.flag.exists():
             later = self.flag.stat().st_mtime_ns + 10 ** 9
@@ -204,6 +206,21 @@ class ADeletion(Recorded):
         self.assertIn("Recording goes on.\n", out)
         self.assertLess(self.clock.now - began, 12)
         self.assertEqual((self.flag.exists(), self.got), (False, {}))
+
+    def test_the_recorder_has_let_go_of_the_newest_sound_by_then(self):
+        """It keeps that open to listen to it, and Windows removes no file that is open."""
+        sound, held, removes = self.being_recorded()[0], [], files.remove
+        self.records()
+        self.assertIsNotNone(self.recorder.listening.file.held)
+
+        def remove(path):
+            if os.path.basename(path) == sound:
+                held.append(self.recorder.listening.file.held)
+            return removes(path)
+        self.beside_a_command(hangs_for=0)
+        with mock.patch.object(files, "remove", remove):
+            status, _out, err = self.delete("--last", "10m")
+        self.assertEqual((status, err, self.in_the_ring(), held), (0, "", [], [None]))
 
     def test_the_loop_goes_on_where_the_encoder_has_ended_since(self):
         both = self.being_recorded()

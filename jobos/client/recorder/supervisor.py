@@ -1814,7 +1814,7 @@ class Ring:
         self.jobos = about.version()
         self.deleted = 0
         self.deleted_bytes = 0
-        self.listening = Listening(cfg["segment_seconds"])
+        self.listening = Listening(cfg["segment_seconds"], keeps=True)
         self.calls = Calls()
         self.looked_at = 0.0                # when the module was last asked who uses the sound
         self.sound: str | None = None       # the last file of the sound that was begun
@@ -2255,7 +2255,8 @@ class Ring:
 
     def turns(self, sig: str, listing: Listing) -> list[dict]:
         """Let each writer have its turn (`Writer.tick`) with `sig`, the signal of this pass.
-        Returns their parts of the status."""
+        Returns their parts of the status. Without a signal the recorder lets go of the file of the
+        sound that it reads as well, before the status says to a deletion that all are closed."""
         if sig != self.signal_text:
             log(self.logfh, f"signal: {sig or 'none'}")
         self.signal_text = sig
@@ -2266,6 +2267,8 @@ class Ring:
                 # that changes the files a turn takes as long as the old processes take to end.
                 self.hear()
             per.append(dict(writer.tick(bool(sig), listing), **writer.report()))
+        if not sig:
+            self.listening.close()
         return per
 
     def tell_writers_the_gate(self, report: object) -> None:
@@ -2466,6 +2469,7 @@ class Ring:
                 self.lookout.look(anew=True)
         finally:
             self.stop_writers()
+            self.listening.close()
             if self.seen_written():
                 self.write_out()        # the end of each file
                 self.seen_written()
