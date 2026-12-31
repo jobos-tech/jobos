@@ -9,7 +9,9 @@ a command does.
 
 from __future__ import annotations
 
+import itertools
 import re
+from typing import Any
 
 ALIKE = str.maketrans("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u2013\u2014\u2015",
                       "''''\"\"\"---")
@@ -48,6 +50,30 @@ _ESCAPED = re.compile(r'`(.)|""', re.DOTALL)
 _SIGNS = {"n": "\n", "r": "\r", "t": "\t"}
 
 
+UNREAD = object()
+"""What a program finds at its input where a file or another program gives it."""
+
+_ECHO = frozenset(("echo", "@echo", "write", "write-output"))
+
+
+class Command(list):
+    """The words of a command, and what it `reads` at its input: the text where that is there to be
+    read, `UNREAD` where it is not, and None where nothing is given."""
+
+    reads: Any = None
+
+    def writes(self) -> Any:
+        """The same for the command behind a pipe, as far as the words of this one say it."""
+        name, more = "".join(self[:1]).lower(), self[1:]
+        if name == "cat" and set(more) <= {"-"}:
+            return self.reads
+        if name in _ECHO:
+            more = itertools.dropwhile(re.compile(r"-[neE]+$").match, more)
+        elif name != "printf":
+            return UNREAD
+        return ("\n" if name == "printf" else " ").join(more).replace("\\n", "\n")
+
+
 class Text:
     """What stands in a text: its `commands`, each as its words, and what it `sets` in a table or as
     a part of something, each as a name and its value. A bracket is one word, with all that is in
@@ -57,7 +83,7 @@ class Text:
 
     def __init__(self, text: str) -> None:
         self.text, self.at = text.translate(ALIKE), 0
-        self.commands: list[list[str]] = []
+        self.commands: list[Command] = []
         self.sets: list[tuple[str, str]] = []
         self.code = ""
         self._read()
@@ -65,16 +91,20 @@ class Text:
     def _read(self, closing: str = "", table: bool = False) -> None:
         """Read one command behind the other, up to the bracket that closes them. In a `table` each
         of them is a name and its value."""
-        words: list[str] = []
-        name, runs, called, apart = "", False, False, True
+        words = Command()
+        name, runs, called, apart, quoted = "", False, False, True, False
 
         def ends(sign: str) -> None:
-            nonlocal name, runs, called, apart
+            nonlocal words, name, runs, called, apart
             if name:
                 self.sets.append((name, " ".join(words)))
             if runs:
-                self.commands.append(words[:])
-            words.clear()
+                self.commands.append(words)
+            before, words = words, Command()
+            if sign == "|":
+                words.reads = " ".join(before) if quoted and not runs else before.writes()
+            elif not before and sign in ("\n", "&"):
+                words.reads = before.reads
             name, runs, called, apart = "", False, sign == "&", True
 
         while found := _PIECE.match(self.text, self.at):
@@ -102,6 +132,7 @@ class Text:
             if not words:
                 if kind == "plain" and sign.lower() in KEYWORDS and not called:
                     continue
+                quoted = kind in ("double", "lines", "single")
                 runs = called or kind == "plain"        # a text in quotes is run only behind `&`
             if kind == "open":
                 self.code += sign

@@ -20,10 +20,11 @@ import json
 import re
 import shlex
 import sys
+from functools import partial
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from .powershell import ALIKE, Text
+from .powershell import ALIKE, UNREAD, Command, Text
 from .tools import Server
 
 BEGINS = ("JobOS hands you a task ", "JobOS brings you the person's answer ",
@@ -169,6 +170,14 @@ the next word: their letters, and then the long ones."""
 
 SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh"))
 POWERSHELLS = frozenset(("powershell", "pwsh"))
+IEX = frozenset(("iex", "invoke-expression"))
+RUNNERS = SHELLS | POWERSHELLS | IEX | {"cmd", "osascript"}
+"""What runs a text that it is given: the shells, PowerShell with the command of its own for that,
+and the one of a Mac."""
+
+TAKING = {**dict.fromkeys(SHELLS, "oO --init-file --rcfile"), "osascript": "ls"}
+"""The options of a shell that take the next word, in the form of `STARTS`."""
+
 KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "!", "{"))
 
 CURL_VALUES = "AbcCDeEHmoPQrtuUwxyYz"
@@ -210,6 +219,7 @@ _LINE = re.compile(r"""\"([^\"]*)\"|'([^']*)'|([^\s,'\"()]+)""")
 
 _PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
 _MODULE = re.compile(r"-[^-WX]*?m(.*)$", re.DOTALL)
+_GIVEN = re.compile(r"-[^-WX]*?[cm]")
 _ASSIGNED = re.compile(r"\w+=")
 _PLAIN = re.compile(r"\+?[a-z][a-z-]*$")
 _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
@@ -267,13 +277,9 @@ def _says_so(name: str) -> bool:
 def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     """The program in a command line that reaches somebody else, or nothing. It is found behind
     `sudo`, `env` and the like, behind a pipe, in a substitution and in what a shell is given to
-    run."""
+    run, in its words or at its input. A shell whose program nobody can read is one as well."""
     if _TYPED.match(text):
         return _inside("powershell", text, own)
-    for given in _BODY.finditer(text):
-        for word in re.split(r"[;&|]", given[1])[-1].split():
-            if found := _inside(_name(word.strip("'\"")).lower(), given[5], own):
-                return found
     for words in _commands(text):
         for word in words:
             if f"'{word}'" in text:     # where a shell runs nothing
@@ -309,13 +315,14 @@ def _inside(name: str, text: str, own: Callable[[], int]) -> str:
         given = (re.sub(r"\\(.)", r"\1", found[2]) for found in _RUN_BY_MAC.finditer(text))
         told = _TOLD.search(_SAID.sub(" ", text)) or _OPENED.search(text)
         return next(filter(None, (sends(one, own) for one in given)), name if told else "")
-    if name in POWERSHELLS:
+    if name in POWERSHELLS | IEX:
         typed = Text(text)
         found = (_sender(words, own, typed.sets) for words in typed.commands)
         return next(filter(None, found), "") or _by_object(typed)
     commands = _commands(_IF.sub("&", text), cmd=True) if name == "cmd" else []
-    found = (_sender([words[0].lstrip("@"), *words[1:]], own) for words in commands if words)
-    return next(filter(None, found), "")
+    for words in filter(None, commands):
+        words[0] = words[0].lstrip("@")
+    return next(filter(None, (_sender(words, own) for words in commands)), "")
 
 
 def _by_object(typed: Text) -> str:
@@ -326,13 +333,12 @@ def _by_object(typed: Text) -> str:
                  if (found := named.search(code)) and sends.search(code)), "")
 
 
-def _commands(text: str, cmd: bool = False) -> list[list[str]]:
-    """The commands of a line for a shell, each as its words without their quotes. What is handed to
-    a program as its input is none of them, unless that program is a shell. In `cmd` no semicolon
-    ends a command, an apostrophe is no quote, and `^` stands where others have a backslash."""
-    def body(found: re.Match) -> str:
-        runs = not SHELLS.isdisjoint(re.findall(r"\w+", found[1].lower()))
-        return f"{found[1]}{found[4]}\n{found[5] if runs else ''}"
+def _commands(text: str, cmd: bool = False) -> list[Command]:
+    """The commands of a line for a shell, each as its words without their quotes, with what it
+    finds at its input. In `cmd` no semicolon ends a command, an apostrophe is no quote, and `^`
+    stands where others have a backslash."""
+    def body(found: re.Match) -> str:       # a text behind `<<END` is one behind `<<<`
+        return f"{found[1]}<<<{shlex.quote(found[5])}{found[4]}\n"
 
     def part(found: re.Match) -> str:
         if found[0].isdigit():
@@ -349,15 +355,17 @@ def _commands(text: str, cmd: bool = False) -> list[list[str]]:
         tokens = list(lexer)
     except ValueError:      # a quote that nothing closes: a shell would wait, and this looks closer
         return _commands(re.sub(f"[{re.escape(quotes + escape)}]", " ", text), cmd)
-    words: list[str] = []
+    words = Command()
     commands = [words]
-    names_a_file = False
-    around: list[list[str] | None] = []     # of each open bracket the command that goes on behind
+    names_a_file = ""
+    around: list[Command | None] = []       # of each open bracket the command that goes on behind
     for token in tokens:
         if not token or not set(token) <= _ENDS | {"<", ">"}:
-            if not names_a_file:
+            if names_a_file == "<<<":
+                words.reads = token
+            elif not names_a_file:
                 words.append(token)
-            names_a_file = False
+            names_a_file = ""
             continue
         for sign in re.findall(r"[()]|[^()]+", token):
             goes_on = None
@@ -366,11 +374,15 @@ def _commands(text: str, cmd: bool = False) -> list[list[str]]:
                 around.append(words if put_in else None)
             elif sign == ")" and around:
                 goes_on = around.pop()
-            names_a_file = "<" in sign or ">" in sign
+            names_a_file = sign if "<" in sign or ">" in sign else ""
+            if "<" in sign:
+                words.reads = UNREAD
             if goes_on is not None:
                 words = goes_on
             elif not names_a_file:
-                words = []
+                before, words = words, Command()
+                if sign.strip("\n") in ("|", "|&"):
+                    words.reads = before.writes()
                 commands.append(words)
     return commands
 
@@ -385,6 +397,7 @@ def _sender(words: list[str], own: Callable[[], int],
             sets: list[tuple[str, str]] | None = None) -> str:
     """The program that reaches somebody else in the words of one command, or nothing. `sets` is
     what the text sets in which PowerShell has them, and None in every other shell."""
+    reads = getattr(words, "reads", None)
     words = [word.strip("`") for word in words]
     while words:
         first, words = words[0], words[1:]
@@ -392,25 +405,21 @@ def _sender(words: list[str], own: Callable[[], int],
             continue
         shown = _name(first)
         name = shown.lower()        # a name in capitals is the same program on Windows and macOS
-        if name in SHELLS or name == "eval":
-            return sends(" ".join(words) if name == "eval" else _script(words), own)
-        if name in POWERSHELLS or name == "cmd":
-            given = _for_cmd(words) if name == "cmd" else _for_powershell(name, words)
-            return shown if given is None else _inside(name, given, own)
-        if name == "osascript":
-            told = [word[2:] or "".join(words[at:at + 1])
-                    for at, word in enumerate(words, 1) if word[:2] == "-e"]
-            return _inside(name, "\n".join(told), own)
-        if name in ("iex", "invoke-expression"):
-            text = " ".join(word for word in words if word[:1] != "-")
-            return _inside("powershell", text, own)
+        if name == "eval":
+            return sends(" ".join(words), own)
+        if name in RUNNERS or _PYTHON.match(name):
+            given = _program(name, words)
+            given = reads if given is None else given
+            if given is UNREAD:
+                return shown
+            if name in RUNNERS:
+                return (sends if name in SHELLS else partial(_inside, name))(given or "", own)
+            words = _module(words)
+            continue
         if name in OPENERS and any(map(_WRITES.match, words)):
             return shown
         if name in STARTERS:
             words = _started(words, sets is not None)
-            continue
-        if _PYTHON.match(name):
-            words = _module(words)
             continue
         if name in ("runuser", "su"):
             found = sends(_for_su(words), own)
@@ -420,6 +429,7 @@ def _sender(words: list[str], own: Callable[[], int],
             if name == "command" and words[:1] in (["-v"], ["-V"]):     # which asks where one is
                 return ""
             words = _behind(STARTS[name], words)[name == "timeout":]
+            reads = None if name == "xargs" else reads      # which makes words of its input
             continue
         if name == "find":
             return next(filter(None, (_sender(words[at + 1:], own)
@@ -449,13 +459,28 @@ def _sender(words: list[str], own: Callable[[], int],
     return ""
 
 
-def _script(words: list[str]) -> str:
-    """What a shell is given to run with `-c`, or nothing for one that runs a file. It stands behind
-    all options: `bash -euo pipefail -c TEXT`, and `bash -c -e TEXT`."""
-    behind = _behind("oO --init-file --rcfile", words)
+def _program(name: str, words: list[str]) -> Any:
+    """What a shell of any kind or a Python is given to run: a text, `UNREAD` for one that nobody
+    can read, and None where it stands at its input. For a file it is an empty text, and so it is
+    for whatever a Python is given."""
+    if name in POWERSHELLS:
+        return _for_powershell(name, words)
+    if name == "cmd":
+        return _for_cmd(words)
+    if name in IEX:
+        return " ".join(word for word in words if word[:1] != "-") or None
+    behind = _behind(TAKING.get(name, "WX"), words)
     options = words[:len(words) - len(behind)]
-    runs = any(word[:1] == "-" != word[1:2] and "c" in word for word in options)
-    return behind[0] if runs and behind else ""
+    if name in SHELLS:
+        letters = "".join(word for word in options if word[:1] == "-" != word[1:2])
+        if "c" in letters:      # the text stands behind all options: `bash -c -e TEXT`
+            return "".join(behind[:1])
+        return "" if behind and "s" not in letters else None
+    told = [word[2:] or "".join(words[at:at + 1])
+            for at, word in enumerate(words, 1) if word[:2] == "-e"]
+    if told or any(map(_GIVEN.match, options)):
+        return "\n".join(told)
+    return "" if behind and "-" not in options else None
 
 
 def _for_su(words: list[str]) -> str:
@@ -467,36 +492,40 @@ def _for_su(words: list[str]) -> str:
     return ""
 
 
-def _for_cmd(words: list[str]) -> str:
-    """What cmd is given to run with `/c` or `/k`, or nothing. Of several words, one with a blank
-    gets its quotes again: a program of Windows is started with a line and not with words."""
+def _for_cmd(words: list[str]) -> str | None:
+    """What cmd is given to run with `/c` or `/k`, or None. Of several words, one with a blank gets
+    its quotes again: a program of Windows is started with a line and not with words."""
     for at, word in enumerate(words):
         if found := _RUNS.match(word):
             given = [*filter(None, found.groups()), *words[at + 1:]]
             return " ".join(f'"{one}"' if " " in one and len(given) > 1 else one for one in given)
-    return ""
+    return None
 
 
-def _for_powershell(name: str, words: list[str]) -> str | None:
+def _for_powershell(name: str, words: list[str]) -> Any:
     """What PowerShell is given to run, with `-Command`, in base64 with `-EncodedCommand`, or
-    without a switch. It takes a switch that is shortened, and one with a slash. Nothing for one
-    that runs a file, and None where nobody can tell what the text in base64 is."""
-    at = 0
+    without a switch. It takes a switch that is shortened, and one with a slash. The rest is as
+    `_program` has it."""
+    at, told = 0, False
     while found := _SWITCH.match("".join(words[at:at + 1]).translate(ALIKE)):
         switch, at = found[1].lower(), at + 1
         if "commandwithargs".startswith(switch) or switch == "cwa":
-            return " ".join(words[at:])
+            told = True
+            break
         if "encodedcommand".startswith(switch) or switch == "ec":
             coded = "".join(words[at:at + 1])
             try:
                 return base64.b64decode(coded, validate=True).decode("utf-16-le")
             except ValueError:
-                return None
+                return UNREAD
         at += _TAKES.match(switch) is not None
     # What stands here is a file behind `-File`, and without a switch the commands for Windows
-    # PowerShell, or a file for a newer one.
-    file = name == "pwsh" or "".join(words[at:at + 1]).lower().endswith(".ps1")
-    return "" if file else " ".join(words[at:])
+    # PowerShell, or a file for a newer one. A dash is the input, and so is nothing at all.
+    text = " ".join(words[at:])
+    if text in ("", "-"):
+        return None
+    file = not told and (name == "pwsh" or words[at].lower().endswith(".ps1"))
+    return "" if file else text
 
 
 def _given(words: list[str], sets: list[tuple[str, str]]) -> list[str]:
