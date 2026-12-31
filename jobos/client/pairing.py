@@ -174,9 +174,11 @@ def resume(flag: Path) -> None:
 
     The moment is noted first. The recorder can be about to pause, because the person has just
     stopped it at a sign of the desktop (`stopped`), and then there is no flag to remove yet. A disk
-    that takes no note keeps nobody from resuming."""
+    that takes no note keeps nobody from resuming, and where the directory of the flag is not there,
+    no recorder has run and none is made for the note."""
     with contextlib.suppress(OSError):
-        files.write_atomic(resumed_note(flag), str(time.time()), lasting=False)
+        if flag.parent.is_dir():
+            files.write_atomic(resumed_note(flag), str(time.time()), lasting=False)
     files.remove(flag)
 
 

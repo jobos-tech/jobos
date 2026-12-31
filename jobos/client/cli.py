@@ -997,7 +997,8 @@ def _pause(args: argparse.Namespace) -> int:
 
 
 def _resume(args: argparse.Namespace) -> int:
-    pairing.resume(pairing.paused_flag(paths.prepare(paths.dirs())))
+    # Nothing else of the home is asked for: no other fault in it keeps a pause from ending.
+    pairing.resume(pairing.paused_flag(paths.dirs()))
     print("Recording is allowed again.")
     return 0
 

@@ -9,6 +9,7 @@ what macOS and a Wayland desktop would answer.
 """
 
 import os
+import shutil
 import signal
 import tempfile
 import time
@@ -273,6 +274,20 @@ class TheCommand(Computer):
             self.clock.now = NOW + seconds
             self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
             self.assertEqual(float(note.read_text("utf-8")), NOW + seconds)
+
+    def test_a_home_whose_settings_cannot_be_used_keeps_nobody_from_resuming(self):
+        """Whoever ends a pause needs its flag alone, and none of the other directories."""
+        self.command("pause")
+        shutil.rmtree(self.dirs.config)
+        self.dirs.config.write_text("", "utf-8")
+        self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+        self.assertFalse(self.flag.exists())
+        self.assertTrue(pairing.resumed_note(self.flag).exists())
+
+    def test_where_no_recorder_has_run_a_resume_leaves_nothing_behind(self):
+        shutil.rmtree(self.dirs.state)
+        self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+        self.assertFalse(self.dirs.state.exists())
 
     def test_a_disk_that_takes_no_note_keeps_nobody_from_resuming(self):
         self.command("pause")
