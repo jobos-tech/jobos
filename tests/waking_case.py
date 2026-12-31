@@ -152,6 +152,7 @@ class WakingCase(AutopilotCase):
 
     has, on, plugins = asking_case.Case.has, asking_case.Case.on, asking_case.Case.plugins
     pids, all_gone = asking_case.Case.pids, asking_case.Case.all_gone
+    that_end = asking_case.Case.that_end
     end_all = asking_case.Case.end_all
     until = functools.partialmethod(asking_case.Case.until, seconds=15)
 

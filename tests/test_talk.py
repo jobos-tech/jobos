@@ -290,6 +290,29 @@ class Ends(Talk):
                 self.is_gone(other)
                 self.assertIsNotNone(program.status())
 
+    def test_a_command_of_hermes_is_ended_alone_where_a_gateway_can_stand_under_it(self):
+        """So it is on Windows. Elsewhere a gateway leads a group of its own, and what is in the
+        group of the command ends with it."""
+        for windows in (True,) if files.WINDOWS else (True, False):
+            with self.subTest(windows=windows):
+                child = subprocess.Popen(
+                    [sys.executable, "-I", "-c", "import os, subprocess, sys, time\n"
+                     + self.STARTS_ANOTHER.replace("{more}", "") + "time.sleep(120)\n"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+                    **talk.own_group())
+                with child.stdout:
+                    _, another = map(int, child.stdout.readline().split())
+                    self.left.append(another)
+                    with mock.patch.object(talk, "WINDOWS", windows), \
+                            mock.patch.object(talk.subprocess, "run") as program:
+                        talk.end_command(child)
+                program.assert_not_called()
+                self.assertIsNotNone(child.returncode)
+                if windows:
+                    self.assertTrue(alive(another))
+                else:
+                    self.is_gone(another)
+
     def test_what_a_program_that_has_ended_left_running_is_left_alone(self):
         """A program that opens a page can have started the person's browser for it."""
         program, own, other = self.another("", more=", stdout=subprocess.DEVNULL, "

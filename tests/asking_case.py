@@ -169,6 +169,15 @@ if does == "hold":
     while not (place / f"go-{rest}").exists():
         time.sleep(0.02)
     answer(rest)
+if does == "begins":
+    # Hermes starts its gateway where none runs. It leads a group of its own, which Windows has not.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    started(other.pid, "gateway")
+    (place / "waits").touch()
+    time.sleep(600)
 if does == "deaf":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     other = subprocess.Popen([sys.executable, "-c", "import signal, time; "
@@ -271,6 +280,11 @@ class Case(unittest.TestCase):
         the stand-in `itself`."""
         return [int(path.name) for path in (self.place / "pids").glob("*")
                 if by in path.read_text()]
+
+    def that_end(self):
+        """The programs of a test that end with the command. What the command itself has started
+        can be Hermes's gateway on Windows, and is left there."""
+        return self.pids("jobos" if files.WINDOWS else "")
 
     def all_gone(self, pids):
         self.until(lambda: all(map(gone, pids)), "the end of the programs")

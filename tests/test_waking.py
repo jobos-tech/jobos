@@ -279,7 +279,7 @@ class Ending(WakingCase):
             self.autopilot.stop("acme", turn, "page")
             self.waking.look()
             self.ended(turn)
-        self.all_gone(self.pids())
+        self.all_gone(self.that_end())
         self.does({"waits": True})
         self.clock.now += 1     # the name of a chat has the second in which it was made
         self.autopilot.hand_over("acme", task, None, "page")

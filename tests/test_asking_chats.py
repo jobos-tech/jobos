@@ -528,8 +528,8 @@ class Time(Held):
 
 
 class Gateway(Held):
-    """Windows ends whatever a command has started with it, and so a gateway of Hermes that the
-    question itself had started. Nothing goes on then, and nothing is said to."""
+    """A gateway of Hermes that was ended before the question was is at work on nothing, and
+    nothing is said to go on."""
 
     SETTLES = 1.0
 

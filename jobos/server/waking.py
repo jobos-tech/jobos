@@ -319,7 +319,7 @@ class Waking:
         if how:
             killed = not asking._interrupted(child)
             if child.poll() is None:
-                talk.end_with_all(child)
+                talk.end_command(child)
         return asking._Ended(child.returncode, out.taken(),
                              notes.taken().decode("utf-8", "replace"), how, killed)
 

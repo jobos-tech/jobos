@@ -349,7 +349,8 @@ Windows has none for a program without a window."""
 
 
 class Ends(Case):
-    """Whatever ends a question ends the program with it, and what that has started."""
+    """Whatever ends a question ends the program with it, and what that has started, but for a
+    gateway."""
 
     SETTLES = 1.0
 
@@ -357,9 +358,8 @@ class Ends(Case):
         """An agent that no interrupt reaches is at a question, with a program of its own."""
         self.ask("deaf")
         self.waits()
-        pids = self.pids()
-        self.assertGreaterEqual(len(pids), 2)
-        return pids
+        self.assertGreaterEqual(len(self.pids()), 2)
+        return self.that_end()
 
     def test_stop_interrupts_it(self):
         self.ask("wait a")
@@ -389,6 +389,22 @@ class Ends(Case):
         self.assertEqual((found["state"], found["says"]),
                          ("stopped", asking.SAYS["stopped"][0] + asking.GOES_ON))
         self.all_gone(pids)
+
+    def test_a_gateway_that_the_command_has_started_goes_on(self):
+        """The person's own chats can be at work in it by then."""
+        for ends in ("stop", "time"):
+            with self.subTest(ends=ends), \
+                    mock.patch.object(asking, "LONGEST", 2.0 if ends == "time" else 60.0):
+                before = set(self.pids())
+                (self.place / "waits").unlink(missing_ok=True)
+                self.ask("begins")
+                self.waits()
+                if ends == "stop":
+                    self.asking.stop("acme", self.last()["number"])
+                self.assertIn(self.over()["state"], ("stopped", "failed"))
+                self.all_gone(self.pids("jobos"))
+                [gateway] = set(self.pids("gateway")) - before
+                self.assertFalse(gone(gateway))
 
     def test_an_answer_that_came_as_it_was_stopped_is_an_answer_and_no_more(self):
         run = asking._run

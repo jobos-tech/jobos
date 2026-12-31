@@ -238,3 +238,15 @@ def end_with_all(child: subprocess.Popen) -> None:
     if child.poll() is None:
         child.kill()
     child.wait()
+
+
+def end_command(child: subprocess.Popen) -> None:
+    """End a command of Hermes, and leave a gateway that it has started: the person's own chats can
+    be at work in that one as well. A gateway leads a group of its own on Linux and macOS. Windows
+    has it in the tree under the command, so the command is ended alone there. It is the launcher
+    of a Python program, and that program ends with its launcher."""
+    if WINDOWS:
+        child.kill()
+        child.wait()
+    else:
+        end_with_all(child)

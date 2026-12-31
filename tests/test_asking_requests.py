@@ -175,7 +175,7 @@ class Serving(Case):
         thread.join(60)
         self.assertFalse(thread.is_alive())
         self.assertTrue(all(map(gone, self.pids("jobos"))), "they are gone when the server is")
-        self.all_gone(self.pids())
+        self.all_gone(self.that_end())
 
 
 if __name__ == "__main__":

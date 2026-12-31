@@ -42,14 +42,12 @@ The command is a client of Hermes's gateway, which works on after a client was k
 does then goes on taking from the person's plan. So Hermes is interrupted first, as Ctrl-C does it
 in a terminal, and it ends the turn in the gateway then. That was seen where it prints the answer as
 text (`-Q`); where it is asked for events it goes on, by its issue 142841. What has not ended
-`SETTLES` seconds later is killed with all that it started, and so is every one on Windows, which
-has no interrupt for a program without a window. The turn can be at work in the gateway then. So the
-page says that it may go on taking from the plan (`GOES_ON`), and the next question begins a new
-chat.
+`SETTLES` seconds later is killed, and so is every one on Windows, which has no interrupt for a
+program without a window. The turn can be at work in the gateway then. So the page says that it may
+go on taking from the plan (`GOES_ON`), and the next question begins a new chat.
 
 The gateway itself is not JobOS's to end. The command starts it where none runs, and the person's
-own chats use it from then on (`_apart`). Windows alone ends one that the command had started with
-that command, because what it ends is all that stands under a program. Then nothing goes on.
+own chats use it from then on (`_apart`, `talk.end_command`).
 """
 
 from __future__ import annotations
@@ -594,7 +592,7 @@ class Asking:
         except Exception as error:      # whose words can repeat what somebody asked
             log.error("the agent of %s could not be asked a question of the %s: %s", job,
                       "page" if one.chat == PAGE else "bot", type(error).__name__)
-        # The gateway can have ended with the command that had started it.
+        # The gateway can have ended by now, and what it was at with it.
         goes_on = chat.over and not answer and self._has_a_gateway(chat.agent)
         with self._guard:
             is_theirs = one.state == STOPPING or not self._over
@@ -824,7 +822,7 @@ def _run(command: list[str], said: str, env: dict[str, str], where: Path, until:
     at the moment `until` (`time.monotonic`)."""
     if stop.is_set():
         return _Ended(None, b"", "", STOPPED)
-    # It leads a group of its own, which is what `talk.end_with_all` ends.
+    # It leads a group of its own, which is what `talk.end_command` ends.
     child = subprocess.Popen(command, env=env, cwd=where, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              start_new_session=True, **programs.quiet(),
@@ -843,7 +841,7 @@ def _run(command: list[str], said: str, env: dict[str, str], where: Path, until:
             killed = not _interrupted(child)
     finally:
         if child.poll() is None:
-            talk.end_with_all(child)
+            talk.end_command(child)
     return _Ended(child.returncode, out.taken(), notes.taken().decode("utf-8", "replace"), how,
                   killed)
 
