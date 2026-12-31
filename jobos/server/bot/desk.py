@@ -147,6 +147,10 @@ PAUSES = (1.0, 30.0)
 AT_ONCE = 8
 """How many pieces of work a bot does at the same time (`Desk.later`)."""
 
+Shown = Screen | Callable[[], Screen | None]
+"""What is shown: a screen, or a function that gives it, for words that can be deleted while the
+message waits."""
+
 log = logging.getLogger("jobos.server.bot")
 
 
@@ -414,17 +418,20 @@ class Line:
 
     # What is shown
 
-    def show(self, part: str, who: int, screen: Screen, on: int | None, least: str,
+    def show(self, part: str, who: int, screen: Shown, on: int | None, least: str,
              until: float | None = None, lost: Screen | None = None) -> int | None:
         """Send somebody a screen, or have it take the place of the message `on`. Returns the number
         of the message that has its buttons, and None where they did not get it.
+
+        A function in the place of the screen is asked for it right before it is sent, after every
+        wait. It gives None where nothing is to be sent any more, and no keys.
 
         It waits for a network that is away for `PATIENCE` seconds. After that the screen is gone,
         and they get `lost` in its place if the network is back within a day. With `until`, a
         moment of `time.monotonic`, it gives up then, whatever it waited for. What may have arrived
         is not sent again."""
         last, pause = time.monotonic() + PATIENCE, PAUSES[0]
-        is_new = on is None or screen.keys is not None
+        is_new = on is None or isinstance(screen, Screen) and screen.keys is not None
         with self._turn(who):
             while (person := self.reached(who, least)) and self._wait(who, is_new):
                 try:
@@ -434,7 +441,9 @@ class Line:
                     if until is not None and time.monotonic() > until:
                         return None
                     person = self.reached(who, least)       # as they are now, after every wait
-                    return person and self._send(person, part, screen, on=None if is_new else on)
+                    says = screen if isinstance(screen, Screen) else screen()
+                    return self._send(person, part, says, on=None if is_new else on) \
+                        if person and says else None
                 except TelegramError as error:
                     if error.status == 403:
                         self.store.people.blocked(self.job, who)
@@ -639,7 +648,7 @@ class Desk:
         more."""
         self._line.store.outbox.withdraw(self.job, kind, key)
 
-    def show(self, who: Person | int, screen: Screen, on: int | None = None,
+    def show(self, who: Person | int, screen: Shown, on: int | None = None,
              least: str = "subscriber", until: float | None = None,
              lost: Screen | None = None) -> int | None:
         """Send one person a message, or have it take the place of the message `on`. Returns its

@@ -202,8 +202,8 @@ class Calls(live.Follower, Feature):
             for person in line.people():
                 if self._is_quiet(person.number, mention):
                     continue
-                shown = line.show(person, screen, on=mention.messages.get(person.number),
-                                  until=mention.until)
+                shown = line.show(person, lambda: self._mentioned(mention),
+                                  on=mention.messages.get(person.number), until=mention.until)
                 if shown is not None:
                     mention.messages[person.number] = shown
 

@@ -102,6 +102,20 @@ class TheMessage(Said):
         self.work()
         self.assertEqual(self.texts(OWNER), [])
 
+    def test_nor_what_is_deleted_while_the_message_waits_for_the_network(self):
+        tries, reached = [], telegram.Telegram._taken
+
+        def away(bot, *how):
+            tries.append(how)
+            if len(tries) == 1:
+                self.listener.said.clear()
+                raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+            return reached(bot, *how)
+
+        with mock.patch.object(telegram.Telegram, "_taken", away):
+            self.says("What do you think, Maria?", 30)
+        self.assertEqual((len(tries), self.texts(OWNER), self.texts(READER)), (1, [], []))
+
     def test_who_was_taken_out_gets_nothing_more(self):
         self.says("What do you think, Maria?", 30)
         self.store.people.give(self.job, "owner", READER, None)

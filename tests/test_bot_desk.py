@@ -353,6 +353,15 @@ class Show(Case):
         self.assertIsNotNone(self.desk.show(READER, Screen(("one",))))
         self.assertGreaterEqual(time.monotonic() - began, 1.0)
 
+    def test_words_that_can_go_meanwhile_are_asked_for_after_the_wait(self):
+        words = [Screen(("one",)), None, Screen(("two",)), Screen(("three",))]
+        self.there.answers["sendMessage"] = [slow_down(1), slow_down(1)]
+        self.assertIsNone(self.desk.show(READER, lambda: words.pop(0)))
+        number = self.desk.show(READER, lambda: words.pop(0))
+        self.assertEqual((words, self.texts(READER)), ([], ["three"]))
+        self.assertEqual(self.desk.show(READER, lambda: Screen(("four",)), on=number), number)
+        self.assertEqual(self.texts(READER), ["four"])
+
     def test_it_gives_up_when_nobody_waits_for_it_any_more(self):
         self.there.stop()
         got = []
