@@ -1521,9 +1521,10 @@ class Writer:
         if feeder and self.cut and not self.renew and self.feeder_goes_on():
             # Two encoders that read one pipe would each get a part of what comes, so this one ends
             # first. What the feeder delivers meanwhile waits in the pipe. Where the feeder has
-            # ended by then, this writer is over, which `tick` finds.
+            # ended by then, this writer is over, which `tick` finds. After a lock or a pause that
+            # has come in that wait, the next file would have a name from behind it.
             self._end(proc, None)
-            if feeder.poll() is None:
+            if feeder.poll() is None and not self.stopped():
                 self.start(feeder)
                 self.restarts -= 1      # a new file is not a restart
             return

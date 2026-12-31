@@ -158,15 +158,23 @@ class WhileAPassWaits(Case):
         self.closes_first()
         self.assertEqual(self.ring.capture.exits, [(-signal.SIGTERM, "audio")])
 
-    def test_what_a_feeder_still_has_gets_a_file(self):
-        """One that goes on from file to file is told to end as well. A new encoder takes what it
-        delivers until then, and no other feeder begins."""
+    def test_what_a_feeder_still_has_gets_no_file(self):
+        """One that goes on from file to file is told to end as well. A new encoder would take what
+        it delivers until then into a file whose name is a moment behind the lock."""
         feeder, encoder = self.first[2:]
         feeder.closes, encoder.closes, self.sound.cut, self.locks = 5.0, 3.0, True, 1.0
         with mock.patch.object(self.sound, "feeder_goes_on", return_value=True):
-            self.record()
-        self.assertEqual([one.feeder for one in self.programs[4:]], [feeder])
+            self.assertEqual(self.record()[1], "waiting")
+        self.assertEqual(self.programs, self.first)
         self.ended_soon([feeder])
+
+    def test_nor_does_what_it_has_after_a_pause(self):
+        """The person pauses the recording while the encoder closes the present file."""
+        self.first[3].closes, self.sound.cut = 3.0, True
+        with mock.patch.object(self.sound, "feeder_goes_on", return_value=True), \
+                mock.patch.object(S, "person_paused", lambda _cfg: self.passed >= 1.0):
+            self.assertEqual(self.record()[1], "waiting")
+        self.assertEqual((self.passed, self.programs), (3.0, self.first))
 
     def told_once(self, ends):
         """That each program of the sound is told once where `ends` ends both writers after a pass

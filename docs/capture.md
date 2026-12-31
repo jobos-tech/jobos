@@ -399,6 +399,8 @@ For the module each is one more start of the sound's writer, at a moment that it
   In twenty such closes on Debian 13 the next file was there after half a second and nothing was
   missing. In twelve on macOS 27.2, 0.09 to 0.13 seconds of the sound were in neither file. A write
   of the feeder can have to wait, as on a busy computer, and that is no reason for a feeder to end.
+  Where the screen has been locked or the recording paused by the time the present ffmpeg has ended,
+  no other one is started.
 - On Windows an ffmpeg is ended by the end of its feeder. There both are started anew, and where
   ffmpeg reads the source itself, that one is. The new programs are started before the old ones end,
   so the source has to bear two readers for a moment.
