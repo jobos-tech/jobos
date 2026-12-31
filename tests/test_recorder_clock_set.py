@@ -42,6 +42,22 @@ class TheOpenFile(films.Asked):
         self.t += 3600
         self.assertEqual([self.taken(track) for track in "va"], [[], []])
 
+    def test_programs_that_go_on_over_a_step_back_and_write_nothing_are_ended_in_time(self):
+        """A screen that ffmpeg reads itself has no feeder that ends there."""
+        self.begin()
+        self.t -= 3600
+        self.one_pass()
+        self.t += self.made.cfg["stall_seconds"] + 1
+        self.one_pass()
+        self.assertEqual([writer.alive() for writer in self.made.writers], [False] * 2)
+
+    def test_the_status_never_says_that_nothing_is_written_since_a_moment_to_come(self):
+        self.one_pass()
+        self.t -= 3600
+        status = self.one_pass()
+        self.assertEqual([status[kind]["silent_since"] for kind in ("video", "audio")],
+                         [self.t] * 2)
+
     def test_nor_where_later_ones_are_there_from_before_the_clock_was_behind(self):
         self.recorded(2700, 3000)
         self.begin()
@@ -111,8 +127,47 @@ class BehindTheLeap(TheOpenFile):
     def test_an_hour_forward(self):
         self.both_go_on(3600)
 
+    def test_a_wait_from_before_the_step_is_over(self):
+        """Programs that were ended because nothing came of them are started again some seconds
+        later. An hour back, that moment is one that has still to come."""
+        self.begin()
+        self.t += self.made.cfg["stall_seconds"] + 1
+        self.one_pass()
+        self.t += self.made.cfg["idle_retry_seconds"]
+        self.one_pass()
+        self.both_begin()
+        self.t += 60
+        self.leaps(-3600)
+        self.assertEqual([writer.alive() for writer in self.made.writers], [True] * 2)
 
-for _name in dir(films.Asked):      # which are run in their own class
+    def test_a_wait_is_waited_for_where_the_clock_goes_on(self):
+        self.begin()
+        self.t += self.made.cfg["stall_seconds"] + 1
+        self.one_pass()
+        self.t += self.made.cfg["idle_retry_seconds"] - 1
+        self.one_pass()
+        self.assertEqual([writer.alive() for writer in self.made.writers], [False] * 2)
+
+
+class WhileTheNextFilmHasNoPicture(films.OfAStillScreen):
+    def test_that_wait_is_over_behind_a_step_back(self):
+        """All of the programs end there, those of the next film as well."""
+        for program in (*self.before, *self.next):
+            program.poll.return_value = 0
+        self.t -= 3600
+        self.one_pass()
+        self.assertEqual((self.film.ahead, self.film.goes_on_until), (None, 0.0))
+        begun = self.film.proc
+        for _ in range(3):
+            self.t += 5
+            self.one_pass()
+        self.assertEqual((self.film.proc, self.film.alive()), (begun, True))
+
+
+for _name in dir(films.OfAStillScreen):     # which are run in their own classes
+    if _name.startswith("test_"):
+        setattr(WhileTheNextFilmHasNoPicture, _name, None)
+for _name in dir(films.Asked):
     if _name.startswith("test_"):
         setattr(TheOpenFile, _name, None)
 for _name in dir(TheOpenFile):

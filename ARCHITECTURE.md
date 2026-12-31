@@ -1143,7 +1143,10 @@ until the next one.
 The files from before a step back have later names than those that follow until the clock has come
 to them again. A writer whose files ffmpeg cuts knows them by their names and by the time of their
 last write (`Writer.from_before`), so that the status names the file that is open and not the newest
-name.
+name. The moments that the recorder had noted before the step fit no more either. A wait for one,
+such as the seconds before programs that failed are started again, would last for as long as the
+step is, with nothing recorded meanwhile. So the pass that finds the clock earlier than the pass
+before ends every wait of a writer (`Writer._set_back`).
 
 The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
 WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version

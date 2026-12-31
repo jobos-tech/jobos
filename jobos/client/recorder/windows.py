@@ -546,7 +546,10 @@ class Capture(shared.Capture):
             "security, Microphone). Your own voice is not recorded.")
         self.there = monitors()
         self.screens = screens.recorded(self.there, screens.chosen(self.cfg))
-        if self.refused and (self.screens != self.refused or time.time() >= self.again_at):
+        # A moment that lies further ahead than the wait is long is one from before the clock was set
+        # back.
+        if self.refused and (self.screens != self.refused
+                             or not 0 < self.again_at - time.time() <= AGAIN_SECONDS):
             self.tried, self.refused = ([], ""), []
         if len(self.screens) > 1 and self.screens != self.tried[0]:
             self.together = "ddagrab"

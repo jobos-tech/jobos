@@ -295,6 +295,15 @@ class Recording(recorders.WithCapture):
         self.tick()
         self.assertTrue(self.alone(), "the time counts from the last try")
 
+    def test_they_are_tried_again_at_once_where_the_clock_was_set_back(self):
+        """The moment for it would come an hour later than it was meant to."""
+        self.tick(), self.fails(), self.fails()
+        self.tick()
+        self.assertTrue(self.alone())
+        self.clock -= 3600
+        self.tick()
+        self.assertEqual(self.feeder(), self.reads(*self.BOTH, "first"))
+
     def test_a_feeder_of_both_that_gets_no_picture_twice_gives_way_too(self):
         self.tick()
         self.assertEqual(self.feeder()[-1], "first")

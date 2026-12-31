@@ -1005,6 +1005,7 @@ class Writer:
         # writer does not change it, as it changes `last_growth_at`.
         self.silent_since: float | None = None
         self.next_start_at = 0.0
+        self.ticked_at = 0.0                # when the last pass was over this writer
         self.segment_started_at = 0.0
         # Why the programs of the last start have ended, for what the log says of the next one
         # (`tick`). Empty while they run, and where nobody has said why.
@@ -1706,6 +1707,16 @@ class Writer:
         if ahead:
             self._end(*ahead)
 
+    def _set_back(self, t: float) -> None:
+        """The clock was set back to `t` since the last pass, and no moment that was noted before
+        fits any more. A wait for one would last for as long as the step is, with nothing recorded
+        meanwhile, so each is over. What is counted from one is counted from now on."""
+        self.next_start_at = self.goes_on_until = 0.0
+        self.last_growth_at = min(self.last_growth_at, t)
+        self.silent_since, self.idle_since = (
+            None if since is None else min(since, t)
+            for since in (self.silent_since, self.idle_since))
+
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.
 
@@ -1718,6 +1729,9 @@ class Writer:
         """
         cfg = self.cfg
         t = now()
+        if t < self.ticked_at:
+            self._set_back(t)
+        self.ticked_at = t
         state = "running"
         if not have_signal:
             if self.alive():
