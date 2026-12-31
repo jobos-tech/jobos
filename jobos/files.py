@@ -21,6 +21,10 @@ WINDOWS = os.name == "nt"
 PATIENCE = 20
 """How often an action that Windows refuses is tried again, a tenth of a second apart."""
 
+NO_ROOM = frozenset({errno.ENOSPC, errno.EDQUOT})
+"""The numbers of the errors by which a system says that a disk is full, and that this account may
+use no more of it."""
+
 
 def patiently(action: Callable[..., Any], *arguments: Any) -> Any:
     """`action(*arguments)`, tried again for two seconds while Windows refuses it.

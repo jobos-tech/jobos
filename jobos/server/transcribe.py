@@ -109,6 +109,14 @@ CALLS = "calls"
 WRITING = "writing a recording down"
 """What it does, in the sentence that says that it waits for memory."""
 
+FULL = 73
+"""The status of a child for whose files a disk had no room. It could write nothing there that says
+so in words."""
+
+NO_ROOM = ("The disk of this computer has no room left for the server, which tries again a quarter "
+           "of an hour later at the earliest.")
+"""What the recordings wait for then."""
+
 GIVEN_UP = "given up, because it was replaced, deleted or asked for anew"
 """What the log says of a segment whose words nobody wants any more."""
 
@@ -384,7 +392,7 @@ def _streams(path: str, ffprobe: str) -> dict[str, tuple[int, float]]:
 def _decode(path: str, streams: dict[str, tuple[int, float]], work: Path,
             ffmpeg: str) -> dict[str, Path]:
     """The sides of one segment as raw 16-bit sound in `work`; empty where ffmpeg cannot
-    read the file."""
+    read the file. Raises `OSError` where the disk has no room for them."""
     command = [ffmpeg, "-v", "error", "-nostdin", "-y", *ffmpeg_input(path)]
     raw = {side: work / f"{side}.raw" for side in streams}
     for side, (index, _) in streams.items():
@@ -397,7 +405,12 @@ def _decode(path: str, streams: dict[str, tuple[int, float]], work: Path,
                       "it.") from None
     except OSError:
         return {}
-    return raw if done.returncode == 0 else {}
+    if done.returncode == 0:
+        return raw
+    # ffmpeg says in words alone that a disk is full, each version in others. What it has written
+    # by then is still there, so a block of one's own finds no room either, and the system says so.
+    files.write_atomic(work / "room", bytes(_BLOCK))
+    return {}
 
 
 def _silence(out: wave.Wave_write, samples: int) -> None:
@@ -555,22 +568,30 @@ def make(task: dict, engine=None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     """Hear the segment that the task file `argv[0]` names, and leave its words in the task's
     working directory (`words.json`) with `outcome.json`, which says that they are there or, in one
-    sentence, why they are not."""
+    sentence, why they are not. Where the memory ran out or a disk is full, which is no fault of the
+    segment, the status alone says it."""
     argv = sys.argv[1:] if argv is None else argv
     task = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     work = Path(task["work"])
     try:
-        with memory.shortage():
-            files.write_json(work / "words.json", make(task))
-        outcome = {"ok": True}
-    except (Failure, engines.EngineError) as error:
-        outcome = {"error": str(error)}
-    except memory.Short:
-        return memory.SHORT
-    except Exception as error:
-        traceback.print_exc()
-        outcome = {"error": f"The transcription failed: {type(error).__name__}: {error}."}
-    files.write_json(work / "outcome.json", outcome)
+        try:
+            with memory.shortage():
+                files.write_json(work / "words.json", make(task))
+            outcome = {"ok": True}
+        except (Failure, engines.EngineError) as error:
+            outcome = {"error": str(error)}
+        except memory.Short:
+            return memory.SHORT
+        except Exception as error:
+            if isinstance(error, OSError) and error.errno in files.NO_ROOM:
+                raise
+            traceback.print_exc()
+            outcome = {"error": f"The transcription failed: {type(error).__name__}: {error}."}
+        files.write_json(work / "outcome.json", outcome)
+    except OSError as error:
+        if error.errno not in files.NO_ROOM:
+            raise
+        return FULL
     return 0 if outcome.get("ok") else 1
 
 
@@ -623,7 +644,10 @@ def _as_child() -> int:
             pass
     memory.end_first()
     threading.Thread(target=_end_with_server, daemon=True).start()
-    return main()
+    status = main()
+    if status == FULL:
+        os._exit(status)    # Python itself ends with another one where its output finds no room
+    return status
 
 
 class Maker:
@@ -650,7 +674,8 @@ class Maker:
     `room` is the memory that this shares with the pass that reads the screens. While what a child
     needs of it is not free none is started, and after Linux has ended one for want of memory none
     for `memory.AFTER` seconds. That is no failure: the segment waits again, and the records have
-    the sentence that says why (`hearing.Heard.hold`).
+    the sentence that says why (`hearing.Heard.hold`). It is the same after a disk had no room for
+    the files of a child.
 
     `live` says whether a process hears the call that goes on at this computer
     (`live.Listener.is_listening`). A recording waits then until that is over or it is
@@ -771,6 +796,13 @@ class Maker:
         failure."""
         self._say(f"{what}, because the memory ran out; it waits again", logging.WARNING)
         self._hold(memory.waits(WRITING, engines.NEED), memory.AFTER)
+
+    def _found_no_room(self, what: str) -> None:
+        """The same where a disk was full. What the child has written goes first, which makes room
+        for the records: they lie on the same disk as a rule."""
+        self._say(f"{what}, because the disk is full; it waits again", logging.WARNING)
+        self._remove_work(self.file["client"], self.file["name"])
+        self._hold(NO_ROOM, memory.AFTER)
 
     def end(self) -> None:
         """End the child that runs. Its segment waits again. The records say no more what keeps one
@@ -934,7 +966,10 @@ class Maker:
             self._ran_out("not begun")
             self._clear()
         except OSError as error:
-            self._failed(f"The transcription could not be started: {error}.")
+            if error.errno in files.NO_ROOM:
+                self._found_no_room("not begun")
+            else:
+                self._failed(f"The transcription could not be started: {error}.")
             self._clear()
         else:
             self._say("begun")
@@ -980,6 +1015,8 @@ class Maker:
                       if self.store.heard.write(self.file, words) else GIVEN_UP)
         elif not outcome and memory.was_ended(status):
             self._ran_out("ended")
+        elif status == FULL:
+            self._found_no_room("ended")
         else:
             self._failed(str(outcome.get("error") or (
                 f"The transcription ended with status {status}; what it said is in "
