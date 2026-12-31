@@ -306,6 +306,7 @@ from jobos.server import calendar_read
 from jobos.server import asking
 from jobos.server import present
 from jobos.server import bot_api
+from jobos.server import waking
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import (PAIRING_SECONDS, Client, Store, StoreError, out_of_reach,
@@ -690,6 +691,10 @@ class Service:
 
     asking: asking.Asking
     """What hands the questions of the page to the job's agent, which `run.serve` gives the
+    service."""
+
+    waking: waking.Waking | None = None
+    """What has the job's agent work the tasks that were handed to it, which `run.serve` gives the
     service."""
 
     sound_arrived: Callable[[], None] | None = None

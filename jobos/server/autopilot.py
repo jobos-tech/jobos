@@ -8,8 +8,8 @@ which of its modules decides what runs next (`Autopilot.ready`) and in which cha
 (`Autopilot.chat_of`).
 
 **A chat** is one of the agent, which Hermes keeps by the identifier that it says at the end of a
-turn. The person reads along in it, writes into it and can delete it. **A turn** is one go of the
-agent at one task, from the hand-over to the outcome. A chat has one turn at a time, and of a job
+turn. The person reads it, writes into it and can delete it. **A turn** is one go of the agent at
+one task, from the hand-over to the outcome. A chat has one turn at a time, and on a computer
 `AT_ONCE` run side by side. The row of a chat stands by itself, because one chat can have the turns
 of several tasks.
 
@@ -17,14 +17,16 @@ A turn is in one of four states:
 
     waits      it was handed over, and no program was started for it
     running    its program was started, or is about to be: the row says so before it is
-    unknown    the server that had started it ended, and nobody knows what becomes of it
+    unknown    nobody sees any more how it goes on: the server that had started it ended, or
+               Hermes's command lost sight of the agent
     over       something came of it, and `how` says what (`HOW`)
 
 What counts is what the agent stores with the tool `jobos_outcome` (`Autopilot.outcome`) and not
 how its program ended. A turn never begins twice: its row is `running` before anything is started,
 and a server that starts finds it `unknown`. An outcome that comes for such a turn is taken as any
 other, because the agent works on in Hermes's gateway. After `LONGEST` the person is told that
-nobody knows what came of it, and nothing begins it again by itself.
+nobody knows what came of it, and nothing begins it again by itself. A turn whose chat Hermes has
+refused did not begin, and waits again (`Autopilot.refused`).
 
 The state of the task goes through `Tasks.put` alone. It is `working` while a turn of it waits or
 runs. What came of the turn brings it back to the person: `yours`, with the question where there is
@@ -68,7 +70,7 @@ OFFERED = False
 """Whether JobOS says by itself that a job can have this. It is there for whoever switches it on."""
 
 AT_ONCE = 3
-"""How many turns of one job run side by side at the most."""
+"""How many turns run side by side at the most, those of all jobs together."""
 
 LONGEST = 2 * 3600.0
 """For how many seconds a turn runs at the most. After that it is interrupted."""
@@ -84,11 +86,34 @@ MOST = {"what": 600, "see": 300, "left": 200, "question": 300, "hangs": 200, "st
 SEVERAL = {"see": 5, "left": 3}
 """How many entries a list of an outcome may have."""
 
+TITLE = 100
+"""How many characters the name of a chat has at the most in Hermes."""
+
 LAST_SAID = 500
 """How many characters of the end of what the agent said are kept where it stored nothing."""
 
 QUOTE = "> "
 """What stands before each line of what other people wrote."""
+
+TRIES_AGAIN = (60.0, 600.0)
+"""How many seconds at the least and at the most a turn waits whose chat Hermes has refused."""
+
+HOUR = 3600.0
+
+RESTS = {
+    "no_agent": (None, "no agent has this job"),
+    "gone": (None, "Hermes is not on this computer any more"),
+    "no_tools": (HOUR, "your agent has none of JobOS's tools"),
+    "other_job": (HOUR, "your agent looks into another job"),
+    "no_sign_in": (HOUR, "your agent's model needs a sign-in"),
+    "no_credit": (HOUR, "the plan or the credit of your agent's model is used up"),
+    "busy": (HOUR / 6, "the service of your agent's model takes no more requests for the moment"),
+}
+"""The faults, words of `asking.SAYS`, that meet every task and not the one alone. The next turn
+would end like this one, and all that wait would come back to the person within minutes. So none
+begins for these many seconds, or for None until somebody says that the agent is there again. An
+answer of the person or a task that they hand over ends that at once: they have put it right, or
+want to see. Beside the seconds stands the reason, as the log has it."""
 
 HOW = {
     "done": "it is done",
@@ -130,8 +155,10 @@ CREATE TABLE IF NOT EXISTS autopilot_chats (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     job     TEXT NOT NULL REFERENCES jobs(slug),
     folder  TEXT NOT NULL,                  -- in which the agent works in it
+    title   TEXT NOT NULL,                  -- its name among the person's chats in Hermes
     session TEXT NOT NULL DEFAULT '',       -- by which Hermes keeps it, empty until it has said so
-    made_at REAL NOT NULL
+    made_at REAL NOT NULL,
+    left_at REAL                            -- since when the agent can be at work in it unseen
 );
 CREATE TABLE IF NOT EXISTS autopilot_turns (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,6 +177,7 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     began      REAL,
     ended      REAL,                           -- since when nothing is at work for it
     left_at    REAL,                           -- when the server that had started it was gone
+    not_before REAL,                           -- until when it waits, after Hermes refused its chat
     lost_at    REAL,                           -- when the person was told that nobody knows
     how        TEXT,                           -- of one that is over, a word of `HOW`
     over_at    REAL,
@@ -187,6 +215,11 @@ _TEXTS = ("words", "what", "question", "hangs", "step", "reason", "said")
 HELD = f"u.{' || u.'.join(_TEXTS)} != '' OR u.see != '[]' OR u.left_over != '[]'"
 """Whether a turn `u` holds words of anybody (`jobos.server.forgetting`)."""
 
+_WITH_ITS_CHAT = ("u.*, COALESCE(c.session, '') AS session, COALESCE(c.title, '') AS title, "
+                  "c.left_at AS unseen FROM autopilot_turns u "
+                  "LEFT JOIN autopilot_chats c ON c.id = u.chat")
+"""The columns of a turn, and those of its chat that go with them."""
+
 _OUTCOMES = {"done": ("what", "see", "reply", "left", "rests_on"),
              "needs": ("question", "hangs", "step", "rests_on"), "draft": ("reply",),
              "not_mine": ("reason", "rests_on"), "step_done": ("yes",)}
@@ -208,6 +241,9 @@ ANSWERED = ("JobOS brings you the person's answer to the question that you asked
             "{turn} of this task. They are not at this chat now, and read it later.")
 """What a turn begins with. Hermes takes a text that begins with `/` for one of its commands, so
 nothing that somebody else wrote stands there."""
+
+BEFORE_THIS = ("You were at this task before in another chat, the last time on {at}, and this chat "
+               "shows nothing of it. So look first at what is there already, and do nothing twice.")
 
 THEIR_OWN = "The person has written this about how far you go. These are their own words to you:"
 ADDED = "The person added this when they handed the task over. It is their own word to you:"
@@ -258,12 +294,14 @@ class NotYet(NamedTuple):
 
 
 class Begun(NamedTuple):
-    """A turn whose program is to be started now, and whose row says so already. `session` is the
-    identifier of its chat in Hermes, or empty for a chat that is to begin with it."""
+    """A turn whose program is to be started now, and whose row says so already. `title` is the name
+    of its chat in Hermes, and `session` the identifier, or empty for a chat that is to begin with
+    this turn."""
 
     turn: int
     task: int
     chat: int
+    title: str
     session: str
     folder: Path
 
@@ -282,17 +320,14 @@ def first_come(autopilot: Autopilot, job: str) -> list[sqlite3.Row]:
 
 def own_chat(autopilot: Autopilot, db: sqlite3.Connection, job: str, task: int
              ) -> sqlite3.Row | NotYet:
-    """A chat for each task: the one of its last turn, or a new one. One that a server left while
-    the agent was at work there is left alone where no outcome came of it, and so is one that was
-    begun in another folder than the job has now. This is `chat_of` of a server that was given no
-    other one."""
-    last = db.execute("SELECT chat, left_at, ended FROM autopilot_turns WHERE task = ? "
-                      "AND chat IS NOT NULL ORDER BY id DESC LIMIT 1", (task,)).fetchone()
-    if last and (last["left_at"] is None or last["ended"] is not None):
-        chat = autopilot.chat(db, last["chat"])
-        if chat["folder"] == autopilot.settings(job)["folder"]:
-            return chat
-    return autopilot.new_chat(db, job)
+    """A chat for each task: the one of its last turn, or a new one. One in which the agent can be
+    at work unseen is left alone, and so is one that was begun in another folder than the job has
+    now. This is `chat_of` of a server that was given no other one."""
+    last = db.execute("SELECT c.* FROM autopilot_turns u JOIN autopilot_chats c ON c.id = u.chat "
+                      "WHERE u.task = ? ORDER BY u.id DESC LIMIT 1", (task,)).fetchone()
+    if last and last["left_at"] is None and last["folder"] == autopilot.settings(job)["folder"]:
+        return last
+    return autopilot.new_chat(db, job, f"task {task}")
 
 
 # What a request holds.
@@ -425,9 +460,8 @@ class Autopilot:
                                                   f"turn {turn['id']}.")
                 if turn["state"] == "unknown" and turn["lost_at"] is None:
                     raise Refused(409, "at_work", f"Your agent can be at work on task {row['id']} "
-                                                  f"still, in turn {turn['id']}, which ran when "
-                                                  "the server was started anew. Stop that turn "
-                                                  "first.")
+                                                  f"still: nobody has seen how turn {turn['id']} "
+                                                  "went on. Stop that turn first.")
                 if turn["how"] == "needs":
                     raise Refused(409, "at_work", f"Your agent asked something about task "
                                                   f"{row['id']} in turn {turn['id']}. Answer that.")
@@ -435,6 +469,8 @@ class Autopilot:
                 if turn["state"] == "unknown":
                     self._over(db, turn, "unknown", now)
             made = self._made(db, job, row["id"], way, words, now)
+            if way != "program":
+                self._rest(db, job, None)
             self.say(job, now, "handed_over", row["id"], why, turn=made, db=db)
             changes.made(db, now, way, "task_handed", job, str(row["id"]))
         return made
@@ -458,6 +494,7 @@ class Autopilot:
             self._settle(db, asked, now)
             made = self._made(db, job, asked["task"], way, words, now, answers=asked["id"],
                               chat=asked["chat"], yes=yes)
+            self._rest(db, job, None)
             if yes:
                 self.say(job, now, "yes", asked["task"], "you said yes to the step it asked for",
                          turn=made, db=db)
@@ -480,6 +517,44 @@ class Autopilot:
 
     # What the server runs
 
+    def rests(self, job: str) -> dict | None:
+        """Why no turn of a job begins now, although the switch is on: the `why`, a word of `RESTS`,
+        since `when`, and `until` when, or None where nobody knows."""
+        row = self.store._one("SELECT value FROM meta WHERE key = ?", (f"autopilot-rest:{job}",))
+        return json.loads(row[0]) if row else None
+
+    def rest(self, job: str, why: str | None) -> None:
+        """Begin no turn of a job from now on, because of a word of `RESTS`, or go on with None.
+        What stands there already is not said twice."""
+        with self.store.transaction() as db:
+            self._rest(db, job, why, self.store.clock())
+
+    def _rest(self, db, job: str, why: str | None, now: float = 0.0) -> None:
+        key, before = f"autopilot-rest:{job}", self.rests(job)
+        if why is None:
+            db.execute("DELETE FROM meta WHERE key = ?", (key,))
+            return
+        seconds, reason = RESTS[why]
+        if before is None or before["why"] != why:
+            self.say(job, now, "held", None, reason, db=db)
+        elif seconds is None:
+            return
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, json.dumps(
+            {"why": why, "when": now, "until": None if seconds is None else now + seconds})))
+
+    def over(self, turns: list[int]) -> dict[int, tuple[str, float]]:
+        """Of these turns the ones that are over: what came of each, and when."""
+        marks = ", ".join("?" * len(turns))
+        return {row["id"]: (row["how"], row["over_at"]) for row in self.store._all(
+            "SELECT id, how, over_at FROM autopilot_turns WHERE state = 'over' "
+            f"AND id IN ({marks})", tuple(turns))}
+
+    def jobs(self) -> list[str]:
+        """The jobs of which a turn waits, the one that has waited longest first."""
+        return [row["job"] for row in self.store._all(
+            "SELECT job FROM autopilot_turns WHERE state = 'waits' GROUP BY job "
+            "ORDER BY MIN(asked_at), MIN(id)")]
+
     def waiting(self, job: str) -> list[sqlite3.Row]:
         """The turns of a job that wait, in the order in which they were handed over."""
         return self.store._all("SELECT * FROM autopilot_turns WHERE job = ? AND state = 'waits' "
@@ -487,31 +562,38 @@ class Autopilot:
 
     def begin(self, job: str, now: float | None = None) -> Begun | None:
         """Begin the turn that may run next, in one transaction, and return it. None where none
-        may: the switch is off, `AT_ONCE` turns run, each chat of those that wait is at work, or
-        `chat_of` holds each of them back. The caller then has the text written (`text`), starts the
-        program, and reports how it ended (`ended`).
+        may: the switch is off, the job rests (`rests`), `AT_ONCE` turns run, each chat of those
+        that wait is at work, or `chat_of` holds each of them back. The caller then has the text
+        written (`text`), starts the program, and reports how it ended (`ended`).
 
         The row is `running` before this returns. So of two servers, or of a server that ends before
         it has started the program, no turn begins twice."""
         now = self.store.clock() if now is None else now
         with self.store.transaction() as db:
             running = [row for row in db.execute(
-                "SELECT * FROM autopilot_turns WHERE job = ? AND began IS NOT NULL "
-                "AND ended IS NULL", (job,)) if _at_work(row, now)]
+                "SELECT * FROM autopilot_turns WHERE began IS NOT NULL AND ended IS NULL")
+                if _at_work(row, now)]
+            rests = self.rests(job)
+            if rests and (rests["until"] is None or now < rests["until"]):
+                return None
             if not self.is_on(job) or len(running) >= AT_ONCE:
                 return None
             at_work = {row["chat"] for row in running}
             for turn in self.ready(self, job):
+                if turn["not_before"] is not None and now < turn["not_before"]:
+                    continue
                 chat = self._chat_for(db, job, turn, at_work)
                 if isinstance(chat, NotYet):
                     self._hold(db, turn, chat, now)
                     continue
-                self.say(job, now, "given", turn["task"], f"turn {turn['id']} works it in chat "
-                         f"{chat['id']}", turn=turn["id"], db=db)
+                if turn["not_before"] is None:      # what is tried again is not said again
+                    self.say(job, now, "given", turn["task"], f"turn {turn['id']} works it in chat "
+                             f"{chat['id']}", turn=turn["id"], db=db)
                 db.execute("UPDATE autopilot_turns SET state = 'running', chat = ?, began = ?, "
-                           "tries = 1, held = '', held_until = NULL WHERE id = ?",
+                           "tries = 1, held = CASE WHEN not_before IS NULL THEN '' ELSE held END, "
+                           "held_until = NULL, not_before = NULL WHERE id = ?",
                            (chat["id"], now, turn["id"]))
-                return Begun(turn["id"], turn["task"], chat["id"], chat["session"],
+                return Begun(turn["id"], turn["task"], chat["id"], chat["title"], chat["session"],
                              Path(chat["folder"]))
         return None
 
@@ -533,21 +615,34 @@ class Autopilot:
         return chat
 
     def ended(self, job: str, turn: int, how: str, said: str = "", session: str = "",
-              fault: str = "", now: float | None = None) -> str:
+              fault: str = "", goes_on: bool = False, now: float | None = None) -> str:
         """Take that the program of a turn has ended. `how` is `answered`, where it ended well,
-        `late` after `LONGEST`, `failed` with the `fault` as a word of `asking.SAYS`, or `stopped`.
-        `said` is what it said and `session` the identifier of its chat.
+        `late` after `LONGEST`, `failed` with the `fault` as a word of `asking.SAYS`, `stopped`, or
+        `lost`, where it ended and the agent did not. `said` is what it said and `session` the
+        identifier of its chat. The agent `goes_on` where it could not be interrupted: its chat gets
+        no other turn then.
 
         -> `over` where the turn is over now, or was already: with an outcome that the agent stored,
-        or because the person stopped it. -> `again` where the agent ended well without storing
-        anything, and is to be asked once more in the same chat. A second time it is over as
-        `silent`, and the task is the person's with the end of what the agent said."""
+        or because the person stopped it. One that is `lost` becomes `unknown`, and is over for
+        whoever started it. -> `again` where the agent ended well without storing anything, and is
+        to be asked once more in the same chat. A second time it is over as `silent`, and the task
+        is the person's with the end of what the agent said."""
         now = self.store.clock() if now is None else now
         with self.store.transaction() as db:
             row = self._turn(job, turn)
             if session:
                 db.execute("UPDATE autopilot_chats SET session = ? WHERE id = ?",
                            (session, row["chat"]))
+            if how == "lost":
+                self._left(db, row, now, "Hermes lost sight of the agent while it ran")
+                return "over"
+            if goes_on:
+                db.execute("UPDATE autopilot_chats SET left_at = ? WHERE id = ?",
+                           (now, row["chat"]))
+            if how == "answered":
+                self._rest(db, job, None)
+            elif fault in RESTS and row["state"] != "over":
+                self._rest(db, job, fault, now)
             if row["state"] == "over":
                 db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn))
                 return "over"
@@ -569,17 +664,42 @@ class Autopilot:
             self._back(db, row, now)
             return "over"
 
-    def restart(self, now: float | None = None) -> None:
-        """Take the turns that a server before this one had running as `unknown`. Nothing starts
-        them again: the agent can have worked on meanwhile, and its outcome is taken as before."""
+    def refused(self, job: str, turn: int, why: str, now: float | None = None) -> None:
+        """Take that Hermes refused the chat of a turn before the agent began, so that nothing came
+        of it: the person has that chat open, for one. The turn waits again, with this reason, and
+        is tried again after as long as it has waited so far, within `TRIES_AGAIN`."""
         now = self.store.clock() if now is None else now
         with self.store.transaction() as db:
-            for row in db.execute("SELECT * FROM autopilot_turns WHERE state = 'running' "
-                                  "ORDER BY id").fetchall():
-                self.say(row["job"], now, "unknown", row["task"], "the server was started anew "
-                         "while it ran", turn=row["id"], db=db)
-                db.execute("UPDATE autopilot_turns SET state = 'unknown', left_at = ? "
-                           "WHERE id = ?", (now, row["id"]))
+            row = self._turn(job, turn)
+            if row["state"] != "running":       # it was stopped meanwhile
+                db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn))
+                return
+            until = now + min(max(now - row["asked_at"], TRIES_AGAIN[0]), TRIES_AGAIN[1])
+            self._hold(db, row, NotYet(why, until), now)
+            db.execute("UPDATE autopilot_turns SET state = 'waits', began = NULL, tries = 0, "
+                       "not_before = ? WHERE id = ?", (until, turn))
+
+    def restart(self, now: float | None = None) -> None:
+        """Take the turns that a server before this one had running as `unknown`. Nothing starts
+        them again: the agent can have worked on meanwhile, and its outcome is taken as before. One
+        whose outcome had come is over, and only the end of its program was not seen."""
+        now = self.store.clock() if now is None else now
+        with self.store.transaction() as db:
+            for row in db.execute("SELECT * FROM autopilot_turns WHERE began IS NOT NULL "
+                                  "AND ended IS NULL AND left_at IS NULL ORDER BY id").fetchall():
+                self._left(db, row, now, "the server was started anew while it ran")
+
+    def _left(self, db, row, now: float, why: str) -> None:
+        """Take that nobody sees any more when the agent of a turn ends. One whose outcome has come
+        is as good as ended."""
+        if row["how"] in _OUTCOMES:
+            db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, row["id"]))
+            return
+        db.execute("UPDATE autopilot_turns SET left_at = ? WHERE id = ?", (now, row["id"]))
+        db.execute("UPDATE autopilot_chats SET left_at = ? WHERE id = ?", (now, row["chat"]))
+        if row["state"] == "running":
+            self.say(row["job"], now, "unknown", row["task"], why, turn=row["id"], db=db)
+            db.execute("UPDATE autopilot_turns SET state = 'unknown' WHERE id = ?", (row["id"],))
 
     def give_up(self, now: float | None = None) -> None:
         """Give the person the tasks whose turn began `LONGEST` ago or longer and is `unknown`."""
@@ -678,6 +798,7 @@ class Autopilot:
         self._over(db, row, kind, now, settled=kind in ("done", "draft"))
         if row["left_at"] is not None:      # no server sees its program end
             db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, row["id"]))
+            db.execute("UPDATE autopilot_chats SET left_at = NULL WHERE id = ?", (row["chat"],))
         if reply:
             return      # `drafts.settle` has made the task ready with it
         with self.moving():
@@ -731,10 +852,14 @@ class Autopilot:
             db.execute("UPDATE autopilot_turns SET seen = ? WHERE id = ?",
                        (given["seen"] or "", turn))
             yeses = self._yeses(db, row["task"])
+            [last] = db.execute("SELECT MAX(began) FROM autopilot_turns WHERE task = ? AND id < ?",
+                                (row["task"], turn)).fetchone()
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
         parts = [BEFORE if asked is None else ANSWERED.format(turn=asked["id"])]
         if asked is not None:
             parts.append(_answer(asked, row))
+        if last is not None and not row["session"]:     # Hermes has no such chat, or none any more
+            parts.append(BEFORE_THIS.format(at=by.written(last, _TIME)))
         parts += [THEIR_OWN, self.settings(job)["instructions"]]
         parts += [f"The task has the number {row['task']}, in the job {job}. {given['clock']}"]
         if asked is None and row["words"]:
@@ -752,7 +877,8 @@ class Autopilot:
 
     def told(self, job: str) -> dict:
         """What the person sees of a job, for whoever shows it: whether it is `on`, its `folder`,
-        and three lists of turns, each as `_shown` gives it. No turn stands in two of them.
+        why nothing begins just now (`rests`, with the reason that it `says`, and `until` when), and
+        three lists of turns, each as `_shown` gives it. No turn stands in two of them.
 
         - `needs`, what they have to do: the questions that wait, and the tasks that came back
           without being done, until they do something about them;
@@ -762,11 +888,11 @@ class Autopilot:
           them once it was answered: another turn went on with that."""
         def turns(which: str) -> list[dict]:
             return [self._shown(job, row) for row in self.store._all(
-                "SELECT u.*, COALESCE(c.session, '') AS session FROM autopilot_turns u "
-                f"LEFT JOIN autopilot_chats c ON c.id = u.chat WHERE u.job = ? AND {which}",
-                (job,))]
-        kept = self.settings(job)
-        return {"on": kept["on"], "folder": kept["folder"], "offered": OFFERED,
+                f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND {which}", (job,))]
+        kept, rests = self.settings(job), self.rests(job)
+        if rests:
+            rests["says"] = RESTS[rests["why"]][1]
+        return {"on": kept["on"], "folder": kept["folder"], "offered": OFFERED, "rests": rests,
                 "needs": turns("u.settled_at IS NULL AND (u.state = 'over' OR u.lost_at IS NOT "
                                "NULL) ORDER BY u.id"),
                 "working": turns("u.state != 'over' AND u.lost_at IS NULL ORDER BY u.id"),
@@ -775,7 +901,8 @@ class Autopilot:
 
     def _shown(self, job: str, row) -> dict:
         """A turn as the person is shown it: its number and that of its task, who asked what and
-        where, how it stands, and what came of it, in the words of the agent."""
+        where, its chat by the `title` and the `session` that Hermes has for it, how it stands, and
+        what came of it, in the words of the agent."""
         from jobos.server import asking      # which imports the plugin
 
         task = tasks._task(self.store.tasks._found(job, row["task"]))
@@ -786,11 +913,15 @@ class Autopilot:
             says = asking.SAYS.get(row["fault"], asking.SAYS["nothing"])[0]
         elif row["how"] in HOW:
             says = f"{HOW[row['how']][0].upper()}{HOW[row['how']][1:]}."
-        return {"turn": row["id"], "task": row["task"], "chat": row["chat"],
+        if row["how"] in ("stopped", "late") and row["unseen"] is not None \
+                and self.store.clock() - row["unseen"] < LONGEST:
+            says += asking.GOES_ON
+        return {"turn": row["id"], "task": row["task"], "chat": row["chat"], "title": row["title"],
                 "session": row["session"], "from": task["author"], "where": task["title"],
                 "asks": task["text"], "state": row["state"], "how": row["how"], "says": says,
                 "asked_at": row["asked_at"], "began": row["began"], "over_at": row["over_at"],
-                "held": row["held"], "until": row["held_until"], "words": row["words"],
+                "held": row["held"] if row["state"] == "waits" else "",
+                "until": row["held_until"], "words": row["words"],
                 "answers": row["answers"], "yes": bool(row["yes"]), "used": row["used_at"],
                 "what": row["what"], "see": json.loads(row["see"]),
                 "left": json.loads(row["left_over"]), "question": row["question"],
@@ -886,12 +1017,28 @@ class Autopilot:
 
     # The rows
 
-    def new_chat(self, db, job: str) -> sqlite3.Row:
+    def new_chat(self, db, job: str, about: str = "a chat") -> sqlite3.Row:
         """A new chat of a job, in the folder that the job has now. Hermes begins it with the first
-        turn."""
-        made = db.execute("INSERT INTO autopilot_chats (job, folder, made_at) VALUES (?, ?, ?)",
-                          (job, self.settings(job)["folder"], self.store.clock())).lastrowid
+        turn, under a name that says what it is `about`. The time in the name keeps it apart from
+        every other one, because Hermes goes on in a chat that has the name already."""
+        now = self.store.clock()
+        at = clock.of(self.store, job).written(now, ", %Y-%m-%d %H:%M:%S")
+        title = f"JobOS {job}, {_one_line(about)}"[:TITLE - len(at)].rstrip() + at
+        made = db.execute("INSERT INTO autopilot_chats (job, folder, title, made_at) "
+                          "VALUES (?, ?, ?, ?)",
+                          (job, self.settings(job)["folder"], title, now)).lastrowid
         return self.chat(db, made)
+
+    def session(self, job: str, turn: int) -> str:
+        """The identifier by which Hermes has the chat of a turn, or nothing where it has none."""
+        return self._turn(job, turn)["session"]
+
+    def chat_is(self, job: str, turn: int, session: str) -> None:
+        """Keep the identifier by which Hermes has the chat of a turn, as soon as it is known, or an
+        empty one where the person has deleted that chat."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE autopilot_chats SET session = ? WHERE id = ?",
+                       (session, self._turn(job, turn)["chat"]))
 
     @staticmethod
     def chat(db, number: int) -> sqlite3.Row:
@@ -912,13 +1059,11 @@ class Autopilot:
             raise Refused(404, "no_task", "This job has no task of that number.") from None
 
     def _turn(self, job: str, number: int | str) -> sqlite3.Row:
-        """The turn of that number, with the `session` of its chat."""
+        """The turn of that number, with what `_WITH_ITS_CHAT` adds of its chat."""
         found = None
         if type(number) is int or isinstance(number, str) and number.isascii() and number.isdigit():
             if 0 < int(number) < 2 ** 62:
-                found = self.store._one("SELECT u.*, COALESCE(c.session, '') AS session "
-                                        "FROM autopilot_turns u LEFT JOIN autopilot_chats c "
-                                        "ON c.id = u.chat WHERE u.job = ? AND u.id = ?",
+                found = self.store._one(f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND u.id = ?",
                                         (job, int(number)))
         if found is None:
             raise Refused(404, "no_turn", "This job has no turn of that number.")

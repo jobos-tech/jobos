@@ -176,6 +176,26 @@ class Beginning(AutopilotCase):
         self.assertEqual([one.task for one in self.agent.begin()], [tasks[3]])
         self.assertEqual(self.agent.begin(), [])
 
+    def test_the_jobs_share_the_three_places_the_one_that_has_waited_longest_first(self):
+        """An agent at work takes from the computer and from the person's plan, whichever job has
+        it."""
+        self.autopilot.set("globex", on=True, instructions=INSTRUCTIONS, folder=str(self.folder))
+
+        def hand(job):
+            self.clock.now += 1
+            return self.autopilot.hand_over(job, self.task(job=job), None, "page")
+        hand("globex")
+        for _ in range(3):
+            hand("acme")
+        hand("globex")
+        self.assertEqual(self.autopilot.jobs(), ["globex", "acme"])
+        first = self.autopilot.begin("globex")
+        self.assertEqual(self.autopilot.jobs(), ["acme", "globex"])
+        self.assertEqual(len(self.agent.begin("acme")), 2)
+        self.assertEqual(self.agent.begin("globex"), [])
+        self.autopilot.ended("globex", first.turn, "failed", fault="nothing")
+        self.assertEqual(len(self.agent.begin("globex")), 1)
+
     def test_a_chat_has_one_turn_at_a_time(self):
         chats = []
 
@@ -921,7 +941,8 @@ class Promised(promises_case.Case):
 class Shown(AutopilotCase):
     def test_the_lists_say_what_needs_the_person_what_is_worked_and_what_came_of_it(self):
         self.assertEqual(self.autopilot.told("globex"), {
-            "on": False, "folder": "", "offered": False, "needs": [], "working": [], "came": []})
+            "on": False, "folder": "", "offered": False, "rests": None, "needs": [],
+            "working": [], "came": []})
         (_, asked), (_, done), (_, runs), (_, waits) = (
             self.hand(outcome=NEEDS), self.hand(), self.hand(), self.hand())
         for one in self.agent.begin()[:2]:

@@ -21,7 +21,7 @@ import jobos
 from jobos import about, files, newer, paths
 from jobos.server import (asking, battery, calendar_read, deletion, downloads, engines, live,
                           meetings, memory, page, passes, play, present, reads, retention,
-                          text_pass, transcribe, unattended, usage)
+                          text_pass, transcribe, unattended, usage, waking)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.bot import bots, calendar, computers, meeting, outages, records, tasks
@@ -478,6 +478,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
                      live_bot.Transcript(calls),
                      meeting.Meeting(calls, service.asking,
                                      functools.partial(live.look, service, calls)))
+    service.waking = waking.Waking(store, service.asking, dirs)
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of, and those of the
@@ -485,6 +486,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # deletions leave them.
     play.begin(dirs.state)
     service.downloads.begin()
+    service.waking.begin()
     service.deletions.finish(stop)
     maker.sweep()
     store.settle()      # what was replaced goes out of a log that could not be emptied before
@@ -503,6 +505,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     looking = calendar_read.start(service.calendar, stop)
     talking = bots.start(service.bots, stop)
     hearing = live.start(calls, stop)
+    working = waking.start(service.waking, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -515,6 +518,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         # The passes use the records, so they have ended before the records are closed. Those
         # of packages may not end, and the server then ends without them.
         stop.set()
+        service.waking.end()        # the tasks that the agent is at go on without this server
         watch.join()
         building.join()
         server.shutdown()
@@ -524,7 +528,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading, counting, noting, answering, looking, talking, hearing):
+        for other in (unfinished, reading, counting, noting, answering, looking, talking, hearing,
+                      working):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.reads.look()      # what agents were given since that thread was told to end
