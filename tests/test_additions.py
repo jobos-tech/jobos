@@ -321,6 +321,23 @@ class Shown(AddsCase):
         self.assertEqual((self.state(first), self.part_of(second)), ("ready", first))
         self.assertEqual(self.tasks.task("acme", first)["draft"], REPLY)
 
+    def test_a_stop_gives_no_reply_back_that_another_one_replaced(self):
+        """The message was handed over before both of them came."""
+        first, _ = self.given(REPORT, outcome=DRAFT)
+        self.agent.work()
+        self.adds(first)
+        for text in (REPLY, "There are twelve."):
+            self.clock.now += 60
+            if text != REPLY:
+                self.agent.will(first, {"outcome": "draft", "reply": {"text": text}})
+                self.autopilot.hand_over("acme", first, None, "page")
+                self.agent.work()
+        [one] = self.bring()
+        self.autopilot.stop("acme", one.turn, "page")
+        self.assertEqual([(draft["text"], draft["state"])
+                          for draft in self.tasks.task("acme", first)["drafts"]],
+                         [(REPLY, "superseded"), ("There are twelve.", "ready")])
+
     def test_the_turn_that_did_not_begin_is_nothing_that_came(self):
         first, before = self.given(REPORT)
         self.agent.work()

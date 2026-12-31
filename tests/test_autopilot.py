@@ -141,6 +141,27 @@ class HandingOver(AutopilotCase):
         self.assertEqual((self.state(task), self.tasks.task("acme", task)["draft"]),
                          ("ready", REPLY))
 
+    def test_replies_to_choose_from_come_back_all_or_none(self):
+        """Who has sent one of them has made the choice."""
+        choices = [{"label": "Thursday", "text": "I can come on Thursday."},
+                   {"label": "Friday", "text": "The room is booked, so Friday it is."}]
+        for sent, stands in ((None, ("ready", ["ready", "ready"])),
+                             (0, ("yours", ["sent", "superseded"])),
+                             (1, ("yours", ["superseded", "sent"]))):
+            with self.subTest(sent=sent):
+                task = self.task(chat=f"19:{sent}@thread.v2")
+                self.settle(task, choices=choices)
+                self.clock.now += 60
+                self.autopilot.hand_over("acme", task, None, "page")
+                [one] = self.agent.begin()
+                if sent is not None:
+                    with self.store.transaction() as db:
+                        db.execute("UPDATE drafts SET state = 'sent' WHERE task = ? AND label = ?",
+                                   (task, choices[sent]["label"]))
+                self.agent.end(one, how="late")
+                drafts = [draft["state"] for draft in self.tasks.task("acme", task)["drafts"]]
+                self.assertEqual((self.state(task), drafts), stands)
+
 
 class Beginning(AutopilotCase):
     def test_a_turn_begins_in_a_chat_of_its_own_in_the_folder_of_the_job(self):

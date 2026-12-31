@@ -1149,15 +1149,18 @@ class Autopilot:
                    (at, turn["id"]))
 
     def _back(self, db, turn, at: float) -> None:
-        """Give the task of a turn back to the person: with the reply that awaited them until the
-        turn took its place, or as theirs. Where somebody else has brought it, it stays."""
+        """Give the task of a turn back to the person: with the last replies, which awaited them
+        until the turn took their place, or as theirs. There are several where they had the choice.
+        Where they have sent one of these meanwhile, none comes back. Where somebody else has
+        brought the task, it stays."""
         [state] = db.execute("SELECT state FROM tasks WHERE id = ?", (turn["task"],)).fetchone()
         if state != "working":
             return
-        back = db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE id = "
-                          "(SELECT MAX(id) FROM drafts WHERE task = ? AND state = 'superseded' "
-                          "AND replaced_at >= ? AND gone_at IS NULL)",
-                          (turn["task"], turn["asked_at"]))
+        back = db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE task = ?1 "
+                          "AND state = 'superseded' AND replaced_at >= ?2 AND gone_at IS NULL "
+                          "AND round = (SELECT MAX(round) FROM drafts WHERE task = ?1) "
+                          "AND round NOT IN (SELECT round FROM drafts WHERE task = ?1 "
+                          "AND state = 'sent')", (turn["task"], turn["asked_at"]))
         with self.moving():
             self.store.tasks.put(db, turn["task"], "ready" if back.rowcount else "yours", at)
 
