@@ -4467,6 +4467,27 @@ pushed into a turn that runs.
 A reply or a question that has waited for 24 hours is named once more (`once_more.py`), while the
 person is at the computer, and only in a job whose autopilot is on.
 
+**What the records have of it.** Each table is made in the module that writes it, where the meaning
+of its columns stands beside them.
+
+| Table | Module | A row is |
+|---|---|---|
+| `autopilot_chats` | `autopilot.py` | a chat that JobOS opened in Hermes, with its folder |
+| `autopilot_turns` | `autopilot.py` | one go at one task: what the person said with it, what came of it, the step it asks for, and whether a yes was used |
+| `autopilot_log` | `autopilot.py` | what the server decided, with its reason |
+| `autopilot_tasks` | `taking.py` | what a look said of a task, and what the person set beside that |
+| `workstreams` | `workstreams.py` | a matter, with the chat that it has and those that it had |
+| `workstream_moves` | `workstreams.py` | where a task belongs and who said so; the newest one counts |
+| `autopilot_adds` | `additions.py` | a message that adds to a task, with the turn that brings it there |
+| `autopilot_times` | `later.py` | the moment before which a turn that waits does not begin |
+| `autopilot_series` | `series.py` | what the person has repeated, with the run that is ahead |
+| `autopilot_left` | `left_over.py` | a task that an agent left over of another one |
+| `told_again` | `once_more.py` | a reply or a question that was named once more |
+
+A turn `waits`, is `running` and is `over`, and its `how` says then what came of it (`HOW`). It waits
+again where Hermes refused it because the chat was open. A server that starts makes `unknown` of one
+that was `running`, until its outcome comes or the person settles it.
+
 ### The bot
 
 A job can have a bot in Telegram (`jobos/server/bot/`), which a person makes for it with Telegram's
