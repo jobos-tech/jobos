@@ -370,8 +370,8 @@ A turn that has run for two hours is stopped in the same way.
   JobOS tries again after a while, and at once when you hand over a task.
 - **Hermes's gateway was started before an update of JobOS.** It keeps the tools of that time, and
   they can let through what your agent sends without your yes. So nothing begins until you start the
-  gateway anew with `hermes gateway restart`, and the page and the command say so. If that changes
-  nothing, update Hermes.
+  gateway anew with `hermes -p default gateway restart`, and the page and the command say so. If
+  that changes nothing, update Hermes.
 - **Your plan is used up.** You are told once, with how many tasks wait. The turn that met it waits
   with them and goes on in its chat when the plan has something again: at the time that the provider
   names, or an hour later. The agent is told that it was cut off and that it does nothing twice. A
