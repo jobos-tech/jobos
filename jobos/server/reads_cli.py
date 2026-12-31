@@ -80,7 +80,7 @@ def out_of_reach(read: dict) -> str:
     names = sorted(read["agents"], key=lambda name: (name == reads_api.UNNAMED, name))
     *others, last = map(tasks_cli._line, names)
     who = f"{', '.join(others)} and {last}" if others else last
-    if names[0] == reads_api.UNNAMED:
+    if names[0] in (reads_api.UNNAMED, reads_api.NAMELESS):     # words of ours and no name
         who = who[0].upper() + who[1:]
     several = len(names) > 1
     where = ("what an agent reads goes to the provider of its model"

@@ -169,6 +169,12 @@ class TheSentence(unittest.TestCase):
                 (1200, 0, ["A", "B", "C"],
                  "A, B and C have read this time 1,200 times; what they read went to the providers "
                  "of their models. "),
+                (1, 0, [reads_api.NAMELESS],
+                 "An agent over MCP has read this time once; what it read went to the provider of "
+                 "its model. "),
+                (2, 0, ["codex-cli", reads_api.NAMELESS],
+                 "An agent over MCP and codex-cli have read this time 2 times; what they read went "
+                 "to the providers of their models. "),
                 (0, 2, [],
                  "Days that hold this time were searched 2 times, and what an agent finds goes to "
                  "the provider of its model. "),
