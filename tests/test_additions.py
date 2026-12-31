@@ -335,13 +335,28 @@ class Shown(AddsCase):
         first, _ = self.given(REPORT)
         self.agent.work()
         second, _ = self.adds(first)
+        self.agent.will(first, NEEDS)
         [one] = self.bring()
         self.agent.end(one)
-        self.autopilot.chat_is("acme", one.turn, "")
-        _, turn = self.given(self.there(1), "Can you count the boxes?")
+        self.assertEqual((self.state(first), self.state(second)), ("yours", "yours"))
+        for gone in (False, True):
+            if gone:
+                self.autopilot.chat_is("acme", one.turn, "")
+            _, turn = self.given(self.there(1), "Can you count the boxes?")
+            self.agent.work()
+            self.assertIn(f"{autopilot.QUOTE}Task {first}, asked by", self.agent.texts[turn])
+            self.assertNotIn(f"{autopilot.QUOTE}Task {second}", self.agent.texts[turn])
+
+    def test_no_other_task_is_told_of_it_while_it_waits_to_be_brought(self):
+        """It gets no turn of its own."""
+        first, _ = self.given(REPORT, outcome=NEEDS)
+        self.agent.work()
+        waits, _ = self.adds(first)
+        _, turn = self.given(self.there(1), "Can you count the boxes?", chat=OTHER)
         self.agent.begin()
-        self.assertIn(f"Task {first} is another one than yours.", self.agent.texts[turn])
-        self.assertNotIn(f"Task {second} is another one than yours.", self.agent.texts[turn])
+        self.assertEqual(self.store.additions.waits_for(waits), first)
+        self.assertIn(f"{autopilot.QUOTE}Task {first}, asked by", self.agent.texts[turn])
+        self.assertNotIn(f"{autopilot.QUOTE}Task {waits}", self.agent.texts[turn])
 
 
 class Yes(AddsCase):

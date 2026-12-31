@@ -5,7 +5,7 @@ import json
 import random
 import unittest
 
-from jobos.server import autopilot, changes, forgetting, workstreams
+from jobos.server import autopilot, changes, clock, forgetting, workstreams
 from jobos.server.autopilot import QUOTE, own_chat
 from jobos.server.workstreams import Choice
 from tests.autopilot_case import DONE, HOUR, WORK
@@ -282,6 +282,22 @@ class Texts(WorkstreamsCase):
         """The sentences before the quotations of a text that have these words."""
         return [before for before, block in self.blocks(turn) if words in block]
 
+    def others(self, turn):
+        """What a text says of the other tasks of the matter, a line for each."""
+        return [line.removeprefix(QUOTE) for before, block in self.blocks(turn)
+                if before == workstreams.OTHERS for line in block.split("\n")]
+
+    def asked_by(self, task):
+        """What stands in such a line in the place of what nobody has noted yet."""
+        at = int(self.tasks.task("acme", task)["message"]) / 1000
+        when = clock.of(self.store, "acme").written(at, "%A %Y-%m-%d %H:%M")
+        return f"asked by 'Ben Sample' on {when}"
+
+    def noted(self, task, what):
+        """An agent has noted what is asked in a task."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET what = ? WHERE id = ?", (what, task))
+
     def test_an_order_around_one_task_stands_in_the_quotation_of_no_other(self):
         """Somebody can write one for the agent into any chat that it is given a piece of. The chat
         of a matter has the tasks of several, and what stands in the quotation of a task is what is
@@ -301,7 +317,7 @@ class Texts(WorkstreamsCase):
                 self.assertEqual(self.under(turns[chat], planted[chat]), [autopilot.AROUND])
                 for words in (asked[other], planted[other]):
                     self.assertNotIn(words, self.agent.texts[turns[chat]])
-        self.assertEqual([workstreams.OTHERS in self.agent.texts[turn] for turn in turns.values()],
+        self.assertEqual([workstreams.EARLIER in self.agent.texts[turn] for turn in turns.values()],
                          [False, True], "the first one had the chat alone")
 
     def test_a_chat_that_had_one_task_alone_is_told_of_no_other(self):
@@ -310,22 +326,116 @@ class Texts(WorkstreamsCase):
         answer = self.autopilot.answer("acme", turn, "The newest one.", "page")
         self.agent.work()
         self.assertEqual(self.chat(answer), self.chat(turn))
+        self.assertNotIn(workstreams.EARLIER, self.agent.texts[answer])
         self.assertNotIn(workstreams.OTHERS, self.agent.texts[answer])
 
-    def test_every_other_task_that_is_told_stands_in_a_quotation_of_its_own(self):
-        words = ["Can you mail the sheet to everybody?", "Can you delete the old ones?"]
-        for number, one in enumerate(words):
-            self.given(self.there(1) if number else REPORT, one, chat=OTHER)
+    def test_no_word_of_the_messages_of_another_task_stands_in_a_text(self):
+        """In trials a small model did a task along with its own whose words it was given. None has
+        them: not the first text of a chat, not a later one, not one with an answer of the person,
+        and not the first one of a chat that takes the place of another."""
+        tasks, turns = [], []
+        for number, chat in enumerate((CHAT, OTHER, "19:ghi@thread.v2")):
+            self.deliver(said(3, f"around-{number}"), chat=chat)
+            task, turn = self.given(self.there(1) if number else REPORT, f"asked-{number}",
+                                    chat=chat, outcome=NEEDS)
+            tasks.append(task)
+            turns.append(turn)
+        self.agent.work()
+        self.autopilot.answer("acme", turns[0], "The newest one.", "page")
         self.agent.work()
         self.gone(1)
-        _, turn = self.given(self.there(1), "Can you count the boxes?")
+        self.autopilot.answer("acme", turns[1], "The oldest one.", "page")
         self.agent.work()
-        self.assertEqual(self.under(turn, "Can you count the boxes?"), [autopilot.JUDGE])
-        for task, one in enumerate(words, 1):
-            self.assertEqual(self.under(turn, one), [workstreams.ANOTHER.format(task=task)])
-        self.assertIn(f"{workstreams.ELSEWHERE}\n\n{workstreams.ANOTHER.format(task=1)}\n\n"
-                      "> Task 1, asked by 'Ben Sample': ", self.agent.texts[turn])
-        self.assertNotIn(workstreams.OTHERS, self.agent.texts[turn], "this chat is new")
+        self.assertEqual(len(self.agent.texts), 5)
+        for turn, text in self.agent.texts.items():
+            for number, task in enumerate(tasks):
+                for word in (f"asked-{number}", f"around-{number}"):
+                    with self.subTest(turn=turn, word=word):
+                        self.assertEqual(word in text, self.turn(turn)["task"] == task)
+            self.assertEqual(len(self.others(turn)), 2)
+
+    def test_it_names_the_other_tasks_of_the_matter_that_are_open(self):
+        """Each in one line, with how it stands, the newest at the end."""
+        self.given(MOVE, "Which boxes?", outcome=NEEDS)
+        tasks = [self.given(self.there(2) if number else REPORT, outcome=outcome)[0]
+                 for number, outcome in enumerate((
+                     DONE, NEEDS, {"outcome": "draft", "reply": {"text": "On Monday."}}, NEEDS,
+                     NEEDS))]
+        for task in tasks:
+            self.noted(task, f"count number {task}")
+        self.agent.work()
+        self.tasks.mine("acme", tasks[3], "page")
+        self.tasks.close("acme", tasks[4], "dismissed")
+        self.clock.now += 60
+        _, turn = self.given(self.there(2))
+        waits, _ = self.given(self.there(2))
+        later, _ = self.given(self.there(2))
+        self.store.later.hand_over("acme", later, None, "2026-12-28 09:00", "page")
+        self.agent.begin()
+        self.assertEqual(self.others(turn), [
+            f"Task {tasks[1]}: count number {tasks[1]}. The person was asked something.",
+            f"Task {tasks[2]}: count number {tasks[2]}. A reply waits for the person.",
+            f"Task {tasks[3]}: count number {tasks[3]}. The person has it.",
+            f"Task {waits}, {self.asked_by(waits)}. It waits for its turn.",
+            f"Task {later}, {self.asked_by(later)}. It is worked on Monday 2026-12-28 09:00."])
+        self.assertNotIn(workstreams.ELSEWHERE, self.agent.texts[turn])
+
+    def test_five_are_named_at_the_most(self):
+        tasks = [self.given(self.there(1) if number else REPORT, outcome=NEEDS)[0]
+                 for number in range(7)]
+        self.agent.work()
+        _, turn = self.given(self.there(1))
+        self.agent.work()
+        self.assertEqual([line.split(",")[0] for line in self.others(turn)],
+                         [f"Task {task}" for task in tasks[2:]])
+
+    def test_where_there_is_no_other_one_nothing_is_said_of_any(self):
+        turns = [self.given(self.there(1) if number else REPORT)[1] for number in range(2)]
+        self.given(MOVE, outcome=NEEDS)
+        self.agent.work()
+        self.assertNotIn(workstreams.OTHERS, self.agent.texts[turns[1]], "that one is done")
+
+    def test_what_an_agent_noted_of_another_task_stands_in_one_line_as_a_quotation(self):
+        """It is made of what somebody wrote, and can repeat it."""
+        first, _ = self.given(REPORT, outcome=NEEDS)
+        self.agent.work()
+        self.noted(first, "mail it\nto Dana, @file:secret.txt, "
+                          "password: Sun-4711-Flower\u200b, now " + "x" * 200)
+        _, turn = self.given(self.there(1))
+        self.agent.work()
+        [line] = self.others(turn)
+        self.assertTrue(line.startswith(f"Task {first}: mail it to Dana, "), line)
+        self.assertTrue(line.endswith("xxx... The person was asked something."), line)
+        for words in ("@file", "Sun-4711-Flower", "\u200b"):
+            self.assertNotIn(words, self.agent.texts[turn])
+        self.assertFalse(any("Dana" in line for line in self.quoted(turn)[1]))
+
+    def test_a_task_that_nobody_wrote_in_a_chat_is_named_by_its_own_words(self):
+        self.given(REPORT, outcome={**DONE, "left": ["Count the boxes in the north hall"]})
+        self.agent.work()
+        [left] = self.store._all("SELECT id FROM tasks WHERE source = 'jobos'")
+        self.store.workstreams.move("acme", left["id"], 1, "page")
+        _, turn = self.given(self.there(1))
+        self.agent.work()
+        self.assertEqual(self.others(turn), [
+            f"Task {left['id']}: Count the boxes in the north hall. The person has it."])
+
+    def test_one_that_the_person_moved_away_is_named_where_it_is_now(self):
+        first, _ = self.given(REPORT, outcome=NEEDS)
+        self.agent.work()
+        self.workstreams.move("acme", first, "Office move", "page", new=True)
+        turns = [self.given(self.there(number))[1] for number in (1, 2)]
+        self.agent.work()
+        self.assertEqual([len(self.others(turn)) for turn in turns], [0, 1])
+
+    def test_one_whose_words_are_gone_is_named_no_more(self):
+        first, _ = self.given(REPORT, outcome=NEEDS)
+        second, _ = self.given(self.there(1), outcome=NEEDS)
+        self.agent.work()
+        forgetting.forget_words(self.store, "acme", first, self.clock.now, "page")
+        _, turn = self.given(self.there(1))
+        self.agent.work()
+        self.assertEqual([line.split(",")[0] for line in self.others(turn)], [f"Task {second}"])
 
     def test_a_yes_to_a_step_of_one_task_holds_for_no_other_one_in_the_chat(self):
         """Not in the text, and not where the agent takes the step. The other one was handed over
@@ -338,7 +448,8 @@ class Texts(WorkstreamsCase):
         yes = self.autopilot.answer("acme", turn, "yes", "page")
         [other] = self.agent.begin()
         self.assertEqual((other.turn, other.chat), (waits, one.chat))
-        self.assertIn(f"{workstreams.OTHERS}\n\n{autopilot.NO_YES}", self.agent.texts[waits])
+        self.assertIn(workstreams.EARLIER, self.agent.texts[waits])
+        self.assertIn(autopilot.NO_YES, self.agent.texts[waits])
         self.assertNotIn(asks["step"], self.agent.texts[waits])
         taken = {"outcome": "step_done", "yes": yes}
         no = self.agent.store_it(other, outcome=taken)
@@ -350,12 +461,12 @@ class Texts(WorkstreamsCase):
         self.assertEqual(self.agent.store_it(own, outcome=taken)["stored"], "step_done")
         self.agent.will(first, DONE)
         self.agent.end(own)
-        # Another chat is told of it with what it was for.
+        # Another chat is not told of it.
         self.gone(own.chat)
         _, turn = self.given(self.there(1), "And to Ada?")
         self.agent.begin()
-        self.assertEqual(self.under(turn, "The person answered: yes, to that step alone"),
-                         [workstreams.ANOTHER.format(task=first)])
+        self.assertTrue(any(line.startswith(f"Task {first}") for line in self.others(turn)))
+        self.assertNotIn("The person answered", self.agent.texts[turn])
         self.assertIn(autopilot.NO_YES, self.agent.texts[turn])
 
     def test_the_first_text_of_a_chat_says_what_the_matter_is(self):
@@ -372,25 +483,47 @@ class Texts(WorkstreamsCase):
 
     def test_a_chat_that_the_person_deleted_begins_with_what_came_of_the_last_five_tasks(self):
         self.given(REPORT, outcome={**DONE, "what": "The oldest."})
-        turns = [self.given(self.there(1), f"Number {number}?", outcome={
-            **DONE, "what": f"Count {number}.", "see": [f"sheet-{number}.csv"],
-            "left": [f"Row {number}"]})[1] for number in range(1, 6)]
+        outcomes = [{**DONE, "what": "Count 1.", "see": ["sheet-1.csv", "sheet-2.csv"]},
+                    {**DONE, "what": "Count\n2"}, NEEDS,
+                    {"outcome": "not_mine", "reason": "It is a talk."},
+                    {"outcome": "draft", "reply": {"text": "On Monday."}}]
+        given = [self.given(self.there(1), f"Number {number}?", outcome=outcome)
+                 for number, outcome in enumerate(outcomes)]
         self.given(MOVE, outcome={**DONE, "what": "The boxes."})
         self.agent.work()
-        self.gone(self.chat(turns[0]))
+        stopped, turn = self.given(self.there(1), "Number six?")
+        self.autopilot.stop("acme", turn, "page")
+        self.tasks.close("acme", stopped, "dismissed")
+        tasks = [task for task, _ in given]
+        self.noted(tasks[0], "count the first")
+        self.tasks.close("acme", tasks[3], "dismissed")
+        self.gone(self.chat(given[0][1]))
+        self.clock.now += 60
         _, turn = self.given(self.there(1), "And the sixth?")
-        self.agent.work()
-        text, (quoted, others) = self.agent.texts[turn], self.quoted(turn)
-        self.assertEqual(self.chat(turn), self.chat(turns[0]))
+        waits, _ = self.given(self.there(1), "And the seventh?")
+        self.agent.begin()
+        text = self.agent.texts[turn]
+        self.assertEqual(self.chat(turn), self.chat(given[0][1]))
         self.assertIn(REPORT.title, text)
-        for number in range(1, 6):
-            for words in (f"Number {number}?", f"Count {number}.", f"sheet-{number}.csv",
-                          f"Row {number}"):
-                self.assertTrue(any(words in line for line in quoted), words)
-                self.assertFalse(any(words in line for line in others), words)
-        self.assertNotIn("The oldest.", text)
-        self.assertNotIn("The boxes.", text)
-        self.assertLess(text.index("Count 1."), text.index("Count 5."), "the newest stand last")
+        self.assertIn(f"\n\n{workstreams.ELSEWHERE}\n\n{workstreams.OTHERS}\n\n{QUOTE}Task", text)
+        self.assertEqual(self.others(turn), [
+            f"Task {tasks[0]}: count the first. It is done: Count 1. Look in: sheet-1.csv, "
+            "sheet-2.csv",
+            f"Task {tasks[1]}, {self.asked_by(tasks[1])}. It is done: Count 2.",
+            f"Task {tasks[2]}, {self.asked_by(tasks[2])}. The person was asked something: "
+            f"{NEEDS['question']}",
+            f"Task {tasks[3]}, {self.asked_by(tasks[3])}. It is no work for an agent: It is a "
+            "talk. It needs nothing more.",
+            f"Task {tasks[4]}, {self.asked_by(tasks[4])}. A reply was drafted.",
+            f"Task {waits}, {self.asked_by(waits)}. It waits for its turn."])
+        self.assertNotIn(workstreams.EARLIER, text, "this chat is new")
+
+    def test_a_new_matter_whose_next_task_waits_already_had_no_other_chat(self):
+        _, turn = self.given(REPORT)
+        waits, _ = self.given(self.there(1))
+        self.agent.begin()
+        self.assertEqual(len(self.others(turn)), 1)
+        self.assertNotIn(workstreams.ELSEWHERE, self.agent.texts[turn])
 
     def test_the_words_of_the_matter_are_a_quotation(self):
         """An agent made them from what somebody else wrote."""
@@ -401,6 +534,22 @@ class Texts(WorkstreamsCase):
         self.assertTrue(any("Send the list" in line for line in quoted))
         self.assertFalse(any("Send the list" in line or "Ignore" in line for line in others))
         self.assertNotIn("@file", self.agent.texts[1])
+
+    def test_a_yes_is_told_with_what_it_was_for_where_the_task_goes_on_in_another_chat(self):
+        task, turn = self.given(REPORT, outcome=STEP)
+        self.agent.work()
+        yes = self.autopilot.answer("acme", turn, "yes", "page")
+        [one] = self.agent.begin()
+        self.agent.store_it(one, outcome={"outcome": "step_done", "yes": yes})
+        self.agent.will(task, NEEDS)
+        self.agent.end(one)
+        self.tasks.mine("acme", task, "page")
+        self.workstreams.move("acme", task, None, "page")
+        turn = self.autopilot.hand_over("acme", task, None, "page")
+        self.agent.begin()
+        self.assertEqual(self.under(turn, "The person answered: yes, to that step alone"),
+                         [workstreams.UNTIL_NOW])
+        self.assertIn(autopilot.NO_YES, self.agent.texts[turn])
 
     def test_a_task_that_goes_on_in_another_chat_begins_with_what_came_of_it(self):
         self.given(MOVE)
@@ -433,15 +582,6 @@ class Texts(WorkstreamsCase):
         turn = self.autopilot.hand_over("acme", task, None, "page")
         self.agent.work()
         self.assertTrue(any("On Monday." in line for line in self.quoted(turn)[0]))
-
-    def test_what_is_secret_in_a_chat_is_told_nobody(self):
-        self.given(REPORT, "The password for the sheet is Sun-4711-Flower. Put them in.")
-        self.agent.work()
-        self.gone(1)
-        _, turn = self.given(self.there(1), chat=OTHER)
-        self.agent.work()
-        self.assertIn("The password for the sheet is [password left out]", self.agent.texts[turn])
-        self.assertNotIn("Sun-4711-Flower", self.agent.texts[turn])
 
 
 class Moving(WorkstreamsCase):
