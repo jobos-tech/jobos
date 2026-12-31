@@ -510,7 +510,7 @@ class OlderRecords(Case):
         self.day(self.client, T0, "qLLL")       # it comes late
         self.watch.once()
         [now] = self.store.meetings("acme")
-        self.assertNotEqual(now["id"], then["id"])
+        self.assertEqual((now["id"], now["start"]), (then["id"], T0))
         self.assertTrue(self.goes(note, T0 + P, T0 + P + 10))
 
     def test_one_of_a_meeting_that_is_none_any_more_goes_where_it_began_in_the_stretch(self):
@@ -526,8 +526,8 @@ class OlderRecords(Case):
 
     def test_one_of_a_meeting_that_began_earlier_then_goes_by_the_sound_of_then(self):
         now, note = self.longer(4)
+        self.assertEqual((note["meeting"], now["start"]), (now["id"], T0 + 4 * P))
         self.assertTrue(self.goes(note, T0 + 6 * P, T0 + 6 * P + 10), "from the middle of both")
-        self.assertNotEqual(note["meeting"], now["id"])
 
     def test_one_of_a_meeting_that_ended_later_then_goes_by_the_sound_of_then(self):
         now, note = self.longer(8)

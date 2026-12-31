@@ -468,12 +468,11 @@ class WhereItStands(OfAMeeting):
         self.assertEqual(self.stands(), ("ready", None))
 
     def test_a_meeting_that_gets_another_beginning_has_the_words_that_are_there(self):
-        """It has a new identifier then."""
         self.ready()
         old = self.meeting()
         done, _ = self.judged((1, 6))
-        self.assertEqual(done["removed"], [old["id"]])
-        self.assertEqual((self.meeting()["id"], self.stands()), (done["added"][0], ("ready", None)))
+        self.assertEqual((done["changed"], done["removed"]), ([old["id"]], []))
+        self.assertEqual((self.meeting()["id"], self.stands()), (old["id"], ("ready", None)))
 
     def test_a_file_that_goes_can_leave_the_meeting_ready(self):
         """The one that goes was the last that waited."""

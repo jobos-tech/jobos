@@ -849,14 +849,15 @@ class Deletions:
                    noted: list[dict]) -> bool:
         """Whether the record of a meeting was written from sound that goes, where the meeting is
         no longer the one that it was written of. Sound that came late, or another judgment of
-        what silence holds, gives a meeting another beginning, and with it another identifier, or
-        another end. `gone` is the recordings of the sound that go, by their pairing, and `noted`
+        what silence holds, gives a meeting another beginning or another end, and makes one of two
+        or two of one. `gone` is the recordings of the sound that go, by their pairing, and `noted`
         the meetings that held one of them.
 
-        The identifier that the record names says when the meeting began. The record goes where
-        that was in what is removed or in one of those meetings, and where it was before, if its
-        `input` shows that the meeting reached so far. Where the sound was replaced since,
-        nothing shows that, and the record stays.
+        The identifier that the record names says when the meeting began at first, also of one whose
+        beginning has moved since (`Store.set_meetings`). The record goes where that was in what is
+        removed or in one of those meetings, and where it was before, if its `input` shows that the
+        meeting reached so far. Where the sound was replaced since, nothing shows that, and the
+        record stays.
         """
         began, whose = self.store.meeting_began(note["meeting"])
         for client, rows in gone.items():

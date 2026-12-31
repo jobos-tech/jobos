@@ -975,8 +975,8 @@ class WithThePass(MakerCase):
         self.assertEqual(after, self.store.meeting("acme", identifier)["sound"])
 
     def test_a_meeting_extended_at_its_start_while_a_file_of_it_is_heard(self):
-        """The meeting gets another start and with it another identifier. What the child
-        hears is a file of it all the same."""
+        """The meeting gets another start. What the child hears is a file of it all the
+        same."""
         for period in range(12):
             if period != 4:
                 self.segment(period, far=600_000 if period in (5, 6) else 45_000)
@@ -989,18 +989,16 @@ class WithThePass(MakerCase):
         self.now += 3600
         self.segment(4, far=600_000)
         done = self.watch.once()
-        [new] = done["added"]
-        self.assertEqual(done["removed"], [old])
+        self.assertEqual((done["added"], done["changed"], done["removed"]), ([], [old], []))
         self.maker.tend()
         self.assertIs(self.maker.child, child)
-        self.assertEqual((child.returncode, self.state_of(new)), (None, "running"))
+        self.assertEqual((child.returncode, self.state_of(old)), (None, "running"))
         self.mode("pieces")
-        self.until(lambda: self.state_of(new) == "ready")
-        meeting, document = self.store.meeting("acme", new), self.document(new)
+        self.until(lambda: self.state_of(old) == "ready")
+        meeting, document = self.store.meeting("acme", old), self.document(old)
         self.assertEqual((document["meeting"]["id"], document["meeting"]["start"],
-                          document["input"]), (new, T0 + 3 * P, meeting["sound"]))
-        self.assertIsNone(self.document(old), "nothing is kept under the meeting that is gone")
-        self.assertEqual([m["id"] for m in self.store.meetings("acme")], [new])
+                          document["input"]), (old, T0 + 3 * P, meeting["sound"]))
+        self.assertEqual([m["id"] for m in self.store.meetings("acme")], [old])
 
     def test_two_meetings_joined_while_the_transcript_of_one_is_made(self):
         for period in range(12):

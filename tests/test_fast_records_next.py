@@ -513,8 +513,7 @@ class TheSecondMessage(Handed):
 
 class TheStretchOfTime(Handed):
     """What is found in the sound of a computer can change with a recording that comes late, and
-    where another size is taken for silence. A meeting can begin earlier then, and has another
-    identifier."""
+    where another size is taken for silence. A meeting can begin earlier then."""
 
     def turns_out(self, kind, *periods):
         """These periods turn out to have sound, or to have none."""
@@ -525,35 +524,42 @@ class TheStretchOfTime(Handed):
                                   {"far": SIZES[kind], "near": SIZES["q"], "seconds": 300.0})
         self.watch.once()
 
-    def begins_earlier(self):
-        """The first period of the meeting turns out to have sound. Its new identifier."""
+    def begins_earlier(self, *turns):
+        """The first period of the meeting turns out to have sound, and it begins with the one
+        before, in which these words were said."""
         before = self.meeting()["id"]
         self.turns_out("L", 3)
         self.files = self.store.segments("acme", BEGAN - P, BEGAN + 6 * P)
-        self.quiet(0)
+        self.say(0, *turns)
         self.assertEqual(self.stands()[0], "ready")
-        self.assertNotEqual(self.meeting()["id"], before)
-        return self.meeting()["id"]
+        self.assertEqual((self.meeting()["id"], self.meeting()["start"]), (before, BEGAN - P))
 
-    def test_what_was_told_is_not_told_again_under_another_identifier(self):
+    def test_what_was_told_is_not_told_again_for_another_beginning(self):
         self.given()
         self.record(self.wording())
         self.begins_earlier()
-        self.assertEqual(self.ask("GET", MEETINGS, TOKEN)[1]["meetings"][0]["record"], "none")
+        self.assertEqual(self.ask("GET", MEETINGS, TOKEN)[1]["meetings"][0]["record"], "current")
         self.assertIsNone(self.given())
         self.say(5, said(100))
         self.assertEqual(self.next()["again"], LAST)
 
-    def test_a_handout_whose_meeting_has_another_identifier_was_no_message(self):
+    def test_a_handout_whose_words_are_not_the_first_any_more_was_no_message(self):
         """Its record is refused, and the meeting as it is now is handed out at once."""
-        before, read = self.given(), self.wording()
-        now = self.begins_earlier()
+        meeting, read = self.given(), self.wording()
+        self.begins_earlier(turn(1, 5, "Good morning."))
         self.assertEqual(self.rows("how", "began", "ended"), [("gone", None, self.now)])
-        self.record(read, 404, meeting=before)
+        self.record(read, 409)
         answer = self.next()
-        self.assertEqual((answer["meeting"]["id"], answer["again"]), (now, None))
+        self.assertEqual((answer["meeting"]["id"], answer["again"]), (meeting, None))
         self.assertEqual(self.rows("meeting", "how", "tries"),
-                         [(before, "gone", 1), (now, None, 1)])
+                         [(meeting, "gone", 1), (meeting, None, 1)])
+
+    def test_where_nobody_spoke_before_these_words_the_record_of_them_is_taken(self):
+        read = self.given() and self.wording()
+        self.begins_earlier()
+        self.record(read)
+        self.assertEqual(self.ask("GET", MEETINGS, TOKEN)[1]["meetings"][0]["record"], "current")
+        self.assertIsNone(self.given())
 
     def test_a_handout_between_two_tries_ends_with_its_meeting_as_well(self):
         self.given()

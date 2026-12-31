@@ -680,12 +680,13 @@ class Lacks(Call):
 
     @classmethod
     def joined(cls):
-        """A recording from before the call comes late, and the call begins with it. By that it is
-        another meeting for the records."""
+        """The call begins with a recording from before it, and is another meeting for the records.
+        They are asked as by a deletion, for which one with another beginning is another one."""
         cls.file(-1)
         cls.say(-1, [])         # the last one that arrived
         [cls.meeting] = cls.store.set_meetings("acme", cls.who["laptop"], BEGAN - P, [
-            {"start": BEGAN - P, "end": BEGAN + 4 * P, "sound": "1" * 64, "open": True}])["added"]
+            {"start": BEGAN - P, "end": BEGAN + 4 * P, "sound": "1" * 64, "open": True}],
+            until=BEGAN + P)["added"]
 
     @classmethod
     def anew(cls):

@@ -17,6 +17,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection
@@ -435,6 +436,19 @@ table is written out in the step, because the one in `_TABLES` has the column al
 
 SCHEMA = max(_STEPS)
 """The newest schema, which is the one that the last step leads to."""
+
+
+def _moved(known: dict[int, sqlite3.Row], found: list[dict]) -> dict[int, int]:
+    """Which meetings only begin at another time now, as when a recording came late or silence is
+    judged in another way: where each begins, and where it began before. `known` are those of the
+    records by their beginning. One is the same where it is found no longer, another one was not
+    there before, their times overlap, and neither overlaps a second such meeting."""
+    begins = {meeting["start"] for meeting in found}
+    pairs = [(was, meeting["start"]) for was, row in known.items() if was not in begins
+             for meeting in found if meeting["start"] not in known
+             and was < meeting["end"] and meeting["start"] < row["end"]]
+    old, new = (Counter(starts) for starts in zip(*pairs)) if pairs else ({}, {})
+    return {start: was for was, start in pairs if old[was] == new[start] == 1}
 
 
 class StoreError(Exception):
@@ -1147,6 +1161,11 @@ class Store:
         its transcript waits: whoever calls this has what is kept of the old one removed, and then
         where it stands worked out (`hearing.Heard.work_out`). One that begins where none is
         recorded is added, and stands where its files do. One that is no longer found is removed.
+        One of these that is in the place of the other is the same meeting, whose beginning has
+        moved (`_moved`). It is changed and keeps its identifier, by which its record, its
+        transcript and whatever somebody wrote of it name it. A record that got the new one instead
+        would outlive its words: a deletion reads out of the identifier since when the sound went
+        that a record was written from (`deletion.Deletions._was_heard`).
         Returns the identifiers `added`, `changed` and `removed`.
 
         The mark of an open meeting is set and taken off by itself. That is no change of the
@@ -1159,7 +1178,9 @@ class Store:
 
         With `until`, only the meetings that begin before that moment are brought in line, and
         `found` holds no others. No measurement counts as taken into account then that did not
-        before, because those of other times were not looked at.
+        before, because those of other times were not looked at. A deletion asks so, and what is
+        left of a meeting that has lost its beginning is another one: a record that the owner keeps
+        of the first is not to be written anew from the rest.
         """
         done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
         now = self.clock()
@@ -1167,11 +1188,14 @@ class Store:
             known = {row["start"]: row for row in db.execute(
                 'SELECT * FROM meetings WHERE client = ? AND "end" >= ? '
                 "AND (? IS NULL OR start < ?)", (client, since, until, until))}
+            moved = _moved(known, found) if until is None else {}
             for meeting in found:
                 going = bool(meeting.get("open"))
                 row = known.pop(meeting["start"], None) or db.execute(
                     "SELECT * FROM meetings WHERE client = ? AND start = ?",
                     (client, meeting["start"])).fetchone()
+                if row is None and meeting["start"] in moved:
+                    row = known.pop(moved[meeting["start"]])
                 if row is None:
                     identifier = self._meeting_id(db, job, client, meeting["start"])
                     db.execute(
@@ -1182,14 +1206,15 @@ class Store:
                     self.heard.restate(db, client, meeting["start"], meeting["end"])
                     done["added"].append(identifier)
                     continue
-                if (row["end"], row["sound"]) != (meeting["end"], meeting["sound"]):
+                is_now = meeting["start"], meeting["end"], meeting["sound"]
+                if (row["start"], row["end"], row["sound"]) != is_now:
                     db.execute(
-                        'UPDATE meetings SET "end" = ?, sound = ?, state = \'waiting\', '
+                        'UPDATE meetings SET start = ?, "end" = ?, sound = ?, state = \'waiting\', '
                         "reason = NULL, changed_at = ? WHERE job = ? AND id = ?",
-                        (meeting["end"], meeting["sound"], now, row["job"], row["id"]))
-                    if meeting["end"] < row["end"]:
-                        self.records.gone(db, row["job"], row["id"],
-                                          {**dict(row), "end": meeting["end"]})
+                        (*is_now, now, row["job"], row["id"]))
+                    if meeting["end"] < row["end"] or meeting["start"] != row["start"]:
+                        self.records.gone(db, row["job"], row["id"], {
+                            **dict(row), "start": meeting["start"], "end": meeting["end"]})
                     done["changed"].append(row["id"])
                 if row["open"] != going:
                     db.execute("UPDATE meetings SET open = ?, over_at = ? WHERE job = ? AND id = ?",
@@ -1209,8 +1234,8 @@ class Store:
 
     @staticmethod
     def _meeting_id(db: sqlite3.Connection, job: str, client: str, start: int) -> str:
-        """A meeting's identifier: the minute it begins, in UTC, and as much of its client's
-        identifier as tells it from another computer's meeting of the same minute."""
+        """A meeting's identifier: the minute it begins as it is found for the first time, in UTC,
+        and as much of its client's identifier as tells it from another meeting of that minute."""
         stamp = time.strftime("%Y%m%dT%H%M", time.gmtime(start))
         digits = client.removeprefix("c_")
         for length in range(4, len(digits) + 1, 2):
@@ -1223,7 +1248,8 @@ class Store:
     @staticmethod
     def meeting_began(identifier: str) -> tuple[int, str]:
         """What the identifier of a meeting says of it, also of one that is no longer there: the
-        minute in which it began, and how the identifier of its client begins."""
+        minute in which it began when it was found for the first time, and how the identifier of its
+        client begins."""
         stamp, _, digits = identifier.partition("-")
         return calendar.timegm(time.strptime(stamp, "%Y%m%dT%H%M")), f"c_{digits}"
 

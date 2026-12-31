@@ -359,7 +359,7 @@ class OfAMeetingThatIsOver(Hearing):
                          ["waiting", "running"])
 
     def test_a_child_whose_meeting_gets_another_beginning_goes_on(self):
-        """The meeting has another identifier then, and nobody has asked for that one anew."""
+        """It is the same meeting, for which somebody has asked anew."""
         self.store.heard.anew("acme", self.meeting()["id"])
         self.maker.tend()
         old = self.meeting()["id"]
@@ -368,7 +368,7 @@ class OfAMeetingThatIsOver(Hearing):
                               self.file(3)["sha256"],
                               {"far": 900_000, "near": 60_000, "seconds": 300.0})
         done = self.watch.once()
-        self.assertEqual((done["removed"], len(done["added"])), ([old], 1))
+        self.assertEqual((done["added"], done["changed"], done["removed"]), ([], [old], []))
         self.maker.tend()
         self.assertIsNone(self.children[0].returncode)
         self.says("yes")

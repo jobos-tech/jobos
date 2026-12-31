@@ -2564,7 +2564,8 @@ seconds or more apart in such a period can still be listed as a meeting.
 A meeting is known by its start. Its identifier is the minute it begins, in UTC, and the first
 digits of its client's identifier, as in `20260314T1015-4998`. The pass brings the meetings in the
 index in line with what it finds, and what it finds can change: a segment that arrives late, from
-a computer that was offline, extends a meeting or joins it with the next.
+a computer that was offline, extends a meeting or joins it with the next. A meeting whose beginning
+moves keeps its identifier, which then names a minute in which it no longer begins.
 
 A meeting that is marked as open may still be going on. It is given only to those who ask with
 `open=1`, because a program that does not know of such meetings would take what there is of one for

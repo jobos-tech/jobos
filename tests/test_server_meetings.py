@@ -430,8 +430,9 @@ class Passing(PassCase):
         done = self.watch.once()
         [earlier] = self.store.meetings("acme")
         self.assertEqual(self.spans(), [(3, 8)])
-        self.assertEqual(earlier["id"], "20260314T1030-" + self.one.id[2:6])
-        self.assertEqual((done["added"], done["removed"]), ([earlier["id"]], [meeting["id"]]))
+        self.assertEqual(earlier["id"], meeting["id"], "it is the same meeting")
+        self.assertEqual((done["added"], done["changed"], done["removed"]),
+                         ([], [meeting["id"]], []))
 
     def test_a_late_segment_after_a_pause_extends_the_meeting_before_it(self):
         """The file of a period is named a few seconds after the period began."""

@@ -62,31 +62,29 @@ class Listed(Going):
 
 
 class BeginsAPeriodEarlier(Listed):
-    def test_a_period_that_joins_before_a_meeting_gives_it_a_new_identifier(self):
-        """The row of the old one goes with its transcript, and the new one has the mark for as long
-        as the meeting goes on."""
+    def test_a_period_that_joins_before_a_meeting_leaves_it_its_identifier(self):
+        """Its transcript goes, because there is more of it now, and it has the mark for as long as
+        it goes on."""
         self.sound(p9=LOUD)
         [old] = self.at(10, 13)["added"]
         self.sound(p8=LOUD)
         done = self.at(10, 73)
-        [new] = self.identifiers()
-        self.assertNotEqual(new, old)
-        self.assertEqual((done["added"], done["changed"], done["removed"]), ([new], [], [old]))
-        self.assertEqual(self.stands(), [(7, 11, True)])
+        self.assertEqual((done["added"], done["changed"], done["removed"]), ([], [old], []))
+        self.assertEqual((self.identifiers(), self.stands()), ([old], [(7, 11, True)]))
         self.maker.forget.assert_called_once_with("acme", old)
         self.at(12, 120)
-        self.assertEqual((self.identifiers(), self.stands()), ([new], [(7, 11, False)]))
+        self.assertEqual((self.identifiers(), self.stands()), ([old], [(7, 11, False)]))
 
-    def test_the_record_of_a_meeting_that_was_over_stays_under_the_old_identifier(self):
+    def test_the_record_of_a_meeting_that_was_over_stays_with_it_and_is_older(self):
         self.sound(p9=LOUD)
         [old] = self.at(20)["added"]
         note = self.recorded(old)
         self.sound(p8=LOUD)
-        [new] = self.at(20, 60)["added"]
+        self.assertEqual(self.at(20, 60)["changed"], [old])
         [meeting] = self.every()
         self.assertEqual((meeting["id"], meeting["state"], meeting["open"], meeting["over_at"]),
-                         (new, "waiting", 0, None))
-        self.assertEqual(self.records(), ["none"])
+                         (old, "waiting", 0, None))
+        self.assertEqual(self.records(), ["older"])
         self.is_readable(note)
 
 
