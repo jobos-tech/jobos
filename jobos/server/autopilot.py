@@ -33,8 +33,8 @@ it, by taking it or by an edit of its message, stops the turn with that (`Autopi
 
 The text of a turn (`Autopilot.text`) is what the agent works by. It has the person's instructions
 as theirs, and what other people wrote as a quotation, each line of it behind `QUOTE`, however the
-words try to end it. The rules stand in every text, because nothing tells such a chat from another
-one in the same folder.
+words try to end it. No word of it has Hermes put a file into it (`marks.inert`). The rules stand in
+every text, because nothing tells such a chat from another one in the same folder.
 
 A yes of the person to one step that reaches others is the answer to a question that asked for it.
 It is kept with the turn that brings the answer, and is good for that step alone and once
@@ -60,6 +60,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
+from jobos.hermes_plugin import marks
 from jobos.server import changes, clock, tasks
 from jobos.server.refused import Refused
 
@@ -740,7 +741,7 @@ class Autopilot:
             parts += [ADDED, row["words"]]
         parts += [JUDGE, _quoted(given), *(_yes(one, row["id"], by) for one in yeses), RULES,
                   ENDS.format(turn=row["id"])]
-        return "\n\n".join(parts)
+        return marks.inert("\n\n".join(parts))
 
     def again(self, turn: int) -> str:
         """The short text of the second go at a turn whose agent stored nothing."""
@@ -976,7 +977,8 @@ def _one_line(value: Any) -> str:
 
 def _quoted(given: dict) -> str:
     """What other people wrote around a task, each line behind `QUOTE`. Names and titles are theirs
-    as well, and stand on one line each."""
+    as well, and stand on one line each. Signs that nobody sees are left out: whole sentences can be
+    spelled with them, and the person who handed the task over has not read those."""
     lines = []
     for one in given["tasks"]:
         whose = f"which the person promised ({_one_line(one['promised'])})" if "promised" in one \
@@ -992,7 +994,7 @@ def _quoted(given: dict) -> str:
         for one in said:
             who = "The person" if one["own"] else _one_line(one.get("author")) or "Somebody"
             lines += ["", f"{who}, {one['at']}:", *_lines(one.get("text")), *_beside(one)]
-    return "\n".join(QUOTE + line for line in lines)
+    return "\n".join(QUOTE + marks.UNSEEN.sub("", line) for line in lines)
 
 
 def _lines(text: Any) -> list[str]:
