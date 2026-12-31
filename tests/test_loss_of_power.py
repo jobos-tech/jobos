@@ -333,6 +333,12 @@ class AtTheEnd(Passes):
         self.assertEqual(self.on_the_disk(), [True] * 4)
         self.assertEqual([line for line in self.said() if "the disk is busy" in line], [])
 
+    def test_it_waits_for_the_last_one_as_well(self):
+        """The one before it was through when the encoders wrote the end of their files."""
+        self.record(lambda: self.goes_on(5), lambda: self.made.writing_out.join(),
+                    lambda: self.goes_on(1))
+        self.assertEqual(self.on_the_disk(), [True] * 2)
+
     def test_the_uploader_does_not_take_a_file_for_safe_before_it_is(self):
         """The recorder's own write-out is under way all the time here, and the films that it has
         closed meanwhile are sent."""
