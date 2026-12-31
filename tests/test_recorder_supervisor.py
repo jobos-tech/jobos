@@ -158,7 +158,7 @@ class Case(unittest.TestCase):
         # stays a name, unless a test says where the program was found.
         self.enterContext(mock.patch.object(S.programs, "find", return_value=None))
         # Nor is the ffmpeg of this computer asked for its version (`TheWordForTheRate`).
-        self.enterContext(mock.patch.object(S, "as_they_come", return_value=("-fps_mode", "vfr")))
+        self.enterContext(mock.patch.object(S.shared, "version_of", return_value=(59, 39)))
 
     def defaults(self):
         with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
@@ -831,7 +831,8 @@ class Commands(Case):
             base + ("-copyts -f pulse -use_wallclock_as_timestamps 1 -i far.monitor "
                     "-f pulse -use_wallclock_as_timestamps 1 -i mic -avoid_negative_ts make_zero "
                     "-map 0:a -map 1:a -c:a libopus -b:a 40k -application audio -ac 1 "
-                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near").split()
+                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near "
+                    "-thread_queue_size 6000").split()
             + out + ["a.mkv"])
 
     def test_names_and_period_are_the_rings(self):
@@ -1328,7 +1329,8 @@ class CaptureSeam(Case):
             audio.audio_command("a.mkv"),
             base + ("-f s16le -ar 48000 -ac 2 -i - -map [far] -map [near] "
                     "-c:a libopus -b:a 40k -application audio -ac 1 "
-                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near").split()
+                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near "
+                    "-thread_queue_size 6000").split()
             + out + ["a.mkv"])
         self.assertEqual((video.feeder_command(), audio.feeder_command()),
                          (["feeder", "video"], ["feeder", "audio"]))
@@ -1362,7 +1364,7 @@ class CaptureSeam(Case):
         made.capture.lasting = ("audio",)
         self.assertEqual((video.cut_by_ffmpeg(), audio.cut_by_ffmpeg()), (False, True))
         command = audio.audio_command("ignored.mkv")
-        encoded = command.index("title=near") + 1
+        encoded = command.index("-thread_queue_size") + 2
         self.assertEqual(
             command[encoded:],
             ["-f", "segment", "-segment_time", "300", "-segment_atclocktime", "1",

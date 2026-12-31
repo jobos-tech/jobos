@@ -101,8 +101,8 @@ class WhatAWriterReports(unittest.TestCase):
         self.enterContext(mock.patch.object(supervisor, "now", lambda: self.now))
         self.enterContext(mock.patch.object(supervisor, "display_size", lambda *of: "1280x720"))
         self.enterContext(mock.patch.object(supervisor.subprocess, "Popen", self.program))
-        self.enterContext(mock.patch.object(supervisor, "as_they_come",
-                                            return_value=("-fps_mode", "vfr")))
+        self.enterContext(mock.patch.object(supervisor.shared, "version_of",
+                                            return_value=(59, 39)))
         cfg = dict(supervisor.defaults(), root=self.root, display=":0", far_source="far",
                    near_source="near", ffmpeg="ffmpeg", video_encoder="libx264")
         log = open(os.path.join(self.root, "log"), "w", encoding="utf-8")

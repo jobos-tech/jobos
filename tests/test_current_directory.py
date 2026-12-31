@@ -248,6 +248,7 @@ class WhatAFeederIsGiven(AmongNamesakes):
         cfg = {**supervisor.defaults(), "root": str(self.tmp)}
         for name in ("video", "audio"):
             with self.subTest(name), \
+                    mock.patch.object(supervisor.shared, "version_of", return_value=(59, 39)), \
                     mock.patch.object(supervisor.subprocess, "Popen") as started:
                 writer = supervisor.Writer(name, name[0], cfg, subprocess.DEVNULL)
                 writer.capture = capture

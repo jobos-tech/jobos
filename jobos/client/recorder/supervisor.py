@@ -152,6 +152,19 @@ before it is shown. By itself ffmpeg would move the whole film until no time of 
 negative, which is by two pictures: 0.2 seconds at ten pictures a second, and two seconds on a
 screen that stands still."""
 
+WAITING_PACKETS = 6000
+"""How many packets of the sound its ffmpeg keeps in memory while the disk takes none of them: a
+minute of both sides, each of which has one every 20 ms.
+
+A disk to which other programs write can stand still for ten seconds and more. ffmpeg writes the
+file in a thread of its own, but by itself it lets eight packets wait for that thread, and reads no
+sound once they are there. Where it reads the sound server itself, as on Linux, the server keeps
+what comes meanwhile. ffmpeg would get all of that in one go when the disk goes on, and give each
+piece the time at which it reads it, so that some seconds of the sound would stand at one moment.
+After more than `shared.SLEPT_SECONDS` the filters would take the leap for a sleep of the computer
+and end the sound (`linux.ENDS_AT_A_LEAP`), and what had waited would be in no file. A feeder would
+wait at its pipe, and its devices keep the sound for a second or two."""
+
 CUT_BEHIND_SECONDS = 0.05
 """How long after a period's boundary ffmpeg begins the next file, where it cuts the files
 itself.
@@ -644,6 +657,10 @@ def remove_left_status(cfg: dict) -> None:
             files.remove(os.path.join(default, "status.json"))
 
 
+RELEASE_5_1 = 57, 28
+"""The version of `libavutil` in ffmpeg 5.1 (`shared.version_of`)."""
+
+
 def as_they_come(ffmpeg: str) -> tuple[str, str]:
     """The words by which this ffmpeg writes each picture once, with the time that it has.
 
@@ -653,7 +670,16 @@ def as_they_come(ffmpeg: str) -> tuple[str, str]:
     one, and distributions with an older one are in use. One that does not say its version is taken
     for a newer one."""
     version = shared.version_of(ffmpeg)
-    return "-vsync" if version and version < (57, 28) else "-fps_mode", "vfr"
+    return "-vsync" if version and version < RELEASE_5_1 else "-fps_mode", "vfr"
+
+
+def lets_sound_wait(ffmpeg: str) -> tuple[str, ...]:
+    """The words by which this ffmpeg lets the sound wait for the disk (`WAITING_PACKETS`), for its
+    output. An older one than 5.1 knows them for an input alone, does not start with them here, and
+    goes without. One that does not say its version is taken for a newer one."""
+    version = shared.version_of(ffmpeg)
+    return () if version and version < RELEASE_5_1 else (
+        "-thread_queue_size", str(WAITING_PACKETS))
 
 
 def vaapi_usable(cfg: dict, recorded: Callable[[], str] = lambda: "") -> bool:
@@ -1063,12 +1089,14 @@ class Writer:
 
     def over(self) -> None:
         """This writer has ended by itself, or one half of its pair has: note how, and end what is
-        left of it."""
+        left of it. A capture module whose programs end for a reason of JobOS's own tells it in
+        `why_over`."""
         ended = [f"{what} with status {process.poll()}"
                  for what, process in (("the feeder", self.feeder), ("ffmpeg", self.proc))
                  if process and process.poll() is not None]
         self._note_exit()
-        self.stop(f"by itself, {' and '.join(ended)}")
+        why = getattr(self.capture, "why_over", lambda _writer: "")(self)
+        self.stop(why or f"by itself, {' and '.join(ended)}")
 
     def _note_exit(self) -> None:
         """A writer ended by itself. Tell the capture module how its feeder ended, and count
@@ -1181,7 +1209,8 @@ class Writer:
         return self._ffmpeg() + inputs + [
             "-map", far, "-map", near,
             "-c:a", "libopus", "-b:a", cfg["audio_bitrate"], "-application", "audio", "-ac", "1",
-            "-metadata:s:a:0", "title=far", "-metadata:s:a:1", "title=near", *out]
+            "-metadata:s:a:0", "title=far", "-metadata:s:a:1", "title=near",
+            *lets_sound_wait(cfg["ffmpeg"]), *out]
 
     def _env(self) -> dict:
         """The environment of this writer's processes."""

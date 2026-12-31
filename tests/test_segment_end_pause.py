@@ -72,7 +72,7 @@ class Recorded(support.Computer):
                 (S, "time", clock), (S, "now", self.clock.time), (S, "WINDOWS", False),
                 (S, "process_start", lambda pid: "a start"),
                 (S.programs, "find", lambda name: None), (S.subprocess, "Popen", self.launch),
-                (S, "as_they_come", lambda ffmpeg: ("-fps_mode", "vfr")),
+                (S.shared, "version_of", lambda ffmpeg: (59, 39)),
                 (S, "capture_module", lambda: SimpleNamespace(Capture=recorders.FakeCapture)),
                 (leave_out_cli, "in_the_status", lambda *_asked: []),
                 (autostart, "runs", lambda role: role == "client"),

@@ -82,7 +82,8 @@ from typing import NamedTuple
 from jobos import files, paths, ring
 from jobos.client import pairing
 from jobos.client.recorder import (calls, calls_linux, counted, devices_linux, front, front_gnome,
-                                   front_x11, helper, helper_environment, monitors, screens, shared)
+                                   front_x11, helper, helper_environment, listening, monitors,
+                                   screens, shared)
 from jobos.client.recorder.permissions import Permissions
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -958,6 +959,22 @@ class Capture:
         elif code != NEW_FILE:
             return
         self._renew_share()
+
+    def why_over(self, writer) -> str:
+        """Why the program of this writer has ended, where that was JobOS's doing, "" otherwise.
+
+        The filters of the sound end it at a leap of its clock (`ENDS_AT_A_LEAP`), which is a good
+        end for ffmpeg like any other. It comes with the first piece behind the leap, and ffmpeg
+        writes the length of the file into it at once. So the leap is what lies between the end by
+        that length and the last write. A file is named by a whole second, so up to one more is
+        counted with it."""
+        if writer is not self.audio or writer.proc.poll() != 0:
+            return ""
+        newest = {file.track: file for file in ring.list_segments(self.cfg["root"])}.get(ring.AUDIO)
+        lasts = newest and listening.length(os.path.join(self.cfg["root"], newest.name))
+        leapt = 0 if lasts is None else newest.mtime - newest.start - lasts
+        return (f"JobOS ended it, because the clock of the sound had leapt by {int(leapt)} s"
+                if leapt > shared.SLEPT_SECONDS else "")
 
     def _renew_share(self) -> None:
         """Have the holder stay and replace its session: the next reader of the present one would
