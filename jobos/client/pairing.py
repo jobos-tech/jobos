@@ -13,6 +13,7 @@ found, and is never sent under this one (`recorded_since`).
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import math
 import os
@@ -157,8 +158,15 @@ def pause(flag: Path, until: float | None = None) -> None:
     until that moment. `flag` is `paused_flag`, which the recorder has from its settings.
 
     What it held before does not count any more. So a pause that `pause_for` made is the person's
-    from now on, and does not end with the work that it was made for."""
-    files.write_atomic(flag, "" if until is None else _for_a_time(until, time.time()))
+    from now on, and does not end with the work that it was made for.
+
+    The recorder follows it as soon as the flag is there. That a loss of power does not end the
+    pause is seen to after that, because a busy disk can take many seconds for it. What such a loss
+    leaves of the flag in between reads as a pause as well."""
+    files.write_atomic(flag, "" if until is None else _for_a_time(until, time.time()),
+                       lasting=False)
+    with contextlib.suppress(FileNotFoundError):        # it was ended in that moment
+        files.patiently(files.write_out, flag, True)
 
 
 def pause_for(dirs: paths.Dirs, whose: str) -> bool:

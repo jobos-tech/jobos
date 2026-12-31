@@ -330,6 +330,56 @@ class ForWhomTheStatusIs(shared.Case):
         self.assertTrue(run.closed_for_a_pause(self.dirs))
 
 
+class ThePause(shared.Case):
+    """The recorder sees it as soon as its flag is there. A busy disk can take many seconds for the
+    flag, and whoever pauses does not want to be recorded meanwhile."""
+
+    def setUp(self):
+        super().setUp()
+        self.flag, self.synced = Path(self.tmp, "paused"), []
+        sync = os.fsync
+
+        def syncs(handle):
+            there = self.flag.exists() and os.path.samestat(os.fstat(handle), self.flag.stat())
+            self.synced.append(there and self.flag.read_text(encoding="utf-8"))
+            sync(handle)
+
+        self.enterContext(mock.patch.object(files, "fcntl", None))      # no Mac here
+        self.enterContext(mock.patch.object(os, "fsync", syncs))
+
+    def test_it_counts_before_the_disk_has_it_and_outlasts_a_loss_of_power_after_that(self):
+        pairing.pause(self.flag)
+        self.assertEqual(self.synced, [""])
+        self.assertEqual(pairing.whose(self.flag), "")
+
+    def test_so_does_one_with_an_end(self):
+        pairing.pause(self.flag, time.time() + 600)
+        self.assertEqual(self.synced, [self.flag.read_text(encoding="utf-8")])
+        self.assertAlmostEqual(pairing.paused_until(self.flag), time.time() + 600, delta=5)
+
+    def test_one_that_is_ended_in_that_moment_is_over(self):
+        def ended(path, _through=False):
+            os.unlink(path)
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+
+        with mock.patch.object(files, "write_out", ended):
+            pairing.pause(self.flag)
+        self.assertFalse(self.flag.exists())
+
+    def test_what_a_loss_of_power_leaves_of_it_in_between_is_a_pause(self):
+        for torn in (b"", b"until 17", b"\0" * 32):
+            self.flag.write_bytes(torn)
+            self.assertIsNotNone(pairing.whose(self.flag), torn)
+
+    def test_the_pause_of_a_deletion_has_its_name_before_it_counts(self):
+        """Without the name it would read as the person's, and nobody would end it."""
+        dirs = paths.prepare(paths.dirs({"JOBOS_HOME": self.home}))
+        self.flag = pairing.paused_flag(dirs)
+        self.assertTrue(pairing.pause_for(dirs, "a deletion"))
+        self.assertEqual(self.synced, [False])
+        self.assertEqual(pairing.whose(self.flag), "a deletion")
+
+
 class WhenTheRingIsBack(away.OnAVolume):
     def test_the_status_in_the_default_ring_is_gone_however_late_the_disk_has_it(self):
         made = self.recorder()
