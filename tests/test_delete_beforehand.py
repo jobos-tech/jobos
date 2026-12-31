@@ -18,7 +18,8 @@ from tests.test_care_records_commands import CommandCase, Keyboard, at
 FIRST, LAST = T0 + 8 * P, T0 + 10 * P
 NUMBERS = {"number", "removed", "recordings", "bytes", "meetings", "notes", "statements",
            "downloads", "work", "replies", "unfinished"}
-MORE = {"windows", "promises", "tasks", "with_words"}   # of which only the question is told a 0
+MORE = {"windows", "promises", "tasks", "with_words", "calendars"}
+"""Of which only the question is told a 0."""
 
 
 class Case(CommandCase):

@@ -438,6 +438,9 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     elif log:
         said.append("What this computer still has of the log of the windows of that time is "
                     "deleted.")
+    if known is not None and not asked.refusal:
+        said += [f"{words}." for kind, (words, _) in _COUNTED_WHERE_THERE.items()
+                 if asked.answer is None or asked.answer.get(kind)]
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
@@ -457,6 +460,14 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
                     f"({_size(sum(one.size for one in beyond))}) in {beyond[0].path.parent}, "
                     "where the recorder records.")
     return " ".join([*said, "It cannot be undone."])
+
+
+_COUNTED_WHERE_THERE = {
+    "calendars": ("What was read of a calendar on the screen at that time is deleted",
+                  "what was read of a calendar at that time"),
+}
+"""What a server deletes of which it says how much there is ever since it keeps any, in the words of
+the question and in those of the answer. One that names no number has none, unlike `_may_go`."""
 
 
 def _may_go(asked: deletions.Beforehand, kind: str) -> bool:
@@ -763,11 +774,12 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB", stays: str = ""
     them for a request that it is given once more. So the log of the windows can have gone without
     a word in the answer, and where that names nothing, only what is there now is told."""
     span = answer.get("removed")
+    others = [words for kind, (_, words) in _COUNTED_WHERE_THERE.items() if answer.get(kind)]
     if not isinstance(span, dict):
-        gone = ("Deleted on the server: the log of the windows of that time."
-                if answer.get("windows") else "The server has nothing of that time"
-                f"{' from the present pairing' if stays else ''}.")
-        return f"{gone} {stays}".rstrip()
+        gone = ["the log of the windows of that time"] * bool(answer.get("windows")) + others
+        told = (f"Deleted on the server: {' and '.join(gone)}." if gone else
+                f"The server has nothing of that time{' from the present pairing' * bool(stays)}.")
+        return f"{told} {stays}".rstrip()
     beside = _with_them(answer["recordings"], answer.get("windows"), answer.get("with_words"))
     said = [f"Deleted on the server: {beside} "
             f"{describe.moment(span['from'], now)} to {describe.moment(span['to'], now)}"]
@@ -798,6 +810,7 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB", stays: str = ""
     if isinstance(work, int) and work:
         said.append("1 piece of work loses the time of these recordings" if work == 1 else
                     f"{work} pieces of work lose the time of these recordings")
+    said += [f"{words} is deleted" for words in others]
     # Which only a server names that hands out meetings, and only where there is one.
     return " ".join(["; ".join(said) + ".", *filter(None, [stays]), *_out_of_reach(answer, job), *(
         f"A record of the meeting of {describe.moment(one['from'], now)} to "

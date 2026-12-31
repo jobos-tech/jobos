@@ -1175,7 +1175,8 @@ def _looked(plan: _Plan) -> dict:
 def _beside(plan: _Plan) -> dict:
     """What a deletion takes beside what its entry counts, in numbers alone."""
     return {"windows": plan.windows, "promises": len(plan.replied["promises"]),
-            "tasks": len(plan.replied["tasks"]), "with_words": plan.with_words}
+            "tasks": len(plan.replied["tasks"]), "with_words": plan.with_words,
+            "calendars": len(plan.calendars)}
 
 
 def _went_beside(plan: _Plan | None) -> dict:
