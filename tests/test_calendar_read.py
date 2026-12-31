@@ -302,6 +302,18 @@ class WhatComesOfIt(Case):
         self.assertIn("`moment` is 2026-12-28T08:01:12. ", text)
         self.assertEqual(self.agent.left, [("acme", "calendar")])
 
+    def test_the_picture_stands_in_the_list_of_what_agents_have_read(self):
+        """It goes to the provider of the agent's model, whatever comes of it."""
+        self.agent.does = lambda moment: asking.Answer("failed", "", "It said nothing.")
+        self.read()
+        self.store.reads.write()
+        at = self.picture.at
+        self.assertEqual(self.store.reads.of("acme", at, at + 1),
+                         {"reads": 1, "searches": 0, "agents": ["Hermes"]})
+        [day] = self.store.reads.asked("acme", [self.began - 86400, self.began + 86400])["days"]
+        self.assertEqual([(one["what"], one["first"], one["last"], one["client"])
+                          for one in day["lines"]], [("picture", at, at, self.client.id)])
+
     def test_nothing_in_it_has_hermes_put_a_file_into_it(self):
         """No word of it is from a screen. It goes the way of every text that could have one."""
         with mock.patch.object(calendar_read, "QUESTION",

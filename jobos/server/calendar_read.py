@@ -24,7 +24,8 @@ question that was asked (`Reader.whose`), and only then against the recordings.
 little of the plan that they pay for, so there are two a day at the most (`Reader.look`).
 
 A picture is read once and thrown away. Neither it nor what the agent writes beside its tool is
-kept or logged.
+kept or logged. That the agent was given it stands in the list of what agents have read
+(`jobos.server.reads`), because it goes to the provider of the agent's model.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ from typing import NamedTuple
 
 from jobos import paths, ring
 from jobos.client import front_log, leave_out
-from jobos.hermes_plugin import marks
+from jobos.hermes_plugin import AGENT, marks
 from jobos.server import asking, calendar_weeks, clock, front_api, live, timeline
 
 CHAT = "calendar"
@@ -199,6 +200,7 @@ class Reader:
         time, day = by.written(picture.at, "%H:%M"), str(by.date(picture.at))
         # As the tools write a moment: one that comes twice has its offset right behind it.
         moment = by.written(picture.at, "%Y-%m-%dT%H:%M:%S").replace(" ", "")
+        self._store.reads.leave(job, AGENT, "picture", picture.at, picture.at, picture.client)
         try:
             self._service.asking.leave(job, CHAT)
             came = self._service.asking.ask(job, CHAT, marks.inert(QUESTION.format(
