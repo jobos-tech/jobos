@@ -1116,9 +1116,11 @@ class Writer:
             inputs = self.capture.audio_inputs()
             far, near = self.capture.audio_maps
         else:
-            # Both inputs are stamped with the wall clock, the clock the files are named by.
+            # Both inputs are stamped with the wall clock, the clock the files are named by, and
+            # the file begins with whichever is there first.
             pulse = ["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i"]
-            inputs = [*pulse, cfg["far_source"], *pulse, cfg["near_source"]]
+            inputs = ["-copyts", *pulse, cfg["far_source"], *pulse, cfg["near_source"],
+                      "-avoid_negative_ts", "make_zero"]
             far, near = "0:a", "1:a"
         return self._ffmpeg() + inputs + [
             "-map", far, "-map", near,

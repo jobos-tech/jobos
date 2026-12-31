@@ -334,23 +334,30 @@ class BetweenTwoPasses(films.Asked):
         self.assertEqual(self.one_wait(), 0.5)
 
 
+CLOCK = 1_800_000_000
+"""A moment by the clock of a computer, in January 2027."""
+
+
 @unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
 class TheSoundAroundASleep(unittest.TestCase):
     """What a real ffmpeg makes of samples whose clock leaps, with the module's own arguments."""
 
-    def heard(self, *leaps, begins=0):
-        """The stretches of the file in which each side has sound, where its clock leaps by so many
-        seconds after three seconds of it, and nine seconds of it follow. `begins` is what that
-        clock shows at first."""
+    def heard(self, *leaps, begins=(CLOCK, CLOCK), devices=("out", "in")):
+        """The stretches of the file in which each side has packets, where its clock leaps by so
+        many seconds after three seconds of it, and nine seconds of it follow. `begins` is what the
+        clock of each side shows at first, and `devices` are the default output and input.
+        `self.loudest` is the highest sample of each side then."""
         with tempfile.TemporaryDirectory() as tmp:
             capture, _ = recorders.recorder_of(recorders.settings(Path(tmp)))
-            with mock.patch.object(linux, "defaults", return_value=(("out", "1"), ("in", "2"))):
+            with mock.patch.object(linux, "defaults", return_value=[(one, "1") for one in devices]):
                 inputs = capture.audio_inputs()
-            for name, leap in zip(("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@"), leaps):
+            for name, leap, first in zip(("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@"), leaps, begins):
+                if name not in inputs:
+                    continue
                 at = inputs.index(name)
                 inputs[at - 5:at + 1] = [
-                    "-itsoffset", str(begins), "-f", "lavfi", "-i",
-                    f"sine=r=48000:d=12,asetpts='PTS+gte(T,3)*{leap}/TB'"]
+                    "-f", "lavfi", "-i",
+                    f"sine=r=48000:d=12,asetpts='PTS+({first}+gte(T,3)*{leap})/TB'"]
             path = Path(tmp, "sound.mkv")
             far, near = capture.audio_maps
             subprocess.run([FFMPEG, "-v", "error", "-nostdin", *inputs, "-map", far, "-map", near,
@@ -358,6 +365,9 @@ class TheSoundAroundASleep(unittest.TestCase):
             packets = json.loads(subprocess.check_output([
                 FFPROBE, "-v", "error", "-show_entries", "packet=stream_index,pts_time", "-of",
                 "json", str(path)]))["packets"]
+            self.loudest = [max(memoryview(subprocess.check_output([
+                FFMPEG, "-v", "error", "-nostdin", "-i", str(path), "-map", f"0:{side}", "-f",
+                "s16le", "-"])).cast("h")) for side in (0, 1)]
         sides = [], []
         for side, at in sorted((packet["stream_index"], float(packet["pts_time"]))
                                for packet in packets):
@@ -377,8 +387,18 @@ class TheSoundAroundASleep(unittest.TestCase):
         self.assertEqual(self.heard(4, 4), ([[0, 3], [7, 16]], [[0, 3], [7, 16]]))
         self.assertEqual(self.heard(0, 0), ([[0, 12]], [[0, 12]]))
 
-    def test_the_first_sound_is_no_leap_whatever_its_clock_shows(self):
-        self.assertEqual(self.heard(0, 0, begins=1000), ([[1000, 1012]], [[1000, 1012]]))
+    def test_a_side_that_begins_later_stands_later_in_the_file(self):
+        """A microphone can take two seconds to give its first sound. Set to zero there, it would
+        seem to be that far behind the other side for as long as this ffmpeg runs."""
+        self.assertEqual(self.heard(0, 0, begins=(CLOCK, CLOCK + 2)), ([[0, 12]], [[2, 14]]))
+        self.assertEqual(self.heard(120, 120, begins=(CLOCK + 1, CLOCK)), ([[1, 4]], [[0, 3]]))
+
+    def test_a_side_without_a_device_is_silent_for_as_long_as_the_other_one_lasts(self):
+        for silent, devices in ((1, ("out", "out.monitor")), (1, ("out", "")), (0, ("", "in"))):
+            with self.subTest(devices):
+                self.assertEqual(self.heard(0, 0, devices=devices), ([[0, 12]], [[0, 12]]))
+                self.assertEqual(self.loudest[silent], 0)
+                self.assertGreater(self.loudest[1 - silent], 1000)
 
 
 if __name__ == "__main__":

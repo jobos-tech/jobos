@@ -812,8 +812,8 @@ class Commands(Case):
             + film + ["v.mkv"])
         self.assertEqual(
             audio.audio_command("a.mkv"),
-            base + ("-f pulse -use_wallclock_as_timestamps 1 -i far.monitor "
-                    "-f pulse -use_wallclock_as_timestamps 1 -i mic "
+            base + ("-copyts -f pulse -use_wallclock_as_timestamps 1 -i far.monitor "
+                    "-f pulse -use_wallclock_as_timestamps 1 -i mic -avoid_negative_ts make_zero "
                     "-map 0:a -map 1:a -c:a libopus -b:a 40k -application audio -ac 1 "
                     "-metadata:s:a:0 title=far -metadata:s:a:1 title=near").split()
             + out + ["a.mkv"])

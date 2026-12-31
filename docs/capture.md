@@ -442,9 +442,14 @@ passed, and silence where a side has none.
 
 Where ffmpeg can read the sound itself, `feeder_command("audio")` answers `None`,
 `audio_inputs` names an input for each side, and `audio_maps` is `("0:a", "1:a")`. Both inputs
-keep to one clock. Two devices do with `-use_wallclock_as_timestamps 1` in front of each.
+keep to one clock. Two devices do with `-use_wallclock_as_timestamps 1` in front of each,
+`-copyts` before both and `-avoid_negative_ts make_zero` behind them. Without `-copyts` ffmpeg sets
+each input to zero at its own first sample. Where one gives that later than the other, its side then
+lies before its time in the files, and the other side is read only now and then.
 
-Both sides are always there. For a side that the source does not have, the module gives silence:
+Both sides are always there. A side that the source does not have is silent. Where the other side is
+there, its silence is made of that one, with the filter `volume=0`, and so keeps to the same clock.
+Where neither is there, ffmpeg makes the silence:
 
     -re -f lavfi -i anullsrc=r=48000:cl=mono
 

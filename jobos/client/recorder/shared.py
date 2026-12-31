@@ -317,8 +317,8 @@ class Capture:
         splits it into the two sides. Asked for each start of that writer.
 
         A module without a feeder for the sound names inputs that ffmpeg reads itself, and in
-        `audio_maps` which of them is which side. A side that it does not have is silence that
-        keeps to the clock: `-re -f lavfi -i anullsrc=r=48000:cl=mono`.
+        `audio_maps` which of them is which side. A side that it does not have is silent, and
+        both keep to one clock (`docs/capture.md`).
 
         Here as in `video_arguments` an input can be what a program of the module's own
         writes, such as a pipe with a name. The module starts that program itself, ties it to

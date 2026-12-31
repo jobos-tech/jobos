@@ -763,15 +763,18 @@ class Recording(Desktop):
         self.sound("speakers", "speakers.monitor")
         self.look()
         self.assertEqual(self.audio.renewed, 2)
-        self.assertEqual(self.audio.proc.args.count("-re"), 1)
-        self.assertNotIn("@DEFAULT_SOURCE@", self.audio.proc.args)
+        command = self.audio.proc.args
+        self.assertNotIn("@DEFAULT_SOURCE@", command)
+        self.assertNotIn("-re", command, "the other side has the clock for both")
+        self.assertEqual([one[:len("[0:a]volume=0,")] == "[0:a]volume=0," for one in command
+                          if "atrim" in one], [False, True])
         self.sound("", "")
         self.look()
         self.assertEqual([writer.restarts for writer in self.writers], [1, 1])
         self.assertEqual((self.video.renewed, self.audio.renewed), (0, 3))
         command = self.audio.proc.args
-        self.assertEqual(command.count("anullsrc=r=48000:cl=mono"), 2)
-        self.assertEqual(command.count("-re"), 2)
+        self.assertEqual(command.count("anullsrc=r=48000:cl=mono"), 1)
+        self.assertEqual(command.count("-re"), 1)
 
     def look(self):
         """A pass in which the capture module looks at the default devices."""

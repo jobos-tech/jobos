@@ -117,16 +117,16 @@ When none arrive for this long, the stream has stopped, as it can when the scree
 How long the computer may sleep in between is said by `shared.SLEPT_SECONDS`."""
 
 ENDS_AT_A_LEAP = ("asetpts='st(1,ld(1)+ld(2)*gt(T-ld(0),{seconds}));st(0,T);st(2,1);"
-                  "PTS+ld(1)*1000000000/TB',atrim=end=100000000")
+                  "PTS+ld(1)*10000000000/TB',atrim=end=5000000000")
 """The filters that each side of the sound goes through in ffmpeg. They end it where its time leaps by
 more than so many seconds, as after a sleep of the computer.
 
 The samples have the time of the clock, and ffmpeg would go on with them in the file that was open,
 which would then reach to the wake. The first filter compares the time of each piece with that of
 the one before it. From a leap on it moves all of them behind the end that the second filter has,
-so the side ends with the last piece from before the leap. Once both sides have ended, ffmpeg closes
-the file and ends as well. The recorder begins a new one: at once after a sleep
-(`Capture._after_a_sleep`), and in its next pass where the clock was set.
+which no clock shows before the year 2128, so the side ends with the last piece from before the
+leap. Once both sides have ended, ffmpeg closes the file and ends as well. The recorder begins a new
+one: at once after a sleep (`Capture._after_a_sleep`), and in its next pass where the clock was set.
 
 `aselect` is made to leave pieces out, but in ffmpeg 8.0.1 it lets all of them through."""
 
@@ -770,27 +770,34 @@ class Capture:
         """ffmpeg's input arguments for the far and the near side, in that order.
 
         The default devices are looked up at every start of the sound writer, and from then on by
-        `_follow_devices`. A side without a device gets silence, so that every file has both
-        tracks.
+        `_follow_devices`. A side without a device is silent, so that every file has both tracks.
+
+        Both sides keep to the clock of the computer (`-copyts`), and the file begins with whichever
+        is there first. ffmpeg would otherwise set each side to zero at its own first sample, and a
+        microphone can take two seconds to give that. ffmpeg would then take the other side to be
+        two seconds ahead and read it only now and then, for as long as it runs.
         """
         self.devices = (sink, _), (source, _) = defaults()
         self._look_later()
         # Without a microphone the default input can be the monitor of the output, which would
         # record the far side twice.
         microphone = source and not source.endswith(".monitor")
-        inputs = []
-        for present, name in ((sink, "@DEFAULT_MONITOR@"), (microphone, "@DEFAULT_SOURCE@")):
+        inputs, sides = ["-copyts"], []
+        for side, present, name in (("far", sink, "@DEFAULT_MONITOR@"),
+                                    ("near", microphone, "@DEFAULT_SOURCE@")):
             if present:
+                sides.append(side)
                 inputs += ["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i", name]
-            else:
-                # Generated silence comes as fast as it is taken. `-re` holds it to the clock,
-                # which is what paces the file when neither side has a device.
-                inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
-        for number, side in enumerate(self.audio_maps):
-            # Each side has a graph of its own, so that one goes on where the other has ended.
+        if not sides:
+            # Generated silence comes as fast as it is taken. `-re` holds it to the clock.
+            inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+        for side, label in zip(("far", "near"), self.audio_maps):
+            # Each side has a graph of its own, so that one goes on where the other has ended. One
+            # without a device is the other one without its sound, which keeps to the same clock.
+            source = f"[{sides.index(side)}:a]" if side in sides else "[0:a]volume=0,"
             ends = ENDS_AT_A_LEAP.format(seconds=shared.SLEPT_SECONDS)
-            inputs += ["-filter_complex", f"[{number}:a]{ends}{side}"]
-        return inputs
+            inputs += ["-filter_complex", f"{source}{ends}{label}"]
+        return [*inputs, "-avoid_negative_ts", "make_zero"]
 
     def sound_users(self) -> tuple[set[str], set[str]] | None:
         """As `shared.Capture` has it, from the sound server's lists (`calls_linux`). The recorder's
