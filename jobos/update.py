@@ -70,7 +70,7 @@ from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
 from jobos.server import cli as server_cli
-from jobos.server import deletion, run, store
+from jobos.server import deletion, engines, run, store
 
 _NOUN = {"server": "server", "client": "recorder", "icon": "icon"}
 """What a person calls the program of each role."""
@@ -97,6 +97,13 @@ on a slow computer that looks at every program first."""
 LEFT_SECONDS = 60
 """How long the window waits for what still runs from the directory of the tool. A role that was
 told to end has a minute for it."""
+
+AGAIN_TIMES = 3
+"""How often the window asks uv again at the most, where uv has failed and left JobOS damaged."""
+
+AGAIN_SECONDS = 5
+"""How long the window waits before each of these. What was in uv's way is mostly gone by then: a
+command that a person typed, or a program that looks at every new file."""
 
 VERSION = ("-P", "-m", "jobos", "--version")
 """What the Python of the tool is given to say which JobOS is installed."""
@@ -1418,6 +1425,17 @@ class Beside(NamedTuple):
     """The command that a person runs again where it comes to nothing."""
 
 
+def _anew(beside: Beside | None) -> list[str]:
+    """What uv is asked where it has failed and left JobOS damaged: to install by force what it was
+    to install, or in an update what is installed now, with its source and all that is beside it.
+    The words are made while the receipt is there. uv upgrades nothing without one, and without
+    `--force` it takes what is left of JobOS for the program of another, and leaves none."""
+    if beside:
+        return [*beside.asks, "--force"]
+    *words, source = engines.uv_words()
+    return [*words, _archive() or source, "--force"]
+
+
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
                   copy: bool, seconds: int = LEFT_SECONDS, fetched: bool = False,
                   beside: Beside | None = None) -> str:
@@ -1431,23 +1449,32 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
     in which the command was typed. With `beside` uv puts those packages beside JobOS and updates
     nothing, and the JobOS that is there is asked what `beside` says once the roles run again.
 
+    A command that begins after that look is in uv's way all the same, and so can a program be that
+    looks at every new file. uv then fails, and can have removed the environment by that time, or
+    its receipt. So the window looks whether JobOS answers and has its receipt. Where it does not,
+    it waits as before and has uv install JobOS anew (`_anew`), `AGAIN_TIMES` times at the most.
+
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
     line that the window prints like the others, and not the words that `Read-Host` is given:
     Windows PowerShell 5.1 leaves those out of an output that another program reads, so a
     test there would not see what the window asks."""
     quoted = about.for_powershell
+
+    def asks(words: str) -> str:
+        """The lines that ask uv for this, and set `$LASTEXITCODE`."""
+        asked = f"& {' '.join(map(quoted, uv))} {words}"
+        return (f"""{asked} --offline
+        if ($LASTEXITCODE -ne 0) {{
+            {asked}
+        }}""" if fetched else asked)
+
     places = "".join(f"\n{line}" for line in about.powershell_lines(about.tool_places()))
-    install = "\n            ".join(f"Write-Host {quoted(line)}" for line in _with_install_line(
+    install = "\n    ".join(f"Write-Host {quoted(line)}" for line in _with_install_line(
         "The install line installs it anew:",
         "install it anew, one after the other in PowerShell:").split("\n"))
     under = quoted(os.path.join(tool, ""))
-    asked = " ".join(map(quoted, beside.asks)) if beside else " ".join(UPGRADE)
-    upgrade = f"& {' '.join(map(quoted, uv))} {asked}"
-    asks = (f"""{upgrade} --offline
-    if ($LASTEXITCODE -ne 0) {{
-        {upgrade}
-    }}""" if fetched else upgrade)
+    first = " ".join(map(quoted, beside.asks)) if beside else " ".join(UPGRADE)
     begins = "uv installs what it has fetched ..." if fetched else "Asking uv for the newest ..."
     what, again = (("What reads the words is put beside JobOS", Beside.AGAIN) if beside else
                    ("JobOS is brought up to date", _again_with(copy)))
@@ -1459,34 +1486,54 @@ if ($done) {{
     return f"""Set-Content -LiteralPath {quoted(mark)} -Value $PID{places}
 Write-Host '{what} in this window. Leave it open until it asks for Enter.'
 $done = $false
+$whole = $true
 Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
-foreach ($second in 0..{seconds}) {{
-    $left = @(Get-Process | Where-Object {{
-        $_.Path -and $_.Path.StartsWith({under}, 'OrdinalIgnoreCase') }})
-    if (-not $left) {{ break }}
-    Start-Sleep -Seconds 1
+foreach ($time in 0..{AGAIN_TIMES}) {{
+    if ($time) {{
+        Write-Host 'That has left JobOS damaged. uv installs it anew in {AGAIN_SECONDS} seconds ...'
+        Start-Sleep -Seconds {AGAIN_SECONDS}
+    }}
+    foreach ($second in 0..{seconds}) {{
+        $left = @(Get-Process | Where-Object {{
+            $_.Path -and $_.Path.StartsWith({under}, 'OrdinalIgnoreCase') }})
+        if (-not $left) {{ break }}
+        Start-Sleep -Seconds 1
+    }}
+    if ($left) {{ break }}
+    if ($time) {{
+        {asks(' '.join(map(quoted, _anew(beside))))}
+    }} else {{
+        Write-Host '{begins}'
+        {asks(first)}
+    }}
+    $done = $LASTEXITCODE -eq 0
+    $whole = $done
+    if (-not $done -and (Test-Path -LiteralPath {quoted(os.path.join(tool, 'uv-receipt.toml'))})) {{
+        & {quoted(python)} {' '.join(VERSION)} 2>$null | Out-Null
+        $whole = $LASTEXITCODE -eq 0
+    }}
+    if ($whole) {{ break }}
 }}
 if ($left) {{
     Write-Host 'Windows cannot replace a program that runs, and from the directory of JobOS runs:'
     foreach ($process in $left) {{
         Write-Host ('    ' + $process.Path + ' (process ' + $process.Id + ')')
     }}
-    Write-Host 'So uv was not asked. Run {again} again once that has ended.'
-}} else {{
-    Write-Host '{begins}'
-    {asks}
-    $done = $LASTEXITCODE -eq 0
-    if (-not $done) {{
-        Write-Host '{failed}. What it said stands above.'
-        & {quoted(python)} {' '.join(VERSION)} | Out-Null
-        if ($LASTEXITCODE -eq 0) {{
-            Write-Host 'Nothing was changed. If this computer has no network now, run'
-            Write-Host '{again} again once it has one.'
-        }} else {{
-            {install}
-            Write-Host {quoted(_by_other_means(copy))}
-        }}
+    if ($whole) {{
+        Write-Host 'So uv was not asked. Run {again} again once that has ended.'
+    }} else {{
+        Write-Host 'Once that has ended, JobOS has to be installed anew.'
     }}
+}} elseif (-not $done) {{
+    Write-Host '{failed}. What it said stands above.'
+    if ($whole) {{
+        Write-Host 'Nothing was changed. If this computer has no network now, run'
+        Write-Host '{again} again once it has one.'
+    }}
+}}
+if (-not $whole) {{
+    {install}
+    Write-Host {quoted(_by_other_means(copy))}
 }}
 & {quoted(python)} {' '.join(FINISH)}{then}
 Write-Host 'Press Enter to close this window.'

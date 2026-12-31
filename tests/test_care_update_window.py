@@ -6,11 +6,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import about, autostart, files, update
+from jobos.server import engines
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
 from tests.test_about import receipt
@@ -229,6 +231,25 @@ class Update(Computer):
         self.assertEqual(self.fetched, [])
         self.assertNotIn("--offline", window.words[-1])
 
+    def test_what_uv_installs_anew_is_what_was_there(self):
+        """The source with its extras, and every package beside JobOS. uv has forgotten them by
+        then, with the receipt."""
+        beside = "{ name = 'rapidocr', specifier = '==3.10.1' }"
+        for entry, source in ((f"{{ name = 'jobos', url = '{ARCHIVE}' }}", f"jobos @ {ARCHIVE}"),
+                              (f"{{ name = 'jobos', url = '{ARCHIVE}', extras = ['transcribe'] }}",
+                               f"jobos[transcribe] @ {ARCHIVE}"),
+                              ("{ name = 'jobos', directory = '/home/you/clone' }",
+                               str(Path("/home/you/clone")))):
+            self.receipt(entry, beside)
+            origin = {"url": Path("/home/you/clone").absolute().as_uri(), "dir_info": {}}
+            with self.subTest(source), mock.patch.object(sys, "prefix", str(self.tool)), \
+                    mock.patch.object(about, "origin", lambda: origin):
+                lines = update._window_lines(["uv"], "python", self.tool, [1], Path("mark"), False)
+                source = source if source.startswith("jobos") else engines._source()
+            words = ["uv", "tool", "install", "--python", "3.13", "--with", "rapidocr==3.10.1",
+                     source, "--force"]
+            self.assertIn(f"& {' '.join(map(about.for_powershell, words))}\n", lines)
+
     def test_a_copy_that_was_asked_for_is_the_windows_to_make(self):
         window = Window(self)
         self.run_with(window, "--copy-records")
@@ -349,21 +370,55 @@ class Update(Computer):
 OPEN = update._open_window
 
 STAND_IN = '''"""A stand-in for uv and for the Python of the tool. Each call is one line of the
-file NOTES, and the one that FAILS names ends with an error."""
+file NOTES, and the one that FAILS names ends with an error.
+
+TAKES has a word for each of the first calls of uv. Such a call ends with an error too, and leaves
+JobOS without what the word names, as uv does where a program is in its way: `jobos`, which is the
+whole directory TOOL, or the `package` or the `receipt` in it alone. Without the package the Python
+of the tool ends with an error. A call of uv that ends well brings back all. Where WAITS names a
+file, uv waits until it is there. When uv was asked stands in TIMES."""
 import os
+import shutil
 import sys
+import time
 
 name, *words = sys.argv[1:]
 with open(os.environ["NOTES"], "a", encoding="utf-8") as notes:
     notes.write(" ".join([name, *words]) + "\\n")
 print(f"the words of {name}", flush=True)
 fails = os.environ.get("FAILS", "").split()
-sys.exit(3 if name in fails or words[-1] in fails else 0)
+failed = name in fails or words[-1] in fails
+tool = os.environ["TOOL"]
+held = {"package": os.path.join(tool, "package"), "receipt": os.path.join(tool, "uv-receipt.toml")}
+if name == "uv":
+    with open(os.environ["TIMES"], "a+", encoding="utf-8") as times:
+        times.write(f"{time.time()}\\n")
+        times.seek(0)
+        asked = len(times.readlines())
+    for _ in range(600):
+        if os.path.exists(os.environ.get("WAITS", __file__)):
+            break
+        time.sleep(0.05)
+    takes = os.environ.get("TAKES", "").split()[asked - 1:asked]
+    if takes == ["jobos"]:
+        shutil.rmtree(tool, ignore_errors=True)
+    elif takes or not failed:
+        os.makedirs(tool, exist_ok=True)
+        for what, path in held.items():
+            open(path, "a").close()
+            if [what] == takes:
+                os.remove(path)
+    failed = failed or bool(takes)
+elif not os.path.exists(held["package"]):
+    sys.exit("No module named 'jobos'")
+sys.exit(3 if failed else 0)
 '''
 
 ASKED = "uv tool upgrade jobos --reinstall-package jobos"
 FINISHED = "python -P -m jobos update --finish"
 LOOKED = "python -P -m jobos --version"
+FORCED = " ".join(["uv", *engines.uv_words(), "--force"])
+"""What uv is asked where it has failed and left JobOS damaged."""
 
 
 @unittest.skipUnless(scripts.POWERSHELL, "needs PowerShell")
@@ -384,9 +439,12 @@ class Lines(unittest.TestCase):
         self.tool = self.kept / "jobos"
         (self.tmp / "bin").mkdir(parents=True)
         self.tool.mkdir(parents=True)
+        for name in ("uv-receipt.toml", "package"):
+            (self.tool / name).write_text("", encoding="utf-8")
         self.script = self.tmp / "stand_in.py"
         self.script.write_text(STAND_IN, encoding="utf-8")
         self.notes, self.mark = self.tmp / "notes.txt", self.tmp / "the mark"
+        self.times = self.tmp / "times.txt"
         self.uv, self.python = self.stand_in("uv"), self.stand_in("python")
 
     def stand_in(self, name):
@@ -404,20 +462,23 @@ class Lines(unittest.TestCase):
         return path
 
     def run_lines(self, waits_for=(), seconds=30, meanwhile=lambda: None, fetched=False,
-                  beside=None, **changes):
-        """Run the lines, with Enter pressed from the start. Returns their output and what the
-        stand-ins noted."""
-        with mock.patch.object(autostart, "_system", lambda: "win32"):
+                  beside=None, apart=0, **changes):
+        """Run the lines, with Enter pressed from the start, and with `apart` seconds before uv is
+        asked again. Returns their output and what the stand-ins noted."""
+        with mock.patch.object(autostart, "_system", lambda: "win32"), \
+                mock.patch.object(update, "AGAIN_SECONDS", apart):
             lines = update._window_lines([str(self.uv)], str(self.python), self.tool,
                                          [*waits_for] or [99999999], self.mark, False, seconds,
                                          fetched, beside)
-        env = {**os.environ, "NOTES": str(self.notes), "HOME": str(self.tmp),
-               "PYTHONIOENCODING": "utf-8", **changes}
+        env = {**os.environ, "NOTES": str(self.notes), "TIMES": str(self.times),
+               "TOOL": str(self.tool), "HOME": str(self.tmp), "PYTHONIOENCODING": "utf-8",
+               **changes}
         timer = threading.Timer(1, meanwhile)
         timer.start()
         self.addCleanup(timer.join)
         done = subprocess.run([scripts.POWERSHELL, "-NoProfile", "-Command", lines], input=b"\n",
                               env=env, cwd=self.tmp, capture_output=True, timeout=120)
+        timer.join()
         self.err = done.stderr.decode(errors="replace")
         noted = self.notes.read_text(encoding="utf-8").splitlines() if self.notes.exists() else []
         return done.stdout.decode(errors="replace").replace("\r\n", "\n"), noted
@@ -483,14 +544,89 @@ class Lines(unittest.TestCase):
                       "above.\nNothing was changed. If this computer has no network now, run\n"
                       "`jobos update` again once it has one.\nthe words of python\n", out)
 
-    def test_where_uv_fails_and_leaves_no_jobos_the_install_line_is_named(self):
-        out, noted = self.run_lines(FAILS="uv python")
-        self.assertEqual(noted, [ASKED, LOOKED, FINISHED])
-        self.assertIn("What it said stands above.\nThe install line installs it anew:\n"
-                      f"    {INSTALL_LINE}\nAfter an update by other means, `jobos update "
-                      "--finish` brings everything that runs or was copied from JobOS in line with "
-                      "it.\n",
+    DAMAGED = "That has left JobOS damaged. uv installs it anew in 0 seconds ...\n"
+
+    def test_where_uv_took_jobos_away_it_is_asked_again_by_force(self):
+        """As where a command that began in between holds `jobos.exe`: uv says that it exists
+        already, and removes the environment."""
+        out, noted = self.run_lines(TAKES="jobos")
+        self.assertEqual((noted, self.err), ([ASKED, FORCED, FINISHED], ""))
+        self.assertIn(f"the words of uv\n{self.DAMAGED}the words of uv\nthe words of python\n",
                       out)
+        for said in ("did not bring JobOS up to date", "The install line", "Nothing was changed"):
+            self.assertNotIn(said, out)
+
+    def test_a_jobos_that_does_not_answer_or_has_no_receipt_is_damaged_too(self):
+        """Without the receipt it answers, and uv takes it for one that is not installed: no later
+        update would go through."""
+        for takes, noted in (("package", [ASKED, LOOKED, FORCED, FINISHED]),
+                             ("receipt", [ASKED, FORCED, FINISHED]),
+                             ("jobos receipt package", [ASKED, FORCED, FORCED, LOOKED, FORCED,
+                                                        FINISHED])):
+            with self.subTest(takes):
+                self.notes.unlink(missing_ok=True)
+                self.times.unlink(missing_ok=True)
+                self.assertEqual(self.run_lines(TAKES=takes), (mock.ANY, noted))
+                self.assertEqual(self.err, "", "what a damaged JobOS says is no news")
+
+    def test_a_jobos_whose_python_is_gone_is_damaged_too(self):
+        self.python.unlink()
+        self.assertEqual(self.run_lines(FAILS="uv")[1], [ASKED, FORCED, FORCED, FORCED])
+
+    def test_it_is_asked_again_without_a_network_first_where_it_has_fetched_all(self):
+        _, noted = self.run_lines(fetched=True, TAKES="receipt jobos")
+        self.assertEqual(noted, [f"{ASKED} --offline", ASKED, f"{FORCED} --offline", FINISHED])
+
+    def test_after_three_more_that_fail_the_install_line_is_named(self):
+        out, noted = self.run_lines(TAKES="jobos", FAILS="--force")
+        self.assertEqual(noted, [ASKED, *[FORCED] * 3, FINISHED])
+        self.assertEqual(out.count(self.DAMAGED), 3)
+        self.assertIn("the words of uv\nuv did not bring JobOS up to date. What it said stands "
+                      f"above.\nThe install line installs it anew:\n    {INSTALL_LINE}\nAfter an "
+                      "update by other means, `jobos update --finish` brings everything that runs "
+                      "or was copied from JobOS in line with it.\n", out)
+
+    def test_some_seconds_lie_between_two_that_fail(self):
+        """What was in the way can be a program that looks at every new file."""
+        self.run_lines(apart=3, TAKES="jobos")
+        asked = [float(at) for at in self.times.read_text(encoding="utf-8").split()]
+        self.assertEqual(len(asked), 2)
+        self.assertGreaterEqual(asked[1] - asked[0], 3)
+
+    def beside_uv(self, goes_on):
+        """Run the lines while a program begins in the directory of JobOS as soon as uv is at
+        work, and ends a little after uv has failed, or `goes_on`. Returns their output, what was
+        noted, the program, and what had been noted right before it ended."""
+        self.end(self.program_of_the_tool())    # which skips the test where there can be none
+        waits, begun = self.tmp / "go on", []
+
+        def begins():
+            while not self.notes.exists():
+                time.sleep(0.05)
+            begun.append(self.program_of_the_tool())
+            waits.touch()
+            if not goes_on:
+                time.sleep(3)
+                begun.append(self.notes.read_text(encoding="utf-8").splitlines())
+                self.end(begun[0])
+
+        out, noted = self.run_lines(seconds=1 if goes_on else 30, meanwhile=begins,
+                                    TAKES="receipt", WAITS=str(waits))
+        return out, noted, *begun
+
+    def test_what_began_while_uv_worked_is_waited_for_before_it_is_asked_again(self):
+        _, noted, _, before = self.beside_uv(goes_on=False)
+        self.assertEqual(before, [ASKED])
+        self.assertEqual(noted, [ASKED, FORCED, FINISHED])
+
+    def test_beside_a_program_that_goes_on_then_the_install_line_is_for_afterward(self):
+        out, noted, running = self.beside_uv(goes_on=True)
+        self.assertEqual(noted, [ASKED, FINISHED])
+        self.assertRegex(out, "\nWindows cannot replace a program that runs, and from the "
+                              rf"directory of JobOS runs:\n    .+ \(process {running.pid}\)\n"
+                              r"Once that has ended, JobOS has to be installed anew\.\n"
+                              r"The install line installs it anew:\n    irm ")
+        self.assertNotIn("So uv was not asked", out)
 
     def test_uv_is_told_where_it_keeps_this_jobos_whatever_the_terminal_says(self):
         commands = self.tmp / "bin"

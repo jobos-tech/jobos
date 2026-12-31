@@ -151,6 +151,14 @@ class Lines(unittest.TestCase):
         self.assertIn("Nothing was changed. If this computer has no network now, run\n`jobos words "
                       "install` again once it has one.\n", out)
 
+    def test_where_uv_took_jobos_away_the_same_is_put_there_by_force_and_then_tried(self):
+        """The next command on the line in which this one was typed can be in its way."""
+        out, noted = self.lines(TAKES="jobos jobos")
+        by_force = f"{ASKED} --force --offline"
+        self.assertEqual((noted, self.err), (
+            [f"{ASKED} --offline", ASKED, by_force, updates.FINISHED, THEN], ""))
+        self.assertNotIn("uv did not put it beside JobOS", out)
+
     def test_beside_a_program_that_goes_on_nothing_is_tried(self):
         running = self.program_of_the_tool()
         self.addCleanup(self.end, running)
