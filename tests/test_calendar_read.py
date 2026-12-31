@@ -345,6 +345,7 @@ class AtThisComputer(Case):
         self.says()
         self.assertEqual(self.reader.capture("acme"), Read(self.week()))
         self.assertEqual(self.given(), [("08:10:08", f"{name} 8.49")])
+        self.assertEqual(self.week()["picture"], self.began + 608, "the second that it was told")
         self.assertEqual(self.week()["client"], self.client.id)
 
     def test_why_there_is_no_picture(self):
