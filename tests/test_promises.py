@@ -13,6 +13,7 @@ from jobos.server import store as store_module
 from jobos.server.refused import Refused
 from jobos.server.store import Store, StoreError
 from jobos.server.tasks import TasksError
+from tests import tasks_before
 from tests.promises_case import (ASKED, CREW, GONE, OTHER_CHAT, PILOT, SIGNS, T0, Case, message)
 
 YOURS = {"state": "yours", "why": None}
@@ -476,6 +477,7 @@ class FromBefore(Case):
         with self.store.transaction() as db:
             db.execute("DELETE FROM tasks WHERE source = 'memory'")
             db.execute("DELETE FROM meta WHERE key = ?", (promises.SINCE,))
+            db.execute(tasks_before.SOUND)
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(self.step - 1),))
         self.store.close()
 

@@ -155,7 +155,8 @@ whole seconds since 1970 and in at most twelve digits. `ended` is `null` while t
 of a meeting is due. That of a meeting that may still be going on is not while a call goes on,
 which a report says for three minutes. When the call has ended, the record is due as soon as every
 word up to then was heard. Where a client says nothing of calls, or something that cannot be true,
-the server waits for a silence.
+the server waits for a silence. It also keeps the times of each call that it is told of, because it
+finds a meeting in less sound where there was a call.
 
 The server makes one word of the newest report and its age, for what the computer does now. The
 agent's tool `jobos_computers` gives it as `state`. The server's page has a sentence for it in the

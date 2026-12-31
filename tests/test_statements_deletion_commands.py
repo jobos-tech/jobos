@@ -171,7 +171,7 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
                            "ALTER TABLE notes DROP COLUMN wording", "DROP TABLE handouts",
                            "ALTER TABLE deletions DROP COLUMN downloads",
                            "DROP TABLE download_recordings", "DROP TABLE downloads",
-                           *tasks_before.ALL,
+                           *tasks_before.ALL, tasks_before.SOUND,
                            "UPDATE meta SET value = '7' WHERE key = 'schema'"):
                 raw.execute(change)
         Store(self.store.path).close()

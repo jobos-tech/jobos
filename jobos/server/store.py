@@ -32,6 +32,7 @@ from jobos.server import reads
 from jobos.server import forgetting
 from jobos.server import looks
 from jobos.server import front
+from jobos.server import calls
 from jobos.server import calendar_weeks
 from jobos.server import preparations
 from jobos.server import autopilot
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS sound (
     seconds     REAL,
     taken       INTEGER NOT NULL DEFAULT 0,
     measured_at REAL NOT NULL,
+    loud        INTEGER,
     PRIMARY KEY (client, name)
 );
 CREATE INDEX IF NOT EXISTS sound_by_client_start ON sound (client, start);
@@ -397,6 +399,26 @@ _STEPS = {
     # it would leave the reason there, in the words of the look, that a deletion takes from its
     # task.
     22: [],
+    # When there was a call at a computer, whose table is new. A JobOS that does not know it would
+    # leave the times there of a stretch that it deletes.
+    23: [
+        # The table as it was before this step, for a file from before there were meetings.
+        """CREATE TABLE IF NOT EXISTS sound (
+            client      TEXT NOT NULL REFERENCES clients(id),
+            name        TEXT NOT NULL,
+            job         TEXT NOT NULL REFERENCES jobs(slug),
+            start       INTEGER NOT NULL,
+            sha256      TEXT NOT NULL,
+            far         INTEGER,
+            near        INTEGER,
+            seconds     REAL,
+            taken       INTEGER NOT NULL DEFAULT 0,
+            measured_at REAL NOT NULL,
+            PRIMARY KEY (client, name)
+        )""",
+        # In how many seconds the others were heard. NULL for what was measured before.
+        "ALTER TABLE sound ADD COLUMN loud INTEGER",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -609,6 +631,7 @@ class Store:
         self.additions = additions.Additions(self)
         self.taking = taking.Taking(self)
         self.front = front.Front(self)
+        self.calls = calls.Calls(self)
         self.calendar = calendar_weeks.Weeks(self)
         self.preparations = preparations.Preparations(self)
         self.people = people.People(self)
@@ -690,6 +713,7 @@ class Store:
             forgetting.install(db)
             looks.install(db)
             front.install(db)
+            calls.install(db)
             calendar_weeks.install(db)
             preparations.install(db)
             people.install(db)
@@ -1082,23 +1106,23 @@ class Store:
 
     def note_sound(self, client: str, job: str, name: str, start: int, sha256: str,
                    measured: dict | None) -> None:
-        """Keep the measurement of a sound segment: `far`, `near` and `seconds`. None notes
+        """Keep the measurement of a sound segment: `far`, `near`, `seconds` and `loud`. None notes
         that the segment could not be measured."""
         measured = measured or {}
         with self._write() as db:
             db.execute(
                 "INSERT INTO sound (client, name, job, start, sha256, far, near, seconds, "
-                "taken, measured_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?) "
+                "taken, measured_at, loud) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) "
                 "ON CONFLICT (client, name) DO UPDATE SET sha256 = excluded.sha256, "
                 "far = excluded.far, near = excluded.near, seconds = excluded.seconds, "
-                "taken = 0, measured_at = excluded.measured_at",
+                "taken = 0, measured_at = excluded.measured_at, loud = excluded.loud",
                 (client, name, job, start, sha256, measured.get("far"), measured.get("near"),
-                 measured.get("seconds"), self.clock()))
+                 measured.get("seconds"), self.clock(), measured.get("loud")))
 
     def sound(self, client: str, since: int, until: int | None = None) -> list[dict]:
         """What was measured of the client's sound segments that begin at or after `since`, and
         before `until` where that is given, oldest first."""
-        query = ("SELECT name, start, sha256, far, near, seconds FROM sound "
+        query = ("SELECT name, start, sha256, far, near, seconds, loud FROM sound "
                  "WHERE client = ? AND start >= ?")
         values: list[Any] = [client, since]
         if until is not None:

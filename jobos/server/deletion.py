@@ -157,6 +157,7 @@ REMOVED = {
     "autopilot_tasks": "why an agent could do a task or not, in the words of a look, goes with "
                        "what was said of the task; whether it could stays",
     "front": "which windows were in front in the time of the removed recordings goes with them",
+    "calls": "that there was a call in the stretch or in the time of a removed recording goes",
     "touches": "when nobody touched the computer goes with the windows of that time",
     "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",
     "calendar_failures": "why such a picture gave no week goes as well",
@@ -295,6 +296,20 @@ def passed_over(store: Store, client: str) -> Callable[[float], list[tuple[int, 
                 or begun < max(one["last"], one["asked_at"] - ring.LATE_SECONDS)]
 
     return spans
+
+
+def taken(store: Store, client: str) -> list[tuple[int, int]]:
+    """From when up to when each deletion took what there was of the pairing `client`."""
+    made, _ = _covering(store, store.client(client).job, client)
+    return [_taken(one["first"], one["last"], one["removed"], client) for one in made]
+
+
+def _taken(first: int, last: int, removed: dict[str, list[int]],
+           client: str) -> tuple[int, int]:
+    """The stretch from `first` up to `last`, and to both sides as far as the recordings reached
+    that the pairing `client` lost with it (`_removed`)."""
+    begins, ends = removed.get(client, (first, last - 1))
+    return min(begins, first), max(ends + 1, last)      # one holds the second in which it ended
 
 
 def _covering(store: Store, job: str, client: str) -> tuple[list[dict], set[str]]:
@@ -742,6 +757,7 @@ class Deletions:
             if row["track"] == ring.AUDIO:
                 sound.setdefault(row["client"], []).append(row)
         every, noted, judged, found = self.store.meetings(job, open=True), [], {}, []
+        removed = _removed(rows)
         for client, gone in sound.items():
             starts = [row["start"] for row in gone]
             held = [meeting for meeting in every if meeting["client"] == client
@@ -752,7 +768,8 @@ class Deletions:
             # the last of them ends. What becomes of one is found in the same span: it can fall
             # into two, and the second then begins after the last recording that went.
             span = starts[0] + 1, max(meeting["end"] for meeting in held)
-            left, _ = self.watch.look(client, *span, without={row["name"] for row in gone})
+            left, _ = self.watch.look(client, *span, without={row["name"] for row in gone},
+                                      gone=[_taken(first, last, removed, client)])
             still = {meeting["start"] for meeting in left}
             noted += [{**meeting, "becomes": "changed" if meeting["start"] in still else "removed",
                        "told": meetings.told(self.store, meeting)} for meeting in held]
@@ -783,7 +800,7 @@ class Deletions:
                          "SELECT number, first, last, state FROM downloads ORDER BY number")
                      if one["number"] in made_from]
         losing = {row["client"] for row in rows}
-        goes = _whole(_removed(rows)) or {"from": first, "to": last}
+        goes = _whole(removed) or {"from": first, "to": last}
         in_front = _in_front(there, rows, paired if named is None else named, begins, ends)
         return _Plan(
             read=self.store.reads.of(job, goes["from"], goes["to"]),
@@ -909,6 +926,8 @@ class Deletions:
         for client, *span in plan.in_front:
             self.store.front.take_out(db, client, *span)
             self.store.calendar.take_out(db, client, *span)
+        for client in covered:
+            self.store.calls.take_out(db, client, *_taken(first, last, plan.removed, client))
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.

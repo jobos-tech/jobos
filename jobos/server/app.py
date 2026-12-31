@@ -507,6 +507,7 @@ class Service:
 
     def status(self, client: Client, body: dict) -> dict:
         self.store.report(client.id, body)
+        self.store.calls.note(client.id, timeline.call(body.get("call")))
         return {"ok": True, "job": self._job(client.job), "time": self.clock()}
 
     def leave(self, client: Client) -> dict:
@@ -577,6 +578,7 @@ class Service:
             # First of all, so that the end of a call is known when its last words are heard.
             if last_call := timeline.reported_call(call):
                 self.store.note_call(client.id, last_call)
+                self.store.calls.note(client.id, last_call)
             # The row comes before the move, which replaces the file of an earlier upload of the
             # name: a deletion may have kept that one, and turns this one away until its row is
             # written. A move that is cut off is made by the question that follows, which finds

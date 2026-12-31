@@ -12,6 +12,7 @@ from unittest import mock
 from jobos.server import drafts
 from jobos.server import store as store_module
 from jobos.server.store import Store, StoreError
+from tests import tasks_before
 from tests.looks_case import HOUR, NOTHING, LooksCase
 from tests.test_server_arrivals import SCHEMA_2
 from tests.test_server_store import SCHEMA_1
@@ -70,6 +71,7 @@ class FromBeforeTheTable(LooksCase):
         self.store.close()
         with contextlib.closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("DROP TABLE looks")
+            raw.execute(tasks_before.SOUND)
             raw.execute("DELETE FROM meta WHERE key LIKE 'looks%'")
             raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(STEP - 1),))
         again = Store(path, clock=self.clock)

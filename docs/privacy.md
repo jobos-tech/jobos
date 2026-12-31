@@ -45,7 +45,8 @@ status` says so meanwhile.
 
 So that it knows when a call is over, the recorder looks every two seconds which programs use the
 microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
-a call goes on or went on, and when it ended.
+a call goes on or went on, and when it ended. The server keeps these times, because with them it
+finds a [short call](meetings.md) in which the others said little.
 
 With GNOME on Wayland you can choose several screens in the dialog once [JobOS's
 extension](leave-out.md#gnome-with-wayland) is installed. Each of them is recorded from the next
@@ -585,7 +586,8 @@ with later words of that meeting go too. `--keep-notes` keeps the records and th
 enough of a meeting is left, it has a new transcript with the words of the recordings that are left,
 and none of these is heard again. The log of the windows of that time goes as well, with its titles
 and the times in which nobody touched the computer, for some minutes more on each side. So does the
-week of your calendar that an agent read off a picture of that time.
+week of your calendar that an agent read off a picture of that time, and that you had a call in the
+time of these recordings.
 
 What an agent prepared for a meeting ([Preparing a meeting](calendar.md#preparing-a-meeting)) goes
 where it was made after the deleted time began or up to five minutes before, because it can hold

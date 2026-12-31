@@ -887,7 +887,8 @@ class TheRecordsFile(unittest.TestCase):
                  "ALTER TABLE deletions DROP COLUMN downloads",
                  "DROP TABLE download_recordings", "DROP TABLE downloads",
                  "DROP TRIGGER deletions_name_work", "ALTER TABLE deletions DROP COLUMN work",
-                 *tasks_before.ALL, "UPDATE meta SET value = '4' WHERE key = 'schema'")
+                 *tasks_before.ALL, tasks_before.SOUND,
+                 "UPDATE meta SET value = '4' WHERE key = 'schema'")
         store = Store(self.path)
         self.addCleanup(store.close)
         self.assertEqual(self.form(), str(store_module.SCHEMA))

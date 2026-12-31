@@ -14,11 +14,13 @@ found in the sound it delivers, in three steps:
    judged: a person who talks in the room with nothing playing fills the microphone's side and
    the file, and is not in a meeting. What silence holds is taken from the measurements
    themselves, because it depends on the encoder and the device, and from what Opus spends on
-   silence until they can say it (`floor`).
+   silence until they can say it (`floor`). A computer also tells when there was a call
+   (`jobos.server.calls`). The far side of a call of `CALL_SECONDS` or longer needs no more than
+   `CALL_LOUD` loud seconds: a colleague who asks for something in two minutes leaves too few bytes.
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
-   until the periods that end the run are over (`found`). Nobody is told of a time of it that was
-   not recorded (`told`).
+   until the periods that end the run are over (`found`). One call holds a run together for longer
+   than that. Nobody is told of a time of it that was not recorded (`told`).
 
 `Pass` does this in the running server, when a sound file arrives and about once a minute,
 and brings the meetings in the records in line with what it finds. Between its rounds it has
@@ -43,6 +45,7 @@ from pathlib import Path
 from typing import Callable, Collection
 
 from jobos import programs, ring
+from jobos.client.recorder import listening
 from jobos.server import engines, timeline
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
@@ -89,6 +92,23 @@ fifty chimes and other sounds of up to four seconds each left up to 131,743 byte
 Held against two minutes one of them would be a meeting, where the recorder was paused for the rest
 of the period. Forty-five seconds of a call leave some 173,000 bytes. That is enough here, however
 little was recorded beside them. So can two short sounds be that lie 25 seconds apart."""
+
+CALL_SECONDS = 60
+"""How long a call is at the least of which less is asked than of other sound. One that nobody
+answers is as long as its ring, and half a minute of ringing has as many loud seconds as a talk.
+That a computer tells of a call does not say that the others were heard: a program held the
+microphone for ten seconds and had its sound open meanwhile, which can have been silent."""
+
+CALL_LOUD = 10
+"""How many loud seconds make the sound of a call, as `measure` counts them. Bytes cannot say it:
+the silence after a chime costs so many that two of them 45 seconds apart leave more than a call of
+a minute. Of the chimes and other short sounds that were measured the longest, an alarm, had 7, and
+three sentences, which are ten seconds of talk, had 15."""
+
+CALL_GAP_PERIODS = 3
+"""How many periods without sound a run may hold in a row while one call goes on. That is a pause
+of a quarter of an hour. There is an end to it because some programs hold the microphone all day,
+and two talks of such a day are two meetings."""
 
 PAD_PERIODS = 1
 """A meeting is its run and this many periods before and after it: people greet each other
@@ -164,8 +184,12 @@ def sides(streams: list[dict]) -> dict[int, str]:
 
 
 def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
-    """`{"far": bytes, "near": bytes, "seconds": length}` of one sound segment, or None for a
-    file that cannot be measured: one that is damaged, missing or without sound.
+    """`{"far": bytes, "near": bytes, "seconds": length, "loud": seconds}` of one sound segment, or
+    None for a file that cannot be measured: one that is damaged, missing or without sound.
+
+    `loud` is in how many seconds the far side had sound, by the rule of the recorder
+    (`listening.LOUD_BYTES`): in the silence after a sound the packets take many bytes too, and all
+    of a second have one size.
 
     The length is what the packets cover, from the first one's start to the last one's end.
     A writer that was ended before it could close its file leaves no length in the header,
@@ -201,6 +225,7 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
         return None
     streams = sides(data.get("streams") or [])
     sizes = {"far": 0, "near": 0}
+    far: dict[int, list[int]] = {}
     first = last = None
     for packet in data.get("packets") or []:
         side = streams.get(packet.get("stream_index"))
@@ -209,13 +234,17 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
             ends = begins + float(packet.get("duration_time") or 0)
         except (KeyError, TypeError, ValueError):
             continue
+        if side == "far":
+            far.setdefault(int(begins), []).append(size)
         if side:
             sizes[side] += size
             first = begins if first is None else min(first, begins)
             last = ends if last is None else max(last, ends)
     if first is None or last <= first:
         return None
-    return {**sizes, "seconds": round(last - first, 3)}
+    return {**sizes, "seconds": round(last - first, 3),
+            "loud": sum(sum(took) > listening.LOUD_BYTES and min(took) < max(took)
+                        for took in far.values())}
 
 
 def _measured(rows: list[dict]) -> list[dict]:
@@ -267,7 +296,27 @@ def _is_over(period: int, reaches: dict[int, float], now: float) -> bool:
     return reaches.get(period, 0.0) >= end - ring.LATE_SECONDS or now - end >= DELIVERY
 
 
-def sounding(rows: list[dict], now: float) -> list[int]:
+def _calling(rows: list[dict], calls: Collection[tuple[int, int]]) -> set[int]:
+    """The periods that have sound because a call went on in them. Two that follow each other count
+    together, because a call of two minutes can lie across the end of a period. More do not: what is
+    heard now and then of a program that holds the microphone all day is no talk."""
+    loud: dict[int, int] = {}
+    for row in rows:
+        period = row["start"] // PERIOD
+        loud[period] = loud.get(period, 0) + (row.get("loud") or 0)
+    found = set()
+    for since, until in calls:
+        if until - since < CALL_SECONDS:
+            continue
+        its = range(since // PERIOD, (until - 1) // PERIOD + 1)
+        had = [loud.get(period, 0) for period in its]
+        found |= {period for period, one, *beside in zip(its, had, [0, *had], [*had[1:], 0])
+                  if one and one + max(beside) >= CALL_LOUD}
+    return found
+
+
+def sounding(rows: list[dict], now: float,
+             calls: Collection[tuple[int, int]] = ()) -> list[int]:
     """The periods that have sound, as their numbers (the start divided by the period), in
     order, judged at the moment `now`. The segments of one period are judged together.
 
@@ -277,7 +326,9 @@ def sounding(rows: list[dict], now: float) -> list[int]:
     held against a whole one. Some talk in a file that was closed early is no sound of the period
     then, which the quiet rest of it would take away again. And a period that has sound while it
     goes on keeps it for as long as silence is found to hold the same: its bytes grow, and what they
-    are held against does not."""
+    are held against does not.
+
+    `calls` are the times in which the computer had a call, each from when to when (`_calling`)."""
     level, reaches = floor(rows), _reaches(rows)
     heard: dict[int, list[float]] = {}
     for row in _measured(rows):
@@ -290,8 +341,9 @@ def sounding(rows: list[dict], now: float) -> list[int]:
     def length(period: int, seconds: float) -> float:
         return min(max(seconds, LEAST), PERIOD) if _is_over(period, reaches, now) else PERIOD
 
-    return sorted(period for period, (far, seconds) in heard.items()
-                  if far * PERIOD > level * FACTOR * length(period, seconds))
+    return sorted(_calling(rows, calls) | {
+        period for period, (far, seconds) in heard.items()
+        if far * PERIOD > level * FACTOR * length(period, seconds)})
 
 
 def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]:
@@ -315,7 +367,7 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
     spans = {}
     for client, own in files.items():
         rows = store.sound(client, start - WINDOW, end + WINDOW)
-        loud = set(sounding(rows, store.clock()))
+        loud = set(sounding(rows, store.clock(), store.calls.of(client, start - WINDOW)))
         # What was measured of other bytes, before the computer sent the file again, is not its own.
         measured = {(row["name"], row["sha256"]) for row in _measured(rows)}
         found: list[list] = []
@@ -343,24 +395,35 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
     return spans
 
 
-def runs(periods: list[int]) -> list[tuple[int, int]]:
+def _goes_on_to(last: int, calls: Collection[tuple[int, int]]) -> int:
+    """The last period whose sound still belongs to a run that has sound in the period `last` and
+    none since: the one behind a pause, or one behind a longer pause in the same call."""
+    call = max(((until - 1) // PERIOD for since, until in calls if since // PERIOD <= last),
+               default=last)
+    return max(last + GAP_PERIODS + 1, min(call, last + CALL_GAP_PERIODS + 1))
+
+
+def runs(periods: list[int], calls: Collection[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """Periods with sound, joined into runs: `(first, last)` of each, in order. A period
     without sound, or one that was not recorded, is a pause within a run; more than
-    `GAP_PERIODS` of them in a row end it. A run begins and ends with sound."""
+    `GAP_PERIODS` of them in a row end it, or in one of these `calls` more than
+    `CALL_GAP_PERIODS`. A run begins and ends with sound."""
     joined: list[tuple[int, int]] = []
     for period in periods:
-        if joined and period - joined[-1][1] <= GAP_PERIODS + 1:
+        if joined and period <= _goes_on_to(joined[-1][1], calls):
             joined[-1] = (joined[-1][0], period)
         else:
             joined.append((period, period))
     return joined
 
 
-def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
+def found(rows: list[dict], now: float,
+          calls: Collection[tuple[int, int]] = ()) -> tuple[list[dict], int | None]:
     """The meetings in one client's measurements at the moment `now`, oldest first, and from
     where on they are to be looked for again: where the first period begins of which more is
     awaited, or the first meeting that is open, whichever is earlier. None where there is neither.
-    What is found from there on can change by the clock alone, without another segment.
+    What is found from there on can change by the clock alone, without another segment. `calls` are
+    those of the client, as for `sounding`.
 
     A meeting is `start`, `end` and `sound`: one SHA-256 over the names of the segments in
     between and the SHA-256 of each. It says what a transcript of the meeting is made from.
@@ -375,9 +438,9 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
     again = [period * PERIOD for period in {row["start"] // PERIOD for row in rows}
              if not _is_over(period, reaches, now)]
     meetings = []
-    for first, last in runs(sounding(rows, now)):
+    for first, last in runs(sounding(rows, now, calls), calls):
         start, end = first * PERIOD - pad, (last + 1) * PERIOD + pad
-        closing = range(last + 1, last + GAP_PERIODS + 2)
+        closing = range(last + 1, _goes_on_to(last, calls) + 1)
         going = not all(_is_over(period, reaches, now) for period in closing)
         if going:
             again.append(start)
@@ -614,19 +677,22 @@ class Pass:
         return done
 
     def look(self, client: str, since: int, until: int | None = None,
-             without: Collection[str] = ()) -> tuple[list[dict], int | None]:
+             without: Collection[str] = (),
+             gone: Collection[tuple[int, int]] = ()) -> tuple[list[dict], int | None]:
         """The client's meetings that end at or after `since` as `found` finds them now, and
         from where on they are to be looked for again.
 
         With `until`, those alone that begin before that moment. What silence holds is then
         found in the week before `since` and the week after `until`, as it is for a meeting
         whose time that is: a computer's silence holds more or less once its recorder has
-        changed. The measurements of the segments named in `without` are left out.
+        changed. The measurements of the segments named in `without` are left out, and the times
+        that are `gone` out of the calls.
         """
         rows = [row for row in self.store.sound(client, since - WINDOW)
                 if row["name"] not in without
                 and (until is None or row["start"] < until + WINDOW)]
-        meetings, hold = found(rows, self.clock())
+        meetings, hold = found(rows, self.clock(),
+                               self.store.calls.of(client, since - WINDOW, gone))
         return [meeting for meeting in meetings if meeting["end"] >= since
                 and (until is None or meeting["start"] < until)], hold
 

@@ -21,10 +21,15 @@ computer and is not found. And any sound that the computer plays for about a min
 one, is listed as a meeting; sound without pauses is listed after less than that. A chime is none,
 also where the recording was paused for most of the five minutes around it.
 
-The server cannot tell when a call has ended. So a meeting is listed with `so far` behind its times,
-which says that it may still be going on, until two periods without sound have followed its last one
-with sound. That is some ten minutes after that one ended, or some twelve where the computer has
-delivered nothing more.
+A call on the recorded computer needs less, because JobOS knows it by the program in which you talk.
+One of a minute or longer is listed where the others were heard for some ten seconds, and stays one
+meeting through a pause of a quarter of an hour. A shorter one is listed only where any other sound
+would be, so what was said in it is mostly in no transcript.
+
+The server cannot tell whether somebody speaks again. So a meeting is listed with `so far` behind
+its times, which says that it may still be going on, until two periods without sound have followed
+its last one with sound, or four while its call goes on. Two are some ten minutes after that one
+ended, or some twelve where the computer has delivered nothing more.
 
 ```
 jobos server meetings acme

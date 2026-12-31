@@ -59,7 +59,7 @@ class AComplaintOfFfprobe(unittest.TestCase):
         """On Linux and macOS the reading of the answer failed with it. On Windows a thread of
         Python's failed, and wrote a page of errors into the log for every such file."""
         path = self.tmp / "a.mkv"
-        reads = ((meetings.measure, {"far": 300, "near": 40, "seconds": 2.0}, None),
+        reads = ((meetings.measure, {"far": 300, "near": 40, "seconds": 2.0, "loud": 0}, None),
                  (play._streams, [0, 0], []),
                  (supervisor.track_bytes, {"far": 300, "near": 40}, None))
         with mock.patch.object(threading, "excepthook") as failed:

@@ -200,7 +200,7 @@ class TheRecordsForm(Words):
             raw.execute("ALTER TABLE deletions DROP COLUMN statements")
             raw.execute("ALTER TABLE notes DROP COLUMN wording")
             raw.execute("ALTER TABLE deletions DROP COLUMN downloads")
-            for change in tasks_before.ALL:
+            for change in (*tasks_before.ALL, tasks_before.SOUND):
                 raw.execute(change)
             for table in ("handouts", "download_recordings", "downloads"):
                 raw.execute(f"DROP TABLE {table}")

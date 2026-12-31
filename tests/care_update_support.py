@@ -178,6 +178,8 @@ class Computer(unittest.TestCase):
         kept.close()
         with contextlib.closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(form),))
+            if form < tasks_before.SOUND_STEP:
+                raw.execute(tasks_before.SOUND)
             if form < tasks_before.STEP:
                 for change in tasks_before.ALL:
                     raw.execute(change)
