@@ -109,14 +109,16 @@ first. To leave JobOS's folder out of the scan does not change that. This was tr
 machines for a minute at a time, with four busy programs on four processors, and on the Mac with
 twelve on six.
 
-**When the clock of the computer is set back** by some minutes or more, what is recorded in the time
-that comes again takes the place of what was recorded in it before. Recordings are named by the
-clock, and the server keeps one of each name. In a trial with one hour this took the sound of the
-first time, also what the server had already. The pictures of both times stayed. A film is named by
-the second in which it begins, so the first one is lost only where two begin in the same second. A
-computer that has Linux beside Windows can do so by itself: one of the two can begin with a clock
-that is hours off, until the network has set it right. Summer time, winter time and another time
-zone change nothing.
+**When the clock of the computer is set back,** new sound can take the place of sound that was
+recorded before. A recording of sound is named by the full five minutes at which it begins, and the
+server keeps one of each name. So when such a mark comes a second time, as after a step from 17:33
+back to 17:29, up to five minutes of sound are replaced, also where the server had them already, and
+their words are gone from the transcript. A step of an hour can take the sound of that hour. Both
+were seen in trials. The pictures of both times stayed there: a film is named by the second in which
+it begins, so the first one is lost only where two begin in the same second. A computer that has
+Linux beside Windows can set its clock back by itself: one of the two can begin with a clock that is
+hours off, until the network has set it right. Summer time, winter time and another time zone change
+nothing.
 
 **When the computer loses its power,** the last seconds are missing: [how
 many](capture.md#a-computer-that-loses-its-power).
