@@ -37,7 +37,6 @@ import argparse
 import contextlib
 import ctypes
 import errno
-import functools
 import importlib
 import json
 import os
@@ -657,7 +656,6 @@ def remove_left_status(cfg: dict) -> None:
             files.remove(os.path.join(default, "status.json"))
 
 
-@functools.cache
 def as_they_come(ffmpeg: str) -> tuple[str, str]:
     """The words by which this ffmpeg writes each picture once, with the time that it has.
 
@@ -666,15 +664,8 @@ def as_they_come(ffmpeg: str) -> tuple[str, str]:
     as fine as the times are. ffmpeg 5.1 gave the option another name, 9 no longer knows the old
     one, and distributions with an older one are in use. One that does not say its version is taken
     for a newer one."""
-    try:
-        said = subprocess.run([ffmpeg, "-version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              encoding="utf-8", errors="replace", timeout=30,
-                              **shared.HIDDEN).stdout
-    except (OSError, subprocess.SubprocessError):
-        said = ""
-    library = re.search(r"^libavutil +(\d+)\. *(\d+)\.", said, re.MULTILINE)
-    older = library and (int(library[1]), int(library[2])) < (57, 28)
-    return "-vsync" if older else "-fps_mode", "vfr"
+    version = shared.version_of(ffmpeg)
+    return "-vsync" if version and version < (57, 28) else "-fps_mode", "vfr"
 
 
 def vaapi_usable(cfg: dict, recorded: Callable[[], str] = lambda: "") -> bool:

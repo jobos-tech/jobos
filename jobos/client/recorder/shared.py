@@ -146,6 +146,30 @@ def say(*what: object) -> None:
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), *what, file=sys.stderr, flush=True)
 
 
+@functools.cache
+def version_of(ffmpeg: str) -> tuple[int, int] | None:
+    """Which version of the library `libavutil` this ffmpeg has. That tells which words it knows,
+    also where it was built between two releases. None where it does not say it."""
+    try:
+        said = subprocess.run([ffmpeg, "-version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=30, **HIDDEN).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    library = re.search(r"^libavutil +(\d+)\. *(\d+)\.", said, re.MULTILINE)
+    return (int(library[1]), int(library[2])) if library else None
+
+
+def sees_an_interrupt(ffmpeg: str) -> tuple[str, ...]:
+    """The words by which this ffmpeg looks for an interrupt every tenth of a second, for a writer
+    whose source it reads itself.
+
+    Since release 7.0 it looks for one only when it could say how far it is, which is every half
+    second by itself. The sound would go on for so long after a lock or a pause. It has the words
+    since release 4.4, and distributions with an older one are in use."""
+    version = version_of(ffmpeg)
+    return () if version and version < (56, 70) else ("-stats_period", "0.1")
+
+
 def read(path: Path | str) -> dict:
     """The JSON object in the file; empty when the file is missing, unreadable or holds
     anything else."""

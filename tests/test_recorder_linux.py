@@ -825,8 +825,10 @@ class Recording(Desktop):
         self.assertEqual(self.video.feeder.options["env"]["DISPLAY"], ":4")
 
     def test_sound_follows_the_default_devices_and_a_missing_one_is_paced_silence(self):
-        self.tick()
+        with mock.patch.object(shared, "sees_an_interrupt", lambda ffmpeg: ("-soon", ffmpeg)):
+            self.tick()
         command = self.audio.proc.args
+        self.assertEqual(command[command.index("-soon"):][1:3], [self.cfg["ffmpeg"], "-copyts"])
         self.assertIn("@DEFAULT_MONITOR@", command)
         self.assertIn("@DEFAULT_SOURCE@", command)
         self.assertLess(command.index("@DEFAULT_MONITOR@"), command.index("@DEFAULT_SOURCE@"))

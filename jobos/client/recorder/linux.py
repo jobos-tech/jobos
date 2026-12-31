@@ -794,7 +794,7 @@ class Capture:
         """
         self.devices = (sink, _), (source, _) = defaults()
         self._look_later()
-        inputs, sides = ["-copyts"], []
+        inputs, sides = [*shared.sees_an_interrupt(self.cfg["ffmpeg"]), "-copyts"], []
         for side, present, name in zip(devices_linux.SIDES, (sink, microphone(source)),
                                        ("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@")):
             if present:

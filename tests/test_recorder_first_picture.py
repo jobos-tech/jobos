@@ -599,6 +599,25 @@ class InBetween(World):
         self.assertEqual(said, [film.name])
 
 
+class TheWordsForAnInterrupt(unittest.TestCase):
+    """ffmpeg does not start with a word that it does not know."""
+
+    def test_an_ffmpeg_that_does_not_know_them_gets_none(self):
+        for version, known in (((56, 51), False), ((56, 70), True), ((59, 39), True), (None, True)):
+            with self.subTest(version=version), \
+                    mock.patch.object(shared, "version_of", return_value=version) as asked:
+                self.assertEqual(shared.sees_an_interrupt("/some/ffmpeg"),
+                                 ("-stats_period", "0.1") if known else ())
+                asked.assert_called_once_with("/some/ffmpeg")
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_the_one_here_takes_them(self):
+        ffmpeg = shutil.which("ffmpeg")
+        self.assertEqual(subprocess.run([
+            ffmpeg, "-loglevel", "error", "-nostdin", *shared.sees_an_interrupt(ffmpeg), "-f",
+            "lavfi", "-i", "anullsrc", "-t", "0.1", "-f", "null", "-"], timeout=60).returncode, 0)
+
+
 class TheWordForTheRate(unittest.TestCase):
     """Without one ffmpeg would repeat pictures up to a fixed rate, and no word is known to every
     ffmpeg."""
@@ -607,8 +626,8 @@ class TheWordForTheRate(unittest.TestCase):
                "libavutil      {} / {}\nlibavcodec     59.  1.100 / 59.  1.100\n")
 
     def word(self, done):
-        S.as_they_come.cache_clear()
-        self.addCleanup(S.as_they_come.cache_clear)
+        shared.version_of.cache_clear()
+        self.addCleanup(shared.version_of.cache_clear)
         with mock.patch.object(S.subprocess, "run", side_effect=done) as run:
             found = S.as_they_come("/some/ffmpeg")
             self.assertEqual(S.as_they_come("/some/ffmpeg"), found)
