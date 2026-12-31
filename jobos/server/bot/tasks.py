@@ -66,6 +66,10 @@ class _Typed(NamedTuple):
     text: str
 
 
+TOLD_WITHIN = 86400.0
+"""For how many seconds a message about a reply waits for the network. Nobody else tells of that
+reply any more, and a colleague still waits for it after an hour."""
+
 _TOLD_BY = {
     "agent": "Your agent sends the replies to the place that you have named for them, and this bot "
              "does not tell of them. jobos hermes install {job} --replies PLACE names another one.",
@@ -121,7 +125,7 @@ class Tasks(Feature):
         told = telling.for_the_bot(store, desk.job, store.clock(), desk.since)
         if told is not None:        # it is noted as told, so nothing of it comes twice
             desk.tell("replies", secrets.token_hex(8), self._told(desk.job, **told),
-                      least=self.least)
+                      least=self.least, until=store.clock() + TOLD_WITHIN)
 
     def _told(self, job: str, tasks: tuple | list = (), last: str = "", text: str = "") -> Screen:
         """The message about these tasks, or about what is wrong (`text`)."""

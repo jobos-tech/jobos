@@ -103,6 +103,16 @@ class Messages(Told):
         self.tells()
         self.assertEqual(self.of(OWNER), 0)
 
+    def test_it_waits_for_the_network_for_a_day(self):
+        for number, later, comes in ((12, 23 * 3600, 1), (13, 25 * 3600, 1)):
+            self.looked(number)
+            self.bots.features["tasks"].look(self.bots.desk("acme", "tasks"))
+            self.now += later
+            self.deliver()
+            self.assertEqual((self.of(OWNER), self.told()[-1]), (comes, "bot"))
+            self.now += 60
+            self.store.looks.next("acme", False, self.now)
+
     def test_what_is_wrong_is_told_once(self):
         self.now = at("10:00", DAY)
         for minute in range(70):
