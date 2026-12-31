@@ -670,6 +670,9 @@ class TheWords(Case):
         self.child.says(passed=[SINCE + 40.0, SINCE + 70.0])
         self.until(lambda: self.listener.missed(self.job) == 60.5)
         self.until(lambda: len(self.follower.of("passed")) == 2)
+        self.call(SINCE + 60)
+        self.look(70)
+        self.assertEqual(self.listener.missed(self.job), 0, "that is another call")
 
     def test_a_computer_that_does_not_keep_up_is_known_as_long_as_it_does_not(self):
         self.look()
