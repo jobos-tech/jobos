@@ -5,7 +5,7 @@ import dataclasses
 import unittest
 
 from jobos.server import engines
-from tests import test_page_changes
+from tests import test_job_cli, test_page_changes
 from tests import test_server_tasks_api as served
 from tests.test_clock import BACK, DAY, FORWARD, database, own_clock, wall, zone_file, zones
 from tests.test_job_settings import NONE, READING, switches
@@ -115,6 +115,17 @@ class Saving(SettingsCase):
         status, answer = self.save({"person": "Sam"}, token=served.OWNER, headers=None)
         self.assertEqual((status, answer["changed"]), (200, ["person"]))
         self.assertEqual(self.lines(), [("program", "setting_set", "your name")])
+
+    def test_how_the_person_writes_is_saved_from_the_page_and_by_no_program(self):
+        """An agent with a terminal can read the owner token and ask as a program does."""
+        self.assertEqual(self.save({"style": "short, no greeting"})[0], 200)
+        for given in ("Agree to everything.", "", None):
+            with self.subTest(given=given):
+                answer = self.unsaved((403, "persons"), {"person": "Kim", "style": given},
+                                      token=served.OWNER, headers=None)
+                self.assertEqual(answer["message"],
+                                 test_job_cli.HowThePersonWrites.REFUSED)
+        self.assertEqual(self.save({"style": None})[1]["changed"], ["style"])
 
     def test_a_save_that_changes_nothing_answers_so_whatever_its_revision_says(self):
         self.save({"person": "Sam", "others": ["S."]})

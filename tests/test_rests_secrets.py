@@ -8,6 +8,7 @@ import unittest
 from jobos.server import rests
 from tests import rests_case, secret_examples, test_rests_given
 from tests.rests_case import OTHER_CHAT, message, own
+from tests.test_rests_given import EIGHT
 
 PASSWORD = secret_examples.run(random.Random(2), 12)
 """One that a program made: the rule finds it behind its name, also in the next line."""
@@ -79,7 +80,7 @@ class WhatAnAgentIsGiven(Case):
     def test_none_of_it_wherever_it_stands_in_a_chat(self):
         self.keep()
         said = f"password: {PASSWORD} or {VALUE}"
-        self.drafted(10, f"I use {said}", f"I use it, {said}")
+        self.drafted(10, f"{EIGHT}: {said}", f"{EIGHT}, it is {said}")
         self.wrote(message(50, f"Here: {said}"), chat=OTHER_CHAT)
         self.wrote(message(52, "Here it is."), chat=OTHER_CHAT)
         self.say(self.task_of(52, OTHER_CHAT), what=f"whether {said} works")
@@ -99,12 +100,12 @@ class WhatAnAgentIsGiven(Case):
         self.assertEqual({one["what"] for one in given["open"]},
                          {f"Here: {left}", f"whether {left} works"})
         self.assertEqual(given["changed"],
-                         [{"reply": f"I use {left}", "sent": f"I use it, {left}"}])
+                         [{"reply": f"{EIGHT}: {left}", "sent": f"{EIGHT}, it is {left}"}])
         with self.store.transaction() as db:
             db.execute("UPDATE drafts SET back = ?, back_at = ?",
                        (f"Not {said}", self.store.clock()))
         [back, _] = self.given(self.task_of(60))["changed"]
-        self.assertEqual((back["reply"], back["word"]), (f"I use {left}", f"Not {left}"))
+        self.assertEqual((back["reply"], back["word"]), (f"{EIGHT}: {left}", f"Not {left}"))
 
     def test_the_records_have_it_as_it_was_read(self):
         task = self.wrote(message(60, f"Try password: {PASSWORD}"))
@@ -151,7 +152,7 @@ class WhatAnAgentIsGiven(Case):
     def test_it_is_left_out_before_a_text_is_cut(self):
         """A half of a key is no key by the rule, and would be given."""
         self.wrote(message(50, f"Take this for the shop, {'w' * 76} {KEY}"), chat=OTHER_CHAT)
-        self.drafted(10, f"{'w' * 280} {KEY}", f"{'v' * 280} {KEY}")
+        self.drafted(10, *(f"{EIGHT} {letter * 240} {KEY}" for letter in "wv"))
         self.wrote(message(60, "w" * 5700, quote=f"{'q' * 270} {KEY}"),
                    own(70, f"{'w' * 580} {KEY}"))
         given = everything(self.given(self.task_of(60)))
@@ -224,7 +225,7 @@ class TheRoom(Case):
         meeting = self.held()
         for number in range(8):
             self.statement(meeting, f"OPS-1, {number}: {'s' * 400}")
-        self.drafted(10, "r" * 280, "s" * 280)
+        self.drafted(10, *(f"{EIGHT} {letter * 240}" for letter in "rs"))
         self.wrote(message(100, "OPS-1? " + "w" * 900),
                    *(message(110 + number, f"{number:02} {'a' * 480}") for number in range(20)))
         task, before = self.task_of(100), None

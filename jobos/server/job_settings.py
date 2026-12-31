@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS job_settings (
 LOOKS, MOST_LOOKS = 20, 100
 """How many looks the agent of a job has a day where the person has set none, and at the most."""
 
+STYLE_IS_THEIRS = (
+    "an agent cannot set how the person writes: they do it themselves, on the page of JobOS under "
+    "Settings, at \"How you write\", or in a terminal of their own. Give them the text that you "
+    "would set.")
+"""What an agent reads that would set or clear `style`. Whoever drafts a reply goes by that text
+before anything else, and what a colleague wrote can ask an agent for another one."""
+
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/(settings|clock)")
 
 
@@ -326,7 +333,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
     The body of a save is `{"revision": N, "settings": {...}}`: the number that the settings were
     read with, and each one that is to change with its value, or with None to clear it. The answer
-    has what is there then, and under `changed` the names of those that this save changed.
+    has what is there then, and under `changed` the names of those that this save changed. How the
+    person writes is saved from the page alone (`STYLE_IS_THEIRS`).
     """
     match = _ADDRESS.fullmatch(path)
     if not match or (method, match.group(2)) not in (("GET", "settings"), ("POST", "settings"),
@@ -345,5 +353,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         raise Refused(400, "bad_request",
                       "settings are saved with `revision`, the number that they were read with, "
                       "and `settings`, an object that has each one that is to change")
+    if "style" in asked and handler.way != "page":
+        raise Refused(403, "persons", STYLE_IS_THEIRS)
     changed = store.job_settings.change(job, asked, handler.way, revision)
     return 200, {**answer(store, job), "changed": changed}

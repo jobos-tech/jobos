@@ -21,8 +21,8 @@ import re
 from collections.abc import Callable
 
 from jobos import paths
-from jobos.server import (autopilot, autopilot_view, clock, later_cli, notes_cli, run, taking,
-                          telling_work, workstreams_cli)
+from jobos.server import (autopilot, autopilot_view, clock, hermes_turn, later_cli, notes_cli, run,
+                          taking, telling_work, workstreams_cli)
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
@@ -39,11 +39,6 @@ it. Every other word is for the person alone, and so is a new one until it stand
 
 SETS = ("instructions", "instructions_file", "folder", "a_day")
 """The options that set something, whatever word they stand with."""
-
-FROM_HERMES = ("HERMES_SESSION_ID", "HERMES_TURN_LINEAGE")
-"""The marks in the environment of what a turn of Hermes Agent 1.1.2 starts, and of what that starts
-in its turn: the chat, for a command in its terminal, and one for the Python of its tool
-`execute_code` as well, which has not the first."""
 
 NOT_BY_AN_AGENT = ("an agent cannot do this in the person's place: they do it themselves, in a "
                    "terminal of their own or, where it is there, on the page of JobOS or in its "
@@ -121,12 +116,10 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
 def _not_by_an_agent(word: str, run: Callable[[argparse.Namespace], int]) -> Callable:
     """The command with this word, refused where a turn of Hermes started it and it is not one of
-    `ANYBODYS`. That holds in a chat of the person's own too: what a colleague wrote and the agent
-    reads there can ask it for the person's yes. It is no wall: a program can take the marks
-    away."""
+    `ANYBODYS` (`jobos.server.hermes_turn`). That holds in a chat of the person's own too."""
     def command(args: argparse.Namespace) -> int:
         sets = any(getattr(args, name, None) is not None for name in SETS)
-        if (sets or word not in ANYBODYS) and any(map(os.environ.get, FROM_HERMES)):
+        if (sets or word not in ANYBODYS) and hermes_turn.started_this():
             raise ValueError(NOT_BY_AN_AGENT)
         return run(args)
     return command

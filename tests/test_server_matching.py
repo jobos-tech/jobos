@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from jobos.server.matching import answered, share
+from jobos.server.matching import answered, share, teaches
 
 SENT = 1773483300000  # when the person's message was sent: 2026-03-14 10:15:00 UTC, in ms
 MINUTE = 60_000
@@ -167,6 +167,29 @@ class Share(unittest.TestCase):
         self.assertEqual(share(two, "好的，我明天上午在公司，下午不在。"), 1.0,
                          "two parts, after another")
         self.assertEqual(share(two, "我明天上午在公司，下午也在。"), 0.5, "one of its two parts")
+
+
+class Teaches(unittest.TestCase):
+    """Whether what was sent in the place of a draft shows how the person changes one."""
+
+    def test_from_eight_different_words_of_the_draft(self):
+        for draft, expected in ((words(7), False), (f"{words(7)} {words(7)}", False),
+                                (words(8), True)):
+            with self.subTest(draft=draft):
+                self.assertIs(teaches(draft, draft), expected)
+
+    def test_from_seven_tenths_of_them_in_the_message(self):
+        for kept, expected in ((6, False), (7, True)):
+            with self.subTest(kept=kept):
+                self.assertIs(teaches(words(10), f"{words(kept)} {words(5, 50)}"), expected)
+
+    def test_up_to_twice_the_length_of_the_draft_however_it_is_spaced(self):
+        draft = words(10)
+        longest = f"{draft} {'x' * (len(draft) - 1)}"
+        for message, expected in ((longest, True), (longest.replace(" ", " \n "), True),
+                                  (longest + "x", False)):
+            with self.subTest(message=message):
+                self.assertIs(teaches(draft, message), expected)
 
 
 class Case(unittest.TestCase):

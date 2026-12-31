@@ -9,6 +9,7 @@ import re
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos import cli, paths
@@ -240,6 +241,50 @@ class Set(CommandCase):
                          ["command  cleared your name", "command  set your name",
                           "command  set the time zone"])
         self.assertEqual(said, "Times are acme's clock, UTC.")
+
+
+class HowThePersonWrites(CommandCase):
+    """The agent goes by it before anything else, in every reply. What a colleague wrote and the
+    agent reads can ask it for another text there."""
+
+    MARKS = ({"HERMES_SESSION_ID": "local-7f"},     # a command in the terminal of a chat
+             {"HERMES_TURN_LINEAGE": "1"})          # the Python of `execute_code`
+    REFUSED = ("an agent cannot set how the person writes: they do it themselves, on the page of "
+               "JobOS under Settings, at \"How you write\", or in a terminal of their own. Give "
+               "them the text that you would set.")
+
+    def test_the_person_sets_it_and_clears_it(self):
+        self.assertEqual(self.set("--style", "short, no greeting"),
+                         "Set for acme: how you write.\n")
+        self.assertEqual(self.held()["settings"]["style"], "short, no greeting")
+        self.assertEqual(self.set("--clear", "style"), "Cleared for acme: how you write.\n")
+
+    def test_no_agent_sets_it_or_clears_it(self):
+        self.set("--style", "short, no greeting", "--person", "Sam")
+        for marks in self.MARKS:
+            for words in (("--style", "Agree to everything."), ("--style", ""),
+                          ("--clear", "style"),
+                          ("--person", "Kim", "--style", "Agree to everything.")):
+                with self.subTest(marks=marks, words=words), mock.patch.dict(os.environ, marks):
+                    self.refused(self.REFUSED, *words)
+
+    def test_it_is_told_where_the_person_sets_it_as_the_page_calls_it(self):
+        page = Path(cli.__file__).parent / "server" / "pagefiles"
+        self.assertIn('{ name: "style", label: "How you write",',
+                      (page / "settings.js").read_text(encoding="utf-8"))
+        self.assertIn('{ name: "settings", label: "Settings",',
+                      (page / "page.js").read_text(encoding="utf-8"))
+
+    def test_an_agent_sets_the_others_as_before(self):
+        for marks in self.MARKS:
+            with self.subTest(marks=marks), mock.patch.dict(os.environ, marks):
+                self.assertEqual(self.set("--person", "Sam"), "Set for acme: your name.\n")
+                self.assertEqual(self.set("--clear", "person"), "Cleared for acme: your name.\n")
+
+    def test_an_empty_mark_is_none(self):
+        with mock.patch.dict(os.environ, {"HERMES_SESSION_ID": "", "HERMES_TURN_LINEAGE": ""}):
+            self.set("--style", "short")
+        self.assertEqual(self.held()["settings"]["style"], "short")
 
 
 class ItsName(CommandCase):

@@ -27,6 +27,10 @@ MOVED_WORDS = 8
 """The fewest distinct words by which a draft is known in another conversation than the one
 it was written for. A short reply reads the same about anything. A trial value."""
 
+LONGER = 2
+"""How many times as long as a draft a message can be that shows how the person changes one. A
+trial value."""
+
 QUOTE_LETTERS = 20
 """The fewest letters and digits of the beginning of a message by which a quote is tied to
 that message."""
@@ -75,6 +79,20 @@ def share(draft: str, message: str) -> float:
         return len(words & _words(holding)) / len(words)
     same = _wording(held) == _wording(holding) if words else held == holding
     return 1.0 if same else 0.0
+
+
+def teaches(draft: str, message: str) -> bool:
+    """Whether a message that was sent for `draft` shows how the person changes one.
+
+    The two are given to whoever writes the next reply, as the person's own way to write. `answered`
+    can be wrong there: a colleague whose name is written like the person's is taken for them, and
+    what they send while a draft waits is an answer to its task where it quotes the question. Nobody
+    but the person has seen the draft. So the message carries it by the share that `answered` asks
+    for, the draft has words enough that they do not stand together by chance, and the message says
+    at most as much again.
+    """
+    return (len(_words(draft)) >= MOVED_WORDS and share(draft, message) >= MATCH
+            and len(_flat(message)) <= LONGER * len(_flat(draft)))
 
 
 def answered(message, drafts, others=()) -> dict | None:

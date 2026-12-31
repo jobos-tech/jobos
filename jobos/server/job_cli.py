@@ -13,7 +13,7 @@ import json
 import time
 
 from jobos import paths
-from jobos.server import agent_state, clock, job_settings, run, which_job
+from jobos.server import agent_state, clock, hermes_turn, job_settings, run, which_job
 from jobos.server.job_settings import KINDS
 from jobos.server.store import Store
 
@@ -125,6 +125,8 @@ def _set(args: argparse.Namespace) -> int:
         asked[name] = None
     if not asked and args.name is None:
         args.refuse("nothing to set: name a setting, such as --zone")
+    if "style" in asked and hermes_turn.started_this():
+        raise ValueError(job_settings.STYLE_IS_THEIRS)
     # Looked at first, so that all of the line is set, or nothing.
     called = None if args.name is None else job_settings.checked_name(args.job, args.name)
     store = _records()

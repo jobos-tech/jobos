@@ -50,8 +50,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, chores, clock, digest, meetings, preparations, promises,
-                          screen_text, scrub, statements, text_search, transcribe)
+from jobos.server import (addressing, chores, clock, digest, matching, meetings, preparations,
+                          promises, screen_text, scrub, statements, text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -854,13 +854,15 @@ def _sent_back(store: Store, job: str, place: list[str], tasks: list[int],
 def _changed(store: Store, job: str, place: list[str], known: Collection[str]) -> list[dict]:
     """The replies of which the person changed more than the blanks before they sent them, those of
     the conversation at `place` first and then the newest first. One whose words went, by its age or
-    because the person had it forgotten, is none of them."""
+    because the person had it forgotten, is none of them, and neither is one where the message may
+    not be the person's (`matching.teaches`)."""
     rows = store._all(
         "SELECT d.text AS reply, m.text AS sent FROM drafts d JOIN messages m ON m.job = d.job "
         "AND m.source = d.source AND m.conversation = d.sent_in AND m.id = d.sent_message "
         "WHERE d.job = ? AND d.state = 'sent' AND d.text != '' AND m.gone_at IS NULL "
         "ORDER BY (m.source, m.conversation) = (?, ?) DESC, m.id DESC", (job, *place))
-    pairs = (dict(row) for row in rows if row["reply"].split() != row["sent"].split())
+    pairs = (dict(row) for row in rows if row["reply"].split() != row["sent"].split()
+             and matching.teaches(row["reply"], row["sent"]))
     return [{side: _cut(text, SIDE) for side, text in zip(pair, _cleaned(pair.values(), known))}
             for pair in itertools.islice(pairs, CHANGED)]
 
