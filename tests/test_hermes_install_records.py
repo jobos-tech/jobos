@@ -33,9 +33,11 @@ KEPT = (f"The record of each meeting is written a few minutes after its end, {SI
         "install acme --records off` ends it.")
 NOWHERE = (f"No record of a meeting is written soon after its end, {SINCE}. `jobos hermes install "
            "acme --records on --deliver TARGET` has each sent to you.")
-UNNAMED = ("No record of a meeting is written soon after its end, because no place was named for "
-           "it. `jobos hermes install acme --deliver TARGET` names one, and `hermes send --list` "
-           "shows the chats.")
+UNSAID = ("Nobody has said yet whether this agent writes records by itself, so it writes none. "
+          "`jobos hermes install acme --records on{evening}` has it write that of each meeting a "
+          "few minutes after its end{day}. Each is a run of its model, and you read them on "
+          "JobOS's page.")
+UNNAMED = UNSAID.format(evening=" --evening 18:30", day=" and that of each day")
 STAYS_OFF = ("No record of a meeting is written soon after its end: that is turned off, and `jobos "
              "hermes install acme --records on` turns it on.")
 NOBODY = ("Meetings are not told: no gateway of this agent runs its scheduled jobs. `hermes -p "
@@ -122,12 +124,13 @@ class Direct(unittest.TestCase):
         self.assertTrue(said, "it was taken")
         return said.splitlines()
 
-    def question(self, *answers, had=None, chats=CHATS, **settings):
+    def question(self, *answers, had=None, chats=CHATS, evening=None, **settings):
         """The question as a person reads it who gives these answers: the lines from its first to
         the last choice."""
         self.person = Person(*answers)
         self.made = hermes_records.Meetings(Asked(chats, had, **settings),
-                                            "jobos hermes install acme", None, None, None)
+                                            "jobos hermes install acme", None, None, None,
+                                            evening=evening)
         with mock.patch("builtins.input", self.person.answer), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(self.made.settle(self.person), "")
@@ -397,33 +400,78 @@ class Place(Direct):
 
 
 class Question(Direct):
-    WHAT = ("After each meeting the agent can write its record: what was decided, and who does "
-            "what. One record is one run of this agent's model{model}, which reads the whole "
-            "transcript.")
-    WHERE = "Where shall the record of each meeting be sent?"
-    CHOICES = ["  1  telegram: Ana (dm)", "  2  telegram: Checkout (group)",
-               "  3  discord: team (channel)", "  4  ntfy: its home channel",
-               "  5  inbox: the Inbox of Hermes's desktop and web application",
-               "  6  nowhere: no record is written after a meeting"]
+    """The one question, with what each answer sets and what is said after it."""
+
     OWN = {"provider": "openai", "default": "gpt-6.2-sol"}
+    WHAT = ("This agent can write records by itself: that of each meeting a few minutes after its "
+            "end, with what was decided and who does what, and that of each day at 18:30. You read "
+            "them on JobOS's page. Each is a run of this agent's model{model}, which reads the "
+            "whole transcript, and for the day also what stood on the screens. They come only "
+            "while Hermes runs in the background.")
+    MEETINGS = ("This agent can write records by itself: that of each meeting a few minutes after "
+                "its end, with what was decided and who does what. You read them on JobOS's page. "
+                "Each is a run of this agent's model, at the provider that Hermes is set up with, "
+                "which reads the whole transcript. They come only while Hermes runs in the "
+                "background.")
+    ASKS = ["Shall it write them?", "  1  Yes.", "  2  Yes, and send each to me.", "  3  No."]
+    WHERE = ["Where shall each record be sent?", "  1  telegram: Ana (dm)",
+             "  2  telegram: Checkout (group)", "  3  discord: team (channel)",
+             "  4  ntfy: its home channel",
+             "  5  inbox: the Inbox of Hermes's desktop and web application",
+             "  6  nobody: they are written, and you read them on the page"]
+    WRITES = ("This agent writes the record of each meeting a few minutes after its end, and that "
+              "of each day at 18:30. You read them on JobOS's page (`jobos server page --open`).")
+    CHANGES = ("This changes it: jobos hermes install acme --records on|off --evening HH:MM|off "
+               "--deliver TARGET|off")
+    NO_GATEWAY = ("Meetings are not told and the daily pass does not run: no gateway of this agent "
+                  "runs its scheduled jobs. `hermes -p default gateway install` has one start by "
+                  "itself.")
 
-    def test_it_says_what_a_record_costs_and_names_the_chats_that_hermes_lists(self):
-        for answer, kept in (("1", {"deliver": "telegram:123456", "records": "on"}),
-                             ("4", {"deliver": "ntfy", "records": "on"}),
-                             ("5", {"deliver": "inbox", "records": "on"}),
-                             ("6", {"records": "off"}), ("", {"records": "off"})):
-            with self.subTest(answer=answer):
-                self.assertEqual(self.question(answer, model=self.OWN), [
-                    self.WHAT.format(model=" (openai, gpt-6.2-sol)"), self.WHERE, *self.CHOICES])
-                self.assertEqual(self.person.asked, ["Your choice [6]: "])
-                self.assertEqual(self.made.values(), kept)
+    def test_it_says_what_is_written_when_where_it_is_read_and_what_it_costs(self):
+        lines = self.question("1", model=self.OWN)
+        self.assertEqual(lines, [self.WHAT.format(model=" (openai, gpt-6.2-sol)"), *self.ASKS])
+        self.assertEqual(self.person.asked, ["Your choice [3]: "], "Enter takes the no")
 
-    def test_what_a_record_costs_is_not_said_twice(self):
+    def test_a_yes_has_both_written_for_the_page_and_sent_to_nobody(self):
         self.question("1")
+        self.assertEqual(self.made.values(),
+                         {"evening": "18:30", "deliver": "local", "records": "on"})
         self.assertEqual(self.made.said(SINCE, self.home),
-                         [SENT.format(where="Ana (dm) on telegram"), NOBODY])
+                         [self.WRITES, self.CHANGES, self.NO_GATEWAY])
+        self.looks()
+        self.assertEqual(self.made.said(SINCE, self.home), [self.WRITES, self.CHANGES])
+
+    def test_a_yes_that_has_each_sent_shows_the_places_that_hermes_lists(self):
+        for answer, kept, sent in (
+                ("1", "telegram:123456", " Each is sent to Ana (dm) on telegram as well."),
+                ("4", "ntfy", " Each is sent to `ntfy` as well."),
+                ("5", "inbox", " Each is sent to the Inbox of Hermes's desktop and web "
+                               "application as well."),
+                ("6", "local", ""), ("", "local", "")):
+            with self.subTest(answer=answer):
+                lines = self.question("2", answer)
+                self.assertEqual([line for line in lines if line][-7:], self.WHERE)
+                self.assertEqual(self.person.asked, ["Your choice [3]: ", "Your choice [6]: "])
+                self.assertEqual(self.made.values(),
+                                 {"evening": "18:30", "deliver": kept, "records": "on"})
+                said = self.made.said(SINCE, self.home)
+                self.assertEqual((said[0], said[-2:]),
+                                 (self.WRITES + sent, [self.CHANGES, self.NO_GATEWAY]))
+        self.question("2", "4")
+        self.assertIn("Hermes lists no chat of `ntfy`, so nobody could check whether a message "
+                      "arrives there.", self.made.said(SINCE, self.home))
+
+    def test_a_no_turns_nothing_on_and_names_the_command_that_does(self):
+        for answer in ("3", ""):
+            with self.subTest(answer=answer):
+                self.question(answer)
+                self.assertEqual(self.made.values(), {"records": "off"})
+                self.assertEqual(self.made.said(SINCE, self.home), [
+                    "This agent writes no record by itself.",
+                    "This changes it: jobos hermes install acme --records on --evening 18:30"])
 
     def test_nothing_is_asked_where_the_records_were_set_or_an_option_says_it(self):
+        """Also after a no, which is kept as an answer."""
         for records in (True, False, "on", "off", 1, ""):
             with self.subTest(records=records):
                 self.assertEqual(self.question(had={"records": records}), [])
@@ -435,38 +483,72 @@ class Question(Direct):
                     self.assertEqual(made.settle(person), "")
                 self.assertEqual(person.asked, [])
 
-    def test_the_place_of_the_days_record_stands_first(self):
-        for deliver, first in (("discord:9001", "discord: team (channel), where the day's record "
-                                                "goes"),
-                               ("discord:#Team", "discord: team (channel), where the day's record "
-                                                 "goes"),
-                               ("slack:C0B0", "slack:C0B0, where the day's record goes"),
-                               ("inbox", "inbox: the Inbox of Hermes's desktop and web "
-                                         "application, where the day's record goes"),
-                               ("telegram", "telegram, where the day's record goes")):
+    def test_of_a_day_that_was_said_already_nothing_is_asked_and_nothing_is_set(self):
+        """By the option beside the question, or by an install before this one."""
+        for option, had in (("19:00", None), ("off", None), (None, {"evening": "19:00"}),
+                            (None, {"evening": ""})):
+            with self.subTest(option=option, had=had):
+                lines = self.question("1", had=had, evening=option)
+                self.assertEqual(lines[0], self.MEETINGS)
+                self.assertEqual(self.made.values(), {"deliver": "local", "records": "on"})
+                self.assertEqual(self.made.said(SINCE, self.home)[0], self.WRITES.replace(
+                    ", and that of each day at 18:30", ""))
+                self.question("3", had=had, evening=option)
+                self.assertEqual(self.made.said(SINCE, self.home)[1],
+                                 "This changes it: jobos hermes install acme --records on")
+                self.question(EOFError(), had=had, evening=option)
+                self.assertEqual(self.made.said(SINCE, self.home),
+                                 [UNSAID.format(evening="", day="")])
+
+    def test_a_place_that_was_set_before_stays_and_stands_first(self):
+        for deliver, called, first in (
+                ("discord:9001", "team (channel) on discord", "discord: team (channel)"),
+                ("discord:#Team", "team (channel) on discord", "discord: team (channel)"),
+                ("slack:C0B0", "`slack:C0B0`", "slack:C0B0"),
+                ("inbox", "the Inbox of Hermes's desktop and web application",
+                 "inbox: the Inbox of Hermes's desktop and web application"),
+                ("telegram", "`telegram`", "telegram")):
             with self.subTest(deliver=deliver):
                 lines = self.question("1", had={"deliver": deliver})
-                self.assertEqual(lines[2], f"  1  {first}")
+                self.assertEqual(lines[2],
+                                 f"  1  Yes. Each is sent to {called}, as was set before.")
+                self.assertEqual(self.made.values(), {"evening": "18:30", "records": "on"})
+                self.assertIn(f" Each is sent to {called} as well.",
+                              self.made.said(SINCE, self.home)[0])
+                places = [line for line in self.question("2", "1", had={"deliver": deliver})
+                          if line][5:]
+                self.assertEqual(places[1], f"  1  {first}, where the day's record goes")
                 for named in ("team (channel)", "the Inbox of"):
-                    self.assertEqual(sum(named in line for line in lines), 1)
-                self.assertEqual(self.made.values(), {"deliver": deliver, "records": "on"})
+                    self.assertEqual(sum(named in line for line in places), 1)
+                self.assertEqual(self.made.values(), {"evening": "18:30", "deliver": deliver,
+                                                      "records": "on"})
         for deliver in ("local", "origin", ""):
             with self.subTest(deliver=deliver):
-                self.assertEqual(self.question("", had={"deliver": deliver})[2:], self.CHOICES)
+                self.assertEqual(self.question("1", had={"deliver": deliver})[1:], self.ASKS)
+                self.assertEqual(self.made.values()["deliver"], "local")
+
+    def test_a_hermes_that_lists_no_place_or_does_not_say_is_offered_none(self):
+        for chats in ({}, None):
+            with self.subTest(chats=chats):
+                self.assertEqual(self.question("1", chats=chats)[1:],
+                                 ["Shall it write them?", "  1  Yes.", "  2  No."])
+                self.assertEqual(self.made.values(),
+                                 {"evening": "18:30", "deliver": "local", "records": "on"})
+                self.question("", chats=chats)
                 self.assertEqual(self.made.values(), {"records": "off"})
 
-    def test_it_has_twelve_choices_at_the_most(self):
+    def test_the_places_are_twelve_choices_at_the_most(self):
         for known, more in ((10, None), (11, 1), (30, 20)):
             with self.subTest(known=known):
-                lines = self.question("12", chats={"telegram": [
+                lines = self.question("2", "12", chats={"telegram": [
                     {"id": str(number), "name": f"Chat {number}",
                      "type": "dm" if number == 7 else "group"} for number in range(known)]})
-                choices = [line for line in lines if line.startswith("  ")]
-                self.assertEqual((len(choices), choices[0]), (12, "  1  telegram: Chat 7 (dm)"))
-                self.assertEqual(lines[1:-12], [self.WHERE] if more is None else [
+                self.assertEqual(lines[-12], "  1  telegram: Chat 7 (dm)")
+                self.assertEqual(lines[-13], "Where shall each record be sent?")
+                self.assertEqual(lines[-14], "" if more is None else (
                     f"Hermes lists {more} more chats: `hermes send --list` shows them, and `jobos "
-                    "hermes install acme --deliver TARGET` names one.", self.WHERE])
-                self.assertEqual(self.made.values(), {"records": "off"})
+                    "hermes install acme --deliver TARGET` names one."))
+                self.assertEqual(self.made.values()["deliver"], "local")
 
     def test_whose_model_reads_the_transcript(self):
         """That of scheduled runs, and the agent's own where none is set for them."""
@@ -487,33 +569,10 @@ class Question(Direct):
                 self.assertEqual(self.question("", cron=cron, model=model)[0], self.WHAT.format(
                     model=", at the provider that Hermes is set up with"))
 
-    def test_an_install_that_cannot_read_them_asks_for_a_target(self):
-        lines = self.question("two words", "none", "telegram,origin", "slack:C0B0", chats=None)
-        self.assertEqual(len(self.person.asked), 4)
-        self.assertTrue(self.person.asked[0].endswith(
-            "Hermes did not say which chats it knows. Where shall the record of each meeting be "
-            "sent? Write a target as `hermes cron create --deliver` takes it, such as "
-            "telegram:123456, or press Enter for nowhere: "), self.person.asked)
-        self.assertEqual([line for line in lines if line], [
-            "A target is one word without spaces, as `hermes cron create --deliver` takes it, such "
-            "as telegram, telegram:123456 or telegram,discord.",
-            "Hermes takes 'none' for no target. Press Enter for nowhere.",
-            "A job of JobOS is made in no chat, and for `origin` Hermes then chooses a place by "
-            "itself. Name the place, such as telegram, telegram:123456 or inbox."])
-        self.assertEqual(self.made.values(), {"deliver": "slack:C0B0", "records": "on"})
-        self.assertEqual(self.made.said(SINCE, self.home), [
-            SENT.format(where="`slack:C0B0`").replace(", and to no other place", ""),
-            "Hermes did not say which chats it knows, so nobody could check whether a message "
-            "arrives at `slack:C0B0`.", NOBODY])
-        for answer in ("", "off", "Nowhere"):
-            with self.subTest(answer=answer):
-                self.question(answer, chats=None)
-                self.assertEqual(self.made.values(), {"records": "off"})
-
     def test_a_question_without_an_answer_turns_nothing_on_and_is_asked_again(self):
-        for chats in (CHATS, None):
-            with self.subTest(chats=chats):
-                self.question(EOFError(), chats=chats)
+        for answers in ((EOFError(),), ("2", EOFError())):
+            with self.subTest(answers=answers):
+                self.question(*answers)
                 self.assertEqual(self.made.values(), {})
                 self.assertEqual(self.made.said(SINCE, self.home), [UNNAMED])
 
@@ -591,18 +650,30 @@ class Terminal(Records):
     """The question in the whole command."""
 
     def test_the_answer_is_written_and_said_and_nobody_is_asked_again(self):
-        printed = self.at_a_terminal("--evening", "18:30", answers=["1"])
-        self.assertEqual(self.asked, ["Your choice [6]: "])
+        printed = self.at_a_terminal("--evening", "19:00", answers=["2", "1"])
+        self.assertEqual(self.asked, ["Your choice [3]: ", "Your choice [6]: "])
         self.assertEqual((self.kept(), self.set_to()["evening"]),
-                         ((True, "telegram:123456"), "18:30"))
-        self.assertEqual(printed[-2:], [SENT.format(where="Ana (dm) on telegram"), NOBODY])
+                         ((True, "telegram:123456"), "19:00"))
+        self.assertEqual(printed[-3:], [
+            f"{Question.WRITES.replace(', and that of each day at 18:30', '')} Each is sent to Ana "
+            "(dm) on telegram as well.", Question.CHANGES, NOBODY])
         self.assertTrue(any(line.startswith("The day's record is sent to `telegram:123456` when a "
                                             "daily pass is done") for line in printed), printed)
         self.assertEqual(self.at_a_terminal()[2:], [NOBODY])
 
-    def test_nowhere_is_kept_as_an_answer(self):
-        self.assertEqual(self.at_a_terminal(answers=[""])[-1], NOWHERE)
+    def test_a_yes_turns_both_on_and_is_all_that_is_said(self):
+        printed = self.at_a_terminal(answers=["1"])
+        self.assertEqual((self.kept(), self.set_to()["evening"], self.reads()),
+                         ((True, "local"), "18:30", (True, "local")))
+        self.assertEqual(printed[-3:],
+                         [Question.WRITES, Question.CHANGES, Question.NO_GATEWAY])
+        self.assertNotIn("daily pass is done", " ".join(printed))
+
+    def test_a_no_is_kept_as_an_answer(self):
+        self.assertEqual(self.at_a_terminal(answers=[""])[-2], "This agent writes no record by "
+                                                               "itself.")
         self.assertEqual((self.kept(), self.reads()), ((False, "never"), (False, "")))
+        self.assertNotIn("evening", self.set_to())
         self.assertEqual(len(self.at_a_terminal()), 2)
 
     def test_without_a_terminal_nothing_is_asked_and_nothing_is_turned_on(self):

@@ -130,7 +130,7 @@ else:
 
 MEETINGS = ("The record of each meeting ", "No record of a meeting ", "Meetings are not told: ",
             "Records are written only while ", "Hermes did not say which chats ",
-            "Hermes lists no chat ")
+            "Hermes lists no chat ", "Nobody has said yet whether this agent writes ")
 """How the lines begin that an install prints about the records of meetings. They have tests of
 their own in `tests/test_hermes_install_records.py`."""
 

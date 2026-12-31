@@ -1,10 +1,11 @@
-"""The records of meetings that come by themselves, where an agent is set up: whether the agent
-writes them, and where Hermes sends them.
+"""The records that come by themselves, where an agent is set up: whether the agent writes that of
+each meeting and that of each day, and where Hermes sends them.
 
 Each record is a run of the agent's model, and its message says what was talked about. So the person
-turns them on, by naming a place, and nothing else does. That is `--deliver` of `jobos hermes
-install`, or the answer to the one question that the command asks at a terminal while nobody has
-said anything about it. `--records` turns them off and on.
+turns them on, and nothing else does. That is a yes to the one question that `jobos hermes install`
+asks at a terminal, also within `jobos setup`, while nobody has said anything about it. Whoever
+answers no is not asked again. Or it is `--records on`, or `--deliver` with a place, and for the day
+`--evening`.
 
 A place that is written wrong is refused by nobody later. Hermes makes a job with any text for its
 delivery, and the run then ends without its message and without a word to the person. So a place is
@@ -37,6 +38,9 @@ OWN_KINDS = ("bot-chat:", "room:")
 is `local`, which Hermes takes in small letters alone."""
 
 INBOX = "the Inbox of Hermes's desktop and web application"
+
+TO_ME = "Yes, and send each to me."
+"""The answer behind which the places stand that Hermes lists."""
 
 DIRECT = ("dm", "private")
 """How Hermes calls a chat with one person. These stand first in the question."""
@@ -179,20 +183,23 @@ def unchecked(to: str, listed: dict[str, list[dict]] | None) -> list[str]:
 
 
 class Meetings:
-    """What `jobos hermes install` does about the records of meetings of one agent. `again` is the
-    command as a person types it for this agent, `profile` the agent's name in Hermes, and
-    `records` and `deliver` are what the two options were given, None where one was not. A place
+    """What `jobos hermes install` does about the records of one agent. `again` is the command as a
+    person types it for this agent, `profile` the agent's name in Hermes, and `records`, `deliver`
+    and `evening` are what the three options were given, None where one was not. A place
     turns the records on where nobody has said anything about them, but not one that was named
     beside the option for the replies of the agent: then `is_for_them` is false.
 
     Raises `HermesFailed` where Hermes does not say what is set."""
 
     def __init__(self, asked: hermes.Hermes, again: str, profile: str | None,
-                 records: str | None, deliver: str | None, is_for_them: bool = True):
+                 records: str | None, deliver: str | None, is_for_them: bool = True,
+                 evening: str | None = None):
         self.asked, self.again, self.profile = asked, again, profile
         self.records, self.deliver, self.is_for_them = records, deliver, is_for_them
+        self.evening = evening
+        self.day: str | None = None     # when the daily pass comes that a yes sets
         self.listed: dict[str, list[dict]] | None = None    # the chats, once they were asked for
-        self.was_asked = False      # whether the person has read what a record costs
+        self.was_asked = False      # whether the person has answered the question
         had = asked.setting(f"{hermes.ENTRY}.settings")
         self.had = had if isinstance(had, dict) else {}
 
@@ -257,32 +264,49 @@ class Meetings:
                           f"A chat is listed once the gateway has seen it. {others}"])
 
     def _ask(self, terminal: Terminal) -> None:
-        """Ask where the record of each meeting is to be sent, with "nowhere" as what Enter takes.
-        Where the person does not answer, nothing is decided, and they are asked the next time."""
-        whose = model(self.asked)
-        costs = ("After each meeting the agent can write its record: what was decided, and who "
-                 "does what. One record is one run of this agent's model"
-                 + (f" ({whose})" if whose else ", at the provider that Hermes is set up with")
-                 + ", which reads the whole transcript.")
-        where = "Where shall the record of each meeting be sent?"
-        self.listed = chats(self.asked)
+        """Ask whether the agent writes the records by itself, with "No" as what Enter takes. Where
+        the person does not answer, nothing is decided, and they are asked the next time."""
+        listed = _places(self.known() or {})
+        stands = following.place(self.had.get("deliver"))
+        stands = "" if stands == hermes.SENDS_NONE else stands
+        goes = f" Each is sent to {described(stands, self.listed)}, as was set before." \
+            if stands else ""
+        choices = [f"Yes.{goes}", *([TO_ME] if listed else []), "No."]
         try:
-            answer = self._typed(terminal, costs, where) if self.listed is None \
-                else self._chosen(terminal, costs, where)
+            taken = terminal.choose(self._offer(), choices, len(choices) - 1)
+            to = self._chosen(terminal, listed, stands) if choices[taken] == TO_ME else ""
         except EOFError:
             terminal.say()      # the line in which nothing was typed
             return
-        self.was_asked = True
-        self.records = "on" if answer else "off"
-        self.deliver = answer or None
+        self.was_asked, self.records = True, "on" if taken < len(choices) - 1 else "off"
+        if self.records == "on":
+            self.day = hermes.EVENING if self._no_day() else None
+            self.deliver = to or (None if stands else hermes.SENDS_NONE)
 
-    def _chosen(self, terminal: Terminal, costs: str, where: str) -> str:
-        """The delivery that the person chooses from what Hermes lists. Empty for nowhere."""
+    def _no_day(self) -> bool:
+        """Whether nobody has said yet whether there is to be a daily pass."""
+        return self.evening is None and self.had.get("evening") is None
+
+    def _offer(self) -> str:
+        """What is written and when, where it is read and what it costs, and the question."""
+        whose = model(self.asked)
+        day = self._no_day()
+        return (
+            "This agent can write records by itself: that of each meeting a few minutes after its "
+            "end, with what was decided and who does what"
+            + (f", and that of each day at {hermes.EVENING}" if day else "")
+            + ". You read them on JobOS's page. Each is a run of this agent's model"
+            + (f" ({whose})" if whose else ", at the provider that Hermes is set up with")
+            + ", which reads the whole transcript"
+            + (", and for the day also what stood on the screens" if day else "")
+            + ". They come only while Hermes runs in the background.\n"
+              "Shall it write them?")
+
+    def _chosen(self, terminal: Terminal, places: list[tuple[str, str, str]], stands: str) -> str:
+        """The delivery that the person chooses from what Hermes lists. Empty for nobody."""
         inbox = ("inbox", f"inbox: {INBOX}")
-        places = [(target, f"{platform}: {called}") for target, platform, called
-                  in _places(self.listed or {})]
-        stands = following.place(self.had.get("deliver"))
-        if stands and stands != hermes.SENDS_NONE:
+        places = [(target, f"{platform}: {called}") for target, platform, called in places]
+        if stands:
             platform, _, chat = stands.partition(":")
             found = _find(chat, (self.listed or {}).get(platform.lower(), [])) if chat else None
             listed = f"{platform.lower()}:{found['id']}" if found else stands
@@ -290,37 +314,23 @@ class Meetings:
             places = [(stands, f"{called}, where the day's record goes"),
                       *(place for place in places if place[0] != listed)]
         shown = places[:LINES - 2]
-        text = costs
+        text = ""
         if len(shown) < len(places):
-            text += (f"\nHermes lists {len(places) - len(shown)} more chats: "
-                     f"`{by_hand(self.profile, 'send --list')}` shows them, and `{self.again} "
-                     "--deliver TARGET` names one.")
+            text = (f"Hermes lists {len(places) - len(shown)} more chats: "
+                    f"`{by_hand(self.profile, 'send --list')}` shows them, and `{self.again} "
+                    "--deliver TARGET` names one.\n")
         if inbox[0] not in dict(shown):
             shown.append(inbox)
-        shown.append(("", "nowhere: no record is written after a meeting"))
-        taken = terminal.choose(f"{text}\n{where}", [name for _, name in shown], len(shown) - 1)
+        shown.append(("", "nobody: they are written, and you read them on the page"))
+        taken = terminal.choose(f"{text}Where shall each record be sent?",
+                                [name for _, name in shown], len(shown) - 1)
         return shown[taken][0]
-
-    def _typed(self, terminal: Terminal, costs: str, where: str) -> str:
-        """The delivery that the person types, because Hermes does not list its chats. Empty for
-        nowhere."""
-        while True:
-            answer = terminal.line(
-                f"{costs}\nHermes did not say which chats it knows. {where} Write a target as "
-                "`hermes cron create --deliver` takes it, such as telegram:123456, or press Enter "
-                "for nowhere:")
-            if answer.lower() in ("", "off", "nowhere"):
-                return ""
-            if why := refused(answer):
-                terminal.say(why)
-            else:
-                return answer
 
     def values(self) -> dict[str, str]:
         """The settings that are written, in this order: the plugin reads them while they are, and
         no record is to go to an earlier place."""
-        return {key: value for key, value in (("deliver", self.deliver), ("records", self.records))
-                if value is not None}
+        return {key: value for key, value in (("evening", self.day), ("deliver", self.deliver),
+                                              ("records", self.records)) if value is not None}
 
     def now(self, key: str) -> object:
         """What the setting `deliver` or `records` holds once everything is written."""
@@ -332,6 +342,8 @@ class Meetings:
         what the command left alone nothing is said, but for records that nobody can write."""
         deliver = self.now("deliver")
         to, ends = following.place(deliver), NONE
+        if self.was_asked:
+            return self._answered(to, home, replies)
         if not following.is_on(self.now("records")):
             if self.records is not None:
                 return [f"{ends}, {since}. `{self.again} --records on --deliver TARGET` has each "
@@ -339,9 +351,11 @@ class Meetings:
             if self.deliver is not None:
                 return [] if self.deliver == hermes.SENDS_NONE else [
                     f"{ends}: that is turned off, and `{self.again} --records on` turns it on."]
-            return [f"{ends}, because no place was named for it. `{self.again} --deliver TARGET` "
-                    f"names one, and `{by_hand(self.profile, 'send --list')}` shows the chats."
-                    ] if self._never() else []
+            that = " and that of each day" if self._no_day() else ""
+            return [f"Nobody has said yet whether this agent writes records by itself, so it "
+                    f"writes none. `{self._turns_on()}` has it write that of each meeting a few "
+                    f"minutes after its end{that}. Each is a run of its model, and you read them "
+                    "on JobOS's page."] if self._never() else []
         if not to:
             return [no_place(deliver, self.again)]
         lines = []
@@ -356,12 +370,34 @@ class Meetings:
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")
         return lines
 
+    def _answered(self, to: str, home: Path, replies: bool) -> list[str]:
+        """What the agent does after the answer to the question, and the one command that changes
+        it."""
+        if self.records != "on":
+            return ["This agent writes no record by itself.",
+                    f"This changes it: {self._turns_on()}"]
+        day = f", and that of each day at {self.day}" if self.day else ""
+        sent = "" if to.lower() == hermes.SENDS_NONE else (
+            f" Each is sent to {described(to, self.listed)} as well.")
+        lines = [f"This agent writes the record of each meeting a few minutes after its end{day}. "
+                 f"You read them on JobOS's page (`jobos server page --open`).{sent}",
+                 *unchecked(to, self.listed),
+                 f"This changes it: {self.again} --records on|off --evening HH:MM|off --deliver "
+                 "TARGET|off"]
+        if not following.has_scheduler(home):
+            lines.append(no_gateway(True, bool(self.day), replies))
+        return lines
+
+    def _turns_on(self) -> str:
+        """The command that has the agent write what the question speaks of."""
+        return f"{self.again} --records on" + (
+            f" --evening {hermes.EVENING}" if self._no_day() else "")
+
     def _where(self, to: str, since: str, sure: bool) -> str:
         """Where the records go. `sure` is whether Hermes lists that place: it can send elsewhere
         what is for a place that it does not list."""
         off = f"`{self.again} --records off` ends it."
-        costs = "" if self.was_asked else (" Each record is one run of this agent's model, which "
-                                           "reads the whole transcript.")
+        costs = " Each record is one run of this agent's model, which reads the whole transcript."
         if to.lower() == hermes.SENDS_NONE:
             return (f"The record of each meeting is written a few minutes after its end, {since}, "
                     f"and sent to nobody. `{self.again} --deliver TARGET` names a place, and {off}"
@@ -369,18 +405,6 @@ class Meetings:
         alone = ", and to no other place" if sure else ""
         return (f"The record of each meeting is sent to {described(to, self.listed)} a few minutes "
                 f"after its end{alone}, {since}. {off}{costs}")
-
-
-def refused(target: str) -> str:
-    """Why a delivery is not taken, whatever Hermes lists, and the empty text where it is."""
-    if target.split() != [target]:
-        return ("A target is one word without spaces, as `hermes cron create --deliver` takes it, "
-                "such as telegram, telegram:123456 or telegram,discord.")
-    if target.lower() in hermes.NOT_OFF:
-        return f"Hermes takes {target!r} for no target. Press Enter for nowhere."
-    if "origin" in target.lower().split(","):
-        return ORIGIN
-    return ""
 
 
 NO_ORIGIN = ("A job of JobOS is made in no chat, and for `origin` Hermes then chooses a place by "

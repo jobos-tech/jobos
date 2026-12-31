@@ -35,9 +35,6 @@ does nothing by itself."""
 COMES, NONE, PAUSED, NO_GATEWAY, RESTART, UNKNOWN = (
     "comes", "none", "paused", "no_gateway", "restart", "unknown")
 
-AT = "18:30"
-"""The time of day in the command that sets a daily pass."""
-
 _PLACE = ["plugins", "entries", "jobos", "settings"]
 _KEY = re.compile(r"( *)([\w.-]+):(?: +(.*))?")
 _WORDS = {"true": True, "yes": True, "on": True, "false": False, "no": False, "off": False,
@@ -71,7 +68,7 @@ def told(dirs: paths.Dirs, job: str) -> dict:
     def daily() -> tuple[str, str]:
         off = pass_ is None or pass_.get("paused_reason") == evening.PAUSED
         if off if settings is None else evening.schedule(settings.get("evening")) is None:
-            return NONE, f"{install} --evening {AT}"
+            return NONE, f"{install} --evening {hermes.EVENING}"
         if not off and not pass_.get("enabled", True):
             return PAUSED, hermes.by_hand(profile, f"cron resume {pass_.get('id')}")
         if not runs:

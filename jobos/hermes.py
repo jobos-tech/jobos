@@ -86,6 +86,10 @@ Agent 1.1.0 was seen to store `off` and `no` as false, `on` as true and `none` a
 The other words are of the same kind and are here to be safe: a name that is written in
 quotes is read rightly whether or not Hermes would have changed it."""
 
+EVENING = "18:30"
+"""When the daily pass comes after a yes to the question about the records, and in the command that
+sets one. `--evening` takes any other time."""
+
 SENDS_NONE = "local"
 """The delivery with which Hermes writes the answer of a run to its file and sends it to nobody.
 `--deliver off` is kept as this word and not as the empty text: the setting is empty where nobody
@@ -974,14 +978,15 @@ def _install(args: argparse.Namespace) -> int:
             hermes, f"jobos hermes install {job['slug']}"
                     + (f" --profile {args.profile}" if args.profile else ""),
             args.profile, records and records.lower(), deliver,
-            is_for_them=replies is None)
+            is_for_them=replies is None, evening=evening)
         drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read,
                                         bot)
         terminal = hermes_records.somebody_there()
         if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)
             return 2
-        deliver = meetings.deliver
+        if not meetings.was_asked or evening not in (None, "off"):
+            deliver = meetings.deliver      # of which the answer to the question says it itself
         values |= meetings.values() | drafts.values()
         target = copy_plugin(home)
         for key, value in values.items():

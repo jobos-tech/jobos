@@ -363,7 +363,7 @@ class AtTheQuestion(records.Records):
     def test_the_place_that_was_chosen_for_the_records_stands_first_and_keeps_them(self):
         """A group for the records, and a minute later their own chat for the replies."""
         with mock.patch("sys.stdin", Keyboard("3")):
-            lines = self.at_a_terminal(answers=["2"])
+            lines = self.at_a_terminal(answers=["2", "2"])
         self.assertIn(f"  2  {GROUP}, where the records of meetings go. The question and the "
                       "reply go through Telegram", lines)
         kept = self.set_to()

@@ -120,11 +120,14 @@ class WhereTheRecorderRuns(Again):
     def test_where_no_agent_has_the_recordings_its_commands_are_named(self):
         self.no_agent()
         said = self.says()
-        self.assertEqual((len(said), said[0], said[-1]), (4, NO_AGENT, STATUS))
+        self.assertEqual((len(said), said[0], said[-1]), (5, NO_AGENT, STATUS))
         self.assertTrue(said[1].startswith("Once Hermes Agent is installed on this computer (http"))
         self.assertTrue(said[2].startswith("This does it for "), said[2])
         self.assertTrue(said[1].endswith("jobos hermes install acme"), said[1])
         self.assertTrue(said[2].endswith("jobos connect acme"), said[2])
+        self.assertEqual(said[3], "To have a Hermes agent also write the record of each meeting "
+                                  "and of each day: jobos hermes install acme --records on "
+                                  "--evening 18:30")
         with mock.patch.object(hermes, "program", lambda: ["hermes"]), \
                 mock.patch.object(connect, "able", lambda: [connect.AGENTS["claude-code"]]):
             self.assertEqual(self.says(), [

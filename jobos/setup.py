@@ -1504,10 +1504,15 @@ class Setup:
             print()     # below the question
         if not here:
             self.agents_to_get()
-            return
-        if not self.signed_in and not self.readers:     # what gives it the recordings says it too
-            self.terminal.say("To sign it in to your plan later: jobos hermes sign-in")
-        self.agents_for_later([word for word in here if word not in self.readers])
+        else:
+            if not self.signed_in and not self.readers:     # what gives it the job says it too
+                self.terminal.say("To sign it in to your plan later: jobos hermes sign-in")
+            self.agents_for_later([word for word in here if word not in self.readers])
+        # What gives Hermes the job asks whether it writes the records, or names this itself.
+        if _HERMES not in self.readers:
+            self.terminal.say("To have a Hermes agent also write the record of each meeting and of "
+                              f"each day: jobos hermes install {self.slug} --records on --evening "
+                              f"{hermes.EVENING}")
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which

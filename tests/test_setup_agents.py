@@ -10,6 +10,7 @@ would run for that in the person's terminal is noted, or fails the test where no
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,8 +18,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, hermes, setup, talk, words
+from jobos import cli, connect, hermes, hermes_records, setup, talk, words
 from jobos.client.recorder import macos_build, needs
+from jobos.server import run
+from jobos.server.store import Store
 from tests import connect_support, test_setup
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
@@ -26,6 +29,8 @@ INSTALLS = setup.Setup.hermes_installed     # how one is offered where there is 
 WAITS = setup.Setup.first_recording         # and the wait for the first recording
 SHOWN = "The first recording is shown here."
 PROVIDER = "What it reads goes to its provider."
+RECORDS_LATER = ("To have a Hermes agent also write the record of each meeting and of each day: "
+                 "jobos hermes install acme-ltd --records on --evening 18:30\n")
 
 
 class Case(test_setup.Computer):
@@ -187,6 +192,63 @@ class TheAgentsThatAreHere(Case):
         self.assertFalse((root / "calls.txt").exists())
 
 
+class TheRecords(Case):
+    """Whether Hermes writes the records by itself, which the command asks that gives it the job."""
+
+    LATER = f"\n{RECORDS_LATER}"
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.hermes_is_installed()
+        patch = mock.patch.object(hermes_records, "somebody_there", lambda: self.person)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def gives_it_the_job(self, *answers):
+        """The step of a computer whose server has the job, with a yes for Hermes first."""
+        store = Store(run.store_path(self.dirs))
+        store.add_job("acme-ltd", "Acme Ltd")
+        store.close()
+        return self.at_the_step("Yes.", *answers)
+
+    def written(self):
+        """What Hermes was told to keep of the records."""
+        calls = (self.root / "calls.txt").read_text(encoding="utf-8").splitlines()
+        return [call.split(".settings.")[1] for call in calls
+                if re.search(r"^config set .*\.(records|evening|deliver) ", call)]
+
+    def test_the_question_comes_right_behind_the_yes_that_gives_it_the_recordings(self):
+        out = self.gives_it_the_job("Yes.")
+        self.assertEqual([question.splitlines()[-1] for question in self.person.questions],
+                         [f"Hermes Agent is on this computer. Let it look into the recordings of "
+                          f"Acme Ltd? {PROVIDER}", "Shall it write them?"])
+        self.assertEqual(self.written(), ["evening 18:30", "deliver local", "records on"])
+        self.assertInOrder(out, ["Shall it write them?", "This agent writes the record of each "
+                                                         "meeting a few minutes after its end, "])
+        self.assertNotIn(self.LATER, out)
+
+    def test_enter_takes_the_no(self):
+        out = self.gives_it_the_job(None)
+        self.assertEqual(self.written(), ["records off"])
+        self.assertIn("\nThis changes it: jobos hermes install acme-ltd --records on --evening "
+                      "18:30\n", out)
+
+    def test_where_hermes_does_not_get_the_job_nothing_is_asked_and_the_command_is_named(self):
+        self.has("cursor")
+        for answers in (("None.",), ("Choose.", None, "Yes.")):
+            with self.subTest(answers=answers):
+                self.assertTrue(self.at_the_step(*answers).endswith(self.LATER))
+                self.assertFalse((self.root / "calls.txt").exists(), "Hermes was asked")
+        for options in ({"yes": True}, {"terminal": False}):
+            with self.subTest(**options):
+                _, out, _ = self.first_run(job="Acme Ltd", **options)
+                self.assertEqual(self.person.questions, [])
+                self.assertIn(self.LATER, out)
+                self.assertFalse((self.root / "calls.txt").exists(), "Hermes was asked")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["client", "leave"]), 0)
+
+
 class WhatGoesWrong(Case):
     """The computer records by then, and the setup goes on to its last lines."""
 
@@ -245,10 +307,11 @@ LETS_LOOK = ("Hermes Agent is on this computer. Let it look into the recordings 
 WAYS = (f"Once Hermes Agent is installed on this computer ({PAGE}), this gives its agent the "
         "recordings of the job: jobos hermes install acme-ltd\n"
         "This does it for Claude Code, the Claude application, Codex, Cursor (Grok Build), VS Code "
-        "or Gemini CLI: jobos connect acme-ltd\n")
+        f"or Gemini CLI: jobos connect acme-ltd\n{RECORDS_LATER}")
 SIGN_IN_LATER = "\nTo sign it in to your plan later: jobos hermes sign-in\n"
 NONE_YET = "No AI agent looks into the recordings of Acme Ltd yet.\n"
-GIVE_LATER = "\nTo give a Hermes agent the recordings later: jobos hermes install acme-ltd\n"
+GIVE_LATER = ("\nTo give a Hermes agent the recordings later: jobos hermes install acme-ltd\n"
+              + RECORDS_LATER)
 
 
 class WhereThereIsNone(Case):
@@ -473,7 +536,10 @@ class WhereThereIsNone(Case):
             with self.subTest(**options):
                 code, out, _ = self.first_run(**options)
                 self.assertEqual((code, self.ran, self.person.questions), (0, [], []))
-                self.assertIn(f"\n{NONE_YET}{WAYS}", out)
+                # An agent of the job that they leave is to write nothing more either.
+                ways = WAYS.removesuffix(RECORDS_LATER) if "job" in options else WAYS
+                self.assertIn(f"\n{NONE_YET}{ways}", out)
+                self.assertEqual(RECORDS_LATER in out, "job" not in options)
                 self.assertNotIn(LINE, out)
 
     def test_on_windows_powershell_runs_its_line_and_the_claude_application_is_not_named(self):
