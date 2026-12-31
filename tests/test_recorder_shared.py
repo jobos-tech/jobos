@@ -101,19 +101,22 @@ class Device(shared.Samples):
 class Telling(shared.Samples):
     """A side of the sound whose samples say in which hundredth of a second they were recorded,
     counted from one. Until somebody reads them its device keeps those of a second, the first or the
-    last."""
+    last. With `room` it keeps those of so many seconds, and says when it heard them."""
 
-    def __init__(self, clock, keeps):
+    def __init__(self, clock, keeps, room=None):
         super().__init__()
         self.clock, self.keeps, self.recorded = clock, keeps, 0
+        self.room, self.dated = (room or 1) * shared.RATE, room is not None
 
     def follow(self):
         pass
 
     def read(self):
-        kept = range(self.recorded, int(self.clock.now * shared.RATE))
-        self.recorded = kept.stop
-        kept = kept[:shared.RATE] if self.keeps == "first" else kept[-shared.RATE:]
+        missed = range(self.recorded, int(self.clock.now * shared.RATE))
+        self.recorded = missed.stop
+        kept = missed[:self.room] if self.keeps == "first" else missed[-self.room:]
+        if self.dated and kept:
+            self.samples.extend([0] * (kept.start - missed.start))
         self.samples.extend(1 + sample // (shared.RATE // 100) for sample in kept)
 
 
@@ -239,13 +242,13 @@ class Sound(unittest.TestCase):
         self.assertLessEqual(len(out.getvalue()), 2 * shared.RATE * 4)
 
     def goes_through(self, held_up=0.0, slept=0.0, *, keeps="last", ends=20.0, began=0.0, sets=0,
-                     stuck=()):
+                     stuck=(), rooms=(None, None)):
         """The files that ffmpeg makes of a stream in which that passes once, after two seconds:
         for each the moment at which it was begun, and what it holds. ffmpeg cuts them by the wall
         clock, which said `began` at the beginning and is set forward by `sets` seconds with that.
         At each moment of `stuck` it has no turn itself for the seconds beside it, and takes what is
         written then only afterward. It is gone when the stream has been written for `ends`
-        seconds."""
+        seconds. `rooms` are the two of `Telling`."""
         clock, files, stuck = TwoClocks(), [], list(stuck)
         due = [None]
 
@@ -270,22 +273,22 @@ class Sound(unittest.TestCase):
             def flush(self):
                 pass
         clock.step = step
-        shared.interleave([Telling(clock, keeps), Telling(clock, keeps)], Cut(), clock,
-                          clock.sleep, running=clock.running, wall=wall)
+        far, near = (Telling(clock, keeps, room) for room in rooms)
+        shared.interleave([far, near], Cut(), clock, clock.sleep, running=clock.running, wall=wall)
         self.ended = clock.now
         return [(moment, array.array("h", bytes(data))[::2]) for moment, data in files]
 
-    def holds_its_place(self, moment, samples, began=0.0, within=0.2):
+    def holds_its_place(self, moment, samples, began=0.0, within=0.2, apart=0.05):
         """Hold that each sample of a file that was begun at that moment stands at the moment at
-        which it was recorded, `within` so many seconds, and all of them equally so. Returns the
-        seconds of silence."""
+        which it was recorded, `within` so many seconds, and all of them equally so, but for what
+        they may be `apart`. Returns the seconds of silence."""
         silent, places = 0, []
         for tenth, said in enumerate(samples[::shared.RATE // 10]):
             silent += not said
             if said:
                 places.append(moment + tenth / 10 - began - (said - 1) / 100)
         self.assertLess(max(map(abs, places)), within)
-        self.assertLess(max(places) - min(places), 0.05)
+        self.assertLess(max(places) - min(places), apart)
         return silent / 10
 
     def test_it_goes_on_where_the_loop_was_only_held_up(self):
@@ -328,6 +331,45 @@ class Sound(unittest.TestCase):
         self.assertAlmostEqual(sum(len(samples) for _, samples in files) / shared.RATE, 19.9,
                                delta=0.05)
         self.assertEqual(sum(samples.count(0) for _, samples in files), 0)
+
+    def test_what_a_device_has_kept_is_written_after_a_hold_up(self):
+        """Where it says when it heard that, only the rest is silent. Where it keeps the first of
+        the sound, the stream has caught up with the clock behind that, by a tenth of a second."""
+        for held_up, silent in ((1.6, 0), (4.9, 0), (6.0, 1.0), (30, 25)):
+            for keeps, apart in (("first", 0.15), ("last", 0.05)):
+                with self.subTest(held_up=held_up, keeps=keeps):
+                    [(moment, samples)] = self.goes_through(held_up, keeps=keeps, ends=40.0,
+                                                            rooms=(5, 5))
+                    self.assertAlmostEqual(len(samples) / shared.RATE, 39.9, delta=0.1)
+                    self.assertAlmostEqual(
+                        self.holds_its_place(moment, samples, apart=apart), silent, delta=0.11)
+
+    def test_a_side_that_does_not_know_what_is_missing_is_silent_alone(self):
+        for rooms, silent in (((5, None), 0), ((None, 5), 3)):
+            with self.subTest(rooms=rooms):
+                [(moment, samples)] = self.goes_through(3, rooms=rooms)
+                self.assertAlmostEqual(self.holds_its_place(moment, samples), silent, delta=0.2)
+
+    def test_sound_from_before_a_boundary_is_not_written_into_the_new_file(self):
+        """All that is behind it would be as late in there as the loop was held up."""
+        began = 6_000_000 * ring.PERIOD - 5.0
+        first, second = self.goes_through(4, began=began, rooms=(5, 5))
+        self.assertAlmostEqual(len(first[1]) / shared.RATE, 1.9, delta=0.1)
+        self.assertAlmostEqual(second[0], began + 6, delta=0.1)
+        for moment, samples in (first, second):
+            self.assertLessEqual(self.holds_its_place(moment, samples, began), 0.1)
+        self.assertAlmostEqual(len(second[1]) / shared.RATE, 14, delta=0.1)
+
+    def test_sound_that_ffmpeg_takes_after_a_boundary_is_broken_off_after_a_hold_up(self):
+        """ffmpeg had no turn either, and reads behind the boundary what was written before it. That
+        is the tenth of a second which was in the pipe."""
+        began, piece = 6_000_000 * ring.PERIOD - 7.0, shared.RATE // 10
+        first, (moment, samples) = self.goes_through(4, began=began, rooms=(5, 5), stuck=[(6, 3)])
+        self.assertAlmostEqual(moment, began + 9, delta=0.1)
+        self.assertLessEqual(self.holds_its_place(*first, began), 0.1)
+        self.assertLessEqual(self.holds_its_place(moment + 0.1, samples[piece:], began,
+                                                  within=0.35), 0.3)
+        self.assertGreater(len(samples), 10 * shared.RATE)
 
     def test_it_ends_where_the_computer_slept_or_the_loop_stood_still_for_a_minute(self):
         for held_up, slept in ((0, 8), (0, 3600), (8, 8), (30, 5.5), (61, 0), (1e6, 0)):

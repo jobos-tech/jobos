@@ -311,7 +311,8 @@ class TheLooks(Told):
 
 class TheFeeder(Told):
     """The feeder of the sound with both of its threads. Time passes in the loop that reads the
-    devices, and wherever that one waits. The devices deliver with it and keep the last second."""
+    devices, and wherever that one waits. The devices deliver with it and keep what they were asked
+    to, the last five seconds."""
 
     def setUp(self):
         super().setUp()
@@ -322,8 +323,8 @@ class TheFeeder(Told):
         self.over = False       # whether a look that goes on is to be over at once
         interleave, self.loop = shared.interleave, threading.current_thread()
         for module, name, stand_in in (
-                (W, "running", self.now), (W, "session_state", lambda: (True, False)),
-                (calls, "LOOK_SECONDS", 0),
+                (W, "running", self.now), (W, "clock", self.now), (calls, "LOOK_SECONDS", 0),
+                (W, "session_state", lambda: (True, False)),
                 (calls_windows, "users", self.users),
                 (W.shared, "interleave", lambda sides, out, **more: interleave(
                     sides, out, self.now, self.passes, wall=self.now, **more))):
@@ -339,8 +340,9 @@ class TheFeeder(Told):
                 self.hundredths += 1
                 for name, sign in ("speakers", 1), ("microphone", -1):
                     waiting = self.devices.packets[name]
-                    waiting.append((stands.samples(*[sign * self.hundredths] * 480), 0))
-                    del waiting[:-100]
+                    waiting.append((stands.samples(*[sign * self.hundredths] * 480), 0,
+                                    self.now() - 0.01))
+                    del waiting[:-100 * W.BUFFER_SECONDS]
             self.changed.notify_all()
             if self.looker not in (None, self.loop):
                 # The other thread has its turn where its look is over by now.
@@ -402,6 +404,25 @@ class TheFeeder(Told):
                 self.assertEqual((waited_for, last), (False, (False, 3)),
                                  "the feeder waits for no look at its end, and none follows it")
                 self.assertTrue(self.looker.daemon, "nor does its process wait")
+
+    def test_a_hold_up_of_seconds_silences_only_what_windows_had_no_room_for(self):
+        """As where the process has no turn, or the pipe to ffmpeg is full. Each side is in its
+        place, before the hold-up and behind it."""
+        self.longest, write = 2_000, self.write
+        for held_up, lost in ((3, 0), (4.9, 0), (6.7, 1.7)):
+            with self.subTest(held_up=held_up):
+                self.hundredths, waits = 0, [held_up]
+
+                def slow(data):
+                    if waits and self.now() > 4:
+                        self.passes(waits.pop())
+                    write(data)
+                self.write = slow
+                for side, sign in zip(self.feeds({}), (1, -1)):
+                    said = [sign * value for value in side[::480]]
+                    self.assertGreater(len(said), 1950)
+                    self.assertEqual({at - value for at, value in enumerate(said, 1) if value}, {0})
+                    self.assertAlmostEqual(said.count(0) / 100, lost, delta=0.05)
 
     def test_without_a_recorder_the_feeder_does_not_look(self):
         self.longest = 300

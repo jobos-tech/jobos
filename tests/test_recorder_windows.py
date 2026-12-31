@@ -24,7 +24,7 @@ import threading
 import time
 import unittest
 import uuid
-from ctypes import POINTER, c_int, c_int64, c_uint32, c_void_p
+from ctypes import POINTER, c_int, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 from unittest import mock
 
@@ -1023,7 +1023,8 @@ class Devices:
             return FAILED if name in self.failing else 0
 
         def take(data, frames, flags, position, counter):
-            packet, flag = waiting[0]
+            packet, flag, *heard_at = waiting[0]        # the last in seconds, where a test has it
+            ctypes.cast(counter, POINTER(c_uint64))[0] = round(sum(heard_at) * 10_000_000)
             held[:] = [ctypes.create_string_buffer(packet, len(packet))]
             data[0], frames[0], flags[0] = ctypes.addressof(held[0]), len(packet) // 2, flag
             return 0
@@ -1088,8 +1089,8 @@ class Sound(unittest.TestCase):
         self.near.follow()
         form = struct.pack("<HHIIHHH", 1, 1, 48000, 96000, 2, 16, 0)
         self.assertEqual(self.devices.opened, [
-            ("speakers", W.CONSOLE, 0, 0x88020000, 10_000_000, form),       # with the loopback
-            ("microphone", W.COMMUNICATIONS, 0, 0x88000000, 10_000_000, form)])
+            ("speakers", W.CONSOLE, 0, 0x88020000, 50_000_000, form),       # with the loopback
+            ("microphone", W.COMMUNICATIONS, 0, 0x88000000, 50_000_000, form)])
         self.devices.packets["speakers"] += [(samples(1, 2, 3), 0), (samples(4, 5), 0)]
         self.devices.packets["microphone"] += [(samples(-6), 0)]
         for side in (self.far, self.near):
@@ -1104,6 +1105,37 @@ class Sound(unittest.TestCase):
         self.devices.packets["speakers"] += [(samples(7, 7), 2), (samples(8), 0)]
         self.far.read()
         self.assertEqual(list(self.far.take(9)), [0, 0, 8])
+
+    def test_a_sound_that_begins_while_nobody_reads_stands_where_it_began(self):
+        """An output that plays nothing delivers nothing, not even silence. So the packets that are
+        found after a hold-up need not follow each other. Windows says when it heard each."""
+        def heard(*packets, until=103.0):
+            """Where sound begins and how long it is, in seconds after the last look, for packets
+            that are 10 ms long: when Windows heard each, and with which flag."""
+            with mock.patch.object(W, "clock", lambda: 100.0):
+                self.far.read()
+            self.devices.packets["speakers"] += [(samples(*[5] * 480), flag, at)
+                                                 for at, flag in packets]
+            with mock.patch.object(W, "clock", lambda: until):
+                self.far.read()
+            found = [bool(value) for value in self.far.take(5 * W.RATE)]
+            begins = [at for at, (before, now) in enumerate(zip([False, *found], found))
+                      if now and not before]
+            return [(at / W.RATE, (found[at:] + [False]).index(False) / W.RATE) for at in begins]
+
+        self.far.follow()
+        for name, packets, stands in (
+                ("in the middle", [(101.0, 0), (101.01, 0), (102.5, 0)],
+                 [(1.0, 0.02), (2.5, 0.01)]),
+                ("all the time", [(99.99 + number / 100, 0) for number in range(300)],
+                 [(0.0, 3.0)]),
+                ("Windows had room for a second", [(102 + number / 100, 0)
+                                                   for number in range(100)], [(2.0, 1.0)]),
+                ("after a tenth", [(100.09, 0)], [(0.0, 0.01)]),
+                ("when Windows is not sure", [(101.0, 4)], [(0.0, 0.01)]),
+                ("later than now", [(999.0, 0)], [(3.0, 0.01)])):
+            with self.subTest(name):
+                self.assertEqual(heard(*packets), stands)
 
     def test_another_default_device_is_followed_and_the_old_one_given_up(self):
         self.far.follow()

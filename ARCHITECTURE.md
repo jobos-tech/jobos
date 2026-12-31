@@ -1018,15 +1018,17 @@ none back.
 A computer whose processors are all at work can leave a feeder without a turn for ten seconds and
 more. The feeder goes on after that. It ends only where the computer slept, and the next file then
 says when its content began. `shared.Rounds` tells the two apart by two clocks, of which one stands
-still during a sleep. The film stands still for the time without a turn, and the sound has silence
-for it. Going on needs care in three places where an end did not:
+still during a sleep. The film stands still for the time without a turn. The sound of that time is
+silent on macOS, because nothing says there which part of it was lost. Windows is asked to keep five
+seconds, and says of each packet when it was heard. So there each sound that was kept is in its
+place, and only the rest is silent. Going on needs care in three places where an end did not:
 
-- ffmpeg cuts the files of the sound at the first samples behind a boundary. Silence for a time in
-  which a boundary was passed would all stand at the beginning of the new file, and move everything
-  behind it. So none is written then, and that time is in neither file. Silence that is written
-  before the boundary ends at it, because ffmpeg can have had no turn either and would read the rest
-  behind it. For a time before the first sound of all none is written, because ffmpeg names the
-  first file when that comes.
+- ffmpeg cuts the files of the sound at the first samples behind a boundary. What is due for a time
+  in which a boundary was passed would all stand at the beginning of the new file, and move
+  everything behind it. So nothing is written then, and that time is in neither file. What is
+  written before the boundary ends at it, because ffmpeg can have had no turn either and would read
+  the rest behind it. For a time before the first sound of all nothing is written, because ffmpeg
+  names the first file when that comes.
 - A film of X11 or of Windows would go on long after its period, where the server finds no picture
   and a deletion by time leaves it. So the feeder of the picture ends where a new file was due while
   it had no turn. It does so on Wayland as well, because ffmpeg would put the encoded pictures of

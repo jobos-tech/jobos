@@ -934,6 +934,17 @@ CAPTURE_CLIENT = "c8adbd64-e71e-48a0-a4de-185c395cd317"     # IAudioCaptureClien
 RENDER, RECORD = 0, 1                   # EDataFlow: eRender, eCapture
 CONSOLE, COMMUNICATIONS = 0, 2          # ERole: eConsole, eCommunications
 
+BUFFER_SECONDS = 5
+"""For how long Windows is asked to keep the sound of a device until the feeder reads it. Where all
+processors are at work, a program can wait for a turn for seconds, and so it can while another
+device is opened. What is lost when Windows keeps less is silence, and the rest is in its place."""
+
+QUIET_SECONDS = 0.1
+"""A shorter silence of a device is not looked at. The stream is as far behind the clock."""
+
+clock = time.perf_counter
+"""The clock by which Windows says when it heard a packet: its performance counter."""
+
 
 def call(obj, index, *args, types=()):
     """Call the method at `index` of a COM object's table. A failure raises OSError."""
@@ -956,12 +967,15 @@ class Side(shared.Samples):
     side keeps up with a headset that is plugged in or taken away.
     """
 
+    dated = True
+
     def __init__(self, enumerator, flow, role):
         super().__init__()
         self.enumerator, self.flow, self.role = enumerator, flow, role
         # The open device, its audio client and its capture client, in this order; and the
         # device's id.
         self.held, self.id = [], ""
+        self.until = clock()        # the moment until which this side is read
 
     def default(self):
         """The default device of this side, and its id."""
@@ -992,12 +1006,13 @@ class Side(shared.Samples):
             call(device, 3, byref(GUID(AUDIO_CLIENT)), 23, None, byref(client),
                  types=(POINTER(GUID), c_uint32, c_void_p, POINTER(c_void_p)))
             self.held.append(client)
-            # IAudioClient::Initialize in shared mode with a buffer of one second. 16-bit mono
-            # at RATE is asked for, and the flags AUTOCONVERTPCM and SRC_DEFAULT_QUALITY make
+            # IAudioClient::Initialize in shared mode, with the buffer in units of 100 ns. 16-bit
+            # mono at RATE is asked for, and the flags AUTOCONVERTPCM and SRC_DEFAULT_QUALITY make
             # Windows convert to it; LOOPBACK reads what an output device plays.
             layout = WaveFormat(1, 1, RATE, RATE * 2, 2, 16, 0)
             flags = 0x80000000 | 0x08000000 | (0x00020000 if self.flow == RENDER else 0)
-            call(client, 3, 0, flags, c_int64(10_000_000), c_int64(0), byref(layout), None,
+            call(client, 3, 0, flags, c_int64(BUFFER_SECONDS * 10_000_000), c_int64(0),
+                 byref(layout), None,
                  types=(c_int, c_uint32, c_int64, c_int64, POINTER(WaveFormat), c_void_p))
             # IAudioClient::GetService, then IAudioClient::Start.
             call(client, 14, byref(GUID(CAPTURE_CLIENT)), byref(capture),
@@ -1010,27 +1025,37 @@ class Side(shared.Samples):
             self.close()
 
     def read(self):
-        if not self.held:
-            return
-        capture = self.held[-1]
+        """Take what the device has delivered. Where that does not go on from what was read before,
+        the silence between them stands in front of it: an output that plays nothing delivers
+        nothing, a device can have been opened just now, and what Windows had no room for is lost.
+        So each sound is in its place also when nobody has read for seconds."""
+        now, capture = clock(), self.held[-1] if self.held else None
         try:
-            while True:
+            while capture:
                 waiting = c_uint32()
                 # IAudioCaptureClient::GetNextPacketSize, GetBuffer and ReleaseBuffer.
                 call(capture, 5, byref(waiting), types=(POINTER(c_uint32),))
                 if not waiting.value:
-                    return
-                data, frames, flags = c_void_p(), c_uint32(), c_uint32()
-                call(capture, 3, byref(data), byref(frames), byref(flags), None, None,
+                    break
+                # The last one is when the packet's first sample was heard, in units of 100 ns.
+                data, frames, flags, heard = c_void_p(), c_uint32(), c_uint32(), c_uint64()
+                call(capture, 3, byref(data), byref(frames), byref(flags), None, byref(heard),
                      types=(POINTER(c_void_p), POINTER(c_uint32), POINTER(c_uint32), c_void_p,
-                            c_void_p))
+                            POINTER(c_uint64)))
+                began = min(heard.value / 10_000_000, now)
+                # The flag AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR says that this moment is not sure.
+                if began - self.until > QUIET_SECONDS and not flags.value & 4:
+                    quiet = round((began - self.until) * RATE)
+                    self.samples.frombytes(bytes(2 * quiet))
                 size = frames.value * 2
                 # The flag AUDCLNT_BUFFERFLAGS_SILENT says that the packet's bytes mean nothing.
                 self.samples.frombytes(
                     bytes(size) if flags.value & 2 else ctypes.string_at(data, size))
                 call(capture, 4, frames, types=(c_uint32,))
+                self.until = began + frames.value / RATE
         except OSError:
             self.close()        # the device has gone; `follow` finds the next one
+        self.until = now
 
     def close(self):
         for obj in reversed(self.held):

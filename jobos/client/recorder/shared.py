@@ -66,8 +66,8 @@ can also stop a program for hours without a sleep, as Windows does in its modern
 feeder would then write hours of silence at once."""
 
 HELD_UP_SECONDS = 1.5
-"""How long after the last one a round of `interleave` comes too late. The devices keep the sound of
-one second until it is read."""
+"""How long after the last one a round of `interleave` comes too late. A device keeps the sound of
+one second at least until it is read."""
 
 REPEAT_SECONDS = 1.0
 """How long the screen feeder waits for a new picture before it writes the last one again."""
@@ -516,18 +516,19 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     nothing plays.
 
     `follow` is called every `follow_every` seconds. Nothing else is done in this loop: the devices
-    keep the sound of one second until it is read, so whatever the loop waits for can cost sound on
-    both sides.
+    keep the sound for a second at least until it is read, so whatever the loop waits for can cost
+    sound on both sides.
 
-    **A loop that was held up for longer than that writes silence for the time.** The devices have
-    lost some of the sound then, and do not say which. ffmpeg counts the samples, so what follows is
-    where it belongs. But it cuts the files by the clock (`Capture.lasting`), at the first samples
-    that come after a boundary. Where one was passed meanwhile, the silence would all stand at the
-    beginning of the new file, and everything behind it would be late by as much. So none is written
-    then, and that time is in neither file. ffmpeg can have had no turn either, and take silence that
-    was written before the boundary only after it. So the silence goes out in short pieces, each once
-    ffmpeg has taken most of those before it, and ends where a boundary is passed. Nor is any written
-    for a time before the first block of the stream: ffmpeg names the first file when that comes.
+    **After a longer hold-up a device may have lost some of the sound.** Where a side does not know
+    which (`Samples.dated`), it is silent for the whole time. ffmpeg counts the samples, so what
+    follows is where it belongs. But it cuts the files by the clock (`Capture.lasting`), at the
+    first samples that come after a boundary. Where one was passed meanwhile, all that is due, sound
+    or silence, would stand at the beginning of the new file, and everything behind it would be late
+    by as much. So nothing is written then, and that time is in neither file. ffmpeg can have had no
+    turn either, and take what was written before the boundary only after it. So this goes out in
+    short pieces, each once ffmpeg has taken most of those before it, and ends where a boundary is
+    passed. Nor is anything written for a time before the first block of the stream: ffmpeg names
+    the first file when that comes.
 
     `clock` and `running` are the two of `Rounds`, and `wall` is the clock by which ffmpeg cuts.
     """
@@ -548,20 +549,21 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
                 side.follow()
         for side in sides:
             side.read()
-            if late:
+            if late and not side.dated:
                 side.forget()
         # The stream runs 100 ms behind the clock, so that samples a device delivers late
         # still find their place.
         due = int((now - start - 0.1) * RATE) - sent
         if due <= 0:
             continue
+        block = array.array("h", bytes(4 * due))
+        for channel, side in enumerate(sides):
+            if side.dated or not late:
+                samples = side.take(due)
+                block[channel:2 * len(samples):2] = samples
         if late and (period != before or not begun):
             sent += due
             continue
-        block = array.array("h", bytes(4 * due))
-        for channel, side in enumerate(() if late else sides):
-            samples = side.take(due)
-            block[channel:2 * len(samples):2] = samples
         data, piece = block.tobytes(), 4 * (RATE // 10)
         try:
             for at in range(0, len(data), piece):
@@ -579,6 +581,10 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
 class Samples:
     """One side of the sound as `interleave` takes it: the samples its device has delivered
     and that no stream has taken yet."""
+
+    dated = False
+    """Whether `read` knows when a device heard what it has kept, and puts silence where a part of
+    it is missing."""
 
     def __init__(self):
         self.samples = array.array("h")

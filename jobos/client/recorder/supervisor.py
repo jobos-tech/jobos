@@ -123,9 +123,10 @@ def child(writer: str) -> dict:
 
     The recorder gives way to the person's own programs there (`windows.Capture`), and what it
     starts does so too unless it asks for another priority. The picture can wait: whatever the
-    screen shows once a feeder has its turn is the next one. A sound device keeps one second until
-    somebody reads it, so while other programs take the whole processor the sound would be lost.
-    ffmpeg needs its turn as well, because the feeder waits while the pipe between them is full."""
+    screen shows once a feeder has its turn is the next one. A sound device keeps a few seconds
+    until somebody reads it, so while other programs take the whole processor the sound would be
+    lost. ffmpeg needs its turn as well, because the feeder waits while the pipe between them is
+    full."""
     if WINDOWS and writer == "audio":
         return dict(CHILD, creationflags=CHILD.get("creationflags", 0) | NORMAL_PRIORITY)
     return CHILD
