@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS preparations (
     note        TEXT NOT NULL,
     title       TEXT NOT NULL,          -- of the meeting
     start       REAL,                   -- when it begins, NULL where nobody has said
-    made        REAL NOT NULL,          -- when the agent was asked for it
+    made        REAL NOT NULL,          -- when it was kept: what was recorded up to then can be
+                                        -- in it
     rests_on    TEXT NOT NULL,          -- the notes and the statements that it quotes, as JSON
     corrections TEXT NOT NULL,          -- as JSON, the oldest first
     PRIMARY KEY (job, note),
@@ -108,13 +109,13 @@ class Preparations:
             return self._told(row)
         return None
 
-    def keep(self, job: str, title: str, start: float | None, name: str, text: str, made: float,
+    def keep(self, job: str, title: str, start: float | None, name: str, text: str,
              rests_on: Iterable[str], since: int) -> dict:
         """Keep what an agent wrote for a meeting, in the place of what there was for it, and return
-        it as `of` does. `name` is the title of the note. `made` and `since` are the moment and the
-        newest deletion (`forgetting.newest`) before the agent was asked. Where something was
-        deleted since, or one of the notes and statements is gone on which it rests, nothing is kept
-        and `Refused` says so: its words can stand in the text."""
+        it as `of` does. `name` is the title of the note, and `since` the newest deletion
+        (`forgetting.newest`) before the agent was asked. Where something was deleted since, or one
+        of the notes and statements is gone on which it rests, nothing is kept and `Refused` says
+        so: its words can stand in the text."""
         rests_on = sorted(set(rests_on))
         with self._store.transaction() as db:
             if forgetting.newest(db, job) != since or not all(
@@ -126,7 +127,7 @@ class Preparations:
                                          _with(text, corrections), held and held["note"])
             db.execute("INSERT OR REPLACE INTO preparations (job, note, title, start, made, "
                        "rests_on, corrections) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (job, note, title, start, made, json.dumps(rests_on),
+                       (job, note, title, start, self._store.clock(), json.dumps(rests_on),
                         json.dumps(corrections)))
             return self._told(self._row(db, job, note))
 

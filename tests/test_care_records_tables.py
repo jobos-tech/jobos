@@ -121,8 +121,7 @@ class Tables(Case):
                       {"days": [f"2026-03-{day}" for day in range(16, 23)],
                        "unreadable": "It is too small."}):
             self.store.calendar.keep("acme", self.client.id, T0 + 60, given)
-        self.store.preparations.keep("acme", "The plan", None, "The plan", "Say this.",
-                                     self.store.clock(), [], 0)
+        self.store.preparations.keep("acme", "The plan", None, "The plan", "Say this.", [], 0)
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

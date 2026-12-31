@@ -212,13 +212,13 @@ class Preparing:
 
     def _prepared(self, job: str, title: str, start: float | None, about: str, size: Size) -> Came:
         store = self._store
-        by, made = clock.of(store, job), store.clock()
-        held = store.preparations.of(job, title, start)
+        by, held = clock.of(store, job), store.preparations.of(job, title, start)
         with store.transaction() as db:
             newest = forgetting.newest(db, job)
         self._present.ask(job)
         self._asking.leave(job, CHAT)
-        asked = question(title, start, about, held["corrections"] if held else [], size, by, made)
+        asked = question(title, start, about, held["corrections"] if held else [], size, by,
+                         store.clock())
         until, stays = time.monotonic() + size.seconds, STAYS if held else ""
         for _ in range(TRIES):
             came = self._asking.ask(job, CHAT, asked, reads=True,
@@ -237,7 +237,7 @@ class Preparing:
             return Came(None, FAILED + stays)
         try:
             return Came(store.preparations.keep(
-                job, title, start, preparations.called(title, start, by), draft.text, made,
+                job, title, start, preparations.called(title, start, by), draft.text,
                 draft.rests_on, newest))
         except Refused as refused:
             return Came(None, str(refused) + stays)

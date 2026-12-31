@@ -27,7 +27,9 @@ class Case(beforehand.Case):
         self.store.calendar.keep("acme", self.client.id, picture, WEEK)
 
     def was_prepared(self, made: int) -> None:
-        self.store.preparations.keep("acme", "The plan", None, "The plan", "Say this.", made, [], 0)
+        now, self.now = self.now, made
+        self.store.preparations.keep("acme", "The plan", None, "The plan", "Say this.", [], 0)
+        self.now = now
 
     def question(self, **more) -> str:
         return " ".join(self.asked(**more)[1].split())

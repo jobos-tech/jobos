@@ -24,9 +24,13 @@ class PreparedCase(Case):
 
     def keep(self, title: str = STANDUP, start: float | None = TUESDAY, text: str = TEXT,
              rests_on=(), since: int = 0, made: float | None = None) -> dict:
-        by = clock.of(self.store, "acme")
-        return self.kept.keep("acme", title, start, preparations.called(title, start, by), text,
-                              self.now if made is None else made, rests_on, since)
+        by, now = clock.of(self.store, "acme"), self.now
+        self.now = now if made is None else made
+        try:
+            return self.kept.keep("acme", title, start, preparations.called(title, start, by),
+                                  text, rests_on, since)
+        finally:
+            self.now = now
 
     def of(self, title: str = STANDUP, start: float | None = TUESDAY) -> dict | None:
         return self.kept.of("acme", title, start)

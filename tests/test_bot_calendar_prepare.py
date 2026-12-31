@@ -39,8 +39,7 @@ class Prepares:
         self.asked.append((job, title, start, about, size))
         if self.fails:
             return preparing.Came(None, self.fails)
-        return preparing.Came(self.store.preparations.keep(
-            job, title, start, title, TEXT, self.store.clock(), [], 0))
+        return preparing.Came(self.store.preparations.keep(job, title, start, title, TEXT, [], 0))
 
     def stop(self, job):
         self.stopped += 1

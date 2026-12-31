@@ -167,7 +167,7 @@ class WhatGoesWithADeletion(Case):
 
     def test_what_was_prepared_for_a_meeting_since_then_is_named(self):
         held = self.store.preparations.keep("acme", "Stand-up", None, "Stand-up", "Say this.",
-                                            self.now, [], 0)
+                                            [], 0)
         told = " ".join(self.deletes("--from", str(self.now - 700), "--to", str(self.now - 600),
                                      "--yes")[1].split())
         self.assertIn("What was prepared for these meetings since then can hold words of that time "

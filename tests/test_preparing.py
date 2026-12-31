@@ -11,6 +11,7 @@ from jobos.hermes_plugin import schemas
 from jobos.server import asking, preparing
 from jobos.server.preparing import SIZES
 from tests import rests_case
+from tests.care_records_case import P
 from tests.rests_case import T0
 from tests.test_bot_records import Agent
 
@@ -216,7 +217,7 @@ class WhatIsWrong(Case):
         note = self.note("The north shelves are counted.")
         self.preparing.prepare("acme", "Other", BEGINS, "", "full")
         draft = self.store.preparations.keep("acme", "Other", BEGINS, "Other", "Say this to them.",
-                                             T0, [], 0)["note"]
+                                             [], 0)["note"]
         for given, says in (
                 ({"said": "I could not find much."}, "it is no JSON in the form"),
                 ({"said": "[1, 2]"}, "it is no JSON in the form"),
@@ -280,6 +281,23 @@ class WhatIsWrong(Case):
             return answer(say=[entry("shelves are counted", **{"from": "note", "id": note})])
 
         self.assertEqual(self.prepares(removes), (None, preparing.preparations.GONE))
+        self.assertEqual(self.store.preparations.every("acme"), [])
+
+    def test_a_deletion_of_what_was_recorded_while_it_wrote_takes_it_out(self):
+        """The largest size takes a quarter of an hour, and the agent sees the screen as it is. The
+        recording begins more than what a clock can be ahead after the agent was asked."""
+        begins = int(self.now) - int(self.now) % P + 3 * P
+
+        def writes():
+            self.now = begins + P + 60
+            self.deliver(self.client, begins, begins + P - 1)
+            return answer(say=[self.entry()])
+
+        kept = self.prepares(writes, size="full").kept
+        self.assertEqual(kept["made"], self.now)
+        self.assertEqual([one["id"] for one in self.plan(begins + 10, begins + 20)["plan"]
+                          ["preparations"]], [kept["note"]])
+        self.delete(begins + 10, begins + 20)
         self.assertEqual(self.store.preparations.every("acme"), [])
 
 
@@ -388,8 +406,7 @@ class WithoutAnAgent(Case):
     def test_what_is_none_of_them(self):
         """The person knows what the job is about, and another draft is no record."""
         self.store.notes.write("acme", {"kind": "brief", "title": "Acme", "text": "Shelves."})
-        self.store.preparations.keep("acme", "Shelves", BEGINS, "Shelves", "Say shelves.", T0, [],
-                                     0)
+        self.store.preparations.keep("acme", "Shelves", BEGINS, "Shelves", "Say shelves.", [], 0)
         self.assertEqual(self.fits("Shelves"), ([], False))
 
     def test_there_are_so_many_and_each_says_when_it_is_from(self):
