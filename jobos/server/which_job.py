@@ -21,18 +21,40 @@ from jobos.server.store import Store, StoreError
 MOST = 10
 """So many jobs are named at the most where the one that was typed is not among them."""
 
+_ADDS_ONE = "`jobos server job add NAME` adds one."
+
+
+def may_be_left_out(command: argparse.ArgumentParser) -> None:
+    """Add the job to a command that shows something, does nothing else and has no other word. It
+    takes the only job that there is where none is typed. A command that deletes, sends, pairs or
+    changes something, or can with an option, has the person say for which job."""
+    command.add_argument("job", nargs="?", help="the job, by its short name or its name (default: "
+                                                "the only one there is)")
+    command.set_defaults(without_a_job=command)
+
 
 def settle(args: argparse.Namespace) -> None:
-    """Put the short name of the job that a command was given in the place of what was typed. Raises
-    `StoreError` as `known` does."""
+    """Put the short name of the job that a command is for in the place of what was typed, or of
+    nothing where the job may be left out. Raises `StoreError` as `known` does."""
     if getattr(args, "job", None) is not None:
         args.job = known(args.job)
+    elif command := getattr(args, "without_a_job", None):
+        jobs = _jobs()
+        if not jobs:
+            raise StoreError("no_job", f"there is no job yet: {_ADDS_ONE}")
+        if len(jobs) > 1:
+            command.error(f"the job is missing: `{command.prog} JOB`. {_there_are(jobs)}")
+        args.job = jobs[0]["slug"]
 
 
 def known(typed: str) -> str:
     """The short name of the job that `typed` means, from the records of the server on this
     computer. Raises `StoreError`, with a sentence for the person, where they have no such job or
     cannot be opened, and where this account has no server here."""
+    return meant(typed, _jobs())
+
+
+def _jobs() -> list[dict]:
     records = run.store_path(paths.dirs())
     try:
         # `Store` would make the file where there is none. Any other error, as that of a
@@ -45,7 +67,7 @@ def known(typed: str) -> str:
             from None
     store = Store(records)      # records that cannot be opened are refused
     try:
-        return meant(typed, store.jobs())
+        return store.jobs()
     finally:
         store.close()
 
@@ -72,7 +94,7 @@ def _plain(name: str) -> str:
 def _there_are(jobs: list[dict]) -> str:
     """Which jobs there are, in a sentence."""
     if not jobs:
-        return "There is none yet: `jobos server job add NAME` adds one."
+        return f"There is none yet: {_ADDS_ONE}"
     if len(jobs) == 1:
         return f"Your job is {_row(jobs)}."
     if len(jobs) > MOST:

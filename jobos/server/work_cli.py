@@ -24,8 +24,8 @@ import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import (clock, digest, run, tasks_cli, text_cli, text_engines, text_search, work,
-                          work_cut, work_names)
+from jobos.server import (clock, digest, run, tasks_cli, text_cli, text_engines, text_search,
+                          which_job, work, work_cut, work_names)
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
@@ -67,7 +67,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                     "no name yet. JobOS counts every length from the recordings. Time in which "
                     "nobody touched the computer or nothing changed on the screen for "
                     f"{work_cut.NUMBERS.still} minutes or more is not counted.")
-    show.add_argument("job")
+    which_job.may_be_left_out(show)
     when = show.add_mutually_exclusive_group()
     when.add_argument("--day", help="a day such as 2026-03-14 (default: today)")
     when.add_argument("--week", nargs="?", const="", metavar="DAY",

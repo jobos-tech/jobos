@@ -266,7 +266,7 @@ class Listing(Case):
             self.assertEqual(self.refused(action, "nowhere", *words),
                              'there is no job called nowhere. Your job is acme ("Acme Ltd").')
         for words in (("list", "acme", "--kind", "note"), ("list", "acme", "--days", "week"),
-                      ("list",), ("search", "acme"), ("show", "acme"), ("chat", "acme"), ()):
+                      ("search", "acme"), ("show", "acme"), ("chat", "acme"), ()):
             with self.subTest(words=words):
                 status, out, err = self.command(*words)
                 self.assertEqual((status, out, err[:6]), (2, "", "usage:"))

@@ -29,7 +29,7 @@ from itertools import pairwise
 
 from jobos import paths
 from jobos.server import (clock, engines, run, said_search, tasks_cli, text_api, text_engines,
-                          text_search, timeline, transcribe, unattended)
+                          text_search, timeline, transcribe, unattended, which_job)
 from jobos.server.store import Client, Store, StoreError
 from jobos.server.text_search import GIVEN, MOST
 
@@ -80,7 +80,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         description="Tell what stood on the screens of a job's recorded computers in a stretch of "
                     "time, in the order of time. A row marked = stood there when a window came to "
                     "the front, and one marked + was first seen later.")
-    activity.add_argument("job")
+    which_job.may_be_left_out(activity)
     activity.add_argument("--app", metavar="NAME",
                           help="only the times at which an application with NAME in its name was "
                                "in front, whatever its case")

@@ -228,8 +228,11 @@ jobos setup --join "http://192.0.2.10:8760 K5K7-A72W-8KGN"
 nothing and takes every offer as its default. It fetches nothing for the words without `--words`,
 gives no agent the recordings and installs none, and names the commands that do it later.
 `--no-autostart` installs nothing that starts at login, and `--no-wait` does not wait for the first
-recording. A job has a name and a short name, which is made from the name and is what the other
-commands take: `Acme` gives `acme`, and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of
+recording.
+
+A job has a name and a short name, which is made from the name: `Acme` gives `acme`, and `Acme Ltd`
+gives `acme-ltd`. The other commands take either, and one that only shows something, such as `jobos
+server meetings`, takes the only job there is where you name none. A short name cannot be one of
 the names that Windows keeps for its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and
 `lpt1` to `lpt9`. A job's recordings are kept in a directory of its short name, and Windows makes no
 directory of such a name, so the server refuses these names on every system and says why. The setup

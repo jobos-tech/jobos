@@ -20,7 +20,7 @@ import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import clock, run, tasks_cli
+from jobos.server import clock, run, tasks_cli, which_job
 from jobos.server.store import Store
 
 DAYS = 7
@@ -48,7 +48,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                     "many tokens they took: by what they were for, by model and by day. New input "
                     "is what the provider did not read from its cache, and cached input is what "
                     "it read from there. The days are those of the job's clock.")
-    used.add_argument("job")
+    which_job.may_be_left_out(used)
     stretch = used.add_mutually_exclusive_group()
     stretch.add_argument("--days", type=int, default=DAYS, metavar="N",
                          help=f"how many days up to today, from 1 to {MOST} (default: {DAYS})")

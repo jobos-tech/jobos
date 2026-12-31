@@ -69,6 +69,12 @@ class JobsCase(unittest.TestCase):
         self.assertEqual((got, out), (status, ""), err)
         return err.removeprefix("jobos: ").removesuffix("\n")
 
+    def wrong(self, *words):
+        """What it says below its usage of a line that it does not take."""
+        said = self.refused(*words, status=2)
+        self.assertTrue(said.startswith("usage: "), said)
+        return said.partition(": error: ")[2]
+
 
 class ByItsName(JobsCase):
     def shows(self, typed, job):
@@ -167,6 +173,80 @@ class WhereThereIsNone(JobsCase):
                          "not exist; run this on the computer that runs the server, as the account "
                          "that owns it.")
         self.assertFalse(records.exists())
+
+
+class LeftOut(JobsCase):
+    """A command that has no other word but the job, typed without it."""
+
+    SHOW = {f"jobos server {command}" for command in (
+        "activity", "bot status", "calendar", "deletions", "download list", "frame", "front",
+        "job show", "meetings", "note list", "reader", "statement list", "tasks", "timeline",
+        "usage", "work")}
+    """They show something and do nothing else. They take the only job that there is."""
+
+    ASK = {f"jobos server {command}" for command in (
+        "bot connect", "bot disconnect", "delete", "download add", "drafts", "env dotenv",
+        "env run", "invite", "job set", "reads")} | {"jobos hermes install", "jobos mcp"}
+    """They delete, send, pair, change a setting, start a program or hand out passwords, or an
+    option of theirs does. The person has to say for which job."""
+
+    EVERY = {"jobos server changes", "jobos server text"}
+    """Without a job they are about all that there are."""
+
+    def commands(self):
+        """The commands whose only word is the job, each with its parser."""
+        return {command: parser for command, parser in parsers(cli.build_parser())
+                if [action.dest for action in parser._actions if not action.option_strings]
+                == ["job"]}
+
+    def test_each_such_command_has_decided(self):
+        """A new one stands in none of the three lists until whoever adds it has said in which."""
+        found = self.commands()
+        self.assertEqual(set(found), self.SHOW | self.ASK | self.EVERY)
+        for command, parser in found.items():
+            with self.subTest(command=command):
+                shown = " ".join(parser.format_help().split())
+                self.assertEqual("[job]" in shown, command not in self.ASK)
+                self.assertEqual("(default: the only one there is)" in shown, command in self.SHOW)
+
+    def test_what_only_shows_takes_the_only_job(self):
+        self.has(BAKERY)
+        for command in sorted(self.SHOW):
+            words = command.split()[1:]
+            with self.subTest(command=command):
+                status, out, err = said = self.jobos(*words)
+                self.assertEqual(said, self.jobos(*words, "acme-bakery"))
+                self.assertNotIn("jobos server job add", out + err)
+        self.assertEqual(self.jobos("server", "timeline"),
+                         (0, "Nothing is recorded for acme-bakery yet.\n", ""))
+
+    def test_of_several_jobs_it_takes_none_and_names_them(self):
+        self.has(BAKERY, ("globex", None))
+        for command in sorted(self.SHOW):
+            with self.subTest(command=command):
+                self.assertEqual(self.wrong(*command.split()[1:]),
+                                 f'the job is missing: `{command} JOB`. Your jobs are acme-bakery '
+                                 '("Acme Bakery") and globex.')
+
+    def test_where_there_is_no_job_it_says_how_one_is_added(self):
+        self.has()
+        self.assertEqual(self.refused("server", "meetings"),
+                         "there is no job yet: `jobos server job add NAME` adds one.")
+        self.has(("acme", None))
+        self.assertEqual(json.loads(self.jobos("server", "job", "show", "--json")[1])["slug"],
+                         "acme")
+
+    def test_whatever_does_more_goes_on_asking_for_the_job(self):
+        self.has(BAKERY)
+        for command in sorted(self.ASK):
+            with self.subTest(command=command):
+                status, out, _ = self.jobos(*command.split()[1:])
+                self.assertEqual((status, out), (2, ""))
+
+    def test_what_is_about_every_job_stays_so(self):
+        self.has(BAKERY, ("globex", None))
+        self.assertEqual(self.jobos("server", "changes"), (0, "Nothing was changed yet.\n", ""))
+        self.assertEqual(self.jobos("server", "text")[::2], (0, ""))
 
 
 class OverTheNetwork(JobsCase):

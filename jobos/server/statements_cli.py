@@ -21,7 +21,7 @@ from typing import Iterable
 
 from jobos import paths
 from jobos.hermes_plugin import clock as plugin_clock
-from jobos.server import clock, drafts_cli, notes_cli, run, tasks_cli, transcribe
+from jobos.server import clock, drafts_cli, notes_cli, run, tasks_cli, transcribe, which_job
 from jobos.server.notes import NotesError, is_day
 from jobos.server.statements import KINDS, latest, wording_of
 from jobos.server.statements_api import (BY, FOR_CHAT, SINCE, day_of, for_chat, heard, holds,
@@ -78,7 +78,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         description="List the statements of a job: those that you have written, accepted or "
                     "corrected, and then the unread ones, which an agent wrote and nobody has "
                     "checked, each the newest first.")
-    listing.add_argument("job")
+    which_job.may_be_left_out(listing)
     listing.add_argument("--kind", choices=KINDS)
     listing.add_argument("--whose", metavar="NAME",
                          help="only those of this name, whatever its case; me is you")

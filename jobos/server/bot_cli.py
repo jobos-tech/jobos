@@ -21,7 +21,7 @@ import time
 import warnings
 
 from jobos import autostart, paths
-from jobos.server import clock, live, run, running
+from jobos.server import clock, live, run, running, which_job
 from jobos.server.bot import connecting, menu, people
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.connecting import Connecting
@@ -61,7 +61,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     connect.set_defaults(run=guarded(_connect))
 
     status = bots.add_parser("status", help="which bot a job has, and whether it works")
-    status.add_argument("job")
+    which_job.may_be_left_out(status)
     status.add_argument("--json", action="store_true")
     status.set_defaults(run=guarded(_status))
 

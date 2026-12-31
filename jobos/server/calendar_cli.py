@@ -16,7 +16,7 @@ import argparse
 import time
 from datetime import date
 
-from jobos.server import calendar_weeks, clock, engines, tasks_cli, text_cli
+from jobos.server import calendar_weeks, clock, engines, tasks_cli, text_cli, which_job
 
 TIME, MINUTE = "%H:%M", "%Y-%m-%d %H:%M"
 
@@ -28,7 +28,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         "calendar", help="show a week of a job's calendar as it was read off the screen",
         description="Show a week of a job's calendar. JobOS has no access to the calendar itself: "
                     "an agent of the job reads a picture of the screen on which it stands.")
-    shown.add_argument("job")
+    which_job.may_be_left_out(shown)
     shown.add_argument("--week", metavar="DAY",
                        help="the week in which this day lies, such as 2026-03-14 (default: this "
                             "week, and on a weekend the coming one once it was read)")

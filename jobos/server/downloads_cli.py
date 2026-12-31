@@ -24,7 +24,7 @@ from typing import BinaryIO
 
 from jobos import autostart, files, paths
 from jobos.client import describe
-from jobos.server import clock, meetings, run, running, tasks_cli
+from jobos.server import clock, meetings, run, running, tasks_cli, which_job
 from jobos.server.archive import GIGABYTE, MIN_FREE_GB, Archive
 from jobos.server.downloads import LIMIT_GB, Downloads
 from jobos.server.refused import Refused
@@ -73,7 +73,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     add.set_defaults(run=guarded(_add), refuse=add.error, day=None)
 
     listing = of.add_parser("list", help="list the downloads of a job, and how each stands")
-    listing.add_argument("job")
+    which_job.may_be_left_out(listing)
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=guarded(_list))
 

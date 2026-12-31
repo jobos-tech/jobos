@@ -13,7 +13,7 @@ import json
 import time
 
 from jobos import paths
-from jobos.server import clock, job_settings, run
+from jobos.server import clock, job_settings, run, which_job
 from jobos.server.job_settings import KINDS
 from jobos.server.store import Store
 
@@ -38,7 +38,7 @@ def add_parsers(jobs: argparse._SubParsersAction, guarded) -> None:
     on the terminal, as it does for the other commands."""
     show = jobs.add_parser("show", help="what is set for a job: its time zone, its description, "
                                         "and what you are called there")
-    show.add_argument("job")
+    which_job.may_be_left_out(show)
     show.add_argument("--json", action="store_true")
     show.set_defaults(run=guarded(_show))
 

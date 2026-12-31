@@ -86,12 +86,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     revoke.set_defaults(run=_revoke)
 
     recorded = actions.add_parser("timeline", help="show when a job was recorded")
-    recorded.add_argument("job")
+    which_job.may_be_left_out(recorded)
     recorded.add_argument("--json", action="store_true")
     recorded.set_defaults(run=_timeline)
 
     frame = actions.add_parser("frame", help="save the screen of a job at a moment as a picture")
-    frame.add_argument("job")
+    which_job.may_be_left_out(frame)
     frame.add_argument("--at", metavar="WHEN",
                        help="the moment: 2026-03-14T10:17:30 in the job's time, or with an offset "
                             "as in 2026-03-14T10:17+00:00, or seconds since 1970; with a fraction, "
@@ -137,7 +137,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 
     listed = actions.add_parser("deletions", help="list what was deleted of a job, when and at "
                                                   "whose word")
-    listed.add_argument("job")
+    which_job.may_be_left_out(listed)
     listed.add_argument("--json", action="store_true")
     listed.set_defaults(run=_deletions)
 

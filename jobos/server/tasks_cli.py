@@ -35,7 +35,7 @@ import unicodedata
 from collections.abc import Iterable
 
 from jobos import paths
-from jobos.server import chores, clock, drafts, promises, run, tasks
+from jobos.server import chores, clock, drafts, promises, run, tasks, which_job
 from jobos.server.looks import NEVER, sentence
 from jobos.server.store import Store
 
@@ -112,7 +112,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     listing = actions.add_parser(
         "tasks", help="list the messages of a job's chats under headings that say whose they "
                       "are, and to which of them a reply is ready")
-    listing.add_argument("job")
+    which_job.may_be_left_out(listing)
     listing.add_argument("--state", choices=("open", *tasks.STATES),
                          help="only the tasks of this state (default: open, which is all "
                               "that are neither set aside nor closed)")
@@ -160,7 +160,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
     reader = actions.add_parser("reader", help="say how the reading of a job's chats goes "
                                                "on each computer")
-    reader.add_argument("job")
+    which_job.may_be_left_out(reader)
     reader.add_argument("--json", action="store_true")
     reader.set_defaults(run=guarded(_refused(_reader)))
 

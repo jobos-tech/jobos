@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import time
 
-from jobos.server import clock, front, front_api, tasks_cli, text_cli, text_search
+from jobos.server import clock, front, front_api, tasks_cli, text_cli, text_search, which_job
 
 TIME = "%H:%M:%S"
 
@@ -29,7 +29,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         description="Show for how long each application was in front of a job's recorded computers "
                     "in a stretch of time, and how often it came there. While something was open "
                     "that is not recorded, the computer notes \"left out\" and not what it was.")
-    shown.add_argument("job")
+    which_job.may_be_left_out(shown)
     text_cli._name_a_stretch(shown, "today")
     shown.add_argument("--app", metavar="NAME",
                        help="list the windows of the applications that have NAME in their name, "

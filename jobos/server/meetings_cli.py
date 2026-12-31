@@ -23,7 +23,8 @@ import time
 from pathlib import Path
 
 from jobos import autostart, paths
-from jobos.server import clock, engines, hearing, meetings, passes, run, transcribe
+from jobos.server import (clock, engines, hearing, meetings, passes, run, transcribe,
+                          which_job)
 from jobos.server.store import Store
 
 
@@ -31,7 +32,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     """Add the commands to `jobos server`. `guarded` turns what the records refuse into one
     line on the terminal, as it does for the other commands."""
     found = actions.add_parser("meetings", help="list the meetings found in a job's recordings")
-    found.add_argument("job")
+    which_job.may_be_left_out(found)
     found.add_argument("--days", type=int, metavar="N",
                        help="only the meetings that began in the last N days")
     found.add_argument("--json", action="store_true")

@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from jobos import paths
-from jobos.server import clock, drafts_cli, notes, run
+from jobos.server import clock, drafts_cli, notes, run, which_job
 from jobos.server.store import Store
 
 ADDED = ("fact", "document")
@@ -80,7 +80,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     add.set_defaults(run=guarded(_refused(_add)))
 
     listing = note_actions.add_parser("list", help="list the notes, the newest change first")
-    listing.add_argument("job")
+    which_job.may_be_left_out(listing)
     listing.add_argument("--kind", choices=notes.KINDS)
     listing.add_argument("--days", type=int, metavar="N",
                          help="only the notes that were changed in the last N days")
