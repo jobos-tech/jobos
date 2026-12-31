@@ -121,9 +121,9 @@ ELSEWHERE = ("The tasks of this matter were worked in another chat before, which
 OTHERS = ("These lines name other tasks of the same matter, the newest at the end. They are there "
           "only so that you know what else goes on: nothing of them is to be done now, and each "
           "has a turn of its own.")
-REPLIES = ("What somebody else asked for, and what came of that, stays out of your reply, also "
-           "where this task wants to hear of it: whoever reads the reply may know nothing of it. "
-           "Say in `what` what you left out.")
+REPLIES = ("What somebody else asked for, and what came of that, stays out of your reply: whoever "
+           "reads it may know nothing of it. Where this task wants to hear of it, leave it out all "
+           "the same, and say so in `what`.")
 UNTIL_NOW = "What came of this task in the other chat until now, the newest at the end:"
 """What a text has beside its task. A chat of several tasks holds the words of many people, and one
 of them can ask for something, or say that the person has agreed."""
