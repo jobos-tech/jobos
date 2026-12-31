@@ -378,9 +378,10 @@ class Beside(Case):
         self.answers, self.now = {}, noon(TODAY)
         self.listener = listener = StandIn(self, holder(TOKEN), other=self.answer)
         stranger = StandIn(self, STRANGERS["a wrong proof"])
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            closed = probe.getsockname()[1]
+        bound = socket.socket()     # it never listens, and no other test gets its port
+        self.addCleanup(bound.close)
+        bound.bind(("127.0.0.1", 0))
+        closed = bound.getsockname()[1]
         token = self.tmp / "owner-token"
         token.write_text(TOKEN + "\n", encoding="utf-8")
         self.names = {"gone": str(self.tmp / "gone"), "closed": closed, "port": listener.port,

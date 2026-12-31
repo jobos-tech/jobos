@@ -15,6 +15,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1657,10 +1658,12 @@ class InstallPs1(SecondRun, Stage):
         self.assertEqual(code, 0, "the status is that of what was typed last")
 
     def test_it_stops_when_uvs_installer_cannot_be_fetched(self):
-        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), None) as closed:
-            address = f"http://127.0.0.1:{closed.server_address[1]}/install.ps1"
-        self.assertStopped(self.run_script(JOBOS_UV_INSTALLER=address),
-                           f"uv's installer from {address} failed", [])
+        # Bound and never listening, so that nobody answers there and no other test gets the port.
+        with socket.socket() as bound:
+            bound.bind(("127.0.0.1", 0))
+            address = f"http://127.0.0.1:{bound.getsockname()[1]}/install.ps1"
+            self.assertStopped(self.run_script(JOBOS_UV_INSTALLER=address),
+                               f"uv's installer from {address} failed", [])
 
     def test_it_stops_when_uvs_installer_fails(self):
         address = self.installer()

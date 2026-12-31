@@ -159,8 +159,10 @@ class Waiting(ToolCase):
 
     def test_after_a_minute_and_a_half_the_agent_is_told_to_try_once_more(self):
         """Nobody is there in a turn who could start the server."""
-        with socket.create_server(("127.0.0.1", 0)) as one:
-            nobody = f"http://127.0.0.1:{one.getsockname()[1]}"
+        bound = socket.socket()     # it never listens, and no other test gets its port
+        self.addCleanup(bound.close)
+        bound.bind(("127.0.0.1", 0))
+        nobody = f"http://127.0.0.1:{bound.getsockname()[1]}"
         self.goes_away()
         for settings in ({}, {"state_file": "", "server": nobody}):
             self.waited.clear()

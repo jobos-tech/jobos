@@ -113,9 +113,11 @@ class Case(unittest.TestCase):
                                                os.name == "nt"), "failed": True}
 
     def closed_port(self):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            return probe.getsockname()[1]
+        """A port at which nobody listens. It stays taken, so that no other test gets it."""
+        bound = socket.socket()
+        self.addCleanup(bound.close)
+        bound.bind(("127.0.0.1", 0))
+        return bound.getsockname()[1]
 
 
 class Asking(Case):
