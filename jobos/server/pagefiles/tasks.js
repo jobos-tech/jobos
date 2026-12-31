@@ -1640,6 +1640,8 @@ async function answered(part, request) {
     trouble = found;
   }
   part.sent = null;
+  /* What this button did is said next. That the page has looked would go over it. */
+  presses = false;
   look();
   if (trouble) {
     part.denied.textContent = sentence(trouble);

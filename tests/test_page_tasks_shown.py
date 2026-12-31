@@ -387,9 +387,21 @@ class SetAside(Aside):
     seen.back = { sent: sent.splice(0), front: heads("#open"), aside: aside(), place: place(),
                   aloud: one("#copied").textContent };
 
-    /* The last one of the list, and then one that is open. */
+    /* The last one of the list, on a slow computer, while the page still looks as the person has
+       asked for. Then one that is open. */
+    const quick = window.fetch;
+    window.fetch = async function (address, more) {
+      if (!more || more.method !== "POST") {
+        await sleep(300);
+      }
+      return quick.call(window, address, more);
+    };
+    one("#again").click();
+    again(<group>).focus();
     await press(again(<group>));
-    seen.last = [heads("#aside-tasks"), place()];
+    await sleep(1500);
+    window.fetch = quick;
+    seen.last = [heads("#aside-tasks"), place(), one("#copied").textContent];
     await open(<settled>);
     seen.opened = [away(<settled>).querySelector(".line").getAttribute("aria-expanded"),
                    buttons(<settled>), location.hash.indexOf("task=<settled>") > 0];
@@ -461,7 +473,8 @@ class SetAside(Aside):
         along."""
         self.assertEqual(self.seen["back"]["place"], ["aside-tasks", str(self.settled), "line"])
         self.assertEqual(self.seen["back"]["aloud"], f"Task {self.moves} is yours.")
-        self.assertEqual(self.seen["last"][1], ["aside-tasks", str(self.shelf), "line"])
+        self.assertEqual(self.seen["last"][1:],
+                         [["aside-tasks", str(self.shelf), "line"], f"Task {self.group} is yours."])
         front, place, whole, buttons = self.seen["follows"]
         self.assertEqual(front[-1], ["Yours · 3", *self.named("group", "settled", "moves")])
         self.assertEqual((place, whole), (["open", str(self.settled), "line"], True))
