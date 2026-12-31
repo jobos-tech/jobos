@@ -1,5 +1,5 @@
-"""What of an agent's calls reaches somebody else, and that none of it is let through in a turn of
-the autopilot in which no yes of the person holds.
+"""What of an agent's calls reaches somebody else or another computer, and that none of it is let
+through in a turn of the autopilot in which no yes of the person holds.
 
 The text of a turn tells the agent to send nothing without that yes (`jobos.server.autopilot`), and
 a model follows words most of the time. This is a second line behind the words. Hermes asks the
@@ -14,6 +14,7 @@ themselves.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import shlex
@@ -65,12 +66,22 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # By a command
 
 SENDERS = frozenset(("mail", "mailx", "msmtp", "mutt", "neomutt", "s-nail", "sendmail", "ssmtp",
-                     "swaks", "xurl", "hermes", "jobos"))
-"""Programs that reach somebody however they are called. `hermes` sends to messengers and begins
-chats that belong to no turn, and with `jobos` an agent could say yes in the person's place."""
+                     "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "jobos"))
+"""Programs that reach somebody or another computer however they are called. `hermes` sends to
+messengers and begins chats that belong to no turn, and with `jobos` an agent could say yes in the
+person's place."""
 
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
+
+PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload"}
+"""Programs that publish with one of their words."""
+
+ELSEWHERE = frozenset("aws az gcloud gh glab helm kubectl terraform".split())
+READING = frozenset("checks clone describe diff download get help list log logs ls plan search "
+                    "show status version view".split())
+"""Programs that act on a code host, a cloud or a cluster, unless one of their first words is one
+that only reads."""
 
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
           "command": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
@@ -169,21 +180,25 @@ def _sender(words: list[str]) -> str:
     """The program that reaches somebody else in the words of one command, or nothing."""
     words = [word.strip("`") for word in words]
     while words:
-        name, words = words[0].rpartition("/")[2], words[1:]
-        if name in KEYWORDS or _ASSIGNED.match(name):
+        first, words = words[0], words[1:]
+        if first in KEYWORDS or _ASSIGNED.match(first):
             continue
+        name = first.rpartition("/")[2].removesuffix(".exe")
         if name in SHELLS or name == "eval":
             return sends(" ".join(words) if name == "eval" else _script(words))
         if name in STARTS:
             if name == "command" and words[:1] in (["-v"], ["-V"]):     # which asks where one is
                 return ""
-            words = _behind(name, words)
+            words = _behind(STARTS[name], words)[name == "timeout":]
             continue
         if name == "find":
             return next(filter(None, (_sender(words[at + 1:]) for at, word in enumerate(words)
                                       if word in ("-exec", "-execdir", "-ok", "-okdir"))), "")
         said = " ".join(filter(_PLAIN.match, words))
         gone = (name in SENDERS or name in BY_WORD and _says_so(said)
+                or name in PUBLISHES and _publishes(name, words)
+                or name in ELSEWHERE and not _only_reads(name, words)
+                or name == "rsync" and any(map(_names_a_host, words))
                 or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words))
         return name if gone else ""
     return ""
@@ -199,13 +214,40 @@ def _script(words: list[str]) -> str:
     return ""
 
 
-def _behind(name: str, words: list[str]) -> list[str]:
-    """The words of the command that a program of `STARTS` starts."""
+def _behind(letters: str, words: list[str]) -> list[str]:
+    """The words behind the options of a program. An option that ends with one of `letters` takes
+    the next word."""
     at = 0
     while at < len(words) and words[at].startswith("-"):
-        takes = not words[at].startswith("--") and words[at][-1] in STARTS[name]
-        at += 2 if takes else 1
-    return words[at + (name == "timeout"):]
+        at += 2 if not words[at].startswith("--") and words[at][-1] in letters else 1
+    return words[at:]
+
+
+def _publishes(name: str, words: list[str]) -> bool:
+    """Whether a program of `PUBLISHES` does. For git its first word says so: `git stash push` stays
+    on this computer."""
+    return PUBLISHES[name] in (_behind("Cc", words)[:1] if name == "git" else words)
+
+
+def _only_reads(name: str, words: list[str]) -> bool:
+    """Whether a call of a program of `ELSEWHERE` only reads. That is said by one of its first three
+    words, up to an option behind them. An option before them is taken to have a value, which can be
+    any word: `kubectl -n logs delete`. The first word of `aws` is a service, and one is `logs`."""
+    if words[-1:] in (["--help"], ["--version"]):
+        return True
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 1 if "=" in words[at] else 2
+    first = list(itertools.takewhile(lambda word: not word.startswith("-"), words[at:at + 3]))
+    if name == "aws":
+        first = first[1:] or first
+    return any(word in READING or word.startswith(("describe-", "get-", "list-"))
+               for word in first)
+
+
+def _names_a_host(word: str) -> bool:
+    """Whether one side of rsync is on another computer: `shop:returns/`, and not `./12:30/`."""
+    return ":" in word.partition("/")[0] and not word.startswith("-") and not _HERE.match(word)
 
 
 def _uploads(name: str, words: list[str]) -> bool:

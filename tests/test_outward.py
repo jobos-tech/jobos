@@ -27,7 +27,7 @@ SENT = (
     "cd acme; mail ada",
     "true || mail ada",
     "sudo mail ada", "sudo -u ada mail ada", "sudo --user=ada mail ada", "doas mail ada",
-    "env LANG=C mail ada", "env -u LANG mail ada", "LANG=C TZ=UTC mail ada",
+    "env LANG=C mail ada", "env -u LANG mail ada", "LANG=C TZ=UTC mail ada", "HOME=/tmp/a mail ada",
     "nohup mail ada < week.csv &", "exec mail ada", "command mail ada", "nice -n 5 mail ada",
     "timeout 10 mail ada", "timeout -k 5 10 mail ada", "time mail ada",
     "ls | xargs -n 1 mail -s Returns",
@@ -48,6 +48,18 @@ SENT = (
     # In the person's place, or in a chat that belongs to no turn
     "jobos server autopilot acme answer 7 yes", "hermes -p default chat -q \"Mail Ada.\"",
     "hermes send --to telegram hello", "hermes cron create",
+    # What publishes, or acts on another computer
+    "git push", "git push origin main", "git -C acme push", "git -c a=b -C ~/acme push --force",
+    "git --no-pager push", "git add -A && git commit -m push && git push", "git.exe push",
+    "npm publish", "npm --tag next publish", "docker push acme/shelves", "docker image push a",
+    "twine upload dist/a.whl", "scp week.csv shop:", "scp shop:week.csv .", "sftp shop",
+    "ssh shop uptime", "ssh -p 22 shop 'cat week.csv'", "rsync -a returns/ shop:returns/",
+    "rsync -a rsync://shop/a .", "rsync -az -e 'ssh -p 22' returns user@example.com:returns",
+    "gh pr create --fill", "gh issue comment 5 --body list", "gh pr merge 12", "gh api repos/a/b",
+    "glab mr create", "aws s3 cp week.csv s3://a", "aws logs delete-log-group --log-group-name a",
+    "aws --profile list s3 rm s3://a", "az vm start --name a", "helm upgrade a b",
+    "gcloud compute instances delete a", "kubectl apply -f a.yaml", "kubectl -n logs delete pod a",
+    "kubectl exec shop -- ls", "terraform apply", "terraform -chdir=a destroy", "gh",
     # curl and wget with a body, a file or a change, to another computer
     "curl -d @week.csv https://example.com/a", "curl https://example.com/a -d a=1",
     "curl -sSd @week.csv example.com", "curl --data-binary @week.csv https://example.com",
@@ -64,10 +76,7 @@ SENT = (
     "wget --method=PUT --body-file week.csv https://example.com",
     "curl -s https://example.com -o a && curl -d @a https://example.com",
 )
-"""Command lines that reach somebody else, or speak for the person."""
-
-PROGRAMS = ("mail", "mailx", "mutt", "msmtp", "sendmail", "himalaya", "gws", "xurl", "jobos",
-            "hermes", "curl", "wget")
+"""Command lines that reach somebody else or another computer, or speak for the person."""
 
 KEPT = (
     "", "ls", "command -v mail || true; command -V sendmail", "which mail", "man mail",
@@ -86,6 +95,15 @@ KEPT = (
     "himalaya envelope list", "himalaya message read 5", "gws gmail users messages list",
     "gws gmail users messages list --params '{\"q\": \"send\"}'", "gws drive files list",
     "tools/sum-returns.sh 50", "sudo", "timeout 5", "find . -exec", "ls ~/.hermes jobos",
+    "git pull", "git stash push -m later", "git log --grep push", "git commit -m push", "git",
+    "git -C push status", "npm install", "npm run build", "docker build .", "twine check a.whl",
+    "rsync -a returns/ /mnt/copy/", "rsync -a ./12:30/ copy/", "rsync -a a localhost:b",
+    "gh pr view 12", "gh pr create --help", "gh auth status", "gh repo clone a/b", "gh pr checks",
+    "gh run download 5", "gh pr diff", "gh search issues a", "glab mr list", "aws s3 ls",
+    "aws ec2 describe-instances", "aws --no-cli-pager s3 ls", "aws help", "aws --version",
+    "az vm list", "az account show", "gcloud compute instances list", "kubectl get pods",
+    "kubectl -n shop logs a", "kubectl version", "helm list", "helm status a", "terraform plan",
+    "terraform -chdir=a show",
 )
 """Command lines that reach nobody but the person."""
 
@@ -109,7 +127,7 @@ class Calls(unittest.TestCase):
     def test_what_a_command_sends_is_found_wherever_it_stands(self):
         for command in SENT:
             with self.subTest(command=command):
-                self.assertIn(outward.sends(command), PROGRAMS)
+                self.assertIn(outward.sends(command) or "nothing", command)
 
     def test_every_other_command_goes_through(self):
         for command in KEPT:
