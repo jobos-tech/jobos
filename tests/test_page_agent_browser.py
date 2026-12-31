@@ -311,8 +311,7 @@ class RecordOfToday(Ends):
 
     def test_it_comes_at_the_time_of_the_pass_while_that_is_ahead(self):
         words, command = self.seen["ahead"]
-        self.assertRegex(words, r"^The record of this day comes at \S+( [AP]M)?, with the daily "
-                                r"pass\.$")
+        self.assertRegex(words, r"^Today's record comes at \S+( [AP]M)?, with the daily pass\.$")
         self.assertIn(self.written("19:00"), words)
         self.assertEqual(command, "")
         self.assertTrue(self.seen["top"], "it stands where the record is to stand")
@@ -322,7 +321,7 @@ class RecordOfToday(Ends):
             with self.subTest(name):
                 does = AGENTS[name]["daily"]["does"]
                 self.assertEqual(self.seen[name], [
-                    f"The record of this day is to come with the daily pass, but {WHY[name]}{does}",
+                    f"Today's record is to come with the daily pass, but {WHY[name]}{does}",
                     does])
 
     def test_nothing_is_said_where_none_comes_today(self):

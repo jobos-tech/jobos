@@ -38,10 +38,10 @@ export function recordToday(agent) {
     return [];
   }
   if (its.stands !== "comes") {
-    return daily(agent, "The record of this day", "comes", "is to come with the daily pass");
+    return daily(agent, "Today's record", "comes", "is to come with the daily pass");
   }
   return its.at && dayOf(its.at) === dayOf() && ago(its.at) < 0
-    ? ["The record of this day comes at " + minute(its.at) + ", with the daily pass."] : [];
+    ? ["Today's record comes at " + minute(its.at) + ", with the daily pass."] : [];
 }
 
 /* How a day comes to names that has none, as lines of such parts: a second one where two things are
