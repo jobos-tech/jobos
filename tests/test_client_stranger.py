@@ -27,6 +27,7 @@ from jobos.server.app import Handler, Refusal, Service
 from jobos.server.store import Store
 from tests import test_client_cli as their
 from tests.proof_stand_in import STRANGERS, StandIn, holder, passing_on
+from tests.test_care_records_commands import Keyboard
 
 T0 = their.T0
 ASKED = [("GET", "/v1/owner/proof")]
@@ -146,6 +147,16 @@ class AnotherProgramHasThePort(Case):
                 does()
                 self.assertSentNothing(stand_in)
         self.assertEqual(len(ring.list_segments(pairing.ring_dir(self.dirs))), 1)
+
+    def test_the_question_before_a_deletion_says_it_in_a_sentence(self):
+        stand_in = self.taken_by(STRANGERS["no proof"])
+        with mock.patch("sys.stdin", Keyboard("n")):
+            _, out, _ = self.client("delete", "--from", "2026-03-14T08:00",
+                                    "--to", "2026-03-14T09:00")
+        self.assertIn(f". What answers at {self.url} did not show that it is the JobOS server of "
+                      "this computer, so nothing was sent to it, and what the server has of that "
+                      "time is not known now. While the recorder runs, ", out)
+        self.assertSentNothing(stand_in)
 
     def test_a_pairing_code_of_this_computers_server_is_not_given_to_it(self):
         """It would answer with a pairing of its own, and be sent every recording from then on."""

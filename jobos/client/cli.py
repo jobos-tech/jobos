@@ -23,7 +23,8 @@ from pathlib import Path
 from jobos import about, autostart, files, logfile, newer, own_files, paths, proof, ring
 from jobos.client import (deletions, describe, dialog, icon, leave_out_cli, leaving, pairing,
                           plasma, run, screens_cli)
-from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
+from jobos.client.api import (NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Stranger, Unreachable,
+                              computer_name)
 from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
 from jobos.client.reader import run as reader_run
@@ -535,8 +536,10 @@ def _what_stays_there(known: pairing.Pairing | None, asked: deletions.Beforehand
     if asked.silent is not None:
         words = deletions.words_of(asked.silent)
         if isinstance(asked.silent, Unreachable):
-            return [f"{words}, so what it has of that time is not known now. While the recorder "
-                    "runs, it asks the server again by itself until that is deleted."]
+            first = f"{words[0].upper()}{words[1:]}, and what the server" \
+                if isinstance(asked.silent, Stranger) else f"{words}, so what it"
+            return [f"{first} has of that time is not known now. While the recorder runs, it asks "
+                    "the server again by itself until that is deleted."]
         return ["The server's JobOS is an older one, which does not say beforehand what it has of "
                 "that time." if asked.silent.error == "bad_request" else
                 f"The server does not say now what it has of that time: {words}."]
