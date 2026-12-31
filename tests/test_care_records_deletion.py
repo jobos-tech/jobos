@@ -231,6 +231,36 @@ class Meetings(Case):
         self.delete(T0 + 6 * P, T0 + 6 * P + 10)
         self.assertEqual(self.meetings(), [(3, 7, "waiting"), (7, 11, "waiting")])
 
+    def test_what_is_left_of_one_can_end_where_the_first_recording_that_goes_begins(self):
+        """Two calls with a period without sound between them, of which the second goes. The first
+        keeps the meeting, and the record goes, which was written of both."""
+        [meeting] = self.heard("qqqqLqLqqqq")
+        document, _ = self.transcribed(meeting)
+        self.written("meeting", "Both calls", meeting=meeting["id"], input=meeting["sound"])
+        plan = self.plan(T0 + 6 * P, T0 + 6 * P + 10)["plan"]
+        self.assertEqual([(one["id"], one["becomes"]) for one in plan["meetings"]],
+                         [(meeting["id"], "changed")])
+        self.assertEqual([one["title"] for one in plan["notes"]], ["Both calls"])
+        self.delete(T0 + 6 * P, T0 + 6 * P + 10)
+        self.assertEqual(self.meetings(), [(3, 6, "waiting")])
+        self.assertEqual(self.store.meetings("acme")[0]["id"], meeting["id"])
+        self.assertFalse(document.exists())
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
+
+    def test_another_one_that_ends_there_is_left_alone(self):
+        """The meeting that loses its first recording begins right behind it."""
+        before, after = self.heard("qqqqLqqLqqqq")
+        self.assertEqual(before["end"], after["start"])
+        document, _ = self.transcribed(before)
+        [before] = [one for one in self.store.meetings("acme") if one["id"] == before["id"]]
+        self.now += 60
+        with mock.patch.object(self.watch, "judge", wraps=self.watch.judge) as judged:
+            answer = self.delete(T0 + 6 * P, T0 + 6 * P + 10)
+        self.assertEqual(judged.call_args.args[2:], (T0 + 6 * P + 1, T0 + 9 * P))
+        self.assertEqual(answer["meetings"], 1)
+        self.assertEqual(self.store.meetings("acme")[0], before)
+        self.assertTrue(document.exists())
+
     def test_one_of_another_time_keeps_its_identifier_and_its_transcript(self):
         first, second = self.heard("qqqqLLLLqqqqqLLLLqqqq")
         self.transcribed(first)

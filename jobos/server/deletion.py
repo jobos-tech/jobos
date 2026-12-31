@@ -771,8 +771,11 @@ class Deletions:
                 continue
             # Every one of them ends after the first of these recordings began and begins before
             # the last of them ends. What becomes of one is found in the same span: it can fall
-            # into two, and the second then begins after the last recording that went.
-            span = starts[0] + 1, max(meeting["end"] for meeting in held)
+            # into two, and the second then begins after the last recording that went. What is left
+            # of one that had begun before the first can end right where that begins. If none had,
+            # a meeting that ends there is another one, and is left alone.
+            had_begun = any(meeting["start"] < starts[0] for meeting in held)
+            span = starts[0] if had_begun else starts[0] + 1, max(one["end"] for one in held)
             left, _ = self.watch.look(client, *span, without={row["name"] for row in gone},
                                       gone=[_taken(first, last, removed, client)])
             still = {meeting["start"] for meeting in left}
