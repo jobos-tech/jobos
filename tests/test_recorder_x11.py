@@ -615,13 +615,21 @@ class Recording(Recorder):
         self.assertEqual(self.video.feeder.poll(), 0)
 
     def test_what_comes_after_a_sleep_of_the_computer_goes_into_a_new_file(self):
+        """The computer sleeps for an hour behind the first picture. The loop that writes it reads
+        the clock before that and after it, whatever other threads read meanwhile. The clock then
+        goes on, by which a feeder that has not noticed the sleep finds that its X server is gone."""
         self.screen("testsrc2=size=161x91", real=True)
-        slept = iter([5.0, 5.0, 5.1, 5.2, 5.3])
-        out = io.TextIOWrapper(io.BytesIO())
+        awake, slept = linux.awake, [0.0]
+
+        class Film(io.BytesIO):
+            def write(self, some):
+                slept[0] = 3600.0
+                return super().write(some)
+        out = io.TextIOWrapper(Film())
         ends = threading.Timer(60, self.server.close)       # a feeder that does not notice it
         ends.start()
         with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
-                mock.patch.object(linux, "awake", side_effect=lambda: next(slept, 3600.0)), \
+                mock.patch.object(linux, "awake", lambda: awake() + slept[0]), \
                 mock.patch.object(shared, "tell"), \
                 mock.patch.object(sys, "stdout", out):
             self.assertEqual(linux.screen(Path(self.cfg["state_dir"], "front"),
