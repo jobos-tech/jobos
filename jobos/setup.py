@@ -31,7 +31,8 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, dialog, leave_out, pairing, plasma, private_mac, told
+from jobos.client import (banners_mac, describe, dialog, leave_out, pairing, plasma, private_mac,
+                          told)
 from jobos.client.api import Api, Refused, Stranger, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -545,6 +546,7 @@ class Setup:
         self.record()
         recording = self.recording()
         self.other_private_windows(recording)
+        self.banners(recording)
         self.icon()
         self.with_words(local, recording)
         return 0
@@ -629,7 +631,7 @@ class Setup:
             self.extension()
             self.notifications()
             self.record()
-            self.recording()
+            self.banners(self.recording())
             self.icon()
             self.missing_beside()
             return 0 if self.recorder_runs() else 1
@@ -1101,6 +1103,14 @@ class Setup:
         is said there."""
         if self.system == "darwin" and self.started.get("client") != "hand":
             private_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording)
+
+    def banners(self, recording: bool) -> None:
+        """After step 9 as well, on a Mac: that macOS holds back the banners of the other programs
+        while JobOS records, and where the person changes that. Whoever started the recorder,
+        nothing is held back before it runs. Until macOS lets it record, the page of that
+        permission is in front of the person, so nobody is asked to open another one."""
+        if self.system == "darwin" and self.recorder_runs():
+            banners_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording)
 
     def icon(self) -> None:
         """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.

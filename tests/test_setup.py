@@ -29,8 +29,8 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import (describe, dialog, icon, leave_out, pairing, plasma, private_mac, told,
-                          uploader)
+from jobos.client import (banners_mac, describe, dialog, icon, leave_out, pairing, plasma,
+                          private_mac, told, uploader)
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -257,8 +257,10 @@ class Computer(unittest.TestCase):
                 # And what is asked on a Mac for the private windows of some browsers in
                 # `tests/test_private_mac.py`.
                 mock.patch.object(private_mac, "at_the_setup", lambda *_: None),
-                # And of KDE's rule for notifications in `tests/test_plasma.py`.
+                # And of KDE's rule for notifications in `tests/test_plasma.py`, and of the switch
+                # of macOS in `tests/test_banners_mac.py`.
                 mock.patch.object(plasma, "hides", lambda: False),
+                mock.patch.object(banners_mac, "at_the_setup", lambda *_: None),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)

@@ -9,7 +9,8 @@ once the recording has begun, and an update asks nothing.
 
 Each of these is said once, however often JobOS is updated. A file in the state directory remembers
 it as a digest for each, which tells nobody what is recorded here, and what a newer JobOS adds is
-said by itself. Whoever words a sentence anew has it said once more to everybody.
+said by itself. Whoever words a sentence anew has it said once more to everybody. The file also
+remembers what the setup of a Mac says of the banners (`banners_mac`), which no update says.
 """
 
 from __future__ import annotations
@@ -130,6 +131,14 @@ def remember(dirs: paths.Dirs, things: Iterable[Thing]) -> None:
     """Remember that the person was told these."""
     known = _remembered(dirs)
     _remember(dirs, known, (known or set()) | {_digest(one.known_by) for one in things})
+
+
+def for_the_first_time(dirs: paths.Dirs, sentence: str) -> bool:
+    """Whether the person was not told this sentence yet. It is remembered, so whoever asks says
+    it now or never."""
+    new = _digest(sentence) not in (_remembered(dirs) or set())
+    remember(dirs, [Thing(sentence, sentence)])
+    return new
 
 
 def _remember(dirs: paths.Dirs, known: set[str] | None, knows: set[str]) -> None:
