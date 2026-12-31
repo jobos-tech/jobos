@@ -43,7 +43,8 @@ tool but this command and the roles that it will end, and where something does, 
 it and changes nothing. The command itself is such a program too. It therefore opens a window in
 which a PowerShell waits for its end, asks uv and starts the installed `jobos update --finish`
 (`_in_a_window`). The roles are ended only once that window runs. `jobos words install` puts what
-reads the words beside JobOS through the same window (`put_beside`).
+reads the words beside JobOS through the same window (`put_beside`). A command that begins while uv
+is at work there does nothing (`jobos.update_window`).
 """
 
 from __future__ import annotations
@@ -65,7 +66,8 @@ import time
 from pathlib import Path
 from typing import Callable, Collection, Iterator, NamedTuple
 
-from jobos import about, autostart, connect, files, hermes, newer, paths, programs, uninstall
+from jobos import (about, autostart, connect, files, hermes, newer, paths, programs, uninstall,
+                   update_window)
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
@@ -1439,20 +1441,27 @@ def _anew(beside: Beside | None) -> list[str]:
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
                   copy: bool, seconds: int = LEFT_SECONDS, fetched: bool = False,
                   beside: Beside | None = None) -> str:
-    """What PowerShell does in the window. The first line writes `mark`. Then it waits for the
-    processes `waits_for` to end, and for `seconds` at most until nothing runs from the directory
-    `tool`. uv is asked only then: it would remove a part of an installation that runs, and leave
-    no `jobos` command. The installed JobOS finishes the update in every case, because the roles
-    have to run again. `copy` is whether the person has asked for a copy of the records, and
-    `fetched` whether uv has the newest JobOS already. It then goes without the network, and asks
-    there only where that fails. uv is told where it keeps this JobOS, whatever the terminal says
-    in which the command was typed. With `beside` uv puts those packages beside JobOS and updates
-    nothing, and the JobOS that is there is asked what `beside` says once the roles run again.
+    """What PowerShell does in the window. The first line opens `mark`, and the window holds it for
+    as long as uv can be at work. Then it waits for the processes `waits_for` to end, and for
+    `seconds` at most until nothing runs from the directory `tool`. uv is asked only then: it would
+    remove a part of an installation that runs, and leave no `jobos` command. The installed JobOS
+    finishes the update in every case, because the roles have to run again. `copy` is whether the
+    person has asked for a copy of the records, and `fetched` whether uv has the newest JobOS
+    already. It then goes without the network, and asks there only where that fails. uv is told
+    where it keeps this JobOS, whatever the terminal says in which the command was typed. With
+    `beside` uv puts those packages beside JobOS and updates nothing, and the JobOS that is there is
+    asked what `beside` says once the roles run again.
 
-    A command that begins after that look is in uv's way all the same, and so can a program be that
-    looks at every new file. uv then fails, and can have removed the environment by that time, or
-    its receipt. So the window looks whether JobOS answers and has its receipt. Where it does not,
-    it waits as before and has uv install JobOS anew (`_anew`), `AGAIN_TIMES` times at the most.
+    While the window holds the mark no other command of JobOS gets in uv's way (`update_window`).
+    The installed JobOS would heed it too, so the window lets go of it before it asks that one
+    anything, and a person can pause a recorder that runs again. Where a policy of the computer
+    keeps PowerShell from what .NET has, it cannot hold the mark and only writes one, for which the
+    command that has opened the window waits.
+
+    A command can still have looked right before that, and a program that looks at every new file is
+    in uv's way as well. uv then fails, and can have removed the environment by that time, or its
+    receipt. So the window looks whether JobOS answers and has its receipt. Where it does not, it
+    waits as before and has uv install JobOS anew (`_anew`), `AGAIN_TIMES` times at the most.
 
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
@@ -1469,6 +1478,8 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
             {asked}
         }}""" if fetched else asked)
 
+    holds = (f"try {{ $mark = [IO.File]::Open({quoted(mark)}, 'Create', 'Write', 'Read') }} "
+             f"catch {{ Set-Content -LiteralPath {quoted(mark)} -Value $PID }}")
     places = "".join(f"\n{line}" for line in about.powershell_lines(about.tool_places()))
     install = "\n    ".join(f"Write-Host {quoted(line)}" for line in _with_install_line(
         "The install line installs it anew:",
@@ -1483,13 +1494,14 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
 if ($done) {{
     & {quoted(python)} -P -m jobos {' '.join(map(quoted, beside.then))}
 }}""" if beside else "")
-    return f"""Set-Content -LiteralPath {quoted(mark)} -Value $PID{places}
+    return f"""{holds}{places}
 Write-Host '{what} in this window. Leave it open until it asks for Enter.'
 $done = $false
 $whole = $true
 Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
 foreach ($time in 0..{AGAIN_TIMES}) {{
     if ($time) {{
+        {holds}
         Write-Host 'That has left JobOS damaged. uv installs it anew in {AGAIN_SECONDS} seconds ...'
         Start-Sleep -Seconds {AGAIN_SECONDS}
     }}
@@ -1506,6 +1518,7 @@ foreach ($time in 0..{AGAIN_TIMES}) {{
         Write-Host '{begins}'
         {asks(first)}
     }}
+    if ($mark) {{ $mark.Close() }}
     $done = $LASTEXITCODE -eq 0
     $whole = $done
     if (-not $done -and (Test-Path -LiteralPath {quoted(os.path.join(tool, 'uv-receipt.toml'))})) {{
@@ -1514,6 +1527,7 @@ foreach ($time in 0..{AGAIN_TIMES}) {{
     }}
     if ($whole) {{ break }}
 }}
+if ($mark) {{ $mark.Close() }}
 if ($left) {{
     Write-Host 'Windows cannot replace a program that runs, and from the directory of JobOS runs:'
     foreach ($process in $left) {{
@@ -1547,7 +1561,7 @@ def _open_window(words: list[str]) -> subprocess.Popen:
 
 
 def _has_begun(window: subprocess.Popen, mark: Path) -> bool:
-    """Whether the window runs its lines, the first of which writes `mark`."""
+    """Whether the window runs its lines, the first of which makes `mark`."""
     deadline = time.monotonic() + BEGIN_SECONDS
     while not mark.exists():
         if window.poll() is not None or time.monotonic() >= deadline:
@@ -1592,8 +1606,9 @@ def _hand_over(dirs: paths.Dirs, found: Found, journal: dict, fetched: bool,
     not begin, for the end of a sentence, and every role runs on then; or None and the status of
     this command, which ends now."""
     shell = program("powershell")
-    mark = dirs.state / "update.window"
-    files.remove(mark)
+    mark = update_window.mark(dirs)
+    if update_window.at_work(mark):
+        return ": another one is at work on JobOS already.", 1
     if shell is None:
         return ": the program `powershell` was not found.", 1
     lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark,
@@ -1608,7 +1623,6 @@ def _hand_over(dirs: paths.Dirs, found: Found, journal: dict, fetched: bool,
         if not _has_begun(window, mark):
             window.kill()
             return ".", 1
-        files.remove(mark)
         update = _Finish(dirs, found)
         update.journal = journal
         for role in _recorder_last(found.by_entry):

@@ -1,5 +1,6 @@
 """`jobos update` on Windows: a window of its own asks uv, once nothing of JobOS runs any more."""
 
+import inspect
 import os
 import re
 import subprocess
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, autostart, files, update
+from jobos import about, autostart, files, update, update_window
 from jobos.server import engines
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
@@ -97,7 +98,7 @@ class Update(Computer):
         self.assertEqual(self.events, ["end server", "end client"])
         self.assertTrue(out.endswith(f" for a moment.\n{GOES_ON}"), out)
         self.assertEqual(self.journal()["ends"], {"server": 1_000_000.0, "client": 1_000_002.0})
-        self.assertFalse((self.dirs.state / "update.window").exists())
+        self.assertTrue((self.dirs.state / "update.window").exists(), "the window still needs it")
 
     def test_the_window_gets_its_lines_as_a_command_and_reads_no_profile(self):
         window = Window(self)
@@ -309,6 +310,12 @@ class Update(Computer):
         (self.dirs.state / "update.window").write_text("4713", encoding="utf-8")
         self.assert_nothing_was_ended(self.run_with(Window(self, begins=None)), "")
 
+    def test_beside_another_window_that_is_at_work_none_opens(self):
+        """That one began while this command was fetching."""
+        with mock.patch.object(update_window, "at_work", return_value=True):
+            self.assert_nothing_was_ended(self.run_with(AssertionError("a window was opened")),
+                                          ": another one is at work on JobOS already")
+
     def test_without_powershell(self):
         self.shell = None
         self.assert_nothing_was_ended(self.run_with(AssertionError("a window was opened")),
@@ -369,6 +376,24 @@ class Update(Computer):
 
 OPEN = update._open_window
 
+
+def is_held(path):
+    """Whether a program has this file open and lets nobody remove it. Windows says so itself. On
+    the other systems PowerShell puts a lock on a file that it opens, which nobody has to heed."""
+    try:
+        if os.name == "nt":
+            os.rename(path, path)
+        else:
+            import fcntl
+            with open(path) as file:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 STAND_IN = '''"""A stand-in for uv and for the Python of the tool. Each call is one line of the
 file NOTES, and the one that FAILS names ends with an error.
 
@@ -376,13 +401,19 @@ TAKES has a word for each of the first calls of uv. Such a call ends with an err
 JobOS without what the word names, as uv does where a program is in its way: `jobos`, which is the
 whole directory TOOL, or the `package` or the `receipt` in it alone. Without the package the Python
 of the tool ends with an error. A call of uv that ends well brings back all. Where WAITS names a
-file, uv waits until it is there. When uv was asked stands in TIMES."""
+file, uv waits until it is there. When uv was asked stands in TIMES, and in HELD for each call
+whether the window held its MARK."""
 import os
 import shutil
 import sys
 import time
 
+
+''' + inspect.getsource(is_held) + '''
+
 name, *words = sys.argv[1:]
+with open(os.environ["HELD"], "a", encoding="utf-8") as noted:
+    noted.write(f"{name} {is_held(os.environ['MARK'])}\\n")
 with open(os.environ["NOTES"], "a", encoding="utf-8") as notes:
     notes.write(" ".join([name, *words]) + "\\n")
 print(f"the words of {name}", flush=True)
@@ -444,7 +475,7 @@ class Lines(unittest.TestCase):
         self.script = self.tmp / "stand_in.py"
         self.script.write_text(STAND_IN, encoding="utf-8")
         self.notes, self.mark = self.tmp / "notes.txt", self.tmp / "the mark"
-        self.times = self.tmp / "times.txt"
+        self.times, self.held = self.tmp / "times.txt", self.tmp / "held.txt"
         self.uv, self.python = self.stand_in("uv"), self.stand_in("python")
 
     def stand_in(self, name):
@@ -471,8 +502,8 @@ class Lines(unittest.TestCase):
                                          [*waits_for] or [99999999], self.mark, False, seconds,
                                          fetched, beside)
         env = {**os.environ, "NOTES": str(self.notes), "TIMES": str(self.times),
-               "TOOL": str(self.tool), "HOME": str(self.tmp), "PYTHONIOENCODING": "utf-8",
-               **changes}
+               "HELD": str(self.held), "MARK": str(self.mark), "TOOL": str(self.tool),
+               "HOME": str(self.tmp), "PYTHONIOENCODING": "utf-8", **changes}
         timer = threading.Timer(1, meanwhile)
         timer.start()
         self.addCleanup(timer.join)
@@ -483,26 +514,54 @@ class Lines(unittest.TestCase):
         noted = self.notes.read_text(encoding="utf-8").splitlines() if self.notes.exists() else []
         return done.stdout.decode(errors="replace").replace("\r\n", "\n"), noted
 
+    def holding(self):
+        """For each call of a stand-in whether the window held its mark."""
+        return self.held.read_text(encoding="utf-8").splitlines()
+
     def test_uv_is_asked_and_the_installed_jobos_finishes_and_the_window_waits_for_enter(self):
         out, noted = self.run_lines()
         self.assertEqual((noted, self.err), ([ASKED, FINISHED], ""))
-        self.assertTrue(self.mark.read_text(encoding="utf-8-sig").strip().isdecimal())
         self.assertTrue(out.startswith(
             "JobOS is brought up to date in this window. Leave it open until it asks for Enter.\n"
             "Asking uv for the newest ...\nthe words of uv\nthe words of python\nPress Enter to "
             "close this window.\n"), out)
 
     def test_it_begins_once_the_command_has_ended(self):
-        """The command is one of the programs that uv is to replace."""
+        """The command is one of the programs that uv is to replace. The next one can follow at
+        once, so the window holds its mark by then."""
         command = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
         noted = []
 
         def ends():
-            noted.append(self.notes.exists())
+            until = time.monotonic() + 60
+            while not is_held(self.mark) and time.monotonic() < until:
+                time.sleep(0.05)
+            noted.extend((is_held(self.mark), self.notes.exists()))
             command.communicate(b"\n")
 
         _, asked = self.run_lines(waits_for=[command.pid, 99999999], meanwhile=ends)
-        self.assertEqual((noted, asked), ([False], [ASKED, FINISHED]))
+        self.assertEqual((noted, asked), ([True, False], [ASKED, FINISHED]))
+
+    def test_the_mark_is_held_while_uv_works_and_never_while_jobos_is_asked(self):
+        """The installed JobOS would take the window for one that it must not disturb. The person
+        can pause a recorder that runs again, too, while the window is still at the rest."""
+        for takes, calls in (("", ["uv", "python"]),
+                             ("package", ["uv", "python", "uv", "python"]),
+                             ("jobos jobos jobos jobos", ["uv"] * 4 + ["python"])):
+            with self.subTest(takes):
+                for noted in (self.times, self.held):
+                    noted.unlink(missing_ok=True)
+                self.run_lines(TAKES=takes)
+                self.assertEqual(self.holding(), [f"{name} {name == 'uv'}" for name in calls])
+
+    def test_where_a_policy_forbids_it_to_hold_its_mark_it_writes_one(self):
+        """PowerShell then calls nothing of .NET, and does the rest as ever."""
+        lines, forbidden = update._window_lines, "[IO.File]::Open("
+        with mock.patch.object(update, "_window_lines", lambda *words: lines(*words).replace(
+                forbidden, "[IO.File]::Forbidden(")):
+            _, noted = self.run_lines(TAKES="package")
+        self.assertEqual((noted, self.err), ([ASKED, LOOKED, FORCED, FINISHED], ""))
+        self.assertTrue(self.mark.exists())
 
     def test_what_ends_a_little_later_is_waited_for(self):
         running = self.program_of_the_tool()
@@ -513,6 +572,7 @@ class Lines(unittest.TestCase):
         running = self.program_of_the_tool()
         out, noted = self.run_lines(seconds=1)
         self.assertEqual(noted, [FINISHED])
+        self.assertEqual(self.holding(), ["python False"], "the finish would do nothing")
         # The output of a PowerShell on Windows can lack a letter of the directory's name.
         name = re.escape(Path(running.args[0]).name)
         self.assertRegex(out, "\nWindows cannot replace a program that runs, and from the "
@@ -597,7 +657,7 @@ class Lines(unittest.TestCase):
         """Run the lines while a program begins in the directory of JobOS as soon as uv is at
         work, and ends a little after uv has failed, or `goes_on`. Returns their output, what was
         noted, the program, and what had been noted right before it ended."""
-        self.end(self.program_of_the_tool())    # which skips the test where there can be none
+        self.end(self.program_of_the_tool("first"))     # or the test is skipped, as there is none
         waits, begun = self.tmp / "go on", []
 
         def begins():
@@ -622,6 +682,7 @@ class Lines(unittest.TestCase):
     def test_beside_a_program_that_goes_on_then_the_install_line_is_for_afterward(self):
         out, noted, running = self.beside_uv(goes_on=True)
         self.assertEqual(noted, [ASKED, FINISHED])
+        self.assertEqual(self.holding(), ["uv True", "python False"])
         self.assertRegex(out, "\nWindows cannot replace a program that runs, and from the "
                               rf"directory of JobOS runs:\n    .+ \(process {running.pid}\)\n"
                               r"Once that has ended, JobOS has to be installed anew\.\n"

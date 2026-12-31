@@ -88,7 +88,8 @@ class Place(Computer):
             with self.on("win32"):
                 lines = update._window_lines(["uv"], "python", self.tool, [1], self.tmp, False)
             self.assertEqual(lines.splitlines()[:3], [
-                f"Set-Content -LiteralPath '{self.tmp}' -Value $PID",
+                f"try {{ $mark = [IO.File]::Open('{self.tmp}', 'Create', 'Write', 'Read') }} "
+                f"catch {{ Set-Content -LiteralPath '{self.tmp}' -Value $PID }}",
                 f"$env:UV_TOOL_DIR = '{tools}'", "$env:UV_TOOL_BIN_DIR = 'C:\\bin'"])
 
     def test_in_the_usual_place_the_install_line_names_it_to_a_terminal_that_names_another(self):

@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import autostart, files, hermes, update
+from jobos import autostart, files, hermes, update, update_window
 from jobos.client.recorder import macos, macos_build
 from jobos.server import run, store
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS
@@ -123,6 +123,8 @@ class Another(Finishing):
                 mock.patch.object(update, "time", Clock()):
             done.insert(0, self.run_command(*words))
             if self.system == "win32":
+                # Every command of JobOS looks at the mark first, which takes it away (`jobos.cli`).
+                self.assertFalse(update_window.at_work(update_window.mark(self.dirs)))
                 becomes(["jobos", "update", "--finish"])
         self.assertEqual([(code, err) for code, _, err in done], [(0, ""), (0, "")])
         self.assertIsNone(self.journal(), "the journal is still there")

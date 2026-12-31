@@ -12,7 +12,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from jobos import about, paths, programs, rows
+from jobos import about, paths, programs, rows, update_window
 
 
 class _Version(argparse.Action):
@@ -191,6 +191,10 @@ def _watched(stream):
 def main(argv: list[str] | None = None) -> int:
     """Run the command that `argv` or the command line names. Returns its exit status."""
     if argv is None:        # this process is the command, and not one that calls it
+        if sys.platform == "win32" and update_window.at_work(update_window.mark(paths.dirs())):
+            # Before the commands are loaded, which takes longest: this one is in uv's way.
+            print(f"jobos: {update_window.SAYS}", file=sys.stderr)
+            return 1
         programs.close_files()
         programs.look_on_the_path_alone()
     _write_utf8_where_windows_would_not()

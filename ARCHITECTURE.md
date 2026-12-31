@@ -4771,8 +4771,22 @@ What was installed beside JobOS stays as it is with `--offline`. The window star
 start that a person started one of the two roles, or that another program runs from the directory,
 such as the `jobos mcp` of an open agent, it changes nothing and names it.
 
-A command that begins after the window has looked can still be in uv's way, and so can a program
-that looks at every new file. Where uv cannot remove `jobos.exe`, `uv tool install` says that the
+A command that begins while uv works would have `jobos.exe` open and the Python of the tool. So the
+window holds a file open from its first line until uv is done, the mark by which the first command
+knows that it runs (`jobos/update_window.py`). Every command looks at the mark before it loads the
+rest of JobOS, does nothing where the window holds it, and says so with status 1. The look is an
+attempt to remove the file. Windows refuses that while a program has it open, and closes the files
+of a program that ends, so a mark that is left over from a window that was closed, or from a
+computer that was switched off, is removed and holds nobody back. The number of the window's process
+would not tell as much, because Windows gives a number out again. On Linux the look took 7
+millionths of a second, and a command that does nothing for it had ended after 30 ms, where `jobos
+paths` took 190. The window lets go of the mark whenever it asks the installed JobOS for anything,
+which looks at the mark too, and before the finish: a recorder that runs again can be paused. Where
+a policy of the computer keeps PowerShell from .NET, the window writes the mark and cannot hold it.
+A command with another `JOBOS_HOME` than the window's looks at another file and goes on.
+
+A command that has looked right before that can still be in uv's way, and so can a program that
+looks at every new file. Where uv cannot remove `jobos.exe`, `uv tool install` says that the
 command exists already and removes the environment, and with `--force` it leaves one without a
 receipt, which it takes for no installed tool from then on. So where uv has failed, the window looks
 for the receipt and asks the installed JobOS for its version. If either is missing, it waits as
