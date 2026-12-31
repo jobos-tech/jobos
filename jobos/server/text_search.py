@@ -128,8 +128,9 @@ def search(store: Store, job: str, question: str, start: float | None = None,
       measures, and `frame` can give the picture in others;
     - `title`, that of the window in this picture (`digest.heading`);
     - `lines`, those of this picture that hold one of the words, without the ones in a row that says
-      no more than the title does: the first `LINES` from the top, each with `text` and `box`, its
-      left, top, width and height in the recorded picture;
+      no more than the title does: `LINES` of them, first those with the most of the words, and of
+      those with as many the topmost. Each has `text` and `box`, its left, top, width and height in
+      the recorded picture;
     - `more_lines`, how many others there are;
     - `own`, whether it shows JobOS's own page.
 
@@ -555,10 +556,16 @@ def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list
     # Each pairing keeps a log of its own, by which its pictures go in `_while` too.
     heading = digest.heading(around, at, [window for window in windows
                                           if window["client"] == place["client"]])
+    asked = set(words)
+
+    def has(line: dict) -> int:
+        """How many of the words stand in a line."""
+        return sum(word in screen_text.searched(line["text"]) for word in asked)
+
+    # A short word, such as the letter of a row, stands in most lines of a screen.
     lines = sorted((line for number, line in enumerate(picture["lines"])
-                    if number not in heading["own"]
-                    and any(word in screen_text.searched(line["text"]) for word in words)),
-                   key=lambda line: (line["top"], line["left"]))
+                    if number not in heading["own"] and has(line)),
+                   key=lambda line: (-has(line), line["top"], line["left"]))
     return {"client": place["client"], "at": at, "moment": f"{at:.3f}", "size": place["size"],
             "from": place["from"], "to": place["to"], "title": heading["title"],
             "lines": [{"text": line["text"],

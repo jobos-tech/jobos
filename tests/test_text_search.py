@@ -406,7 +406,31 @@ class WhatIsSaidOfAPlace(Case):
         self.shown(T0, (0, ["Notes", "north", "south", "north and south", "west"]), ended=T0 + 60)
         [place] = self.places("south north")
         self.assertEqual([one["text"] for one in place["lines"]],
-                         ["north", "south", "north and south"])
+                         ["north and south", "north", "south"])
+
+    def test_the_lines_with_the_most_of_the_words_come_first(self):
+        """A letter that is looked for stands in most lines of a screen, and the menu of the panel
+        is the topmost of them. Lines with as many words come from the top."""
+        said = [line("Notes", 4), line("the count of row C", 300), line("Applications", 20),
+                line("row C: 305 boxes", 200), line("row A: 312 boxes", 160), line("Search", 60)]
+        self.shown(T0, (0, said), ended=T0 + 60)
+        for question, lines in (
+                ("row c", ["row C: 305 boxes", "the count of row C", "Applications"]),
+                ("boxes row c", ["row C: 305 boxes", "row A: 312 boxes", "the count of row C"]),
+                ("row", ["row A: 312 boxes", "row C: 305 boxes", "the count of row C"])):
+            with self.subTest(question=question):
+                [place] = self.places(question)
+                self.assertEqual([one["text"] for one in place["lines"]], lines)
+        self.assertEqual([self.places(question)[0]["more_lines"] for question in ("row c", "row")],
+                         [2, 0])
+
+    def test_a_word_counts_once_however_often_it_stands_in_a_line_or_in_the_question(self):
+        self.shown(T0, (0, ["Notes", "c", "row, row and row", "row c"]), ended=T0 + 60)
+        for question in ("row c", "row row c", "Row c ROW"):
+            with self.subTest(question=question):
+                [place] = self.places(question)
+                self.assertEqual([one["text"] for one in place["lines"]],
+                                 ["row c", "c", "row, row and row"])
 
     def test_the_lines_of_the_titles_row_are_not_given_again(self):
         self.shown(T0, (0, [line("north.md", 34, 700), line("Notes north", 36, 900),
