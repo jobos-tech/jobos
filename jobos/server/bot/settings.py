@@ -33,7 +33,7 @@ class Settings(Feature):
         """Turn a switch, and return what the part that has it says of that. One that is not there
         any more, as on a message from before an update, turns nothing."""
         if whose == self.name:
-            if key in self._kinds():
+            if key in self._kinds(press.job):
                 self.bots.store.outbox.turn(press.job, key, on, "bot")
             return None
         feature = self.bots.features.get(whose)
@@ -42,15 +42,16 @@ class Settings(Feature):
         desk = self.bots.desk(press.job, whose)
         return feature.turned(press._replace(desk=desk, data=""), key, on) if desk else None
 
-    def _kinds(self) -> list[str]:
-        """The kinds of message that something here tells."""
-        told = {kind for feature in self.bots.features.values() for kind in feature.tells}
+    def _kinds(self, job: str) -> list[str]:
+        """The kinds of message that something here tells of this job."""
+        told = {kind for feature in self.bots.features.values() if feature.shows(job)
+                for kind in feature.tells}
         return [kind for kind in KINDS if kind in told]
 
     def _screen(self, job: str) -> Screen:
         outbox = self.bots.store.outbox
         switches = [(self.name, kind, KINDS[kind].words, outbox.is_on(job, kind))
-                    for kind in self._kinds()]
+                    for kind in self._kinds(job)]
         switches += [(name, *switch) for name, feature in self.bots.features.items()
                      for switch in feature.settings(job)]
         rows = [(Button(f"{words}: {'on' if on else 'off'}",

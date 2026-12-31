@@ -24,7 +24,8 @@ from jobos.server import (asking, battery, calendar_read, deletion, downloads, e
                           text_pass, transcribe, unattended, usage, waking)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
-from jobos.server.bot import bots, calendar, computers, meeting, outages, records, tasks
+from jobos.server.bot import (autopilot, bots, calendar, computers, meeting, outages, records,
+                              tasks)
 from jobos.server.bot import live as live_bot
 from jobos.server.bot.job import JobSettings
 from jobos.server.bot.stretch import Stretch
@@ -474,7 +475,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     service.bots.add(computers.Status(service.present, service.archive),
                      outages.Outages(service.present),
                      records.Memory(service.asking, service.present), tasks.Tasks(),
-                     calendar.Calendar(service.calendar), JobSettings(),
+                     autopilot.Autopilot(), calendar.Calendar(service.calendar), JobSettings(),
                      Stretch(service.deletions), live_bot.Calls(calls),
                      live_bot.Transcript(calls),
                      meeting.Meeting(calls, service.asking,

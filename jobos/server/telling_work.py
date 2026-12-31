@@ -15,6 +15,8 @@ of its outcome, each as a quotation. A reply that the agent wrote is a reply lik
 message about it, and one about what a look found, says what the agent did at the task before
 (`came`).
 
+JobOS's bot tells of a turn with its card there (`for_the_bot`), and can do so without a sound.
+
 What was told is noted at the turn: `told`, what became of the message, `told_at`, when it was given
 out for the first time, and `tells`, how often it was. Whatever is told once of the job stands in
 `meta` as `autopilot-told:` and the job.
@@ -146,6 +148,13 @@ def _said(store, job: str, turn: sqlite3.Row) -> list[tuple[str, list[str]]]:
     return [(about, rests._cleaned(words, known)) for about, words in autopilot._its(turn)]
 
 
+def said(store, job: str, turn: int) -> list[tuple[str, list[str]]]:
+    """The same with what JobOS did not let the agent do in that turn."""
+    pilot = store.autopilot
+    return [*_said(store, job, pilot._turn(job, turn)),
+            *((one["about"], one["words"]) for one in pilot._refused(turn))]
+
+
 def lines(came: dict, by: Clock, now: float) -> list[str]:
     """The same as the lines of a message."""
     at = "" if came["at"] is None else telling._when(came["at"], by, now)
@@ -212,6 +221,27 @@ def due(store, job: str, now: float) -> dict | None:
             **telling.in_pieces(job, blocks)}
 
 
+def for_the_bot(store, job: str, now: float, since: float) -> dict | None:
+    """What JobOS's bot tells the person now, or None: the numbers of the tasks about which the
+    agent `asks` something, those of the tasks at which it `ended`, and the sentences that it `says`
+    of the job. The bot can send a message without a sound, so what is done waits there for no
+    other message. What came before `since`, when the bot was connected, is not told. Like
+    `for_the_icon` this notes itself that the person is told."""
+    if not store.autopilot.is_on(job):
+        return None
+    with store.transaction() as db:
+        asks, ended = ([turn for turn in turns if (turn["over_at"] or turn["lost_at"]) >= since]
+                       for turns in _ripe(store, job, now))
+        asks = [] if _enough(store, job, now) else asks
+        held, says = _held(store, job, clock.of(store, job), now)
+        if not asks and not ended and not says:
+            return None
+        note(db, job, [turn["id"] for turn in (*asks, *ended)], "bot", now)
+        _keep(db, job, held)
+    return {"asks": [turn["task"] for turn in asks], "ended": [turn["task"] for turn in ended],
+            "says": [f"{one[0].upper()}{one[1:]}" for one in says]}
+
+
 def for_the_icon(store, db: sqlite3.Connection, job: str, now: float) -> list[int]:
     """The numbers of the tasks about which the agent asks something, for a notice of JobOS's icon,
     and note that it names them. The icon says no word of a chat, and nothing of what is done."""
@@ -226,15 +256,20 @@ def given(db: sqlite3.Connection, job: str, tell: dict, now: float) -> dict:
     """Note what a message tells of the autopilot that is handed out now. -> the message as whoever
     sends it is given it."""
     note(db, job, tell.get("turns", ()), "given", now)
-    if tell.get("held"):
-        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                   (f"autopilot-told:{job}", json.dumps(tell["held"])))
+    _keep(db, job, tell.get("held"))
     return {key: value for key, value in tell.items() if key != "held"}
 
 
+def _keep(db: sqlite3.Connection, job: str, held: dict | None) -> None:
+    """Note what the person is told of the job as a whole, where that is news (`_held`)."""
+    if held:
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                   (f"autopilot-told:{job}", json.dumps(held)))
+
+
 def note(db: sqlite3.Connection, job: str, turns: Iterable[int], told: str, now: float) -> None:
-    """Note that the person is told of these turns, and how: `given` to an agent that sends it, or
-    `here`, by the icon."""
+    """Note that the person is told of these turns, and how: `given` to an agent that sends it,
+    `bot`, by JobOS's own, or `here`, by the icon."""
     db.executemany("UPDATE autopilot_turns SET told = ?, told_at = COALESCE(told_at, ?), "
                    "tells = tells + 1 WHERE job = ? AND id = ?",
                    [(told, now, job, turn) for turn in turns])

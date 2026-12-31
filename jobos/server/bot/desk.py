@@ -121,6 +121,7 @@ KINDS = {
     "name": Kind("Somebody said your name"),
     "soon": Kind("A meeting is about to begin"),
     "replies": Kind("A reply waits for you"),
+    "asks": Kind("Your agent asks or did something"),
     "day": Kind("The record of the day", on=False),
 }
 """The kinds of message that a part can tell."""

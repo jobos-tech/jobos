@@ -196,6 +196,11 @@ class Feature:
         takes no less than `least`."""
         return self.least
 
+    def shows(self, job: str) -> bool:
+        """Whether this job has anything of it: its button in the menu, and in Settings the switches
+        for what it tells. One that a job has switched off is not named there."""
+        return True
+
     def there(self, job: str) -> str:
         """Empty where the part can be used for this job. Otherwise the sentence that a press gets
         instead: what is missing, and which command brings it."""

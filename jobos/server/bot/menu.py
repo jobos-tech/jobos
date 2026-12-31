@@ -61,7 +61,8 @@ class Home(Feature):
         features = self.bots.features
         buttons = [Button(features[name].label, of=name)
                    for name in (*(name for name in features if name not in LAST), *LAST)
-                   if features[name].label and press.who.may(features[name].needs(""))]
+                   if features[name].label and features[name].shows(press.job)
+                   and press.who.may(features[name].needs(""))]
         buttons += [Button("Who am I", "me"), Button("Help", "help")]
         title = Bold(f"JobOS, {self._title(press.job)}")
         records = features["status"].line(press.job) if "status" in features else ""

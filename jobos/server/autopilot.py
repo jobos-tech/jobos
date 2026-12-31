@@ -638,10 +638,7 @@ class Autopilot:
         if not words:
             raise _bad("An answer has a word at least")
         with self.store.transaction() as db:
-            self._held_on(job)
-            now, asked = self.store.clock(), self._turn(job, turn)
-            if asked["how"] != "needs" or asked["settled_at"] is not None:
-                raise Refused(409, "no_question", f"Turn {asked['id']} asks you nothing.")
+            now, asked = self.store.clock(), self.question(job, turn)
             yes = bool(asked["step"]) and _is_yes(words)
             self._settle(db, asked, now)
             made = self._made(db, job, asked["task"], way, words, now, answers=asked["id"],
@@ -654,6 +651,15 @@ class Autopilot:
                      turn=made, db=db)
             changes.made(db, now, way, "turn_answered", job, str(asked["id"]))
         return made
+
+    def question(self, job: str, turn: int | str) -> sqlite3.Row:
+        """A turn whose question the person can answer now. Refused are 409 `off`, 404 `no_turn` and
+        409 `no_question`, where it asks nothing."""
+        self._held_on(job)
+        asked = self._turn(job, turn)
+        if asked["how"] != "needs" or asked["settled_at"] is not None:
+            raise Refused(409, "no_question", f"Turn {asked['id']} asks you nothing.")
+        return asked
 
     def stop(self, job: str, turn: int | str, way: str,
              db: sqlite3.Connection | None = None) -> None:
