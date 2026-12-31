@@ -9,6 +9,7 @@ import io
 import os
 import stat
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,6 +27,7 @@ reaches into it."""
 
 LONGER = content("longer", 160)
 ARRIVED, IN_PLACE = "what arrived", "the file in its place"
+HANDED = "something that is only in the memory of the drive"
 DELETED = (200, {"complete": True, "received": 160, "deleted": True})
 TAKEN = (201, {"complete": True, "received": 160})
 
@@ -211,6 +213,15 @@ class AMoveThatWasCutOff(Replacing):
                 names = above[:above.index(there) + 1] if os.name == "posix" else []
                 self.assertEqual(written, [ARRIVED, IN_PLACE, *names])
 
+    def test_a_server_on_a_mac_waits_for_the_drive_each_time(self):
+        """`fsync` leaves these in a memory of the drive there, and the computer that sent the
+        recording deletes its own once the server has it."""
+        written = self.on_the_disk(mac=True)
+        self.assertEqual(self.longer(), TAKEN)
+        above = list(self.file(self.client, self.name).parents)
+        names = above[:above.index(self.data) + 1] if os.name == "posix" else []
+        self.assertEqual(written, [ARRIVED, IN_PLACE, *names])
+
     def test_a_directory_that_the_system_does_not_write_fails_no_delivery(self):
         """Some file systems refuse that of a directory, and at every try."""
         self.earlier()
@@ -238,12 +249,13 @@ class AMoveThatWasCutOff(Replacing):
         self.assertEqual((written, opened), ([ARRIVED, IN_PLACE], []))
         self.is_held(LONGER)
 
-    def on_the_disk(self) -> list:
+    def on_the_disk(self, mac: bool = False) -> list:
         """What is written to the disk from now on, in its order: what arrived, the file in its
-        place, and of a directory above it the path."""
+        place, and of a directory above it the path. A Mac (`mac`) does that at a request of its
+        own, whatever system this is."""
         real, written = os.fsync, []
 
-        def fsync(handle):
+        def to_the_disk(handle, _request=None):
             path, found = self.file(self.client, self.name), os.fstat(handle)
             if stat.S_ISDIR(found.st_mode):
                 written.append(next(one for one in path.parents
@@ -256,9 +268,13 @@ class AMoveThatWasCutOff(Replacing):
                 written.append(IN_PLACE if there else ARRIVED)
             real(handle)
 
-        patch = mock.patch.object(os, "fsync", fsync)
-        patch.start()
-        self.addCleanup(patch.stop)
+        requests = {"F_FULLFSYNC": 51, "fcntl": to_the_disk} if mac else {}
+        for patch in (
+                mock.patch.object(files, "fcntl", types.SimpleNamespace(**requests)),
+                mock.patch.object(os, "fsync", (lambda _: written.append(HANDED)) if mac
+                                  else to_the_disk)):
+            patch.start()
+            self.addCleanup(patch.stop)
         return written
 
     @contextlib.contextmanager
@@ -286,7 +302,8 @@ class AMoveThatWasCutOff(Replacing):
                 raise refusal
             writes(handle)
 
-        with mock.patch.multiple(os, open=open_, close=close, fsync=fsync):
+        with mock.patch.multiple(os, open=open_, close=close, fsync=fsync), \
+                mock.patch.object(files, "fcntl", None):        # no Mac, whatever system this is
             yield opened, closed
 
     def test_nobody_in_the_server_reads_the_row_before_the_file_is_in_its_place(self):

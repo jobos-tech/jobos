@@ -155,7 +155,7 @@ class Archive:
                 if held == total:
                     # The last piece: make the file durable before it can be moved into place.
                     out.flush()
-                    os.fsync(out.fileno())
+                    files.sync(out.fileno(), through=True)
             # A connection that broke mid-piece leaves a shorter part, which is still a valid
             # place to continue from.
             return held
@@ -233,10 +233,9 @@ class Archive:
             target.parent.mkdir(parents=True, exist_ok=True)
             files.patiently(os.replace, self._part(client, name, sha256), target)
             # The client is told next that the server has the file, and deletes its own. Before
-            # the system has written the move to the disk, a loss of power takes it back. The
-            # file is opened for writing because Windows writes no other to the disk.
-            with files.patiently(open, target, "r+b") as moved:
-                os.fsync(moved.fileno())
+            # the system has written the move to the disk, a loss of power takes it back. That
+            # client can be another computer, so the drive of a Mac is waited for as well.
+            files.patiently(files.write_out, target, True)
             # The new name is in the directory of the file, and that of a directory which was made
             # for it is in the one above. By the manual of Linux each needs a write of its own.
             # Windows opens no directory for that.
@@ -334,7 +333,7 @@ def _write_out(directory: Path) -> None:
     with contextlib.suppress(OSError):
         handle = os.open(directory, os.O_RDONLY)
         try:
-            os.fsync(handle)
+            files.sync(handle, through=True)
         finally:
             os.close(handle)
 

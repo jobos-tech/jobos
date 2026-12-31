@@ -104,26 +104,31 @@ def _umask() -> int:
     return umask
 
 
-def write_out(path: Path | str, through: bool = False) -> None:
-    """Have the system write a file to the disk as it is now.
+def sync(handle: int, through: bool = False) -> None:
+    """Have the system write an open file, or a directory with the names in it, to the disk.
 
     What a program has written is in the memory of the system at first, for half a minute and
-    longer, and a loss of power takes it from there. Another program can have the file open and go
-    on writing it. Raises `OSError` where the file is gone or the system does not do this.
+    longer, and a loss of power takes it from there. Raises `OSError` where the system does not do
+    this. Windows does it for a file that is open for writing alone.
 
     A Mac hands the file to its drive, which can keep it in a memory of its own for a while. With
     `through` the drive has to write that to the disk as well, which takes longer. The other systems
     have it do so in any case.
     """
-    # For writing, because Windows writes no other to the disk. Nothing is written to it here.
-    with open(path, "r+b") as file:
-        if through and hasattr(fcntl, "F_FULLFSYNC"):
-            try:
-                fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
-                return
-            except OSError:
-                pass            # not every volume knows this request, or the disk fails
-        os.fsync(file.fileno())
+    if through and hasattr(fcntl, "F_FULLFSYNC"):
+        try:
+            fcntl.fcntl(handle, fcntl.F_FULLFSYNC)
+            return
+        except OSError:
+            pass                # not every volume knows this request, or the disk fails
+    os.fsync(handle)
+
+
+def write_out(path: Path | str, through: bool = False) -> None:
+    """`sync` for the file at `path` as it is now. Another program can have it open and go on
+    writing it. Raises `OSError` also where the file is gone."""
+    with open(path, "r+b") as file:         # nothing is written to it here
+        sync(file.fileno(), through)
 
 
 def move(source: Path | str, target: Path | str, keep_free: int = 0) -> None:
