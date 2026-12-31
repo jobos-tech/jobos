@@ -97,7 +97,7 @@ class Waiting(CutCase):
                 self.assertEqual(self.agent.texts[turn], first)
                 self.agent.end(one)
         self.assertEqual({"no_agent", "gone", "no_tools", "other_job", "old_gateway",
-                          "no_sign_in", "no_credit", "busy"}, set(RESTS))
+                          "no_sign_in", "no_model", "no_credit", "busy"}, set(RESTS))
 
     def test_a_chat_that_the_person_has_deleted_meanwhile_shows_nothing_of_it(self):
         _, turn = self.hand()

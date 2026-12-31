@@ -142,7 +142,7 @@ agent was not asked: nobody can be asked, or it is no question, and the chat is 
 
 LATE = "late"
 
-INSTALL, SIGN_IN, TERMINAL, RESTART = "install", "sign_in", "terminal", "restart"
+INSTALL, SIGN_IN, TERMINAL, RESTART, MODEL = "install", "sign_in", "terminal", "restart", "model"
 
 WINDOWS = files.WINDOWS
 
@@ -169,6 +169,8 @@ SAYS = {
                   "this job again:", INSTALL),
     "no_sign_in": ("Your agent's model needs a sign-in: there is none, or it was refused. This "
                    "signs your agent in:", SIGN_IN),
+    "no_model": ("Your agent's model is not available from its provider. This chooses another one:",
+                 MODEL),
     "no_credit": ("The plan or the credit of your agent's model is used up for now. Ask again when "
                   "it is renewed, or add to it where you pay for it.", None),
     "busy": ("The service of your agent's model takes no more requests for the moment. Ask again "
@@ -210,10 +212,15 @@ _REASONS = (
     ("busy", re.compile(r"rate-limited every one|is rate-limiting requests|"
                         r"was overloaded on all|returned a server error on all|"
                         r"didn't respond in time on any", re.IGNORECASE)),
+    ("no_model", re.compile(r"'[^'\n]+' isn't available on ")),
 )
 """By what the words of Hermes are told apart when it ends without an answer, as Hermes Agent 1.1.2
 writes them. The first one that fits holds. A network that is missing is none of them: Hermes waits
 for it, for hours, and says nothing."""
+
+_MODEL = re.compile(r"'([\w.:/@+-]{1,120})' isn't available on ", re.ASCII)
+"""How Hermes names the model that its provider does not have. It has the words `the current model`
+where it knows no name."""
 
 LIMITS = ("no_credit", "busy")
 """The words of `SAYS` for a limit of the model's service, of which Hermes can say when it ends."""
@@ -272,6 +279,8 @@ class _Question:
     state: str = LOOKING
     answer: str = ""
     why: str = ""
+    model: str = ""
+    """The model that is not available, where Hermes has named it."""
     goes_on: bool = False
     """Whether Hermes may be at work on it although it is over here."""
     ended: float | None = None
@@ -558,6 +567,7 @@ class Asking:
             INSTALL: self.install(job) if command else "",
             SIGN_IN: f"jobos hermes sign-in{_profile(agent)}",
             TERMINAL: hermes.by_hand(hermes._name(agent), "chat") if agent else "hermes chat",
+            MODEL: hermes.by_hand(hermes._name(agent), "model") if agent else "hermes model",
             RESTART: hermes.by_hand("default", "gateway restart"),
         }[command]}
 
@@ -573,6 +583,8 @@ class Asking:
         told = self._says("waits" if waits else one.why, job, GOES_ON if one.goes_on else "")
         if one.seconds is not None:
             told["says"] = told["says"].replace(_in_minutes(SECONDS), _in_minutes(one.seconds))
+        if one.why == "no_model" and one.model:
+            told["says"] = told["says"].replace("agent's model", f"agent's model {one.model}")
         return told
 
     def _forget_command(self, chat: _Chat) -> str:
@@ -658,7 +670,12 @@ class Asking:
             return ANSWERED, answer, ""
         if ended.how:
             return self._over_with(ended, job, one)
-        return FAILED, "", _reason(ended.notes + "\n" + answer) if ended.status else "nothing"
+        if not ended.status:
+            return FAILED, "", "nothing"
+        said = f"{ended.notes}\n{answer}"
+        named = _MODEL.search(said)
+        one.model = named[1] if named else ""
+        return FAILED, "", _reason(said)
 
     @contextlib.contextmanager
     def _as_a_file(self, picture: bytes | None) -> Iterator[list[str]]:

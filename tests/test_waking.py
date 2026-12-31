@@ -656,7 +656,7 @@ class Failing(WakingCase):
                 (SEEN["no_credit"][2].replace("(in 2h 00m)", "(in 75h 12m)"), "no_credit",
                  75.2 * HOUR),
                 (SEEN["no_credit"][2].replace("(in 2h 00m)", "(in 2 weeks)"), "no_credit", HOUR),
-                (SEEN["busy"][1], "busy", HOUR / 6),
+                (SEEN["busy"][1], "busy", HOUR / 6), (SEEN["no_model"][0], "no_model", HOUR),
                 (SEEN["no_sign_in"][0] + " Limit resets at 12:32 (in 2h 00m).", "no_sign_in",
                  HOUR)):
             with self.subTest(says=says[-60:]):

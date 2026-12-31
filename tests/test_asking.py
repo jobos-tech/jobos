@@ -50,9 +50,11 @@ SEEN = {
         "10:33 (in 1m).",
         "OpenAI API returned a server error on all 3 attempts \u2014 it looks temporarily "
         "unavailable."),
-    "nothing": (
-        "something that JobOS knows nothing of",
-        "Model 'x' isn't available on OpenAI API. Pick a different model with /model."),
+    "no_model": (
+        "Model 'gpt-9' isn't available on OpenAI API. Pick a different model with /model (or "
+        "`hermes model` in a terminal).\n\nProvider said: HTTP 404: The model does not exist.",
+        "'gpt-9' isn't available on ChatGPT. Run /model to pick a valid model."),
+    "nothing": ("something that JobOS knows nothing of",),
 }
 """What Hermes Agent 1.1.2 prints where it ends without an answer, by the word that JobOS has for
 it. Each was seen with a stock one, but for the sign-in to ChatGPT, the server error and the model,
@@ -540,11 +542,28 @@ class Failures(Case):
         (work / "config.yaml").write_text("")
         self.has("acme", profile="work", home=work)
         for why, command in (("no_sign_in", "jobos hermes sign-in --profile work"),
+                             ("no_model", "hermes -p work model"),
                              ("nothing", "hermes -p work chat"), ("no_credit", ""), ("busy", "")):
             with self.subTest(why=why):
                 (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
                 self.ask("fails late")
                 self.assertEqual(self.over()["does"], command)
+
+    def test_a_model_that_its_provider_does_not_have_is_named(self):
+        """On the page and to whoever waits for the answer, as the bot does. Hermes can have no name
+        for it either."""
+        nameless = SEEN["no_model"][1].replace("gpt-9", "the current model")
+        for said, named in ((SEEN["no_model"][0], " gpt-9"), (SEEN["no_model"][1], " gpt-9"),
+                            (nameless, "")):
+            with self.subTest(said=said):
+                (self.place / "fails.txt").write_text(said, encoding="utf-8")
+                self.ask("fails late")
+                found = self.over()
+                says = (f"Your agent's model{named} is not available from its provider. This "
+                        "chooses another one:")
+                self.assertEqual((found["says"], found["does"]), (says, "hermes -p default model"))
+                self.assertEqual(self.asking.ask("acme", "bot", "fails late"), asking.Answer(
+                    "failed", "", f"{says} hermes -p default model"))
 
     def test_every_sentence_leads_to_its_command_or_ends(self):
         for why, (says, command) in asking.SAYS.items():
