@@ -1,0 +1,22 @@
+/* What an agent wrote of a meeting and of a day. The colors and the type are those of `page.css`. */
+
+/* The title of a meeting takes one line, in the list and over its words. One that is wider than its
+   place is cut there. */
+.titled {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.meetings .titled {
+  max-width: calc(100% - 0.75rem);
+  margin-right: 0.75rem;
+}
+
+.told-by {
+  margin-top: 0.25rem;
+}

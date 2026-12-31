@@ -8,7 +8,7 @@
    words of the meeting whose transcript is shown: that one may still be going on. */
 
 import {
-  SAYS, Trouble, byId, drawn, empty, make, presses, reveal, sentence
+  SAYS, Trouble, byId, drawn, empty, make, presses, quoted, reveal, sentence
 } from "./common.js";
 import {
   dayOf, lastHours, longDay, marks, minute, moved, nearest, shortDay, startOf, time, whose
@@ -992,6 +992,10 @@ function entry(meeting, pressed) {
   button.type = "button";
   button.appendChild(make("span", "span", lasts(meeting)));
   button.appendChild(document.createTextNode(" "));
+  if (meeting.title) {
+    button.appendChild(quoted("titled", meeting.title));
+    button.appendChild(document.createTextNode(" "));
+  }
   let more = meeting.minutes + " min, " + nameOf(meeting.client) + ", " + stands(meeting);
   if (meeting.reason) {
     more += ": " + meeting.reason;
@@ -1099,6 +1103,7 @@ function quiet() {
   byId("trouble").textContent = "";
   byId("moment").textContent = SAYS.choose;
   state.heard = null;
+  titled(null);
   spelled([]);
   byId("heard").textContent = SAYS.heard;
 }
@@ -1509,6 +1514,17 @@ function spelled(lines, client) {
   }
 }
 
+/* Say over the words of a meeting what it was about, by the title of its record. Of a meeting
+   without a record there is nothing to say, and of none (null). */
+function titled(meeting) {
+  const holder = byId("told");
+  empty(holder);
+  holder.hidden = !(meeting && meeting.title);
+  if (!holder.hidden) {
+    holder.append(quoted("titled", meeting.title));
+  }
+}
+
 /* Show what was said in a meeting, or that no meeting holds the chosen moment. The words that are
    shown are asked for `again` every minute, and stay until the answer has come, or where none
    does. */
@@ -1517,6 +1533,7 @@ async function hear(meeting, again = false) {
   const heard = byId("heard");
   state.heard = meeting ? meeting.id : null;
   if (!again) {
+    titled(null);
     spelled([]);
     heard.textContent = meeting ? "" : SAYS.heard;
   }
@@ -1539,6 +1556,7 @@ async function hear(meeting, again = false) {
   /* Where words are there already the list stays: they are more now, and the moment is the same. */
   const reads = state.lines.length > 0;
   const own = answer.meeting;
+  titled(own);
   const coming = COMING.includes(own.transcript);
   if (own.transcript === "ready" ||
       (coming || own.transcript === "unavailable") && own.said_until !== null) {
