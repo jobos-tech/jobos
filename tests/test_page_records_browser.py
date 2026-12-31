@@ -43,8 +43,9 @@ ADDRESS = "https://example.com/list"
 LONG = " ".join(f"Sentence {number:04} of a long record." for number in range(1000))[:30_000]
 
 HEADED = "\n".join([
-    "# What it was about", "The returns.", "", "## **Decided**", "- Booked at once.", "### Open",
-    "", "## At [16:07](jobos:2026-03-13T16:07) the shelves", "#5 is a shelf, #returns a channel.",
+    "# What it was about", "The returns.", "", "## Decided **now**", "- Booked at once.",
+    "### Open", "", "## At [16:07](jobos:2026-03-13T16:07) the shelves",
+    "#5 is a shelf, #returns a channel.",
     "## In C#", "", "```", "# not a heading", "```", "## ", "The end."])
 
 TEXTS = {
@@ -363,7 +364,7 @@ class Records(Kept):
         """No agent is told to write a record without them, and `blocks` would show the signs."""
         seen = self.seen["headed"]
         self.assertEqual(re.findall("<strong>(.*?)</strong>", seen["html"]),
-                         ["What it was about", "Decided", "Open", "In C#"])
+                         ["What it was about", "Decided now", "Open", "In C#"])
         self.assertIn("At 16:07 the shelves\n#5 is a shelf, #returns a channel.\nIn C#",
                       seen["text"])
         self.assertEqual([words for words, _ in seen["links"]], ["16:07"], "a form in it stays one")
