@@ -1706,9 +1706,11 @@ class Processes(Plan):
         words = ["a", "b c", "it's", "Bob\u2019s \u2018PC\u201a \u201b", "(1);&|<>^", "C:\\x y",
                  "D:\\", "--home=a b", "", "@a", "#c", "a,b", "\u0141\u00f3d\u017a"]
         code = "import json, sys; print(json.dumps(sys.argv[1:]))"
+        with mock.patch.object(autostart, "_system", lambda: "win32"):
+            line = uninstall._quoted(*words)
         # With `/s` it takes the first quotation mark and the last one away, and reads the rest.
-        said = subprocess.run(f'cmd /d /s /c ""{sys.executable}" -c "{code}" '
-                              f'{uninstall._quoted(*words)}"', capture_output=True, text=True)
+        said = subprocess.run(f'cmd /d /s /c ""{sys.executable}" -c "{code}" {line}"',
+                              capture_output=True, text=True)
         self.assertEqual(json.loads(said.stdout), words, said.stderr)
 
     def test_what_windows_powershell_makes_of_a_word_that_ends_in_a_backslash(self):

@@ -1595,6 +1595,8 @@ class ByHand(Steps):
         if os.name == "posix":
             way = self.tmp / "way"
             os.symlink(self.tmp, way)
+        if os.name == "nt":
+            self.enterContext(mock.patch.object(autostart, "_system", lambda: "win32"))
         with contextlib.chdir(way), self.copy("a home"):
             line, dirs = uninstall._jobos("uninstall"), paths.dirs()
             quoted = "'{}'" if os.name == "posix" else '"{}"'
