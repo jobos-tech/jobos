@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -156,17 +157,18 @@ class Connect(Case):
 
 class Status(Case):
     def test_whether_it_works(self):
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.now))    # by this computer
         said = self.printed("status", "acme")
-        self.assertIn("@acme_example_bot is the bot of acme since 2026-03-14 ", said)
+        self.assertIn(f"@acme_example_bot is the bot of acme since {when}.\n", said)
         self.assertIn("It answers nobody, because the server does not run.", said)
         self.assertIn("On it: 1 owner, 1 admin, 1 subscriber, 1 maintenance only.", said)
         with mock.patch.object(bot_cli.running, "runs", return_value=True):
             self.assertIn("has not asked Telegram", self.printed("status", "acme"))
             self.store.people.well("acme")
-            self.assertIn("It works. Telegram last answered at 2026-03-14 ",
+            self.assertIn(f"It works. Telegram last answered at {when}.\n",
                           self.printed("status", "acme"))
             self.store.people.failed("acme", "Telegram cannot be reached: no route")
-            self.assertIn(": Telegram cannot be reached: no route.\n",
+            self.assertIn(f"It does not work since {when}: Telegram cannot be reached: no route.\n",
                           self.printed("status", "acme"))
         files.remove(people.token_file(self.dirs, "acme"))
         self.assertIn("its token is gone", self.printed("status", "acme"))
