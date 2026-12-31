@@ -45,6 +45,11 @@ class OfACall(Watched):
     seen.bars = Array.from(bar(LAPTOP).querySelectorAll(".meeting")).map(function (one) {
       return [Number(one.getAttribute("x")), Number(one.getAttribute("width"))];
     });
+    /* How wide a mark is in the window at the least: its edge does not shrink with the bar. */
+    seen.edges = Array.from(bar(LAPTOP).querySelectorAll(".meeting")).map(function (one) {
+      const style = getComputedStyle(one);
+      return [style.stroke === style.fill, style.strokeWidth, style.vectorEffect];
+    });
     seen.points = ["8:22", "8:26:33", "8:27:30", "8:33", "8:50"].map(function (time) {
       return points(at(time));
     });
@@ -107,6 +112,10 @@ class OfACall(Watched):
         self.assertTrue(second.startswith("20:46 to 20:53 6 min, laptop, "), second)
         self.assertEqual(self.seen["bars"], [[at("8:26:33") - self.FIRST, 91],
                                              [at("8:46:20") - self.FIRST, 380]])
+
+    def test_a_call_of_a_minute_can_be_seen_on_the_bar_of_a_day(self):
+        """There it is less than a pixel wide."""
+        self.assertEqual(self.seen["edges"], [[True, "2px", "non-scaling-stroke"]] * 2)
 
     def test_a_click_on_it_chooses_its_beginning(self):
         seen = self.seen["clicked"]

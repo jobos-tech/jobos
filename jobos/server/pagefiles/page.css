@@ -354,8 +354,12 @@ h2 {
   fill: var(--accent);
 }
 
+/* Its edge keeps its width however long the bar is, so a call of a minute can be seen on a day. */
 .bar .meeting {
   fill: var(--ink);
+  stroke: var(--ink);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
 }
 
 /* The chosen stretch: a band behind what the bar shows, with a line at each end. */
