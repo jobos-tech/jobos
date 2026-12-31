@@ -1409,7 +1409,25 @@ shell (`jobos/client/recorder/gnome_shell`) and asks that one on the session bus
 login starts it. The extension keeps no list and announces no change: each answer is what the
 compositor knows at that moment. The compositor also says of each window whether some of it is drawn
 where nothing covers it, and whether a copy of it is on the screen, as in the overview or with
-Alt+Tab. So no window hides another by the rule there. The extension answers a process whose command
+Alt+Tab. So no window hides another by the rule there.
+
+There is one case that the compositor cannot tell. The shadow that a window draws belongs to its
+surface. Where the window stands at the top bar or at the dock, the shadow reaches under them, and
+the compositor knows no window that covers it there. So it says that some of the window shows,
+whatever lies in front. The extension then counts the window as hidden if a single window in front
+holds its whole frame, which is without the shadow, and is opaque there. That one has to be drawn
+whole, in its place and without an effect: while GNOME minimizes, fades or moves it, its frame stays
+as it was. No interface of GNOME tells where a window is see-through. So the extension paints lines
+of the one in front into pictures of their own, seventeen across the frame and seventeen down, and
+reads how opaque they are. That holds the shell up. On a computer without a graphics card six lines
+took from 3 to 15 milliseconds, by what else it did (the medians of nine measurements), and at times
+up to 30. With a graphics card nothing was measured. A first look therefore takes six goes, with a
+picture of the screen between two of them, and one go a second follows while the two windows lie as
+they do. A question that comes during a first look waits for it, for half a second at the most, and
+what is not known by then counts as seen. The judge allows a picture only after a look that began
+when the picture had arrived. So a slow answer delays a picture and lets none through.
+
+The extension answers a process whose command
 line is that of JobOS. That keeps the list from a program that asks for it in passing, and not from
 one of the same account that passes itself off as JobOS. Where the extension gives no answer, the
 desktop is recorded as every other one on Wayland, through the feeder that encodes in GStreamer, and
