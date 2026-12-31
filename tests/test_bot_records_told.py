@@ -146,8 +146,7 @@ class OnePlace(Told):
         self.write(OWNER, "/settings")
         self.assertTrue(self.last(OWNER).text.endswith(
             "\n\nYour agent sends the replies to the place that you have named for them, and this "
-            "bot does not tell of them. jobos hermes install acme --replies PLACE names another "
-            "one."))
+            "bot does not tell of them. With jobos hermes install acme --replies bot it does."))
 
     def test_nothing_goes_through_telegram_where_the_person_chose_their_computer(self):
         """With `--replies here` no messenger gets a word of a chat (`docs/privacy.md`). An agent
@@ -161,8 +160,7 @@ class OnePlace(Told):
         self.write(OWNER, "/settings")
         self.assertTrue(self.last(OWNER).text.endswith(
             "\n\nThe computer that reads your chats says when a reply is ready, and this bot does "
-            "not. With jobos hermes install acme --replies on it comes as a message: to the place "
-            "that your agent has for its messages, and here if it has none."))
+            "not. With jobos hermes install acme --replies bot it does."))
         self.assertEqual((self.icon(), self.told()), ([12], ["here"]))
         for _ in range(4):
             self.now += 60

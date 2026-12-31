@@ -26,6 +26,7 @@ from jobos.server.bot import connecting, menu, people
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.connecting import Connecting
 from jobos.server.bot.feature import ROLES, TITLES, Person
+from jobos.server.bot.tasks import told_elsewhere
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
@@ -118,10 +119,13 @@ def _connect(args: argparse.Namespace) -> int:
             there.welcome(bots, owner)
         finally:
             bots.end()
+        replies = told_elsewhere(store, there.job)
     finally:
         store.close()
     print(f"@{there.name} is the bot of {there.job} now, and {_named(owner)} is its owner. Others "
           "press Start in it too, and you are asked on your phone what they may see.")
+    if replies:
+        print(replies)
     _say_whether_it_runs(dirs)
     return 0
 

@@ -7,7 +7,8 @@ words of a colleague. So the person switches the replies on, and nothing else do
 is not asked yet. A chat that is named there is written to the setting `replies_to`, and JobOS sends
 each reply to it. The setting `deliver` stays as it is: the records of meetings go by that one, and
 often to a chat that others read too. With `on` and no chat the replies go by it as well. With
-`here` the computer that reads the chats says that one is ready.
+`here` the computer that reads the chats says that one is ready, and with `bot` JobOS's own bot in
+Telegram, whatever these two name.
 
 `on` sends nothing where the setting that has the place names no messenger, and the plugin does what
 it does with `here` then, without a word. So both commands say it, the one that sets it and `jobos
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
 following, plugin = hermes_plugin.following, hermes_plugin.replies
 
-WORDS = ("on", "here", "off")
+WORDS = ("on", "here", "bot", "off")
 """What `--replies` takes beside a place."""
 
 NO_WORDS = hermes.NOT_OFF | {"yes", "true", "1"}
@@ -38,6 +39,9 @@ DRAFTS = "Your agent drafts a reply a few minutes after somebody asks you someth
 
 NOT_READ = ("JobOS has read none of your work chats yet, and only what it reads there gets a "
             "reply. `jobos client reader on` begins that, on the computer where you use them.")
+
+NO_BOT = ("No message about it is sent, because this job has no bot in Telegram, its switch for "
+          "replies is off, or it reaches nobody who may see one. ")
 
 YOURSELF = "and send it yourself: JobOS sends nothing to a colleague."
 """What stands behind every place at which the person reads a reply."""
@@ -56,7 +60,7 @@ def given(option: str) -> tuple[str, str | None, str]:
     word, names = option.lower(), option.lower().split(",")
     if word in WORDS:
         return word, None, ""
-    takes = "--replies takes the word on, here or off, or the chat of a messenger"
+    takes = "--replies takes the word on, here, bot or off, or the chat of a messenger"
     if option.split() != [option]:
         return "", None, (f"{takes} in one word without spaces, such as telegram or "
                           f"telegram:123456. It was given {option!r}.")
@@ -85,7 +89,9 @@ def where(settings: dict, listed: dict[str, list[dict]] | None, again: str,
     if bot and settings["replies"] != plugin.HERE:
         return f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
     why, place = "", settings[held]
-    if settings["replies"] != plugin.HERE:
+    if settings["replies"] == plugin.BOT:
+        why = NO_BOT
+    elif settings["replies"] != plugin.HERE:
         holds = f"`{hermes_records.plain(place)}`, which is no messenger" if place else "empty"
         why = (f"No message about it is sent, because the setting `{held}` is {holds}: "
                f"`{again} --replies TARGET` names one. ")
@@ -154,7 +160,7 @@ class Replies:
         lines, places = [], plugin.places(settings)
         beside = following.is_on(made.now("records"))
         changed = self.replies is not None or (
-            made.deliver is not None and settings["replies"] != plugin.HERE
+            made.deliver is not None and following.is_on(settings["replies"])
             and plugin.held(settings) == "deliver")
         if changed:
             listed = made.known() if places else None

@@ -8,6 +8,7 @@ import time
 import unittest
 
 from jobos import hermes
+from jobos.hermes_replies import NO_BOT
 from jobos.server import looks
 from jobos.server.bot.feature import Person
 from tests import test_hermes_status as their
@@ -74,7 +75,8 @@ class WhereTheyGo(Replies):
         with self.records() as store:
             store.people.connect("acme", 1234567890, "acme_example_bot", Person(11, "Ana", "owner"))
         for on, words, where in ((False, ("on",), no_messenger("empty")), (True, ("on",), bot),
-                                 (True, (ANA,), sent(f"`{ANA}`")), (True, ("here",), HERE)):
+                                 (True, (ANA,), sent(f"`{ANA}`")), (True, ("here",), HERE),
+                                 (True, ("bot",), bot), (False, ("bot",), NO_BOT + HERE)):
             with self.subTest(on=on, words=words):
                 with self.records() as store:
                     store.outbox.turn("acme", "replies", on)

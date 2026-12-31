@@ -123,14 +123,15 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "its end, a run of its model each time, and send it to the target of "
                               "`--deliver` (default: as it was set before; at first a target turns "
                               "it on, and a terminal is asked where none is named)")
-    install.add_argument("--replies", metavar="TARGET|on|here|off",
+    install.add_argument("--replies", metavar="TARGET|on|here|bot|off",
                          help="have the agent draft a reply a few minutes after somebody asks the "
                               "person something in a chat that JobOS reads, a run of its model for "
                               "each look at a chat: it is sent to the target, a chat of a "
                               "messenger such as telegram or telegram:123456, with `on` to the one "
                               "from before or else to that of `--deliver`, with `here` the "
-                              "computer that reads the chats says that it is ready, and `off` ends "
-                              "it (default: as it was set before, and off at first)")
+                              "computer that reads the chats says that it is ready, with `bot` the "
+                              "job's own bot in Telegram has it (`jobos server bot connect`), and "
+                              "`off` ends it (default: as it was set before, and off at first)")
     install.add_argument("--deliver", metavar="TARGET|off",
                          help="have the records sent as messages, that of a meeting after its end "
                               "and the day's when a daily pass is done, and the replies where they "

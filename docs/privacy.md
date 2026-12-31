@@ -127,8 +127,10 @@ each reply goes to the messenger that you named: your colleague's question, the 
 meetings, your screens and your notes on which the reply rests, and the reply itself. The service
 behind that messenger has all of this then, and so has everybody who reads that chat. What looks
 like a password or a key is left out of the question, and so are the values of the job's secret
-variables. With `--replies here` no messenger gets anything. The computer that reads your chats
-shows a notification with the number of the task and without a word of the chat.
+variables. With `--replies bot` the owner and the admins of the job's [bot in
+Telegram](telegram.md) get the message, and Telegram has all of it. With `--replies here` no
+messenger gets anything. The computer that reads your chats shows a notification with the number of
+the task and without a word of the chat.
 
 A deletion takes the words of every reply that rests on the time you delete, and leaves the task
 ([Deleting a stretch](#deleting-a-stretch)). 90 days after a task was closed, the words of its

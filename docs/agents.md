@@ -719,13 +719,14 @@ wants something done, it says what. Of a message that needs no reply you are tol
 stands on the server's page under Tasks as well.
 
 **It is off until you switch it on.** No command asks you about it, and an update of JobOS does not
-turn it on. `--replies` takes a chat of a messenger or one of three words:
+turn it on. `--replies` takes a chat of a messenger or one of four words:
 
 | `--replies` | What comes of it |
 |---|---|
 | `telegram:123456` | The agent drafts replies, and JobOS sends each to the chat that you name. |
 | `on` | The same, with the chat that you named before, or else with that of `--deliver`. |
 | `here` | The agent drafts replies, and none is sent. You read them on the page under Tasks. |
+| `bot` | The agent drafts replies, and the job's own [bot in Telegram](telegram.md#tasks-and-replies) shows each to you, whichever chat you named before. |
 | `off` | The agent drafts a reply only when you ask it to in a chat. |
 
 A chat is written as for `--deliver` ([The record of each meeting](#the-record-of-each-meeting)),
@@ -748,6 +749,8 @@ off, the jobs that have not begun are removed, and a look that has begun ends as
   recording in JobOS takes nothing out of a chat of the messenger.
 - **With `here`** no messenger gets anything, and the notification has the number of the task and no
   word of the chat.
+- **With `bot`** the owner and the admins of the bot get the same as a messenger would. It goes
+  through Telegram, and what looks like a password is left out of the reply too.
 
 **The replies have a place of their own.** The day's record and the records of meetings go where
 `--deliver` says, which can be a chat that others read too, and `--replies` leaves that as it is.

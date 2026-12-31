@@ -72,12 +72,19 @@ reply any more, and a colleague still waits for it after an hour."""
 
 _TOLD_BY = {
     "agent": "Your agent sends the replies to the place that you have named for them, and this bot "
-             "does not tell of them. jobos hermes install {job} --replies PLACE names another one.",
+             "does not tell of them. With jobos hermes install {job} --replies bot it does.",
     "here": "The computer that reads your chats says when a reply is ready, and this bot does not. "
-            "With jobos hermes install {job} --replies on it comes as a message: to the place that "
-            "your agent has for its messages, and here if it has none.",
+            "With jobos hermes install {job} --replies bot it does.",
 }
-"""What Settings says where the bot does not tell of a reply, by who does (`Looks.told_by`)."""
+
+
+def told_elsewhere(store, job: str) -> str:
+    """That the person is told of a ready reply by something else than the bot of the job, and
+    which command has the bot do it. Empty where the bot does it (`Looks.told_by`), and where no
+    agent has asked for work, so that there are no such replies."""
+    if store.looks.today(job, store.clock())["asked_at"] is None:
+        return ""
+    return _TOLD_BY.get(store.looks.told_by(job), "").format(job=job)
 
 
 class Tasks(Feature):
@@ -112,11 +119,7 @@ class Tasks(Feature):
         return self._list(press.job, "aside" if what == "aside" else "open", number)
 
     def beside(self, job: str) -> tuple[str, tuple[Button, ...]]:
-        """That the person is told of replies in another place, where they are."""
-        looks = self.bots.store.looks
-        if looks.today(job, self.bots.store.clock())["asked_at"] is None:
-            return "", ()       # no agent drafts any
-        return _TOLD_BY.get(looks.told_by(job), "").format(job=job), ()
+        return told_elsewhere(self.bots.store, job), ()
 
     # The message about what is ready
 

@@ -90,7 +90,8 @@ class WhereItGoes(Sending):
                 ("on", "telegram", ["telegram"]), (True, " ntfy ", ["ntfy"]),
                 ("on", "telegram:123456:17", ["telegram:123456:17"]),
                 ("on", "telegram, slack:C0B0,inbox", ["telegram", "slack:C0B0"]),
-                ("here", "telegram", []), ("on", "", []), ("on", "inbox", []), ("on", "Local", []),
+                ("here", "telegram", []), ("bot", "telegram", []), ("on", "", []),
+                ("on", "inbox", []), ("on", "Local", []),
                 ("on", "all", []), ("on", "bot-chat:7,room:12@acme,ntfy", ["ntfy"]),
                 ("on", "origin", []), ("on", "telegram,origin", []), ("on", None, []),
                 ("on", True, []), ("on", ",", [])):

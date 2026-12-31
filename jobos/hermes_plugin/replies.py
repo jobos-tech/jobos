@@ -13,8 +13,9 @@ it to the place that the setting `replies_to` names, or `deliver` where that is 
 program of its own that is given the text on its standard input: the system shows the arguments of a
 program to every user. What that program prints can hold the text, so nobody reads it.
 
-Where neither names a messenger the plugin says so, and JobOS's own bot can tell the person. Of
-`here` it says nothing: who chose that wants no word of a chat to go through a messenger.
+Where neither names a messenger, or the person chose `bot`, the plugin says so, and JobOS's own bot
+can tell them. Of `here` it says nothing: who chose that wants no word of a chat to go through a
+messenger.
 
 The thread is one as `following` has it, beside the one for the records of meetings, so that neither
 waits for the other. It asks for nothing until the setting `replies` holds a value that means on
@@ -39,6 +40,9 @@ log = logging.getLogger(__name__)
 HERE = "here"
 """The value of the setting `replies` with which the agent writes them, and no message about one
 goes to a messenger."""
+
+BOT = "bot"
+"""The one with which JobOS's own bot in Telegram tells of them, whatever place is named."""
 
 NAMED = "jobos-reply-{}"
 """The name of the job of a look. The tools read the number of the look from it (`tasks.LOOK`), and
@@ -82,8 +86,8 @@ FENCE = re.compile(r"([`~])(?=\1\1)")
 
 def is_on(setting: object) -> bool:
     """Whether a value of the setting `replies` has the agent write them: one that turns the records
-    on, or `here`."""
-    return following.is_on(setting) or setting == HERE
+    on, `here` or `bot`."""
+    return following.is_on(setting) or setting in (HERE, BOT)
 
 
 def finished(home) -> list[str]:
@@ -103,8 +107,8 @@ def held(read: dict) -> str:
 
 def places(read: dict) -> list[str]:
     """Where a message about a reply goes by these settings, each place as `hermes send --to` takes
-    it. There is none where `replies` is `here` and where the setting that has the place (`held`)
-    names nothing that this program knows."""
+    it. There is none where `replies` is `here` or `bot`, and none where the setting that has the
+    place (`held`) names nothing that this program knows."""
     if not following.is_on(read["replies"]):
         return []
     named = [one.strip() for one in following.place(read[held(read)]).split(",")]

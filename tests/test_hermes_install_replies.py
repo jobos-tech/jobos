@@ -35,7 +35,8 @@ WHILE = ("Replies are drafted only while Hermes's gateway runs: `hermes cron sta
          "it does.")
 NOT_READ = ("JobOS has read none of your work chats yet, and only what it reads there gets a "
             "reply. `jobos client reader on` begins that, on the computer where you use them.")
-TAKES = "--replies takes the word on, here or off, or the chat of a messenger"
+TAKES = "--replies takes the word on, here, bot or off, or the chat of a messenger"
+BOT = f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
 ANA, GROUP = "telegram:123456", "telegram:-100777"
 
 
@@ -51,7 +52,7 @@ def no_messenger(holds, setting="deliver"):
 class Direct(records.Direct):
     """`Replies` without the command around it."""
 
-    def drafts(self, replies=None, deliver=None, had=None, looks=20, is_read=True):
+    def drafts(self, replies=None, deliver=None, had=None, looks=20, is_read=True, bot=False):
         """An install with these options in an agent with these settings, once it is settled."""
         self.asked = Asked(CHATS, had)
         self.asked.ask = mock.Mock(side_effect=self.asked.ask)
@@ -59,7 +60,7 @@ class Direct(records.Direct):
                                            is_for_them=replies is None)
         word, to, why = (None, None, "") if replies is None else hermes_replies.given(replies)
         self.assertEqual(why, "")
-        made = hermes_replies.Replies(meetings, "acme", word, to, looks, is_read)
+        made = hermes_replies.Replies(meetings, "acme", word, to, looks, is_read, bot)
         self.assertEqual(meetings.settle(None), "")
         self.why = made.settle(None)
         return made
@@ -97,6 +98,8 @@ class Table(Direct):
                 ("on", GROUP, {"replies_to": ANA}, ("on", ANA, GROUP, no)),
                 ("here", None, {}, ("here", no, no, no)),
                 ("here", ANA, {}, ("here", no, ANA, no)),
+                ("bot", None, {}, ("bot", no, no, no)),
+                ("bot", ANA, {"replies_to": GROUP}, ("bot", GROUP, ANA, no)),
                 ("off", ANA, {}, ("off", no, ANA, no)),
                 ("off", None, {"replies": True, "replies_to": ANA}, ("off", ANA, no, no)),
                 (None, ANA, {"replies": True}, (True, no, ANA, "on")),
@@ -125,6 +128,22 @@ class Table(Direct):
                 self.assertEqual(first, DRAFTS + where + ENDS + COSTS)
                 self.assertEqual(rest[-1:], [WHILE])
 
+    def test_the_bot_of_the_job_has_them_whatever_place_is_named(self):
+        """With `on` it has them only where no messenger is named, and with `here` never."""
+        no_bot = f"{hermes_replies.NO_BOT}{HERE}"
+        for replies, had, with_bot, without in (
+                ("bot", {}, BOT, no_bot),
+                ("bot", {"replies_to": ANA, "deliver": GROUP}, BOT, no_bot),
+                ("on", {}, BOT, no_messenger("empty")), ("on", {"deliver": GROUP}, None, None),
+                ("here", {"deliver": GROUP}, HERE, HERE)):
+            for bot, where in ((True, with_bot), (False, without)):
+                with self.subTest(replies=replies, had=had, bot=bot):
+                    first = self.said(replies, had=had, bot=bot)[0]
+                    if where is None:
+                        self.assertIn(", by the setting `deliver`, ", first)
+                    else:
+                        self.assertEqual(first, DRAFTS + where + ENDS + COSTS)
+
     def test_the_price_is_that_of_a_day_with_the_looks_of_a_new_job(self):
         self.assertIn(" There are 5 looks a day at the most.", self.said("here", looks=5)[0])
         self.assertNotIn("cents", self.said("here", looks=5)[0])
@@ -148,6 +167,7 @@ class Table(Direct):
             DRAFTS + no_messenger("`local`, which is no messenger")))
         self.assertEqual(self.said(None, GROUP, had=on | {"replies_to": ANA}), [])
         self.assertEqual(self.said(None, GROUP, had=here), [])
+        self.assertEqual(self.said(None, GROUP, had={"replies": "bot", "deliver": ANA}), [])
         self.assertEqual(self.said(had=on), [], "and nothing where nothing was changed")
 
     def test_what_keeps_them_from_coming_is_said(self):

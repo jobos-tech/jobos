@@ -66,9 +66,29 @@ class Connect(Case):
                       "@acme_example_bot is the bot of acme now, and Maria (@maria) is its owner. ",
                       said)
         self.assertTrue(said.endswith("The bot answers once the server runs: jobos server run\n"))
+        self.assertNotIn("--replies", said, "no agent of this job drafts any")
         self.assertEqual([one.number for one in self.store.people.all("acme")], [OWNER])
         self.assertEqual((self.texts(OWNER), self.texts(STRANGER)),
                          (["This is the bot of Acme Ltd in JobOS, and you are its owner."], []))
+
+    def test_where_the_replies_are_told_elsewhere_and_what_has_the_bot_tell_them(self):
+        """One line, for whoever has them sent by their agent today and connects this bot."""
+        for tells, says in (
+                (True, "\nYour agent sends the replies to the place that you have named for them, "
+                       "and this bot does not tell of them. With jobos hermes install acme "
+                       "--replies bot it does.\n"),
+                (None, "\nThe computer that reads your chats says when a reply is ready, and this "
+                       "bot does not. With jobos hermes install acme --replies bot it does.\n"),
+                (False, None)):
+            with self.subTest(tells=tells):
+                self.now += 600
+                self.store.looks.next("acme", tells, self.now)
+                self.there.writes(OWNER, "/start", *NAMES[OWNER])
+                said = self.printed("connect", "acme", typed=f"{TOKEN}\n\n")
+                if says:
+                    self.assertIn(says, said)
+                self.assertEqual("--replies" in said, says is not None)
+                self.printed("disconnect", "acme", "--yes")
 
     def test_nobody_says_that_it_is_them(self):
         self.there.writes(STRANGER, "/start", *NAMES[STRANGER])

@@ -140,9 +140,11 @@ JobOS sends nothing to a colleague. What looks like a password or a key and the 
 secret variables are left out of the list, of the question and of the reply. A reply that has lost
 something in this way has no Copy, and the page has all of it.
 
-The bot tells the owner and the admins when a reply is ready where you have [switched the replies
-on](agents.md#replies-that-come-by-themselves) and named no messenger for them, and it does not
-where your agent sends them to one or you chose `--replies here`. Settings says so then.
+The bot tells the owner and the admins when a reply is ready once you have said `jobos hermes
+install acme --replies bot` ([Replies that come by
+themselves](agents.md#replies-that-come-by-themselves)), and with `--replies on` where you have
+named no messenger. It tells of none where your agent sends them to a messenger or you chose
+`--replies here`. Settings says so then, with the command that has the bot tell of them.
 
 ## Leaving out a stretch
 
