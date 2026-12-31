@@ -726,9 +726,8 @@ class Skill(unittest.TestCase):
             "Where it answers that the words of the screens are not read, or that the pass is set "
             "to work without the screens, write the record without them and leave that out of your "
             "message: it is a setting of the server or of the person and no fault of this pass.",
-            "Write the day's record with `jobos_remember`, kind `day`: when work was recorded, "
-            "what was worked on by what the screens showed, which meetings there were and what "
-            "came of each, and what is open.")]
+            "Write the day's record with `jobos_remember`, kind `day`.",
+            "`## Worked on`: what the screens showed, in two or three lines")]
         self.assertEqual(order, sorted(order))
 
     def test_its_lines_are_no_longer_than_the_codes(self):

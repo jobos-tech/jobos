@@ -427,7 +427,10 @@ REMEMBER = {
                     "`calls`, there is such a part for each under a heading with its times, as in "
                     "`# 15:11 to 15:13: the print shop`. A record is in the language of its "
                     "meeting, its headings too. It speaks of the meeting and never of the "
-                    "transcript or of itself."),
+                    "transcript or of itself. That of a day begins with one to three sentences on "
+                    "what the day went to and what matters next. Then come `## To do`, "
+                    "`## Meetings` with a line for each, `## Open` and `## Worked on`, and as the "
+                    "last line when work was recorded."),
             },
             "meeting": {
                 "type": "string",

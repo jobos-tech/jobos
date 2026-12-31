@@ -1,5 +1,6 @@
-"""The record of a meeting has its tasks where a person looks for them: the form that the skills and
-the tool ask for, and what the page, the bot and the terminal show of a record that has it.
+"""The record of a meeting and that of a day have what is to be done where a person looks for it:
+the form that the skills and the tool ask for, and what the page, the bot and the terminal show of a
+record that has it.
 
 The two skills that have a record written say the same of it word for word
 (`tests/test_hermes_plugin_following.py`), so that of one meeting is read here. The examples have
@@ -14,9 +15,12 @@ import unittest
 from jobos.hermes_plugin import schemas
 from jobos.server.bot import records
 from jobos.server.bot.feature import Bold
+from tests import test_bot_records as bot
 from tests import test_page_records_browser as page
+from tests.bot_case import READER
 from tests.test_hermes_plugin_evening import SKILLS
 from tests.test_page_browser import chrome
+from tests.test_page_work_browser import Working
 from tests.test_server_notes_cli import INPUT, CommandCase
 
 ONE = """\
@@ -68,6 +72,28 @@ Green goes with the trees and was the color of the shop before. Blue is easy to 
 The paint costs 400 dollars and takes two days."""
 """The record of a meeting that was two calls."""
 
+DAY = """\
+The day went to the last orders before the café opens and to the color of its front. The oak has \
+to be ordered tomorrow morning.
+
+## To do
+- Owen: order the oak tomorrow morning.
+- You: send Owen the papers of the insurance by Tuesday.
+- You: pick the menus up on Monday, before five, and pay $165.
+
+## Meetings
+- 14:45, Owen: the countertop becomes oak, and the first day is the 14th of January.
+- 15:11, the print shop and Martin: the menus are ready, and the front has no color yet.
+
+## Open
+- The color of the front: green, blue or red.
+
+## Worked on
+What countertops cost and how oak is cared for, and the list of what is left to do.
+
+Recorded from 14:17 to 15:55 and from 16:10 to 16:15."""
+"""The record of a day."""
+
 TASKS = ["You: send Owen the papers of the insurance by Tuesday.",
          "Owen: order the oak tomorrow morning.",
          "Caitlin: have the back door repaired on Monday.",
@@ -90,7 +116,8 @@ class Asked(unittest.TestCase):
 
     def setUp(self):
         self.skill = step("jobos:meeting", 2)
-        self.tool = schemas.REMEMBER["parameters"]["properties"]["text"]["description"]
+        self.tool = schemas.REMEMBER["parameters"]["properties"]["text"]["description"].partition(
+            " That of a day ")[0]
 
     def named(self, text):
         """The headings that a text names, in their order."""
@@ -144,8 +171,8 @@ class Asked(unittest.TestCase):
                       self.tool)
 
     def test_a_record_is_in_the_language_of_its_meeting(self):
-        self.assertIn("Write the record in the language in which the meeting was held, its headings "
-                      "too.", self.skill)
+        self.assertIn("Write the record in the language in which the meeting was held, its "
+                      "headings too.", self.skill)
         self.assertIn("A record is in the language of its meeting, its headings too.", self.tool)
 
     def test_a_chat_that_writes_a_record_is_told_the_same(self):
@@ -154,6 +181,52 @@ class Asked(unittest.TestCase):
                       "left out where it would be empty"):
             with self.subTest(words=words):
                 self.assertIn(words, self.tool)
+
+
+class AskedOfADay(unittest.TestCase):
+    def setUp(self):
+        self.skill = step("jobos:evening", 5).partition("Write the day's record with ")[2]
+        self.tool = schemas.REMEMBER["parameters"]["properties"]["text"]["description"].partition(
+            " That of a day ")[2]
+
+    def test_what_is_to_be_done_comes_right_after_what_the_day_went_to(self):
+        named = re.findall(r"`(## [^`]+)`", self.skill)
+        self.assertEqual(named, headings(DAY))
+        self.assertEqual(re.findall(r"`(## [^`]+)`", self.tool), named)
+        order = [self.skill.index(words) for words in (
+            "`jobos_remember`, kind `day`.",
+            "The text begins with one to three sentences: what the day went to and what matters "
+            "next.", named[0], named[-1],
+            "The last line says when work was recorded, to the minute.")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("as the last line when work was recorded", self.tool)
+
+    def test_a_meeting_has_one_line_because_its_own_record_has_the_rest(self):
+        for words in ("with its time to the minute and one sentence on what came of it. Its own "
+                      "record has the rest.", "Two about the same matter have one line.",
+                      "One that has `so_far` is named as a meeting that may still be going on."):
+            with self.subTest(words=words):
+                self.assertIn(words, self.skill)
+
+    def test_it_is_about_the_day_and_not_about_jobos_or_the_record(self):
+        for words in ("without the pages and the setup of JobOS unless they were the work",
+                      "Leave out a heading that has nothing under it.",
+                      "it says nothing of itself, of a tool or of what was not said or could not "
+                      "be read yet"):
+            with self.subTest(words=words):
+                self.assertIn(words, self.skill)
+
+    def test_it_speaks_as_the_record_of_a_meeting_does(self):
+        self.assertIn("As in the record of a meeting, the person is \"You\", the text and its "
+                      "headings are in the language of the meetings", self.skill)
+
+    def test_the_message_tells_times_to_the_minute_and_only_what_is_lost(self):
+        said = step("jobos:evening", 9)
+        for words in ("Where there is no list, say in a line when work was recorded, to the "
+                      "minute.", "Of what could not be read it names what is lost, and not what "
+                      "comes later."):
+            with self.subTest(words=words):
+                self.assertIn(words, said)
 
 
 class InTheBot(unittest.TestCase):
@@ -165,6 +238,16 @@ class InTheBot(unittest.TestCase):
                                  [line.lstrip("# ") for line in headings(text)])
                 self.assertEqual("".join(parts).split("\n"),
                                  [line.lstrip("# ") for line in text.split("\n")])
+
+
+class InTheDigest(bot.Case):
+    def test_the_record_of_a_day_has_its_headings_in_bold(self):
+        self.note("2026-03-14", "The front of the café", DAY)
+        shown = self.opens(READER, "Digest")
+        self.assertEqual(shown.marks, [("bold", words) for words in (
+            "The front of the café", *(line[3:] for line in headings(DAY)))])
+        self.assertIn("To do\n- Owen: order the oak tomorrow morning.\n", shown.text)
+        self.assertNotIn("#", shown.text)
 
 
 class InTheTerminal(CommandCase):
@@ -278,6 +361,44 @@ class NarrowWithTwo(TwoCalls):
 class WideWithTwo(TwoCalls):
     def test_each_call_has_its_heading_and_its_lines_at_1280_pixels(self):
         self.looks()
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InWork(Working):
+    """The record of a day over what the day went to."""
+
+    STEPS = """
+    function record() {
+      const place = byId("view-work").querySelector(".record");
+      return {
+        bold: Array.from(place.querySelectorAll("strong")).map(function (one) {
+          return one.textContent;
+        }),
+        items: Array.from(place.querySelectorAll("li")).map(function (one) {
+          return one.textContent;
+        }),
+        last: Array.from(place.querySelectorAll(".answer > *")).pop().textContent
+      };
+    }
+    seen.first = record();
+    byId("view-work").querySelector(".record button").click();
+    seen.whole = record();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.notes.write("acme", {"kind": "day", "day": "2026-03-10",
+                                       "title": "The front of the café", "text": DAY})
+
+    def test_what_is_to_be_done_is_seen_at_once_and_the_times_of_the_recording_come_last(self):
+        lines = re.findall(r"(?m)^- (.+)$", DAY)
+        first, whole = self.seen["first"], self.seen["whole"]
+        self.assertEqual((first["bold"][0], first["items"][:3]), ("To do", lines[:3]))
+        self.assertEqual((whole["bold"], whole["items"]),
+                         ([line[3:] for line in headings(DAY)], lines))
+        self.assertEqual(whole["last"], "Recorded from 14:17 to 15:55 and from 16:10 to 16:15.")
+        self.assertNotIn("Recorded", first["last"])
 
 
 if __name__ == "__main__":

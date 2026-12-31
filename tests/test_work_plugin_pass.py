@@ -48,7 +48,8 @@ class Skill(unittest.TestCase):
             self.step(9), "that answer is the message and nothing else.",
             "Begin with the `list` of today that `jobos_name_work` gave, or `jobos_work` where "
             "nothing was left to name, word for word: change, add and leave out no time and no "
-            "length.", "Where there is no list, say in a line when work was recorded.",
+            "length.", "Where there is no list, say in a line when work was recorded, to the "
+            "minute.",
             "In a few lines the message then names each meeting of today,",
             "the answer of a scheduled run is `[SILENT]` alone")
 

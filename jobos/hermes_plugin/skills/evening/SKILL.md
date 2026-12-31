@@ -79,10 +79,25 @@ tools and nothing else. Do its steps in this order.
    `jobos_activity`: `from` is that date with `T00:00:00`, and `to` is left out. Where it
    answers that the words of the screens are not read, or that the pass is set to work
    without the screens, write the record without them and leave that out of your message: it
-   is a setting of the server or of the person and no fault of this pass. Write the day's
-   record with `jobos_remember`, kind `day`: when work was recorded, what was worked on by
-   what the screens showed, which meetings there were and what came of each, and what is
-   open. One that has `so_far` is named as a meeting that may still be going on.
+   is a setting of the server or of the person and no fault of this pass.
+
+   Write the day's record with `jobos_remember`, kind `day`. The text begins with one to
+   three sentences: what the day went to and what matters next. Then come these headings, in
+   this order:
+
+   - `## To do`: a line for each thing that is still to do, who first and by when, from
+     today's meetings and from the record that was there.
+   - `## Meetings`: a line for each, with its time to the minute and one sentence on what
+     came of it. Its own record has the rest. Two about the same matter have one line. One
+     that has `so_far` is named as a meeting that may still be going on.
+   - `## Open`: a line for each question that is open.
+   - `## Worked on`: what the screens showed, in two or three lines, without the pages and
+     the setup of JobOS unless they were the work.
+
+   The last line says when work was recorded, to the minute. Leave out a heading that has
+   nothing under it. As in the record of a meeting, the person is "You", the text and its
+   headings are in the language of the meetings, and it says nothing of itself, of a tool or
+   of what was not said or could not be read yet.
 
 6. **Then read meetings for statements,** where `jobos_meetings` said that `reading` is
    true. Ask it once more for the last fourteen days, and take each meeting whose
@@ -122,17 +137,18 @@ tools and nothing else. Do its steps in this order.
    `meeting` and `day`, the statements of step 6 and what step 7 says of a task only. A fact
    is written in a chat with the person, and not here.
 
-9. **End with a message for the person.** Hermes sends them your last answer as it stands,
-   so that answer is the message and nothing else. Begin with the `list` of today that
+9. **End with a message for the person.** Hermes sends them your last answer as it stands, so
+   that answer is the message and nothing else. Begin with the `list` of today that
    `jobos_name_work` gave, or `jobos_work` where nothing was left to name, word for word:
    change, add and leave out no time and no length. Where there is no list, say in a line
-   when work was recorded. In a few lines the message then names each meeting of today, and
-   each earlier one that got its record now, with a sentence on what came of it; says what
-   is open, and what could not be done and why, with a tool's error in the tool's own
-   words; and says where the records are: in the notes of this job on the JobOS server,
-   which they can ask you for in a chat.
-   Where step 6 wrote statements, say how many, and that they wait in the view Memory of
-   the JobOS page to be accepted. Where step 7 found one that is still open or that the
-   person promised, name it with its number. Where nothing was recorded, there was nothing to do and
+   when work was recorded, to the minute. In a few lines the message then names each meeting
+   of today, and each earlier one that got its record now, with a sentence on what came of
+   it; says what is open, and what could not be done and why, with a tool's error in the
+   tool's own words; and says where the records are: in the notes of this job on the JobOS
+   server, which they can ask you for in a chat. Of what could not be read it names what is
+   lost, and not what comes later.
+   Where step 6 wrote statements, say how many, and that they wait in the view Memory of the
+   JobOS page to be accepted. Where step 7 found one that is still open or that the person
+   promised, name it with its number. Where nothing was recorded, there was nothing to do and
    no tool failed, the answer of a scheduled run is `[SILENT]` alone, and Hermes sends
    nothing. In a chat, say that in one line instead.
