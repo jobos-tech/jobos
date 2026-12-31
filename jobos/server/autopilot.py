@@ -968,7 +968,7 @@ class Autopilot:
             raise Refused(400, "secret", "The outcome holds what looks like a password or a key.")
         kind, reply = body["outcome"], said["reply"]
         if kind == "step_done":
-            return self._step(job, row, said["yes"], now)
+            return self._step(job, row, said["yes"], now, chat)
         with self.store.transaction() as db:
             newest = forgetting.newest(db, job)
             said["see"] = _whole(said["see"], self.chat(db, row["chat"])["folder"])
@@ -1042,11 +1042,11 @@ class Autopilot:
         self._came(db, turn, "not_mine", said, now, False)
         db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn["id"]))
 
-    def _step(self, job: str, row, number: int, now: float) -> dict:
+    def _step(self, job: str, row, number: int, now: float, chat: str) -> dict:
         """Take that the agent is about to take the step to which the person said yes in turn
         `number`. That yes is used from now on."""
         with self.store.transaction() as db:
-            self._under_way(self._turn(job, row["id"]))
+            self._under_way(self._turn(job, row["id"]), chat)
             found = next((one for one in self._yeses(db, row["task"]) if one["id"] == number), None)
             if found is None:
                 raise Refused(409, "no_yes", "The person said yes to no such step, or that yes was "
@@ -1075,14 +1075,16 @@ class Autopilot:
                          "can reach somebody else or speak for you", turn=row["id"], db=db)
         return holds
 
-    @staticmethod
-    def _under_way(row, chat: str = "") -> None:
+    def _under_way(self, row, chat: str) -> None:
         """Refuse what comes for a turn that is over, that has not begun, or that is another
-        chat's."""
+        chat's. Hermes names the chat of a turn soon after it has begun. Until then only what comes
+        from a chat of another turn is known to be from elsewhere."""
         if row["state"] == "over":
             raise Refused(409, "closed", f"Turn {row['id']} is over: {HOW[row['how']]}. Nothing "
                                          "more is stored of it.")
-        if row["state"] == "waits" or chat and row["session"] and row["session"] != chat:
+        elsewhere = row["session"] != chat if row["session"] else self.store._one(
+            "SELECT 1 FROM autopilot_chats WHERE session = ? AND session != ''", (chat,))
+        if row["state"] == "waits" or elsewhere:
             raise Refused(409, "not_yours", f"Turn {row['id']} is none of this chat.")
 
     # The text of a turn

@@ -441,11 +441,26 @@ class Outcomes(AutopilotCase):
         answered = self.autopilot.answer("acme", turn, "The newest one.", "page")
         [one] = self.agent.begin()
         self.assertEqual(one.session, "local-0001")
-        self.refuses(409, "not_yours", self.autopilot.outcome, "acme", answered, DONE, self.root,
-                     "another")
+        for chat in ("another", ""):
+            self.refuses(409, "not_yours", self.autopilot.outcome, "acme", answered, DONE,
+                         self.root, chat)
         self.refuses(404, "no_turn", self.autopilot.outcome, "acme", 99, DONE, self.root)
         self.refuses(404, "no_turn", self.autopilot.outcome, "globex", answered, DONE, self.root)
         self.agent.store_it(one, outcome=DONE)
+        self.assertEqual(self.state(task), "closed")
+
+    def test_before_its_chat_is_known_a_turn_takes_nothing_from_that_of_another_one(self):
+        """Hermes names the chat soon after the turn has begun, and some only at its end."""
+        self.hand()
+        self.agent.work()
+        task, turn = self.hand()
+        [one] = self.agent.begin()
+        self.assertEqual((one.session, self.agent.sessions), ("", {1: "local-0001"}))
+        for body in (DONE, {"outcome": "step_done", "yes": 1}):
+            self.refuses(409, "not_yours", self.autopilot.outcome, "acme", turn, body, self.root,
+                         "local-0001")
+        self.assertEqual(self.autopilot.outcome("acme", turn, DONE, self.root, "new")["stored"],
+                         "done")
         self.assertEqual(self.state(task), "closed")
 
     def test_nothing_is_stored_of_a_turn_that_is_stopped_while_its_reply_is_looked_at(self):
