@@ -82,10 +82,10 @@ letter and for a session on another computer, with their short names."""
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
 
-PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload",
+PUBLISHES = {"git": "push send-email", "npm": "publish", "docker": "push", "twine": "upload",
              "choco": "push", "dotnet": "push", "nuget": "push", "shortcuts": "run"}
-"""Programs that publish with one of their words, and the one that runs a shortcut of the person on
-a Mac, which can do anything."""
+"""Programs that publish with one of these words, git that mails a change among them, and the one
+that runs a shortcut of the person on a Mac, which can do anything."""
 
 COPIES = frozenset("copy copy-item cp cpi mi move move-item mv robocopy xcopy".split())
 """Programs that copy or move files, those of cmd and of PowerShell among them."""
@@ -555,9 +555,10 @@ def _behind(options: str, words: list[str]) -> list[str]:
 def _publishes(name: str, words: list[str]) -> bool:
     """Whether a program of `PUBLISHES` does. For git its first word says so: `git stash push` stays
     on this computer. Any other one also does with the option `--push`: `docker buildx build`."""
+    named = PUBLISHES[name].split()
     if name == "git":
-        return _behind("Cc", words)[:1] == [PUBLISHES[name]]
-    return PUBLISHES[name] in words or any(word.partition("=")[0] == "--push" for word in words)
+        return "".join(_behind("Cc", words)[:1]) in named
+    return any(word in named or word.partition("=")[0] == "--push" for word in words)
 
 
 def _only_reads(name: str, words: list[str]) -> bool:

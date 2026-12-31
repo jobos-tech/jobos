@@ -59,6 +59,7 @@ SENT = (
     # What publishes, or acts on another computer
     "git push", "git push origin main", "git -C acme push", "git -c a=b -C ~/acme push --force",
     "git --no-pager push", "git add -A && git commit -m push && git push", "git.exe push",
+    "git send-email week.patch", "git -C acme send-email --to=ada week.patch",
     "npm publish", "npm --tag next publish", "docker push acme/shelves", "docker image push a",
     "docker buildx build --push -t acme/shelves .", "docker buildx bake --push=true",
     "docker compose build --push shop",
@@ -122,6 +123,7 @@ KEPT = (
     "himalaya envelope list", "himalaya message read 5", "gws gmail users messages list",
     "gws gmail users messages list --params '{\"q\": \"send\"}'", "gws drive files list",
     "tools/sum-returns.sh 50", "sudo", "timeout 5", "find . -exec", "ls ~/.hermes jobos",
+    "git format-patch --to=ada", "git log --grep send-email",
     "git pull", "git stash push -m later", "git log --grep push", "git commit -m push", "git",
     "git -C push status", "npm install", "npm run build", "docker build .", "twine check a.whl",
     "docker buildx build --load -t push-shelves .", "git remote get-url --push origin",
