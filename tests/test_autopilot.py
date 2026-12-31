@@ -634,20 +634,58 @@ class Answering(AutopilotCase):
 
     def test_a_yes_that_was_not_used_is_named_in_the_next_turn_of_the_task_and_no_other(self):
         task, turn = self.asked(STEP)
+        other, asked = self.asked(STEP)
         said = self.autopilot.answer("acme", turn, "yes", "page")
         self.agent.will(task, NEEDS)
         self.agent.work()
-        other, _ = self.hand(outcome=None)
-        self.autopilot.answer("acme", self.shown("needs")[0], "The one of Friday.", "page")
+        self.autopilot.answer("acme", self.shown("needs")[1], "The one of Friday.", "page")
+        self.autopilot.answer("acme", asked, "Ask Dana first.", "page")
         self.agent.will(task, None)
         ones = {one.task: one for one in self.agent.begin()}
         self.assertIn(f"`yes` {said}", self.agent.texts[ones[task].turn])
+        self.assertNotIn(autopilot.NO_MORE, self.agent.texts[ones[task].turn])
         self.assertIn(f"to this one step: {STEP['step']}\n", self.agent.texts[ones[task].turn],
                       "the turn that asked for it is not the one before this")
         self.assertNotIn("`yes`", self.agent.texts[ones[other].turn])
         taken = {"outcome": "step_done", "yes": said}
         self.assertEqual(self.agent.store_it(ones[other], outcome=taken).code, "no_yes")
         self.assertEqual(self.agent.store_it(ones[task], outcome=taken)["stored"], "step_done")
+
+    def test_a_new_hand_over_begins_without_a_yes(self):
+        """Nobody knows whether the agent took the step: it can forget to say so, or its turn can
+        end right after. A step that is taken twice reaches somebody twice."""
+        for outcome, how in ((DONE, "answered"), (None, "late")):
+            with self.subTest(how=how):
+                task, turn = self.asked(STEP)
+                said = self.autopilot.answer("acme", turn, "yes", "bot")
+                self.agent.will(task, outcome)
+                [one] = self.agent.begin()
+                self.assertNotIn(autopilot.NO_MORE, self.agent.texts[one.turn])
+                self.agent.end(one, how=how)
+                if outcome:
+                    self.tasks.mine("acme", task, "page")
+                self.agent.will(task, None)
+                self.autopilot.hand_over("acme", task, None, "page")
+                [one] = self.agent.begin()
+                self.assertNotIn("`yes`", self.agent.texts[one.turn])
+                self.assertIn(autopilot.NO_MORE, self.agent.texts[one.turn], "its chat shows it")
+                self.assertEqual(self.agent.store_it(one, outcome={
+                    "outcome": "step_done", "yes": said}).code, "no_yes")
+                self.agent.end(one, how="late")
+        task, _ = self.hand()
+        [one] = self.agent.begin()
+        self.assertNotIn(autopilot.NO_MORE, self.agent.texts[one.turn], "there was none")
+
+    def test_the_person_is_shown_by_which_way_a_word_of_theirs_came_and_whether_it_was_used(self):
+        _, turn = self.asked(STEP)
+        said = self.autopilot.answer("acme", turn, "yes", "bot")
+        [one] = self.agent.begin()
+        [shown] = self.autopilot.told("acme")["working"]
+        self.assertEqual((shown["way"], shown["yes"], shown["used"], shown["asked_at"]),
+                         ("bot", True, None, self.clock.now))
+        self.agent.store_it(one, outcome={"outcome": "step_done", "yes": said})
+        [shown] = self.autopilot.told("acme")["working"]
+        self.assertEqual(shown["used"], self.clock.now)
 
     def test_only_the_one_word_is_a_yes(self):
         for words, said in (("No", "said no to this step"), ("no.", "said no to this step"),

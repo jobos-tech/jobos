@@ -40,8 +40,8 @@ every text, because nothing tells such a chat from another one in the same folde
 
 A yes of the person to one step that reaches others is the answer to a question that asked for it.
 It is kept with the turn that brings the answer, and is good for that step alone and once
-(`step_done`). JobOS cannot hold the agent's hands: the yes is what the agent is told and what is on
-record.
+(`step_done`), as long as the agent is at the task. A new hand-over begins without one. JobOS cannot
+hold the agent's hands: the yes is what the agent is told and what is on record.
 
 The switch, the instructions and the folder of a job are kept in the records' table `meta`, and only
 a command sets them. Nothing begins while the switch is off, and without instructions or a folder
@@ -244,6 +244,11 @@ nothing that somebody else wrote stands there."""
 
 BEFORE_THIS = ("You were at this task before in another chat, the last time on {at}, and this chat "
                "shows nothing of it. So look first at what is there already, and do nothing twice.")
+
+NO_MORE = ("The person said yes to a step in an earlier turn of this task. That yes holds no more. "
+           "Where the step is still to be taken, ask them again.")
+"""What a new hand-over says of a yes that the chat still shows. Nobody knows whether the step was
+taken: the agent can have left that out, or its turn ended right after it."""
 
 THEIR_OWN = "The person has written this about how far you go. These are their own words to you:"
 ADDED = "The person added this when they handed the task over. It is their own word to you:"
@@ -860,14 +865,16 @@ class Autopilot:
             db.execute("UPDATE autopilot_turns SET seen = ? WHERE id = ?",
                        (given["seen"] or "", turn))
             yeses = self._yeses(db, row["task"])
-            [last] = db.execute("SELECT MAX(began) FROM autopilot_turns WHERE task = ? AND id < ?",
-                                (row["task"], turn)).fetchone()
+            last, yes = db.execute("SELECT MAX(began), MAX(yes) FROM autopilot_turns "
+                                   "WHERE task = ? AND id < ?", (row["task"], turn)).fetchone()
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
         parts = [BEFORE if asked is None else ANSWERED.format(turn=asked["id"])]
         if asked is not None:
             parts.append(_answer(asked, row))
         if last is not None and not row["session"]:     # Hermes has no such chat, or none any more
             parts.append(BEFORE_THIS.format(at=by.written(last, _TIME)))
+        if yes and asked is None:
+            parts.append(NO_MORE)
         parts += [THEIR_OWN, self.settings(job)["instructions"]]
         parts += [f"The task has the number {row['task']}, in the job {job}. {given['clock']}"]
         if asked is None and row["words"]:
@@ -909,8 +916,9 @@ class Autopilot:
 
     def _shown(self, job: str, row) -> dict:
         """A turn as the person is shown it: its number and that of its task, who asked what and
-        where, its chat by the `title` and the `session` that Hermes has for it, how it stands, and
-        what came of it, in the words of the agent."""
+        where, by which `way` it was handed over or answered, its chat by the `title` and the
+        `session` that Hermes has for it, how it stands, and what came of it, in the words of the
+        agent."""
         from jobos.server import asking      # which imports the plugin
 
         task = tasks._task(self.store.tasks._found(job, row["task"]))
@@ -927,7 +935,8 @@ class Autopilot:
         return {"turn": row["id"], "task": row["task"], "chat": row["chat"], "title": row["title"],
                 "session": row["session"], "from": task["author"], "where": task["title"],
                 "asks": task["text"], "state": row["state"], "how": row["how"], "says": says,
-                "asked_at": row["asked_at"], "began": row["began"], "over_at": row["over_at"],
+                "asked_at": row["asked_at"], "way": row["way"],
+                "began": row["began"], "over_at": row["over_at"],
                 "held": row["held"] if row["state"] == "waits" else "",
                 "until": row["held_until"], "words": row["words"],
                 "answers": row["answers"], "yes": bool(row["yes"]), "used": row["used_at"],
@@ -1086,11 +1095,12 @@ class Autopilot:
     @staticmethod
     def _yeses(db, task: int) -> list[sqlite3.Row]:
         """The yeses of the person for a task that no step has used, each with the `step` to which
-        it was said."""
+        it was said. One from before the last hand-over of the task is none any more."""
         return db.execute("SELECT u.id, u.asked_at, q.step FROM autopilot_turns u "
-                          "JOIN autopilot_turns q ON q.id = u.answers WHERE u.task = ? "
-                          "AND u.yes = 1 AND u.used_at IS NULL AND q.step != '' ORDER BY u.id",
-                          (task,)).fetchall()
+                          "JOIN autopilot_turns q ON q.id = u.answers WHERE u.task = ?1 "
+                          "AND u.yes = 1 AND u.used_at IS NULL AND q.step != '' AND u.id > (SELECT "
+                          "MAX(id) FROM autopilot_turns WHERE task = ?1 AND answers IS NULL) "
+                          "ORDER BY u.id", (task,)).fetchall()
 
 
 def _at_work(row, now: float) -> bool:
