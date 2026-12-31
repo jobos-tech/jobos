@@ -1024,6 +1024,13 @@ have one, would see nothing for as long as the screen stands still. An opening t
 again, and until one succeeds `jobos client status` says that the desktop has not allowed the share,
 and why.
 
+The holder gives the feeder a connection to PipeWire that every program of the person can open. The
+portal has a method for that too, `OpenPipeWireRemote`, and up to its version 1.22.0 it can stand
+still over it. The answer holds the lock of the share while PipeWire's library asks the portal
+itself what it may do in real time, and the portal's main loop waits for that lock as soon as any
+program leaves the bus. On Ubuntu 26.04 nobody got an answer from the portal for 75 seconds then,
+and the programs that ask it for something at their start did not open.
+
 The portal says that a share has ended and not why. A person who ends it at the desktop's sign wants
 the recording paused. GNOME also ends a share by itself, when the screen goes dark or is locked and
 when its resolution or its scale changes, and after that the recording is to go on. So when a share

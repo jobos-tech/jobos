@@ -1584,7 +1584,35 @@ class PortalSession(Desktop):
         with mock.patch.dict(sys.modules, {"gi": None}):
             self.assertIsNone(linux.glib_unix())
 
-    def test_every_feeder_gets_a_connection_of_its_own_to_the_same_stream(self):
+    def test_every_feeder_gets_a_connection_of_its_own_and_the_portal_is_asked_for_none(self):
+        """The portal can stand still over that question for minutes, and with it every program
+        that asks the portal for something. A socket of this test stands for PipeWire's."""
+        self.portal.session = "/session"
+        received = []
+
+        def two_feeders_connect():
+            for content in (b"one", b"two"):
+                ours, theirs = socket.socketpair()
+                with ours, theirs:
+                    self.server.accept.return_value = (ours, None)
+                    self.glib.io_add_watch.call_args.args[3]()
+                    fd, node = linux.receive_remote(theirs)
+                    with os.fdopen(fd, "rb") as connection:
+                        # As the one that the portal gives. PipeWire's library reads it so.
+                        self.assertFalse(os.get_blocking(connection.fileno()))
+                        with pipewire.accept()[0] as end:
+                            end.sendall(content)
+                        received.append((node, connection.read()))
+
+        self.loop.run.side_effect = two_feeders_connect
+        with socket.socket(socket.AF_UNIX) as pipewire:
+            pipewire.bind(str(self.root / "runtime" / "pipewire-0"))
+            pipewire.listen()
+            self.assertEqual(self.portal.serve(self.server, 46), "stop")
+        self.assertEqual(received, [(46, b"one"), (46, b"two")])
+        self.assertEqual(self.cast.OpenPipeWireRemote.call_count, 0)
+
+    def test_without_a_socket_of_pipewire_there_the_portal_gives_the_connection(self):
         # File descriptors really cross a socket here; there is no listener and no PipeWire.
         self.portal.session = "/session"
         received = []
@@ -1965,7 +1993,9 @@ class HolderProgram(unittest.TestCase):
             module = self.root / "bindings" / name
             module.parent.mkdir(parents=True, exist_ok=True)
             module.write_text(text)
-        env = recorder.helper_environment(dict(os.environ, **environment))
+        # No PipeWire of the computer that runs the tests is found there.
+        env = recorder.helper_environment(
+            {**os.environ, "XDG_RUNTIME_DIR": str(self.root), **environment})
         env["PYTHONPATH"] = os.pathsep.join([str(self.root / "bindings"), env["PYTHONPATH"]])
         started = subprocess.Popen(
             recorder.helper("linux", "hold", self.address, self.root / "portal-token",
@@ -2091,7 +2121,9 @@ class HolderLoop(unittest.TestCase):
         address = os.path.join(directory.name, "holder.sock")
         holder = subprocess.Popen(
             [self.python, "-B", "-c", HOLDER_LOOP, address, *arguments],
-            env=recorder.helper_environment(dict(os.environ)), stdin=subprocess.DEVNULL,
+            # No PipeWire of the computer that runs the tests is found there.
+            env=recorder.helper_environment(dict(os.environ, XDG_RUNTIME_DIR=directory.name)),
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         for cleanup in (holder.stderr.close, holder.stdout.close, holder.wait, holder.kill):
             self.addCleanup(cleanup)

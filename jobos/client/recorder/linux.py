@@ -1585,9 +1585,21 @@ class Portal:
                 str(started.get("restore_token", "")))
 
     def remote(self) -> int:
-        """A new PipeWire connection that sees the session's stream, as a file descriptor."""
-        return self.cast.OpenPipeWireRemote(
-            self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take()
+        """A new PipeWire connection that sees the session's stream, as a file descriptor.
+
+        It is one that every program of the person can open, and the stream is on it because the
+        recorder runs in no sandbox. The portal gives a connection too, and up to its version
+        1.22.0 it can stand still over that for minutes, where any program leaves the bus at that
+        moment. No program that asks the portal for something at its start opens until then. So the
+        portal is asked only where PipeWire's socket is not in its usual place."""
+        with socket.socket(socket.AF_UNIX) as own:
+            try:
+                own.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "pipewire-0"))
+            except OSError:
+                return self.cast.OpenPipeWireRemote(
+                    self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take()
+            own.setblocking(False)
+            return own.detach()
 
     def _ask_whether_dark(self, told) -> None:
         """Ask every witness whether the screen is dark now, and call `told` once with what
