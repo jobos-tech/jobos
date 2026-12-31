@@ -556,11 +556,11 @@ class Hearing:
                     self._cut_now()
                     cut = True
                 heard = self._hear(hurry)
+                self._tell_how_far()
                 if hurry and not self._waits_since(asked - BEHIND):
                     self._say({"now": asked})
                     asked = None
                 if not heard:
-                    self._tell_how_far()
                     stop.wait(LOOK)
         finally:
             over.set()

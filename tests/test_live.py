@@ -478,12 +478,35 @@ class WhatStandsAgainstIt(Case):
         of a longer time in between no more than the last half minute is."""
         self.look()
         self.hears(turn("Good morning.", 15, 5))
-        for apart, since in ((2, SINCE + 20), (live.BACK, None)):
-            self.follower.names = None
-            self.look()
-            self.follower.names = []
-            self.look(apart)
+        self.child.says(upto=SINCE + 20.5)
+        self.until(lambda: self.listener.upto(self.job))
+        for apart, since in ((2, SINCE + 20.5), (live.BACK, None)):
+            self.again(apart)
             self.assertEqual(self.child.task["since"], since or self.now - live.BACK)
+        self.assertEqual(self.texts(), ["Good morning."])
+
+    def again(self, apart):
+        """Somebody closes the chat, and opens it again so many seconds later."""
+        self.follower.names = None
+        self.look()
+        self.follower.names = []
+        self.look(apart)
+
+    def test_the_second_one_hears_what_the_first_one_had_left_out(self):
+        """A computer that falls behind hears the newest first. The second one goes on where
+        nothing was left out, and what the first one had heard after that comes from it anew."""
+        self.look()
+        self.hears(turn("At first.", 2), turn("Both speak.", 8, 3.5),
+                   turn("Yes.", 11, 4, side="me"), turn("Newest.", 17))
+        self.child.says(upto=SINCE + 12.0)
+        self.until(lambda: self.listener.upto(self.job))
+        self.again(2)
+        self.assertEqual(self.child.task["since"], SINCE + 8, "from the beginning of each turn")
+        self.assertEqual(self.texts(), ["At first."])
+        self.hears(turn("Both speak.", 8, 3.5), turn("Yes.", 11, 4, side="me"),
+                   turn("Left out.", 13), turn("Newest.", 17))
+        self.assertEqual(self.texts(), ["At first.", "Both speak.", "Yes.", "Left out.",
+                                        "Newest."])
 
     def test_one_that_cannot_be_started_says_so(self):
         with mock.patch.object(live, "start_child", side_effect=OSError(8, "no such program")):
@@ -507,11 +530,17 @@ class TheWords(Case):
     def test_they_come_in_the_order_of_time(self):
         self.hears(turn("Second.", 5), turn("First.", 1, side="me"), turn("Third.", 9))
         self.assertEqual(self.texts(), ["First.", "Second.", "Third."])
-        self.assertEqual(self.listener.upto(self.job), SINCE + 11)
-        self.child.says(upto=SINCE + 18.0)
-        self.until(lambda: self.listener.upto(self.job) == SINCE + 18)
         call = self.listener.now(self.job)
         self.assertEqual(self.follower.of("said")[1], ("said", call, "First."))
+
+    def test_up_to_when_they_go_is_what_the_process_says_of_it(self):
+        """A computer that falls behind hears the newest first, and what was said before that
+        still waits."""
+        self.hears(turn("Newest.", 40))
+        self.assertIsNone(self.listener.upto(self.job))
+        for upto in (12.0, 18.0):
+            self.child.says(upto=SINCE + upto)
+            self.until(lambda: self.listener.upto(self.job) == SINCE + upto)
 
     def test_they_are_in_no_record_and_in_no_log(self):
         with self.assertLogs("jobos", logging.DEBUG) as logged:

@@ -261,7 +261,8 @@ class Listener:
             return self._is_behind and self._child is not None and self.now(job) is not None
 
     def upto(self, job: str) -> float | None:
-        """Up to when that call was heard, None where nothing of it was."""
+        """Up to when all of that call was heard, None where nothing is known of that yet. Some of
+        `turns` can be from after it."""
         with self._told:
             return self._upto if self.last(job) else None
 
@@ -444,8 +445,12 @@ class Listener:
             self._lacks = lacks or memory.waits(HEARING, engines.NEED, free)
             return
         # Of a call that goes on for longer nobody waits for what was said long ago, and what was
-        # heard already is not heard again.
+        # heard up to `_upto` is not heard again. Of what was heard after that something had been
+        # left out, so it is heard anew, each turn from its beginning.
         since = max(call.since, self._store.clock() - BACK, self._upto or 0)
+        for turn in reversed(self._turns):
+            if turn["end"] > since:
+                since = min(since, turn["start"])
         task = {"ring": str(self.ring()), "since": since, "settings": self._settings,
                 "ffmpeg": transcribe.tools(self._settings)[0], "names": names}
         try:
@@ -464,6 +469,7 @@ class Listener:
         with self._told:
             self._child, self._lacks, self._caught_up = child, GETS_READY, 0.0
             self._is_behind = False
+            self._turns = [turn for turn in self._turns if turn["end"] <= since]
         threading.Thread(target=self._read, args=(child, call), name="jobos-live",
                          daemon=True).start()
         log.info("the call at this computer since %s is heard for %s", call.since, call.job)
@@ -524,7 +530,6 @@ class Listener:
                 return
             if turn is not None:
                 insort(self._turns, turn, key=lambda one: one["start"])
-                self._upto = max(self._upto or 0, turn["end"])
             elif "upto" in said:
                 self._upto = max(self._upto or 0, said["upto"])
             elif "passed" in said:

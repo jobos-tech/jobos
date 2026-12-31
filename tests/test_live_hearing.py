@@ -580,6 +580,27 @@ class TheProcess(unittest.TestCase):
             if "upto" in one and "text" in two:
                 self.assertLessEqual(one["upto"], two["start"] + 0.1, "it was said too early")
 
+    def test_how_far_it_is_is_said_after_each_piece(self):
+        """Half a minute of talk waits when the model is there, and the newest is heard first. Up
+        to a moment means that nothing from before it waits."""
+        self.recorder(beeps(*((at, at + 3.4) for at in range(0, 32, 4))), seconds=36)
+        ear = Words()
+        load = ear.load
+        ear.load = lambda: (load(), self.read_to(T0 + 35))
+        with mock.patch.object(live_hearing, "LONG", 8.0):
+            self.hear(ear)
+            self.waits_for(lambda said: any(one.get("upto", 0) > T0 + 34 for one in said))
+        said = [("text", one["start"] - T0) if "text" in one else ("upto", one["upto"] - T0)
+                for one in self.said if "text" in one or "upto" in one]
+        heard = [moment for what, moment in said if what == "text"]
+        self.assertGreater(len(heard), 3)
+        self.assertGreater(heard[0], heard[1], "the newest first")
+        self.assertEqual(said[1][0], "upto", "right after the first one")
+        for place, (what, moment) in enumerate(said):
+            for later, start in said[place:]:
+                if what == "upto" and later == "text":
+                    self.assertLessEqual(moment, start + 0.1, "it was said too early")
+
     def test_whoever_asks_now_gets_what_is_being_said(self):
         """The person presses while the other one still speaks, or just after it."""
         self.recorder(beeps((7, 10)), seconds=10)
@@ -623,10 +644,13 @@ class TheProcess(unittest.TestCase):
     def asked_before(self, moment):
         """While the model is loaded the sound is read, and somebody asks. The decoder holds the
         last moments back until more comes, so the file has two seconds more than `moment`."""
+        self.read_to(moment)
+        (self.work / live_hearing.NOW).write_text(str(moment))
+
+    def read_to(self, moment):
         until = time.monotonic() + 60
         while min(self.hearing._read.values()) < moment and time.monotonic() < until:
             time.sleep(0.05)
-        (self.work / live_hearing.NOW).write_text(str(moment))
 
     def test_sound_that_does_not_come_keeps_nobody_waiting(self):
         self.recorder(beeps((1, 3)), seconds=4)
