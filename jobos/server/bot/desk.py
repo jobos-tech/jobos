@@ -498,6 +498,15 @@ class Desk:
         return self._line.job
 
     @property
+    def store(self):
+        """The server's records."""
+        return self._line.store
+
+    def wake(self) -> None:
+        """Send at once what was put into the outbox beside `tell`."""
+        self._line.woken.set()
+
+    @property
     def since(self) -> float:
         """When the bot was connected. What happened before is not told."""
         bot = self._line.store.people.bot(self.job)

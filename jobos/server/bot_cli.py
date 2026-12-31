@@ -290,17 +290,11 @@ def _changed(store: Store, args: argparse.Namespace) -> int:
     had = store.people.person(args.job, one.number)
     now = store.people.give(args.job, "owner", one.number, args.role)
     if had and had.role == now.role:
-        print(f"{_named(one)} is {_a(now.role)} already.")
+        print(f"{_named(one)} is {people.AS[now.role]} already.")
         return 0
     menu.told_role(store, args.job, now)
-    print(f"{_named(one)} is {_a(now.role)} on the bot now, and is told so there.")
+    print(f"{_named(one)} is {people.AS[now.role]} on the bot now, and is told so there.")
     return 0
-
-
-def _a(role: str) -> str:
-    """A role in a sentence."""
-    return {"owner": "the owner", "admin": "an admin", "subscriber": "a subscriber",
-            "maintenance": "there for maintenance only"}[role]
 
 
 def _found(those: list, name: str):

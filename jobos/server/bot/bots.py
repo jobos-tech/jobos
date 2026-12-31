@@ -23,7 +23,7 @@ import time
 from typing import Callable, NamedTuple
 
 from jobos import paths
-from jobos.server.bot import computers, menu, people, settings
+from jobos.server.bot import computers, members, menu, people, settings
 from jobos.server.bot.desk import KINDS, PAUSES, PEOPLE, Desk, Line, attempted, raised
 from jobos.server.bot.feature import MENU, ROLES, Feature, Person, Press, Screen, named
 from jobos.server.bot.telegram import WAIT, Telegram, TelegramError
@@ -84,7 +84,7 @@ class Bots:
         self._address = address
         self._lock = threading.RLock()
         self._running: dict[str, _Running] = {}
-        self.add(menu.Home(), computers.Ping(), settings.Settings())
+        self.add(menu.Home(), computers.Ping(), members.People(), settings.Settings())
 
     def add(self, *features: Feature) -> None:
         """Take in parts of the bot, in the order of their buttons in the home menu."""
@@ -324,7 +324,9 @@ class Reception:
             return self._leave(message["chat"])
         who = self._who(message["from"])
         if who is None:
-            self.people.wrote(self.job, *people.sender(message["from"]))
+            number, name, at = people.sender(message["from"])
+            if self.people.wrote(self.job, number, name, at):
+                members.ask(Desk(self.line, members.NAME), number, name, at)
             return None
         text = message.get("text") or message.get("caption") or ""
         picture = _picture(message)

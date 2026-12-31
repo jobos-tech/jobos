@@ -8,7 +8,7 @@ from jobos.server.bot.feature import (MENU, ROLES, TITLES, Bold, Button, Feature
                                       Screen, in_rows)
 
 COMMANDS = {"menu": "home:", "start": "home:", "help": "home:help", "whoami": "home:me",
-            "status": "status:", "ping": "ping:", "settings": "settings:"}
+            "status": "status:", "ping": "ping:", "people": "people:", "settings": "settings:"}
 """What somebody can type in the place of a button, each with the data of that button. Every other
 word with a stroke in front opens the menu."""
 
@@ -23,7 +23,7 @@ MAY = {
 }
 """What each role is told of itself."""
 
-LAST = ("ping", "settings")
+LAST = ("ping", "people", "settings")
 """Those parts of the bot whose buttons come after all others in the menu, in this order."""
 
 

@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS bot_strangers (
 );
 """
 
+AS = {"owner": "the owner", "admin": "an admin", "subscriber": "a subscriber",
+      "maintenance": "there for maintenance only"}
+"""What somebody is, in a sentence."""
+
 KNOWN = 7 * 86400.0
 """For how many seconds it is kept that somebody without a role wrote to the bot. The owner and the
 admins are told of the same person once in that time."""
