@@ -36,7 +36,7 @@ BEFORE, WINDOW = 1800, 300
 """How many seconds before a meeting that is offered, and for how many from then on."""
 
 LISTED = 8
-"""How many meetings to come have a button."""
+"""How many meetings to come have a button, and how many that are prepared and in no calendar."""
 
 WAITS = 600.0
 """For how many seconds the bot waits for a title, for what a meeting is about and for a
@@ -149,6 +149,9 @@ class Preparation(Feature):
         rows = [(Button(f"{_when(by, one['start'], now)} {_short(one['title'])}"
                         f"{', prepared' if self._held(job, one) else ''}",
                         f"meeting:{_key(one)}"),) for one in coming]
+        # Those of which nobody has said when they begin are in no calendar.
+        rows += [(Button(f"{_short(one['title'])}, prepared", f"held:{one['note']}"),)
+                 for one in store.preparations.every(job) if one["start"] is None][:LISTED]
         return Screen(tuple(parts), (*rows, (Button("Another meeting", OTHER),
                                              Button("Join now", NOW)), (MENU,)))
 

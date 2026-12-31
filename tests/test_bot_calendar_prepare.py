@@ -83,6 +83,21 @@ class WhichMeeting(Case):
         self.assertEqual(self.opens().rows[:2], [[f"09:00 {'a' * 40} ..., prepared"],
                                                  ["Tue 10:30 Stock count, north"]])
 
+    def test_one_that_is_not_in_the_calendar_is_found_again(self):
+        """The text of a preparation goes from the chat with the next press under it."""
+        self.keeps()
+        [first, *_] = self.store.calendar.coming("acme", self.now)
+        self.agent.prepare("acme", first["title"], first["start"], "", "full")
+        for title in ("Call with Lee", *(f"{number} {'b' * 40}" for number in range(8))):
+            self.now += 1
+            self.agent.prepare("acme", title, None, "", "full")
+        shown = self.opens()
+        self.assertEqual(shown.rows[3:-2], [["Thu 19:00 New Year at the lake"]] + [
+            [f"{number} {'b' * 38} ..., prepared"] for number in range(7, -1, -1)])
+        self.press(READER, f"7 {'b' * 38} ..., prepared")
+        self.assertEqual(self.last(READER).text.split("\n")[0], f"7 {'b' * 40}")
+        self.assertEqual(self.last(READER).rows, [["Make it again"], ["Menu"]])
+
     def test_there_are_eight_at_the_most(self):
         self.keeps(said(*({**STAND_UP, "begin": f"{hour}:00", "end": f"{hour}:30"}
                           for hour in range(9, 19))))
