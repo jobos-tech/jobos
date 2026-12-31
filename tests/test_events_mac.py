@@ -260,7 +260,7 @@ STORIES = [
     story("a screen that stands still has its next picture as soon as none can show it",
           [browses(PAGE), (0.05, {"picture": 0.04}), shows(1.0, SECRET, PAGE),
            (1.05, {"picture": 1.04}), shows(1.3, PAGE)],
-          [[0.05, 0.04], [1.75, "single"]], 4.0, wants=False),
+          [[0.05, 0.04], [1.85, "single"]], 4.0, wants=False),
     story("one that the filter leaves out costs no picture when it is closed",
           [browses(PAGE), *stream(0.05, 1.95), shows(1.0, SECRET, PAGE), (1.22, WITHOUT_SECRET),
            shows(1.5, PAGE)], written(0.05, 0.95) + written(1.35, 1.95), 1.99),

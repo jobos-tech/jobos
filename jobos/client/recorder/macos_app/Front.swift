@@ -397,9 +397,14 @@ final class Looks {
 /// Whether a picture of a screen may be written.
 ///
 /// One rule decides it: a picture is written if the look that was made after it had arrived sees no
-/// window of the list, and if it was taken at least `goneSeconds` after the last look that did. The
-/// first half is for a window that comes. The second is for one that goes, because a picture that
-/// has waited for its turn can still show it.
+/// window of the list, and if it was taken at least `goneSeconds` after the first look that did not
+/// see it any more. The first half is for a window that comes. The second is for one that goes,
+/// because a picture that has waited for its turn can still show it.
+///
+/// **What the last look had is there until the next one that does not have it.** The window went at
+/// some moment between the two, and more than a second can lie there where this program gets no
+/// turn. That holds for the words of a title as well, for a window for which the film waits, and
+/// for a private one while the filter leaves it out.
 ///
 /// Neither half counts for a window whose application the filter leaves out, where the picture was
 /// taken since then. A tenth of a second is added to that: macOS confirms a new filter, and does
@@ -467,12 +472,15 @@ final class Judge {
     private var kept: [pid_t: Set<CGWindowID>] = [:], wanted: [pid_t: Set<CGWindowID>] = [:]
     // The windows that the last look saw of those that the filter is to leave out by themselves.
     private var privates: Set<CGWindowID> = []
-    private var last: [pid_t: Double] = [:] // when a look saw one of its application last
-    private var worded: [CGWindowID: Double] = [:]  // when words of the list were in a title last
+    // Until when each of these counts as there, and which of them the last look had: an application
+    // with a window that is left out by itself, a title with words of the list, a window of a
+    // browser for which the film waits, and one to be left out that a picture can show.
+    private var last: [pid_t: Double] = [:], hiding: Set<pid_t> = []
+    private var worded: [CGWindowID: Double] = [:], words: Set<CGWindowID> = []
+    private var waited: [Seen: Double] = [:], open: Set<Seen> = []
+    private var seen: [Seen: Double] = [:], there: Set<Seen> = []
     private var born: [CGWindowID: Double] = [:]    // when a look saw each window first
-    private var waited: [Seen: Double] = [:]        // when the film did last for one of a browser
-    private var seen: [Seen: Double] = [:]  // when a look saw a window last that a picture can show
-    private var shown = false               // whether the last look did
+    private var shown = false               // whether the last look saw one that a picture can show
     private var uncut = false               // whether that was one for the filter to leave out
     private var names: [String] = []        // the applications of the list that it saw at all
     private var error = "", failing: Double?        // why the windows cannot be told, since when
@@ -505,7 +513,7 @@ final class Judge {
         hasNone(of: seen, moment, seconds)
     }
 
-    /// Whether a picture of that moment shows none of these, each with when a look saw it last.
+    /// Whether a picture of that moment shows none of these, each with until when it was there.
     private func hasNone(of these: [Seen: Double], _ moment: Double, _ seconds: Double) -> Bool {
         these.allSatisfy { moment >= $0.value + seconds || isOut($0.key, moment) }
     }
@@ -721,7 +729,7 @@ final class Judge {
     private func matters(_ taken: Double) -> Bool {
         guard let list else { return true }
         return shown || !list.titles.isEmpty || ours.contains { !isCut($0, taken) }
-            || pictures && running.values.contains(where: list.knows)
+            || pictures && (!open.isEmpty || running.values.contains(where: list.knows))
     }
 
     /// Whether the filter has left the process out of a picture that was taken at that moment.
@@ -753,16 +761,23 @@ final class Judge {
             error = windows == nil && matters(taken) ? "macOS gives no list of the windows" : ""
         }
         (names, shown, uncut) = ([], false, false)
+        let had = (open: open, there: there)
+        open = []
+        there = []
         if let windows, let list {
             born = Dictionary(windows.map { ($0.number, born[$0.number] ?? now) }) { one, _ in one }
-            for one in windows where list.catches(one) { worded[one.number] = now }
+            let caught = Set(windows.filter { list.catches($0) }.map(\.number))
+            for number in caught.union(words) { worded[number] = now }
+            words = caught
             worded = worded.filter {
                 !list.titles.isEmpty && now - $0.value < Judge.titleSeconds
             }
             let hidden = windows.filter { !list.has($0.app) && isNamed($0, now) }
             privates = Set(hidden.map(\.number))
             let these = Set(hidden.map(\.app))
-            for one in windows where these.contains(one.app) { last[one.process] = now }
+            let processes = Set(windows.filter { these.contains($0.app) }.map(\.process))
+            for process in processes.union(hiding) { last[process] = now }
+            hiding = processes
             wanted = apart(windows, now)
             for (place, one) in windows.enumerated()
             where isNamed(one, now) && canBeSeen(place, windows, screen) {
@@ -773,23 +788,32 @@ final class Judge {
                 if !names.contains(name) { names.append(name) }
                 if isOut(one, taken) { continue }
                 if !isWhole && now - (born[one.number] ?? now) < Judge.holdSeconds {
-                    waited[Seen(one)] = now
+                    open.insert(Seen(one))
                     continue
                 }
                 shown = true
-                // The words were in its title last at `worded`, and two seconds are all it gets.
-                seen[Seen(one)] = list.names(one) ? now
-                    : (worded[one.number] ?? now) + Judge.titleSeconds - Judge.goneSeconds
+                // The words were in its title until `worded`, and two seconds are all it gets.
+                if list.names(one) {
+                    there.insert(Seen(one))
+                } else {
+                    seen[Seen(one)] = (worded[one.number] ?? now)
+                        + Judge.titleSeconds - Judge.goneSeconds
+                }
                 if isWhole && cut[one.process] == nil { uncut = true }
             }
             for one in windows {
                 if waits(one, now) {
                     if one.box.within(screen).isEmpty || isOut(one, taken) { continue }
-                    waited[Seen(one)] = now
+                    open.insert(Seen(one))
                 } else if !isNamed(one, now) { waited[Seen(one)] = nil }   // it is an ordinary one
             }
         }
-        if !error.isEmpty { seen[Judge.unknown] = now }
+        if !error.isEmpty { there.insert(Judge.unknown) }
+        // What the last look had is there until this one, unless it says now that it is ordinary.
+        for one in had.there { seen[one] = max(seen[one] ?? now, now) }
+        for one in there { seen[one] = now }
+        for one in had.open where waited[one] != nil { waited[one] = now }
+        for one in open { waited[one] = now }
         // What was seen a minute ago is in no picture any more. When that was last is told on.
         let newest = seen.values.max()
         seen = seen.filter { now - $0.value < 60 || $0.value == newest }
@@ -1133,8 +1157,9 @@ func screens(_ one: [String: Any]) -> [Box]? {
 /// the filter leaves out. Or it has a `picture`, which arrives then and was taken at the moment
 /// that it names. `single` is how long macOS takes for a single picture from then on, a twentieth
 /// of a second without that word, and null where it gives none. The judge has its ten beats a
-/// second. A window can have its `number`, and `keeps` has for each browser among `cut` the numbers
-/// of those that the filter lets through. `until` is the story's end. Then `wants` says whether
+/// second, but none for so many seconds from then on as `rests` says: the program gets no turn. A
+/// window can have its `number`, and `keeps` has for each browser among `cut` the numbers of those
+/// that the filter lets through. `until` is the story's end. Then `wants` says whether
 /// another filter is needed, and `cut` how many processes that run the one in force leaves out. A
 /// story that names a directory as `log` has the log of the windows written there. It begins at
 /// 10:15 on 14 March 2026 in UTC. A window is of the process of its application, or of that of the
@@ -1250,6 +1275,9 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                 }
             }
             if let single = step["single"] { takes = single as? Double }
+            if let rests = step["rests"] as? Double {
+                beats = max(beats, Int(((now + rests) * 10).rounded(.up)))
+            }
             if let taken = step["picture"] as? Double { made[of ?? 0].arrived(taken, taken) }
         } else if picture == now {
             singles.removeFirst().here()

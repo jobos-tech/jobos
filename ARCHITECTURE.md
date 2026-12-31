@@ -1423,14 +1423,16 @@ be taken away while the recorder runs.
 A filter can still come too late, and it knows no titles. So the helper judges each picture before
 it writes it (`Judge` in `Front.swift`). A picture is written if a look at the windows that is made
 after its arrival finds none that is to be left out, and if it was taken half a second or more after
-the last look that found one. That time is the one that macOS writes on the picture: one that has
-waited behind a slow encoder can show a window that has gone since. The same half second counts for
-a new window of a browser that was closed before it was known, and there no plain picture takes the
-place of the missing ones. A window whose application the filter leaves out does not count, from a
-tenth of a second after macOS has confirmed the filter. A plain gray picture stands in the place of
-all others that are held back. A window that is covered by another one counts as one that can be
-seen. macOS says nothing that tells a window through which a person can read what lies behind it
-from any other.
+the first look that found none any more. Its time is the one that macOS writes on the picture: one
+that has waited behind a slow encoder can show a window that has gone since. No picture from between
+two looks is written where the first of them found a window and the second does not, because nobody
+knows when it went, and a program that gets no turn can leave a second between them. The same half
+second counts for a new window of a browser that was closed before it was known, and there no plain
+picture takes the place of the missing ones. A window whose application the filter leaves out does
+not count, from a tenth of a second after macOS has confirmed the filter. A plain gray picture
+stands in the place of all others that are held back. A window that is covered by another one counts
+as one that can be seen. macOS says nothing that tells a window through which a person can read what
+lies behind it from any other.
 
 With several screens each stream has a filter, a judge and a film of its own, so only a screen is
 gray on which something is to be left out that the filter still lets through. The looks at the
