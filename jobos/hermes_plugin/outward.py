@@ -70,18 +70,24 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 SENDERS = frozenset(("mail", "mailx", "msmtp", "mutt", "neomutt", "s-nail", "sendmail", "ssmtp",
                      "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "hermes_cli", "jobos",
+                     "ftp", "plink", "pscp", "psftp", "winrs", "winscp",
                      "send-mailmessage", "enter-pssession", "etsn", "new-pssession", "nsn",
                      "connect-pssession", "cnsn", "new-cimsession", "ncms"))
 """Programs that reach somebody or another computer however they are called. `hermes`, whose module
 is `hermes_cli`, sends to messengers and begins chats that belong to no turn, and with `jobos` an
-agent could say yes in the person's place. The last ones are PowerShell's own, for a letter and for
-a session on another computer, with their short names."""
+agent could say yes in the person's place. In the fourth line stand those that Windows has for ssh
+and its like, and then PowerShell's own, for a letter and for a session on another computer, with
+their short names."""
 
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
 
-PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload"}
+PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload",
+             "choco": "push", "dotnet": "push", "nuget": "push"}
 """Programs that publish with one of their words."""
+
+COPIES = frozenset("copy copy-item cp cpi mi move move-item mv robocopy xcopy".split())
+"""Programs that copy or move files, those of cmd and of PowerShell among them."""
 
 _CODE_HOST = (
     "help|search|status|version|(?:gist|repo) clone|(?:alias|auth|cache|ci|config|extension|gist|"
@@ -144,9 +150,10 @@ that stand before that program or its words, and those that take a word of their
 
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
           "command": "", "call": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
-          "stdbuf": "ioe", "xargs": "InPLdEsa"}
+          "stdbuf": "ioe", "xargs": "InPLdEsa",
+          "wsl": "du --cd --distribution --shell-type --user"}
 """Programs that start the one that is named behind them, each with those of its options that take
-the next word."""
+the next word: their letters, and then the long ones."""
 
 SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh"))
 POWERSHELLS = frozenset(("powershell", "pwsh"))
@@ -173,6 +180,9 @@ _TYPED = re.compile(r"\s*(?:\$[\w:.]+\s*=|\[[A-Za-z]|\(?[A-Z][a-z]+-[A-Z])")
 """How a line begins that PowerShell can read and bash cannot."""
 _TABLE = re.compile(r"@\w")
 _WRITES = re.compile(r"mailto:", re.IGNORECASE)
+_SHARE = re.compile(r"(?:\\\\|//)(?!(?:localhost|127\.0\.0\.1|wsl\.localhost|\?)[\\/])"
+                    r"[\w.-]{2,}[\\/]", re.IGNORECASE)
+"""A path on another computer as Windows writes it, and not one of the names for this one."""
 _LINE = re.compile(r"""\"([^\"]*)\"|'([^']*)'|([^\s,'\"()]+)""")
 
 _PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
@@ -361,6 +371,8 @@ def _sender(words: list[str], own: Callable[[], int],
                 or sets is not None and name.startswith(("publish-", "send-"))
                 or name == "start-bitstransfer"
                 and (_parameter(given, "transfertype") or "").lower().startswith("u")
+                or name == "bitsadmin" and "/upload" in map(str.lower, words)
+                or name in COPIES and _to_a_share(name, given)
                 or name in THERE and (_parameter(given, *COMPUTER) is not None
                                       or "".join(given[:1])[:1].isalnum() and not THERE[name]))
         return shown if gone else ""
@@ -472,12 +484,14 @@ def _module(words: list[str]) -> list[str]:
     return []
 
 
-def _behind(letters: str, words: list[str]) -> list[str]:
-    """The words behind the options of a program. An option that ends with one of `letters` takes
-    the next word."""
+def _behind(options: str, words: list[str]) -> list[str]:
+    """The words behind the options of a program. Of its `options` those take the next word that end
+    with one of the letters in front, and the long ones behind these."""
+    letters, *long = options.split(" ")
     at = 0
     while at < len(words) and words[at].startswith("-"):
-        at += 2 if not words[at].startswith("--") and words[at][-1] in letters else 1
+        takes = words[at] in long or words[at][:2] != "--" and words[at][-1] in letters
+        at += 1 + takes
     return words[at:]
 
 
@@ -509,6 +523,17 @@ def _only_reads(name: str, words: list[str]) -> bool:
 def _names_a_host(word: str) -> bool:
     """Whether one side of rsync is on another computer: `shop:returns/`, and not `./12:30/`."""
     return ":" in word.partition("/")[0] and not word.startswith("-") and not _HERE.match(word)
+
+
+def _to_a_share(name: str, words: list[str]) -> bool:
+    """Whether a copy goes to a share of another computer. Whoever fetches something from one only
+    reads. The target stands last, but robocopy has the names of files behind it."""
+    target = _parameter(words, "destination", least=3)
+    if target is None:
+        named = [word for word in words
+                 if word[:1] != "-" and not re.fullmatch(r"//?\w+(?::.*)?", word)]
+        target = "".join(named[1:2] if name == "robocopy" else named[1:][-1:])
+    return _SHARE.match(target) is not None
 
 
 def _uploads(name: str, words: list[str]) -> bool:
