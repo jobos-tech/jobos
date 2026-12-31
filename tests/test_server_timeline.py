@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
+from jobos.client.recorder import front, shared
 from jobos.server import retention, timeline
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive, ffmpeg_input
@@ -406,15 +407,18 @@ class NamedClients(TimelineCase):
 
 @needs_ffmpeg
 class Frames(TimelineCase):
-    def video(self, client, start, seconds=4, source="testsrc", ended=None):
+    def video(self, client, start, seconds=4, source="testsrc", ended=None, hole=None):
         """An archived video segment of `seconds`, 320 by 240, made here. `ended` is the end
-        that its client reported, if it reported one."""
+        that its client reported, if it reported one. Between the two seconds `hole` it has no
+        picture."""
         name = self.index(client, "v", start, ended=ended)
         path = self.archive.path("acme", client.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
-                        f"{source}=size=320x240:rate=5", "-t", str(seconds), "-c:v", "libx264",
-                        "-preset", "ultrafast", "-g", "5", str(path)], check=True)
+                        f"{source}=size=320x240:rate=5", "-t", str(seconds),
+                        *(("-vf", "select='lte(t,{})+gte(t,{})'".format(*hole)) if hole else ()),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-g", "5", str(path)],
+                       check=True)
         return path
 
     def frame(self, at, **more):
@@ -482,6 +486,29 @@ class Frames(TimelineCase):
         self.video(self.one, T0 + 3000, source="smptebars")
         self.assertEqual(self.frame(T0 + 3000 - timeline.LATE_SECONDS), self.frame(T0 + 3000))
         self.refused("no_picture", T0 + 3000 - timeline.LATE_SECONDS - 1)
+
+    def test_in_a_hole_of_a_film_there_is_no_picture_of_the_moment(self):
+        """A computer that is fully at work can leave its recorder without a turn for a minute. The
+        first picture behind that shows another moment than the one that is asked for."""
+        self.video(self.one, T0, seconds=70, ended=T0 + 70, hole=(10, 60))
+        before, behind = self.frame(T0 + 10), self.frame(T0 + 60)
+        self.assertNotEqual(before, behind)
+        for at in (T0 + 11, T0 + 10.001, T0 + 30, T0 + 55, T0 + 55.0):
+            self.assertEqual(str(self.refused("no_picture", at)),
+                             "nothing was recorded for this job at that moment", at - T0)
+        # A picture that comes a little later than the others is no sign of a hole.
+        for at in (T0 + 55.001, T0 + 56, T0 + 59.999):
+            self.assertEqual(self.frame(at), behind, at - T0)
+        for at in (T0 + 70, T0 + 71):
+            self.assertIn("stopped", str(self.refused("no_picture", at)), "that is its end")
+
+    def test_a_recorder_that_has_its_turns_makes_no_such_hole(self):
+        """While nothing changes it writes the last picture again after a second. A program that
+        fails to read the screen is started again after two, and has a second to show something. The
+        pictures wait for a second for each new window of a browser, and two can come in a row."""
+        for longest in (3 * shared.REPEAT_SECONDS,
+                        shared.REPEAT_SECONDS + 2 * front.HOLD_SECONDS):
+            self.assertLess(longest, timeline.BEHIND_SECONDS - 1)
 
     def test_the_later_of_two_recordings_in_a_period_covers_its_own_moments(self):
         self.video(self.one, T0, source="testsrc")

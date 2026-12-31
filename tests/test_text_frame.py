@@ -225,7 +225,7 @@ class OfOneComputer(Recorded):
         self.file(self.laptop, ring.segment_name(ring.VIDEO, EARLIER)).write_bytes(b"damaged")
         self.assertEqual(self.frame(f"{EARLIER + 10}.026"), self.cut(self.laptop, LATER, 2.026))
         self.file(self.laptop, ring.segment_name(ring.VIDEO, LATER)).write_bytes(b"damaged")
-        self.assertEqual(self.frame(f"{EARLIER + 10}.026"), STOPPED)
+        self.assertEqual(self.frame(f"{EARLIER + 10}.026"), NOTHING, "the later one had gone on")
 
 
 class NoLongerKept(Recorded):

@@ -23,6 +23,13 @@ from jobos.server.store import UNREADABLE, Client, Store
 FRAME_SECONDS = 30
 """How long cutting one picture may take before it is given up."""
 
+BEHIND_SECONDS = 5
+"""How many seconds after the moment that is asked for its picture may have been taken, within one
+film. A recorder writes a picture every second, the last one again while nothing changes. It pauses
+for up to three while the program that reads the screen has to be started again, or while a browser
+has yet to say what its new windows are. A longer pause is a hole in the film, as where the computer
+was too busy to give the recorder a turn, and the first picture behind it shows another moment."""
+
 LATE_SECONDS = ring.LATE_SECONDS
 """A writer opens the file of a new period a few seconds after the period began: it waits for
 the next key frame, and what it writes has been on its way for a moment. With a key frame
@@ -509,7 +516,8 @@ def frame(store: Store, archive: Archive, job: str, at: float,
     for and which errors it answers with). Where the files of one pairing of the computer
     follow those of another there, it can be of either. A file that the server has deleted,
     because video is kept for a limited time, is answered with the error `not_kept`, and so
-    is a moment of a stretch that a person had deleted (`absent`).
+    is a moment of a stretch that a person had deleted (`absent`). A moment in a hole of a
+    film (`BEHIND_SECONDS`) is one at which nothing was recorded.
 
     An `int` asks for a second, and a `float` for an exact moment, to the thousandth of a
     second. One that ends in `.0` is exact as well, because the pictures that are read mostly
@@ -517,6 +525,7 @@ def frame(store: Store, archive: Archive, job: str, at: float,
     moment (`screen_text`), the answer is that very picture, or `not_kept` where the server has
     deleted its file.
     """
+    said = "the recording had stopped by that moment"
     for segment in _files(store, job, at, clients):
         if segment["pruned_at"] is not None:
             raise TimelineError("not_kept", "the picture of that time is no longer kept; "
@@ -526,7 +535,10 @@ def frame(store: Store, archive: Archive, job: str, at: float,
         picture = cut_frame(path, at - segment["start"], width, ffmpeg)
         if picture:
             return picture
-    raise absent(store, job, math.floor(at), clients, "the recording had stopped by that moment")
+        if segment["start"] <= at < (segment["ended"] or 0):
+            # It went on after the moment, so it had not stopped.
+            said = "nothing was recorded for this job at that moment"
+    raise absent(store, job, math.floor(at), clients, said)
 
 
 def left_out(store: Store, job: str, at: float,
@@ -573,12 +585,16 @@ def newest_picture(path: Path, ffmpeg: str) -> float | None:
 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
     """One picture from an archived video file: the first at or after `offset` seconds in,
-    the file's first for an offset before its start. Empty when the file ends earlier, and
-    when it is not the recording that a segment is (`archive.ffmpeg_input`)."""
+    the file's first for an offset before its start. Empty when there is none within
+    `BEHIND_SECONDS`, as where the file ends earlier, and when it is not the recording that
+    a segment is (`archive.ffmpeg_input`)."""
     # Looked up for every picture: an ffmpeg that was installed while the server ran is found.
+    # `trim` counts from the offset. `-t` in front of the input would count from the first picture
+    # that comes, however far behind that is.
     command = [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin",
                "-ss", f"{max(0.0, offset):.3f}", *ffmpeg_input(path), "-frames:v", "1",
-               "-vf", "scale=" + (f"{int(width)}:-2:" if width else "") + JPEG_COLORS,
+               "-vf", f"trim=end={BEHIND_SECONDS},scale=" + (f"{int(width)}:-2:" if width else "")
+                      + JPEG_COLORS,
                "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
     try:
         done = subprocess.run(command, capture_output=True, timeout=FRAME_SECONDS,
