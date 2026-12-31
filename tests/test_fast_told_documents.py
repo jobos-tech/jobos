@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from jobos import hermes, hermes_plugin, hermes_records
-from jobos.hermes_plugin import following
+from jobos.hermes_plugin import evening, following, replies, saved, tools
 from jobos.server import records
 
 TOP = Path(__file__).parents[1]
@@ -65,6 +65,24 @@ class Documents(unittest.TestCase):
         self.assertLessEqual({"records", "deliver"}, set(hermes_plugin.SETTINGS))
         self.assertIn("`origin` Hermes would then choose a chat by itself", self.told)
         self.assertFalse(hermes_records.held_against("inbox", {})[0])
+
+    def test_what_hermes_saves_of_a_run_and_when_it_goes(self):
+        self.assertEqual((following.KEPT, saved.AT_WORK_SECONDS, tools.ASK_AGAIN_SECONDS),
+                         (5, 3600, 60))
+        where, stays = saved.WHERE.as_posix(), section("docs/privacy.md", "## Deleting a stretch")
+        self.says(self.told, f"`{where}/ID/TIME.md`",
+                  "removes the finished ones but for the newest five.",
+                  f"`{saved.Saved.THREAD}`, asks the server for the job's deletions once a minute",
+                  "before a deletion was done or up to an hour after that")
+        self.says(self.guide, f"under `{where}` in the agent's home. JobOS leaves the last five of "
+                              "these jobs in Hermes's list.")
+        self.says(stays, "within two minutes after the deletion")
+        for name, said in ((following.NAMED, '--source cron --title "Meeting of"'),
+                           (evening.NAME, "With `jobos-evening` in the place of `Meeting of`"),
+                           (replies.NAMED, "with `jobos-reply` those of the looks")):
+            with self.subTest(name=name):
+                self.assertIn(said, stays)
+                self.assertTrue(name.startswith(re.findall(r'["`](Meeting of|jobos-\w+)', said)[0]))
 
     def test_the_time_is_told_as_minutes_after_the_end(self):
         """How long a silence has to be is the server's to say, and it changes."""

@@ -233,10 +233,10 @@ GNOME, and your other extensions stay as they are. The rule of [KDE Plasma](setu
 for notifications is on again where JobOS has switched it off. macOS remembers whether JobOS may
 give notifications, and does not ask again when you install JobOS anew. The plugin leaves each
 Hermes agent that JobOS was installed for, with the pictures of your screen that the agent looked
-at. The entries that `jobos connect` made leave the settings of the AI agents. The logs and the
-working files go, and so does an ffmpeg that JobOS has fetched itself. At last uv removes the tool.
-On Windows that is left to you, with the line to run, because Windows removes no program that is
-running.
+at, and with what Hermes had saved of the answers of the runs that wrote by themselves. The entries
+that `jobos connect` made leave the settings of the AI agents. The logs and the working files go,
+and so does an ffmpeg that JobOS has fetched itself. At last uv removes the tool. On Windows that is
+left to you, with the line to run, because Windows removes no program that is running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that
@@ -286,7 +286,9 @@ can meet:
   the plan says so. One that has the plugin and is not on JobOS's list is named, with the line that
   takes JobOS out of it. Hermes Agent 1.1.2 keeps a note that the plugin is off, and older copies of
   its own settings in `~/.hermes/backups/config`, in which the job's name and the server's address
-  still stand. Where a gateway of Hermes runs, the command gives the line that starts it anew. Type
+  still stand. It also keeps the chats of its agents, with the transcripts that they read: [what a
+  deletion does not reach](privacy.md#deleting-a-stretch) names the command that deletes those of
+  the records. Where a gateway of Hermes runs, the command gives the line that starts it anew. Type
   that line in a terminal that can stay open: where no service runs the gateway, it runs there from
   then on. JobOS ends no gateway, also none that it had started for the records, because a messenger
   can hang on it. The command names what ends it and its start at login.

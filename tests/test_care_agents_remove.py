@@ -25,6 +25,7 @@ file `active_profile`, which `hermes profile use` writes. An agent's settings ar
 """
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -136,6 +137,7 @@ elif words[:2] == ["cron", "remove"]:
         end(f"Failed to remove job: Job name '{words[2]}' is ambiguous - matches {len(found)} "
             f"jobs: {', '.join(found)}. Use the job ID instead.", sys.stdout)
     write("cron.json", [job for job in jobs if job["id"] not in found])
+    shutil.rmtree(home / "cron" / "output" / found[0], ignore_errors=True)
     print(f"Removed job: {words[2]} ({words[2]})")
 else:
     print(f"hermes: unknown command {words}", file=sys.stderr)

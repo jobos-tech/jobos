@@ -20,8 +20,8 @@ from __future__ import annotations
 import json
 import logging
 
-from . import (evening, following, memory, outcomes, outward, readers, replies, schemas, section,
-               statements, tasks, tools, usage, weeks, words, work)
+from . import (evening, following, memory, outcomes, outward, readers, replies, saved, schemas,
+               section, statements, tasks, tools, usage, weeks, words, work)
 
 log = logging.getLogger(__name__)
 
@@ -145,6 +145,7 @@ def register(ctx) -> None:
     evening.arrange(ctx)
     following.arrange(ctx, settings)
     following.arrange(ctx, settings, replies.Replies)
+    following.arrange(ctx, settings, saved.Saved)
 
     # Last, and each guarded by itself: a Hermes that takes no hook has all of the above.
     try:

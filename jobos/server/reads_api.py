@@ -192,7 +192,7 @@ GIVES = {
 SILENT = {
     "brief": "the person writes it for the agent, and it stands at the beginning of every chat",
     "clock": "the tools write their times by it",
-    "deletions": "the tools remove the pictures that show what was deleted",
+    "deletions": "the plugin removes the pictures and the answers that can hold what was deleted",
     "downloads": "a person has a stretch saved as files, on the page or by a command",
     "segments": "the tool for a picture looks here for the newest recording, and hands on none",
     "text": "how far the screens are read, in numbers",

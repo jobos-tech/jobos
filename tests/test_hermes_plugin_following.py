@@ -135,7 +135,7 @@ class Answers:
 
     def __init__(self, *answers):
         self.answers, self.absent, self.clock = list(answers), None, json.dumps(CLOCK).encode()
-        self.settings, self.asked = [], []
+        self.settings, self.asked, self.deleted = [], [], []
 
     def __call__(self, settings):
         self.settings.append(settings)
@@ -155,7 +155,8 @@ class Answers:
     def about_job(self, what):
         if isinstance(self.clock, Exception):
             raise self.clock
-        return {"clock": self.clock}[what]
+        return {"clock": self.clock,
+                "deletions": json.dumps({"deletions": self.deleted}).encode()}[what]
 
 
 ASKED = ("records/next", {})
@@ -596,6 +597,38 @@ class TurnedOff(Agent):
                 self.once()
         self.hermes.cron.file.unlink()
         self.assertEqual(following.waiting(self.home), [])
+
+
+class Finished(Agent):
+    """Hermes keeps a job for seven days after its run, and what the run answered for good."""
+
+    def setUp(self):
+        super().setUp()
+        self.hermes.cron.store(
+            *(self.over(f"n{day}", day) for day in range(8, 0, -1)),
+            self.over("in-work", 1, run_claim=TurnedOff.CLAIM),
+            self.over("paused", 1, state="paused"), self.over("look", 1, skills=["jobos:reply"]))
+
+    def over(self, job, day, **more):
+        return job_of(job, state="completed", created_at=f"2026-03-{day:02}T12:00:00+00:00") | more
+
+    def test_with_the_next_job_all_but_the_last_five_go(self):
+        self.assertEqual([job["id"] for job in following.finished(self.home)],
+                         [f"n{day}" for day in range(1, 9)])
+        self.once()
+        self.assertEqual(len(self.waiting()), 11, "nothing was due")
+        self.server.answers = [DUE, NOTHING]
+        self.assertEqual(self.once(), following.EVERY_SECONDS)
+        self.assertEqual(self.waiting()[:-1], ["n8", "n7", "n6", "n5", "n4", "in-work", "paused",
+                                               "look"])
+        self.assertEqual(len(self.created()), 1)
+
+    def test_what_cannot_be_removed_costs_no_record(self):
+        self.hermes.cron.raises = {"remove": OSError("the disk is full")}
+        self.server.answers = [DUE, NOTHING]
+        self.once("could not remove its finished jobs for the records of meetings .OSError: the ")
+        self.assertEqual(len(self.created()), 1)
+        self.assertNotIn(BACK, self.server.asked)
 
 
 class WhatFails(Agent):

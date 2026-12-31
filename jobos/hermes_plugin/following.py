@@ -85,9 +85,20 @@ that the run needs. It asks no model then."""
 NO_ACCOUNT = "provider credential missing"
 """What stands in the error of such a run where no account is signed in for the agent."""
 
+OVER = ("completed", "error")
+"""What Hermes notes as the state of a job that does not run again."""
+
+KEPT = 5
+"""How many of its finished jobs of a kind the plugin leaves in the list of the person's jobs.
+Hermes keeps one for seven days, and there can be twenty in a day. What their runs answered goes
+with them, which Hermes would keep for good."""
+
 FRESH_SECONDS = 200
 """How old the sign of a scheduler can be. Hermes writes it once a minute, and `hermes cron status`
 takes one of this age for a scheduler that runs."""
+
+NAMED, SO_FAR = "Meeting of {first} to {last}", ", so far"
+"""The name of a job, and what follows it while the meeting may still be going on."""
 
 ASKED = "Write the record of the meeting {id}, {first} to {last}, as the skill above says."
 GOES_ON = "It may still be going on."
@@ -158,6 +169,25 @@ def made(home: Path, skills: tuple[str, ...] = SKILLS) -> list[dict]:
             if job.get("owner_plugin") == "jobos" and job.get("skills") == list(skills)]
 
 
+def finished(home: Path, skills: tuple[str, ...] = SKILLS) -> list[dict]:
+    """Those of them that are over, the oldest first. One that the person has paused is not over,
+    and neither is one that a run has claimed."""
+    over = [job for job in made(home, skills)
+            if job.get("id") and job.get("state") in OVER and not is_at_work(job)]
+    return sorted(over, key=lambda job: str(job.get("created_at")))
+
+
+def is_at_work(job: dict) -> bool:
+    """Whether a run is at work on a job that runs once. Hermes's file tells it by its claims, which
+    go with the end of the run, and by the count of the runs that began. Where it does not say, one
+    can be."""
+    if job.get("run_claim") or job.get("fire_claim"):
+        return True
+    counted = job.get("repeat")
+    return not (job.get("state") in OVER or job.get("last_run_at")
+                or isinstance(counted, dict) and counted.get("completed") == 0)
+
+
 def waiting(home: Path, skills: tuple[str, ...] = SKILLS) -> list[str]:
     """The identifiers of the jobs that this plugin made with these skills, by default for the
     record of a meeting, and that have not begun, in the agent with this home.
@@ -169,7 +199,7 @@ def waiting(home: Path, skills: tuple[str, ...] = SKILLS) -> list[str]:
     try:
         return [job["id"] for job in made(home, skills)
                 if job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
-                and not job.get("run_claim") and not job.get("fire_claim")]
+                and not is_at_work(job)]
     except (LookupError, TypeError):
         return []
 
@@ -257,8 +287,7 @@ def words_for(answer: dict, clock) -> tuple[str, str]:
     if again is not None:
         said.append(EARLIER.format(again=clock.written(tools.minute(again), "%H:%M")))
     said.append(LAST_TRY.format(first=first, last=last) if answer.get("last_try") else ANOTHER_TRY)
-    return (f"Meeting of {first} to {last}" + (", so far" if so_far else ""),
-            " ".join(said))
+    return NAMED.format(first=first, last=last) + (SO_FAR if so_far else ""), " ".join(said)
 
 
 def _failed(do: str, error: Exception) -> str:
@@ -278,8 +307,9 @@ def arrange(ctx, settings: Callable[[], dict], kind: type[Looks] | None = None) 
     there which agent's home it works for."""
     kind = kind or Looks
     try:
-        ctx.register_skill(kind.SKILL,
-                           Path(__file__).parent / "skills" / kind.SKILL / "SKILL.md")
+        if kind.SKILL:
+            ctx.register_skill(kind.SKILL,
+                               Path(__file__).parent / "skills" / kind.SKILL / "SKILL.md")
     except Exception as error:
         log.warning("%s", _failed(f"register the skill jobos:{kind.SKILL}", error))
         return
@@ -316,6 +346,8 @@ class Looks:
     """The looks of one thread, one after the other."""
 
     THREAD, SKILL, SKILLS = NAME, SKILL, SKILLS
+    """The name of the thread, the skill that is registered with it, if any, and those of a job."""
+
     DUE = "the meetings whose record is due"
     """What the thread asks for, as a warning says it."""
 
@@ -351,8 +383,13 @@ class Looks:
             answer = json.loads(server.to_job("records/next", {}))
             meeting = answer["meeting"]
             self.warned.clear()
-            return EVERY_SECONDS if meeting is None or self._made(server, answer, to) \
-                else AGAIN_SECONDS
+            if meeting is None:
+                return EVERY_SECONDS
+            if not self._made(server, answer, to):
+                return AGAIN_SECONDS
+            doing = "remove its finished jobs for the records of meetings"
+            self._tidy()
+            return EVERY_SECONDS
         except Exception as error:
             return self._after(doing, error)
 
@@ -413,6 +450,16 @@ class Looks:
                 with contextlib.suppress(LookupError):      # it began, or somebody has removed it
                     self.cron.remove(job)
             self.is_clear = True
+
+    def _tidy(self) -> None:
+        """Remove its own finished jobs but for the newest."""
+        for job in finished(HOME, self.SKILLS)[:-KEPT]:
+            self._remove(job)
+
+    def _remove(self, job: dict) -> None:
+        """Remove a job, with what Hermes has saved of the answers of its runs."""
+        with contextlib.suppress(LookupError):      # somebody has removed it meanwhile
+            self.cron.remove(job["id"])
 
     def _warn(self, text: str) -> None:
         """A warning in Hermes's log. It is not repeated at every look, but only after a question

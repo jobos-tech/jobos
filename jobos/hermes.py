@@ -521,9 +521,9 @@ class Removed(NamedTuple):
 
 def remove(dirs: paths.Dirs, agent: dict) -> Removed:
     """Take JobOS out of an agent: its plugin is switched off, the plugin's lines go out of the
-    agent's settings, the daily job is removed and those that are to write the record of a meeting
-    or a reply, and then the plugin's files. An agent that has nothing left of it is taken off the
-    list. Prints nothing, and what fails is told in `left`.
+    agent's settings, the daily job is removed and those for the record of a meeting or a reply,
+    with what Hermes has saved of their answers, and then the plugin's files. An agent that has
+    nothing left of it is taken off the list. Prints nothing, and what fails is told in `left`.
 
     First it looks whose agent this is. One whose settings name the files of another JobOS keeps
     everything and is taken off this JobOS's list. Where that cannot be told, or this account
@@ -546,7 +546,7 @@ def remove(dirs: paths.Dirs, agent: dict) -> Removed:
         left = ["The `hermes` command was not found. So the plugin's lines are still in "
                 f"{home / 'config.yaml'}, and the daily job `{hermes_plugin.evening.NAME}` is "
                 "still there if the agent had one."]
-        left += [_waits(home, job, what) + "." for skills, what in ITS_JOBS
+        left += [_stays(home, job, what) + "." for skills, what in ITS_JOBS
                  for job in hermes_plugin.following.waiting(home, skills)]
     else:
         hermes, nothing = Hermes(command, _name(agent)), "Nothing was removed from"
@@ -566,6 +566,8 @@ def remove(dirs: paths.Dirs, agent: dict) -> Removed:
         except (HermesFailed, OSError) as error:
             return Removed([], [f"{nothing} the Hermes agent at {home}: {error}"])
         done, left, is_off = _out_of_hermes(hermes, agent)
+    gone, still = _remove_answers(home)
+    done, left = [*done, *gone], [*left, *still]
     if is_off:
         try:
             removed, stays = _remove_files(target)
@@ -651,21 +653,23 @@ ITS_JOBS = ((hermes_plugin.following.SKILLS, "to write the record of a meeting")
 """The skills of the jobs that the plugin makes for one run each, and what such a job is for."""
 
 
-def _waits(home: Path, job: str, what: str) -> str:
+def _stays(home: Path, job: str, what: str) -> str:
     """That such a job is still there, as the beginning of a sentence."""
-    return f"The job `{job}` of the Hermes agent at {home}, which is {what}, is still there"
+    return f"The job `{job}` of the Hermes agent at {home}, made {what}, is still there"
 
 
 def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], bool]:
     """Take out what only Hermes can: the plugin's switch, its lines in the settings, its daily
-    job, and its jobs for one run each that have not begun (`ITS_JOBS`). Returns what was done, what
-    is left, and whether the plugin is off. Each step is taken whatever came of the one before it.
+    job, and its jobs for one run each (`ITS_JOBS`), with what Hermes has saved of their answers.
+    Returns what was done, what is left, and whether the plugin is off. Each step is taken whatever
+    came of the one before it.
 
     The plugin is switched off before its job is removed. Hermes can load a plugin once more
     while it switches it off, and this one makes the daily job where a time is set and the job is
     missing. A gateway that is running can have the plugin loaded still.
     """
-    home, job = Path(agent["home"]), hermes_plugin.evening.NAME
+    home, job, following = (Path(agent["home"]), hermes_plugin.evening.NAME,
+                            hermes_plugin.following)
     settings_file = home / "config.yaml"
     gateways = _noted_gateways(agent)
     restarts = " and ".join(f"`{by_hand(name, 'gateway restart')}`" for name in gateways)
@@ -707,17 +711,49 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
     # Hermes ends the run of a job that is removed, so one in work stays. The plugin is off by now
     # and makes no other.
     for skills, what in ITS_JOBS:
-        gone = 0
-        for waits in hermes_plugin.following.waiting(home, skills):
+        ran = waited = 0
+        for made in following.made(home, skills):
+            job = str(made.get("id"))
+            if following.is_at_work(made):
+                later = by_hand(_name(agent), f"cron remove {job}")
+                done.append(f"A run {what} is at work in the Hermes agent at {home}, so its job "
+                            f"stays. Once it has ended, `{later}` removes it with what Hermes "
+                            "saves of its answer.")
+                continue
             try:
-                gone += hermes.take_away("cron", "remove", waits, none=f"'{waits}' not found")
+                gone = hermes.take_away("cron", "remove", job, none=f"'{job}' not found")
             except HermesFailed as error:
-                left.append(f"{_waits(home, waits, what)}: {error}")
-        if gone:
-            done.append(f"{gone} job{'' if gone == 1 else 's'} of the Hermes agent at {home} that "
-                        f"{'was' if gone == 1 else 'were'} {what} {'is' if gone == 1 else 'are'} "
-                        f"removed. {'It' if gone == 1 else 'They'} had not begun.")
+                left.append(f"{_stays(home, job, what)}: {error}")
+                continue
+            if made.get("state") in following.OVER or made.get("last_run_at"):
+                ran += gone
+            else:
+                waited += gone
+        if waited:
+            done.append(f"{waited} job{'' if waited == 1 else 's'} of the Hermes agent at {home} "
+                        f"that {'was' if waited == 1 else 'were'} {what} "
+                        f"{'is' if waited == 1 else 'are'} removed. "
+                        f"{'It' if waited == 1 else 'They'} had not begun.")
+        if ran:
+            done.append(f"{ran} job{'' if ran == 1 else 's'} of the Hermes agent at {home} that "
+                        f"had run {what} {'is' if ran == 1 else 'are'} removed, and with "
+                        f"{'it' if ran == 1 else 'them'} what Hermes had saved of "
+                        f"{'its answer' if ran == 1 else 'their answers'}.")
     return done, left, is_off
+
+
+def _remove_answers(home: Path) -> tuple[list[str], list[str]]:
+    """Remove what Hermes has saved of runs whose jobs it has taken off its list since. Returns
+    what was done and what is left."""
+    where = home / hermes_plugin.saved.WHERE
+    try:
+        files_of_runs = hermes_plugin.saved.answers(home)
+        hermes_plugin.saved.drop(files_of_runs)
+    except OSError as error:
+        return [], [f"What Hermes had saved of runs for JobOS is still in {where}: {error}"]
+    count = len(files_of_runs)
+    return ([f"What Hermes had saved of {count} earlier run{'' if count == 1 else 's'} for JobOS "
+             f"is removed from {where}."] if count else []), []
 
 
 def _gateways(agent: dict) -> dict[str, int]:

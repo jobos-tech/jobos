@@ -6,6 +6,7 @@ command that `tests/test_hermes_install.py` has."""
 import contextlib
 import io
 import json
+import os
 import tempfile
 import textwrap
 import time
@@ -17,6 +18,7 @@ from jobos import cli, hermes, hermes_plugin, hermes_records, setup
 from jobos.hermes_plugin import following
 from tests import test_care_agents_remove as removing
 from tests import test_hermes_install as their
+from tests import test_hermes_plugin_saved as saved
 
 CHATS = {"telegram": [{"id": "-100777", "name": "Checkout", "type": "group"},
                       {"id": "123456", "name": "Ana", "type": "dm"}],
@@ -730,7 +732,8 @@ class Removed(removing.Stock):
     CLAIM = {"at": "2026-03-14T11:00:53+00:00", "by": "host:105144"}
 
     def jobs(self, home, *waiting, **more):
-        """Have the agent have these jobs that wait, one in work and one that is over."""
+        """Have the agent have these jobs that wait, one in work and one that is over. Of that one
+        Hermes has saved the answer, and those of two that it has taken off its list since."""
         job = {"skills": ["jobos:meeting"], "repeat": {"times": 1, "completed": 0},
                "state": "scheduled", "owner_plugin": "jobos", "name": "Meeting of 11:30 to 11:59"}
         jobs = [{**job, "id": name} for name in waiting] + [
@@ -740,21 +743,68 @@ class Removed(removing.Stock):
         (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
         # The stand-in keeps its jobs in a file of its own.
         self.write(home, "cron.json", [removing.EVENING, removing.MINE, *jobs])
+        asked = following.ASKED.format(id="20260314T1030-b6fa", first="11:30", last="11:59")
+        for name, text in (("over", saved.run_of(job["name"], asked)),
+                           ("older", saved.run_of(job["name"], asked)),
+                           ("oldest", saved.run_of(f"{job['name']}, so far", asked)),
+                           (removing.MINE["id"], saved.run_of("backup", "Make a copy."))):
+            (home / "cron" / "output" / name).mkdir(parents=True, exist_ok=True)
+            (home / "cron" / "output" / name / "2026-03-14_12-02-11.md").write_text(text)
 
     def left(self, home):
         return [job["id"] for job in self.read(home, "cron.json")]
+
+    def saved(self, home):
+        return sorted(os.listdir(home / "cron" / "output"))
 
     def test_remove_takes_the_jobs_of_meetings_that_have_not_begun(self):
         home = self.install("--deliver", "inbox")
         self.jobs(home, "waits", "waits-too")
         code, out, err = self.remove()
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.left(home), [removing.MINE["id"], "in-work", "over"])
+        self.assertEqual(self.left(home), [removing.MINE["id"], "in-work"])
         self.assertIn(f"2 jobs of the Hermes agent at {home} that were to write the record of a "
                       "meeting are removed. They had not begun.\n", out)
-        self.assertEqual([call[2:] for call in self.calls()][-3:],
+        self.assertEqual([call[2:] for call in self.calls()][-4:],
                          [["cron", "remove", "jobos-evening"], ["cron", "remove", "waits"],
-                          ["cron", "remove", "waits-too"]])
+                          ["cron", "remove", "waits-too"], ["cron", "remove", "over"]])
+
+    def test_remove_takes_what_hermes_had_saved_of_the_runs_that_are_over(self):
+        home = self.install()
+        self.jobs(home)
+        code, out, err = self.remove()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.saved(home), [removing.MINE["id"]])
+        self.assertIn(
+            f"1 job of the Hermes agent at {home} that had run to write the record of a meeting is "
+            "removed, and with it what Hermes had saved of its answer.\n", out)
+        self.assertIn(f"What Hermes had saved of 2 earlier runs for JobOS is removed from "
+                      f"{home / 'cron' / 'output'}.\n", out)
+        self.assertNotIn("had not begun", out)
+
+    def test_a_run_at_work_stays_and_the_command_for_later_is_named(self):
+        home = self.install()
+        self.jobs(home)
+        self.assertIn(
+            f"A run to write the record of a meeting is at work in the Hermes agent at {home}, so "
+            "its job stays. Once it has ended, `hermes -p default cron remove in-work` removes it "
+            "with what Hermes saves of its answer.\n", self.remove()[1])
+
+    def test_a_job_that_hermes_or_the_person_has_paused_goes_too(self):
+        home = self.install()
+        self.jobs(home, "one", "two")
+        kept = json.loads((home / "cron" / "jobs.json").read_text())["jobs"]
+        kept[0] |= {"state": "paused"}
+        kept[1] |= {"state": "paused", "last_run_at": "2026-03-14T11:00:53+00:00",
+                    "repeat": {"times": 1, "completed": 1}}
+        kept[2] |= {"run_claim": None, "repeat": {"times": 1, "completed": 1}}
+        (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": kept}), encoding="utf-8")
+        out = self.remove()[1]
+        self.assertEqual(self.left(home), [removing.MINE["id"], "in-work"])
+        self.assertIn("1 job of the Hermes agent at", out)
+        self.assertIn("is removed. It had not begun.", out)
+        self.assertIn("2 jobs of the Hermes agent at", out)
+        self.assertIn("are removed, and with them what Hermes had saved of their answers.", out)
 
     def test_one_job_is_named_as_one_and_none_not_at_all(self):
         home = self.install()
@@ -762,7 +812,7 @@ class Removed(removing.Stock):
         self.assertIn(f"1 job of the Hermes agent at {home} that was to write the record of a "
                       "meeting is removed. It had not begun.\n", self.remove()[1])
         self.jobs(self.install())
-        self.assertNotIn("record of a meeting", self.remove()[1])
+        self.assertNotIn("had not begun", self.remove()[1])
 
     def test_a_job_that_began_meanwhile_is_nothing_to_say(self):
         home = self.install()
@@ -779,8 +829,21 @@ class Removed(removing.Stock):
         with mock.patch.dict("os.environ", {"FAKE_HERMES_FAILS": "cron remove"}):
             code, out, err = self.remove()
         self.assertEqual(code, 1)
-        self.assertIn(f"The job `waits` of the Hermes agent at {home}, which is to write the "
-                      "record of a meeting, is still there: ", err)
+        for name in ("waits", "over"):
+            self.assertIn(f"The job `{name}` of the Hermes agent at {home}, made to write the "
+                          "record of a meeting, is still there: ", err)
+        self.assertEqual(self.saved(home), [removing.MINE["id"]], "the answers went all the same")
+
+    def test_an_answer_that_cannot_be_removed_is_named(self):
+        home = self.install()
+        self.jobs(home)
+        with mock.patch.object(hermes.hermes_plugin.saved, "drop",
+                               side_effect=PermissionError(13, "in use")):
+            code, out, err = self.remove()
+        self.assertEqual(code, 1)
+        self.assertIn("jobos: What Hermes had saved of runs for JobOS is still in "
+                      f"{home / 'cron' / 'output'}: [Errno 13] in use\n", err)
+        self.assertNotIn("earlier run", out)
 
     def test_without_the_command_the_jobs_that_wait_are_named(self):
         """Where Hermes is gone, its file is all that tells of them."""
@@ -788,9 +851,12 @@ class Removed(removing.Stock):
         self.jobs(home, "waits", "waits-too")
         [agent] = hermes.known_agents(self.dirs)
         with mock.patch.object(hermes, "program", lambda: None):
-            left = hermes.remove(self.dirs, agent).left
+            done, left = hermes.remove(self.dirs, agent)
+        self.assertEqual(self.saved(home), [removing.MINE["id"]])
+        self.assertIn(f"What Hermes had saved of 3 earlier runs for JobOS is removed from "
+                      f"{home / 'cron' / 'output'}.", done)
         self.assertEqual(left[1:], [
-            f"The job `{name}` of the Hermes agent at {home}, which is to write the record of a "
+            f"The job `{name}` of the Hermes agent at {home}, made to write the record of a "
             "meeting, is still there." for name in ("waits", "waits-too")])
 
 

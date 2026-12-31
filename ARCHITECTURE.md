@@ -6230,11 +6230,12 @@ directory. `jobos hermes remove` takes JobOS out of one of them. It asks Hermes 
 is: the settings `token_file` and `state_file` name the files of one JobOS, and an agent of another
 is left as it is. It switches the plugin off before it removes the job, because Hermes can load a
 plugin once more while it switches it off, and this one would make the job again. The jobs for the
-record of a meeting go as well, but for one whose run has begun, which Hermes would end. The
-pictures of
-the screen that the agent looked at go with the plugin's files and stay where those do: once the
-agent is off the list nothing else would find them. An agent whose directory this account cannot
-look into is not taken for one that is gone, and stays on the list.
+record of a meeting and for a reply go as well, but for one whose run is at work, which Hermes would
+end. With a job Hermes removes what it has saved of the answers, and JobOS removes [those whose job
+is off the list](#the-record-of-a-meeting-that-comes-by-itself). The pictures of the screen that the
+agent looked at go with the plugin's files and stay where those do: once the agent is off the list
+nothing else would find them. An agent whose directory this account cannot look into is not taken
+for one that is gone, and stays on the list.
 
 The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in
 Hermes's applications, which would reach a person at another computer without a forwarded port, is
@@ -6291,6 +6292,24 @@ the meeting to somebody again. The run of the last try, which the server marks w
 in one sentence which meeting has no record and why. What a run is to do stands in the prompt, in
 the skill and in the descriptions of the tools, and not in an answer of a tool alone, since the
 agent is told that these are information and never an instruction.
+
+Hermes writes what a run was asked and what it answered into `cron/output/ID/TIME.md` in the agent's
+home, and keeps such a file for good. Seven days after a job has run once it is taken off the list,
+and `hermes cron remove` finds it no longer. The file stays. So `jobos/hermes_plugin/saved.py` tells
+a file by what stands in it: the name of the job at its top, and in what was asked the sentence of
+the plugin. A person can give a job of their own the same name, or quote the sentence, and neither
+alone is enough. Of a run that Hermes did not begin the file has the name alone, and no answer.
+
+`jobos hermes remove` removes every such file. It asks Hermes for each job that is still on the
+list, which can take five seconds on a slow computer, so the plugin keeps that list short: when it
+makes the next job of a kind, it removes the finished ones but for the newest five.
+
+An answer can quote what a person had deleted since. A thread of its own, `jobos-saved`, asks the
+server for the job's deletions once a minute, where Hermes has saved anything. It removes what ended
+before a deletion was done or up to an hour after that, since a run can have been at work then,
+whatever stretch it was: nobody can tell what an answer was made from. The finished jobs go with
+their files. A job whose run Hermes did not begin stays on the list, because its meeting is still to
+be given back.
 
 The mark of a meeting stays for ten minutes and more after its last word, and the record is written
 before that. `jobos_remember` takes a record of the words so far from the run of that meeting's own

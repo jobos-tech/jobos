@@ -423,16 +423,21 @@ class Removed(records.Removed):
         self.looks(home, "one", "two")
         code, out, err = self.remove()
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.left(home), ["look-in-work", "look-over"])
-        self.assertIn(f"1 job of the Hermes agent at {home} that was to write the record of a "
-                      "meeting is removed. It had not begun.\n"
-                      f"2 jobs of the Hermes agent at {home} that were to draft a reply are "
-                      "removed. They had not begun.\n", out)
+        self.assertEqual(self.left(home), ["look-in-work"])
+        for said in (f"1 job of the Hermes agent at {home} that was to write the record of a "
+                     "meeting is removed. It had not begun.\n",
+                     f"2 jobs of the Hermes agent at {home} that were to draft a reply are "
+                     "removed. They had not begun.\n",
+                     f"1 job of the Hermes agent at {home} that had run to draft a reply is "
+                     "removed, and with it what Hermes had saved of its answer.\n",
+                     f"A run to draft a reply is at work in the Hermes agent at {home}, so its job "
+                     "stays. Once it has ended, `hermes -p default cron remove look-in-work` "):
+            self.assertIn(said, out)
 
     def test_what_is_left_of_them_is_named_as_what_it_is(self):
         home = self.install()
         self.looks(home, "one")
-        said = (f"The job `one` of the Hermes agent at {home}, which is to draft a reply, is still "
+        said = (f"The job `one` of the Hermes agent at {home}, made to draft a reply, is still "
                 "there")
         [agent] = hermes.known_agents(self.dirs)
         with mock.patch.object(hermes, "program", lambda: None):

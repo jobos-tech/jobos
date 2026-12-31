@@ -928,6 +928,15 @@ A deletion does not reach everything. These can stay:
   and answered, are words of the task and go as those of a reply do. A file that the agent wrote or
   changed stays, and so does whatever it sent. Hermes keeps the chat until you delete it there ([The
   autopilot](autopilot.md)).
+- **The chats in which your agent wrote by itself.** Each [record that comes by
+  itself](agents.md#the-record-of-each-meeting) has a chat of its own in Hermes, with the transcript
+  that the agent read for it. So has each daily pass, and each look at a work chat for a reply.
+  Hermes keeps them until you delete them there. `hermes sessions prune --source cron --title
+  "Meeting of"` lists those of the meetings, asks, and deletes them. With `jobos-evening` in the
+  place of `Meeting of` it is those of the daily pass, and with `jobos-reply` those of the looks. An
+  agent with a name is given as `hermes -p NAME sessions ...`. What Hermes had saved of the answers
+  of these runs does go: within two minutes after the deletion while Hermes runs in the background,
+  and otherwise once it does.
 - **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
   it stays in what was read of the chat.
 - **A reply that names nothing it rests on,** and what an agent said of a task that has no reply,

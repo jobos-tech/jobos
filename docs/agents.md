@@ -173,15 +173,17 @@ jobos hermes remove
 ```
 
 takes JobOS out of the default agent again, and with `--profile NAME` out of another one. The plugin
-is switched off, its settings go out of the agent's `config.yaml`, and the daily job, the answers
-that Hermes had saved of its runs, the jobs for the record of a meeting that have not begun and the
-plugin's files are removed. With those files go the pictures of the screen that the agent looked at.
-The records that the agent made stay on the JobOS server, and a file that you put into the plugin's
-directory stays and is named. Hermes keeps the
-plugin's name under `plugins.disabled`. An agent that works for another
-JobOS of the same account is left as it is, and so is one whose directory your account may not read.
-A step that fails is named, and the same command goes on from there. Without the `hermes` command
-the files are removed and the rest is named.
+is switched off, and its settings go out of the agent's `config.yaml`. The daily job goes, and so do
+the jobs for the record of a meeting and for a reply, with what Hermes had saved of the answers of
+all these runs. A run that is at work at that moment goes on, and the command names what removes its
+job later. The plugin's files are removed, and with them the pictures of the screen that the agent
+looked at. The records that the agent made stay on the JobOS server, and a file that you put into
+the plugin's directory stays and is named. Hermes keeps the plugin's name under `plugins.disabled`.
+It also keeps every chat, those of these runs too, until you [delete it
+there](privacy.md#deleting-a-stretch). An agent that works for another JobOS of the same account is
+left as it is, and so is one whose directory your account may not read. A step that fails is named,
+and the same command goes on from there. Without the `hermes` command the files are removed and the
+rest is named.
 
 A gateway that is running drops the tools at once, and one that still answers with them has none
 once it is started again. JobOS ends no gateway, also none that it had started for the records,
@@ -497,6 +499,13 @@ either leaves them as they were. Beside `--replies` a `--deliver` turns no recor
 `--records on` and no place, and with `--deliver off`, they are written and sent to nobody. A
 gateway that runs goes by such a change within half a minute. When you turn the records off, the
 jobs that have not begun are removed, and a run that has begun ends as it would.
+
+Hermes writes what a run was asked and what it answered into a file under `cron/output` in the
+agent's home. JobOS leaves the last five of these jobs in Hermes's list. With the next record it
+removes the others and their files. After you have [deleted a
+stretch](privacy.md#deleting-a-stretch), it removes every such file from before that, also those of
+the daily pass and of the looks at your chats. The chat of a run stays in Hermes, with the
+transcript that the run read, until you delete it there.
 
 Where your computer sees that a call is over, the message comes after that ([While a call goes on,
 and when it is over](meetings.md#while-a-call-goes-on-and-when-it-is-over)). Where it does not,

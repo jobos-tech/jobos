@@ -210,7 +210,8 @@ class ItsOwnJobs(Asking):
             over("more-skills", 97, skills=["jobos:reply", "x"]),
             job_of("meeting", state="completed", enabled=False)]
         self.hermes.cron.store(*reversed(ones), *others)
-        self.assertEqual(replies.finished(self.home), [f"n{n}" for n in range(1, 9)])
+        self.assertEqual([job["id"] for job in following.finished(self.home, tasks.SKILLS)],
+                         [f"n{n}" for n in range(1, 9)])
         self.server.answers = [DUE]
         self.once()
         stays = self.waiting()
@@ -219,7 +220,8 @@ class ItsOwnJobs(Asking):
 
     def test_one_that_failed_is_finished_too(self):
         self.hermes.cron.store(over("failed", state="error", last_status="error"), over(None))
-        self.assertEqual(replies.finished(self.home), ["failed"])
+        self.assertEqual([job["id"] for job in following.finished(self.home, tasks.SKILLS)],
+                         ["failed"])
 
     def test_five_and_fewer_stay_and_a_quiet_time_removes_nothing(self):
         self.hermes.cron.store(*(over(f"n{n}", n) for n in range(5)))
@@ -234,8 +236,8 @@ class ItsOwnJobs(Asking):
     def test_one_that_is_gone_meanwhile_keeps_none_of_the_others(self):
         self.hermes.cron.store(*(over(f"n{n}", n) for n in range(7)))
         self.server.answers = [DUE]
-        with mock.patch.object(replies, "finished",
-                               lambda home: ["gone", *(f"n{n}" for n in range(7))]):
+        with mock.patch.object(following, "finished", lambda home, skills: [
+                {"id": job} for job in ("gone", *(f"n{n}" for n in range(7)))]):
             self.once()
         self.assertEqual(self.waiting()[:-1], [f"n{n}" for n in range(2, 7)])
 

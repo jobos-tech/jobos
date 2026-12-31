@@ -73,10 +73,6 @@ NOWHERE = "local"
 """Where the answer of a run goes: into a file in the agent's home. What the person is to read is
 what the run has stored, and no text of a model about it."""
 
-KEPT = 5
-"""How many of its finished jobs the plugin leaves in the list of the person's jobs. Hermes keeps
-one for seven days, and there can be twenty in a day."""
-
 NO_PLACES = ("inbox", "local", "all", "bot-chat", "room")
 """What Hermes delivers the answer of a job to and what is no messenger, by the word before the
 colon: `hermes send` sends to one messenger. Who has named one of them finds the replies on the page
@@ -102,15 +98,6 @@ def is_on(setting: object) -> bool:
     """Whether a value of the setting `replies` has the agent write them: one that turns the records
     on, `here` or `bot`."""
     return following.is_on(setting) or setting in (HERE, BOT)
-
-
-def finished(home) -> list[str]:
-    """The identifiers of the jobs of looks that are over, in the agent with this home, the oldest
-    first. One that the person has paused is not over, and neither is one that a run has claimed."""
-    over = [job for job in following.made(home, tasks.SKILLS)
-            if job.get("id") and job.get("state") in ("completed", "error")
-            and not job.get("run_claim") and not job.get("fire_claim")]
-    return [job["id"] for job in sorted(over, key=lambda job: str(job.get("created_at")))]
 
 
 def held(read: dict) -> str:
@@ -265,9 +252,3 @@ class Replies(following.Looks):
             send(self.ctx.profile_name, place, handed_over(
                 piece["text"], piece.get("exact") or (), _messenger(place) in BLOCKS))
             for piece in pieces)), None)
-
-    def _tidy(self) -> None:
-        """Remove its own finished jobs but for the newest."""
-        for job in finished(following.HOME)[:-KEPT]:
-            with contextlib.suppress(LookupError):      # somebody has removed it meanwhile
-                self.cron.remove(job)
