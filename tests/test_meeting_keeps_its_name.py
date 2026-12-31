@@ -104,6 +104,14 @@ class WhereItsBeginningMoves(MovedCase):
 class ADeletion(MovedCase):
     """What is deleted takes the record that was written from it, whatever its meeting is now."""
 
+    def replaced(self, period):
+        """The recording of this period comes again with other bytes. Somebody talks in it."""
+        start = T0 + period * P
+        name = self.deliver(self.client, start, start + P - 1, ring.AUDIO, size=101)
+        self.store.note_sound(self.client.id, "acme", name, start,
+                              self.store.segment(self.client.id, name)["sha256"],
+                              {"far": 900_000, "near": 60_000, "seconds": 300.0})
+
     def would_go(self, period):
         """What the plan says of the one record if some seconds of this period are deleted: whether
         it goes, and None where it goes because nothing tells whether it is of that time."""
@@ -169,14 +177,27 @@ class ADeletion(MovedCase):
         """One of the recordings from which it was written came again with other bytes."""
         name = self.began_earlier()
         self.fades(4)
-        again = self.deliver(self.client, T0 + 5 * P, T0 + 6 * P - 1, ring.AUDIO, size=101)
-        self.store.note_sound(self.client.id, "acme", again, T0 + 5 * P,
-                              self.store.segment(self.client.id, again)["sha256"],
-                              {"far": 900_000, "near": 60_000, "seconds": 300.0})
+        self.replaced(5)
         self.assertEqual(self.found(), {name: (4, 8)})
         self.assertEqual([self.would_go(period) for period in (2, 3, 8)], [False, None, False],
                          "nobody spoke for twenty minutes before the period 4 and after the 6")
         self.assertIsNone(self.goes(3))
+
+    def test_nothing_goes_with_what_was_recorded_after_it_was_written(self):
+        """An agent writes the record minutes after the meeting, and the day goes on. The clock of
+        the computer can be ahead by some minutes, and nothing tells any more of what it is."""
+        self.now = T0 + 10 * P
+        self.hears("qqqqLLLqq")
+        [name] = self.found()
+        self.recorded(name)
+        self.now = T0 + 30 * P
+        self.hears("qq", T0 + 11 * P)
+        self.hears("qLLLqqqq", T0 + 19 * P)
+        self.fades(4)
+        self.replaced(5)
+        self.assertEqual([*self.found().values()], [(4, 8), (19, 24)])
+        self.assertEqual([self.would_go(period) for period in (3, 11, 12, 21)],
+                         [None, None, False, False])
 
     def test_the_recordings_of_a_meeting_are_not_looked_through_for_those_of_another_day(self):
         self.began_earlier()

@@ -859,7 +859,8 @@ class Deletions:
         then when it was found for the first time, and can have begun earlier or later by the time
         of the record (`Store.set_meetings`). The input tells nothing where one of them was
         replaced since or is gone, or another came between them. Then the record goes with
-        everything that its meeting can have held (`meetings.at_most`).
+        everything that its meeting can have held (`meetings.at_most`) and that had begun when the
+        record was written, by a clock that can be ahead.
         """
         began, whose = self.store.meeting_began(note["meeting"])
         unsure = False
@@ -874,6 +875,7 @@ class Deletions:
                     return not {row["name"] for row in heard}.isdisjoint(
                         row["name"] for row in rows)
             since, until = meetings.at_most(there, began, note["changed"])
+            until = min(until, note["changed"] + AHEAD_SECONDS)
             unsure = unsure or any(since <= row["start"] < until for row in rows)
         return None if unsure else False
 
