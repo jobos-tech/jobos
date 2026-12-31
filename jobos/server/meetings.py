@@ -20,7 +20,8 @@ found in the sound it delivers, in three steps:
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
    until the periods that end the run are over (`found`). One call holds a run together for longer
-   than that. Nobody is told of a time of it that was not recorded (`told`).
+   than that. A person is told when its call began and ended, or its first and its last word
+   (`lasted`), and nobody is told of a time of it that was not recorded (`told`).
 
 `Pass` does this in the running server, when a sound file arrives and about once a minute,
 and brings the meetings in the records in line with what it finds. Between its rounds it has
@@ -513,13 +514,15 @@ def so_far(store: Store, meeting: dict) -> dict:
 
 
 def told(store: Store, meeting: dict) -> dict:
-    """A meeting of the records with the time that anybody is told of it, which was recorded at both
-    its ends.
+    """A meeting of the records with the time that anybody is told of it. `began` and `ended` are
+    when it was, as far as that is known (`lasted`). Whoever names the time of a meeting to a person
+    or to an agent takes these. `start` and `end` go around them: they are the time of its
+    recordings, and stand for what nobody knows better.
 
     The records know a meeting by the start and the end that `found` has for it, a period wider at
     each side than what was heard. Its identifier and its files follow from these, so they stay as
     they are. But the computer need not have recorded in those periods: it can have been set up a
-    minute before the call. So the time that is told begins with the unbroken recording that has the
+    minute before the call. So the time of its recordings begins with the unbroken one that has the
     first of the sound, and ends with the one that has the last of it, where that lies within the
     other time. A gap in the middle of the meeting is a part of it.
 
@@ -541,14 +544,70 @@ def told(store: Store, meeting: dict) -> dict:
                 begins = stretch["start"]
     if meeting["open"] or meeting["end"] - ends <= ring.LATE_SECONDS:
         ends = meeting["end"]
-    return {**so_far(store, {**meeting, "end": ends}), "start": max(meeting["start"], begins)}
+    known = {**so_far(store, {**meeting, "end": ends}), "start": max(meeting["start"], begins)}
+    first, last = lasted(store, meeting, known["start"], known["end"])
+    return {**known, "began": known["start"] if first is None else first,
+            "ended": known["end"] if last is None else last}
+
+
+def lasted(store: Store, meeting: dict, start: int, end: int) -> tuple[int | None, int | None]:
+    """When a meeting of the records began and when it ended, in whole seconds. What was recorded of
+    it goes from `start` to `end`. Either is None where nobody knows it.
+
+    A computer knows its calls to the second. So a meeting goes from the beginning of its first call
+    to the end of its last, whatever was said in the room or played beside them. Its calls are those
+    in the periods that had sound. One shorter than `CALL_SECONDS` counts as little as it does for
+    the search. And together they have to reach over half of these periods or more: who listens to a
+    talk in a browser holds no microphone, so that is no call, and an hour of it would be told as
+    the three minutes of a call in the middle.
+
+    Without such calls the first word and the last one say it. So they do at the end at which a call
+    went on beyond the recordings of the meeting, because some programs hold the microphone all day.
+    Which word is the last one is not known while the meeting may still be going on."""
+    from jobos.server import transcribe     # which imports this module
+
+    pad = PAD_PERIODS * PERIOD
+    first, last = meeting["start"] + pad, meeting["end"] - pad
+    calls = [call for call in store.calls.of(meeting["client"], first)
+             if call[0] < last and call[1] - call[0] >= CALL_SECONDS]
+    since, over = -math.inf, math.inf
+    if calls:
+        reach = (min(calls[-1][1], last) - 1) // PERIOD - max(calls[0][0], first) // PERIOD + 1
+        if 2 * reach * PERIOD >= last - first:
+            since, over = calls[0][0], calls[-1][1]
+    word, silent = transcribe.talk(store, store.path.parent, meeting)
+    begins = since if since >= start else None if word is None else math.floor(word)
+    ends = over if over <= end else None if silent is None or meeting["open"] else \
+        min(math.ceil(silent), end)
+    # What the one end is told by can be of another part of the meeting than what the other is.
+    if (start if begins is None else begins) >= (end if ends is None else ends):
+        return None, None
+    return begins, ends
+
+
+def nearest(moment: float) -> int:
+    """The nearest minute, by which every end is told that is told in minutes: that of a meeting,
+    of a call and of a recording. A recording can end with the last second of its period."""
+    return int(moment + 30) // 60 * 60
+
+
+def until(began: int, ended: int) -> int:
+    """The minute by which the end of a meeting or of a call is told: the nearest one, and at the
+    least the one after that in which it `began`."""
+    return max(began // 60 * 60 + 60, nearest(ended))
+
+
+def minutes(began: int, ended: int) -> int:
+    """How many minutes a meeting or a call is told to have lasted: the nearest number, and one at
+    the least."""
+    return max(1, (ended - began + 30) // 60)
 
 
 def began(store: Store, client: str, start: int) -> int:
     """When the meeting of a pairing began, as it is told (`told`), that the records know by its
     `start`."""
     row = store._one("SELECT * FROM meetings WHERE client = ? AND start = ?", (client, start))
-    return start if row is None else told(store, dict(row))["start"]
+    return start if row is None else told(store, dict(row))["began"]
 
 
 def given(store: Store, meeting: dict, missing: str | None = None, open: bool = False) -> dict:
@@ -565,7 +624,11 @@ def given(store: Store, meeting: dict, missing: str | None = None, open: bool = 
 
 def shown(meeting: dict, missing: str | None = None, open: bool = False,
           said_until: int | None = None, held: str | None = None) -> dict:
-    """A meeting as the commands and the owner's addresses give it.
+    """A meeting as the commands and the owner's addresses give it, once it is `told`.
+
+    `began` and `ended` are when it was, and `start` and `end` the time of its recordings around
+    that. `until` is the minute by which its end is told, and `minutes` how long it was: whoever
+    shows them has nothing to round, so all of them say the same.
 
     `transcript` says where its transcript stands: `ready`, `waiting`, `running`, `failed`
     with the `reason`, or `unavailable` for a meeting that waits while no transcript can be
@@ -587,18 +650,21 @@ def shown(meeting: dict, missing: str | None = None, open: bool = False,
         state, reason = "waiting", None
     if state == "waiting":
         state, reason = ("unavailable", missing) if missing else ("waiting", held)
+    whole = meeting["began"], meeting["ended"]
     return {"id": meeting["id"], "client": meeting["client"], "start": meeting["start"],
-            "end": meeting["end"], "long": meeting["end"] - meeting["start"] > LONG,
+            "end": meeting["end"], "began": whole[0], "ended": whole[1], "until": until(*whole),
+            "minutes": minutes(*whole), "long": whole[1] - whole[0] > LONG,
             "transcript": state, "reason": reason, "input": meeting["sound"],
             **({"so_far": going, "said_until": said_until} if open else {})}
 
 
 def listed(store: Store, job: str, start: int | None = None, end: int | None = None,
            settings: dict | None = None, open: bool = False) -> list[dict]:
-    """The job's meetings that begin in `[start, end)` by the time that is told of them (`told`),
-    oldest first, read from the records. The server's `settings` say whether a transcript can be
-    made here at all. Those that may still be going on are among them with `open` alone, each as
-    far as it goes (`so_far`).
+    """The job's meetings that begin in `[start, end)`, oldest first, read from the records. One is
+    among them that began then and one whose recordings do (`told`): who asks by a moment before the
+    first word finds the meeting too. The server's `settings` say whether a transcript can be made
+    here at all. Those that may still be going on are among them with `open` alone, each as far as
+    it goes (`so_far`).
 
     Where the job has sound that is not measured and there is no `ffprobe` to measure it
     with, that is said instead: a list without the meetings of that sound would read as if
@@ -609,13 +675,11 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
     if programs.find(ffprobe) is None and store.unmeasured(1, job):
         raise _no_ffprobe(ffprobe)
     missing = engines.choose(settings or {})[1]
-    # A meeting is told to begin up to that much later than the records have it: at the latest in
-    # the first period with sound.
-    later = (PAD_PERIODS + 1) * PERIOD
-    known = store.meetings(job, None if start is None else start - later, end, open)
-    return [meeting for meeting in (given(store, one, missing, open) for one in known)
-            if (start is None or start <= meeting["start"])
-            and (end is None or meeting["start"] < end)]
+    known = store.meetings(job, None if start is None else start - LONGEST, end, open)
+    return [meeting for meeting in (given(store, one, missing, open) for one in known
+                                    if start is None or one["end"] > start)
+            if any((start is None or start <= at) and (end is None or at < end)
+                   for at in (meeting["start"], meeting["began"]))]
 
 
 class Pass:

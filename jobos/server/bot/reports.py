@@ -164,12 +164,14 @@ def lacks(store, job: str, by: Clock, now: float) -> str:
     sentence for each. Empty where there is none."""
     said = []
     for call, upto in _unread(store, job, begins(PAST, by, now), now):
-        name = (f"call that ended at {times.written(by, call.ended, now)}" if call.is_over else
-                f"call since {times.written(by, call.since, now)}")
+        # Each end is told by the minute that everybody is told of it.
+        name = (f"call that ended at "
+                f"{times.written(by, meetings.until(call.since, call.ended), now)}"
+                if call.is_over else f"call since {times.written(by, call.since, now)}")
         name += live.where(store, job, call.client)
         said.append(f"The {name} is not in it yet." if upto is None else
-                    f"Of the {name}, what was said after {times.written(by, upto, now)} is not in "
-                    "it yet.")
+                    f"Of the {name}, what was said after "
+                    f"{times.written(by, meetings.nearest(upto), now)} is not in it yet.")
     return " ".join(said)
 
 

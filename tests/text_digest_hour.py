@@ -274,6 +274,12 @@ def pictures() -> list[dict]:
     return made
 
 
+def met(identifier: str, first: float, last: float, transcript: str = "ready") -> dict:
+    """A meeting as `digest.tell` is given it. It lasted for all of the time of its recordings."""
+    return {"id": identifier, "start": first, "end": last, "began": first, "ended": last,
+            "transcript": transcript}
+
+
 def asked() -> dict:
     """The hour as `digest.tell` is asked about it."""
     return {"start": START, "end": START + 3600, "now": START + 3600.0, "offset": 0,
@@ -281,8 +287,7 @@ def asked() -> dict:
                 "client": CLIENT, "name": "studio",
                 "recorded": [[START + 5, START + 1560], [START + 1860, START + 3600]],
                 "deleted": [], "unread": [], "failed": [], "pictures": pictures(),
-                "meetings": [{"id": "20260314T1431-9f2a", "start": START + 1860,
-                              "end": START + 3000, "transcript": "ready"}]}]}
+                "meetings": [met("20260314T1431-9f2a", START + 1860, START + 3000)]}]}
 
 
 def text(name: str) -> str:

@@ -644,9 +644,9 @@ def _named(day: str) -> str:
 
 
 def _time(stretch: dict, by: clock.Clock) -> str:
-    """From when to when a stretch goes, with its length where that is another one. The times of a
-    meeting without words are not exact."""
-    about = ("about " if stretch.get("meeting") is not None and stretch["words"] != "read" else "")
+    """From when to when a stretch goes, with its length where that is another one. Those of a
+    meeting are not exact where nobody knows when it began or ended."""
+    about = "about " if stretch.get("about") else ""
     span = _span(stretch["from"], stretch["to"], by)
     if not about and 60 * stretch["minutes"] == stretch["to"] - stretch["from"]:
         return span

@@ -1167,6 +1167,7 @@ class Statements:
 
         shown: list[dict] = []
         wordings: dict[str, str | None] = {}
+        began: dict[str, int] = {}
         for row in rows:
             meeting = title = now = None
             if row["source"] == "meeting":
@@ -1177,6 +1178,7 @@ class Statements:
                     # The records lie in the server's data directory (`run.store_path`).
                     wordings[meeting["id"]] = transcribe.wording(
                         self._store, self._store.path.parent, dict(meeting))
+                    began[meeting["id"]] = meetings.told(self._store, dict(meeting))["began"]
                 now = ("gone" if meeting is None else
                        "same" if wordings[meeting["id"]] == row["wording"] else "changed")
             elif row["source"] == "document":
@@ -1188,7 +1190,7 @@ class Statements:
                 "kind": row["kind"], "text": row["text"], "whose": row["whose"],
                 "writer": row["writer"], "source": row["source"],
                 "meeting": meeting["id"] if meeting else row["meeting"], "client": row["client"],
-                "began": meetings.told(self._store, dict(meeting))["start"] if meeting else None,
+                "began": began[meeting["id"]] if meeting else None,
                 "document": row["note"], "title": title, "day": row["day"], "source_now": now,
                 "at": row["at"], "until": row["until"], "side": row["side"], "quote": row["quote"],
                 "recorded": row["recorded"], "changed": row["changed"],

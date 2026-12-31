@@ -708,10 +708,10 @@ function film(from, to, clients) {
 }
 
 /* A stretch: its time, how long it was where that is not to be seen from the time, and on a day of
-   several computers which one recorded it. The time of a meeting that has no transcript is about
-   right. */
+   several computers which one recorded it. The time of a meeting is about right where nobody knows
+   when it began or ended. */
 function stretch(one) {
-  const about = one.meeting && one.words !== "read";
+  const about = one.about;
   const whole = one.minutes * 60 === one.to - one.from;
   const held = make("span", "time");
   held.append(film(one.from, one.to, one.clients), (whole && !about ? ""

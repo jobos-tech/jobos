@@ -273,7 +273,7 @@ class _Records:
         try:
             if note["kind"] == "meeting":
                 return meetings.told(
-                    self.store, self.store.meeting(self.job, note["meeting"]))["start"]
+                    self.store, self.store.meeting(self.job, note["meeting"]))["began"]
             return self.by.day(date.fromisoformat(note["day"]))[0] if note["day"] else None
         except (StoreError, ValueError, OverflowError):
             return None

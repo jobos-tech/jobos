@@ -548,8 +548,8 @@ class _Plan:
                 "recordings": len(rows), "bytes": _bytes(rows),
                 "without_end": sum(row["ended"] is None for row in rows)})
         return {"read": self.read, "clients": clients,
-                "meetings": [{**{key: meeting["told"][key] for key in ("id", "client", "start",
-                                                                      "end")},
+                "meetings": [{**{key: meeting["told"][key] for key in (
+                    "id", "client", "start", "end", "began", "ended")},
                               "becomes": meeting["becomes"]} for meeting in self.told],
                 "notes": [{**{key: note[key] for key in ("id", "title", "meeting")},
                            **({"unsure": True} if note["unsure"] else {})}

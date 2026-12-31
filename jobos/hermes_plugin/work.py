@@ -317,8 +317,8 @@ def _unread(one: dict) -> bool:
 
 
 def _about(one: dict) -> str:
-    """The times of a meeting without words are not exact."""
-    return "about " if one.get("meeting") is not None and one["words"] != "read" else ""
+    """The times of a meeting are not exact where nobody knows when it began or ended."""
+    return "about " if one.get("about") else ""
 
 
 def _day(job: str, found: dict, say: _Say, apart: list[dict]) -> list[str]:

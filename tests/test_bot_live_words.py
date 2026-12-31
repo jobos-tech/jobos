@@ -126,7 +126,7 @@ class InACall(Shown):
         self.recorded(laptop, start, (5, "them", "Another one."))
         self.meets(laptop, (start, start + 300, False))
         self.now += 1200
-        self.assertEqual(self.shown(), "The meeting from 15:05 to 15:10 on laptop\n"
+        self.assertEqual(self.shown(), "The meeting from 15:05 to 15:06 on laptop\n"
                                        "Them: Another one.")
         self.begins(start - 60)
         self.assertIn("The call since 15:04 on studio", self.shown(),
@@ -155,10 +155,10 @@ class WithoutACall(Shown):
         self.recorded(self.studio, early, (5, "them", "The first one."))
         self.recorded(self.studio, late, (5, "them", "Shall we start?"), (9, "me", "Yes."))
         self.meets(self.studio, (early, early + 300, False), (late, late + 300, False))
-        self.assertEqual(self.shown(), "The meeting from 13:53 to 13:58\n"
+        self.assertEqual(self.shown(), "The meeting from 13:53 to 13:54\n"
                                        "Them: Shall we start?\nYou: Yes.")
         self.now += 86400
-        self.assertIn("The meeting from 13:53 to 13:58 yesterday\n", self.shown())
+        self.assertIn("The meeting from 13:53 to 13:54 yesterday\n", self.shown())
 
     def test_as_far_as_its_words_are_there(self):
         start = int(NOW) - 900

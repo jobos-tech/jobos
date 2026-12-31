@@ -9,6 +9,7 @@ import unittest
 from jobos.server import digest
 from tests import text_digest_hour as hour
 from tests.test_text_digest import NONE, T0, asked, computer, line, shot
+from tests.text_digest_hour import met
 
 DAY = T0 - 14 * 3600  # 2026-03-14 00:00:00 UTC
 
@@ -252,15 +253,13 @@ class BesideTheWords(Case):
         what["computers"][0].update(
             recorded=[[T0, T0 + 60], [T0 + 1260, T0 + 2400], [T0 + 2430, T0 + 3600]],
             deleted=[[T0 + 2400, T0 + 2430]],
-            meetings=[{"id": "20260314T1431-9f2a", "start": T0 + 1300, "end": T0 + 1900,
-                       "transcript": "ready"}])
+            meetings=[met("20260314T1431-9f2a", T0 + 1300, T0 + 1900)])
         self.told(what, 4 * (51 + 79 + 32) - 1, self.COUNT.format(2),
                   f"14:01:00 to 14:21:00  {NONE}")
 
     def test_a_single_one_is_counted_as_one(self):
         what = self.gaps(1200)
-        what["computers"][0]["meetings"] = [{"id": "20260314T1431-9f2a", "start": T0 + 1300,
-                                             "end": T0 + 1900, "transcript": "ready"}]
+        what["computers"][0]["meetings"] = [met("20260314T1431-9f2a", T0 + 1300, T0 + 1900)]
         self.told(what, 4 * (51 + 79) - 1,
                   "(1 more time without words or with a meeting is not listed)",
                   f"14:01:00 to 14:21:00  {NONE}")
@@ -310,8 +309,7 @@ class BesideTheWords(Case):
     def test_200_meetings(self):
         what = asked(*windows(3600, rows=[400]))
         what["computers"][0]["meetings"] = [
-            {"id": f"20260314T1400-{n:04x}", "start": T0 + 10 * n, "end": T0 + 20 * n + 30,
-             "transcript": "ready"} for n in range(200)]
+            met(f"20260314T1400-{n:04x}", T0 + 10 * n, T0 + 20 * n + 30) for n in range(200)]
         text = digest.tell(what)
         self.assertLessEqual(len(text), digest.ROOM)
         told = text.count("(a meeting, ")
@@ -468,8 +466,8 @@ class AnyValues(Case):
                                           min(lasting, 2 * rng.choice([0, 1, 9, 200]))))
             pairs = [list(pair) for pair in zip(stretches[::2], stretches[1::2])]
             kinds = [rng.choice(["recorded", "recorded", "deleted"]) for _ in pairs]
-            meetings = [{"id": f"m{n}", "start": start + 30 * n, "end": start + 30 * n + 900,
-                         "transcript": rng.choice(["ready", "waiting"])}
+            meetings = [met(f"m{n}", start + 30 * n, start + 30 * n + 900,
+                            rng.choice(["ready", "waiting"]))
                         for n in range(rng.choice([0, 0, 2, 200]))]
             recorded = [pair for pair, kind in zip(pairs, kinds) if kind == "recorded"]
             computers.append({

@@ -3,6 +3,7 @@ recordings have (`jobos.server.statements.gone_with`), and that one is known aga
 
 import unittest
 
+from jobos.server import meetings
 from tests.statements_case import T0, Case, P
 
 LENGTHS = (299.3, 300.3, 301.0, 302.2)
@@ -226,7 +227,8 @@ class BehindTheEnd(Case):
         begins = first["end"] + after
         [one] = self.stated(first, {**self.ORDER, "at": begins})
         self.assertEqual((one["meeting"], one["began"], one["source_now"], one["until"]),
-                         (first["id"], first["start"], "same", begins + 1))
+                         (first["id"], meetings.told(self.store, first)["began"], "same",
+                          begins + 1))
         self.assertTrue(first["end"] - 1 < one["at"] < first["end"])
         self.assertEqual([[of["id"] for of in self.store.statements.listed(
             "acme", meeting=meeting)["statements"]] for meeting in (first, self.second)],

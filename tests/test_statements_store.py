@@ -64,7 +64,8 @@ class WhatIsWritten(StoreCase):
             "id": given["id"], "standing": "unread", "kind": "action",
             "text": "Send Ada the crew list by Friday noon.", "whose": "me", "writer": "chat",
             "source": "meeting", "meeting": self.meeting["id"], "client": self.client.id,
-            "began": began, "document": None, "title": None, "day": None, "source_now": "same",
+            "began": began + SAID[0][0], "document": None, "title": None, "day": None,
+            "source_now": "same",
             "at": began + 968.4, "until": began + 971.9, "side": "me",
             "quote": "I'll send you the crew list", "recorded": self.now, "changed": self.now,
             "accepted": None, "withdrawn": None, "corrected": None})
@@ -626,7 +627,7 @@ class WhatBecameOfTheSource(StoreCase):
                        "WHERE id = ?", (P, self.meeting["id"]))
         now = self.store.statements.one("acme", one["id"])
         self.assertEqual((now["meeting"], now["began"], now["source_now"], now["client"]),
-                         ("20260314T1025-9f3a", self.meeting["start"] + P, "changed",
+                         ("20260314T1025-9f3a", self.meeting["start"] + SAID[1][0], "changed",
                           self.client.id))
         for start, end, held in ((one["at"], one["at"] + 1, True), (0, one["at"], False)):
             with self.store.transaction() as db:

@@ -308,12 +308,14 @@ class InMemory(Settled):
 
     @classmethod
     def meeting(cls, key, when, minutes, *said):
-        """A meeting of a computer that began then by the clock of the job. `said` has the turns of
-        its transcript: the second after its beginning, the side and the words. Its identifier."""
+        """A meeting of a computer that began then by the clock of the job, with its call. `said`
+        has the turns of its transcript: the second after its beginning, the side and the words.
+        Its identifier."""
         start = at(when)
         [identifier] = cls.store.set_meetings(
             "acme", cls.who[key], start, [{"start": start, "end": start + 60 * minutes,
                                            "sound": "0" * 64}], until=start + 1)["added"]
+        cls.store.calls.note(cls.who[key], {"since": start, "ended": start + 60 * minutes})
         cls.said(identifier, *said)
         return identifier
 
@@ -696,7 +698,7 @@ class Marked(InMemory):
         """The moment leads to the timeline all the same, because the recording is there."""
         for text, line in (("no meeting", "a meeting"), ("no document", "a document"),
                            ("changed document", MARKUP), ("was corrected", ""),
-                           ("by pass", f"{self.minute('2026-03-14 10:15')}, a meeting")):
+                           ("by pass", f"{self.minute('2026-03-14 10:16')}, a meeting")):
             with self.subTest(statement=text):
                 self.assertEqual(self.statement(text)[0], line)
         self.assertEqual(len(self.statement("no meeting")[1]["at"]), 1)
@@ -1126,7 +1128,7 @@ class Accepted(InMemory):
 
     @classmethod
     def remembers(cls):
-        cls.gates, single = (cls.meeting("desk", when, 5, (60, "them", "The gate opens at seven."))
+        cls.gates, single = (cls.meeting("desk", when, 15, (60, "them", "The gate opens at seven."))
                              for when in ("2026-03-14 10:15", "2026-03-13 10:15"))
         cls.write("gate", 1, 2, 3, 4)
         yards = cls.document("Yards", "The gate opens at seven.", "2026-03-14 09:00")
@@ -1305,7 +1307,8 @@ class Corrected(InMemory):
 
     @classmethod
     def remembers(cls):
-        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        gates = cls.meeting("desk", "2026-03-14 10:15", 15,
+                            (60, "them", "The gate opens at seven."))
         cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}", "whose": "Ada"}
                                          for n in range(1, 5)), meeting=gates)
 
@@ -1493,7 +1496,8 @@ class Refused(InMemory):
 
     @classmethod
     def remembers(cls):
-        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        gates = cls.meeting("desk", "2026-03-14 10:15", 15,
+                            (60, "them", "The gate opens at seven."))
         cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}"} for n in range(1, 7)),
                    meeting=gates)
         cls.stated("2026-03-14 18:00", says("fact", "alone"), day="2026-03-12")
@@ -1618,7 +1622,8 @@ class Looked(InMemory):
 
     @classmethod
     def remembers(cls):
-        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        gates = cls.meeting("desk", "2026-03-14 10:15", 15,
+                            (60, "them", "The gate opens at seven."))
         cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}"} for n in (1, 2)),
                    meeting=gates)
 
@@ -2148,7 +2153,7 @@ class Placed(InMemory, Sized):
 
     @classmethod
     def remembers(cls):
-        early = cls.meeting("desk", "2026-02-14 23:50", 5, (60, "them", f"One {UNBROKEN} two."))
+        early = cls.meeting("desk", "2026-02-14 23:50", 15, (60, "them", f"One {UNBROKEN} two."))
         [long] = cls.stated("2026-03-14 18:00", says("fact", "x", f"one {UNBROKEN} two"),
                             meeting=early)
         cls.done("2026-03-14 19:00", "correct", long, {"text": "y", "whose": UNBROKEN[:80]})

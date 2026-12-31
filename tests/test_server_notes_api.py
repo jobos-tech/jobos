@@ -493,6 +493,7 @@ class Marks(AddressCase):
         status, answer = self.ask("GET", "/v1/owner/jobs/acme/meetings")
         self.assertEqual(answer, {"meetings": [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 900,
+            "began": T0, "ended": T0 + 900, "until": T0 + 900, "minutes": 15,
             "long": False, "transcript": "ready", "reason": None, "input": INPUT,
             "wording": None, "record": "none", "note": None, "statements": "none",
             "to_read": False}], "reading": False}, "and no file of a transcript")

@@ -7,7 +7,7 @@ from jobos.hermes_plugin import tasks
 from tests import promises_case, replies_plugin_case
 from tests.promises_case import ASKED, CREW
 
-PLACE = "meeting of Saturday 2026-03-14 10:25"
+PLACE = "meeting of Saturday 2026-03-14 10:26"
 
 
 class Case(replies_plugin_case.Case, promises_case.Case):

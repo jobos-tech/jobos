@@ -370,7 +370,7 @@ class Lacks(live_case.Case):
             self.meets(self.studio, (SINCE, SINCE + 600, True))
             return "An answer."
         self.agent.answers = [comes]
-        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:46 is not in it yet.")
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:47 is not in it yet.")
         self.assertEqual(self.lacks(), "")
 
     def test_one_that_goes_on_for_long(self):
@@ -380,6 +380,18 @@ class Lacks(live_case.Case):
         self.meets(self.studio, (SINCE, SINCE + 600, True))
         self.assertEqual(self.lacks(), "\n\nOf the call since 14:43, what was said after 14:48 is "
                                        "not in it yet.")
+
+    def test_an_end_is_told_by_the_nearest_minute(self):
+        """So it is in the list of meetings."""
+        since = SINCE + 3600
+        self.now = since + 5
+        self.begins(since)
+        self.goes_on(since=since)
+        self.recorded(self.studio, since - 200, (5, "them", "Shall we start?"), seconds=294.0)
+        self.meets(self.studio, (since - 200, since + 400, True))
+        self.over(since + 151)
+        self.assertEqual(self.lacks(), "\n\nOf the call that ended at 15:46, what was said after "
+                                       "15:45 is not in it yet.")
 
     def test_one_after_the_other_and_each_at_its_computer(self):
         laptop = self.pairs("laptop")
@@ -431,7 +443,7 @@ class Lacks(live_case.Case):
         self.recorded(self.studio, SINCE, heard=False, seconds=520.0)
         self.meets(self.studio, (SINCE, SINCE + 600, False))
         self.now += 7200
-        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:51 is not in it yet.")
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:52 is not in it yet.")
 
     def test_one_whose_sound_waits_at_its_computer(self):
         """For as long as it does, because no agent has heard of it."""
@@ -453,7 +465,7 @@ class Lacks(live_case.Case):
         self.begins()
         self.over(SINCE + 500)
         self.now += 86400
-        self.assertIn("The call that ended at 14:51 yesterday is not", self.lacks())
+        self.assertIn("The call that ended at 14:52 yesterday is not", self.lacks())
         self.now += 600
         self.assertEqual(self.lacks(), "")
 

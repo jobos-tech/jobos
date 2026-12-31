@@ -33,7 +33,7 @@ import json
 import math
 import re
 import sqlite3
-from typing import Collection
+from typing import Collection, Iterable
 
 from jobos import ring
 
@@ -403,6 +403,24 @@ class Heard:
         whole = meeting["state"] == "ready" and not any(file["known"] for file in files)
         return [file["start"] for file in files
                 if whole or file["digest"] or first <= file["start"] < last]
+
+    def talk(self, meeting: dict) -> tuple[float | None, float | None]:
+        """When the first word of a meeting was said and when the last one ended. Either is None
+        where nobody said a word, and for as long as a file waits to be heard that can have an
+        earlier word, or a later one."""
+        files = self.files(meeting)
+
+        def outermost(files: Iterable[sqlite3.Row]) -> list[dict]:
+            for file in files:
+                if _waits(file):
+                    break
+                if turns := said_in(file):
+                    return turns
+            return []
+
+        first, last = outermost(files), outermost(reversed(files))
+        return (min((turn["start"] for turn in first), default=None),
+                max((turn["end"] for turn in last), default=None))
 
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose

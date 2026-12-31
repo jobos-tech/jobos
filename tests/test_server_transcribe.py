@@ -326,13 +326,14 @@ class Hearing(unittest.TestCase):
 
     def test_a_transcript_reads_as_one_line_for_each_turn(self):
         document = {"meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
-                                "start": T0, "end": T0 + 3 * P},
+                                "start": T0, "end": T0 + 3 * P, "began": T0 + 61,
+                                "ended": T0 + 3 * P - 20},
                     "turns": [{"start": T0 + 61.5, "end": T0 + 63, "side": "them",
                                "text": "Good morning."},
                               {"start": T0 + 64, "end": T0 + 65, "side": "me", "text": "Hi."}]}
         lines = [f"{local(T0 + 61)}  them  Good morning.", f"{local(T0 + 64)}  me    Hi."]
         self.assertEqual(transcribe.lines(document, OWN), lines)
-        head = (f"Meeting 20260314T1015-abcd of acme, {local(T0, '%Y-%m-%d %H:%M')} to "
+        head = (f"Meeting 20260314T1015-abcd of acme, {local(T0 + 61, '%Y-%m-%d %H:%M')} to "
                 f"{local(T0 + 3 * P, '%H:%M')}")
         self.assertEqual(transcribe.text(document, OWN), "\n".join([head, "", *lines]) + "\n")
         document["turns"] = []
@@ -1188,6 +1189,7 @@ class Commands(Home):
             f"{local(T0 + 1)}  them  Good morning.",
             f"{local(T0 + P + 1)}  me    Good morning to you."])
         code, out, _ = self.run_command("server", "transcript", "acme", self.meeting, "--json")
+        document["meeting"] |= {"began": T0 + 1, "ended": T0 + P + 3}
         self.assertEqual((code, json.loads(out)), (0, document))
 
     def test_a_meeting_in_which_nothing_was_made_out_says_so(self):
@@ -1315,7 +1317,8 @@ class OwnerAddresses(Home):
         self.assertEqual(status, 200)
         self.assertEqual(answer, {
             "meeting": {"id": self.meeting, "client": self.laptop.id, "start": T0,
-                        "end": T0 + 3 * P, "long": False, "transcript": "ready",
+                        "end": T0 + 3 * P, "began": T0 + 1, "ended": T0 + P + 3,
+                        "until": T0 + P, "minutes": 5, "long": False, "transcript": "ready",
                         "reason": None, "input": "0" * 16,
                         "wording": hashlib.sha256(kept.read_bytes()).hexdigest(),
                         "record": "none", "note": None, "statements": "none", "to_read": False},

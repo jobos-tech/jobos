@@ -152,8 +152,9 @@ class TheList(GoesOn):
         over, going = self.store.meetings("acme", open=True)
         [given] = json.loads(self.listed("--json"))
         self.assertEqual(given["id"], over["id"])
-        self.assertEqual(set(given), {"id", "client", "start", "end", "long", "transcript",
-                                      "reason", "input", "wording", "record", "note"})
+        self.assertEqual(set(given), {"id", "client", "start", "end", "began", "ended", "until",
+                                      "minutes", "long", "transcript", "reason", "input",
+                                      "wording", "record", "note"})
         both = json.loads(self.listed("--json", "--open"))
         self.assertEqual([one["id"] for one in both], [over["id"], going["id"]])
         self.assertEqual(both, self.store.notes.marked("acme", meetings.listed(
@@ -304,7 +305,8 @@ class TheWords(GoesOn):
         self.assertEqual(
             {key: document[key] for key in ("meeting", "so_far", "said_until", "missing")}, {
                 "meeting": {"id": self.id, "job": "acme", "client": self.laptop.id,
-                            "start": BEGAN, "end": BEGAN + 4 * P},
+                            "start": BEGAN, "end": BEGAN + 4 * P, "began": BEGAN + 1,
+                            "ended": BEGAN + 4 * P},
                 "so_far": True, "said_until": BEGAN + P, "missing": []})
         self.assertEqual([one["text"] for one in document["turns"]], ["one"])
 

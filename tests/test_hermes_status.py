@@ -10,7 +10,7 @@ from unittest import mock
 
 from jobos import hermes, hermes_status
 from jobos.hermes_plugin import tools
-from jobos.server import run
+from jobos.server import meetings, run
 from jobos.server.store import Store
 from tests import test_fast_records_next as next_
 from tests import test_hermes_install as their
@@ -325,6 +325,25 @@ class OfTheServer(next_.Handed):
         self.assertEqual(self.lost(), named, "the record is one of another meeting")
         self.record(self.wording())
         self.assertEqual(self.lost(), [])
+
+    def test_it_has_the_times_of_the_list_of_meetings(self):
+        for _ in range(3):
+            self.given()
+            self.now += 900
+        [row] = self.store.records.without_a_record("acme")
+        first, last = row["first"], row["last"]
+        meeting = self.meeting()
+        self.store.calls.note(self.client.id, {"since": meeting["start"] + 293,
+                                               "ended": meeting["end"] - 271})
+        [row] = self.store.records.without_a_record("acme")
+        [one] = meetings.listed(self.store, "acme")
+        self.assertEqual((row["first"], row["last"]), (one["began"], one["until"]))
+        self.assertNotEqual((row["first"], row["last"]), (first, last))
+        with self.store.transaction() as db:
+            db.execute("UPDATE meetings SET id = 'another'")
+        [row] = self.store.records.without_a_record("acme")
+        self.assertEqual([(row["first"], row["last"])], self.rows("first", "last"),
+                         "of a meeting that is not there any more its words say it")
 
     def test_one_of_the_day_before_is_not_named(self):
         for _ in range(3):

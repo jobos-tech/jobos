@@ -23,7 +23,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from jobos import autostart, files, logfile, own_files, paths, ring
-from jobos.server import clock, deletion, engines, meetings_cli, page, run, running, timeline
+from jobos.server import (clock, deletion, engines, meetings, meetings_cli, page, run, running,
+                          timeline)
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server import text_cli
@@ -760,6 +761,13 @@ BECOMES = {"changed": "has a new transcript with the words of the recordings tha
 `either` see `front_delete`."""
 
 
+def _when(meeting: dict, by: clock.Clock) -> str:
+    """From when to when a meeting of a plan was. A server that still runs an older JobOS knows no
+    more than the time of its recordings."""
+    began, ended = meeting.get("began", meeting["start"]), meeting.get("ended", meeting["end"])
+    return by.span(began, meetings.until(began, ended), "%H:%M", sure=True)
+
+
 def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[str]:
     """What goes with the recordings of the plan in `answer`, what stays, and what is out of reach,
     line by line."""
@@ -784,11 +792,8 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
         lines.append("The transcripts of these meetings are deleted:")
         # The server also says `removed` of a meeting whose beginning goes while enough of it is
         # left. The rest is a meeting with another identifier then, and has the words that are left.
-        lines += _columns([(meeting["id"],
-                            by.span(meeting["start"], meetings_cli._minute(meeting["end"]),
-                                    "%H:%M", sure=True),
-                            names[meeting["client"]], BECOMES[meeting["becomes"]])
-                           for meeting in plan["meetings"]])
+        lines += _columns([(meeting["id"], _when(meeting, by), names[meeting["client"]],
+                            BECOMES[meeting["becomes"]]) for meeting in plan["meetings"]])
         if args.keep_notes:
             lines.append("What was written about these meetings is kept.")
     if going := plan.get("so_far"):     # which an older server does not name either

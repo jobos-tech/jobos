@@ -1175,9 +1175,18 @@ def _days(args: dict, clock: Clock) -> tuple[date, date, int, int]:
     return first, last, clock.day(first)[0], clock.day(last)[1]
 
 
-def _minute(moment: int) -> int:
-    """The nearest minute to the end of a recording, which can lie in the last second of one."""
-    return (moment + 30) // 60 * 60
+def minute(moment: float) -> int:
+    """The nearest minute, by which every end is told, as the server and its page do it
+    (`jobos.server.meetings.nearest`). A recording can end with the last second of its period."""
+    return int(moment + 30) // 60 * 60
+
+
+def lasted(meeting: dict) -> tuple[float, float, int]:
+    """When a meeting began, the minute by which its end is told, and for how many minutes it went
+    on. The server says all three, so that an agent tells the person what the list of meetings has.
+    An older server knows the time of its recordings alone."""
+    began, until = meeting.get("began", meeting["start"]), meeting.get("until", meeting["end"])
+    return began, until, meeting.get("minutes", round((until - began) / 60))
 
 
 def _so_far(meeting: dict, clock: Clock) -> dict:
@@ -1186,19 +1195,19 @@ def _so_far(meeting: dict, clock: Clock) -> dict:
     any other, and of none that an older server gives."""
     told: dict = {}
     if meeting.get("so_far"):
-        told |= {"to": _local(_minute(meeting["end"]), clock), "so_far": True}
+        told |= {"to": _local(minute(lasted(meeting)[1]), clock), "so_far": True}
     stands, until = meeting["transcript"], meeting.get("said_until")
     if until is not None and stands != "failed" and (told or stands != "ready"):
-        told["words_until"] = _local(_minute(until), clock)
+        told["words_until"] = _local(minute(until), clock)
     return told
 
 
 def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
     """A meeting as the agent is told of it."""
+    began, until, minutes = lasted(meeting)
     told = {"id": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]),
-            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),
-            "minutes": round((meeting["end"] - meeting["start"]) / 60),
+            "from": _local(began, clock), "to": _local(until, clock), "minutes": minutes,
             "transcript": meeting["transcript"], **_so_far(meeting, clock)}
     if meeting.get("reason"):
         told["reason"] = meeting["reason"]
@@ -1305,7 +1314,7 @@ def transcribed(server: Server, identifier: str, so_far: bool = False,
 def _between(start: int, end: int, clock: Clock) -> str:
     """A stretch by its two minutes. A recording's end is told by its last second, so the end is
     given to the nearest minute."""
-    return f"{clock.written(start, '%H:%M')} to {clock.written(_minute(end), '%H:%M')}"
+    return f"{clock.written(start, '%H:%M')} to {clock.written(minute(end), '%H:%M')}"
 
 
 def _lines(turns: list[dict], missing: list[dict], clock: Clock) -> list[str]:
@@ -1341,7 +1350,7 @@ def without_words(missing: list[dict], clock: Clock) -> str:
 def _until(meeting: dict, clock: Clock) -> str:
     """The sentence of the commands and of the page on a meeting of which more words can come.
     Whether it still goes on nobody knows."""
-    words = f"These are its words up to {clock.written(_minute(meeting['said_until']), '%H:%M')}"
+    words = f"These are its words up to {clock.written(minute(meeting['said_until']), '%H:%M')}"
     if meeting.get("so_far"):
         return f"This meeting may still be going on. {words}."
     return f"{words}, and more of its sound waits to be made into words."
@@ -1385,7 +1394,9 @@ def transcript(settings: dict, args: dict) -> dict:
         raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
                  f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
     so_far = _so_far(meeting, clock)
-    # A turn can begin some seconds behind the end of its meeting, and its line is given as well.
+    began, until, _ = lasted(meeting)
+    # What was read is all of its recordings. A turn can begin some seconds behind the end of these,
+    # and its line is given as well.
     last = max([meeting["end"], *(turn["start"] for turn in found["turns"])])
     now_read(settings, server.job, "meeting", meeting["id"],
              Reading(meeting.get("wording"), meeting["input"], meeting["start"], last, clock,
@@ -1404,5 +1415,5 @@ def transcript(settings: dict, args: dict) -> dict:
         note += " " + without_words(lost, clock)
     return {"meeting": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
-            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock), **so_far,
+            "from": _local(began, clock), "to": _local(until, clock), **so_far,
             "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

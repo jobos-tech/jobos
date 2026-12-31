@@ -55,7 +55,7 @@ class OfTheWordsInItsRecordings(Wordings):
 
     def test_who_is_told_of_a_meeting_without_the_server_s_files_is_told_of_no_wording(self):
         """None would say that there is no transcript."""
-        self.assertNotIn("wording", meetings.shown(self.meeting))
+        self.assertNotIn("wording", meetings.shown(meetings.told(self.store, self.meeting)))
 
     def test_there_is_none_while_no_transcript_is_given(self):
         for other in NOT_GIVEN:

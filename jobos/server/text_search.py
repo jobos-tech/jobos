@@ -70,7 +70,7 @@ are learned, such as a panel (`digest`)."""
 BACK_DAYS = 7
 """How many days back recordings are read where `screen_text.back_days` does not say."""
 
-FOR_THE_CUT = ("said", "sound", "known")
+FOR_THE_CUT = ("said", "sound", "known", "lasted")
 """What `asked` has of a meeting for the cut of a day alone. No request answers with it."""
 
 LATEST = 32_503_680_000
@@ -283,8 +283,9 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
     screen, as `[client, from, to]` in the order of time; and of each meeting `said`, the beginning
     of its first turn and the end of its last as a pair, None where there are no words; `sound`, the
-    stretches in which its sound was recorded; and `known`, the start and the end by which the
-    records know it (`meetings.told`).
+    stretches in which its sound was recorded; `known`, the start and the end by which the records
+    know it (`meetings.told`); and `lasted`, when it began and when it ended, None for what nobody
+    knows (`meetings.lasted`).
     """
     if app is not None:
         front.having(app)       # refuses one without a letter, also for a job without computers
@@ -292,7 +293,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     # The records give the meetings that begin in a stretch, so those of the day before are asked
     # for as well.
     there = [{**meetings.shown(told, missing), "said": _said(store, meeting),
-              "sound": _sound(store, meeting), "known": [meeting["start"], meeting["end"]]}
+              "sound": _sound(store, meeting), "known": [meeting["start"], meeting["end"]],
+              "lasted": [*meetings.lasted(store, meeting, told["start"], told["end"])]}
              for meeting in store.meetings(job, start - DAY, end) if meeting["end"] > start
              for told in [meetings.told(store, meeting)]
              if told["end"] > start and told["start"] < end]

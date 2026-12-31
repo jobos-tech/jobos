@@ -464,7 +464,7 @@ class WhoIsTold(Case):
         self.now += 1
         said = telling.due(self.store, "acme", self.now)["text"]
         self.assertTrue(said.startswith(f"acme, task {asked}. Ada Example asks"), said)
-        self.assertIn("\n\nYou promised it in the meeting of 10:25 too.\n\n", said)
+        self.assertIn("\n\nYou promised it in the meeting of 10:26 too.\n\n", said)
         self.assertNotIn("another chat", said)
         self.assertNotIn(CREW["text"], said)
 

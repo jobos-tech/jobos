@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime
 
 from jobos.hermes_plugin import following
-from jobos.server import records
+from jobos.server import meetings, records
 from tests import test_fast_records_call as calls
 from tests import test_fast_told_beside as beside
 from tests.care_records_case import P
@@ -23,6 +23,11 @@ def at(seconds):
     return datetime.fromtimestamp(seconds).strftime("%H:%M")
 
 
+def until(seconds):
+    """The minute by which an end is told."""
+    return at(meetings.nearest(seconds))
+
+
 class FromTheComputerToTheRun(beside.Beside):
     """The mark of the meeting says that it may still be going on, as it does for ten minutes and
     more after its last word."""
@@ -36,7 +41,7 @@ class FromTheComputerToTheRun(beside.Beside):
     def asked(self, first, last, *said):
         """That the thread has one more job made for the words between these moments, whose run is
         told this of the meeting and writes the record. The name of the job."""
-        name, times = self.told(), f"{at(first)} to {at(last)}"
+        name, times = self.told(), f"{at(first)} to {until(last)}"
         self.assertIsNotNone(name, "nothing is due")
         self.assertEqual(name.removesuffix(", so far"), f"Meeting of {times}")
         prompt = self.made()[-1]["prompt"]
@@ -65,17 +70,24 @@ class FromTheComputerToTheRun(beside.Beside):
         self.goes_on(open=0)
         self.assertFalse(self.asked(BEGAN + 10, BEGAN + P + 100).endswith(", so far"))
 
+    def found(self, periods):
+        """The server finds the meeting in so many of the recordings, and one more belongs to it."""
+        with self.store.transaction() as db:
+            db.execute('UPDATE meetings SET "end" = ?', (BEGAN + (periods + 1) * P,))
+
     def test_a_call_that_is_hung_up_and_called_again_has_a_message_for_each_end(self):
         """The second is about all of it, and says up to when the first went."""
         first = BEGAN + P + 100
+        self.found(2)
         self.reports(call=call(BEGAN, first + 5))
         self.assertFalse(self.asked(BEGAN + 10, first).endswith(", so far"))
         self.reports(call=call(BEGAN + 2 * P, None))
         self.say(3, said(100))
+        self.found(4)
         self.assertIsNone(self.told(), "the second call goes on")
         self.reports(call=call(BEGAN + 2 * P, BEGAN + 3 * P + 80))
         name = self.asked(BEGAN + 10, BEGAN + 3 * P + 70, WHOLE,
-                          f"An earlier record of it went up to {at(first)}.")
+                          f"An earlier record of it went up to {until(first)}.")
         self.assertFalse(name.endswith(", so far"))
         self.assertIsNone(self.told())
         self.assertEqual((self.rows("how"), len(self.store.notes.listed("acme")[0])),

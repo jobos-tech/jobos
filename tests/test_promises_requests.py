@@ -43,7 +43,7 @@ class Answers(Requested):
         [one] = self.get("?as=chat&state=open")["tasks"]
         self.assertEqual((one["id"], one["text"]), (number, CREW["text"]))
         self.assertEqual(one["promised"]["where"],
-                         "meeting of Saturday 2026-03-14 10:25, not checked by the person")
+                         "meeting of Saturday 2026-03-14 10:26, not checked by the person")
         given = self.get(f"/{number}?as=chat")
         self.assertEqual(([one["text"] for one in given["tasks"]], given["seen"]),
                          ([CREW["text"]], None))

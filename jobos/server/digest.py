@@ -768,9 +768,11 @@ def _aside(asked: dict, computer: dict, windows: list[dict]) -> list[tuple[float
         found += [(begins, ends, words) for begins, ends in computer[kind]]
     found += [(window["start"], window["until"], "left out")
               for window in windows if window["left_out"]]
-    return found + [(max(start, meeting["start"]), min(asked["end"], meeting["end"]),
+    # A meeting is given by the time of its recordings, and in some of that it had not begun yet.
+    return found + [(max(start, meeting["began"]), min(asked["end"], meeting["ended"]),
                      f"a meeting, {meeting['id']}: {_TRANSCRIPTS[meeting['transcript']]}")
-                    for meeting in computer["meetings"]]
+                    for meeting in computer["meetings"]
+                    if meeting["ended"] > start and meeting["began"] < asked["end"]]
 
 
 # The text and its room

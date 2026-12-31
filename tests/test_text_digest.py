@@ -7,6 +7,7 @@ import unittest
 
 from jobos.server import digest
 from tests import text_digest_hour as hour
+from tests.text_digest_hour import met
 
 T0 = 1773496800  # 2026-03-14 14:00:00 UTC
 
@@ -487,12 +488,25 @@ class WhatIsNotWords(Case):
                             ("unavailable", "no transcript can be made here")):
             with self.subTest(state):
                 self.aside(f"14:31:00 to 14:50:00  (a meeting, 20260314T1431-9f2a: {said})",
-                           meetings=[{"id": "20260314T1431-9f2a", "start": T0 + 1860,
-                                      "end": T0 + 3000, "transcript": state}])
+                           meetings=[met("20260314T1431-9f2a", T0 + 1860, T0 + 3000, state)])
 
     def test_a_meeting_is_cut_to_what_was_asked(self):
-        self.aside("14:00:00 to 15:00:00  (a meeting, m: its transcript is ready)", meetings=[
-            {"id": "m", "start": T0 - 900, "end": T0 + 5400, "transcript": "ready"}])
+        self.aside("14:00:00 to 15:00:00  (a meeting, m: its transcript is ready)",
+                   meetings=[met("m", T0 - 900, T0 + 5400)])
+
+    def test_a_meeting_is_told_from_when_it_began_to_when_it_ended(self):
+        """Its recordings go around that, and a stretch can lie in these alone."""
+        def recorded(began, ended):
+            return [{**met("m", T0 - 900, T0 + 5400), "began": T0 + began, "ended": T0 + ended}]
+
+        self.aside("14:01:33 to 14:03:04  (a meeting, m: its transcript is ready)",
+                   meetings=recorded(93, 184))
+        self.aside("14:59:59 to 15:00:00  (a meeting, m: its transcript is ready)",
+                   meetings=recorded(3599, 3700))
+        self.aside("14:00:00 to 14:00:01  (a meeting, m: its transcript is ready)",
+                   meetings=recorded(-60, 1))
+        for began, ended in ((-60, 0), (3600, 3700)):
+            self.aside("", meetings=recorded(began, ended))
 
     def test_eleven_seconds_without_a_recording_are_told_and_ten_are_not(self):
         for seconds, begins, ends, recorded in (
@@ -543,7 +557,7 @@ class WhatIsNotWords(Case):
         what["computers"][0].update(
             recorded=[self.stretch(0, 600), self.stretch(1200, 3600)],
             unread=[self.stretch(1500, 3600)],
-            meetings=[{"id": "m", "start": T0 + 1200, "end": T0 + 1500, "transcript": "ready"}])
+            meetings=[met("m", T0 + 1200, T0 + 1500)])
         self.told(what, "14:00:00 to 14:10:00  Notes", f"14:10:00 to 14:20:00  {NONE}",
                   "14:20:00 to 14:25:00  (a meeting, m: its transcript is ready)",
                   "14:20:00 to 14:25:00  Weekly planning - Call",

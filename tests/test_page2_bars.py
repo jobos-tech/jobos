@@ -282,11 +282,12 @@ class Driven(unittest.TestCase):
     @classmethod
     def met(cls, key, first, after, words, job="acme"):
         """A meeting of a pairing, with a transcript of one turn seven minutes after the
-        meeting's first second."""
+        meeting's first second. Its computer told of a call for all of that time."""
         start, end = DAY + clock(first), DAY + clock(after)
         client = cls.who[key]
         cls.store.set_meetings(job, client, start,
                                [{"start": start, "end": end, "sound": "0" * 64}])
+        cls.store.calls.note(client, {"since": start, "ended": end})
         (meeting,) = [meeting for meeting in cls.store.meetings(job)
                       if meeting["client"] == client]
         kept = transcribe.kept(cls.root, job, meeting["id"])[0]

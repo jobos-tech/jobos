@@ -20,7 +20,7 @@ $ jobos server delete acme --last 14h
 This deletes what was recorded for acme from 2026-07-14 10:15:00 to 2026-07-15 00:15:00: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
+  20260714T1030-ab12  2026-07-14 11:30 to 11:55  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 2 replies name nothing that they rest on, and stay. `jobos server drafts acme --forget all` takes the words of all replies and what was said of all tasks.
@@ -32,7 +32,7 @@ This deletes what was recorded for acme from 2026-07-14 11:32:00 to 11:41:00: 3 
 A recording that holds some of that time is deleted as a whole, and any other stays. What is deleted reaches from 2026-07-14 11:30:00 to 11:44:59.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
+  20260714T1030-ab12  2026-07-14 11:30 to 11:55  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 2 replies name nothing that they rest on, and stay. `jobos server drafts acme --forget all` takes the words of all replies and what was said of all tasks.
@@ -43,7 +43,7 @@ $ jobos server delete acme --from 2026-07-14T06:00
 This deletes what was recorded for acme from 2026-07-14 06:00:00 to 2026-07-15 00:15:00: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
+  20260714T1030-ab12  2026-07-14 11:30 to 11:55  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 2 replies name nothing that they rest on, and stay. `jobos server drafts acme --forget all` takes the words of all replies and what was said of all tasks.
@@ -63,9 +63,9 @@ This deletes what laptop recorded for acme from 2026-07-15 00:00:00 to 00:15:00:
 
 It cannot be undone. Go on? [y/N] Nothing was deleted.
 $ jobos server meetings acme
-20260714T1030-ab12  2026-07-14 11:30 to 12:00    30 min  laptop                transcript ready  record n_ab0000000002
+20260714T1030-ab12  2026-07-14 11:30 to 11:55    25 min  laptop                transcript ready  record n_ab0000000002
 $ jobos server meetings acme --days 1
-20260714T1030-ab12  2026-07-14 11:30 to 12:00    30 min  laptop                transcript ready  record n_ab0000000002
+20260714T1030-ab12  2026-07-14 11:30 to 11:55    25 min  laptop                transcript ready  record n_ab0000000002
 $ jobos server transcript acme 20260714T1030-ab12
 11:30:01  them  Good morning.
 11:44:00  me    The count is not done.
@@ -207,7 +207,7 @@ $ jobos server activity acme --day 2026-07-14
 11:20:00 to 11:25:00  A guide - Browser
   = What was found
 11:25:00 to 23:57:00  (no recording of the screen)
-11:30:00 to 12:00:00  (a meeting, 20260714T1030-ab12: its transcript is ready)
+11:30:01 to 11:55:03  (a meeting, 20260714T1030-ab12: its transcript is ready)
 23:57:00 to 23:59:59  (recorded, not read)
 
 The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
@@ -219,7 +219,7 @@ $ jobos server activity acme --last 13h
 11:20:00 to 11:25:00  A guide - Browser
   = What was found
 11:25:00 to 23:57:00  (no recording of the screen)
-11:30:00 to 12:00:00  (a meeting, 20260714T1030-ab12: its transcript is ready)
+11:30:01 to 11:55:03  (a meeting, 20260714T1030-ab12: its transcript is ready)
 23:57:00 to 00:03:20  (recorded, not read)
 2026-07-15
 00:03:20 to 00:15:00  (no recording of the screen)
@@ -233,7 +233,7 @@ This deletes what was recorded for acme from 2026-07-14 11:32:00 to 11:41:00: 3 
 A recording that holds some of that time is deleted as a whole, and any other stays. What is deleted reaches from 2026-07-14 11:30:00 to 11:44:59.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
+  20260714T1030-ab12  2026-07-14 11:30 to 11:55  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 2 replies name nothing that they rest on, and stay. `jobos server drafts acme --forget all` takes the words of all replies and what was said of all tasks.

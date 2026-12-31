@@ -79,14 +79,18 @@ def computer(*parts, client: str = "c_1", begins: int = 0, **more) -> dict:
 
 
 def meeting(begins: float, ends: float, said: tuple | None = (), client: str = "c_1",
-            sound: tuple | None = None, transcript: str = "ready", name: str = "m1") -> dict:
+            sound: tuple | None = None, transcript: str = "ready", name: str = "m1",
+            call: tuple | None = None) -> dict:
     """A meeting that the records list from one minute to another. Without `said` its words go from
     the end of its first five minutes to the beginning of its last five, and with None it has none.
-    `sound` is where its sound was recorded, everywhere if that is not said."""
+    `sound` is where its sound was recorded, everywhere if that is not said. It lasted as long as
+    its words, or as long as the `call` where the computer told of one."""
     listed = {"start": T0 + 60 * begins, "end": T0 + 60 * ends}
+    words = None if said is None else spans(said or (begins + 5, ends - 5))[0]
+    lasted = spans(call)[0] if call else words or [None, None]
     return {"id": name, "client": client, **listed, "known": list(listed.values()),
             "transcript": transcript, "sound": spans(*(sound or ((begins, ends),))),
-            "said": None if said is None else spans(said or (begins + 5, ends - 5))[0]}
+            "said": words, "lasted": lasted}
 
 
 def asked(*computers, end: int = 1440) -> dict:
@@ -1093,7 +1097,7 @@ class About(Case):
     def about(self, what: dict, *times: tuple[int, int], client: str = "c_1") -> tuple:
         said = work_cut.about(what, [[client, T0 + 60 * begins, T0 + 60 * ends]
                                      for begins, ends in times])
-        self.assertEqual(list(said), ["meeting", "words"])
+        self.assertEqual([key for key in said if key != "about"], ["meeting", "words"])
         return said["meeting"], said["words"]
 
     def test_it_says_of_each_stretch_what_the_cut_says_of_it(self):
@@ -1103,8 +1107,9 @@ class About(Case):
             found = work_cut.cut(what)
             with self.subTest(number=number):
                 for one in found["stretches"]:
-                    self.assertEqual(work_cut.about(what, one["times"]),
-                                     {"meeting": one["meeting"], "words": one["words"]})
+                    self.assertEqual(
+                        work_cut.about(what, one["times"]),
+                        {key: one[key] for key in ("meeting", "words", "about") if key in one})
 
     def test_time_that_holds_a_meeting_and_other_work_is_what_most_of_it_is(self):
         one = computer(("a", 60), meetings=[meeting(15, 45, said=(20, 40), transcript="ready")])

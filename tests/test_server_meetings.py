@@ -273,13 +273,10 @@ class Runs(unittest.TestCase):
         loud = tuple(range(2, 22))    # an hour and forty minutes
         [meeting] = self.found(loud, periods=72)[0]
         self.assertEqual((meeting["start"], meeting["end"]), (T0 + P, T0 + 23 * P))
-        self.assertTrue(meetings.shown(dict(meeting, id="x", client="c", state="waiting",
-                                            reason=None))["long"])
-        self.assertFalse(meetings.shown(dict(self.found((4, 5))[0][0], id="x", client="c",
-                                             state="waiting", reason=None))["long"])
         self.assertEqual(meetings.LONG, 90 * 60)
         for seconds, long in ((meetings.LONG, False), (meetings.LONG + P, True)):
-            shown = meetings.shown({"id": "x", "client": "c", "start": T0, "end": T0 + seconds,
+            shown = meetings.shown({"id": "x", "client": "c", "start": T0, "end": T0 + 9 * P,
+                                    "began": T0 + 60, "ended": T0 + 60 + seconds,
                                     "state": "waiting", "reason": None, "sound": "s"})
             self.assertEqual(shown["long"], long)
 
@@ -784,6 +781,7 @@ class Commands(Home):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
+            "began": T0, "ended": T0 + 3 * P, "until": T0 + 3 * P, "minutes": 15,
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
             "wording": None, "record": "none", "note": None}])
 
@@ -888,6 +886,7 @@ class OwnerAddresses(Home):
         self.assertEqual([m["id"] for m in answer["meetings"]], [first, second])
         self.assertEqual(answer["meetings"][0], {
             "id": first, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
+            "began": T0, "ended": T0 + 3 * P, "until": T0 + 3 * P, "minutes": 15,
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
             "wording": None, "record": "none", "note": None, "statements": "none",
             "to_read": False})

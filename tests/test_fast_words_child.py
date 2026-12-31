@@ -481,7 +481,8 @@ class TheTwoFiles(Hearing):
         document = json.loads(self.papers()[0].read_text())
         meeting = self.meeting()
         self.assertEqual({key: value for key, value in document.items() if key != "turns"}, {
-            "meeting": {key: meeting[key] for key in ("id", "job", "client", "start", "end")},
+            "meeting": {**{key: meeting[key] for key in ("id", "job", "client", "start", "end")},
+                        "began": T0 + 3 * P + 10, "ended": T0 + 8 * P + 12},
             "engine": "example", "model": None, "language": None, "made_at": self.now,
             "input": meeting["sound"], "missing": []})
         self.assertEqual(document["turns"][0], {

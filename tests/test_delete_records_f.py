@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from jobos import ring
+from jobos.server import meetings
 from tests.care_records_case import NOW, P, T0
 from tests.test_care_records_commands import CommandCase, Keyboard, at, counted, span
 
@@ -110,10 +111,11 @@ class WhatBecomesOfAMeeting(CommandCase):
 
     def loses(self, first: int, last: int, becomes: str) -> None:
         """Delete these periods, for which the plan says this of the meeting."""
+        told = meetings.told(self.store, self.meeting)
         status, out, err = self.deletes(
             *self.stretch(T0 + first * P + 10, T0 + last * P + 20), "--yes")
         self.assertEqual((status, err), (0, ""))
-        when = span(self.meeting["start"], self.meeting["end"], True, "%H:%M")
+        when = span(told["began"], meetings.until(told["began"], told["ended"]), True, "%H:%M")
         self.assertIn("The transcripts of these meetings are deleted:\n"
                       f"  {self.meeting['id']}  {when}  laptop  {becomes}\n", out)
         self.assertTrue(counted(out).endswith(

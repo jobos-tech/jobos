@@ -19,6 +19,7 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import evening, following, tools
+from jobos.server import meetings
 from tests.test_fast_records_next import FIRST, LAST, Handed
 from tests.test_hermes_plugin_evening import SKILL as THE_DAY
 from tests.test_hermes_plugin_evening import SKILLS, Context, Cron, settled
@@ -32,9 +33,10 @@ MEETING = {"id": ID, "client": "c_b6fa43ca6859", "start": 1773484200, "end": 177
            "long": False, "transcript": "ready", "reason": None, "input": "eb2ddc0f",
            "so_far": False, "said_until": 1773486000, "wording": "007d495e", "record": "none",
            "note": None, "statements": "none", "to_read": False, "first": 1773484210.0,
-           "last": 1773485999.5}
+           "last": 1773485999.5, "began": 1773484210, "ended": 1773486000, "until": 1773486000,
+           "minutes": 30}
 """A meeting as the server hands it out. The clock of its job is an hour ahead of UTC here, and by
-that it went from 11:30 to 11:59."""
+that it went from 11:30 to 12:00."""
 
 DUE = {"meeting": MEETING, "again": None, "last_try": False}
 NOTHING = {"meeting": None}
@@ -92,7 +94,7 @@ class Jobs(Cron):
 
 def job_of(identifier, **more):
     """A job of a meeting as Hermes stores it before it begins."""
-    return {"id": identifier, "name": "Meeting of 11:30 to 11:59", "skills": ["jobos:meeting"],
+    return {"id": identifier, "name": "Meeting of 11:30 to 12:00", "skills": ["jobos:meeting"],
             "schedule": {"kind": "once", "run_at": "2026-03-14T11:00:30+00:00"},
             "repeat": {"times": 1, "completed": 0}, "enabled": True, "state": "scheduled",
             "last_run_at": None, "deliver": "telegram", "enabled_toolsets": ["jobos", "no_mcp"],
@@ -320,21 +322,21 @@ class OneMeeting(Agent):
         self.assertIsNotNone(at.tzinfo)
         self.assertTrue(before <= at <= datetime.now(timezone.utc), at)
         self.assertIn(ID, made.pop("prompt"))
-        self.assertEqual(made, {"name": "Meeting of 11:30 to 11:59", "deliver": "telegram",
+        self.assertEqual(made, {"name": "Meeting of 11:30 to 12:00", "deliver": "telegram",
                                 "skills": ("jobos:meeting",),
                                 "enabled_toolsets": ("jobos", "no_mcp")})
         self.assertEqual(self.server.asked, [ASKED])
 
     def test_the_run_is_told_which_meeting_and_nothing_that_was_said(self):
         name, prompt = self.prompt()
-        self.assertEqual(name, "Meeting of 11:30 to 11:59")
+        self.assertEqual(name, "Meeting of 11:30 to 12:00")
         self.assertTrue(prompt.startswith(
-            f"Write the record of the meeting {ID}, 11:30 to 11:59, as the skill above says. If "
+            f"Write the record of the meeting {ID}, 11:30 to 12:00, as the skill above says. If "
             "no skill stands above these words, "), prompt)
 
     def test_the_run_is_told_whether_the_meeting_may_go_on(self):
         name, prompt = self.prompt(so_far=True)
-        self.assertEqual(name, "Meeting of 11:30 to 11:59, so far")
+        self.assertEqual(name, "Meeting of 11:30 to 12:00, so far")
         self.assertIn("as the skill above says. It may still be going on. If no skill", prompt)
 
     def test_the_run_is_told_of_the_record_that_was_there(self):
@@ -343,7 +345,7 @@ class OneMeeting(Agent):
                                (True, "It may still be going on.")):
             with self.subTest(so_far=so_far):
                 name, prompt = self.prompt(again=1773485100.0, so_far=so_far)
-                self.assertEqual(name, "Meeting of 11:30 to 11:59" + ", so far" * so_far)
+                self.assertEqual(name, "Meeting of 11:30 to 12:00" + ", so far" * so_far)
                 self.assertIn(f"as the skill above says. {stands} An earlier record of it went up "
                               "to 11:45. If no skill", prompt)
 
@@ -351,13 +353,13 @@ class OneMeeting(Agent):
         """Hermes runs a job also where it finds no skill of the plugin, and sends the answer to
         the person as the record of the meeting. The server gives the meeting again, so the tries
         before the last say nothing."""
-        sentence = ("JobOS wrote no record of the meeting of 11:30 to 11:59, because its plugin "
+        sentence = ("JobOS wrote no record of the meeting of 11:30 to 12:00, because its plugin "
                     "was not loaded in Hermes.")
         _, prompt = self.prompt()
         self.assertEqual((prompt.count("[SILENT]"), prompt.count("JobOS wrote no record")), (2, 0))
         name, prompt = self.prompt(last_try=True)
         self.assertEqual((prompt.count("[SILENT]"), prompt.count(sentence)), (0, 1))
-        self.assertEqual(name, "Meeting of 11:30 to 11:59")
+        self.assertEqual(name, "Meeting of 11:30 to 12:00")
         for prompt in (prompt, self.prompt()[1]):
             self.assertIn("If no skill stands above these words, the JobOS plugin was not loaded "
                           "for this run: write no record, invent nothing", prompt)
@@ -847,7 +849,8 @@ class WithTheServer(Handed):
             return self.looks.once()
 
     def test_a_meeting_becomes_one_job_and_the_others_get_nothing_meanwhile(self):
-        first, last = (datetime.fromtimestamp(at).strftime("%H:%M") for at in (FIRST, LAST))
+        first, last = (datetime.fromtimestamp(at).strftime("%H:%M")
+                       for at in (FIRST, meetings.nearest(LAST)))
         for _ in range(3):
             self.assertEqual(self.once(), following.EVERY_SECONDS)
         [job] = self.hermes.cron.stored()

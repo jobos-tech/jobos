@@ -337,6 +337,12 @@ class ARecordThatWasBeingWritten(Deleting):
         self.assertIsNotNone(self.said(self.without(2, keep_notes=True)))
         self.record(read, 409)
 
+    def test_it_is_named_by_the_time_of_its_call(self):
+        self.given()
+        self.store.calls.note(self.client.id, {"since": BEGAN + 4, "ended": BEGAN + 5 * P - 20})
+        self.assertEqual(self.said(self.without(2)),
+                         words(BEGAN + 4, BEGAN + 5 * P)["being_written"])
+
     def test_more_would_go_says_it_too(self):
         self.given()
         status, answer = self.ask("POST", "/v1/owner/jobs/acme/deletions", TOKEN, {

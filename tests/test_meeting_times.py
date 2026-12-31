@@ -1,5 +1,6 @@
-"""From when to when a meeting is told to have been: no longer than its computer recorded. The
-records know it by a time that is a period wider at each end, and its identifier stays."""
+"""From when to when a meeting was recorded: no longer than its computer was. The records know it by
+a time that is a period wider at each end, and its identifier stays. Within that time a call or the
+words say when it was (`tests.test_call_times`)."""
 
 import argparse
 import json
@@ -239,8 +240,8 @@ class Commands(Recorded, Home):
         told = json.loads(written.read_text("utf-8"))["meeting"]
         self.assertEqual({key: told[key] for key in given}, given)
         by = clock.of(self.store, "acme")
-        self.assertIn(f", {by.span(given['start'], T0 + 59 * 60, '%H:%M')}\n",
-                      words.read_text("utf-8"))
+        first = T0 + 34 * 60 + 30       # in each recording it is the last of these words that stays
+        self.assertIn(f", {by.span(first, T0 + 59 * 60, '%H:%M')}\n", words.read_text("utf-8"))
 
     def test_the_plan_of_a_deletion_is_printed_with_the_time_of_the_list(self):
         archive = Archive(self.dirs.data)
@@ -277,6 +278,8 @@ class Readers(promises_case.Case):
         self.meeting = self.met(periods="LLL")
         # A recording is said to end with the last second of its last period.
         self.begins, self.ends = promises_case.T0, promises_case.T0 + 3 * P - 1
+        # The first sentence of all was said before there was a recording.
+        self.first = self.meeting["start"] + promises_case.SAID[1][0]
 
     def test_the_records_know_it_by_the_wider_time(self):
         self.assertEqual((self.meeting["start"], self.meeting["end"]),
@@ -289,8 +292,9 @@ class Readers(promises_case.Case):
         self.assertEqual((one["start"], one["end"]), (self.begins, self.ends))
         self.assertEqual(set(one) & {*text_search.FOR_THE_CUT, "known"}, set())
         [row] = [row for row in answer["text"].splitlines() if "a meeting, " in row]
-        self.assertTrue(row.startswith(f"{self.by.written(self.begins, '%H:%M:%S')} to "
-                                       f"{self.by.written(self.ends, '%H:%M:%S')} "), row)
+        self.assertEqual((one["began"], self.ends > one["ended"]), (self.first, True))
+        self.assertTrue(row.startswith(f"{self.by.written(one['began'], '%H:%M:%S')} to "
+                                       f"{self.by.written(one['ended'], '%H:%M:%S')} "), row)
 
     def test_a_stretch_that_only_the_wider_time_touches_has_no_meeting(self):
         for first, last in ((self.begins - P, self.begins), (self.ends, self.ends + P)):
@@ -309,13 +313,13 @@ class Readers(promises_case.Case):
 
     def test_a_statement_says_when_its_meeting_began(self):
         [one] = self.said(promises_case.CREW)
-        self.assertEqual(one["began"], self.begins)
+        self.assertEqual(one["began"], self.first)
 
     def test_a_promise_says_when_its_meeting_began(self):
         number = self.promise()
-        self.assertEqual(self.tasks.task("acme", number)["promised"]["began"], self.begins)
+        self.assertEqual(self.tasks.task("acme", number)["promised"]["began"], self.first)
         [listed] = self.tasks.tasks("acme")
-        self.assertEqual(listed["promised"]["began"], self.begins)
+        self.assertEqual(listed["promised"]["began"], self.first)
 
     def test_a_message_that_rests_on_the_meeting_says_when_it_began(self):
         thing = {"side": "me", "client": self.client.id, "at": self.begins + 400,
@@ -323,7 +327,7 @@ class Readers(promises_case.Case):
         task = telling._with_more(self.store, "acme", {
             "id": 1, "rests_on": [thing], "drafts": [], "asked": None, "again": None,
             "replaces": None})
-        self.assertEqual(task["rests_on"][0]["begins"], self.begins)
+        self.assertEqual(task["rests_on"][0]["begins"], self.first)
 
     def test_a_record_on_which_a_reply_rests_has_the_time_of_its_meeting(self):
         self.store.notes.write("acme", {
@@ -332,7 +336,7 @@ class Readers(promises_case.Case):
         [note] = self.store.notes.listed("acme")[0]
         held = rests._Records(self.store, self.data, "acme", {}, self.by)
         self.assertEqual(held.note(rests._Thing(1, note["id"], "Ada gets the list.", None))["at"],
-                         self.begins)
+                         self.first)
 
     def test_the_plan_of_a_deletion_says_when_the_meeting_was(self):
         held = deletion.Deletions(self.store, self.archive, self.watch, self.data)

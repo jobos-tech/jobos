@@ -73,7 +73,8 @@ class TheTextBesideATranscript(TimesCase):
 
     def document(self, start: int) -> dict:
         return {"meeting": {"id": "20260714T1015-ab12", "job": "acme", "client": "c_ab1200000001",
-                            "start": start, "end": start + 1500},
+                            "start": start, "end": start + 1500, "began": start,
+                            "ended": start + 1500},
                 "turns": [{"start": start + second, "end": start + second + 2, "side": side,
                            "text": text} for second, side, text in (
                                (61.5, "them", "Good morning."), (1200, "me", "Hi."))]}

@@ -365,7 +365,8 @@ class ANote(rests_case.Case):
         words = "The returns are counted apart."
         record = self.note(words, kind="meeting", meeting=meeting["id"], input=meeting["sound"])
         day = self.note(words, kind="day", day="2026-03-14")
-        self.assertEqual(self.rests(record, "returns are counted")["at"], meeting["start"])
+        self.assertEqual(self.rests(record, "returns are counted")["at"],
+                         meeting["start"] + rests_case.RETURNS[0][0])
         self.assertEqual(self.rests(day, "returns are counted")["at"], T0 - T0 % 86400)
         self.by = clock.Clock("acme", "XXX", True, lambda seconds: 3600)
         self.assertEqual(self.rests(day, "returns are counted")["at"], T0 - T0 % 86400 - 3600)

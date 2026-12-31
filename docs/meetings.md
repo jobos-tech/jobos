@@ -71,12 +71,18 @@ over, and says how many it leaves out because they are still listed with `so far
 
 A recorded computer delivers its sound as two streams, what it plays and its microphone, and the
 running server takes a stretch in which the computer played sound for a meeting, whatever the
-microphone heard. It works in the five-minute periods of the recordings: a meeting begins and ends
-with a period and has one period added at each end, as far as the computer recorded then. So a call
-right after you have installed JobOS begins with the first recording, and one right after a gap in
-the recording begins behind the gap. A meeting is listed once its first recording with sound has
-arrived. On your first day with JobOS you see your first call there a few minutes after its first
-words, and for two hours a faint noise that a program plays all the time can show as a meeting too.
+microphone heard. It works in the five-minute periods of the recordings: to a meeting belong those
+with sound and one more at each end, as far as the computer recorded then. You are told when the
+call itself began and ended, which the recorded computer says to the second. For several calls in
+one meeting that is from the beginning of the first to the end of the last. Where the computer told
+of no call, the first and the last word of the transcript say it, and the recordings until these
+words are there. So they do where its calls reach over less than half of the meeting: who listens to
+a talk of an hour in a browser is in no call, and one of three minutes in the middle does not say
+when the talk was. Every end is given to the nearest minute. With `--json` the list also has the
+time of the recordings, as `start` and `end`. A meeting is listed once its first recording with
+sound has arrived. On your first day with JobOS you see your first call there a few minutes after
+its first words, and for two hours a faint noise that a program plays all the time can show as a
+meeting too.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for

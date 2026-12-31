@@ -176,19 +176,22 @@ def meeting_of(run: object, home: Path) -> str:
 def words_for(answer: dict, clock) -> tuple[str, str]:
     """The name of the job for a meeting that was handed out, and what its run is asked. Hermes puts
     the name above the message, and names a run that failed by it, so it has the times of the
-    meeting and not what it was about."""
+    meeting and not what it was about. They are those of the list of meetings, and end with the last
+    of the words that the run has where more can come. An older server knows these words alone."""
     meeting, again = answer["meeting"], answer["again"]
-    first, last = (clock.written(meeting[key], "%H:%M") for key in ("first", "last"))
-    said = [ASKED.format(id=meeting["id"], first=first, last=last)]
     # The mark by which a meeting is so far stays for ten minutes and more after its last word. The
     # end of a call is known within seconds.
     so_far = meeting["so_far"] and not answer.get("call_ended")
+    ends = meeting["last"] if so_far else meeting.get("until", meeting["last"])
+    first, last = (clock.written(moment, "%H:%M")
+                   for moment in (meeting.get("began", meeting["first"]), tools.minute(ends)))
+    said = [ASKED.format(id=meeting["id"], first=first, last=last)]
     if so_far:
         said.append(GOES_ON)
     elif again is not None:
         said.append(WHOLE)
     if again is not None:
-        said.append(EARLIER.format(again=clock.written(again, "%H:%M")))
+        said.append(EARLIER.format(again=clock.written(tools.minute(again), "%H:%M")))
     said.append(LAST_TRY.format(first=first, last=last) if answer.get("last_try") else ANOTHER_TRY)
     return (f"Meeting of {first} to {last}" + (", so far" if so_far else ""),
             " ".join(said))

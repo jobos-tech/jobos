@@ -580,7 +580,7 @@ class States(Answered):
             loose("08:00-09:00", "booking-rules.md - Editor", words="in_part"),
             loose("09:00-11:00", words="failed"), loose("11:00-12:00", words="failed"),
             loose("12:00-13:00", words="none"),
-            loose("13:00-13:30", meeting="m_1", words="unread"),
+            loose("13:00-13:30", meeting="m_1", words="unread", about=True),
             loose("13:30-14:00", "Weekly planning", meeting="m_2"),
             loose("14:00-14:20", "Mail - user@example.com", left=True),
             loose("17:40-18:25", words="unread")]),
@@ -600,7 +600,7 @@ class States(Answered):
              titled("Booking rules", span("09:00-11:00", gaps=["09:30-09:40 still"]), number=4),
              titled("Training", span("11:00-14:00", [RACK]), number=5, counts=False),
              titled("Stock report", span("14:00-15:00"), number=6)],
-            unnamed=[loose("15:00-15:30", meeting="m_1", words="failed")],
+            unnamed=[loose("15:00-15:30", meeting="m_1", words="failed", about=True)],
             aside=[f"15:30-15:40 still {RACK}"]),
         "2026-02-28": answer(
             [titled("News and private mail", span("08:00-08:12"), number=7, counts=False)],

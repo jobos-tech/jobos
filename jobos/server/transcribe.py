@@ -214,9 +214,8 @@ def lines(document: dict, by: clock.Clock) -> list[str]:
     said = [(turn["start"], 1, f"{by.written(turn['start'], '%H:%M:%S')}  {turn['side']:4}  "
                                f"{turn['text']}") for turn in document["turns"]]
     for hole in document.get("missing") or ():
-        # The end of a recording is told by its last second, so it is given to the nearest minute.
         start, end = (by.written(moment, "%H:%M")
-                      for moment in (hole["start"], (hole["end"] + 30) // 60 * 60))
+                      for moment in (hole["start"], meetings.nearest(hole["end"])))
         # The error of a package can have several lines.
         reason = " ".join(filter(None, map(str.strip, hole["reason"].splitlines())))
         said.append((hole["start"], 0, f"{start} to {end}: this stretch could not be made into "
@@ -228,9 +227,9 @@ def text(document: dict, by: clock.Clock) -> str:
     """A transcript as a text for a person to read, with its times on the clock `by`. The text is
     kept, and the time zone of the job can be changed later, so its head says whose clock it is."""
     meeting = document["meeting"]
-    end = (meeting["end"] + 30) // 60 * 60      # it can be that of a recording
+    until = meetings.until(meeting["began"], meeting["ended"])
     head = (f"Meeting {meeting['id']} of {meeting['job']}, "
-            f"{by.span(meeting['start'], end, '%H:%M')}")
+            f"{by.span(meeting['began'], until, '%H:%M')}")
     body = lines(document, by) + ([] if document["turns"] else [NOTHING])
     return "\n".join([head, *filter(None, [by.said()]), "", *body]) + "\n"
 
@@ -272,9 +271,11 @@ def published(store: Store, root: Path | str, meeting: dict, open: bool = False,
 
 
 @functools.lru_cache(maxsize=1 << 13)
-def _known(path: Path, number: int, size: int, changed: int) -> tuple[str, str | None]:
-    """The SHA-256 of a kept transcript, and the `input` that it names. A list of meetings asks for
-    that of each, so a file is read once for as long as it is the same.
+def _known(path: Path, number: int, size: int, changed: int
+           ) -> tuple[str, str | None, tuple[float | None, float | None]]:
+    """The SHA-256 of a kept transcript, the `input` that it names, and when its first word was said
+    and its last one ended. A list of meetings asks for that of each, so a file is read once for as
+    long as it is the same.
 
     What is compared is its path, the number that it has on its disk, its size, and the time of its
     last change in nanoseconds. The number tells a transcript from the one whose place it took, also
@@ -285,19 +286,36 @@ def _known(path: Path, number: int, size: int, changed: int) -> tuple[str, str |
         document = json.loads(data)
     except ValueError:
         document = None
-    return (hashlib.sha256(data).hexdigest(),
-            document.get("input") if isinstance(document, dict) else None)
+    if not isinstance(document, dict):
+        document = {}
+    turns = document.get("turns") or []
+    return (hashlib.sha256(data).hexdigest(), document.get("input"),
+            (min((turn["start"] for turn in turns), default=None),
+             max((turn["end"] for turn in turns), default=None)))
 
 
-def _digest(root: Path | str, meeting: dict) -> tuple[str | None, str | None]:
-    """What `_known` says of the transcript of a meeting as its file is now, and None twice where
-    that cannot be read."""
+def _digest(root: Path | str, meeting: dict
+            ) -> tuple[str | None, str | None, tuple[float | None, float | None]]:
+    """What `_known` says of the transcript of a meeting as its file is now, and None for all of it
+    where that cannot be read."""
     path = kept(root, meeting["job"], meeting["id"])[0]
     try:
         now = os.stat(path)
         return _known(path, now.st_ino, now.st_size, now.st_mtime_ns)
     except OSError:
-        return None, None
+        return None, None, (None, None)
+
+
+def talk(store: Store, root: Path | str, meeting: dict) -> tuple[float | None, float | None]:
+    """When the first word of a meeting was said and when the last one ended, None for each that is
+    not known (yet), as `hearing.Heard.talk` has it. Where the transcript was made as a whole, the
+    words are in its file alone."""
+    said = store.heard.talk(meeting)
+    if said == (None, None) and meeting["state"] == "ready":
+        _, sound, whole = _digest(root, meeting)
+        if sound == meeting["sound"]:
+            return whole
+    return said
 
 
 def wording(store: Store, root: Path | str, meeting: dict, open: bool = False) -> str | None:
@@ -315,7 +333,7 @@ def wording(store: Store, root: Path | str, meeting: dict, open: bool = False) -
     of_files = store.heard.wording(meeting)
     if of_files is not None or meeting["state"] != "ready":
         return of_files
-    digest, sound = _digest(root, meeting)
+    digest, sound, _ = _digest(root, meeting)
     return digest if sound == meeting["sound"] else None
 
 
@@ -839,7 +857,7 @@ class Maker:
             if document is None:
                 continue
             del document["said_until"]
-            document["meeting"] |= {key: told[key] for key in ("start", "end")}
+            document["meeting"] |= {key: told[key] for key in ("start", "end", "began", "ended")}
             written, words = kept(self.archive.root, job, identifier)
             try:
                 files.write_json(written, document)

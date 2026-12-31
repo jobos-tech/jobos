@@ -311,15 +311,26 @@ class Records:
         return db.execute("SELECT * FROM handouts WHERE job = ? AND meeting = ? "
                           "AND (how IS NULL OR how = 'given_up')", (job, identifier)).fetchall()
 
-    def without_a_record(self, job: str) -> list[sqlite3.Row]:
+    def without_a_record(self, job: str) -> list[dict]:
         """The handouts of the last 24 hours that were given up and whose meeting has no record by
-        now, the oldest first. Nobody was told of these meetings by themselves."""
+        now, the oldest first. Nobody was told of these meetings by themselves. `first` and `last`
+        are those by which everybody is told of the meeting, and of one that is not there any more
+        those of its words."""
         rows = self._store._all(
             "SELECT * FROM handouts WHERE job = ? AND how = 'given_up' AND last > ? AND NOT EXISTS "
             "(SELECT 1 FROM notes WHERE notes.job = handouts.job AND notes.kind = 'meeting' "
             "AND notes.meeting = handouts.meeting) ORDER BY last",
             (job, self._store.clock() - RECENT))
-        return [row for row in rows if not self._at_work(row)]
+        there = {meeting["id"]: meeting for meeting in self._store.meetings(job, open=True)}
+        return [{**row, **(self._lasted(there[row["meeting"]]) if row["meeting"] in there else {})}
+                for row in rows if not self._at_work(row)]
+
+    def _lasted(self, meeting: dict) -> dict:
+        """The `first` and the `last` moment of a meeting, by which everybody is told of it."""
+        from jobos.server import meetings       # which imports the records, and these this module
+
+        told = meetings.told(self._store, meeting)
+        return {"first": told["began"], "last": meetings.until(told["began"], told["ended"])}
 
     def _at_work(self, row: sqlite3.Row) -> bool:
         """Whether somebody can be at work on a handout: its last try began and is not over."""
@@ -369,8 +380,8 @@ class Records:
     def being_written(self, db: sqlite3.Connection, job: str, meetings: list[dict],
                       left: list[dict], gone: list[dict]) -> list[dict]:
         """The records of these `meetings` that somebody can be writing and that will be refused
-        once the recordings `gone` are deleted, each as `from` and `to` of its words. `left` is the
-        meetings that are found in the sound which stays.
+        once the recordings `gone` are deleted, each as `from` and `to` by which everybody is told
+        of its meeting. `left` is the meetings that are found in the sound which stays.
 
         The message of such a run can still go out: the program that sends it asks nobody."""
         found = []
@@ -381,7 +392,8 @@ class Records:
             for row in filter(self._at_work, self._open(db, job, meeting["id"])):
                 if stays is None or self._store.heard.up_to(
                         {**meeting, "end": stays["end"]}, row["wording"], names) is None:
-                    found.append({"from": int(row["first"]), "to": int(row["last"])})
+                    lasted = self._lasted(meeting)
+                    found.append({"from": lasted["first"], "to": lasted["last"]})
         return found
 
     def deleted(self, db: sqlite3.Connection, job: str, meetings: list[dict],

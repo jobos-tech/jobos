@@ -581,7 +581,8 @@ class ByChance(Case):
         for number in range(80):
             what = noted(rng, by_chance(rng))
             for one in work_cut.cut(what)["stretches"]:
-                about = {key: one[key] for key in ("meeting", "words", "checked", "titled")
+                about = {key: one[key]
+                         for key in ("meeting", "words", "about", "checked", "titled")
                          if key in one}
                 with self.subTest(number=number, begins=one["from"]):
                     self.assertEqual(work_cut.about(what, one["times"]), about)

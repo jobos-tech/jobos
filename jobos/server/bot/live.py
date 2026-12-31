@@ -141,8 +141,7 @@ class Calls(live.Follower, Feature):
         desk.withdraw(MEETINGS, _key(call))
         desk.tell(MEETINGS, f"{_key(call)}:over", Screen(
             (Bold(f"The meeting{where(store, call.job, call.client)} is over."),
-             f"\nIt began at {times.written(by, call.since, now)} and took "
-             f"{times.length(call.ended - call.since)}."),
+             f"\nIt began at {times.written(by, call.since, now)} and took {_lasted(call)}."),
             ((WORDS,), (MENU,))), until=call.ended + OVER_LASTS)
 
     def said(self, call: Call, turn: dict) -> None:
@@ -304,7 +303,7 @@ class Transcript(Feature):
         names_ = f"your name {'once' if late == 1 else f'{late} times'} too late to tell you"
         if call.is_over:
             return (f"The call from {by.written(call.since, '%H:%M')} to "
-                    f"{times.written(by, call.ended, now)}{on}", turns,
+                    f"{times.written(by, meetings.until(call.since, call.ended), now)}{on}", turns,
                     ([] if turns else ["No words were heard in it."])
                     + ([f"The server's computer was too slow for it, and heard {names_}."]
                        if late else []))
@@ -332,17 +331,17 @@ class Transcript(Feature):
         meeting = meetings.given(store, recorded, open=True)
         found = transcribe.published(store, store.path.parent, recorded, open=True)
         on, upto = where(store, recorded["job"], recorded["client"]), meeting["said_until"]
-        head = (f"The meeting since {times.written(by, meeting['start'], now)}{on}"
+        head = (f"The meeting since {times.written(by, meeting['began'], now)}{on}"
                 if meeting["so_far"] else
-                f"The meeting from {by.written(meeting['start'], '%H:%M')} to "
-                f"{times.written(by, meeting['end'], now)}{on}")
+                f"The meeting from {by.written(meeting['began'], '%H:%M')} to "
+                f"{times.written(by, meeting['until'], now)}{on}")
         turns = found["turns"] if found else []
         if meeting["transcript"] == "ready" and not meeting["so_far"]:
             return head, turns, [] if turns else ["No words were heard in it."]
         if not turns:
             return head, turns, [meeting["reason"] or "It waits to be made into words."]
         rest = "" if meeting["so_far"] else " The rest of its sound waits to be made into words."
-        return head, turns, [f"Up to {by.written(upto, '%H:%M')}.{rest}"]
+        return head, turns, [f"Up to {by.written(meetings.nearest(upto), '%H:%M')}.{rest}"]
 
 
 WORDS = Button("Transcript", of=Transcript.name)
@@ -403,6 +402,12 @@ def where(store, job: str, client: str) -> str:
 
 def _key(call: Call) -> str:
     return f"{call.client}:{call.since}"
+
+
+def _lasted(call: Call) -> str:
+    """How long a call was that is over: as many minutes as the list of meetings has for it."""
+    seconds = call.ended - call.since
+    return times.length(seconds if seconds < 60 else 60 * meetings.minutes(call.since, call.ended))
 
 
 def last_call(store, job: str, client: str) -> Call | None:

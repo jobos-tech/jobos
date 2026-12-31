@@ -7,7 +7,7 @@ import unittest
 from jobos.server import drafts, rests, tasks
 from jobos.server.refused import Refused
 from tests import test_rests_secrets
-from tests.promises_case import ASKED, CREW, OTHER_CHAT, Case
+from tests.promises_case import ASKED, CREW, OTHER_CHAT, SAID, Case
 from tests.test_rests_secrets import PASSWORD, VALUE
 
 
@@ -16,7 +16,7 @@ class OnTheList(Case):
         number, at = self.promise(), self.noted["at"]
         told = {"statement": self.noted["id"], "standing": "unread", "writer": "chat",
                 "source": "meeting", "at": at, "client": self.client.id, "side": "me",
-                "began": self.meeting["start"], "title": None, "day": None}
+                "began": self.meeting["start"] + SAID[0][0], "title": None, "day": None}
         [line] = self.tasks.tasks("acme")
         self.assertEqual(line["promised"], told)
         self.assertEqual(self.tasks.task("acme", number)["promised"],
@@ -69,7 +69,7 @@ class ToAnAgent(Case):
         given = self.given(number)
         self.assertEqual(given["tasks"], [{
             "number": number, "id": self.noted["id"],
-            "promised": "meeting of Saturday 2026-03-14 10:25, not checked by the person",
+            "promised": "meeting of Saturday 2026-03-14 10:26, not checked by the person",
             "at": self.by.written(self.noted["at"], rests._TIME), "text": CREW["text"],
             "quote": "I'll send you the crew list"}])
         self.assertEqual((given["said"], given["seen"], given["drafts"], given["word"]),
@@ -121,7 +121,7 @@ class WhatElseIsOpen(Case):
         self.assertEqual(given["open"], [
             {"number": first, "by": None, "what": "Which day is the count?"},
             {"number": number, "by": "2026-03-20", "what": CREW["text"],
-             "promised": "meeting of Saturday 2026-03-14 10:25, not checked by the person"}])
+             "promised": "meeting of Saturday 2026-03-14 10:26, not checked by the person"}])
         self.settles(asked, writer="look", look=look, same_as=number, to_do="Send it.")
         self.assertEqual(self.of(number, "part_of"), {"part_of": asked})
 
@@ -196,7 +196,7 @@ class WhatElseIsOpen(Case):
         self.write(person=True, day="2026-03-20", statements=[
             {"kind": "action", "whose": "me", "text": "Send Ada the names."}])
         self.assertEqual([one["promised"] for one in self.given(asked)["open"]],
-                         ["noted for 2026-03-20", "meeting of Saturday 2026-03-14 10:25"])
+                         ["noted for 2026-03-20", "meeting of Saturday 2026-03-14 10:26"])
         self.assertEqual([one["number"] for one in self.given(asked)["open"]][1:], [number])
 
     def test_one_that_is_part_of_the_message_is_known_whatever_its_words_are(self):

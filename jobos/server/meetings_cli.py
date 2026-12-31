@@ -91,21 +91,13 @@ def _meetings(args: argparse.Namespace) -> int:
                   "about once a minute: jobos server run")
         return 0
     for meeting in found:
-        end = _minute(meeting["end"])
-        minutes = _minute(end - meeting["start"]) // 60
-        print(f"{meeting['id']}  {by.span(meeting['start'], end, '%H:%M')}"
-              f"{' so far' if meeting['so_far'] else ''}"
-              f"  {minutes:4} min  {names.get(meeting['client'], meeting['client']):20}"
+        print(f"{meeting['id']}  {by.span(meeting['began'], meeting['until'], '%H:%M')}"
+              f"{' so far' if meeting['so_far'] else ''}  {meeting['minutes']:4} min"
+              f"  {names.get(meeting['client'], meeting['client']):20}"
               f"  {_standing(args.job, meeting, by)}{_record(meeting)}")
     if said := by.said():
         print(said)
     return 0
-
-
-def _minute(moment: int) -> int:
-    """The nearest minute to the end of a recording, by which that end is told: a recording can end
-    with the last second of its period, and one with a little less sound some seconds earlier."""
-    return (moment + 30) // 60 * 60
 
 
 def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
@@ -117,7 +109,7 @@ def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
     if meeting["said_until"] is not None and (
             meeting["transcript"] in ("waiting", "running")
             or meeting["transcript"] == "ready" and meeting["so_far"]):
-        said = f"words up to {by.written(_minute(meeting['said_until']), '%H:%M')}"
+        said = f"words up to {by.written(meetings.nearest(meeting['said_until']), '%H:%M')}"
     if said is None:
         said = _without(job, meeting)
     elif meeting["transcript"] == "waiting" and meeting["reason"]:
@@ -187,8 +179,9 @@ def _said_in(store: Store, root: Path, recorded: dict, missing: str | None,
     document = transcribe.published(store, root, recorded, open, missing)
     meeting, until = meetings.given(store, recorded, missing, open), None
     if document is not None:
-        document = {**document, "meeting": {**document.get("meeting", {}),
-                                            **{key: meeting[key] for key in ("start", "end")}}}
+        document = {**document, "meeting": {
+            **document.get("meeting", {}),
+            **{key: meeting[key] for key in ("start", "end", "began", "ended")}}}
     if document is not None and open:
         # One that was made of the meeting as a whole does not name a moment.
         until = document.get("said_until", meeting["end"])
@@ -222,7 +215,7 @@ def _lines(document: dict, by: clock.Clock) -> list[str]:
 def _until(meeting: dict, until: int, by: clock.Clock) -> str:
     """How far the words of a meeting go, of which more can come, and nothing where all of them are
     there. Whether a meeting goes on is known to nobody, so no more is said than that it may."""
-    words = f"These are its words up to {by.written(_minute(until), '%H:%M')}"
+    words = f"These are its words up to {by.written(meetings.nearest(until), '%H:%M')}"
     if meeting["so_far"]:
         return f"The meeting may still be going on. {words}."
     if meeting["transcript"] != "ready":
