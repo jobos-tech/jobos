@@ -188,6 +188,69 @@ class Names(Case):
                     self.assertEqual(len(found), count)
 
 
+class Menus(Case):
+    """A menu or a tip of a browser, of which the extension tells as of every window. It has no
+    title, and by that it would be a new window whose browser has yet to say what it is."""
+
+    FIREFOX = ["org.mozilla.firefox"] * 2 + [None] * 2
+    FILE = "org.mozilla.firefox.desktop"
+
+    def setUp(self):
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        files.write_json(Path(directory.name, "list.json"),
+                         {"apps": [], "titles": [], "private": known("linux")})
+        self.now = 1000.0
+        self.enterContext(mock.patch.object(front_gnome.time, "monotonic", lambda: self.now))
+        with mock.patch.object(front.threading, "Thread"):
+            self.judge = front.Judge(self.desktop.look, SCREEN, Path(directory.name),
+                                     lambda: self.now, gone_seconds=front_gnome.GONE_SECONDS)
+
+    def browser(self, title):
+        return window(*self.FIREFOX, *self.FIREFOX, file=self.FILE, number=1, title=title)
+
+    def menu(self, own=(None,) * 4):
+        """One of that window. The desktop has its names from the window, and from the sandbox."""
+        return window(*own, *self.FIREFOX, file=self.FILE, number=2, title=None)
+
+    def after(self, seconds, *windows):
+        """Whether a picture may be written and whether it waits, so much later and with these."""
+        self.now += seconds
+        self.bus.windows = told(*windows)
+        return self.judge.allows(1000.0), self.judge.holds()
+
+    WRITTEN, WAITS, LEFT_OUT = (True, False), (True, True), (False, False)
+
+    def test_no_picture_waits_for_one_or_for_the_end_of_it(self):
+        there = self.browser("Shelves \u2014 Mozilla Firefox")
+        self.assertEqual(self.after(0, there), self.WRITTEN)
+        for own in ((None,) * 4, (None, None, None, "org.mozilla.firefox")):
+            for windows in ([self.menu(own), there], [there], [there], [there]):
+                self.assertEqual(self.after(0.25, *windows), self.WRITTEN)
+        self.assertFalse(self.judge.missed(1000.0))
+
+    def test_that_of_a_private_window_is_left_out_with_it(self):
+        private = self.browser("Shelves \u2014 Mozilla Firefox Private Browsing")
+        for windows in ([private], [self.menu(), private], [private], [self.menu(), private]):
+            self.assertEqual(self.after(0.25, *windows), self.LEFT_OUT)
+
+    def test_that_of_a_window_that_has_said_nothing_yet_waits_for_as_long_as_that_one(self):
+        self.assertEqual(self.after(0, self.browser("Mozilla Firefox")), self.WAITS)
+        for title, said in (("Mozilla Firefox", self.WAITS),
+                            ("Shelves \u2014 Mozilla Firefox", self.WRITTEN)):
+            self.assertEqual(self.after(0.125, self.menu(), self.browser(title)), said)
+
+    def test_a_window_of_its_own_is_none(self):
+        """It has a class, or nobody has one: neither it nor the window that it belongs to."""
+        for apps in ([*self.FIREFOX, *self.FIREFOX], [None, "firefox", None, None, *self.FIREFOX],
+                     [None] * 8):
+            with self.subTest(apps):
+                self.look()
+                self.assertTrue(front.undecided(self.look(window(
+                    *apps, file=self.FILE, title=None)), SCREEN, self.judge.listed))
+
+
 class Idle(Case):
     """How long nobody has touched a key or the mouse comes with each look."""
 

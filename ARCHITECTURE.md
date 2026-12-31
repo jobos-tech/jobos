@@ -163,7 +163,8 @@ that a person opens, and one that is written anyway would show the private windo
 
 Where such a window is closed or covered before it has said anything, nobody learns what it was. So
 the pictures wait on for as long as after a window of the list, and the grabbing program is started
-anew (`Judge.awaited`): none that was taken by then is written, and no plain one takes its place.
+anew (`Judge.awaited`): none that was taken by then is written, and no plain one takes its place. On
+GNOME a menu has neither a title nor a class of its own, and goes by the window that it belongs to.
 
 The same looks tell a log which window is in front (`jobos/client/front_log.py`, and `Log.swift` in
 the helper application of a Mac). Its files are `front/w-*.jsonl` beside the list. A window that

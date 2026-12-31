@@ -92,8 +92,8 @@ class Desktop:
             try:
                 there = said["windows"]
                 self.known = {one["id"]: self.known.get(one["id"], now) for one in there}
-                found = [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS)
-                         for one in there]
+                found = [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS
+                               and not is_a_menu(one)) for one in there]
                 idle = said.get("idle")
             except (LookupError, TypeError, ValueError, AttributeError) as error:
                 raise OSError(f"{ABSENT} that can be read") from error
@@ -116,6 +116,14 @@ class Desktop:
             self.bus.close()
             kind = TimeoutError if isinstance(error, TimeoutError) else OSError
             raise kind(f"{ABSENT}: {error}") from error
+
+
+def is_a_menu(one: dict) -> bool:
+    """Whether this is a menu or a tip of another window: it has no class, and the window that it
+    belongs to, whose names the extension puts behind its own, has one. A browser never says of a
+    menu whether it is private. That window says it for both, and it is there for as long."""
+    own, others = one["apps"][:2], one["apps"][4:6]
+    return not any(own) and any(others)
 
 
 def shown(one: dict, new: bool) -> Shown:
