@@ -47,6 +47,7 @@ from jobos.server.refused import Refused
 # is the beginning of a meeting whose transcript was made as a whole: its times run late, and the
 # words were said at some moment from then on (`jobos.server.statements`). `title` is that of the
 # window. The title of a note is looked up by its identifier, so that it is in one place alone.
+# Round -1 has what earlier words rest on that are shown elsewhere than with the task (`WORKED`).
 TABLES = """
 CREATE TABLE IF NOT EXISTS draft_sources (
     task      INTEGER NOT NULL REFERENCES tasks(id),
@@ -81,11 +82,16 @@ KEEP_DAYS = 90
 _TURNS = f"EXISTS (SELECT 1 FROM autopilot_turns u WHERE u.task = t.id AND ({autopilot.HELD}))"
 """Whether a turn of an agent at the task `t` has words of it."""
 
-_WORKED = f"{_TURNS} OR {workstreams.HELD} OR {taking.HELD}"
-"""The same, or whether it has a place that was given to it with words, or a reason in words why an
-agent could do it or not. What an agent left over of another task has a place from the beginning."""
+PLACED = f"{_TURNS} OR {workstreams.HELD}"
+"""The same, or whether it has a place that was given to it with words. What an agent left over of
+another task has one from the beginning."""
 
-_SAID = f"what || missing || to_do || note != '' OR {_WORKED}"
+WORKED = f"{PLACED} OR {taking.HELD}"
+"""The same, or whether it has a reason in words why an agent could do it or not. The next result of
+the task writes over none of this, but for the reason, which a look says anew. So what it rests on
+stays as well (`drafts._rest`)."""
+
+_SAID = f"what || missing || to_do || note != '' OR {WORKED}"
 """Whether something was said of a task in words. An agent alone fills the first three
 (`jobos.server.tasks`). The note can also be the person's, from when they closed the task, and
 nothing in the records tells whose it is. What a turn of an agent has is the agent's, and what the
@@ -248,7 +254,7 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
     for task, first in gone["rounds"].items():
         db.execute("UPDATE drafts SET text = '', label = '', loose = '[]', back = '', gone_at = ?3 "
                    "WHERE task = ?1 AND round >= ?2 AND gone_at IS NULL", (task, first, at))
-        db.execute("DELETE FROM draft_sources WHERE task = ?1 AND round >= ?2 OR round = 0 "
+        db.execute("DELETE FROM draft_sources WHERE task = ?1 AND round >= ?2 OR round <= 0 "
                    "AND task IN (SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)",
                    (task, first))
         # A look or a turn that is at work was given these words, and could store them once more.
@@ -324,7 +330,7 @@ def age(store: Any, now: float) -> int:
                 "SELECT id, job FROM tasks t WHERE state = 'closed' AND closed_at <= ? AND "
                 "(what || missing || to_do || note || whom != '' OR deadline IS NOT NULL "
                 "OR EXISTS (SELECT 1 FROM drafts d WHERE d.task = t.id AND gone_at IS NULL) "
-                f"OR EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id) OR {_WORKED})",
+                f"OR EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id) OR {WORKED})",
                 (now - KEEP_DAYS * 24 * 3600,)):
             due.setdefault(job, {})[task] = 0
         # A task that leads one of them can still be open, and keeps its reply.

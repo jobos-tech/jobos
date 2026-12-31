@@ -7,10 +7,11 @@ import os
 import unittest
 from unittest import mock
 
-from jobos.server import (asking, autopilot, changes, clock, drafts_numbers, forgetting, rests,
-                          telling)
+from jobos.server import (asking, autopilot, changes, clock, drafts, drafts_numbers, forgetting,
+                          rests, telling)
 from jobos.server.autopilot import QUOTE, NotYet
 from jobos.server.store import Store
+from jobos.server.workstreams import Choice
 from tests import promises_case, rests_case
 from tests.autopilot_case import DONE, HOUR, INSTRUCTIONS, WORK, Agent, AutopilotCase
 from tests.promises_case import CREW
@@ -1091,6 +1092,86 @@ class RestsOn(rests_case.Case):
                 self.run = self.store.autopilot.hand_over("acme", self.number, None, "page")
                 self.agent.end(self.one)
                 [self.one] = self.agent.begin()
+
+    def deleted(self):
+        """The recordings go, with what rests on them."""
+        with self.store.transaction() as db:
+            rows = [dict(row) for row in db.execute("SELECT * FROM segments ORDER BY start")]
+            forgetting.take_out(self.store, db, forgetting.gone_with(db, "acme", rows, [], []),
+                                self.now)
+
+    def answered(self, outcome):
+        """The agent asks something that rests on the meeting, the person answers, and this comes
+        of it. Then the recordings go. -> the question, and what is left of it in the turn that
+        asked and in the one after it."""
+        self.agent.store_it(self.one, outcome={
+            **NEEDS, "question": "Apart from which Monday on?", "rests_on": [self.source()]})
+        self.agent.end(self.one)
+        asked = self.turn()
+        self.run = self.store.autopilot.answer("acme", self.run, "The first.", "page")
+        [self.one] = self.agent.begin()
+        self.assertEqual(self.agent.store_it(self.one, outcome=outcome)["stored"],
+                         outcome["outcome"])
+        self.agent.end(self.one)
+        self.shows = [one["kind"] for one in self.store.tasks.task("acme", self.number)["rests_on"]]
+        self.goes()
+        gone = dict(self.store.autopilot._turn("acme", asked["id"]))
+        self.assertEqual(gone["over_at"], asked["over_at"], "that there was a turn stays")
+        return asked["question"], gone["question"], self.turn()["question"]
+
+    goes = deleted
+
+    def test_a_question_goes_with_it_also_once_it_is_answered(self):
+        """The task has none of its words any more then, and the turn that asked has them."""
+        self.assertEqual(self.answered({"outcome": "draft", "reply": {"text": "It did."}}),
+                         ("Apart from which Monday on?", "", ""))
+        self.assertEqual(self.shows, [])
+
+    def test_what_a_question_rested_on_goes_with_its_words(self):
+        """It is a passage of the meeting itself, and the person has the words of the task go."""
+        self.goes = lambda: forgetting.forget_words(self.store, "acme", self.number, self.now,
+                                                    "page")
+        self.assertEqual(self.answered({"outcome": "draft", "reply": {"text": "It did."}}),
+                         ("Apart from which Monday on?", "", ""))
+        self.assertEqual(self.store._all("SELECT quote FROM draft_sources"), [])
+
+    def test_a_question_goes_with_it_also_where_the_next_one_rests_on_something_else(self):
+        """The next one goes too: it was asked after that one, and can have its words."""
+        [note, _] = self.store.notes.write("acme", {
+            "kind": "fact", "title": "Counting", "text": "The shelves are counted by hand."})
+        self.assertEqual(self.answered({**NEEDS, "question": "By whose hand?", "rests_on": [
+            {"from": "note", "id": note["id"], "quote": "shelves are counted by hand"}]}),
+            ("Apart from which Monday on?", "", ""))
+        self.assertEqual(self.shows, ["note"], "the person is told what this question rests on")
+
+    def test_what_several_questions_rested_on_is_all_kept(self):
+        """The second asks with another passage of the meeting, and the third with none."""
+        quotes = ["The returns are counted apart", "are counted apart from Monday on"]
+        for quote in quotes:
+            self.assertEqual(self.agent.store_it(self.one, outcome={
+                **NEEDS, "rests_on": [self.source(quote)]})["stored"], "needs")
+            self.agent.end(self.one)
+            self.run = self.store.autopilot.answer("acme", self.run, "The first.", "page")
+            [self.one] = self.agent.begin()
+        self.agent.store_it(self.one, outcome={"outcome": "draft", "reply": {"text": "It did."}})
+        self.assertEqual([row["quote"] for row in self.store._all(
+            "SELECT quote FROM draft_sources ORDER BY round, number")], quotes)
+
+    def test_why_it_has_its_place_goes_with_it_as_well(self):
+        """An agent said that with the words of the task before it, and no turn has any of them."""
+        self.store.workstreams.serve(self.store.autopilot)
+        self.agent.end(self.one, how="late", said="")
+        body = {"tasks": [self.number], "outcome": "missing", "writer": "chat",
+                "text": "From which Monday on?", "rests_on": [self.source()]}
+        drafts.settle(self.store, self.data, "acme", body, self.by, self.now)
+        self.store.autopilot.hand_over("acme", self.number, None, "page")
+        self.store.workstreams.placed("acme", self.number, Choice(
+            "alone", reason="It is about the returns from Monday on."))
+        self.agent.will(self.number, {"outcome": "draft", "reply": {"text": "It did."}})
+        self.agent.work()
+        self.assertIn("Monday", self.store.workstreams.place("acme", self.number)["reason"])
+        self.deleted()
+        self.assertEqual(self.store.workstreams.place("acme", self.number)["reason"], "")
 
     def test_what_does_not_stand_there_is_refused(self):
         no = self.agent.store_it(self.one, outcome={

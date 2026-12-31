@@ -658,7 +658,8 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     number = 0
     if outcome == "reply" and leads is None:
         number = _drafted(db, first, asked, loose, now)
-    _rest(db, first, number, rows, said)
+    judged = asked["look"] is not None and store.autopilot.is_on(first["job"])
+    _rest(db, first, number, rows, (*said, "reason") if judged else said)
     if leads is None:
         kept.put(db, first["id"], "ready" if number else "yours", now, **said)
         return number > 0
@@ -697,9 +698,19 @@ def _sent_back(db, task: int, word: str, now: float) -> bool:
 
 
 def _rest(db, task, round: int, rows: list[dict], said: Collection[str]) -> None:
-    """Keep what a round rests on. `said` are the columns of the task that this result writes. What
-    round 0 rested on before goes where none of its texts is left."""
+    """Keep what a round rests on. `said` are the columns of the task that this result writes, with
+    `reason` where a look says anew whether an agent could do it. What round 0 rested on before
+    goes where none of its texts is left. Where an agent said something else of the task that stays
+    (`forgetting.WORKED`), it becomes round -1: it is not shown with this result, and a deletion of
+    it still finds those words."""
     if not any(task[name] for name in _TEXTS if name not in said):
+        words = forgetting.PLACED if "reason" in said else forgetting.WORKED
+        if db.execute(f"SELECT 1 FROM tasks t WHERE id = ? AND ({words})",
+                      (task["id"],)).fetchone():
+            [there] = db.execute("SELECT COALESCE(MAX(number), 0) FROM draft_sources "
+                                 "WHERE task = ? AND round = -1", (task["id"],)).fetchone()
+            db.execute("UPDATE draft_sources SET round = -1, number = number + ? "
+                       "WHERE task = ? AND round = 0", (there, task["id"]))
         db.execute("DELETE FROM draft_sources WHERE task = ? AND round = 0", (task["id"],))
     [there] = db.execute("SELECT COALESCE(MAX(number), 0) FROM draft_sources WHERE task = ? "
                          "AND round = ?", (task["id"], round)).fetchone()

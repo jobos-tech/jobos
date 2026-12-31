@@ -736,6 +736,26 @@ class Forgotten(TakingCase):
         forgetting.forget_words(self.store, "acme", None, self.clock.now, "page")
         self.assertEqual(self.taking.of(task)["reason"], "")
 
+    def test_it_goes_with_the_note_on_which_it_rests_until_another_look_says_it_anew(self):
+        """A result of anybody else leaves the reason as it is, and has the task's own words go. So
+        does a look while the autopilot is off."""
+        for again, still in (("chat", ""), ("look", "It is a sum of two sheets."), ("off", "")):
+            with self.subTest(again=again):
+                [note, _] = self.store.notes.write("acme", {
+                    "kind": "fact", "title": "Sheets", "text": "Two sheets are kept by Ada."})
+                task = self.looked(outcome="missing", agent="no", rests_on=[
+                    {"from": "note", "id": note["id"], "quote": "Two sheets are kept"}])
+                self.assertEqual(self.taking.of(task)["reason"], WHY)
+                if again != "chat":
+                    self.autopilot.set("acme", on=again == "look")
+                    self.later(HOUR)
+                    drafts.ask(self.store, "acme", task, None, self.clock.now, "page")
+                    self.look(task, "reply", agent_why=still)
+                else:
+                    self.settle(task)
+                self.store.notes.remove("acme", note["id"])
+                self.assertEqual(self.taking.of(task)["reason"], still)
+
     LENGTHS = (37, 187, 25, 173, 102, 190, 74, 100, 54, 24, 80, 58, 50, 55, 186, 85, 52, 32, 52, 25,
                147, 112, 30, 140, 86, 172, 103, 58, 164, 181, 160, 169, 18, 194, 189, 148, 118, 12,
                92, 189, 88, 170, 64, 55, 134, 198, 129, 58, 9, 21, 127, 200, 148, 32, 107, 51, 90,
