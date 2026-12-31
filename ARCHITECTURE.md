@@ -2750,11 +2750,22 @@ recorder and the server first and to start them again afterward. On Windows a se
 follows uv's line on every Python: a program that runs cannot be replaced there, and uv can make the
 environment anew also for an install that asks for no other Python.
 
-The built-in engine reads the sound file itself and gives the model its samples, so the
-package's own decoder of files is not used for it. The package's voice detection takes every
-silence of two seconds or more out of what the model hears, and the model is asked for the time
-of every word. Where two words of one piece lie that far apart, the piece is cut there, so that a
-turn stands where it was said and not where the speech before it ended.
+The built-in engine reads the sound file itself and gives the model its samples, so the package's
+own decoder of files is not used for it. A recognizer that is handed silence writes words over it,
+and one that hears two turns with too short a pause between them makes one sentence of both: "at
+six" and, twenty seconds later, "eight hundred is right" became "6.800". So JobOS has the package's
+voice detection find the stretches of speech that a silence of two seconds or more parts, and gives
+the model these stretches with a pause of 1.4 seconds between them. It asks for the time of every
+word and puts each one back to where it was said. A piece that runs across a silence is cut there,
+so that a turn stands where it was said and not where the speech before it ended. The package does
+not document the parts that this needs. With a release that lacks them the package takes the
+silences out itself, and a piece is cut where two of its words lie two seconds or more apart.
+
+Behind the last word of a recording the package can give the model a breath in a window of its own,
+and the model can write "Thank you" over it. A piece that begins in the last second is left out
+where the model takes that window for silence and finds the first word of the piece less likely than
+one in ten. The first of the two alone is no sign: it also holds for the last words of a sentence
+that the end of a recording cuts.
 
 The built-in recognizer tells nobody that it is used. The library with which it finds the voices,
 ONNX Runtime, sends events to its maker unless `ORT_DISABLE_TELEMETRY=1` is in the environment when

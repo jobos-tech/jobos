@@ -245,6 +245,10 @@ Every key of `transcribe` is optional, and the server reads the file when it sta
 | `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
 | `during_calls` | `true` or `false`: whether recordings are heard while somebody is in a call at the server's computer; `true` where nothing is set. With `false` none is begun then, and one that is being heard when a call begins is ended and heard after the call |
 
+A `command` is given its file with all silences in it. If your recognizer leaves silences out by
+itself, let it keep a second and a half of each: one that hears two turns with less between them can
+write the first word of the second turn as the end of the first.
+
 `model` can also be the path of a directory that holds a model in the form that `faster-whisper`
 reads. Let its `tokenizer.json` be among the files: without it the package asks Hugging Face for
 one at every recording that is heard.
