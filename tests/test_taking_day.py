@@ -8,6 +8,7 @@ from unittest import mock
 from jobos.server import autopilot, clock
 from jobos.server.autopilot import AT_ONCE
 from tests.autopilot_case import DONE, HOUR, INSTRUCTIONS
+from tests.clock_case import NOBODYS_ZONE
 from tests.looks_case import DAY
 from tests.taking_case import TakingCase
 
@@ -125,14 +126,14 @@ class TheNumber(DayCase):
         self.assertEqual((self.taken(), self.runs(), self.taken()), (0, [task], 0))
 
     def test_the_day_is_that_of_the_clock_of_the_job(self):
-        """In Auckland it is a quarter to three at night, and the day ends at eleven here."""
-        if not clock.by_zone("acme", "Pacific/Auckland").known:
+        """Twelve hours behind UTC the day has just begun, and it ends at noon by UTC."""
+        if not clock.by_zone("acme", NOBODYS_ZONE).known:
             self.skipTest("this computer knows no time zones")
-        self.store.job_settings.change("acme", {"zone": "Pacific/Auckland"}, "command")
+        self.store.job_settings.change("acme", {"zone": NOBODYS_ZONE}, "command")
         tasks = [self.looked() for _ in range(3)]
         self.assertEqual(self.works(), tasks[:2])
-        self.assertEqual(self.taking.told("acme")["waits"][0]["until"], NEXT + 11 * HOUR)
-        self.clock.now = NEXT + 11 * HOUR - 1
+        self.assertEqual(self.taking.told("acme")["waits"][0]["until"], NEXT + 12 * HOUR)
+        self.clock.now = NEXT + 12 * HOUR - 1
         self.assertEqual(self.works(), [])
         self.clock.now += 1
         self.assertEqual(self.works(), tasks[2:])
