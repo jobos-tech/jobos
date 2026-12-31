@@ -133,9 +133,10 @@ class Brief(unittest.TestCase):
         self.assertEqual(self.of("detect"), [])
 
     def test_what_the_model_takes_for_no_speech_is_nothing(self):
-        """Both have to say so, as the package has it for a recording."""
-        for silence, score, said in ((0.9, -1.5, ""), (0.9, -0.3, "Shall we start?"),
-                                     (0.2, -1.5, "Shall we start?")):
+        """Both have to say so, as the package has it for a recording. Of noise the model can be
+        sure that somebody speaks, and is not sure of a single word then."""
+        for silence, score, said in ((0.9, -1.2, ""), (0.9, -0.3, "Shall we start?"),
+                                     (0.2, -1.2, "Shall we start?"), (0.2, -1.9, "")):
             with self.subTest(silence=silence, score=score):
                 self.assertEqual(self.engine(silence=silence, score=score)
                                  .brief(bytes(SECOND), "en"), said)

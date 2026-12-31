@@ -599,6 +599,11 @@ class FasterWhisper:
     """From what probability that nobody speaks, and under what score of the words, a piece holds no
     speech. Both have to say so. The package has the same numbers for a recording."""
 
+    NOISE = -1.5
+    """Under what score of the words a short piece holds no speech in any case. The lowest of 444
+    sentences had -0.94, and the highest of 24 pieces of noise, tones and clicks -1.93. To some of
+    these the model gave a small probability that nobody speaks, and a sentence."""
+
     def __init__(self, settings: dict):
         self.model = str(settings.get("model") or MODEL)
         self._loaded = None
@@ -720,7 +725,7 @@ class FasterWhisper:
         [said] = model.model.generate(heard, [start], beam_size=1, no_repeat_ngram_size=3,
                                       max_length=most, return_scores=True,
                                       return_no_speech_prob=True)
-        if said.no_speech_prob > self.SILENT and said.scores[0] < self.UNSURE:
+        if said.scores[0] < (self.UNSURE if said.no_speech_prob > self.SILENT else self.NOISE):
             return ""
         return tokens.decode(said.sequences_ids[0]).strip()
 
