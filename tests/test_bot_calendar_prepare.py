@@ -335,7 +335,8 @@ class WhatIsShown(Case):
     def test_a_reader_corrects_nothing(self):
         self.prepared()
         [held] = self.store.preparations.every("acme")
-        self.assertEqual(self.press_data(READER, f"prep:fix:{held['note']}"), bots.NOT_YOURS)
+        for data in (f"fix:{held['note']}", "fix:", "fix"):
+            self.assertEqual(self.press_data(READER, f"prep:{data}"), bots.NOT_YOURS)
         self.opens(ADMIN, "09:00 Stand-up, prepared", "Correct it")
         self.store.people.give("acme", "owner", ADMIN, "subscriber")
         self.write(ADMIN, "I am no admin any more.")

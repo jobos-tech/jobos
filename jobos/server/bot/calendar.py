@@ -65,7 +65,7 @@ class Calendar(Feature):
         self._reader = reader
 
     def needs(self, data: str) -> str:
-        return "admin" if data == "itself" else self.least
+        return "admin" if data.partition(":")[0] == "itself" else self.least
 
     def pressed(self, press: Press) -> Screen | str | None:
         what, _, day = press.data.partition(":")

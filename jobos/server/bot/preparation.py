@@ -100,7 +100,7 @@ class Preparation(Feature):
         self._wanted: dict[str, _Wanted] = {}       # by a name that no other choice has
 
     def needs(self, data: str) -> str:
-        return "admin" if data.startswith("fix:") else self.least
+        return "admin" if data.partition(":")[0] == "fix" else self.least
 
     def pressed(self, press: Press) -> Screen | str | None:
         what, _, rest = press.data.partition(":")

@@ -294,7 +294,8 @@ class Captured(Case):
 
     def test_only_to_whoever_may_turn_it_on(self):
         self.assertNotIn(calendar.BY_ITSELF, self.captures(READER).text)
-        self.assertEqual(self.press_data(READER, "cal:itself"), bots.NOT_YOURS)
+        for data in ("itself", "itself:", "itself:x"):      # as a changed client can send it
+            self.assertEqual(self.press_data(READER, f"cal:{data}"), bots.NOT_YOURS)
         self.assertIs(self.store.job_settings.all("acme")["read_calendar"], False)
 
     def test_not_again_and_not_where_it_is_on(self):
