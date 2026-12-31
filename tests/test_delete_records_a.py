@@ -4,6 +4,7 @@ into the archive that was cut off is finished when the computer asks the next ti
 
 import contextlib
 import errno
+import functools
 import hashlib
 import io
 import os
@@ -237,6 +238,50 @@ class AMoveThatWasCutOff(Replacing):
                 self.assertLessEqual(set(opened), set(closed), "a handle that stays open")
                 self.assertEqual(len(opened), refused == "fsync" and os.name == "posix")
 
+    def test_what_the_disk_has_not_taken_is_not_said_to_be_there_and_is_sent_again(self):
+        """The computer asks again after a refusal. Where it heard that the server has the file it
+        would delete its own, which is the only one that is on a disk for certain."""
+        self.earlier()
+        places = {what: functools.partial(mock.patch.object, files, name)
+                  for what, name in (("the last piece", "sync"), ("the file", "write_out"))}
+        if os.name == "posix":
+            places["a directory"] = lambda side_effect: self.directories("fsync", side_effect)
+        size = 200
+        for place, fails in places.items():
+            for number in (errno.EIO, errno.ENOSPC, errno.EDQUOT):
+                size += 10
+                data = content("longer", size)
+                with self.subTest(place=place, error=errno.errorcode[number]):
+                    for _ in range(2):
+                        with fails(side_effect=OSError(number, os.strerror(number))), \
+                                self.assertRaises(OSError) as raised:
+                            self.longer(data)
+                        self.assertEqual(raised.exception.errno, number)
+                        # Linux says it once, and has nothing against the next write-out.
+                        self.assertEqual(self.asked(data),
+                                         (200, {"complete": False, "received": 0}))
+                    self.assertEqual(self.longer(data),
+                                     (201, {"complete": True, "received": size}))
+                    self.assertEqual(self.asked(data),
+                                     (200, {"complete": True, "received": size}))
+                    self.is_held(data)
+
+    @unittest.skipUnless(os.name == "posix", "Windows opens no directory for that")
+    def test_after_that_each_directory_above_is_written_until_all_is_well(self):
+        """The first try has made the directory of the day and has not come to the one above, which
+        has its name. Another recording of that day can come before the second try."""
+        with self.directories("fsync", OSError(errno.EIO, "Input/output error")), \
+                self.assertRaises(OSError):
+            self.longer()
+        written, above = self.on_the_disk(), list(self.file(self.client, self.name).parents)
+        every = above[:above.index(self.data) + 1]
+        for name, names in ((ring.segment_name(ring.AUDIO, T0), every), (self.name, every),
+                            (ring.segment_name(ring.VIDEO, T0 + P), every[:1])):
+            self.name = name
+            written.clear()
+            self.assertEqual(self.longer(), TAKEN)
+            self.assertEqual(written, [ARRIVED, IN_PLACE, *names], name)
+
     def test_a_system_that_is_not_posix_is_asked_for_no_directory(self):
         written, real = self.on_the_disk(), self.archive.place
 
@@ -278,12 +323,12 @@ class AMoveThatWasCutOff(Replacing):
         return written
 
     @contextlib.contextmanager
-    def directories(self, refused: str | None = None):
+    def directories(self, refused: str | None = None,
+                    refusal: OSError = OSError(errno.EINVAL, "not for a directory")):
         """The handles of the directories that are opened while this lasts, and every handle that
         is closed. The system refuses to open a directory, or to write one to the disk, where
         `refused` says so."""
         opens, closes, writes, opened, closed = os.open, os.close, os.fsync, [], []
-        refusal = OSError(errno.EINVAL, "not for a directory")
 
         def open_(path, *given, **named):
             if not os.path.isdir(path):

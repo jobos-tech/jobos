@@ -208,6 +208,34 @@ class Patience(unittest.TestCase):
         self.assertFalse(files.remove(target))
 
 
+class WrittenToADrive(unittest.TestCase):
+    """What a Mac is asked for beside `fsync`, which leaves a file in a memory of the drive."""
+
+    def syncs(self, number):
+        """Whether the plain request follows on an answer with this error."""
+        refused = mock.Mock(side_effect=OSError(number, os.strerror(number)))
+        with mock.patch.object(files, "fcntl", SimpleNamespace(F_FULLFSYNC=51, fcntl=refused)), \
+                mock.patch.object(os, "fsync") as plain:
+            try:
+                files.sync(7, through=True)
+            except OSError as error:
+                self.assertEqual(error.errno, number)
+                plain.assert_not_called()
+                return False
+        plain.assert_called_once_with(7)
+        return True
+
+    def test_a_volume_that_does_not_know_the_request_is_given_the_plain_one(self):
+        for number in (errno.ENOTSUP, errno.EINVAL, errno.ENOTTY):
+            with self.subTest(errno.errorcode[number]):
+                self.assertTrue(self.syncs(number))
+
+    def test_a_disk_that_has_not_taken_the_file_is_no_such_volume(self):
+        for number in (errno.EIO, errno.ENOSPC, errno.EDQUOT):
+            with self.subTest(errno.errorcode[number]):
+                self.assertFalse(self.syncs(number))
+
+
 class Moved(unittest.TestCase):
     """A file that is moved, on one volume and to another one."""
 

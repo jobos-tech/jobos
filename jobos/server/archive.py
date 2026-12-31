@@ -71,6 +71,8 @@ class Archive:
         # this and at the free room.
         self._arriving = 0
         self._looking = threading.Lock()
+        # The names whose file is in its place and that the disk has not taken yet (`place`).
+        self._unwritten: set[tuple[str, str]] = set()
 
     def path(self, job: str, client: str, name: str) -> Path:
         """Where the complete segment `name` of `client` is kept for `job`."""
@@ -153,9 +155,14 @@ class Archive:
                     left -= len(block)
                 held += length - left
                 if held == total:
-                    # The last piece: make the file durable before it can be moved into place.
+                    # The last piece: make the file durable before it can be moved into place. One
+                    # that the disk does not take is sent again from its first byte (`place`).
                     out.flush()
-                    files.sync(out.fileno(), through=True)
+                    try:
+                        files.sync(out.fileno(), through=True)
+                    except OSError:
+                        out.truncate(0)
+                        raise
             # A connection that broke mid-piece leaves a shorter part, which is still a valid
             # place to continue from.
             return held
@@ -225,13 +232,22 @@ class Archive:
         A segment of this name that is already there is replaced: the client sends a name again
         only when its file changed after an earlier upload. The earlier one is gone then, so
         this is done once the records have taken the new one (`Store.record_segment`).
+
+        Raises `OSError` where the disk does not take the file or its name. The file stays for
+        whoever reads it meanwhile, and `size` does not know it until the client has sent it again.
+        To ask the system a second time would not do: Linux says once that it could not write
+        something, and takes it for written then.
         """
         _check(job, client, name, sha256)
         with self.locked(client, name):
             target = self.path(job, client, name)
-            there = next(one for one in target.parents if one.is_dir())
+            # The highest directory that is written out below. A try that failed can have made some
+            # of them, so after one it is that of all recordings.
+            there = (self.root if self._unwritten
+                     else next(one for one in target.parents if one.is_dir()))
             target.parent.mkdir(parents=True, exist_ok=True)
             files.patiently(os.replace, self._part(client, name, sha256), target)
+            self._unwritten.add((client, name))
             # The client is told next that the server has the file, and deletes its own. Before
             # the system has written the move to the disk, a loss of power takes it back. That
             # client can be another computer, so the drive of a Mac is waited for as well.
@@ -244,12 +260,15 @@ class Archive:
                     _write_out(directory)
                     if directory == there:
                         break
+            self._unwritten.discard((client, name))
             return target
 
     def size(self, job: str, client: str, name: str) -> int | None:
         """The bytes of the complete segment `name` of `client` as the archive of `job` holds
-        it now, None when its file is not there. The records say what was archived once;
-        this says what is on the disk."""
+        it now, None when its file is not there, or the disk has not taken it (`place`). The
+        records say what was archived once; this says what is on the disk."""
+        if (client, name) in self._unwritten:
+            return None
         try:
             return self.path(job, client, name).stat().st_size
         except FileNotFoundError:
@@ -329,13 +348,17 @@ def _day(moment: int) -> str:
 def _write_out(directory: Path) -> None:
     """Have the system write a directory, with the names in it, to the disk. A file system that
     does not do this for a directory refuses it at every try. That is passed over: a delivery that
-    failed for it would never be taken, and its client would keep every recording."""
-    with contextlib.suppress(OSError):
+    failed for it would never be taken, and its client would keep every recording. Raises `OSError`
+    where the disk has not taken it."""
+    try:
         handle = os.open(directory, os.O_RDONLY)
         try:
             files.sync(handle, through=True)
         finally:
             os.close(handle)
+    except OSError as error:
+        if error.errno in files.NOT_TAKEN:
+            raise
 
 
 def _listed(directory: Path) -> list[Path]:

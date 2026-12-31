@@ -6,7 +6,9 @@ and takes the recordings again once it has room.
 """
 
 import errno
+import os
 import re
+import stat
 import time
 import unittest
 from unittest import mock
@@ -46,6 +48,34 @@ class Case(away.Case):
         found = [line for line in self.status() if line.startswith("The server at ")]
         self.assertLessEqual(len(found), 1)
         return found[0] if found else None
+
+
+class ADiskThatFails(Case):
+    @unittest.skipUnless(os.name == "posix", "Windows writes no directory to the disk")
+    def test_a_recording_stays_here_until_the_disk_of_the_server_has_it(self):
+        """The computer asks about it again and again, and deletes its own once it is told that the
+        server has it. What the disk of the server fails at here is the name of the file."""
+        name, writes = self.record("v", T0), os.fsync
+        self.record("v", T0 + 300)      # the newest one stays in any case
+
+        def fails(handle):
+            if stat.S_ISDIR(os.fstat(handle).st_mode):
+                raise OSError(errno.EIO, "Input/output error")
+            writes(handle)
+
+        here = pairing.ring_dir(self.client_dirs) / name
+        with mock.patch.object(os, "fsync", fails), \
+                mock.patch.object(files, "fcntl", None), \
+                self.assertLogs("jobos.server") as logs:        # no Mac, whatever system this is
+            _, notes, _ = self.loop_makes(None, None, None)
+        self.assertEqual([note and note["refusal"] for note in notes], [WORDS] * 3)
+        self.assertTrue(here.exists())
+        self.assertIn(f" has refused the recordings since {self.moment(T0)} and says: {WORDS}. "
+                      "What is recorded waits in the ring until ", self.server_line())
+        self.assertEqual(len([line for line in logs.output
+                              if line.endswith(" failed: [Errno 5] Input/output error")]), 3)
+        self.loop_makes(None)
+        self.assertEqual((here.exists(), self.server_line()), (False, None))
 
 
 class TheNote(Case):

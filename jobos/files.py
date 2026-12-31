@@ -25,6 +25,10 @@ NO_ROOM = frozenset({errno.ENOSPC, errno.EDQUOT})
 """The numbers of the errors by which a system says that a disk is full, and that this account may
 use no more of it."""
 
+NOT_TAKEN = NO_ROOM | {errno.EIO}
+"""Those by which it says that a disk has not taken what was to be written. Another one can say
+that a file system or a volume does not know a request."""
+
 
 def patiently(action: Callable[..., Any], *arguments: Any) -> Any:
     """`action(*arguments)`, tried again for two seconds while Windows refuses it.
@@ -165,14 +169,15 @@ def sync(handle: int, through: bool = False) -> None:
 
     A Mac hands the file to its drive, which can keep it in a memory of its own for a while. With
     `through` the drive has to write that to the disk as well, which takes longer. The other systems
-    have it do so in any case.
+    have it do so in any case. A volume that does not know this request is given the plain one.
     """
     if through and hasattr(fcntl, "F_FULLFSYNC"):
         try:
             fcntl.fcntl(handle, fcntl.F_FULLFSYNC)
             return
-        except OSError:
-            pass                # not every volume knows this request, or the disk fails
+        except OSError as error:
+            if error.errno in NOT_TAKEN:
+                raise
     os.fsync(handle)
 
 
