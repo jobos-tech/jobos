@@ -579,9 +579,10 @@ def lasted(store: Store, meeting: dict, start: int, end: int) -> tuple[int | Non
     return begins, ends
 
 
-def _calls(store: Store, meeting: dict) -> list[tuple[int, int]]:
+def _calls(store: Store, meeting: dict,
+           gone: Collection[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """From when to when each call went on by which the time of a meeting of the records is told, in
-    their order, and none where its words tell it.
+    their order and without the times that are `gone`, and none where its words tell it.
 
     They are those in the periods that had sound. One shorter than `CALL_SECONDS` counts as little
     as it does for the search. And together they have to reach over half of these periods or more:
@@ -589,7 +590,7 @@ def _calls(store: Store, meeting: dict) -> list[tuple[int, int]]:
     would be told as the three minutes of a call in the middle."""
     pad = PAD_PERIODS * PERIOD
     first, last = meeting["start"] + pad, meeting["end"] - pad
-    calls = [call for call in store.calls.of(meeting["client"], first)
+    calls = [call for call in store.calls.of(meeting["client"], first, gone)
              if call[0] < last and call[1] - call[0] >= CALL_SECONDS]
     if calls:
         reach = (min(calls[-1][1], last) - 1) // PERIOD - max(calls[0][0], first) // PERIOD + 1
@@ -613,7 +614,8 @@ def hung_up(store: Store, meeting: dict) -> int | None:
     return calls[-1][1] if calls else None
 
 
-def several(store: Store, meeting: dict, began: int, ended: int) -> list[dict]:
+def several(store: Store, meeting: dict, began: int, ended: int,
+            gone: Collection[tuple[int, int]] = ()) -> list[dict]:
     """The calls of a meeting of the records that is two or more of them, for whoever writes of each
     by itself: when each `began` and `ended`, in whole seconds, and `until`, the minute by which its
     end is told. None for any other. Calls that follow each other closely are one meeting
@@ -622,12 +624,13 @@ def several(store: Store, meeting: dict, began: int, ended: int) -> list[dict]:
     They are those by which its time is told (`_calls`), which goes from `began` to `ended`: what a
     call has beyond that is not told, and what is left of it has to last `CALL_SECONDS` as well. Two
     with less than `CALL_PAUSE` between them are one. So are the two ends of a call out of whose
-    middle something was deleted, because the time that a deletion took is no pause."""
+    middle something was deleted, because the time that a deletion took is no pause. A deletion
+    asks with the times that are `gone` once it is done."""
     from jobos.server import deletion       # which imports this module
 
-    gone = deletion.taken(store, meeting["client"])
+    gone = [*deletion.taken(store, meeting["client"]), *gone]
     calls: list[list[int]] = []
-    for since, over in _calls(store, meeting):
+    for since, over in _calls(store, meeting, gone):
         since, over = max(since, began), min(over, ended)
         if over - since < CALL_SECONDS:
             continue

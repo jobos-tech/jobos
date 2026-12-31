@@ -669,7 +669,9 @@ deletion end half a minute later where the computer was that busy.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them, the records that an agent wrote of those meetings and the
-[statements](memory.md) with words from them. Where an earlier JobOS made the
+[statements](memory.md) with words from them. The record of a meeting stays where nobody spoke in
+any of its recordings that go, as in the quiet minutes after a talk, and no call of the meeting goes
+with them. Where an earlier JobOS made the
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
 with later words of that meeting go too. A record also goes where JobOS cannot tell any more whether
 it holds words of that time, because the recordings of its meeting have changed since it was

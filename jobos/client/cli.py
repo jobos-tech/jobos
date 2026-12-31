@@ -457,7 +457,7 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
         there = "the recordings in its ring, which is not found now"
         here = f"{here} and {there}" if found else there
     said = [f"This deletes what this computer recorded {_from_to(first, last or now, now)}: "
-            f"{here}{_what_goes_there(known, asked)}"]
+            f"{here}{_what_goes_there(known, asked, now)}"]
     if known is not None and not asked.refusal and _may_go(asked, "windows"):
         said.append("The log of the windows of that time is deleted.")
     elif log:
@@ -505,7 +505,18 @@ def _may_go(asked: deletions.Beforehand, kind: str) -> bool:
     return asked.answer is None or asked.answer.get(kind) != 0
 
 
-def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand) -> str:
+def _records_of(answer: dict, now: float) -> str:
+    """The records of meetings that a server deletes, by the times of these meetings. Empty where
+    none goes, and where the answer has their number alone, as that of an older JobOS."""
+    of = [" to ".join(describe.moment(one[end], now, "%H:%M") for end in ("from", "to"))
+          for one in answer.get("records_of", ())]
+    if len(of) < 2:
+        return "".join(f"the record of the meeting of {one}" for one in of)
+    return f"the records of the meetings of {', '.join(of[:-1])} and {of[-1]}"
+
+
+def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand,
+                     now: float) -> str:
     """What the server deletes, as the end of the sentence that has begun with what goes here, and
     what follows from it. A kind of which it has nothing is not named."""
     if known is None:
@@ -528,10 +539,12 @@ def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand)
         kinds.append("the downloads made from them")
     if meetings := _may_go(asked, "meetings"):
         kinds.append("the transcripts of the meetings in it")
+    if records := _records_of(asked.answer or {}, now):
+        kinds.append(records)
     # A statement is the agent's or the person's own, and both go.
     if written := [words for words, kind in (("the records", "notes"),
                                              ("the statements", "statements"))
-                   if _may_go(asked, kind)]:
+                   if _may_go(asked, kind) and not (records and kind == "notes")]:
         kinds.append(f"{' and '.join(written)} about "
                      f"{'those meetings' if meetings else 'meetings in it'}")
     if _may_go(asked, "work"):
@@ -821,7 +834,9 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB", stays: str = ""
                     f"{meetings} meetings lose the words of that time")
     if answer.get("so_far"):
         said.append("a meeting that may still be going on loses the words of that time")
-    if notes:
+    if records := _records_of(answer, now):
+        said.append(f"{records} {'is' if notes == 1 else 'are'} deleted")
+    elif notes:
         said.append("1 record of a meeting is deleted" if notes == 1 else
                     f"{notes} records of meetings are deleted")
     statements = answer.get("statements")       # which the server of an older JobOS does not name

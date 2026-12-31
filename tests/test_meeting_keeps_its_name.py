@@ -136,8 +136,10 @@ class ADeletion(MovedCase):
         return name
 
     def test_where_the_meeting_began_earlier_by_the_time_of_the_record(self):
+        """Nobody spoke in the period 3, so the record stays when that goes."""
         self.began_earlier()
-        self.assertIs(self.goes(3), True)
+        self.assertIs(self.goes(3), False)
+        self.assertIs(self.goes(4), True)
 
     def test_where_it_began_earlier_at_that_time_alone(self):
         name = self.began_earlier()

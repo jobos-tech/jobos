@@ -9,7 +9,7 @@ from unittest import mock
 from jobos import ring
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, front_log, pairing, run
-from jobos.server import deletion
+from jobos.server import deletion, meetings
 from tests import test_delete_beforehand as beforehand
 from tests.care_records_case import P, T0
 from tests.forgetting_case import Case as Replies
@@ -439,19 +439,25 @@ class AtTheComputer(beforehand.Case, Told):
         self.reply(task, rests)
         self.rests(other, 0, rests)
         said = self.question()
-        self.assertIn(" of that time, the transcripts of the meetings in "
-                      "it, and the records and the statements about those meetings. Where enough "
-                      "of a meeting is left, it has a new transcript with the words of the "
-                      "recordings that are left. 2 promises leave the list of tasks with their "
-                      "statements. A reply to a colleague that names something of that time as "
-                      "what it rests on loses its words there. What was said of a task goes where "
-                      "it names something of that time as what it rests on. "
+        self.assertIn(" of that time, the transcripts of the meetings in it, the record of the "
+                      f"meeting of {self.when_it_was()}, and the statements about those meetings. "
+                      "Where enough of a meeting is left, it has a new transcript with the words "
+                      "of the recordings that are left. 2 promises leave the list of tasks with "
+                      "their statements. A reply to a colleague that names something of that time "
+                      "as what it rests on loses its words there. What was said of a task goes "
+                      "where it names something of that time as what it rests on. "
                       f"{LOG} ", said)
         self.assertEqual(self.would(), {"windows": self.noted_of_it(), "promises": 2, "tasks": 1,
                                         "with_words": 0})
         self.assertEqual(sorted(self.open()), [*lines, task, other])
         self.api().delete("0" * 32, int(self.first), int(self.last))
         self.assertEqual((self.noted_of_it(), sorted(self.open())), (0, [task, other]))
+
+    def when_it_was(self) -> str:
+        """When the meeting was, as the command at the computer says it."""
+        told = meetings.told(self.store, self.meeting)
+        return " to ".join(at(moment, "%Y-%m-%d %H:%M") for moment in (
+            told["began"], meetings.until(told["began"], told["ended"])))
 
     def after(self) -> list[str]:
         """What is said of the deletion at `y`: what went here, and what went on the server. The
@@ -470,12 +476,14 @@ class AtTheComputer(beforehand.Case, Told):
         rests = {"kind": "statement", "statement": self.noted["id"], "quote": "x"}
         self.reply(self.task(1), rests)
         self.rests(self.task(2), 0, rests)
+        met = self.when_it_was()
         here, there = self.after()
         self.assertEqual(here, "Nothing of that time was on this computer.")
         self.assertRegex(there, r"\ADeleted on the server: \d+ recordings and the log of the "
                                 r"windows, from \S.* to [^;]*; 1 meeting loses the words of that "
-                                r"time; 1 record of a meeting is deleted; 2 statements from "
-                                r"meetings are deleted; 2 promises leave the list of tasks; "
+                                rf"time; the record of the meeting of {met} is deleted; "
+                                r"2 statements from meetings are deleted; "
+                                r"2 promises leave the list of tasks; "
                                 r"1 reply loses its words; what was said of 1 task goes\.\Z")
 
     def test_a_server_that_had_the_log_alone_is_not_said_to_have_had_nothing(self):

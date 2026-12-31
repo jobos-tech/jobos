@@ -129,8 +129,9 @@ REMOVED = {
     "heard": "the words that were heard in a removed recording go with its row, as `screen_text`",
     "meetings": "those that were heard in a removed recording are looked for again in the sound "
                 "that is left",
-    "notes": "the records of those meetings go unless the owner keeps them, and the record of a "
-             "day where the owner names it; facts, documents and the brief are kept",
+    "notes": "the records of those meetings go unless the owner keeps them or nobody spoke in what "
+             "is removed, and the record of a day where the owner names it; facts, documents and "
+             "the brief are kept",
     "statements": "those go whose words were heard in a removed recording, unless the owner keeps "
                   "the records of the meetings; those for a day or from a document are kept",
     "statement_changes": "they go with their statement",
@@ -452,7 +453,12 @@ class _Plan:
 
     notes: list[dict]
     """The records of those meetings that go, each with whether it is `unsure` that it was written
-    from one of these recordings (`Deletions._was_heard`)."""
+    from one of these recordings (`Deletions._was_heard`), and with the time of the meeting that it
+    is `of` (`_time_of`), None where the records do not have that meeting any more."""
+
+    stay: list[tuple[str, str]]
+    """The records of those meetings that hold nothing of these recordings and stay
+    (`Deletions._outlives`), each with the sound of what is left of its meeting."""
 
     day_notes: list[dict]
     """The records of the days that the stretch lies in, and of those around it that can hold some
@@ -552,7 +558,7 @@ class _Plan:
                     "id", "client", "start", "end", "began", "ended")},
                               "becomes": meeting["becomes"]} for meeting in self.told],
                 "notes": [{**{key: note[key] for key in ("id", "title", "meeting")},
-                           **({"unsure": True} if note["unsure"] else {})}
+                           **(note["of"] or {}), **({"unsure": True} if note["unsure"] else {})}
                           for note in self.notes],
                 "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
                                **({"near": True} if note["near"] else {})}
@@ -604,8 +610,8 @@ class Deletions:
 
     def by_client(self, client: Client, body: dict) -> dict:
         """`POST /v1/delete`: a recorded computer has what its own pairing delivered of a stretch
-        deleted. The records of its meetings go as well, and the record of a day never does: that
-        one is of the whole job.
+        deleted. The records of its meetings go as well where they can hold a word of it, and the
+        record of a day never does: that one is of the whole job.
 
         `id` is the request's own. One that this pairing has used gets the answer of that
         deletion and deletes nothing: the first answer can have been lost on its way. With `dry`
@@ -635,7 +641,7 @@ class Deletions:
             made, plan = self._delete(client.job, first, last, [client.id], asked_by=client,
                                       request=request)
             return {**_answer(made), **_went_beside(plan), **_out_of_reach(plan),
-                    **_being_written(plan)}
+                    **_being_written(plan), **_records_of(plan)}
         return _answer(made)
 
     def _beforehand(self, client: Client, first: int, last: int) -> dict:
@@ -647,7 +653,7 @@ class Deletions:
         others = [one for one, computer in stands.items()
                   if computer == stands[client.id] and one != client.id]
         left = self._delete(client.job, first, last, others, dry=True)[1].rows if others else []
-        return {**_looked(plan), **_beside(plan), **_out_of_reach(plan),
+        return {**_looked(plan), **_beside(plan), **_out_of_reach(plan), **_records_of(plan),
                 **({"earlier": len(left)} if left else {})}
 
     def by_owner(self, job: str, body: dict) -> dict:
@@ -783,10 +789,11 @@ class Deletions:
                        "told": meetings.told(self.store, meeting)} for meeting in held]
             judged[client] = span
             found += [{**meeting, "client": client} for meeting in left]
-        notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
-        sounds = {meeting["id"]: meeting["sound"] for meeting in every}
+        notes, stay, days = [], [], []
+        theirs = {meeting["id"]: meeting for meeting in noted}
+        known = {meeting["id"]: meeting for meeting in every}
         within, beside = self._days(job, first, last, [meeting["start"] for meeting in noted])
-        for note in db.execute("SELECT id, title, meeting, input, day, changed FROM notes "
+        for note in db.execute("SELECT id, title, meeting, input, wording, day, changed FROM notes "
                                "WHERE job = ? AND kind IN ('meeting', 'day') "
                                "ORDER BY day, meeting", (job,)):
             if note["day"] is not None:
@@ -794,10 +801,20 @@ class Deletions:
                 if near or any(begins <= note["day"] <= ends for begins, ends in within):
                     days.append({**dict(note), "goes": note["id"] in day_notes, "near": near})
             elif not keep_notes:
-                goes = note["meeting"] in theirs or (
-                    sounds.get(note["meeting"]) != note["input"] and self._was_heard(note, sound))
+                its, meeting = known.get(note["meeting"]), theirs.get(note["meeting"])
+                if meeting is None:
+                    goes = (its is None or its["sound"] != note["input"]) \
+                        and self._was_heard(note, sound)
+                elif rest := self._outlives(note["wording"], meeting, found, sound,
+                                            _taken(first, last, removed, meeting["client"])):
+                    goes = False
+                    stay.append((note["id"], rest["sound"]))
+                else:
+                    goes = True
                 if goes is not False:
-                    notes.append({**dict(note), "unsure": goes is None})
+                    told = meeting["told"] if meeting else its and meetings.told(self.store, its)
+                    notes.append({**dict(note), "unsure": goes is None,
+                                  "of": told and _time_of(told)})
         stated = statements.gone_with(
             db, job, rows, [*found, *(one for one in every if one["id"] not in theirs)])
         if keep_notes:
@@ -816,7 +833,8 @@ class Deletions:
             read=self.store.reads.of(job, goes["from"], goes["to"]),
             clients=[client for client in paired.values()
                      if client.id in (losing if named is None else named)],
-            rows=rows, meetings=noted, judged=judged, notes=notes, day_notes=days, stated=stated,
+            rows=rows, meetings=noted, judged=judged, notes=notes, stay=stay, day_notes=days,
+            stated=stated,
             downloads=downloads, worked=work.gone_with(db, job, rows, clock.of(self.store, job)),
             replied=forgetting.gone_with(
                 db, job, rows, [one["id"] for one in stated["statements"]],
@@ -857,6 +875,39 @@ class Deletions:
             around = {min(begins for begins, _ in within) - timedelta(days=1),
                       max(ends for _, ends in within) + timedelta(days=1)}
         return {(str(begins), str(ends)) for begins, ends in within}, {str(day) for day in around}
+
+    def _outlives(self, wording: str | None, meeting: dict, left: list[dict],
+                  gone: dict[str, list[dict]], taken: tuple[int, int]) -> dict | None:
+        """What is left of a `meeting` that loses recordings, where its record stays, and None where
+        that goes with them. `wording` is what the record names as the words that it was written
+        from, `left` the meetings that are found in the sound which stays, `gone` the recordings of
+        the sound that go, by their pairing, and `taken` the stretch that its calls lose.
+
+        A record goes with every recording that it can hold something of. So it stays where each of
+        those that its meeting loses was made into words and nobody spoke in it, as in the period
+        behind the last word, and where the words that the record names are those of the recordings
+        that stay: one of the others can have been heard anew since. And the meeting has to keep
+        its calls, because the record can have a part for each (`meetings.several`), also for one
+        in which nothing was made out.
+
+        Whatever cannot be told takes the record along: a recording that waits to be heard or that
+        has failed, a record that names no words, and a meeting of which something else is left
+        than the one that begins when it began."""
+        rest = next((one for one in left if (one["client"], one["start"])
+                     == (meeting["client"], meeting["start"])), None)
+        if rest is None or wording is None:
+            return None
+        names = {row["name"] for row in gone[meeting["client"]]}
+        if any(file["digest"] or not file["heard"] for file in self.store.heard.files(meeting)
+               if file["name"] in names):
+            return None
+        after = {**meeting, "end": rest["end"]}
+        if self.store.heard.up_to(after, wording, names) is None:
+            return None
+        told = meeting["told"]["began"], meeting["told"]["ended"]
+        calls = meetings.several(self.store, meeting, *told)
+        fewer = len(meetings.several(self.store, after, *told, gone=[taken])) < len(calls)
+        return None if fewer else rest
 
     def _was_heard(self, note: sqlite3.Row, gone: dict[str, list[dict]]) -> bool | None:
         """Whether the record of a meeting was written from sound that goes, where the meeting is
@@ -931,6 +982,9 @@ class Deletions:
             db.executemany(f"DELETE FROM {table} WHERE client = ? AND name = ?", gone)
         db.executemany("DELETE FROM notes WHERE job = ? AND id = ?",
                        [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
+        # Every word that one of the others was written from is in the recordings that are left.
+        db.executemany("UPDATE notes SET input = ? WHERE job = ? AND id = ?",
+                       [(sound, job, note) for note, sound in plan.stay])
         statements.take_out(db, job, plan.stated)
         self.store.records.deleted(db, job, plan.meetings, plan.left)
         # A build sees this and ends, and no download can become ready any more.
@@ -1271,6 +1325,19 @@ def _being_written(plan: _Plan | None) -> dict:
     """What an answer says of the records of meetings that are being written, whose messages may
     still arrive. Nothing where there are none, and to a request that was made before."""
     return {"being_written": plan.being_written} if plan and plan.being_written else {}
+
+
+def _records_of(plan: _Plan | None) -> dict:
+    """What a recorded computer is told of the records of meetings that go: `records_of`, the time
+    of the meeting of each. Nothing where none goes, to a request that was made before, and where
+    one is of a meeting that the records do not have any more: the number says it alone then."""
+    of = [note["of"] for note in plan.notes] if plan else []
+    return {"records_of": of} if of and all(of) else {}
+
+
+def _time_of(told: dict) -> dict:
+    """From when to when a meeting was, by which everybody is told of it (`meetings.told`)."""
+    return {"from": told["began"], "to": meetings.until(told["began"], told["ended"])}
 
 
 def _begins_in(starts: list[int], first: int, last: int) -> bool:

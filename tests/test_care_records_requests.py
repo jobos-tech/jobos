@@ -32,7 +32,7 @@ class ByAComputer(Case):
         self.assertTrue(answer["message"])
         return status, answer["error"]
 
-    def test_the_answer_has_numbers_and_nothing_of_the_owners(self):
+    def test_the_answer_has_numbers_and_times_and_nothing_of_the_owners(self):
         self.day(self.client, T0, "qqqqLLLLqqqq")
         self.watch.once()
         [meeting] = self.store.meetings("acme")
@@ -41,7 +41,8 @@ class ByAComputer(Case):
         self.assertEqual((status, answer), (200, {
             "number": 1, "removed": {"from": T0 + 4 * P, "to": T0 + 5 * P - 1}, "recordings": 1,
             "bytes": 100, "meetings": 1, "notes": 1, "statements": 0, "downloads": 0, "work": 0,
-            "replies": 0, "unfinished": 0}))
+            "replies": 0, "unfinished": 0,
+            "records_of": [{"from": meeting["start"], "to": meeting["end"]}]}))
 
     def test_a_stretch_of_which_the_server_has_nothing_is_deleted_all_the_same(self):
         """What the computer has not delivered yet is then turned away."""

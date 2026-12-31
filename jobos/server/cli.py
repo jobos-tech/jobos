@@ -791,6 +791,16 @@ def _when(meeting: dict, by: clock.Clock) -> str:
     return by.span(began, meetings.until(began, ended), "%H:%M", sure=True)
 
 
+def _records(notes: list[dict], by: clock.Clock) -> list[str]:
+    """The records of meetings that a plan names, line by line, each with the time of its meeting
+    where the server gives that. One that still runs an older JobOS does not, and none does for a
+    meeting that it does not have any more."""
+    if not any("from" in note for note in notes):
+        return _columns([(note["id"], note["title"]) for note in notes])
+    return _columns([(note["id"], by.span(note["from"], note["to"], "%H:%M", sure=True)
+                      if "from" in note else "", note["title"]) for note in notes])
+
+
 def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[str]:
     """What goes with the recordings of the plan in `answer`, what stays, and what is out of reach,
     line by line."""
@@ -824,11 +834,11 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
                      f"{_going_on(len(going))} are deleted.")
     if sure := [note for note in plan["notes"] if not note.get("unsure")]:
         lines.append("These records of the meetings are deleted:")
-        lines += _columns([(note["id"], note["title"]) for note in sure])
+        lines += _records(sure, by)
     if unsure := [note for note in plan["notes"] if note.get("unsure")]:
         lines.append("JobOS cannot tell any more whether these records of meetings hold words of "
                      "that time, so they are deleted:")
-        lines += _columns([(note["id"], note["title"]) for note in unsure])
+        lines += _records(unsure, by)
     lines += _being_written(answer, by, sure=True)
     if plan["statements"]:
         lines.append("These statements from the meetings are deleted:")
@@ -970,8 +980,15 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
         said.append(f"{_going_on(going)} {'loses' if going == 1 else 'lose'} the words of that "
                     "time")
     unsure = [note["id"] for note in answer["plan"].get("notes", ()) if note.get("unsure")]
-    if records := answer["notes"] - len(unsure):
-        said.append(f"{_counted(records, 'record')} {'is' if records == 1 else 'are'} deleted")
+    # Each by the time of its meeting where the server gives that (`_records`).
+    of = [by.span(note["from"], note["to"], "%H:%M") for note in answer["plan"].get("notes", ())
+          if "from" in note and not note.get("unsure")]
+    if of:
+        said.append(f"the record of the meeting of {of[0]} is deleted" if len(of) == 1 else
+                    f"the records of the meetings of {engines._and(of)} are deleted")
+    if records := answer["notes"] - len(unsure) - len(of):
+        said.append(f"{_counted(records, 'other record' if of else 'record')} "
+                    f"{'is' if records == 1 else 'are'} deleted")
     if unsure:
         is_deleted, holds = ("is", "it holds") if len(unsure) == 1 else ("are", "they hold")
         said.append(f"{_counted(len(unsure), 'record')} {is_deleted} deleted because JobOS cannot "

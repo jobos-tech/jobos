@@ -145,11 +145,11 @@ def size(count: float) -> str:
     return f"{count / 1000:.1f} GB"
 
 
-def moment(at: float, now: float) -> str:
+def moment(at: float, now: float, form: str = "%H:%M:%S") -> str:
     """A moment to the second as a person reads it, by this computer's clock: with its date,
-    unless that is the date of `now`."""
+    unless that is the date of `now`. `form` is that of its time."""
     there, today = time.localtime(at), time.localtime(now)
-    return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)
+    return time.strftime(form if there[:3] == today[:3] else f"%Y-%m-%d {form}", there)
 
 
 WENT_WHOLE = "Recordings go whole, so a part of what was recorded"

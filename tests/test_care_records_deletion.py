@@ -194,7 +194,8 @@ class Meetings(Case):
         self.assertEqual([(one["id"], one["becomes"]) for one in plan["meetings"]],
                          [(meeting["id"], "removed")])
         self.assertEqual(plan["notes"], [{"id": note["id"], "title": "The plan",
-                                          "meeting": meeting["id"]}])
+                                          "meeting": meeting["id"], "from": meeting["start"],
+                                          "to": meeting["end"]}])
         answer = self.delete(T0 + 3 * P, T0 + 9 * P)
         self.assertEqual((answer["meetings"], answer["notes"]), (1, 1))
         self.assertEqual(self.meetings(), [])

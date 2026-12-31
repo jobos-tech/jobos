@@ -53,7 +53,8 @@ class WhatIsSaid(CommandCase):
             status, said, err = self.last_line(*self.stretch(gone[0], gone[0] + 60))
         self.assertEqual((status, said), (1, (
             "Removed from the records: 1 recording (0.0 MB), from "
-            f"{span(*gone)}; 1 meeting loses the words of that time; 1 record is deleted.")))
+            f"{span(*gone)}; 1 meeting loses the words of that time; the record of the meeting of "
+            f"{span(meeting['start'], meeting['end'], False, '%H:%M')} is deleted.")))
         self.assertEqual(err, (
             "jobos: 2 things could not be removed yet, such as a file that another program has "
             "open. The server tries it again every hour and when it starts; `jobos server "

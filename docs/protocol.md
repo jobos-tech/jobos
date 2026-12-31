@@ -445,7 +445,8 @@ past the end of its period. What this client [noted of its windows](#post-v1fron
 for the stretch, for the time of these recordings, and for the rest of the periods around the
 stretch where no recording of the picture stays. The words that were read on the screens in these
 recordings go too, and so do the transcripts of the meetings that were heard in them and the records
-that were written of those meetings. A statement goes as well where its quote was heard in one of
+that were written of those meetings. A record stays where nobody spoke in what goes of its meeting,
+and no call of it goes. A statement goes as well where its quote was heard in one of
 them or may have been: it is a sentence that was written down about the job, with words of a meeting
 as its quote. Where it is something that the person promised, its line on the list of their tasks is
 closed. A download, which is a stretch that the server's owner keeps as video files, goes
@@ -483,6 +484,11 @@ tells of the meeting may still arrive. The first answer has `being_written` then
 and `to` of each such record: when its first word was said and when its last one ended, in whole
 seconds since 1970. Every other answer leaves the field out.
 
+Where records of meetings went, the first answer has `records_of`, a list with `from` and `to` of
+the meeting of each: when that began and when it ended, as everybody is told of it, in whole seconds
+since 1970. The field is left out where the server does not have one of these meetings any more, and
+`notes` alone counts the records then. The server of an older JobOS never sends it.
+
 Seven more numbers are in the first answer where they are not 0, and count what went beside the
 rest: `windows`, `promises`, `tasks`, `with_words`, `calendars`, `preparations` and `so_far`, as
 [the answer beforehand](#asking-before-a-deletion) has them. Two others, left out as well where they
@@ -512,9 +518,9 @@ With `dry`, which is `true`, in the place of `id` nothing is deleted. The body h
 fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
 
 The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
-`null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
-answer to a deletion. Seven numbers are always in this answer, also where they are 0: `windows`
-counts what the server would delete of [the log of the windows](#post-v1front), the windows and the
+`null` and `unfinished` is 0. `being_written`, `records_of`, `titles_left` and `read_by` are there
+as in the first answer to a deletion. Seven numbers are always in this answer, also where they are
+0: `windows` counts what the server would delete of [the log of the windows](#post-v1front), the windows and the
 times in which nobody touched the computer, `promises` the promises that would leave the list of the
 person's tasks, `tasks` the tasks that stay and lose what was said of them, without a reply that
 `replies` counts, `with_words` the recordings of which words on the screen were read, `calendars`

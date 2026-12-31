@@ -168,7 +168,12 @@ class ThePlan(CommandCase):
         return [client.id for client in self.store.clients()]
 
     def records(self) -> list[str]:
-        return ["These records of the meetings are deleted:", f"  {self.note['id']}  The plan"]
+        return ["These records of the meetings are deleted:",
+                f"  {self.note['id']}  {self.time(sure=True)}  The plan"]
+
+    def time(self, sure: bool = False) -> str:
+        """When the meeting was of which there is a record."""
+        return span(self.shorter["start"], self.shorter["end"], sure, "%H:%M")
 
     def days(self, said: str) -> list[str]:
         return [said, f"  {self.saturday['id']}  {self.saturday['day']}  Saturday"]
@@ -238,7 +243,8 @@ class ThePlan(CommandCase):
                 if typed == "y":
                     said = ("Deleted: 8 recordings (2.0 MB), from "
                             f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose the words "
-                            "of that time; 1 record is deleted.\n")
+                            f"of that time; the record of the meeting of {self.time()} is "
+                            "deleted.\n")
                 else:
                     said = ("Deleted: the server had no recording of that time, and turns away "
                             "what comes of it later.\n")
@@ -263,7 +269,8 @@ class ThePlan(CommandCase):
         status, out, err = self.deletes(*self.stretch(T0 + 8 * P + 60, T0 + 15 * P - 60), "--yes")
         self.assertEqual((status, err), (0, ""))
         self.assertTrue(out.endswith(
-            "; 1 record is deleted. Recordings go whole, so a part of what was recorded from "
+            f"; the record of the meeting of {self.time()} is deleted. Recordings go whole, so a "
+            "part of what was recorded from "
             f"{begins} on and up to {ends} went too.\n"), out[-300:])
 
     def test_yes_shows_the_plan_and_asks_nothing(self):
@@ -285,7 +292,8 @@ class ThePlan(CommandCase):
         self.assertEqual(status, 0)
         self.assertTrue(out.startswith(self.shown(records=self.records(),
                                                   days=self.days(self.GO))), out)
-        self.assertIn("; 2 records are deleted.\n", counted(out))
+        self.assertIn(f"; the record of the meeting of {self.time()} is deleted; 1 other record "
+                      "is deleted.\n", counted(out))
         self.assertEqual(self.store.notes.listed("acme")[0], [])
 
     def test_the_records_of_meetings_stay_with_keep_notes(self):

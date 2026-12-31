@@ -160,12 +160,15 @@ class Deleting(Case):
             "The transcripts of these meetings are deleted:",
             *table((meeting["id"], span(T0 + 3 * P, T0 + 9 * P, True, "%H:%M"), "laptop",
                     "what is left of it has a new transcript, where it still is a meeting")),
-            "These records of the meetings are deleted:", f"  {note['id']}  The plan",
+            "These records of the meetings are deleted:",
+            f"  {note['id']}  {span(T0 + 3 * P, T0 + 9 * P, True, '%H:%M')}  The plan",
             "These records of days may mention that time and are kept. `--day-notes` deletes them "
             "as well:", f"  {day['id']}  {day['day']}  Saturday", ""]), out)
         self.assertNotIn(other["id"], out)
         _, out, _ = self.deletes("--app", "signal", "--day-notes", "--yes")
-        self.assertIn("; 1 meeting loses the words of that time; 2 records are deleted.\n", out)
+        self.assertIn("; 1 meeting loses the words of that time; the record of the meeting of "
+                      f"{span(T0 + 3 * P, T0 + 9 * P, False, '%H:%M')} is deleted; 1 other record "
+                      "is deleted.\n", out)
         self.assertEqual(self.store.notes.listed("acme")[0], [])
 
     def test_the_time_between_two_visits_is_none_of_its(self):
