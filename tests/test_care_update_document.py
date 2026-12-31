@@ -42,6 +42,15 @@ class Document(Computer):
         self.assertEqual((code, err), (0, ""))
         return out
 
+    def test_what_a_person_does_whose_jobos_was_lost_to_a_command_in_between(self):
+        """The two errors are uv's, word for word, so that whoever looks for one finds the way."""
+        windows = flat(self.guide.split("\n**On Windows** ")[1].split("\n**The install line** ")[0])
+        self.assertIn("type no other `jobos` command until then", windows)
+        for error in ("Executable already exists: jobos.exe",
+                      "uv trampoline failed to canonicalize script path"):
+            self.assertIn(f"`{error}`", windows)
+        self.assertIn("Run the install line, and then `jobos update --finish`", windows)
+
     def test_the_example_is_what_the_command_prints(self):
         """Word for word, but for the directory of the agent and the seconds without a recorder."""
         agent = self.home / ".hermes"

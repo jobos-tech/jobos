@@ -5426,13 +5426,14 @@ a policy of the computer keeps PowerShell from .NET, the window writes the mark 
 A command with another `JOBOS_HOME` than the window's looks at another file and goes on.
 
 A command that has looked right before that can still be in uv's way, and so can a program that
-looks at every new file. Where uv cannot remove `jobos.exe`, `uv tool install` says that the
-command exists already and removes the environment, and with `--force` it leaves one without a
-receipt, which it takes for no installed tool from then on. So where uv has failed, the window looks
-for the receipt and asks the installed JobOS for its version. If either is missing, it waits as
-before and has uv install JobOS with `--force`, three times at the most and five seconds after each
-failure. An upgrade needs the receipt. In its place uv is told to install what the receipt and the
-metadata named before uv began: the source with its extras, and each package beside JobOS.
+looks at every new file. Where uv makes the environment anew, it stops in the middle of removing it
+at a Python that runs. Where it cannot remove `jobos.exe`, `uv tool install` says that the command
+exists already and removes the environment, and with `--force` it leaves one without a receipt,
+which it takes for no installed tool from then on. So where uv has failed, the window looks for the
+receipt and asks the installed JobOS for its version. If either is missing, it waits as before and
+has uv install JobOS with `--force`, three times at the most and five seconds after each failure. An
+upgrade needs the receipt. In its place uv is told to install what the receipt and the metadata
+named before uv began: the source with its extras, and each package beside JobOS.
 
 An account can also have two installed JobOS, each with a Python of its own and mostly with one
 home, as two that uv keeps in two directories. An entry is the other one's where the Python that it

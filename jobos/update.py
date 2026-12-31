@@ -1402,6 +1402,11 @@ def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
 
 # -- the window, on Windows ------------------------------------------------------------------
 
+WAIT = "Type no other `jobos` command until that window asks for Enter. If it is closed before,"
+"""What the command that opens the window says of it at its end. What is left to do then follows. An
+agent reads no more than this of the window, and would type the next command at once."""
+
+
 def _archive() -> str | None:
     """JobOS alone, with its extras, and the packed archive that uv's receipt says it was installed
     from, in the words in which uv is told to install that. None for every other source."""
@@ -1615,8 +1620,8 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     if why is not None:
         return _not_done(dirs, journal,
                          f"the window in which the update goes on did not start{why}")
-    print("The update goes on in the window that has opened, and ends there. If that window is "
-          "closed before it asks for Enter, `jobos update --finish` goes on from there.")
+    print(f"The update goes on in the window that has opened, and ends there. {WAIT} "
+          "`jobos update --finish` goes on from there.")
     return status
 
 
@@ -1685,8 +1690,8 @@ def put_beside(dirs: paths.Dirs, beside: Beside, say: Callable[[str], None]) -> 
         print(f"jobos: the window in which it goes on did not start{why} Nothing was changed, and "
               f"what runs goes on. {Beside.AGAIN} tries it again.", file=sys.stderr)
         return 1
-    say("It goes on in the window that has opened, and ends there. If that window is closed "
-        "before it asks for Enter, `jobos update --finish` starts again what was ended.")
+    say(f"It goes on in the window that has opened, and ends there. {WAIT} "
+        "`jobos update --finish` starts again what was ended.")
     return status
 
 

@@ -105,12 +105,20 @@ So it has uv fetch the newest JobOS first, while everything runs. Where that is 
 installed, nothing is ended. Otherwise the command opens a window, in which the update goes on once
 the command, the server and the recorder have ended. After an install from another source than an
 archive uv fetches only in that window, so the two are ended also where nothing is newer. Leave the
-window open until it asks for Enter. If it is closed earlier, `jobos update --finish` goes on from
-there; where uv was cut off and has left no `jobos` command, run the install line before that. Where
-anything else of JobOS runs, nothing is changed, and the command says what to end, and what to start
-again after the update: a server or a recorder that you started in a terminal, a setup that is still
-at work, or an AI agent that has the tools of `jobos mcp`, which keeps a program of JobOS running
-for as long as it is open.
+window open until it asks for Enter, and type no other `jobos` command until then. One that you type
+while uv works does nothing and says so. If the window is closed earlier, `jobos update --finish`
+goes on from there. Where anything else of JobOS runs, nothing is changed, and the command says what
+to end, and what to start again after the update: a server or a recorder that you started in a
+terminal, a setup that is still at work, or an AI agent that has the tools of `jobos mcp`, which
+keeps a program of JobOS running for as long as it is open.
+
+A program that is in uv's way all the same can cost you JobOS: uv removes the older one and cannot
+put the newer one in its place. The window looks for that and has uv install JobOS anew, three times
+at the most. JobOS can still be gone afterward, as where the window was closed while uv worked, or
+after such an update of an older JobOS, whose window tried nothing again. uv has said `Executable
+already exists: jobos.exe` then, or a `jobos` command says `uv trampoline failed to canonicalize
+script path`. Your recordings and your settings are all there. Run the install line, and then `jobos
+update --finish`, which starts again what the update had ended.
 
 ## The install line
 

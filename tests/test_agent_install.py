@@ -178,6 +178,14 @@ class AgentInstall(unittest.TestCase):
         self.assertIn("Tell them to press Share and nothing else: a single screen is chosen "
                       "already, and a click on it undoes that.", said)
 
+    def test_an_agent_waits_for_the_window_that_windows_needs(self):
+        """The two commands return at once and go on in a window, which the agent cannot see. Its
+        next command came while uv worked, and JobOS was gone."""
+        said = " ".join(section(self.text, "## 5. Set the computer up").split())
+        self.assertIn("On Windows this command and `jobos update` go on in a window. Run no other "
+                      "`jobos` command until the person tells you that the window asks for Enter.",
+                      said)
+
     def test_it_names_no_command_that_prints_what_was_recorded(self):
         for command in self.commands:
             with self.subTest(command=command):

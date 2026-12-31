@@ -8,8 +8,7 @@ If you are the person, the [guide](README.md) is for you, and it has every comma
 Did a web tool give you this text? Then fetch the file again with curl or wget, and follow what that
 gives you. A web tool can hand out a copy that is days old, or a part of it, and says neither. Run
 the commands on the computer that is to be recorded, under the account of the person at its screen.
-Where one fails, show the person its whole answer. Do not work around it with a command, a setting
-or a program that this file does not name.
+Where one fails, show the person its whole answer, and take no way around it that is not named here.
 
 ## What stays the person's
 
@@ -119,8 +118,9 @@ the person wants to be asked again. On macOS it does not wait without a terminal
 answer. Once JobOS records, macOS also asks at the top right to allow notifications.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
-`calls` behind it. On Windows it opens a window, which stays until it asks for Enter. If it names a
-line with `winget`, the person runs it, because Windows asks for consent, and then you begin again.
+`calls` behind it. If it names a line with `winget`, the person runs it, because Windows asks for
+consent, and then you begin again. On Windows this command and `jobos update` go on in a window. Run
+no other `jobos` command until the person tells you that the window asks for Enter.
 
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
 It asks for a code that is not for you to read ([More computers](setup.md#more-computers)).

@@ -21,8 +21,9 @@ BESIDE = update.Beside(["tool", "install", "--python", "3.13", "--with", "it's-o
 STOPS = ("The server and the recorder run and were started by their entries; both are started "
          "again in a moment, and the recorder stops for a moment.\n")
 
-GOES_ON = ("It goes on in the window that has opened, and ends there. If that window is closed "
-           "before it asks for Enter, `jobos update --finish` starts again what was ended.\n")
+GOES_ON = ("It goes on in the window that has opened, and ends there. Type no other `jobos` command "
+           "until that window asks for Enter. If it is closed before, `jobos update --finish` "
+           "starts again what was ended.\n")
 
 
 class Puts(Computer):

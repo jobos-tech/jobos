@@ -24,8 +24,9 @@ ARCHIVE = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
 
 COMMIT = "4b066ec000000000000000000000000000000000"
 
-GOES_ON = ("The update goes on in the window that has opened, and ends there. If that window is "
-           "closed before it asks for Enter, `jobos update --finish` goes on from there.\n")
+GOES_ON = ("The update goes on in the window that has opened, and ends there. Type no other "
+           "`jobos` command until that window asks for Enter. If it is closed before, "
+           "`jobos update --finish` goes on from there.\n")
 
 
 class Window:
