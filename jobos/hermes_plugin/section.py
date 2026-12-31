@@ -114,6 +114,8 @@ tool of which the section tells. So it has no section, and `usage` counts its re
 
 NEWEST = ("Ask `jobos_said` for the matter by one name, such as \"pilot\". Where two places "
           "differ, the newest is the answer, and you name the older one too.")
+DONE = ("Asked whether something is finished, go by what somebody said or wrote. Where only a "
+        "screen shows it as done, say that, and that nobody has said so.")
 BY_HAND = ("Only the person can delete, pause or leave an application out: say so, and name the "
            "place. The menu of JobOS's icon has `Delete the last minutes` (5, 15 or 60), `Pause` "
            "(5, 15, 30 or 60) and `Leave out`, for the application in front; an older day goes "
@@ -133,7 +135,7 @@ PAGE = ("The person asks in this chat on JobOS's own page and reads your answer 
         "write no heading, no table and no other link. This chat has JobOS's tools alone, and none "
         "looks at a picture, so do not call `jobos_screen` in it: tell from the words what a "
         "screen showed, and name the moment, which the person can open to see it. "
-        f"{NEWEST} {BY_HAND}")
+        f"{DONE} {NEWEST} {BY_HAND}")
 """What the section says in such a chat. The page knows a moment by this form alone, because nobody
 else can tell which day a time in an answer is of. The time in it is one of the evening, so that it
 shows a model the clock of 24 hours by which the page writes its own. The tool that looks at a
@@ -154,9 +156,8 @@ BOT = ("The person asks in this chat in JobOS's bot in Telegram and reads your a
        "another day with its day, as 21:17 on 14 March. This chat has JobOS's tools alone, and "
        "none looks at a recorded picture, so do not call `jobos_screen` in it: tell from the words "
        "what a screen showed, and name the moment. A picture that comes with a question you see "
-       "without a tool. Asked whether something is finished, go by what somebody said or wrote. "
-       "Where only a screen shows it as done, say that, and that nobody has said so. "
-       f"{NEWEST} {BY_HAND} {BY_BUTTON}")
+       "without a tool. "
+       f"{DONE} {NEWEST} {BY_HAND} {BY_BUTTON}")
 """What the section says in a chat of the bot. Telegram is given an answer as plain text, so that a
 star in the words of a colleague stays one."""
 

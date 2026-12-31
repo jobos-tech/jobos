@@ -91,9 +91,10 @@ class Told(Case):
 
     def test_a_screen_that_shows_a_thing_as_done_is_nobodys_word_for_it(self):
         """Asked whether an export was finished, a model said yes: a program had printed DONE."""
-        self.assertIn("Asked whether something is finished, go by what somebody said or wrote. "
-                      "Where only a screen shows it as done, say that, and that nobody has said "
-                      "so.", section.BOT)
+        for chat in (section.BOT, section.PAGE):
+            self.assertIn("Asked whether something is finished, go by what somebody said or "
+                          "wrote. Where only a screen shows it as done, say that, and that nobody "
+                          "has said so.", chat)
 
     def test_a_reader_is_not_taken_for_the_person_whose_work_it_is(self):
         """A model told somebody who reads along what a colleague had written \"to you\"."""
