@@ -56,6 +56,23 @@ class Times(unittest.TestCase):
         self.assertIn("until 2026-03-15T14:53:20.", asked)
         self.assertEqual(reports.of_when(reports.NEXT, UTC, NOW), "Until 14:53 tomorrow.")
 
+    def test_what_comes_next_was_said_since_the_last_working_day_too(self):
+        """A meeting has no statements and no record before the daily pass, which is off at first.
+        So its words are read, or in the afternoon the promises of the morning would be missing."""
+        for now, days in (("2026-03-14T14:53:20", 2), ("2026-03-16T08:55:00", 4)):
+            with self.subTest(now=now):
+                asked = reports.asks(reports.NEXT, UTC, at(now))
+                self.assertIn(f"`jobos_meetings` with `days` {days}. Of each meeting that has no "
+                              "record yet read the words, with `jobos_transcript`: ", asked)
+                self.assertEqual(re.findall(r"`days` ([0-9]+)", asked), [str(days), "7", "7"])
+
+    def test_both_name_who_said_a_thing_and_when(self):
+        """Whoever tells it in front of others can be asked for that."""
+        for what, part in ((reports.PAST, "Done"), (reports.NEXT, "Promised and next")):
+            with self.subTest(what=what):
+                says = reports.asks(what, UTC, NOW).partition(f"\n{part}\n")[2].partition("\n\n")[0]
+                self.assertIn("Behind each stands who said so and when", says.replace("\n", " "))
+
 
 class Texts(unittest.TestCase):
     """What the agent is asked."""

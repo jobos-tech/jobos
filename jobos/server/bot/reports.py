@@ -9,6 +9,9 @@ that can stand in it is something under Done that was not done. Therefore the te
 as done, and has the agent name who said so: what stood on a screen shows that somebody worked on
 it, and never that it is finished.
 
+What was said in a meeting is in no statement and in no record before the daily pass, which is off
+at first. So both texts have the agent read the words of the newest meetings.
+
 Both texts are for whoever asks. They name no tool that shows a task or a draft, so a report for an
 admin and one for somebody who reads along are made of the same.
 """
@@ -78,9 +81,11 @@ nothing for it: call no tool that writes.
 
 Look into the record first:
 1. {look}
-2. `jobos_recall` with `days` 7 and the kind `commitment`, and again with `action` and with \
+2. `jobos_meetings` with `days` {days}. Of each meeting that has no record yet read the words, \
+with `jobos_transcript`: what was promised or left to do there stands nowhere else.
+3. `jobos_recall` with `days` 7 and the kind `commitment`, and again with `action` and with \
 `question`.
-3. `jobos_recall` with `days` 7 and the kind `meeting`, and again with `day`. Read whole what \
+4. `jobos_recall` with `days` 7 and the kind `meeting`, and again with `day`. Read whole what \
 names something that comes or that is open.
 
 Then write {count} parts, each behind its name, which stands alone on a line:
@@ -88,7 +93,7 @@ Then write {count} parts, each behind its name, which stands alone on a line:
 Promised and next
 What was promised in the last seven days and what is to be done next, that of the person first. \
 What is due until then comes first, then what is late, then what has no date. Leave out what the \
-record calls finished since. Behind each stands the meeting or the day that it comes from.
+record calls finished since. Behind each stands who said so and when.
 
 Open questions
 What was asked in the last seven days and has no answer in the record, and who waits for it.
@@ -122,6 +127,7 @@ def asks(what: str, by: Clock, now: float, has_calendar: bool = False) -> str:
                             first_head=HEADS[PAST][0])
     return _NEXT.format(
         now=_typed(by, now), weekday=f"{by.date(now):%A}", last=_typed(by, now + DAY),
+        days=(by.date(now) - by.date(begins(PAST, by, now))).days + 1,
         look=(f"`{CALENDAR}`, for the meetings until then." if has_calendar else
               "JobOS has no calendar of this job, so name a meeting to come only where the record "
               "says when it is."),

@@ -118,8 +118,8 @@ only.
   begins 24 hours before, on a Monday on Friday at noon. The agent is told to put under Done only
   what somebody said or wrote is finished, with who said it and when. What stood on a screen belongs
   under Worked on, because a screen does not show that something is done. Open has what is left.
-- **Next 24h** has what was promised in the last seven days, what is to be done next, and which
-  questions are open.
+- **Next 24h** has what was promised in the last seven days and what is to be done next, with who
+  said it and when, and which questions are open. What was said in a call of today is in it too.
 - **Digest** is the record of the newest day that has one, as your agent wrote it ([The daily
   pass](agents.md#the-daily-pass)). While today has none, it says when that comes.
 - **Ask** takes your next message as a question about the record, also a picture with the question
