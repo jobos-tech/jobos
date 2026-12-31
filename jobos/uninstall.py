@@ -1536,19 +1536,23 @@ def _grouped(files_of: Iterable[Entry], name) -> list[Group]:
 LOGS = "logs and working files"
 WINDOWS = "the log of the windows that were in front"
 CERTIFICATE = "the certificate of the helper application and its key"
+FFMPEG = "the ffmpeg that JobOS has fetched"
 EXTENSION = "the extension of GNOME that tells JobOS the open windows"
 RULE = "the rule of KDE Plasma that hides notifications while the screen is shared"
 
 
 def _working(found: Iterable[Entry]) -> list[Group]:
     """The logs and the working files. Those that the recorder keeps beside its recordings are
-    named with the ring, and the certificate of a Mac is named by itself."""
+    named with the ring. The certificate of a Mac and an ffmpeg of JobOS's own are each named by
+    itself."""
     ring_dirs = {one.path for one in found if one.own and one.what is Class.RECORDINGS}
 
     def name(one: Entry) -> tuple[str, str]:
         beside, signing = os.path.dirname(one.path), os.path.join(one.top, macos_sign.DIRECTORY)
         if beside in ring_dirs:
             return "the recorder's working files", beside
+        if beside == os.path.join(one.top, programs.FETCHED):
+            return FFMPEG, beside
         return ((CERTIFICATE, signing) if Path(one.path).is_relative_to(signing)
                 else (LOGS, one.top))
 
@@ -2572,7 +2576,8 @@ def _tool_stays(tool: Tool) -> str:
 def _foreign(settings: dict | None, roles: Iterable[Role], agents: Iterable[dict],
              tool: Tool) -> tuple[str, ...]:
     """What is on this computer and is not JobOS's to remove, though JobOS works with it."""
-    said = [name for name in ("uv", "ffmpeg") if program(name)]
+    said = [name for name in ("uv", "ffmpeg") if (found := program(name))
+            and Path(found[0]).parent != programs.fetched(autostart._system())]
     if program("hermes") or list(agents):
         said.append("Hermes")
     if program("chrome-use"):
@@ -4205,7 +4210,8 @@ def _went(group: Group, stay: Iterable[str]) -> str:
     if len(gone) < all_of_them:
         return (f"{_capital(group.what)}: {len(gone)} of {all_of_them} are removed from "
                 f"{group.path}, {size}.")
-    return (f"{_capital(group.what)} {'is' if group.what == WINDOWS else 'are'} removed from "
+    is_one = group.what in (WINDOWS, FFMPEG)
+    return (f"{_capital(group.what)} {'is' if is_one else 'are'} removed from "
             f"{group.path}, {size} in {len(gone)} file{'' if len(gone) == 1 else 's'}.")
 
 

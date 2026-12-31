@@ -107,6 +107,10 @@ def as_the_person():
         os.umask(before)
 
 
+FETCHED = "ffmpeg"
+"""The name of the directory in which JobOS has the ffmpeg that it has fetched itself."""
+
+
 PATH_ALONE, OF_JOBOS = "NoDefaultCurrentDirectoryInExePath", "jobos"
 """The variable at which Windows looks for a program on the `PATH` alone, and the value by which
 JobOS knows that no person has set it. Windows asks only whether it is there."""
@@ -156,7 +160,7 @@ def fetched(platform: str | None = None) -> Path:
     all else that can be brought again and that no recording is lost with: `jobos uninstall` removes
     it with the first yes. A second copy of JobOS has one of its own, so neither takes it from the
     other."""
-    return paths.dirs(platform=platform).state / "ffmpeg"
+    return paths.dirs(platform=platform).state / FETCHED
 
 
 def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:

@@ -5685,7 +5685,8 @@ on the second yes. The pictures of an agent are in the temporary directory that 
 tools, below the agent's home. They go or stay with the plugin, because only the plugin has ever
 removed any. The certificate of a Mac is among the working files. macOS deletes its keychain before
 the files go, which takes it out of the account's list of keychains as well. That removes the
-directory whole, so it is asked for only where all that is in the directory goes.
+directory whole, so it is asked for only where all that is in the directory goes. An ffmpeg that
+JobOS has fetched itself is among them too, and has a row of its own because of its size.
 
 An entry in the settings of an AI agent goes by the list that JobOS keeps of them, as long as the
 settings have it as the list does ([Other agents](#other-agents)). One that the person has changed

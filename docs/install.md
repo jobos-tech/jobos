@@ -233,8 +233,9 @@ for notifications is on again where JobOS has switched it off. macOS remembers w
 give notifications, and does not ask again when you install JobOS anew. The plugin leaves each
 Hermes agent that JobOS was installed for, with the pictures of your screen that the agent looked
 at. The entries that `jobos connect` made leave the settings of the AI agents. The logs and the
-working files go, and at last uv removes the tool. On Windows that is left to you, with the line to
-run, because Windows removes no program that is running.
+working files go, and so does an ffmpeg that JobOS has fetched itself. At last uv removes the tool.
+On Windows that is left to you, with the line to run, because Windows removes no program that is
+running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that

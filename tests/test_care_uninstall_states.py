@@ -213,6 +213,12 @@ FRONT = {"config": {"leave-out.json": SETTING, "front/list.json": MINE},
 files of the person's under the same names in another place. `State.later` decides which are there,
 so that the states before them stayed as they were."""
 
+FETCHED = {**dict.fromkeys(("ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe", "ffmpeg/LICENSE",
+                             "ffmpeg/ffmpeg.zip", "ffmpeg/ffmpeg.part"), WORKING),
+           "ffmpeg/ffplay.exe": MINE}
+"""What an ffmpeg that JobOS has fetched itself puts into the state directory, with what a fetch
+that was killed leaves. `State.fetching` decides which of it is there, for the same reason."""
+
 BESIDE = {
     "config": ("mine.txt", "notes/plan.txt", "client.json.bak"),
     "data": ("mine.txt", "notes/plan.txt", "films/summer.mkv", "server.db.old", "ring/mine.txt",
@@ -302,6 +308,7 @@ class State:
         self.is_shared = False  # whether it finds an entry there that starts another JobOS
         self.is_behind = False  # and whether a link is in its place, or in that of its directory
         self.noting = random.Random(f"the log of the windows {seed}")
+        self.fetching = random.Random(f"the ffmpeg of its own {seed}")
         self.shows = False      # whether an icon runs
         self.in_use = set()     # the files that the system does not remove
         self.detached = []      # the directories whose disk is away while the command runs
@@ -640,6 +647,10 @@ class State:
                         and not (in_one and what == MINE and path.endswith(".json"))):
                     self.file(getattr(dirs, name) / path, what,
                               "{}" if path.endswith(".json") else None)
+        if self.fetching.random() < 0.3:
+            for path, what in FETCHED.items():
+                if self.fetching.random() < 0.6:
+                    self.file(dirs.state / path, what)
         self.windows(dirs, T0, WINDOWS)
         self.recordings(dirs)
         self.pair(dirs)
@@ -1791,6 +1802,7 @@ class Promises(Computer):
                    for one in (state.dirs.config, state.dirs.data, state.dirs.state))
 
     KINDS = (("working files", (WORKING, NOTE, LIST, DAMAGED)),
+             ("ffmpeg that jobos has fetched", (WORKING,)),
              ("notes of which recordings", (NOTE,)), ("list of what you asked", (LIST, DAMAGED)),
              ("files of a pairing", (PAIRING,)),
              ("(?<!notes of which )recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
