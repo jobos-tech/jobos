@@ -1023,11 +1023,11 @@ class Screen(unittest.TestCase):
             def flush(self):
                 if self.tell() == 3 * SIZE:
                     passed[:] = held_up + slept, held_up, held_up + slept + sets
-        out = Out(8 * SIZE)
+        out, began = Out(8 * SIZE), time.monotonic()
         self.assertEqual(self.feed(CHANGING, SIZE, out,
                                    clock=lambda: time.monotonic() + passed[0],
                                    running=lambda: time.monotonic() + passed[1],
-                                   wall=lambda: said + passed[2]), 0)
+                                   wall=lambda: said + time.monotonic() - began + passed[2]), 0)
         return len(self.pictures(out))
 
     def lasts(self, until, each=1.0, said=1000.0, sets=0.0, most=30):
@@ -1039,11 +1039,12 @@ class Screen(unittest.TestCase):
 
             def flush(self):
                 self.pictures += 1
-        out = Out(most * SIZE)
+        out, began = Out(most * SIZE), time.monotonic()
         self.assertEqual(self.feed(
             CHANGING, SIZE, out, clock=lambda: time.monotonic() + each * out.pictures,
             running=lambda: time.monotonic() + each * out.pictures, until=until,
-            wall=lambda: said + each * out.pictures + (sets if out.pictures > 2 else 0)), 0)
+            wall=lambda: said + time.monotonic() - began + each * out.pictures
+            + (sets if out.pictures > 2 else 0)), 0)
         return None if out.pictures == most else each * out.pictures
 
     def test_it_ends_at_the_moment_that_its_recorder_has_named(self):
