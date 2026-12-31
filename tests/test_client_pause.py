@@ -414,6 +414,17 @@ class TheRecorder(recorder.InTheLoop):
         self.assertFalse(self.flag.exists())
         self.assertEqual(self.log_text().count("the pause has ended, because its time is over"), 1)
 
+    def test_no_program_begins_while_its_flag_is_there(self):
+        """The feeder of the sound on Windows ends wherever it finds one."""
+        there, start = [], recorder.S.Writer.start
+
+        def starts(writer, *given):
+            there.append(self.flag.exists())
+            return start(writer, *given)
+        with mock.patch.object(recorder.S.Writer, "start", starts):
+            self.passes(lambda: self.pauses(5), self.looks(4), self.looks(1), self.looks())
+        self.assertEqual(there, [False] * 4)
+
     def test_a_clock_that_is_set_back_ends_no_pause_early_and_keeps_none_for_hours(self):
         paused, anew = [], text(int(recorder.BEFORE) - 7200 + 5, int(recorder.BEFORE) - 7200)
         self.passes(lambda: paused.append(self.pauses(5)), self.looks(-7200), self.looks(4),

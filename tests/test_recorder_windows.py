@@ -207,13 +207,20 @@ class Recording(WithCapture):
         self.assertEqual(self.video.encoder, "h264_amf")
         self.assertIn("-c:v h264_amf -rc cqp -qp_i 28 -qp_p 28", " ".join(self.video.arguments))
 
-    def test_a_sound_that_ended_at_the_lock_has_not_failed(self):
-        """The log names the lock where the next one starts, as after a pass that has seen it."""
+    def test_a_sound_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
+        """The log names it where the next one starts, as after a pass that has seen it."""
         self.tick()
         self.capture.feeder_exit(1, "audio")
         self.assertEqual(self.audio.reasons, [])
         self.capture.feeder_exit(shared.LOCKED, "audio")
-        self.assertEqual(self.audio.reasons, ["recording was not allowed (locked)"])
+        self.capture.feeder_exit(shared.PAUSED, "audio")
+        self.assertEqual(self.audio.reasons, ["recording was not allowed (locked)",
+                                              "recording was not allowed (paused)"])
+
+    def test_the_feeder_is_told_where_the_flag_of_a_pause_is(self):
+        env = {}
+        self.capture.set_environment(env)
+        self.assertEqual(env[shared.PAUSE_FLAG], self.cfg["pause_path"])
 
     def test_an_encoder_that_fails_at_once_three_times_gives_way_to_the_processors(self):
         for _ in range(3):
@@ -1123,27 +1130,56 @@ class Sound(unittest.TestCase):
         near.follow()
         self.assertEqual(self.devices.opened[0][:2], ("microphone", W.COMMUNICATIONS))
 
-    def test_it_ends_by_itself_once_the_screen_is_locked(self):
-        """The recorder can hang meanwhile, as where a busy computer opens a file for it."""
+    def feeds(self, happens, asks=0.01):
+        """The exit code of a feeder for which that `happens` with its third write, and whether its
+        reader was gone by then, which it is after sixty. It `asks` every so many seconds."""
         written = []
 
         def write(data):
             written.append(data)
-            self.locked = len(written) >= 3
+            if len(written) == 3:
+                happens()
             if len(written) == 60:
-                raise BrokenPipeError       # of a feeder that goes on
-        with mock.patch.object(W, "LOCK_SECONDS", 0.01), \
+                raise BrokenPipeError
+        with mock.patch.object(W, "ASK_SECONDS", asks), \
                 mock.patch.object(W, "running", time.monotonic):
-            self.assertEqual(W.feed_sound(mock.Mock(write=write)), shared.LOCKED)
-        self.assertLess(len(written), 60)
+            return W.feed_sound(mock.Mock(write=write)), len(written) == 60
 
-    def test_behind_a_lock_it_opens_no_device(self):
-        """A pass of the recorder that has asked for the lock before it came starts one."""
-        self.locked = True
-        out = mock.Mock(write=mock.Mock(side_effect=BrokenPipeError))
-        with mock.patch.object(W, "running", time.monotonic):
-            self.assertEqual(W.feed_sound(out), shared.LOCKED)
-        self.assertEqual((self.devices.opened, out.write.mock_calls), ([], []))
+    def flag(self):
+        """Where the flag of a pause would be, of which the feeder is told."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        flag = Path(directory.name, "paused")
+        self.enterContext(mock.patch.dict(os.environ, {shared.PAUSE_FLAG: str(flag)}))
+        return flag
+
+    def test_it_ends_by_itself_once_the_screen_is_locked(self):
+        """The recorder can hang meanwhile, as where a busy computer opens a file for it."""
+        self.assertEqual(self.feeds(lambda: setattr(self, "locked", True)),
+                         (shared.LOCKED, False))
+
+    def test_it_does_so_once_recording_is_paused(self):
+        """Whatever the flag says: the recorder judges that, and starts no feeder before it has
+        removed the flag of a pause that is over."""
+        for says in ("", "a deletion"):
+            with self.subTest(says):
+                flag = self.flag()
+                self.assertEqual(self.feeds(lambda: flag.write_text(says, encoding="utf-8")),
+                                 (shared.PAUSED, False))
+
+    def test_behind_a_lock_or_a_pause_it_opens_no_device(self):
+        """A pass of the recorder that has looked before either came starts one."""
+        self.locked, flag = True, self.flag()
+        self.assertEqual(self.feeds(self.fail, asks=3600), (shared.LOCKED, False))
+        self.locked = False
+        flag.touch()
+        self.assertEqual(self.feeds(self.fail, asks=3600), (shared.PAUSED, False))
+        self.assertEqual(self.devices.opened, [])
+
+    def test_without_the_word_of_a_recorder_it_asks_for_the_lock_alone(self):
+        flag = self.flag()
+        del os.environ[shared.PAUSE_FLAG]
+        self.assertEqual(self.feeds(flag.touch), (0, True))
 
     def test_without_the_list_of_devices_the_sound_feeder_fails(self):
         self.devices.no_enumerator = True

@@ -48,8 +48,12 @@ CANNOT_GRAB = 7
 before a picture had come from it. Another start would end the same way, so the capture module
 is told at once, where `NO_PICTURE` is said only after the time a still screen is given."""
 
-LOCKED = 9
-"""The exit code of a feeder that has ended because the screen has been locked."""
+LOCKED, PAUSED = 9, 10
+"""The exit codes of a feeder that has ended because the screen has been locked, and of one that has
+because recording has been paused."""
+
+PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
+"""The variable that tells the feeder of the sound where the flag of a pause is."""
 
 SLEPT_SECONDS = 5.0
 """A feeder ends where the computer has slept for longer than this from one round of its loop to the
@@ -448,10 +452,9 @@ class Rounds:
 # The sound feeder.
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
-               running=time.monotonic, wall=time.time, locked=lambda: False):
+               running=time.monotonic, wall=time.time, ended=lambda: False):
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
-    clock, until the reader is gone, the computer has slept or `locked()` says that the screen is
-    locked.
+    clock, until the reader is gone, the computer has slept or `ended()` says that it is to end.
 
     A side has `read()`, which collects what its device has delivered, `take(n)`, which hands
     over at most n samples of that, and `follow()`, which moves to the system's default device
@@ -483,7 +486,7 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
         now, passed, over = rounds.next()
         # The time since the last round and whether a boundary was passed in it belong together.
         before, period = period, wall() // ring.PERIOD
-        if over or locked():
+        if over or ended():
             return
         late = passed > HELD_UP_SECONDS
         if now >= follow_at:

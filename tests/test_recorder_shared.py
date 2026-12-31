@@ -222,10 +222,10 @@ class Sound(unittest.TestCase):
         shared.interleave([Device(1), Device(2)], out, clock, clock.sleep)
         self.assertLess(len(out.getvalue()), 3 * shared.RATE * 4)
 
-    def test_it_ends_when_the_screen_is_locked(self):
+    def test_it_ends_when_it_has_to(self):
         clock, out = Clock(), Reader(20 * shared.RATE * 4)
         shared.interleave([Device(1), Device(2)], out, clock, clock.sleep,
-                          locked=lambda: clock.now > 2)
+                          ended=lambda: clock.now > 2)
         self.assertLess(clock.now, 2.05)
         self.assertLessEqual(len(out.getvalue()), 2 * shared.RATE * 4)
 
