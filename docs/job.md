@@ -3,11 +3,12 @@
 [All pages of the guide](README.md)
 
 This page is for whoever wants JobOS to know more of a job than its name. After it the job has a
-time zone, a description and your names there, and you can start its programs with the passwords and
-keys that the server keeps. Read what protects such a value before you put one there.
+time zone, a description and your names there, and you can start its programs with the [passwords
+and keys](#the-variables-of-a-job) that the server keeps. Read what protects such a value before you
+put one there.
 
-Four things can be set for each job that say what it is. None of them has a value until you give it
-one. Four more are switches, and one is a number.
+Four things can be set for each job that say what it is, and one says how you write. None of them
+has a value until you give it one. Four more are switches, and one is a number.
 
 ```
 jobos server job set acme --zone UTC --description "Stock of the north shelves"
@@ -20,6 +21,9 @@ jobos server job show acme
 `--also` is another name that colleagues use for you. It can be given up to five times, and the
 names that are given replace those that were there. `--clear zone` takes a setting away again, and
 so does `--clear` with the word of another option.
+
+`--style "short, no greeting"` says how you write, in your own words on one line. The job's agent goes
+by it when it drafts a reply for you ([A reply to a colleague](agents.md#a-reply-to-a-colleague)).
 
 `--read-meetings on` has the daily pass of the job's agent read each new meeting for what was
 decided, promised and left open. It is off until you turn it on ([What was decided and
@@ -60,10 +64,10 @@ The time zone makes the clock of the job, and what JobOS shows of one job goes b
 A time with its offset from UTC behind it, as in `2026-03-14T10:17+00:00`, is the same moment by
 every clock. On a day on which a clock is put back, an hour comes twice. A time in it is shown with
 its offset, and refused where you or the agent give it without one: the refusal has both ways to
-write it. Only the text of what stood on the screens has the offsets in lines of their own ([The
-words on the screens](screen-words.md#the-words-on-the-screens)). On a day on which a clock is put forward, some
-times are missing. One of them is read by the offset that held before the change, so it stands for a
-time that is later by as much as the clock was moved.
+write it. Only the text of what stood on the screens has the offsets in lines of their own
+([Searching the words](screen-words.md#searching-the-words)). On a day on which a clock is put
+forward, some times are missing. One of them is read by the offset that held before the change, so
+it stands for a time that is later by as much as the clock was moved.
 
 A job without a time zone goes by the clock of the computer: the page by that of the computer on
 which your browser runs, the commands and the agent by that of the server's computer. So does a job
@@ -87,9 +91,8 @@ not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 The commands were tried on Debian 13 beside a real server with records that were made for the test:
 for a time zone whose clock never changes, and for another one around the two days of a year on
-which its clock changes. The page was tried there in Chrome and in Firefox without a window. The
-agent's tools have been asked by scripts alone: no model has used them by the clock of a job, and no
-chat has begun with the description and the names. None of this has been tried on macOS or Windows.
+which its clock changes. The page was tried there in Chrome and in Firefox without a window. None of
+this has been tried on macOS or Windows.
 
 ## The variables of a job
 
