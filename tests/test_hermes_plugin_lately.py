@@ -152,6 +152,26 @@ class WhatWasDone(Case):
                                  f"The screen is read up to {local(T - 4)}{but}{note}")
                 self.assertEqual(by_mcp["note"], by_the_plugin["note"])
 
+    def test_what_was_read_from_behind_the_question_is_in_the_answer(self):
+        """A film is not closed in the last seconds of its period, which end it anyway. It goes on
+        behind the moment of the question then, and its newest picture is the first that is read.
+        The note says up to when the screen is read, and an agent takes the answer for all of it."""
+        for up_to, more, ends in ((T + 4, {}, T + 4), (T - 195, {"in_part_to": T + 4}, T + 4),
+                                  (None, {"in_part_to": T + 4}, T + 4), (T - 1, {}, T),
+                                  (T - 195, {"in_part_to": T - 4}, T), (None, {}, T)):
+            with self.subTest(up_to=up_to, **more):
+                self.answers[NOW] = says(("c_1", up_to, "late"), **more)
+                answer = self.activity(minutes=5)
+                [query] = self.asked("activity")
+                self.assertEqual((float(query["start"][0]), float(query["end"][0])),
+                                 (T - 300, ends))
+                self.assertEqual((answer["from"], answer["to"]), (local(T - 300), local(ends)))
+
+    def test_of_several_computers_the_one_that_is_read_the_furthest_ends_the_answer(self):
+        self.answers |= {CLIENTS: (200, {"clients": [LAPTOP, TOWER]}), NOW: says(
+            ("c_1", T + 4, None), ("c_2", T + 2, "elsewhere"))}
+        self.assertEqual(self.activity(minutes=5)["to"], local(T + 4))
+
     def test_of_several_computers_it_names_each(self):
         self.answers |= {CLIENTS: (200, {"clients": [LAPTOP, TOWER]}), NOW: says(
             ("c_1", T - 1, None), ("c_2", T - 195, "elsewhere"))}

@@ -91,12 +91,17 @@ def activity(settings: dict, args: dict) -> dict:
     begins, ends = _up_to_now(args, clock)
     known = server.clients(ended=True)
     chosen = tools._client(server, args.get("computer"), known)
-    changes = clock.turns(math.floor(begins), math.ceil(ends))
     app = _application(args)
     clients = [client["id"] for client in chosen] if chosen else None
     said = {}
     if args.get("minutes") and ends - begins <= tools.LATELY:
         said = tools.up_to_now(server, tools.FOR_THE_WORDS, clients, begins)
+        # A film is not closed for a question in the last seconds of its period, and goes on behind
+        # the moment of that question. Its newest picture is read first. The note names the end of
+        # the film (`tools.behind`), so the answer goes as far.
+        ends = max(ends, *(one.get(key) or 0 for one in said.get("computers", ())
+                           for key in ("up_to", "in_part_to")), 0)
+    changes = clock.turns(math.floor(begins), math.ceil(ends))
     parts = [_about(app, server.about_job(
         "activity", start=_asked(first), end=_asked(last), offset=clock.offset(first) // 60,
         client=clients, app=app))
