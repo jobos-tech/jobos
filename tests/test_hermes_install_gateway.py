@@ -45,11 +45,18 @@ class AfterAYes(records.Records):
         """What Hermes prints is not for the terminal of the tests."""
         return subprocess.run(command, capture_output=True).returncode
 
-    def looks(self, home=None):
-        """Have a scheduler of Hermes look at the jobs of the agent."""
+    def looks(self, home=None, writer=os.getpid()):
+        """Have a scheduler of Hermes look at the jobs of the agent. The process of these tests is
+        the one that writes so."""
         cron = (home or self.root) / "cron"
         cron.mkdir(exist_ok=True)
-        (cron / "ticker_heartbeat").write_text(f"{time.time()} 4711", encoding="utf-8")
+        (cron / "ticker_heartbeat").write_text(f"{time.time()} {writer}", encoding="utf-8")
+
+    def noted(self, home=None, *words):
+        """Have Hermes note the gateway that runs, with the words with which it was started. The
+        process of these tests is the gateway here."""
+        noted = {"pid": os.getpid(), "argv": ["gateway", "run", *words]}
+        ((home or self.root) / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
 
     def runs(self):
         """How often the gateway was started, and what Hermes was asked to do before."""
@@ -71,11 +78,49 @@ class AfterAYes(records.Records):
 
     def test_where_one_runs_already_none_is_started_and_the_question_says_so(self):
         self.looks()
+        self.noted()
         printed = self.at_a_terminal(answers=["1"])
         self.assertEqual(self.runs()[0], 0)
         self.assertEqual(printed[-2:], [records.Question.WRITES, records.Question.CHANGES])
         self.assertIn(" They come only while Hermes runs in the background, as it does now.",
                       "\n".join(printed))
+
+    def test_what_hermes_has_not_noted_as_a_gateway_does_not_count(self):
+        """One that has ended a moment ago is noted no more, and what it wrote last is still young.
+        Hermes's desktop application looks at the jobs too, for as long as it is open."""
+        self.lists({})
+        for name, writer in (("ended", self.gone()), ("open", os.getpid())):
+            with self.subTest(name=name):
+                self.looks(writer=writer)
+                (self.root / "set.json").unlink(missing_ok=True)
+                (self.root / "calls.json").unlink(missing_ok=True)
+                printed = self.at_a_terminal(answers=["1"])
+                self.assertEqual((self.runs()[0], printed[-1]), (1, RUNS))
+                self.assertIn("After a yes Hermes runs in the background, now and after each "
+                              "login.", "\n".join(printed))
+
+    def test_one_that_does_not_look_at_the_jobs_does_not_count(self):
+        """As one that was started a moment ago. The command changes nothing for it."""
+        self.noted()
+        self.assertEqual((self.at_a_terminal(answers=["1"])[-1], self.runs()[0]), (RUNS, 1))
+
+    @staticmethod
+    def gone():
+        """The number of a process that has ended."""
+        with subprocess.Popen([sys.executable, "-S", "-c", ""]) as ended:
+            pass
+        return ended.pid
+
+    def test_what_one_wrote_that_has_ended_is_not_taken_for_the_new_one(self):
+        """The command can end well without anything having started. An older Hermes does not say
+        which process wrote it."""
+        for writer, says in ((self.gone(), NOT_YET), ("", RUNS)):
+            with self.subTest(says=says):
+                self.looks(writer=writer)
+                (self.root / "set.json").unlink(missing_ok=True)
+                with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
+                        mock.patch.object(hermes_records, "STARTS_WITHIN", 0):
+                    self.assertEqual(self.at_a_terminal(answers=["1"])[-1], says)
 
     def test_one_that_a_chat_has_started_does_not_count_because_it_ends_by_itself(self):
         """Hermes notes the words with which a gateway was started. The process of these tests is
@@ -102,9 +147,8 @@ class AfterAYes(records.Records):
         chat = ["--quiet", "--idle-exit"]
         for of_all, own, stays in ((chat, [], True), ([], chat, True), (chat, chat, False)):
             with self.subTest(of_all=of_all, own=own):
-                for at, words in ((self.root, of_all), (home, own)):
-                    noted = {"pid": os.getpid(), "argv": ["gateway", "run", *words]}
-                    (at / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
+                self.noted(self.root, *of_all)
+                self.noted(home, *own)
                 self.assertEqual(hermes.runs_in_background(
                     {"home": str(home), "profile": "acme-agent"}), stays)
 
@@ -160,8 +204,9 @@ class AfterAYes(records.Records):
         self.assertEqual(printed[-3:], [records.Question.WRITES, records.Question.CHANGES, NOT_YET])
 
     def test_the_scheduler_is_waited_for(self):
-        """The command ends before the gateway has read the scheduled jobs. The clock moves only
-        while it is waited, and it is the module's alone: Python's `subprocess` sleeps too."""
+        """The command ends before the gateway has read the scheduled jobs, and what the one before
+        it wrote is still young. The clock moves only while it is waited, and it is the module's
+        alone: Python's `subprocess` sleeps too."""
         for comes, says in ((2, RUNS), (29, RUNS), (31, NOT_YET)):
             with self.subTest(comes=comes):
                 clock = [100.0]
@@ -171,7 +216,7 @@ class AfterAYes(records.Records):
                     if clock[0] >= 100 + comes:
                         self.looks()
 
-                (self.root / "cron" / "ticker_heartbeat").unlink(missing_ok=True)
+                self.looks(writer=self.gone())
                 (self.root / "set.json").unlink(missing_ok=True)
                 own = SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0])
                 with mock.patch.object(hermes, "in_terminal", lambda command: 0), \

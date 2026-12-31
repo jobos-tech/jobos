@@ -59,7 +59,7 @@ def told(dirs: paths.Dirs, job: str) -> dict:
     home = Path(agent["home"])
     settings, listed = _settings(home), following.jobs(home)
     pass_ = next((one for one in listed if one.get("name") == evening.NAME), None)
-    if not following.has_scheduler(home):
+    if not hermes.looks_at_jobs(home):
         comes = NO_GATEWAY, hermes.by_hand("default", hermes.brings_gateway())
     elif following.has_account(home) is False:
         comes = NO_ACCOUNT, accounts._command("sign-in", profile)

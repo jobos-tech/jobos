@@ -389,13 +389,13 @@ class Meetings:
             ["--start-now", "--start-on-login"] if words.endswith("install") else [])])
         print()
         until = time.monotonic() + STARTS_WITHIN
-        while status == 0 and not following.has_scheduler(home) and time.monotonic() < until:
+        while status == 0 and not hermes.looks_at_jobs(home) and time.monotonic() < until:
             time.sleep(0.5)
         if status != 0:
             self.started = ("Hermes does not run in the background: its command did not end well, "
                             "and what it said last stands above. What you chose stays, and the "
                             f"records come once it runs. This tries it again: {typed}")
-        elif following.has_scheduler(home):
+        elif hermes.looks_at_jobs(home):
             self.started = ("Hermes runs in the background now, and starts by itself after each "
                             "login.")
             if system == "darwin" and words.endswith("install"):
@@ -434,7 +434,7 @@ class Meetings:
         if changed:
             unsure = unchecked(to, self.listed)
             lines += [self._where(to, since, not unsure), *unsure]
-        if not following.has_scheduler(home):
+        if not hermes.looks_at_jobs(home):
             lines.append(no_gateway(True, False, replies))
         elif changed:
             lines.append("Records are written only while Hermes's gateway runs: "

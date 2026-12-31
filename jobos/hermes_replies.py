@@ -171,7 +171,7 @@ class Replies:
             if not self.is_read:
                 lines.append(NOT_READ)
         # Of the gateway the records say the same where they are on.
-        if not following.has_scheduler(home):
+        if not hermes.looks_at_jobs(home):
             if not beside:
                 lines.append(hermes_records.no_gateway(False, False, True))
         elif changed and not (beside and made.values()):

@@ -67,7 +67,7 @@ elif sys.argv[1:3] == ["config", "get"]:
     sys.exit(f"Config key not set: {sys.argv[3]}")
 elif sys.argv[3:5] == ["gateway", "install"]:       # and it looks at the scheduled jobs at once
     (root / "cron").mkdir(exist_ok=True)
-    (root / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
+    (root / "cron" / "ticker_heartbeat").write_text(str(time.time()))
 '''
 
 

@@ -6338,13 +6338,17 @@ After a yes JobOS has Hermes run in the background where it does not. It runs `h
 install` with `--start-now` and `--start-on-login` in the person's terminal, and these two are what
 the command would ask. Its status does not tell whether a gateway runs: it is 0 in a container too,
 where Hermes installs none. So JobOS waits for `cron/ticker_heartbeat` and says that Hermes runs
-once that is there. On macOS the command starts no gateway that is installed already, so `hermes
-gateway start` is run and named there instead (`brings_gateway` in `jobos/hermes.py`).
+once a process that lives has written it. The process is named in the file, and the last sign of one
+that has ended stays young for some minutes. On macOS the command starts no gateway that is
+installed already, so `hermes gateway start` is run and named there instead (`brings_gateway` in
+`jobos/hermes.py`).
 
+Whether Hermes runs in the background before the question is another matter, since it has to stay.
 For a chat Hermes starts a gateway where none runs, which writes the same file and ends by itself.
 The words with which it was started stand in `gateway.pid`, and `--idle-exit` among them tells it
-from one that stays. JobOS ends no gateway when it is removed, because a messenger can hang on it,
-and names the two commands that do.
+from one that stays. Hermes's desktop application looks at the jobs too, while it is open, and no
+gateway is noted then. Neither counts, and after a yes a gateway is started beside them. JobOS ends
+none when it is removed, because a messenger can hang on it, and names the two commands that do.
 
 `jobos hermes status` says what an agent has and what stands in the way of what is switched on
 (`jobos/hermes_status.py`): no scheduler, a place that Hermes does not list, a last run that failed

@@ -85,7 +85,7 @@ class Agent:
         self._server(settings)
         on, drafts = following.is_on(settings["records"]), replies.is_on(settings["replies"])
         passes = str(settings["evening"] or "").strip()
-        self.runs = following.has_scheduler(self.home)
+        self.runs = hermes.looks_at_jobs(self.home)
         self.unsigned = bool(on or passes or drafts) and self._has_no_account(on)
         if (on or passes or drafts) and not self.runs:
             self.fails(hermes_records.no_gateway(on, bool(passes), drafts))

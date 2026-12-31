@@ -81,7 +81,8 @@ class Case(unittest.TestCase):
     def has(self, *jobs, runs=True):
         """Give Hermes these scheduled jobs, and a scheduler where it `runs`."""
         files.write_json(self.home / "cron" / "jobs.json", {"jobs": list(jobs)})
-        (self.home / "cron" / "ticker_heartbeat").write_text(f"{time.time() if runs else 0} 4711")
+        (self.home / "cron" / "ticker_heartbeat").write_text(
+            f"{time.time() if runs else 0} {os.getpid()}")
 
     def passes(self, **more):
         return {"id": "j_1", "name": evening.NAME, "enabled": True, "state": "scheduled",
@@ -219,6 +220,9 @@ class Meetings(Case):
 
     def test_they_are_on_and_no_gateway_runs(self):
         self.sets(records="true", deliver="local")
+        self.has()
+        with mock.patch.object(hermes.running, "alive", lambda pid: False):
+            self.assertEqual(self.meetings()["stands"], "no_gateway", "it ended a moment ago")
         self.has(runs=False)
         self.assertEqual(self.meetings(), {"stands": "no_gateway", "does": GATEWAY})
         with mock.patch.object(hermes, "brings_gateway", return_value="gateway start"):

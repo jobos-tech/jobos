@@ -3,6 +3,7 @@ in the way. With the stand-in for the `hermes` command that `tests/test_hermes_i
 with a server of JobOS where one has to answer."""
 
 import json
+import os
 import time
 import types
 import unittest
@@ -67,7 +68,8 @@ class Status(their.Install):
     def looks(self, home=None):
         """Have a scheduler of Hermes look at the jobs of the agent."""
         (((home or self.root) / "cron")).mkdir(exist_ok=True)
-        ((home or self.root) / "cron" / "ticker_heartbeat").write_text(f"{time.time()} 4711")
+        ((home or self.root) / "cron" / "ticker_heartbeat").write_text(
+            f"{time.time()} {os.getpid()}")
 
     def jobs(self, *jobs, home=None):
         ((home or self.root) / "cron").mkdir(exist_ok=True)
@@ -304,9 +306,11 @@ class DoesNotWork(Status):
         self.jobs({**EVENING, "next_run_at": None})
         without = PASSES.format("`telegram`").replace(", next on 2026-03-15 18:30", "")
         self.assertEqual(self.status()[1], without)
-        # Nor is a next time told where nobody runs the job.
-        (self.root / "cron" / "ticker_heartbeat").unlink()
+        # Nor is a next time told where nobody runs the job, or the one who did has ended.
         self.jobs(EVENING)
+        with mock.patch.object(hermes.running, "alive", lambda pid: False):
+            self.assertEqual(self.status(code=1)[2], without)
+        (self.root / "cron" / "ticker_heartbeat").unlink()
         self.assertEqual(self.status(code=1)[2], without)
 
     def test_a_place_that_is_none(self):

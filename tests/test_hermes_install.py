@@ -128,7 +128,7 @@ elif words == ["auth", "list"] and (home / "auth_list.txt").exists():
 elif words[:2] in (["gateway", "install"], ["gateway", "start"]):
     for each in (root, *(root / "profiles").iterdir()):
         (each / "cron").mkdir(exist_ok=True)
-        (each / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
+        (each / "cron" / "ticker_heartbeat").write_text(str(time.time()))
 elif words[:2] == ["config", "set"]:
     value = {"on": True, "yes": True, "true": True, "off": False, "no": False,
              "false": False}.get(words[3].lower(), words[3])

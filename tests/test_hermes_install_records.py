@@ -110,7 +110,8 @@ class Direct(unittest.TestCase):
     def looks(self, seconds=0):
         """Have a scheduler of Hermes have looked at the jobs of the agent so long ago."""
         (self.home / "cron").mkdir(exist_ok=True)
-        (self.home / "cron" / "ticker_heartbeat").write_text(f"{time.time() - seconds} 4711")
+        (self.home / "cron" / "ticker_heartbeat").write_text(
+            f"{time.time() - seconds} {os.getpid()}")
 
     def meetings(self, records=None, deliver=None, had=None, chats=CHATS, **settings):
         """An install with these two options in an agent with these settings, once it is settled."""

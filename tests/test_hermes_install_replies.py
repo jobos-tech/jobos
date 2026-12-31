@@ -6,6 +6,7 @@ that `jobos hermes remove` takes out. With the stand-in for the `hermes` command
 import contextlib
 import io
 import json
+import os
 import time
 import unittest
 from unittest import mock
@@ -294,7 +295,7 @@ class Options(records.Records):
 
     def test_what_a_gateway_is_for_is_said_once(self):
         (self.root / "cron").mkdir()
-        (self.root / "cron" / "ticker_heartbeat").write_text(f"{time.time()} 4711")
+        (self.root / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
         for words, says in ((("--replies", ANA), ["Replies are drafted"]),
                             (("--replies", ANA, "--records", "on", "--deliver", GROUP),
                              ["Records are written"])):

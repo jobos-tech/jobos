@@ -772,11 +772,24 @@ def _noted_gateways(agent: dict) -> dict[str, dict]:
             if (noted := _gateway(at))}
 
 
+def looks_at_jobs(home: Path) -> bool:
+    """Whether a scheduler of Hermes looks at the jobs of the agent with this home. What it wrote
+    last stays young for some minutes after its end (`has_scheduler`), and names the process that
+    wrote it. An older Hermes names none."""
+    if not hermes_plugin.following.has_scheduler(home):
+        return False
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        beat = (home / "cron" / "ticker_heartbeat").read_text(encoding="utf-8")
+        return running.alive(int(beat.split()[1]))
+    return True
+
+
 def runs_in_background(agent: dict) -> bool:
-    """Whether Hermes looks at the scheduled jobs of this agent, and is there to stay."""
-    noted = _noted_gateways(agent).values()
-    return hermes_plugin.following.has_scheduler(Path(agent["home"])) and not (
-        noted and all(map(_ends_by_itself, noted)))
+    """Whether Hermes looks at the scheduled jobs of this agent, and is there to stay. Nobody can
+    say so where no gateway is noted: Hermes's desktop application looks at them too, for as long as
+    it is open."""
+    return looks_at_jobs(Path(agent["home"])) and not all(
+        map(_ends_by_itself, _noted_gateways(agent).values()))
 
 
 def _ends_by_itself(noted: dict) -> bool:

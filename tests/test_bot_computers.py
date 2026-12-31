@@ -1,6 +1,7 @@
 """Status and Ping: what the bot says of the computers of a job, and by which clock."""
 
 import json
+import os
 import re
 import time
 import unittest
@@ -248,7 +249,8 @@ class DailyPass(Case):
             {"home": str(home), "profile": None, "job": "acme"},
             {"home": str(self.home / "third"), "profile": "third", "job": "globex"}])
         (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
-        (home / "cron" / "ticker_heartbeat").write_text(f"{time.time() if beats else 0} 4711")
+        (home / "cron" / "ticker_heartbeat").write_text(
+            f"{time.time() if beats else 0} {os.getpid()}")
         return self.says()
 
     def test_when_it_comes(self):
