@@ -611,17 +611,22 @@ class Judge:
                     "how": "plain", "error": self.error if lasts else ""}
 
     def take_over(self) -> None:
-        """Take up when a window of the list was last seen from the feeder before this one.
+        """Take up from the feeder before this one when a window of the list was last seen, and
+        since when there is one.
 
         That feeder may have ended while one was there. Then nobody has seen it go, and it counts as
-        seen for as long as the file counts."""
-        left = shared.read(self.directory / "now.json")
+        seen for as long as the file counts. What the file says of it stands until the first look
+        of this feeder, which goes on from there. On X11 and on Windows a feeder serves one file,
+        and the person is told for how long no picture was recorded (`watch.Watch`)."""
+        left, now, wall = shared.read(self.directory / "now.json"), self.clock(), time.time()
         try:
             last = left["seen"]
             if left["left_out"] or left["error"]:
                 last = left["at"] + OLD_SECONDS
             # A clock that was set back since makes it a moment that is still to come.
-            self.seen_at = self.clock() - max(0.0, time.time() - last)
+            self.seen_at = now - max(0.0, wall - last)
+            if left["left_out"] and not left["error"] and wall - left["at"] < OLD_SECONDS:
+                self.since, self.names = now - max(0.0, wall - left["since"]), left["left_out"]
         except (LookupError, TypeError):
             pass        # no feeder has written the file, or none has seen such a window
 

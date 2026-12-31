@@ -958,6 +958,20 @@ class AWindowOfTheList(Desk):
         [found] = self.passes(900, front={"left_out": ["KeePassXC"], "since": None})
         self.assertEqual(found.title, "JobOS has recorded no picture for 15 minutes")
 
+    def test_a_beginning_that_is_later_than_the_looks_counts_for_nothing(self):
+        """A program that films can begin anew beside the window and know of no time before that, as
+        on a Mac after a change of the screens."""
+        [found] = self.passes(900, front={"left_out": ["KeePassXC"], "since": self.now + 840})
+        self.assertEqual(found.title, "JobOS has recorded no picture for 15 minutes")
+
+    def test_long_times_are_said_in_hours_where_they_are_whole(self):
+        for minutes, words in ((60, "1 hour"), (90, "90 minutes"), (121, "121 minutes")):
+            with self.subTest(minutes):
+                self.passes(HOUR)
+                began = self.now + 900 - 60 * minutes
+                [found] = self.passes(900, front={"left_out": ["KeePassXC"], "since": began})
+                self.assertEqual(found.title, f"JobOS has recorded no picture for {words}")
+
     def test_an_application_that_is_cut_out_of_the_film_is_not_said(self):
         self.assertEqual(self.seen(3 * HOUR, "KeePassXC", how="cut"), [])
 

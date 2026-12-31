@@ -199,13 +199,14 @@ class Watch:
         self.hidden.goes_on()
         if self.hidden.told is not None or not self._is_due(self.hidden, "window"):
             return None
-        lasts = seen.now - since if isinstance(since, (int, float)) else self.hidden.lasts
+        # A program that films knows of no time before its start where it could take none over.
+        lasts = max(seen.now - since if isinstance(since, (int, float)) else 0, self.hidden.lasts)
         *others, last = _some(names)
         which = (f"Windows of {', '.join(others)} and {last} can be seen. Minimize them or close "
                  "them" if others else
                  f"A window of {last} can be seen. Minimize it or close it")
         self._say("window", self.hidden)
-        return Word(f"JobOS has recorded no picture for {round(lasts / 60)} minutes",
+        return Word(f"JobOS has recorded no picture for {_length(60 * round(lasts / 60))}",
                     f"{which}, and the picture goes on.")
 
     def _forgotten(self, seen: _Seen) -> Word | None:
@@ -491,8 +492,8 @@ def _moment(at: float, now: float) -> str:
 
 
 def _length(seconds: int) -> str:
-    """The length of a pause in the largest unit that has it whole. The flag's two moments are whole
-    seconds, so the length can be one more or less than what was asked for."""
+    """A length of time in the largest unit that has it whole. The two moments in the flag of a
+    pause are whole seconds, so its length can be one more or less than what was asked for."""
     for unit, name in ((3600, "hour"), (60, "minute")):
         count = round(seconds / unit)
         if count and abs(seconds - count * unit) <= 1:

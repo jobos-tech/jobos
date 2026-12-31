@@ -665,6 +665,59 @@ class TakenOver(Case):
         self.assertFalse(judge.allows(self.now))
         self.assertTrue(judge.allows(self.now + 0.5))
 
+    def feeders(self, *lives):
+        """One feeder after the other, each for so many seconds, and `then` what the last one says:
+        the names, and for how many seconds the picture is plain by its account. A pair is how
+        long a feeder lives and what stands there meanwhile, None for a time without a feeder."""
+        for seconds, there in lives:
+            if there is None:
+                self.now += seconds
+                continue
+            self.windows, judge = there, self.judge()
+            judge.see()
+            self.now += seconds
+            judge.see()
+            told = judge.told()
+            shared.save(self.directory / "now.json", told)
+        return told["left_out"], None if told["since"] is None else round(
+            told["at"] - told["since"], 3)
+
+    def test_a_window_that_stands_there_all_the_time_has_one_beginning(self):
+        """The person is told by it for how long no picture was recorded (`watch.Watch._window`)."""
+        vault, other = [window("vault.exe", name="Vault")], [window("notes.exe")]
+        self.enterContext(mock.patch.object(front.time, "time", lambda: 1773483300.0 + self.now))
+        for lives, said in (
+                (((300, vault), (300, vault), (300, vault), (60, vault)), (["Vault"], 960)),
+                # The programs of the next file begin while those of the present one still run, or
+                # some seconds after them.
+                (((300, vault), (29, None), (60, vault)), (["Vault"], 389)),
+                # It is a new time without a picture where one was recorded in between, and where
+                # nobody can tell, as behind a lock.
+                (((300, vault), (300, other), (60, vault)), (["Vault"], 60)),
+                (((300, vault), (30, None), (60, vault)), (["Vault"], 60)),
+                (((300, vault), (300, other)), ([], None))):
+            with self.subTest(said=said, lives=[seconds for seconds, _ in lives]):
+                (self.directory / "now.json").unlink(missing_ok=True)
+                self.assertEqual(self.feeders(*lives), said)
+
+    def test_until_its_first_look_what_the_feeder_before_said_of_the_windows_stands(self):
+        """An empty list in between would be a picture that was recorded."""
+        self.left(left_out=["Vault"], since=time.time() - 120)
+        told = self.judge().told()
+        self.assertEqual((told["left_out"], round(told["at"] - told["since"])), (["Vault"], 120))
+        self.left(left_out=["Vault"], since=time.time() - 120, error="Access is denied")
+        self.assertEqual((self.judge().told()["left_out"], self.judge().told()["since"]), ([], None))
+
+    def test_a_beginning_that_is_not_told_or_still_to_come_is_the_first_look(self):
+        self.windows = [window("vault.exe", name="Vault")]
+        for since in (None, "yesterday", time.time() + 3600):
+            with self.subTest(since):
+                self.left(left_out=["Vault"], since=since)
+                judge = self.judge()
+                judge.see()
+                told = judge.told()
+                self.assertEqual(round(told["at"] - told["since"], 3), 0)
+
     def test_a_damaged_file_says_nothing(self):
         for content in ("", "[]", '{"seen": "yesterday", "left_out": [], "error": ""}',
                         '{"at": null, "left_out": ["Vault"], "seen": 3}'):
