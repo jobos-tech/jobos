@@ -108,8 +108,11 @@ class Preparation(Feature):
         if what == "meeting":
             return self._meeting(press, name)
         if what == OTHER:
-            press.desk.ask(press.who, OTHER, "What is the title of the meeting?", WAITS, press.on)
-            return None
+            nobody = self._nobody(press.job)
+            if nobody is None:
+                press.desk.ask(press.who, OTHER, "What is the title of the meeting?", WAITS,
+                               press.on)
+            return nobody
         if what == "again":
             return self._again(press, name)
         if what in (NOW, "skip", "size"):
@@ -140,6 +143,9 @@ class Preparation(Feature):
                                    "say, what you may be asked, and what is open."]
         if not coming:
             parts.append(f"\n\n{NONE}")
+        hindered = self._preparing.hindered(job)
+        if hindered:
+            parts.append(f"\n\n{hindered}")
         rows = [(Button(f"{_when(by, one['start'], now)} {_short(one['title'])}"
                         f"{', prepared' if self._held(job, one) else ''}",
                         f"meeting:{_key(one)}"),) for one in coming]
@@ -184,11 +190,16 @@ class Preparation(Feature):
         wanted = self._wanted.get(name)
         return wanted if wanted and wanted.job == press.job else None
 
+    def _nobody(self, job: str) -> Screen | None:
+        """Why nothing can be prepared now, for whoever would else write something for nothing."""
+        hindered = self._preparing.hindered(job)
+        return Screen((hindered,), ((MENU,),)) if hindered else None
+
     def _asks(self, press: Press, name: str) -> Screen | None:
-        """Ask what a meeting is about, unless nobody can be asked for it."""
-        hindered = self._preparing.hindered(press.job)
-        if hindered:
-            return Screen((hindered,), ((MENU,),))
+        """Ask what a meeting is about, unless nobody can prepare it."""
+        nobody = self._nobody(press.job)
+        if nobody:
+            return nobody
         title = self._wanted[name].title
         press.desk.ask(press.who, f"about:{name}", Screen(
             (Bold(_short(title)), f"\n{WHAT}"), ((Button("Skip", f"skip:{name}"),),)), WAITS,

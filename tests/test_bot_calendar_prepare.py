@@ -169,12 +169,23 @@ class WhatItAsks(Case):
         self.assertEqual(self.agent.asked[0][1:4], ("Call with Lee", None, "a" * 500))
 
     def test_where_no_agent_can_be_asked(self):
-        self.agent.why = "No agent has this job yet."
-        shown = self.opens(READER, "09:00 Stand-up")
-        self.assertEqual((shown.text, shown.rows), (self.agent.why, [["Menu"]]))
-        self.opens(READER, "Another meeting")
+        """That is said before anybody writes a title for nothing. The list stays, because what was
+        prepared and Join now need no agent."""
+        why = self.agent.why = "No agent has this job yet."
+        shown = self.opens()
+        self.assertTrue(shown.text.endswith(f"what is open.\n\n{why}"), shown.text)
+        self.assertEqual(shown.rows[0], ["09:00 Stand-up"])
+        for words in ("09:00 Stand-up", "Another meeting"):
+            with self.subTest(words=words):
+                asked = self.opens(READER, words)
+                self.assertEqual((asked.text, asked.rows), (why, [["Menu"]]))
+        self.opens()
+        self.agent.why = ""
+        self.press(READER, "Another meeting")
+        self.assertEqual(self.last(READER).text, "What is the title of the meeting?")
+        self.agent.why = why
         self.write(READER, "Call with Lee")
-        self.assertEqual(self.last(READER).text, self.agent.why)
+        self.assertEqual(self.last(READER).text, why)
 
     def test_a_choice_from_before_the_server_was_started_anew(self):
         shown = self.opens(READER, "09:00 Stand-up", "Skip")
