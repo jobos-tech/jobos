@@ -174,6 +174,10 @@ SAYS = {
              "the replies of this job, and JobOS cannot tell that the agent which runs now would "
              "keep them back. The owner starts Hermes's gateway anew for that, and updates Hermes "
              "first where it was done before:", RESTART),
+    "no_gateway": ("Hermes's gateway does not run, or was started before your agent got JobOS's "
+                   "present tools. People can read along here who may not see the tasks of this "
+                   "job, and only a gateway with these tools keeps them back. On the computer "
+                   "with the server:", RESTART),
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
 sentence, and the command that stands behind it."""
@@ -505,9 +509,10 @@ class Asking:
         return bool(process) and (
             self._dirs.state / readers.PLACE / readers.mark(name, process)).is_file()
 
-    def hindered(self, job: str) -> dict | None:
+    def hindered(self, job: str, reads: bool = False) -> dict | None:
         """Why no question of this job can be asked, as far as that is seen without Hermes: a
-        sentence (`says`) and the command that changes it (`does`). None where one can."""
+        sentence (`says`) and the command that changes it (`does`). None where one can. `reads` is
+        for a part whose questions are asked with it (`ask`), which a gateway has to run for."""
         from jobos import accounts, connect
         agent = self._agent(job)
         if agent is None:
@@ -522,7 +527,7 @@ class Asking:
             return self._says("no_agent", job)
         if not Path(agent["home"]).is_dir() or accounts.hermes_command() is None:
             return self._says("gone", job)
-        return None
+        return self._says("no_gateway", job) if reads and not self._withholds(agent) else None
 
     def _says(self, why: str, job: str, more: str = "") -> dict:
         """The sentence for a word of `SAYS`, with what is to be said besides, and the command

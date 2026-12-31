@@ -339,8 +339,10 @@ wait for that, until the call is over or for half an hour.
 
 **Meeting chat** in the menu, or under the message that a meeting began, opens a chat with your
 agent about the call that goes on. It needs a Hermes agent that has the job ([Giving a Hermes agent
-the recordings](agents.md#giving-a-hermes-agent-the-recordings)). While it is open there are keys
-beside the message field, and all that you write goes to your agent:
+the recordings](agents.md#giving-a-hermes-agent-the-recordings)), and Hermes's gateway has to run,
+started since then: `hermes gateway install` has it start by itself. Where one of these is missing,
+the bot says so in the place of the chat. While it is open there are keys beside the message field,
+and all that you write goes to your agent:
 
 - **Suggest reply** gives it what was said since the last question, and you see what you can say:
 

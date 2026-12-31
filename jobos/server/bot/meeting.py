@@ -124,7 +124,7 @@ class Meeting(Feature):
         self._talks: dict[str, Talk] = {}       # by the key of the agent's chat
 
     def there(self, job: str) -> str:
-        hindered = self._asking.hindered(job)
+        hindered = self._asking.hindered(job, reads=True)
         return " ".join(filter(None, (hindered["says"], hindered["does"]))) if hindered else ""
 
     # Open and closed

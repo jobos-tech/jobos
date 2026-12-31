@@ -56,8 +56,8 @@ class Asks:
     def leave(self, job, chat):
         self.left.append(chat)
 
-    def hindered(self, job):
-        return self.hinders
+    def hindered(self, job, reads=False):
+        return self.hinders if reads else None      # as each question is asked here
 
 
 class Another(Feature):

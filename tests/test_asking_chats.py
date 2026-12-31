@@ -346,6 +346,18 @@ class Readers(Held):
         (self.home / "gateway.pid").unlink()
         self.is_not_asked()
 
+    def test_a_part_that_asks_such_questions_can_say_so_before_anybody_types(self):
+        self.assertIsNone(self.asking.hindered("acme", reads=True))
+        for gone in (self.marked, (self.home / "gateway.pid").unlink):
+            gone()
+            told = self.asking.hindered("acme", reads=True)
+            self.assertIn("Hermes's gateway does not run, or was started before", told["says"])
+            self.assertEqual(told["does"], "hermes -p default gateway restart")
+            self.assertIsNone(self.asking.hindered("acme"), "the others can be asked")
+        self.assertEqual(self.asking.hindered("globex", reads=True)["does"],
+                         "jobos hermes install globex")
+        self.assertEqual(self.calls(), [])
+
     def test_the_mark_of_another_agent_says_nothing(self):
         self.marked(os.getpid(), agent="work")
         self.is_not_asked()
