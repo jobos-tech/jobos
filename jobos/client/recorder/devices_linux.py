@@ -68,6 +68,23 @@ class Devices:
         return True
 
 
+def changes_over(source: str) -> bool:
+    """Whether the input `source` is the microphone of Bluetooth headphones that change over to the
+    sound of a telephone while the recorder has it open.
+
+    WirePlumber does that from version 0.5 on, for whichever program records from the source that it
+    marks with `bluez5.loopback`. That one is there while the headphones play music as well. Earlier
+    versions and PulseAudio change them over only for programs that they take for those of a call,
+    which the recorder's is not. So any other microphone over Bluetooth is like the one of a laptop,
+    and so is one of which the server says nothing."""
+    try:
+        listed = calls_linux.listed("sources")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    told = next((row.get("properties") for row in listed if row.get("name") == source), None)
+    return bool(told) and told.get("bluez5.loopback") == "true"
+
+
 def follow(process: int, output: str, microphone: str) -> bool | None:
     """Have the running writer, the ffmpeg with the number `process`, hear these devices: what
     `output` plays on the far side, and `microphone` on the near one. Either is "" where there is

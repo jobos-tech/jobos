@@ -1016,6 +1016,17 @@ unplugged and is there again has its old name and another number. Where one has 
 recorder starts the next ffmpeg before it ends the one before. On macOS and Windows the program that
 feeds the writer follows the devices itself.
 
+The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
+WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version
+0.5 on while any program records from the source that it marks with `bluez5.loopback`, and the
+recorder would do so all day. By that mark the module knows such a microphone. PulseAudio and
+WirePlumber before version 0.5 change headphones over only for programs that they take for those of
+a call, and their microphones do not have the mark. ffmpeg can neither open nor close a side while
+it runs, so the next one is started each time, and its file overlaps the one before at the beginning
+and at the end of a call. Where the headphones have just become the default input, the ffmpeg before
+is ended first, which costs a third of a second of the sound. The sound server has its near side
+listen to them already, and WirePlumber changes them over half a second later.
+
 An encoder of the sound keeps its state for as long as it runs. Opus spends 3 bytes on a packet of
 digital silence, but 42 or 45 once the encoder has had speech or noise: it stays in its mode for
 speech, however long the silence lasts. Of 36 sounds with which a Linux desktop announces something,

@@ -392,18 +392,27 @@ status` says so. `jobos uninstall` switches it on again where JobOS had switched
 
 ## Headphones over Bluetooth
 
-Such headphones play music well, or they are a headset with a microphone, and never both at once.
-The system changes over to the headset as soon as a program opens their microphone, and everything
-sounds as on a telephone until the last program has closed it. JobOS listens to the default
-microphone for as long as it records. So if that is the one of your headphones, music and videos
-sound poor all day on Windows, on a Mac and on Ubuntu 26.04.
+Most such headphones play music well or have a microphone, and not both at once. Windows, macOS and
+Ubuntu 26.04 change them over as soon as a program opens their microphone, and everything sounds as
+on a telephone until the last program has closed it. Ubuntu 24.04 and Debian with Xfce do that only
+for programs that they know as those for calls, and JobOS is none of them.
 
-Choose the computer's own microphone as the default input in the sound settings of the system, and
-the sound is good again. In the program you call with, you can still choose the microphone of the
-headphones. JobOS then records your voice with the computer's microphone.
+**On Ubuntu 26.04** JobOS opens the microphone of such headphones during calls alone, so music and
+videos stay as they are. A call is here whenever another program listens to a microphone, whichever
+that is. So a program that always listens, such as a voice assistant, keeps it open. Your own voice
+is recorded from about two seconds after the first program has begun to listen until about ten
+seconds after the last one has stopped. What you say between calls is not recorded. What the
+computer plays is recorded all the time. If your voice is to be recorded all the time as well,
+choose the computer's own microphone as the default input in the sound settings.
 
-This is what Microsoft, Apple and the source code of Ubuntu's sound service say. It was not tried
-with real headphones.
+**On Windows and on a Mac** JobOS listens to the default microphone for as long as it records. So if
+that is the one of your headphones, music and videos sound poor all day. Choose the computer's own
+microphone as the default input in the sound settings of the system, and the sound is good again. In
+the program you call with, you can still choose the microphone of the headphones. JobOS then records
+your voice with the computer's microphone.
+
+When a system changes over is what Microsoft, Apple and the source code of Linux's sound services
+say. It was not tried with real headphones.
 
 ## Starting at login
 

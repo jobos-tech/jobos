@@ -81,7 +81,7 @@ from typing import NamedTuple
 
 from jobos import files, paths, ring
 from jobos.client import pairing
-from jobos.client.recorder import (calls_linux, counted, devices_linux, front, front_gnome,
+from jobos.client.recorder import (calls, calls_linux, counted, devices_linux, front, front_gnome,
                                    front_x11, helper, helper_environment, monitors, screens, shared)
 from jobos.client.recorder.permissions import Permissions
 
@@ -674,6 +674,11 @@ class Capture:
         self.check_at = 0       # monotonic time of the next look at the default devices
         self.others = False     # whether the sound server has told of others since the last one
         self.users = calls_linux.Users()    # who uses the sound
+        self.headset = calls.Headset()      # when the microphone of Bluetooth headphones is open
+        self.headphones = False # whether that is the default input (`devices_linux.changes_over`)
+        self.near = False       # whether the writer of the sound was started with a microphone
+        self.nobody_tells = False   # whether the last look could not tell who uses the sound
+        self.own = []           # the numbers of the last two programs that wrote the sound
         self.behind = None      # the program that runs until a lock on the X display is over
         self.holder = None      # the process that holds the ScreenCast session
         self._holder_python = None  # the interpreter that runs it, once it has been looked for
@@ -787,6 +792,7 @@ class Capture:
 
         The default devices are looked up at every start of the sound writer, and from then on by
         `_follow_devices`. A side without a device is silent, so that every file has both tracks.
+        So is the near side while the microphone of Bluetooth headphones is closed (`_microphone`).
 
         Both sides keep to the clock of the computer (`-copyts`), and the file begins with whichever
         is there first. ffmpeg would otherwise set each side to zero at its own first sample, and a
@@ -794,9 +800,12 @@ class Capture:
         two seconds ahead and read it only now and then, for as long as it runs.
         """
         self.devices = (sink, _), (source, _) = defaults()
+        self.headphones = devices_linux.changes_over(source)
         self._look_later()
+        heard = self._microphone(source)
+        self.near = bool(heard)
         inputs, sides = [*shared.sees_an_interrupt(self.cfg["ffmpeg"]), "-copyts"], []
-        for side, present, name in zip(devices_linux.SIDES, (sink, microphone(source)),
+        for side, present, name in zip(devices_linux.SIDES, (sink, heard),
                                        ("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@")):
             if present:
                 sides.append(side)
@@ -815,8 +824,28 @@ class Capture:
 
     def sound_users(self) -> tuple[set[str], set[str]] | None:
         """As `shared.Capture` has it, from the sound server's lists (`calls_linux`). The recorder's
-        own ffmpeg listens to the microphone, too."""
-        return self.users.now([self.audio.proc.pid] if self.audio.proc else [])
+        own ffmpeg listens to the microphone, too, and the stream of the one before it can still be
+        listed. What is found also says when the microphone of Bluetooth headphones is open."""
+        if self.audio.proc and self.audio.proc.pid not in self.own:
+            self.own = [*self.own[-1:], self.audio.proc.pid]
+        found = self.users.now(self.own)
+        self.nobody_tells = found is None
+        self.headset.open(found and found[0], time.monotonic())
+        return found
+
+    def _microphone(self, source: str) -> str:
+        """What the near side is to hear while `source` is the default input, "" for silence. The
+        microphone of Bluetooth headphones is open during calls alone, by the looks at who uses the
+        sound (`calls.Headset`), because music sounds as on a telephone while it is."""
+        return "" if self.headphones and not self._headset_is_open() else microphone(source)
+
+    def _headset_is_open(self) -> bool:
+        return self.headset.open((), time.monotonic())
+
+    def _headset_turns(self) -> bool:
+        """Whether the writer hears the microphone of the headphones and is not to, or the other way
+        round."""
+        return self.headphones and self._headset_is_open() != self.near
 
     def _program(self, verb: str, *arguments: object) -> list[str]:
         python = self.holder_python() if verb == "hold" else self.cfg.get("python")
@@ -1181,15 +1210,17 @@ class Capture:
 
     def changed(self) -> bool:
         """Whether the next pass is to come at once, which the supervisor asks four times a second
-        between two passes: the computer has slept, the sound server has other devices, the holder
-        has said something, or the screen of an X display has been locked or is no longer so. What
+        between two passes: the computer has slept, the sound server has other devices, a call has
+        begun or is over while Bluetooth headphones are the default input, the holder has said
+        something, or the screen of an X display has been locked or is no longer so. What
         the holder says is how the opening of the share went or that the share is over, as behind a
         lock, and one that has ended counts as well. Nothing here takes time."""
         self._look_at_the_clocks()
         others = self.hears.changed()
         if others:
             self.others, self.check_at = True, 0
-        return bool(self.slept_from) or others and self.audio.alive() or (
+        return bool(self.slept_from) or (
+            (others or self._headset_turns()) and self.audio.alive()) or (
             self.behind.poll() == 0 if self.behind else self._feeder_saw_a_lock()) or (
             self.holder is not None
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
@@ -1364,19 +1395,34 @@ class Capture:
         """Have the sound's writer hear the default devices of now. They are looked at as soon as the
         sound server tells of others (`changed`), and every thirty seconds for one that cannot be
         listened to. The writer goes on where its streams can be moved to them
-        (`devices_linux.follow`), and is replaced where they cannot."""
-        if self.audio.alive() and time.monotonic() >= self.check_at:
+        (`devices_linux.follow`), and is replaced where they cannot. It is replaced as well when the
+        microphone of Bluetooth headphones is to be opened or closed.
+
+        Where they have just become the default input, the writer is ended before the next one
+        starts, which costs a third of a second of the sound. The sound server has its near side
+        listen to them already, and changes them over half a second later."""
+        if not self.audio.alive():
+            return
+        known = self.headphones
+        if time.monotonic() >= self.check_at:
             self._look_later()
             others, self.others = self.others, False
             now = (output, _), (source, _) = defaults()
             if others or now != self.devices:
-                follows = devices_linux.follow(self.audio.proc.pid, output, microphone(source))
+                self.headphones = devices_linux.changes_over(source)
+                follows = self._headset_turns() or devices_linux.follow(
+                    self.audio.proc.pid, output, self._microphone(source))
                 if follows is False and 0 <= time.time() - self.audio.started_at < OPEN_SECONDS:
                     self.others, self.check_at = True, time.monotonic() + 1
                     return
                 if follows is False or follows is None and now != self.devices:
                     self.audio.renew = True
                 self.devices = now
+        if self._headset_turns():
+            if self.near and not known:
+                self.audio.stop("the microphone of the headphones is open during calls alone")
+            else:
+                self.audio.renew = True
 
     def report(self, segments) -> dict:
         """The state of capture for the status file. `segments` are the ring's video segments,
@@ -1407,6 +1453,9 @@ class Capture:
                               Wayland alone, where it can change
             list              what is known of the list of what is left out (`counted.look`), on
                               a GNOME desktop on which it has counted
+            headset           True where the default input is the microphone of Bluetooth headphones
+                              that is open during calls alone, also while it is open. Nothing where
+                              it is open all the time because nobody can tell of calls
             updated_at        when this report was made
         """
         if segments:
@@ -1430,6 +1479,7 @@ class Capture:
                 **({"leaves_out": "plain" if self.tells else ""}
                    if kind == "wayland" and self.video.feeder else {}),
                 **({"list": self.counts} if kind == "wayland" and self.counts else {}),
+                **({"headset": True} if self.headphones and not self.nobody_tells else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
