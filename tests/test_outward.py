@@ -45,7 +45,8 @@ SENT = (
     "x=$(date) mail ada", "echo $(cat $(ls)); mail ada", "echo \"$(mail ada", "echo $(mail ada",
     "cat <(ssh shop cat week.csv)", "case a in a) mail ada;; esac", "f() { mail ada; }",
     "(date) | mail ada", "(cat <(date); mail ada)", "echo \"$(cat $(ls); mail ada)\"",
-    "echo \"$(mail\" ada",
+    "echo \"$(mail\" ada", "az vm start a 2>/dev/null", "echo a 2> b; mail ada", "mail ada 2>a",
+    "az vm list12>a", "echo '2>' && mail ada", "echo \"it's\"; git \\\n push; echo \"it's\"",
     "mail ada <<END\nHello\nEND",
     "mail -s \"it's ada",       # a quote that nothing closes
     # Programs that send with one of their words
@@ -102,6 +103,9 @@ KEPT = (
     "grep mail notes.txt", "cat mail.txt", "ls mail/", "python3 mail.py", "bash mail.sh",
     "bash --norc mail.sh", "echo mail", "echo \"mail sent\"", "sudo apt install mailutils",
     "test -f mail && echo yes", "git commit -m \"Mail: say who; mail later\"",
+    # The number in front of a `>` says which output goes there, and is no word
+    "az vm list 2>/dev/null", "az vm list 2>&1 | less", "az vm list 2>>a 1>b", "az vm list 3<a",
+    "sh -c 'az vm list 2>/dev/null'", "sh -c 'az vm list 2>a; echo \"a `date`\"'",
     # What stands behind a substitution belongs to the command in front of it
     "echo \"$(date) mail sent\"", "echo $(date) mail sent", "echo $((1 + 2)) mail sent",
     "echo \"$(cat $(ls a) b) mail $(date) mail\"", "echo $(cat $(ls a) mail) mail sent",

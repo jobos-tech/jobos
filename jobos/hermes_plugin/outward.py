@@ -207,8 +207,12 @@ _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 _HERE = re.compile(r"(?:localhost|127(?:\.\d+){3}|\[::1\])(?:[:/]|$)")
 _BODY = re.compile(r"^([^\n]*)<<-?[ \t]*(['\"]?)(\w+)\2([^\n]*)\n(.*?)^[ \t]*\3[ \t]*$",
                    re.MULTILINE | re.DOTALL)
-_LINES = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.", re.DOTALL)
-"""Where a backslash in front of a new line can join two lines: not between apostrophes."""
+_NUMBER = r"(?<![^\s;|&()])\d+(?=[<>])"
+_PARTS = re.compile(rf"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.|{_NUMBER}", re.DOTALL)
+_PARTS_OF_CMD = re.compile(rf"\^.|{_NUMBER}", re.DOTALL)
+"""What a line has beside its words: quotes, a sign that is kept from its meaning, the end of a line
+among them, though not between apostrophes, and the number in front of a `>`, which says which
+output goes there."""
 _ENDS = set(";&|()\n")
 _READS = ("GET", "HEAD", "OPTIONS", "DEFAULT")
 """The methods of HTTP that only read. The last is PowerShell's name for none at all."""
@@ -320,10 +324,14 @@ def _commands(text: str, cmd: bool = False) -> list[list[str]]:
     def body(found: re.Match) -> str:
         runs = not SHELLS.isdisjoint(re.findall(r"\w+", found[1].lower()))
         return f"{found[1]}{found[4]}\n{found[5] if runs else ''}"
+
+    def part(found: re.Match) -> str:
+        if found[0].isdigit():
+            return ""
+        return found[0] if found[0][0] == "'" else found[0].replace(f"{escape}\n", " ")
+
     escape, quotes = ("^", '"') if cmd else ("\\", "'\"")
-    text = text.replace("^\n", " ") if cmd else _LINES.sub(
-        lambda one: one[0] if one[0][0] == "'" else one[0].replace("\\\n", " "), text)
-    text = _BODY.sub(body, text)
+    text = _BODY.sub(body, (_PARTS_OF_CMD if cmd else _PARTS).sub(part, text))
     text = _UNQUOTED.sub(lambda path: path[0].replace("\\", "/"), text)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r;"[:3 + cmd], True, ""

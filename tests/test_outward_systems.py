@@ -310,7 +310,8 @@ CMD_QUIET = (
     'cmd /c "echo mail ada"', 'cmd /c "echo a ; mail ada"', "cmd /c echo 'a & mail ada'", "cmd /c",
     'cmd /c "echo \\"a & mail ada\\""', 'cmd /c "type mail.txt"',
     'cmd /c dir "C:\\Program Files"', 'cmd /c "if exist mail del mail"', "cmd /c mkdir mail", "cmd",
-    'cmd /c "if exist mail.txt (type mail.txt) else (echo mail)"', "cmd /?", "cmd mail ada",
+    'cmd /c "if exist mail.txt (type mail.txt) else (echo mail)"', "cmd /?",
+    'cmd /c "az vm list 2>nul"', 'cmd /c "az vm list >nul 2>&1"', "cmd mail ada",
 )
 """Command lines with cmd: those that send with a program, each with its name, and the others."""
 
