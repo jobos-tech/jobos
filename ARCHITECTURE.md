@@ -882,7 +882,7 @@ system, and the setting `capture` in `recorder.json` can name another that a pac
 | Linux, X11 | `ffmpeg` `x11grab` | PulseAudio or PipeWire: the default output's monitor and the default input | nothing |
 | Linux, Wayland | the ScreenCast portal, read through PipeWire by GStreamer | as X11 | the portal's screen-sharing dialog, once (`jobos client allow`) |
 | macOS | ScreenCaptureKit, through a small helper application | ScreenCaptureKit (system sound and microphone) | Screen & System Audio Recording, and Microphone: for the helper application, or for the terminal while the recorder is started by hand in one |
-| Windows | Desktop Duplication through `ffmpeg` `ddagrab`, one program for the screens of the first graphics adapter; GDI as a fallback | WASAPI: loopback of the default output, and the default microphone for calls | nothing |
+| Windows | Desktop Duplication through `ffmpeg` `ddagrab`, one program for the screens of the first graphics adapter; GDI as a fallback | WASAPI: loopback of the default output and of the default one for calls, and the default microphone for calls | nothing |
 
 On X11 and on Windows a hardware H.264 encoder is used where it passes a test encode (VA-API; Quick
 Sync, NVENC or AMF), and x264 otherwise. On Wayland the encoder is x264, that of GStreamer or, on a
@@ -1045,7 +1045,10 @@ the numbers that the server gives them: a headset that was unplugged and is ther
 name and another number. Where a stream cannot be moved, where a side has none because there was no
 device for it when ffmpeg was started, and where the only device of a side is gone, the
 recorder starts the next ffmpeg before it ends the one before. On macOS and Windows the program that
-feeds the writer follows the devices itself. The one for Windows asks for them twice a second.
+feeds the writer follows the devices itself. The one for Windows asks for them twice a second. Where
+Windows has another default output for calls than for everything else, it reads both and adds them
+up. Of the microphones it reads the one for calls alone: two in one room would both hear the person,
+each at a moment of its own.
 
 The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
 WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version

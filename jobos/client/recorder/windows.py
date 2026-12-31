@@ -44,9 +44,11 @@ They are loaded inside the functions that use them, so the module imports on eve
 
 from __future__ import annotations
 
+import array
 import ctypes
 import functools
 import hashlib
+import operator
 import os
 import re
 import signal
@@ -998,17 +1000,21 @@ class Side(shared.Samples):
         finally:
             dll("ole32").CoTaskMemFree(name)
 
-    def follow(self):
+    def follow(self, but=""):
+        """Open the default device if it is not the open one. Returns its id, "" where there is
+        none. The device with the id `but` is read by another side, and this one has none then."""
         try:
             device, name = self.default()
         except OSError:
             self.leave()        # there is no such device now
-            return
+            return ""
         self.since += 1
         rests = name == self.refused and self.since < REFUSED_FOR
-        if name == self.id or rests:
+        if name in (self.id, but) or rests:
             release(device)
-            return
+            if name == but:
+                self.leave()
+            return name
         self.leave()
         self.held = [device]
         try:
@@ -1037,6 +1043,7 @@ class Side(shared.Samples):
             if self.said != before:
                 print(self.said, file=sys.stderr, flush=True)
             self.refused, self.since = name, 0
+        return name
 
     def read(self):
         """Take what the device has delivered. Where that does not go on from what was read before,
@@ -1082,6 +1089,43 @@ class Side(shared.Samples):
         self.held, self.id = [], ""
 
 
+class Outputs:
+    """The far side of the sound: what the default output plays and, where Windows has another
+    device as the default for calls, what that one plays, mixed into one.
+
+    A person can choose a headset for calls alone, and a program for calls that goes by the choice
+    plays the others there. The default output is silent then."""
+
+    dated = True
+
+    def __init__(self, enumerator):
+        self.plays = Side(enumerator, RENDER, CONSOLE)
+        self.calls = Side(enumerator, RENDER, COMMUNICATIONS)
+
+    def follow(self):
+        self.calls.follow(but=self.plays.follow())
+
+    def read(self):
+        self.plays.read()
+        self.calls.read()
+
+    def take(self, count):
+        return mixed(self.plays.take(count), self.calls.take(count))
+
+
+def mixed(one, other):
+    """The samples of two devices that begin at the same moment as one stretch, as long as the
+    longer of them. As a rule one of the two is silent, and that costs no sum."""
+    if len(one) < len(other):
+        one, other = other, one
+    if any(other):
+        sums = list(map(operator.add, one, other))
+        if max(sums) > 32767 or min(sums) < -32768:
+            sums = [max(-32768, min(32767, value)) for value in sums]
+        one[:len(sums)] = array.array("h", sums)
+    return one
+
+
 def device_enumerator():
     """The object of Windows that finds the sound devices. The calling thread has begun COM."""
     enumerator = c_void_p()
@@ -1112,10 +1156,9 @@ def feed_sound(out) -> int:
         # A look that goes on at the end of the feeder ends with its process.
         threading.Thread(target=tell_users, args=(users, over), daemon=True).start()
     try:
-        # Windows plays a call on the default device and records it from the default device for
-        # communications.
-        shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                           Side(enumerator, RECORD, COMMUNICATIONS)], out,
+        # Of the microphones the one for calls is recorded alone. Two in one room would both hear
+        # the person, each at a moment of its own.
+        shared.interleave([Outputs(enumerator), Side(enumerator, RECORD, COMMUNICATIONS)], out,
                           follow_every=FOLLOW_SECONDS, running=running,
                           ended=lambda: bool(codes))
     finally:

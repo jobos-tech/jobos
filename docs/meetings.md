@@ -64,8 +64,10 @@ recording in which the words were said: from the second at which it began, and f
 sound they are. Near the end of a recording it can be a few seconds off, because the sound can be
 that much longer or shorter than the five minutes. In the next recording it is right again.
 
-On Windows JobOS asks twice a second whether another device was chosen, as Windows does when a
-headset is plugged in during a call.
+Windows can have one device for calls and another one for everything else, such as a headset and the
+loudspeakers. There `them` is what both of them play, and `me` is the microphone for calls. JobOS
+asks twice a second whether Windows has chosen another device, as it does when a headset is plugged
+in during a call.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
 ([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once

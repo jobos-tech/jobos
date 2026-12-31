@@ -994,10 +994,12 @@ def samples(*values):
 
 class Devices:
     """Stands in for the sound devices of a computer, and for the library that finds them:
-    one default device per direction, or none."""
+    one default device per direction, or none, and another one for calls where `for_calls` has
+    it."""
 
     def __init__(self):
         self.default = {W.RENDER: "speakers", W.RECORD: "microphone"}
+        self.for_calls = {}
         self.packets = {"speakers": [], "microphone": [], "headset": []}
         self.refusing, self.failing, self.no_enumerator = set(), set(), False
         self.created, self.opened, self.objects, self.freed = [], [], [], []
@@ -1006,6 +1008,8 @@ class Devices:
 
     def default_device(self, flow, role, out):
         name = self.default[flow]
+        if role == W.COMMUNICATIONS:
+            name = self.for_calls.get(flow, name)
         if name is None:
             return FAILED
         text, waiting, held = ctypes.create_unicode_buffer(name), self.packets[name], []
@@ -1083,6 +1087,7 @@ class Sound(unittest.TestCase):
         enumerator = c_void_p(self.devices.enumerator.address)
         self.far = W.Side(enumerator, W.RENDER, W.CONSOLE)
         self.near = W.Side(enumerator, W.RECORD, W.COMMUNICATIONS)
+        self.both = W.Outputs(enumerator)
 
     def test_each_side_reads_its_default_device_as_mono_at_the_recorders_rate(self):
         self.far.follow()
@@ -1159,6 +1164,12 @@ class Sound(unittest.TestCase):
                 self.devices.default[W.RENDER] = goes_to
                 self.far.follow()
                 self.assertEqual(list(self.far.take(9)), [7, 8])
+        self.devices.default[W.RENDER], self.devices.for_calls[W.RENDER] = "speakers", "headset"
+        self.both.follow()
+        self.devices.packets["headset"].append((samples(5, 6), 0))
+        self.devices.default[W.RENDER] = "headset"      # which the other side reads from now on
+        self.both.follow()
+        self.assertEqual(list(self.both.take(9)), [5, 6])
 
     def test_a_device_that_went_away_is_silence_until_there_is_one_again(self):
         self.near.follow()
@@ -1228,6 +1239,56 @@ class Sound(unittest.TestCase):
             self.far.follow()
         self.assertEqual(said.getvalue().count("\n"), 2, "it was opened in between")
 
+    def played(self, **packets):
+        """What the far side has of these packets of the devices."""
+        for name, values in packets.items():
+            self.devices.packets[name].append((samples(*values), 0))
+        self.both.read()
+        return list(self.both.take(9))
+
+    def test_a_call_that_plays_on_the_output_for_calls_is_on_the_far_side(self):
+        """It is another device where the person has chosen one for calls alone."""
+        self.devices.for_calls[W.RENDER] = "headset"
+        self.both.follow()
+        self.assertEqual([one[:2] for one in self.devices.opened],
+                         [("speakers", W.CONSOLE), ("headset", W.COMMUNICATIONS)])
+        self.assertEqual(self.played(headset=[5, 6]), [5, 6])
+        self.assertEqual(self.played(speakers=[7]), [7])
+        self.assertEqual(self.played(speakers=[1, 2, 3], headset=[10, 0]), [11, 2, 3])
+        self.assertEqual(self.played(speakers=[1, 2], headset=[10, 20, 30]), [11, 22, 30])
+
+    def test_two_devices_that_play_loudly_together_do_not_run_over(self):
+        self.devices.for_calls[W.RENDER] = "headset"
+        self.both.follow()
+        self.assertEqual(self.played(speakers=[30000, -30000, 4], headset=[30000, -30000, 5]),
+                         [32767, -32768, 9])
+        self.assertEqual(self.played(speakers=[-30000, 1], headset=[-30000, 1]), [-32768, 2])
+
+    def test_an_output_that_is_the_default_for_both_is_read_once(self):
+        self.both.follow()
+        self.both.follow()
+        self.assertEqual([one[:2] for one in self.devices.opened], [("speakers", W.CONSOLE)])
+        self.assertEqual(self.played(speakers=[3, 4]), [3, 4])
+
+    def test_the_output_for_calls_is_followed_too(self):
+        self.devices.for_calls[W.RENDER] = "headset"
+        self.both.follow()
+        self.devices.default[W.RENDER] = "headset"
+        self.both.follow()          # the headset is the default for everything now
+        self.assertEqual([one[:2] for one in self.devices.opened[2:]], [("headset", W.CONSOLE)])
+        self.assertEqual((self.both.calls.held, self.played(headset=[8])), ([], [8]))
+        self.devices.default[W.RENDER] = "speakers"
+        self.both.follow()
+        self.assertEqual([one[:2] for one in self.devices.opened[3:]],
+                         [("speakers", W.CONSOLE), ("headset", W.COMMUNICATIONS)])
+        self.assertEqual(self.played(speakers=[1], headset=[2]), [3])
+
+    def test_an_output_that_cannot_be_opened_is_tried_once_for_both(self):
+        self.devices.refusing.add("speakers")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.both.follow()
+        self.assertEqual([one[:2] for one in self.devices.opened], [("speakers", W.CONSOLE)])
+
     def test_the_far_side_is_what_plays_and_the_near_side_the_microphone_for_calls(self):
         out = io.BytesIO()
         with mock.patch.object(W.shared, "interleave") as interleave:
@@ -1237,8 +1298,9 @@ class Sound(unittest.TestCase):
         # What another device plays or hears until then is lost, and that is to be a second at most.
         self.assertLessEqual(interleave.call_args.kwargs["follow_every"], 0.5)
         self.assertIs(to, out)
-        self.assertEqual([(side.flow, side.role) for side in (far, near)],
-                         [(W.RENDER, W.CONSOLE), (W.RECORD, W.COMMUNICATIONS)])
+        self.assertEqual([(side.flow, side.role) for side in (far.plays, far.calls, near)],
+                         [(W.RENDER, W.CONSOLE), (W.RENDER, W.COMMUNICATIONS),
+                          (W.RECORD, W.COMMUNICATIONS)])
         kind, interface = (uuid.UUID(text).bytes_le for text in W.ENUMERATOR)
         self.assertEqual(self.devices.created, [(kind, 1, interface)])
         near.follow()
