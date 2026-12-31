@@ -3,8 +3,8 @@ stands under which heading, and what they can do about it. The page and the bot 
 decide none of it themselves.
 
 The turns are those of `tests/autopilot_case.py`, in which no agent runs. The workstreams and what
-is for a later time have records of their own. A server can lack them, so stand-ins say here what
-those give.
+is for a later time have records of their own. One test takes them as they are, and stand-ins say in
+the others what those give.
 """
 
 import json
@@ -224,8 +224,16 @@ class ForALaterTime(ViewCase):
         {"id": 3, "title": "", "covers": "", "state": "open", "tasks": [1]},
         {"id": 4, "title": "The labels", "covers": "", "state": "open", "tasks": []}]
 
-    def test_a_server_without_them_says_nothing_of_them(self):
-        self.assertFalse({"later", "workstreams"} & set(self.seen()))
+    def test_the_records_give_a_task_its_time_and_its_workstream(self):
+        self.assertEqual((self.seen()["later"], self.seen()["workstreams"]), ([], []))
+        task = self.looked(agent="no")
+        self.store.workstreams.move("acme", task, "The returns", "page", new=True)
+        told = self.store.later.hand_over("acme", task, None, "2026-12-28 09:00", "page")
+        self.assertEqual(self.of("later", "task", "says", "can"), [
+            (task, f"It begins Monday 2026-12-28 09:00 UTC, {told['far']}.", ["keep"])])
+        self.assertEqual(self.seen()["workstreams"], [
+            {"title": "The returns", "covers": "", "tasks": [task], "more": 0}])
+        self.assertEqual(self.of("waits", "task"), [])
 
     def test_what_is_for_a_later_time_stands_under_a_heading_of_its_own(self):
         first, second, third = (self.looked(agent="no") for _ in range(3))

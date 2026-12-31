@@ -119,7 +119,7 @@ LAID = """
           }
         });
       });
-      const links = Array.from(document.querySelectorAll("#views a")).map(lies);
+      const links = Array.from(document.querySelectorAll("#views a:not([hidden])")).map(lies);
       const found = {
         page: document.querySelector("main").getBoundingClientRect().width, over: over,
         cut: parts().filter(function (one) {

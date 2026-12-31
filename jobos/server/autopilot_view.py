@@ -15,9 +15,7 @@ entry says of itself how it stands, in a sentence, and what the person `can` do 
     rank        set how urgent and how large it is                      `Taking.rank`
     open        open it again                                           `Tasks.mine`
 
-So neither the page nor the bot decides what is offered, or makes a sentence about a turn. What a
-server does not have it leaves out: `later` and `workstreams` stand here only where the records of
-those are there.
+So neither the page nor the bot decides what is offered, or makes a sentence about a turn.
 """
 
 from __future__ import annotations
@@ -101,7 +99,8 @@ def seen(store, job: str) -> dict:
     waits = [{**one, "can": [*(["first"] if on and (place or not one["first"]) else []), "keep",
                              *(["rank"] if on else [])]}
              for place, one in enumerate(told["waits"])]
-    times = {one["turn"]: one for one in store.later.told(job)} if hasattr(store, "later") else {}
+    ahead = {one["turn"]: one for one in waits}
+    times = {one["turn"]: one for one in store.later.told(job) if one["turn"] in ahead}
     found = {
         "on": on, "how": [{"says": says, "at": at} for says, at in how(job, told)],
         "change": _change(job, told),
@@ -111,18 +110,14 @@ def seen(store, job: str) -> dict:
             *((turn, [*(["work"] if on else []), "done"]) for turn in undone))],
         "working": [{**turn, "can": ["stop"]} for turn in told["working"]
                     if turn["state"] != "waits"],
-        "waits": [one for one in waits if one["turn"] not in times]}
-    if hasattr(store, "later"):
-        ahead = {one["turn"]: one for one in waits}
-        found["later"] = [{**ahead[turn], "says": f"It begins {time['says']}, {time['far']}.",
-                           "at": None, "can": ["keep"]}
-                          for turn, time in times.items() if turn in ahead]
-    if hasattr(store, "workstreams"):
-        found["workstreams"] = [{"title": one["title"], "covers": one["covers"],
-                                 "tasks": one["tasks"][:TASKS],
-                                 "more": max(0, len(one["tasks"]) - TASKS)}
-                                for one in store.workstreams.told(job)
-                                if one["state"] == "open" and one["title"]]
+        "waits": [one for one in waits if one["turn"] not in times],
+        "later": [{**ahead[turn], "says": f"It begins {time['says']}, {time['far']}.",
+                   "at": None, "can": ["keep"]} for turn, time in times.items()],
+        "workstreams": [{"title": one["title"], "covers": one["covers"],
+                         "tasks": one["tasks"][:TASKS],
+                         "more": max(0, len(one["tasks"]) - TASKS)}
+                        for one in store.workstreams.told(job)
+                        if one["state"] == "open" and one["title"]]}
     here = {turn["turn"] for turn in replies}
     found["today"] = [{**turn, "took": spent.pop(turn["task"], ""),
                        "can": ["open"] if _is_done(store, job, turn) else []}
