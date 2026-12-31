@@ -4,7 +4,9 @@
 the week, a time of the day and a time zone. One run of it is ahead at any time. That is a task
 (`jobos.server.chores`), which is with the agent, waits for its time (`jobos.server.later`) and has
 the text as the words of the person. They can have it worked now, move it or close it as any other.
-The next run is filed once this one has begun or is off the list (`Series.look`). So
+The next run is filed once this one is over, is off the list, or nobody sees any more how it goes on
+(`Series.look`). While it is at work it can still have to wait again: Hermes refuses a chat that the
+person has open. So
 
 - a run that still waits when the next one would be due stays, and that one is passed over;
 - after a time in which the server was off comes one late run and no more;
@@ -180,9 +182,9 @@ class Series:
         return self._one(job, one["id"])
 
     def look(self) -> None:
-        """File the next run of every series that has none ahead, in each job whose autopilot is on.
-        The server calls this again and again."""
-        which = f"{_ROWS} WHERE s.ended_at IS NULL AND u.state != 'waits' ORDER BY s.id"
+        """File the next run of every series that has none ahead and none at work, in each job whose
+        autopilot is on. The server calls this again and again."""
+        which = f"{_ROWS} WHERE s.ended_at IS NULL AND u.state IN ('over', 'unknown') ORDER BY s.id"
         if not self._on(self.store._all(which)):
             return
         with self.store.transaction() as db:

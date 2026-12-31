@@ -107,7 +107,7 @@ class Runs(SeriesCase):
             self.goes_on()
         self.assertEqual(len(self.store._all("SELECT * FROM tasks")), 1, "one run ahead, no more")
 
-    def test_the_next_one_is_filed_once_the_run_has_begun(self):
+    def test_the_next_one_is_filed_once_the_run_is_over(self):
         self.add()
         first, at = self.ahead()
         self.clock.now = at
@@ -115,11 +115,39 @@ class Runs(SeriesCase):
         self.assertEqual(run.task, first)
         self.assertIn(TEXT, self.agent.texts[run.turn])
         self.goes_on()
-        second, then = self.ahead()
-        self.assertEqual((second != first, then), (True, at + DAY))
+        self.assertEqual(self.ahead(), (None, None), "none is ahead while it is at work")
         self.agent.end(run)
         self.goes_on()
+        second, then = self.ahead()
+        self.assertEqual((second != first, then), (True, at + DAY))
+        self.goes_on()
         self.assertEqual(self.ahead(), (second, then))
+
+    def test_the_next_one_is_filed_where_nobody_sees_how_the_run_goes_on(self):
+        """The server was started anew while it was at work."""
+        self.add()
+        _, at = self.ahead()
+        self.clock.now = at
+        self.agent.begin()
+        self.autopilot.restart()
+        self.goes_on()
+        self.assertEqual(self.ahead()[1], at + DAY)
+
+    def test_an_end_takes_a_run_with_it_that_hermes_has_refused(self):
+        """The person had its chat open, so it waits again. Nothing else is ahead of it."""
+        self.add()
+        task, at = self.ahead()
+        self.clock.now = at
+        [run] = self.agent.begin()
+        self.goes_on()
+        self.autopilot.refused("acme", run.turn, "you have its chat open")
+        self.goes_on()
+        self.assertEqual(self.ahead()[0], task, "it is the one that is ahead again")
+        self.series.end("acme", 1, "command")
+        self.clock.now += DAY
+        self.goes_on()
+        self.assertEqual((self.agent.begin(), self.tasks.task("acme", task)["state"]),
+                         ([], "closed"))
 
     def test_every_run_is_worked_in_one_chat_and_the_agent_is_asked_once(self):
         """Also where the first one was in no workstream."""
@@ -152,7 +180,7 @@ class Runs(SeriesCase):
         self.clock.now = at + 5 * DAY + 3600
         self.goes_on()
         self.assertEqual(self.ahead(), (first, at))
-        self.assertEqual([one.task for one in self.agent.begin()], [first])
+        self.assertEqual([one.task for one in self.agent.work()], [first])
         self.goes_on()
         self.assertEqual(self.ahead()[1], at + 6 * DAY)
         self.assertEqual(self.agent.begin(), [])
@@ -167,7 +195,7 @@ class Runs(SeriesCase):
         self.assertEqual(self.agent.begin(), [])
         self.assertEqual(self.ahead(), (first, at))
         self.autopilot.rest("acme", None)
-        self.assertEqual([one.task for one in self.agent.begin()], [first])
+        self.assertEqual([one.task for one in self.agent.work()], [first])
         self.goes_on()
         self.assertEqual(self.ahead()[1], at + 2 * DAY)
 
@@ -258,6 +286,7 @@ class Changes(SeriesCase):
         told = self.series.change("acme", 1, "command", at="13:00")
         self.assertEqual((told["says"], told["task"]), (f"every Friday at 13:00 {BERLIN}", None),
                          "what has begun goes on as it is")
+        self.agent.end(run)
         self.goes_on()
         self.assertEqual(self.ahead()[1], moment(2027, 1, 8, 12))
 

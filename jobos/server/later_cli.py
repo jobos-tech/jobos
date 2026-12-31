@@ -158,7 +158,8 @@ def _repeats(args: argparse.Namespace) -> int:
 def _ahead(one: dict, by: clock.Clock, now: float) -> str:
     """Which run of a series is ahead."""
     if one["task"] is None:
-        return "The next time is not set yet. The server does that while the autopilot is on."
+        return "The next time is not set yet. The server does that while the autopilot is on, " \
+               "once the time before it is over."
     if one["next"] is None or one["next"] <= now:
         return f"Task {one['task']} is due, and waits for its turn."
     return (f"Next is task {one['task']}, {by.written(one['next'], FORM)}, "
