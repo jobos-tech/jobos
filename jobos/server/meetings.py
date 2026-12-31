@@ -5,9 +5,10 @@ found in the sound it delivers, in three steps:
 
 1. **Measure.** A sound segment holds two mono streams: `far`, what the computer played, and
    `near`, its microphone. Opus spends next to nothing on silence, so the bytes of a stream
-   say whether there was sound in it, and nothing has to be decoded to find out. Each
-   archived segment is measured once with `ffprobe`: the bytes of each side, and how long it
-   is. The records keep the result.
+   say whether there was sound in it. Each archived segment is measured once with `ffprobe`:
+   the bytes of each side, and how long it is. The records keep the result. Sound that nobody
+   can hear takes many bytes as well, so a far side that goes on taking them is decoded for its
+   level (`HEARD_DB`).
 2. **Judge.** A period of five minutes has sound when its far side holds more than `FACTOR`
    times what a silent stream of its length holds, and of `LEAST` seconds at the least, or of
    a whole period for as long as more of it is awaited (`sounding`). Only the far side is
@@ -40,11 +41,12 @@ import hashlib
 import json
 import logging
 import math
+import re
 import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Collection
+from typing import Callable, Collection, Iterable
 
 from jobos import programs, ring
 from jobos.client.recorder import listening
@@ -73,6 +75,16 @@ SILENCE = 45_000
 """What the far side of a period holds in which nothing was played: Opus spends 3 bytes on a packet
 of digital silence, and a second has 50. Recorders on Debian, macOS and Windows left 44,991 to
 45,176."""
+
+HEARD_DB = -80
+"""A second below this level is silent, however many bytes it takes: nobody hears it. A program that
+has its sound open and plays nothing leaves such a stream, as a web page can when its call is over.
+One on Windows lay at -99 dB and took 1,430 bytes a second. The bytes do not tell it from a voice:
+noise at -99 dB takes more than half of what noise at -20 dB takes. The number is chosen."""
+
+OPEN_SECONDS = 10
+"""How many such seconds have to follow each other. After a sound the encoder needs a second to come
+to rest, and that is no open stream."""
 
 COMMON = 24
 """A size of more than twice `SILENCE` is taken for that of silence once so many files have it,
@@ -193,13 +205,44 @@ def sides(streams: list[dict]) -> dict[int, str]:
     return found
 
 
+_LEVEL = re.compile(
+    rb"pts_time:(\d+)\S*\s+lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?|-inf)\s")
+
+
+def _levels(path: Path | str, stream: int, ffmpeg: str) -> dict[int, float]:
+    """The level in dB of each second of one stream of a sound segment, by its number. One of which
+    ffmpeg says nothing is missing."""
+    command = [ffmpeg, "-v", "error", "-nostdin", *ffmpeg_input(path), "-map", f"0:{stream}",
+               "-af", "asetnsamples=n=48000:p=0,"
+               "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"
+               "ametadata=mode=print:file=-", "-f", "null", "-"]
+    try:
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=PROBE_SECONDS, **programs.quiet())
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return {int(second): float(level) for second, level in _LEVEL.findall(done.stdout)}
+
+
+def _in_a_row(seconds: Iterable[int]) -> set[int]:
+    """Those of these seconds that stand in a row of `OPEN_SECONDS` or more."""
+    rows: list[list[int]] = []
+    for second in sorted(seconds):
+        if not rows or second != rows[-1][-1] + 1:
+            rows.append([])
+        rows[-1].append(second)
+    return {second for row in rows if len(row) >= OPEN_SECONDS for second in row}
+
+
 def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
     """`{"far": bytes, "near": bytes, "seconds": length, "loud": seconds}` of one sound segment, or
     None for a file that cannot be measured: one that is damaged, missing or without sound.
 
     `loud` is in how many seconds the far side had sound, by the rule of the recorder
     (`listening.LOUD_BYTES`): in the silence after a sound the packets take many bytes too, and all
-    of a second have one size.
+    of a second have one size. Seconds in a row that nobody could hear (`HEARD_DB`) are none of
+    them, and `far` has for each what silence takes. One whose level the ffmpeg beside `ffprobe`
+    does not say counts by its bytes.
 
     The length is what the packets cover, from the first one's start to the last one's end.
     A writer that was ended before it could close its file leaves no length in the header,
@@ -252,9 +295,15 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
             last = ends if last is None else max(last, ends)
     if first is None or last <= first:
         return None
-    return {**sizes, "seconds": round(last - first, 3),
-            "loud": sum(sum(took) > listening.LOUD_BYTES and min(took) < max(took)
-                        for took in far.values())}
+    loud = {second for second, took in far.items()
+            if sum(took) > listening.LOUD_BYTES and min(took) < max(took)}
+    if _in_a_row(loud):
+        stream = next(index for index, side in streams.items() if side == "far")
+        levels = _levels(path, stream, programs.ffmpeg_for(ffprobe))
+        silent = _in_a_row(second for second in loud if levels.get(second, 0) < HEARD_DB)
+        loud -= silent
+        sizes["far"] += sum(SILENCE // PERIOD - sum(far[second]) for second in silent)
+    return {**sizes, "seconds": round(last - first, 3), "loud": len(loud)}
 
 
 def _measured(rows: list[dict]) -> list[dict]:

@@ -92,7 +92,8 @@ when the talk was. Every end is given to the nearest minute. With `--json` the l
 time of the recordings, as `start` and `end`. A meeting is listed once its first recording with
 sound has arrived. On your first day with JobOS you see your first call there a few minutes after
 its first words, and for two hours a faint noise that a program plays all the time can show as a
-meeting too.
+meeting too. A sound that nobody can hear, below -80 dB for ten seconds and more, counts as silence:
+a web page can leave one open when its call is over.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for

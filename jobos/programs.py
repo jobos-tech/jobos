@@ -266,6 +266,15 @@ def ffprobe_for(ffmpeg: str) -> str:
     Where there is neither, the answer is the bare name, so that whoever starts it can say
     what is missing.
     """
-    program = Path(find(ffmpeg) or ffmpeg)
-    beside = program.with_name("ffprobe" + program.suffix)
-    return str(beside) if beside.exists() else find("ffprobe") or "ffprobe"
+    return _beside(ffmpeg, "ffprobe")
+
+
+def ffmpeg_for(ffprobe: str) -> str:
+    """The `ffmpeg` that belongs to an `ffprobe`, found as `ffprobe_for` finds the other one."""
+    return _beside(ffprobe, "ffmpeg")
+
+
+def _beside(program: str, name: str) -> str:
+    there = Path(find(program) or program)
+    beside = there.with_name(name + there.suffix)
+    return str(beside) if beside.exists() else find(name) or name
