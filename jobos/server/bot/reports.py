@@ -67,9 +67,9 @@ job's clock, and about nothing outside of it. Store nothing for it: call no tool
 
 Look into the record first:
 1. `jobos_meetings` with `days` {days}. Of each meeting in that time read the record, with \
-`jobos_recall` and its `record_id`, or where it has none the words, with `jobos_transcript`. A \
-record does not say who called a thing finished, or when. Where it has such a thing, read the \
-words of that meeting too.
+`jobos_recall` and its `record_id`. Read the words, with `jobos_transcript`, where there is no \
+record, where it is `older`, because it lacks what was said since, and where it calls a thing \
+finished, because it does not have who said so and when.
 2. `jobos_work` with `days` {days}. Where that does not say what the time went to, \
 `jobos_activity`, for one day of that time after the other.
 3. `jobos_recall` with `days` {days}, for what was decided, promised and left open.
@@ -99,8 +99,9 @@ nothing for it: call no tool that writes.
 
 Look into the record first:
 1. {look}
-2. `jobos_meetings` with `days` {days}. Of each meeting that has no record yet read the words, \
-with `jobos_transcript`: what was promised or left to do there stands nowhere else.
+2. `jobos_meetings` with `days` {days}. Of each meeting that has no record yet, or an `older` \
+one, read the words, with `jobos_transcript`: what was promised or left to do there stands nowhere \
+else.
 3. `jobos_recall` with `days` 7 and the kind `commitment`, and again with `action` and with \
 `question`.
 4. `jobos_recall` with `days` 7 and the kind `meeting`, and again with `day`. Read whole what \

@@ -67,8 +67,18 @@ class Times(unittest.TestCase):
             with self.subTest(now=now):
                 asked = reports.asks(reports.NEXT, UTC, at(now))
                 self.assertIn(f"`jobos_meetings` with `days` {days}. Of each meeting that has no "
-                              "record yet read the words, with `jobos_transcript`: ", asked)
+                              "record yet, or an `older` one, read the words, with "
+                              "`jobos_transcript`: ", asked)
                 self.assertEqual(re.findall(r"`days` ([0-9]+)", asked), [str(days), "7", "7"])
+
+    def test_the_last_day_is_told_from_the_words_where_a_record_does_not_have_it(self):
+        """A second call can belong to a meeting whose record was written after the first. And no
+        record has who called a thing finished."""
+        self.assertIn("read the record, with `jobos_recall` and its `record_id`. Read the words, "
+                      "with `jobos_transcript`, where there is no record, where it is `older`, "
+                      "because it lacks what was said since, and where it calls a thing finished, "
+                      "because it does not have who said so and when.",
+                      reports.asks(reports.PAST, UTC, NOW))
 
     def test_a_long_list_is_gone_through_and_what_is_left_of_it_is_counted(self):
         """An answer has the newest alone, so a report made of one could look whole. Going through
