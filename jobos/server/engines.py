@@ -68,9 +68,10 @@ import subprocess
 import sys
 import threading
 import wave
+from bisect import bisect_left
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple, Sequence
 
 from jobos import about, entrypoints, network, programs
 from jobos.server import memory
@@ -130,10 +131,13 @@ RATE = 16000
 meeting is written at this rate (`transcribe.RATE`)."""
 
 QUIET = 2.0
-"""How long a silence has to be, in seconds, for the built-in recognizer's voice detection to
-take it out of what the model hears. A stretch of speech that it leaves in holds no silence
-as long as this, so two words that lie this far apart were said on the two sides of one that
-was taken out, or have a sound between them that is no word."""
+"""How long a silence has to be, in seconds, for the built-in recognizer's voice detection to part
+two stretches of speech by it, and how long the one is that the model hears in its place
+(`_laid`)."""
+
+ENDS = 0.4
+"""How many seconds of its own sound a stretch of speech keeps at each end. The voice detection
+hears the first and the last sound of a word late or not at all."""
 
 NEED = 1_000_000_000
 """How many bytes of memory have to be free for the process that hears a recording. With the package
@@ -560,43 +564,113 @@ def _samples(path: Path | str) -> Any:
     return numpy.frombuffer(frames, dtype="<i2").astype(numpy.float32) / 32768.0
 
 
-def _timed(piece: Any) -> list[dict]:
-    """One piece of the built-in recognizer as it is given on: whole, or in its parts where
-    its words say that it runs across a silence.
+class Stretch(NamedTuple):
+    """A stretch of speech in a sound, by moments in seconds."""
 
-    The model hears the stretches of speech end to end. The package then moves every time
-    back to where it lies in the whole sound, and it places a piece by its words. Two things
-    can go wrong there. The first word of a piece can be heard across the join of two
-    stretches and be placed at the end of the earlier one: the piece is then said to begin
-    when the silence before it began, and in a meeting that puts an answer before the
-    question. And a piece can run on from one stretch into the next. In both cases two
-    words that follow each other lie `QUIET` seconds or more apart, and the piece is cut
-    there. Words of one stretch lie that far apart only around a sound that is no word, and
-    a cut there costs nothing.
+    heard: float
+    """When it begins in what the model hears."""
 
-    A first part of a single word is taken for the misplaced word and is given with the
-    part that follows it, which begins where its own first word does. A word that really
-    was said alone, that long before the rest of its piece, is shown that much late. A
-    piece without the times of its words is given as the model timed it.
+    start: float
+    end: float
+    """From when to when it goes in the sound itself."""
+
+
+def _laid(samples: Any) -> tuple[Any, list[Stretch]] | None:
+    """What the model is given to hear of a sound, and the stretches of speech that it consists of:
+    they follow each other with a silence of `QUIET` seconds between two, however long the one was
+    that parted them. None where the package has to do this itself: for a file that it decodes, and
+    in a release that lacks the parts for it, which are none that the package documents.
+
+    The long silences have to go, because a recognizer that is handed silence writes words over it.
+    The package takes them out whole and leaves a pause of twice `ENDS`. That is too short: the
+    model hears the first word of a turn as the end of the turn before it, and made "6.800" of "at
+    six" and "eight hundred is right", which were said twenty seconds apart.
+
+    What is laid between the stretches is no sound at all. Where the pause is filled with the noise
+    of the room, the model writes on across it in one sentence.
     """
-    whole = {"start": float(piece.start), "end": float(piece.end), "text": str(piece.text)}
-    words = list(getattr(piece, "words", None) or ())
-    parts: list[list] = []
-    for word in words:
-        if not parts or word.start - parts[-1][-1].end >= QUIET:
-            parts.append([])
-        parts[-1].append(word)
-    if len(parts) < 2:
-        return [whole]
-    lone = parts.pop(0) if len(parts[0]) == 1 else []
+    if isinstance(samples, str):
+        return None
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        found = get_speech_timestamps(samples, VadOptions(
+            min_silence_duration_ms=int(QUIET * 1000), speech_pad_ms=int(ENDS * 1000)))
+    except (AttributeError, ImportError, TypeError):
+        return None
+    import numpy
+    silence = numpy.zeros(round((QUIET - 2 * ENDS) * RATE), dtype=numpy.float32)
+    parts, stretches, size = [samples[:0]], [], 0
+    for one in found:
+        if stretches:
+            parts.append(silence)
+            size += len(silence)
+        stretches.append(Stretch(size / RATE, one["start"] / RATE, one["end"] / RATE))
+        parts.append(samples[one["start"]:one["end"]])
+        size += one["end"] - one["start"]
+    return numpy.concatenate(parts), stretches
+
+
+def _put_back(words: list, stretches: Sequence[Stretch]) -> list[tuple[int, float, float]]:
+    """Where in the sound the words of a piece were said: for each the number of its stretch, and
+    its two ends, which lie in that stretch. Without stretches the package has put them back.
+
+    A word was said in the last stretch that had begun when the word ended. When it began says
+    nothing: the model has no word for a silence, and where it writes on across one, it times the
+    next word from the end of the one before. The end of a first word says nothing either where it
+    lies in the silence that was laid. The package divides a pause in front of a piece among its
+    first two words, and lets the first one end up to 1.4 seconds before the second one does. So
+    that one goes with the word behind it.
+    """
+    if not stretches:
+        return [(0, float(word.start), float(word.end)) for word in words]
+    places = [max(0, bisect_left(stretches, word.end, key=lambda one: one.heard) - 1)
+              for word in words]
+    first = stretches[places[0]]
+    if len(words) > 1 and words[0].end > first.heard + first.end - first.start:
+        places[0] = places[1]
+    back = []
+    for word, place in zip(words, places):
+        here = stretches[place]
+        start, end = (round(min(max(moment - here.heard, 0) + here.start, here.end), 2)
+                      for moment in (word.start, word.end))
+        back.append((place, start, end))
+    return back
+
+
+def _timed(piece: Any, stretches: Sequence[Stretch] = ()) -> list[dict]:
+    """One piece of the built-in recognizer as it is given on: with the times of the whole sound,
+    and in its parts where it runs across a silence.
+
+    The model writes on across a silence, and in a meeting the other side can have spoken there. So
+    a piece is cut where two words that follow each other were said in two stretches. The model
+    hears thirty seconds at a time, so the last word of a turn can be the first of a piece that goes
+    on with the next turn: it is then a part by itself.
+
+    A piece is cut as well where two words lie `QUIET` seconds or more apart. Within a stretch there
+    is a sound between them that is no word, and a cut there costs nothing. Without stretches that
+    is how a silence shows which the package took out. The package leaves so short a pause that the
+    first word of a piece is often placed at the end of the stretch before it. There a first part of
+    a single word is given with the part that follows it, which begins where its own first word
+    does. A word that really was said alone, that long before the rest of its piece, is shown that
+    much late.
+
+    A piece without the times of its words is given as the model timed it.
+    """
+    words = list(getattr(piece, "words", None) or [piece])
+    parts: list[dict] = []
+    before = 0
+    for at, (word, (place, start, end)) in enumerate(zip(words, _put_back(words, stretches))):
+        if not parts or place != before or start - parts[-1]["end"] >= QUIET:
+            lone = parts.pop()["text"] if at == 1 and not stretches else ""
+            parts.append({"start": start, "end": end, "text": lone})
+        parts[-1]["end"] = end
+        parts[-1]["text"] += str(getattr(word, "word", ""))
+        before = place
     if len(parts) == 1:
-        # Nothing is cut after all: the piece in the model's own words, from where the
-        # rest of it begins.
-        return [whole | {"start": float(parts[0][0].start)}]
-    given = [{"start": float(part[0].start), "end": float(part[-1].end),
-              "text": "".join(str(word.word) for word in part)} for part in parts]
-    given[0]["text"] = "".join(str(word.word) for word in lone) + given[0]["text"]
-    return given
+        # Nothing is cut, so the words stay as the model wrote them. Its timed words do not always
+        # add up to that.
+        parts[0]["text"] = str(piece.text)
+    return parts
 
 
 def is_only_a_name(model: str) -> bool:
@@ -612,11 +686,10 @@ class FasterWhisper:
     """Whisper through the package `faster-whisper`, on the processor.
 
     The model is loaded with 8-bit weights (`int8`), which is what makes it fit and run on
-    a processor, and the package's voice detection is on, so that stretches without a voice
-    are not given to the model at all: a recognizer that is handed silence writes words
-    over it. The model is given the samples of a file and not the file (`_samples`), and it
-    is asked for the time of every word, by which a piece is put where it was said
-    (`_timed`).
+    a processor. It is given the samples of a file and not the file (`_samples`), and of
+    those what the package's voice detection takes for speech, with a short silence wherever
+    there was a longer one (`_laid`). It is asked for the time of every word, by which a
+    piece is put where it was said (`_timed`).
 
     The package holds compiled libraries, so it can be installed and still not load.
     `unloaded` is what a transcript then says in the place of its text.
@@ -723,13 +796,26 @@ class FasterWhisper:
 
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
+        # The model comes first: with it the reports of the package's libraries are turned off.
+        heard, stretches = self._heard(self.loaded(), _samples(path), language, words,
+                                       word_timestamps=True)
+        return [part for piece in heard for part in _timed(piece, stretches)]
+
+    def _heard(self, model: Any, samples: Any, language: str | None, words: list[str] | None,
+               **how: Any) -> tuple[Any, list[Stretch]]:
+        """The pieces that the model hears in a sound, and the stretches of speech by which their
+        times are put back. There are none where the package does that itself."""
+        laid = _laid(samples)
+        if laid is None:
+            laid = samples, []
+            how |= {"vad_filter": True,
+                    "vad_parameters": {"min_silence_duration_ms": int(QUIET * 1000)}}
+        sound, stretches = laid
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
-        heard, _ = self.loaded().transcribe(
-            _samples(path), language=language or None, vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": int(QUIET * 1000)},
-            word_timestamps=True, initial_prompt=", ".join(words) if words else None)
-        return [part for piece in heard for part in _timed(piece)]
+        pieces, _ = model.transcribe(sound, language=language or None,
+                                     initial_prompt=", ".join(words) if words else None, **how)
+        return pieces, stretches
 
     def brief(self, sound: bytes, language: str | None = None,
               words: list[str] | None = None) -> str:
@@ -751,9 +837,7 @@ class FasterWhisper:
             except (AttributeError, ImportError, TypeError):
                 self._brief = False
         samples = numpy.frombuffer(sound, dtype="<i2").astype(numpy.float32) / 32768.0
-        heard, _ = self.loaded().transcribe(
-            samples, language=language or None, vad_filter=True,
-            initial_prompt=", ".join(words) if words else None)
+        heard, _ = self._heard(self.loaded(), samples, language, words)
         return "".join(str(piece.text) for piece in heard).strip()
 
     def _in_a_short_window(self, sound: bytes, language: str | None, words: list[str]) -> str:

@@ -141,6 +141,12 @@ class Samples:
     def __init__(self, values, kind):
         self.values, self.kind = values, kind
 
+    def __len__(self):
+        return len(self.values)
+
+    def __getitem__(self, place):
+        return Samples(self.values[place], self.kind)
+
     def astype(self, kind):
         return Samples([float(value) for value in self.values], kind)
 
@@ -156,9 +162,14 @@ def stand_in_numpy():
             raise TypeError(f"the stand-in reads <i2 and not {dtype}")
         return Samples(list(struct.unpack(f"<{len(data) // 2}h", data)), dtype)
 
+    def concatenate(parts):
+        [kind] = {part.kind for part in parts}
+        return Samples([value for part in parts for value in part.values], kind)
+
     module = types.ModuleType("numpy")
     module.float32 = "float32"
-    module.frombuffer = frombuffer
+    module.frombuffer, module.concatenate = frombuffer, concatenate
+    module.zeros = lambda count, dtype: Samples([0.0] * count, dtype)
     return module
 
 
@@ -443,8 +454,10 @@ class FasterWhisper(unittest.TestCase):
         self.assertEqual(heard, [{"start": 0.0, "end": 1.5, "text": " Good morning."},
                                  {"start": 2.0, "end": 3.0, "text": " Yes."}])
         self.assertEqual(again, heard)
-        # The voice detection is told how long a silence it takes out, and the model is
-        # asked for the time of every word: `test_a_piece_is_cut_...` says what for.
+        # This stand-in has no voice detection that JobOS could ask itself. So the package is
+        # told how long a silence it takes out (`tests.test_engine_pauses` has the other way),
+        # and the model is asked for the time of every word: `test_a_piece_is_cut_...` says
+        # what for.
         always = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 2000},
                   "word_timestamps": True}
         self.assertEqual([(name, kwargs) for name, _, kwargs in self.calls], [
@@ -471,11 +484,10 @@ class FasterWhisper(unittest.TestCase):
                           {"start": 40.0, "end": 41.0, "text": " So."}])
 
     def test_a_piece_is_cut_where_two_of_its_words_lie_a_silence_apart(self):
-        """The model hears the stretches of speech end to end, and the package moves every
-        time back to where it lies in the whole sound, by the words. Words on the two sides
-        of a silence that was taken out then lie about as far apart as that silence was
-        long, which is `QUIET` seconds or more. The piece here runs on from one stretch into
-        two more."""
+        """Where the package takes the silences out itself, it moves every time back to where
+        it lies in the whole sound, by the words. Words on the two sides of a silence that was
+        taken out then lie about as far apart as that silence was long, which is `QUIET`
+        seconds or more. The piece here runs on from one stretch into two more."""
         across = Piece(5.0, 19.0, " I will check the numbers again.", timed(
             (5.0, 5.2, "I"), (5.2, 5.5, "will"), (5.5, 6.0, "check"),
             (8.0, 8.2, "the"), (8.2, 8.7, "numbers"), (18.7, 19.0, "again.")))
