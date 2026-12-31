@@ -511,7 +511,8 @@ jobos client leave-out windows
 for it in its own list, among the windows that are open now and among the applications that are
 installed. The beginning of a name is enough where only one begins so, such as Firefox for Firefox
 ESR. Where it finds none, it says which applications have a window now, or how else you can name
-yours. On Linux the menu names most applications without saying what their windows are called. `add`
+yours. To a name such as bank.com it also says how [a website](#a-website-or-a-document) is left
+out. On Linux the menu names most applications without saying what their windows are called. `add`
 then asks you to open yours first. Where two have the name, it shows both and changes nothing. Say
 then which one you mean, by what the system calls it:
 

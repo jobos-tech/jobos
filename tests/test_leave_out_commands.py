@@ -441,6 +441,38 @@ class Adding(Computer):
         self.windows = None
         self.assertIn("Mousepad is recorded again from now on.", self.says("remove", "mousepad"))
 
+    def test_for_what_can_be_a_website_the_words_of_a_title_are_named(self):
+        """No window is called bank.com. The names that the system has for applications can have a
+        dot as well, so what helps with one of them is said behind it."""
+        self.on("linux")
+        self.windows = [window("firefox", "Firefox")]
+        site = ("A website is left out by words in its title, such as the name of your bank: "
+                '`jobos client leave-out add --title "Example Bank"`.')
+        for name in ("bank.com", "https://www.bank.com/login", "vault.exe"):
+            with self.subTest(name):
+                self.assertEqual(
+                    " ".join(self.refuses("add", name).split()),
+                    f"jobos: no application with the name {name} has a window now or is installed "
+                    f"where JobOS looks. {site} If it is an application, open it and run this "
+                    "again. These have a window now: Firefox.")
+        self.windows = OSError("no answer in ten seconds")
+        self.assertEqual(
+            " ".join(self.refuses("add", "bank.com").split()),
+            "jobos: no application with the name bank.com is installed where JobOS looks. JobOS "
+            f"cannot look at the windows: no answer in ten seconds. {site} If it is an application "
+            "and you know what the system calls it, here the class of its window: `jobos client "
+            "leave-out add bank.com --id IDENTIFIER`.")
+        self.windows = []
+        for name in ("bank", "Example Inc. Vault", "bank .com"):
+            with self.subTest(name):
+                self.assertNotIn("website", self.refuses("add", name))
+        with mock.patch.object(leave_out, "_installed", return_value=[Listed("", "draw.io")]):
+            self.assertNotIn("website", self.refuses("add", "draw.io"))
+        self.assertFalse(self.file.exists())
+        self.says(*shlex.split(re.search("`(.+)`", site)[1])[3:])
+        self.assertEqual([one["text"] for one in json.loads(self.file.read_text())["words"]],
+                         ["Example Bank"])
+
     def test_an_empty_name_puts_nothing_on_the_list(self):
         """As a script gives one whose variable is not set. The desktop itself has no name, and an
         application without one would leave out every picture."""
