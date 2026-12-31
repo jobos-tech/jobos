@@ -94,11 +94,12 @@ ends with every open program.
 **When a screen comes, goes or gets another resolution,** the recorder begins a new file, and some
 seconds are missing before it. It goes on by itself, and nothing has to be pressed. In trials these
 were about seven seconds at the most on Windows 11 and about four on macOS 27.2. On Ubuntu 26.04 one
-to three seconds of the picture and up to one of the sound were missing. On 24.04 it was mostly two
-seconds of the picture, six at the most, and about one of the sound. On GNOME with Wayland it goes
-on with the screens that you have allowed ([Several screens](#several-screens)). Where Windows gives
-no picture of all screens together, the recorder records the main one alone and tries all of them
-again after ten minutes. `jobos client status` says so meanwhile.
+to three seconds of the picture and up to one of the sound were missing, and on a computer that was
+short of memory two to eight and up to one and a half. On 24.04 it was mostly two seconds of the
+picture, six at the most, and about one of the sound. On GNOME with Wayland it goes on with the
+screens that you have allowed ([Several screens](#several-screens)). Where Windows gives no picture
+of all screens together, the recorder records the main one alone and tries all of them again after
+ten minutes. `jobos client status` says so meanwhile.
 
 **While other programs take every processor,** as a long build can for minutes, no sound is missing,
 and on a Mac, on Debian with Xfce and on Ubuntu no picture either. On Windows 11 the picture stands
