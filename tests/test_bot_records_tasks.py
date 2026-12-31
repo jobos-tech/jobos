@@ -503,6 +503,34 @@ class Edit(Case):
         self.assertEqual(self.press_data(OWNER, data, yes.number), tasks.OVER)
         self.assertEqual(self.replies(12), ["Three."])
 
+    def test_another_one_that_came_meanwhile_is_shown_before_theirs_takes_its_place(self):
+        self.ready(12)
+        for theirs in (False, True):
+            self.edits()
+            self.write(OWNER, self.OWN)
+            self.settled(12, text="Yes, since Monday.")
+            self.press(OWNER, "Keep it")
+            self.assertEqual(self.replies(12), ["Yes, since Monday."])
+            shown = self.last(OWNER)
+            self.assertEqual([words for mark, words in shown.marks if mark == "code"],
+                             ["Yes, since Monday.", self.OWN])
+            self.assertEqual(shown.rows, [["Keep mine", "Leave this one"]])
+            self.press(OWNER, "Keep mine" if theirs else "Leave this one")
+            left = self.OWN if theirs else "Yes, since Monday."
+            self.assertEqual(self.replies(12), [left])
+            self.assertEqual(self.last(OWNER).buttons["Copy"]["copy_text"], {"text": left})
+
+    def test_and_so_is_one_after_that(self):
+        self.ready(12)
+        self.edits()
+        self.write(OWNER, self.OWN)
+        self.settled(12, text="Two.")
+        self.press(OWNER, "Keep it")
+        self.settled(12, text="Three.")
+        self.press(OWNER, "Keep mine")
+        self.assertIn(("code", "Three."), self.last(OWNER).marks)
+        self.assertEqual(self.replies(12), ["Three."])
+
     def test_a_reply_that_is_there_no_more_is_not_edited(self):
         self.ready(12)
         self.card(12)

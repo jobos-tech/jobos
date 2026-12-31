@@ -153,7 +153,7 @@ itself.
 - **Copy** copies the reply, and you paste it into the chat with your colleague. Telegram lets a
   button copy 256 characters. A longer reply is copied by a tap on its words.
 - **Edit** takes your next message as the reply. The bot shows it to you once more, and keeps it
-  when you press Keep it.
+  when you press Keep it. Where your agent stored another reply meanwhile, you see that one first.
 - **It is done** and **Dismiss** take the task off the list. Where a reply goes with it, the bot
   asks first. **Open again** brings the task back, without the reply.
 

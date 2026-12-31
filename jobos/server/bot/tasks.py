@@ -63,6 +63,9 @@ class _Typed(NamedTuple):
 
     name: str
     task: int
+    draft: int
+    """The reply that was before them when they pressed Edit."""
+
     text: str
 
 
@@ -311,24 +314,41 @@ class Tasks(Feature):
         if not text:
             press.desk.ask(press.who, press.what, NO_WORDS, seconds=WAITS, least=self.least)
             return None
-        typed = _Typed(secrets.token_hex(4), int(number), text)
-        with self._guard:
-            self._typed[press.job, press.who.number] = typed
         return Screen((f"Your reply to task {number}:\n\n", Exact(text),
                        "\n\nIs it to be kept in the place of the other one? JobOS sends nothing."),
-                      ((Button("Keep it", f"keep:{typed.name}"),
+                      ((Button("Keep it", self._keeps(press, int(number), int(draft), text)),
                         Button("Write it again", f"edit:{number}:{draft}")),
                        (Button("Leave the other one", f"show:{number}"),)))
 
+    def _keeps(self, press: Press, number: int, draft: int, text: str) -> str:
+        """What the button has that keeps these words, and those of no earlier message."""
+        typed = _Typed(secrets.token_hex(4), number, draft, text)
+        with self._guard:
+            self._typed[press.job, press.who.number] = typed
+        return f"keep:{typed.name}"
+
     def _keep(self, press: Press, name: str) -> Screen | str:
-        whose = press.job, press.who.number
+        """Keep the words that somebody wrote. Where an agent stored another reply since they
+        pressed Edit, they are shown that one first and asked once more."""
+        store, whose = self.bots.store, (press.job, press.who.number)
         with self._guard:
             typed = self._typed.get(whose)
             if typed is None or typed.name != name:
                 return OVER
             del self._typed[whose]
-        self.bots.store.tasks.draft(press.job, typed.task, typed.text)
-        return self._card(press.job, typed.task)
+        with store._lock:       # and no agent stores one between the look and the keeping
+            ready = telling._ready(store.tasks.task(press.job, typed.task))
+            is_another = bool(ready) and ready[0]["id"] != typed.draft
+            if not is_another:
+                store.tasks.draft(press.job, typed.task, typed.text)
+        card = self._card(press.job, typed.task)
+        if not is_another:
+            return card
+        keeps = self._keeps(press, typed.task, ready[0]["id"], typed.text)
+        return Screen((*card.parts, "\n\n", Bold("This reply was stored while you wrote yours."),
+                       " Is yours to be kept in its place?\n\n", Exact(typed.text)),
+                      ((Button("Keep mine", keeps),
+                        Button("Leave this one", f"show:{typed.task}")),))
 
 
 BACK = (Button("Tasks"), MENU)
