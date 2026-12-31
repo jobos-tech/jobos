@@ -57,6 +57,10 @@ screen comes or goes, about twenty seconds are missing from the recording. On KD
 one monitor or all of them together, and that permission too is kept for the monitors that are there
 ([KDE Plasma](setup.md#kde-plasma)).
 
+On GNOME with Wayland the mouse pointer is not in the picture. With the pointer in it, GNOME 50
+crashes when a recorded screen is unplugged or switched off and another one stays on, and your login
+ends with every open program.
+
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. On GNOME with Wayland that begins with the
 first login after its extension was installed. The private windows of some browsers are left out as

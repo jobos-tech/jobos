@@ -1263,7 +1263,7 @@ class PortalSession(Desktop):
         self.assertEqual([options["restore_token"] for options in chosen], ["old", "first"])
         for options in chosen:
             self.assertEqual(
-                (options["types"], options["cursor_mode"], options["persist_mode"]), (1, 2, 2))
+                (options["types"], options["cursor_mode"], options["persist_mode"]), (1, 1, 2))
             self.assertIs(options["multiple"], False)
 
     def test_a_new_choice_that_the_desktop_is_not_to_remember_takes_the_earlier_one_away(self):
@@ -1368,6 +1368,29 @@ class PortalSession(Desktop):
             with self.subTest(there=there, more=more):
                 _, [options] = self.several(there, *self.opening("next"), more=more)
                 self.assertIs(options["multiple"], several)
+
+    def test_the_pointer_is_in_the_picture_except_on_gnome(self):
+        """There a screen that goes would end the login with every open program."""
+        for names, pointer in ((["ubuntu", "gnome"], 1), (["gnome"], 1), (["kde"], 2),
+                               (["sway"], 2), ([], 2)):
+            self.desktops.return_value = names
+            for saved in (False, True):
+                with self.subTest(names, saved=saved):
+                    self.cast.SelectSources.reset_mock()
+                    self.token.unlink(missing_ok=True)
+                    if saved:
+                        self.token.write_text("old")
+                    self.hold(*self.opening("next"), signal.SIGTERM, interactive=not saved)
+                    [chosen] = self.cast.SelectSources.call_args_list
+                    self.assertEqual(chosen.args[1].get("restore_token"), "old" if saved else None)
+                    self.assertEqual(chosen.args[1]["cursor_mode"], pointer)
+
+    def test_on_gnome_one_screen_and_several_are_shared_without_the_pointer(self):
+        for there, mode in ((False, "ask"), (True, "ask"), (True, "restore")):
+            with self.subTest(there=there, mode=mode):
+                self.token.write_text("old")
+                _, [options] = self.several(there, *self.opening("next"), mode=mode)
+                self.assertEqual((options["multiple"], options["cursor_mode"]), (there, 1))
 
     def test_whoever_asks_for_the_dialog_there_chooses_anew(self):
         """With the saved permission the portal would show none."""

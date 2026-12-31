@@ -1539,8 +1539,15 @@ class Portal:
         self.session = dbus.ObjectPath(created["session_handle"])
         # Monitors (type 1), the pointer drawn into the picture (cursor mode 2), and a
         # permission that lasts until the person takes it back (persist mode 2).
+        #
+        # On GNOME the pointer is left out (cursor mode 1). When a shared screen is unplugged or
+        # switched off while another one stays on, GNOME 50 asks each share that draws the pointer
+        # where its screen is. It crashes at the one of the screen that has gone, and the login ends
+        # with every open program: https://gitlab.gnome.org/GNOME/mutter/-/issues/5150. The pointer
+        # can come back once no Ubuntu that JobOS supports has a GNOME without the repair.
         options = {"types": dbus.UInt32(1), "multiple": self.several,
-                   "cursor_mode": dbus.UInt32(2), "persist_mode": dbus.UInt32(2)}
+                   "cursor_mode": dbus.UInt32(1 if "gnome" in desktops() else 2),
+                   "persist_mode": dbus.UInt32(2)}
         if not interactive:
             # Both can have changed since the first look, while a busy desktop took its time.
             if not fits():
