@@ -549,6 +549,44 @@ class WhatTheyWrite(TakingCase):
                 self.ends(task, how="late")
                 self.assertEqual((self.state(task), self.drafts_of(task)), stands)
 
+    def test_a_reply_awaits_them_again_where_the_agent_says_that_it_is_no_work_for_it(self):
+        """The task was taken by itself, and nothing came of that."""
+        for sends, stands in ((False, ("ready", ["ready"])), (True, ("yours", ["sent"]))):
+            with self.subTest(sends=sends):
+                task = self.looked(outcome="reply", to_do=TO_DO)
+                self.agent.will(task, {"outcome": "not_mine", "reason": "It needs the till."})
+                self.runs()
+                if sends:
+                    self.writes_in(task, REPLY)
+                self.ends(task)
+                self.assertEqual((self.state(task), self.drafts_of(task)), stands)
+                self.assertEqual(self.shown("needs")[-1:], [self.agent.begun[-1].turn])
+
+    def test_with_a_question_it_does_not_because_the_agent_goes_on_with_the_answer(self):
+        task = self.looked(outcome="reply", to_do=TO_DO)
+        self.agent.will(task, NEEDS)
+        self.runs()
+        self.ends(task)
+        self.assertEqual((self.state(task), self.drafts_of(task)), ("yours", ["superseded"]))
+
+    def test_with_that_reply_it_is_not_taken_anew(self):
+        """It is as it was when it was taken: a reply lies ready, something is left to do, and an
+        agent could do that, as the look has said and another one says again."""
+        task = self.looked(outcome="reply", to_do=TO_DO)
+        self.agent.will(task, {"outcome": "not_mine", "reason": "It needs the till."})
+        self.assertEqual(self.runs(), [task])
+        self.ends(task)
+        found = self.tasks.task("acme", task)
+        self.assertEqual((found["state"], found["to_do"], found["note"]),
+                         ("ready", TO_DO, "It needs the till."))
+        self.later(HOUR)
+        self.assertEqual(self.runs(), [])
+        drafts.ask(self.store, "acme", task, None, self.clock.now, "page")
+        self.look(task, outcome="reply", to_do=TO_DO)
+        self.assertEqual((self.state(task), self.runs(), self.log_of(task)[-1]),
+                         ("ready", [], "Left to you: your agent was at it already."))
+        self.assertEqual([one.task for one in self.agent.begun], [task])
+
     def test_replies_to_choose_from_come_back_all_or_none(self):
         """Who has sent one of them has made the choice."""
         choices = [{"label": "Thursday", "text": "I can come on Thursday."},

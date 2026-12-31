@@ -1012,9 +1012,9 @@ class Autopilot:
                 changes.made(db, now, "program", "task_closed", row["job"], str(task))
             elif kind == "needs":
                 kept.put(db, task, "yours", now, missing=said["question"])
-            else:
-                db.execute("UPDATE tasks SET note = ? WHERE id = ?", (said["reason"], task))
-                kept.put(db, task, "yours", now)
+        if kind == "not_mine":
+            db.execute("UPDATE tasks SET note = ? WHERE id = ?", (said["reason"], task))
+            self._back(db, row, now)
 
     def not_begun(self, db, turn: sqlite3.Row, reason: str, now: float) -> None:
         """Give the task of a turn that waits back to the person, because an agent said before it
