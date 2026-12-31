@@ -339,9 +339,9 @@ class Server:
 
 class Bus:
     """`address` is what a login says of it. `says` has the properties of the shell by their names,
-    each a truth value or a text; one that is missing there is refused. Each question is in
-    `asked`: whom it is for, the path, and what is asked for. While it is `silent`, nobody gets an
-    answer. With `leaves` it ends the connection at a question.
+    or the settings of a program of Xfce, each a truth value or a text; one that is missing there is
+    refused. Each question is in `asked`: whom it is for, the path, and what is asked for. While it
+    is `silent`, nobody gets an answer. With `leaves` it ends the connection at a question.
 
     `windows` is what JobOS's extension of GNOME's shell gives (`gnome_shell`), a text, or an
     `Exception` whose text it answers as an error. Without it nobody has such an object.
@@ -395,8 +395,9 @@ class Bus:
                                    + self.message(4, 0, b"s", self.held(":1.5")))
                     continue
                 listed = (fields[2], fields[3]) == ("tech.jobos.Windows1", "List") and not words
-                if not listed and (fields[2], fields[3], fields[8]) != (
-                        "org.freedesktop.DBus.Properties", "Get", "ss"):
+                if not listed and (fields[2], fields[3], fields[8]) not in (
+                        ("org.freedesktop.DBus.Properties", "Get", "ss"),
+                        ("org.xfce.Xfconf", "GetProperty", "ss")):
                     raise ConnectionError
                 self.asked.append((fields[6], fields[1], *words))
                 if self.leaves:

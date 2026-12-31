@@ -127,6 +127,21 @@ class Feeder(Case):
             self.server.size = 1121, 480
         self.assertIs(self.feeds(meanwhile=shorter)[3], False)
 
+    def test_the_feeder_is_told_when_the_display_is_locked(self):
+        said = []
+
+        def feed_screen(_command, _size, _out, locked, **_options):
+            said.append(locked())
+            self.server.add("light-locker", "Light-locker", popup=True)
+            said.append(locked())
+            self.server.close()
+            said.append(locked())       # `same_screen` ends the feeder then
+            return shared.LOCKED
+        with mock.patch.object(shared, "feed_screen", feed_screen), \
+                mock.patch.object(linux.sys, "stdout", mock.Mock()):
+            self.assertEqual(linux.screen(str(self.front), "ffmpeg", "bgr0", "10"), shared.LOCKED)
+        self.assertEqual(said, [False, True, False])
+
     def test_another_main_screen_ends_the_feeder(self):
         def other():
             self.server.monitors = [(LEFT, True), (RIGHT, False)]
@@ -201,7 +216,7 @@ class InTheRecorder(recorders.Case):
             for wanted in ("main", "all"):
                 self.cfg["screens"] = wanted
                 self.words()
-            self.video.feeder = object()
+            self.video.feeder = mock.Mock(**{"poll.return_value": None})
             self.words()
             stop.assert_not_called()
             self.cfg["screens"] = "main"

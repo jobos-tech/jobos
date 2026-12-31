@@ -41,6 +41,16 @@ class Case(unittest.TestCase):
         self.addCleanup(display.close)
         return display
 
+    def new_bus(self, **says):
+        bus = x_stand_in.Bus()
+        self.addCleanup(bus.close)
+        ends = threading.Timer(20, bus.close)
+        ends.start()
+        self.addCleanup(ends.cancel)
+        bus.says = says
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.address
+        return bus
+
     def look(self):
         return self.display().look()
 
@@ -737,16 +747,6 @@ class TheShell(Case):
             self.server.add("vault", "Vault", box=(100, 100, 50, 50)),
             self.server.add("editor", "Editor", box=(0, 0, *SCREEN)), name="GNOME Shell")
 
-    def new_bus(self, **says):
-        bus = x_stand_in.Bus()
-        self.addCleanup(bus.close)
-        ends = threading.Timer(20, bus.close)
-        ends.start()
-        self.addCleanup(ends.cancel)
-        bus.says = says
-        os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.address
-        return bus
-
     def seen(self, display):
         """Whether the covered window counts as seen."""
         return bool(front.left_out(display.look(), [(0, 0, *SCREEN)],
@@ -831,6 +831,89 @@ class TheShell(Case):
         self.bus.says = {"OverviewActive": True}
         display = X.Display()
         self.assertTrue(self.seen(display))
+        display.close()
+        self.assertTrue(self.bus.left())
+
+
+class TheLock(Case):
+    """Xfce can have one of two programs that lock the screen. Each covers it with windows of its
+    own, which no window manager puts a frame around."""
+
+    LOCKS, WITH_THE_SAVER = "/lock/enabled", "/lock/saver-activation/enabled"
+
+    def setUp(self):
+        super().setUp()
+        self.bus = self.new_bus()
+        self.server.manage(self.server.add("editor", "Editor", box=(0, 0, *SCREEN)))
+        self.asks = self.display()
+
+    def covered(self, name, **known):
+        return self.server.add(name, name.capitalize(), **{"popup": True, **known})
+
+    def test_the_window_of_light_locker_comes_with_a_lock_alone(self):
+        self.assertIs(self.asks.locked(), False)
+        window = self.covered("light-locker")
+        self.assertIs(self.asks.locked(), True)
+        self.server.end(window)
+        self.assertIs(self.asks.locked(), False)
+        self.assertEqual(self.bus.clients, [])
+
+    def test_that_of_xfce4_screensaver_is_a_lock_where_its_settings_have_the_saver_lock(self):
+        """Its saver covers the screen with the same window, and a call goes on behind that. A
+        setting that nobody has changed is refused, and is on."""
+        window = self.covered("xfce4-screensaver")
+        for says, locked in (({}, True), ({self.LOCKS: True, self.WITH_THE_SAVER: True}, True),
+                             ({self.LOCKS: False}, False), ({self.WITH_THE_SAVER: False}, False),
+                             ({self.LOCKS: False, self.WITH_THE_SAVER: True}, False)):
+            with self.subTest(says):
+                self.bus.says = says
+                self.bus.asked.clear()
+                self.assertIs(self.asks.locked(), locked)
+                self.assertEqual(self.bus.asked, [
+                    ("org.xfce.Xfconf", "/org/xfce/Xfconf", "xfce4-screensaver", name)
+                    for name in (self.LOCKS, self.WITH_THE_SAVER)])
+        self.assertEqual(len(self.bus.clients), 1)
+        self.server.end(window)
+        self.bus.asked.clear()
+        self.assertIs(self.asks.locked(), False)
+        self.assertEqual(self.bus.asked, [])
+
+    def test_settings_that_are_not_told_are_on(self):
+        """Nothing is recorded behind a lock, whatever else fails. The next question opens a new
+        connection."""
+        self.covered("xfce4-screensaver")
+        self.bus.says = {self.LOCKS: False}
+        for fault in ("silent", "leaves"):
+            setattr(self.bus, fault, True)
+            self.assertIs(self.asks.locked(), True, fault)
+            setattr(self.bus, fault, False)
+            self.assertIs(self.asks.locked(), False)
+        self.bus.close()
+        self.assertIs(self.asks.locked(), True)
+
+    def test_no_other_window_is_one(self):
+        self.covered("light-locker", drawn=False)
+        self.covered("xfce4-screensaver", mouse_only=True)
+        self.covered("xfce4-screensaver-preferences")
+        self.server.add("editor", "Editor", holds={"_NET_WM_NAME": "Light-locker"})
+        self.server.add()
+        self.assertIs(self.asks.locked(), False)
+
+    def test_one_that_goes_between_the_questions_is_passed_over(self):
+        window = self.covered("light-locker")
+        with mock.patch.object(X, "inside", lambda _said: (window + 1000, window)):
+            self.assertIs(self.asks.locked(), True)
+            self.server.end(window)
+            self.assertIs(self.asks.locked(), False)
+
+    def test_a_server_that_has_gone_does_not_say_it(self):
+        self.server.close()
+        self.assertRaises(OSError, self.asks.locked)
+
+    def test_the_connection_to_the_settings_ends_with_that_to_the_display(self):
+        self.covered("xfce4-screensaver")
+        display = X.Display()
+        self.assertIs(display.locked(), True)
         display.close()
         self.assertTrue(self.bus.left())
 

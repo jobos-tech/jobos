@@ -569,6 +569,43 @@ class Recording(Recorder):
         self.assertEqual(self.video.feeder.poll(), 0)
         self.assertFalse(self.video.alive())
 
+    def test_a_lock_ends_the_feeder_with_a_word_of_its_own_and_the_film_with_it(self):
+        self.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 5000))
+        self.server.add("light-locker", "Light-locker", box=(0, 0, 161, 91), popup=True)
+        self.assertTrue(until(lambda: self.video.proc.poll() is not None))
+        self.assertEqual((self.video.feeder.wait(20), self.video.proc.poll()), (shared.LOCKED, 0))
+        self.assertGreater(len(self.probed(self.files()[0])[1]), 1)
+        self.assertEqual(self.log(), "")
+
+    def test_a_program_waits_for_the_end_of_the_lock(self):
+        window = self.server.add("light-locker", "Light-locker", popup=True)
+        ends = threading.Timer(60, self.server.close)       # a program that does not notice it
+        ends.start()
+        self.addCleanup(ends.cancel)
+        waits, greeter = [], 5
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                self.server.end(window)
+
+        def local_session():
+            """The greeter of a display manager is in front for a moment after that."""
+            self.assertGreaterEqual(len(waits), 3, "logind is asked while the window is there")
+            return "5", "x11", len(waits) < greeter
+        with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
+                mock.patch.object(linux, "local_session", local_session), \
+                mock.patch.object(linux.time, "sleep", sleep):
+            self.assertEqual(linux.locked(), 0)
+            self.assertEqual(waits, [linux.LOCKED_SECONDS] * 5)
+            self.assertTrue(self.server.left())
+            greeter = 100       # it stays in front, and the recorder's passes see to the rest
+            self.assertEqual(linux.locked(), 0)
+            self.assertAlmostEqual(sum(waits[5:]), 5.0)
+            self.server.close()
+            self.assertEqual(linux.locked(), linux.NO_PICTURE)
+
     def test_a_server_that_goes_away_ends_the_feeder_and_is_no_fault_of_the_picture(self):
         self.start()
         self.assertTrue(until(lambda: self.video.output_bytes() > 0))

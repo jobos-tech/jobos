@@ -78,8 +78,16 @@ ANSWER_SECONDS = 0.25
 """How long a shell gets for an answer. The longest took 0.12 seconds, while the view opened beside
 eight programs that never wait."""
 
-YES = b"\x01b\0\0" + struct.pack("=I", 1)
-"""What the session bus returns for a property that is true."""
+YES, NO = (b"\x01b\0\0" + struct.pack("=I", truth) for truth in (1, 0))
+"""What the session bus returns for a property that is true, and for one that is not."""
+
+LOCKERS = {"light-locker": (), "xfce4-screensaver": ("/lock/enabled",
+                                                     "/lock/saver-activation/enabled")}
+"""The programs that lock the screen on Xfce, by the class of their windows in small letters. Each
+covers every screen with such a window. That of light-locker comes with a lock alone. That of
+xfce4-screensaver comes with its screen saver too, and nothing on the display tells the one from
+the other. So its settings do, which are named here: the first has it lock at all, and the second
+has the saver lock. Both are on until somebody switches them off."""
 
 GONE_SECONDS = 0.5
 """How long a picture can still show a window after the last look that had it (`front.Judge`). What
@@ -141,7 +149,7 @@ class Display:
         # The number of the requests about shapes. It is 0 on a server that has none, and then the
         # server refuses the question what shape a window has.
         self.shapes = self.ask([number_of("SHAPE", 98)])[0][9]
-        self.shell = Shell()
+        self.shell, self.settings = Shell(), Settings()
         self.known: dict[int, float] = {}   # since when a look knows each window, shown or not
         self.counter: bytes | None = None   # the question of `idle`, None until it is known
         self.hears = False          # whether the server says which windows come up
@@ -168,6 +176,7 @@ class Display:
 
     def close(self) -> None:
         self.shell.close()
+        self.settings.close()
         self.socket.close()
         self.library("xcb_disconnect", None, (c_void_p, self.connection))
 
@@ -228,6 +237,18 @@ class Display:
             found.append((tuple(box), bool(main)))
             at += 24 + 4 * outputs
         return found
+
+    def locked(self) -> bool:
+        """Whether a program has the screen locked at this moment (`LOCKERS`). Its window is on the
+        display as soon as the desktop is not to be seen any more. logind hears of the lock a second
+        or two later, or never (`linux.session_and_idleness`). Raises OSError once the server is
+        gone."""
+        children = inside(self.ask([question(15, self.root)])[0])
+        said = self.ask([one for child in children
+                         for one in (question(3, child), self.held(child, WM_CLASS))])
+        there = {words(kind)[1].lower() for one, kind in zip(said[::2], said[1::2])
+                 if one and viewable(one)}
+        return any(self.settings.are_on(names) for app, names in LOCKERS.items() if app in there)
 
     def idle(self) -> float | None:
         """For how many seconds nobody has touched a key or the mouse of this display, and None
@@ -470,6 +491,29 @@ class Shell(Bus):
                 # The next look opens a new connection, so an answer that comes late is lost.
                 self.close()
                 return isinstance(error, TimeoutError)
+
+
+class Settings(Bus):
+    """The settings of xfce4-screensaver, asked of `xfconfd` on the session bus."""
+
+    def __init__(self):
+        super().__init__(ANSWER_SECONDS)
+
+    def are_on(self, names: tuple[str, ...]) -> bool:
+        """Whether none of these is switched off. One that nobody has changed is not there. Without
+        an answer all are on: nothing is recorded behind a lock, whatever else fails."""
+        if not names:
+            return True
+        with self.lock:
+            try:
+                if self.socket is None:
+                    self.connect()
+                return NO not in self.ask([
+                    ("org.xfce.Xfconf", "/org/xfce/Xfconf", "org.xfce.Xfconf", "GetProperty",
+                     "xfce4-screensaver", name) for name in names])
+            except OSError:
+                self.close()        # as in `Shell`
+                return True
 
 
 @dataclass(frozen=True)

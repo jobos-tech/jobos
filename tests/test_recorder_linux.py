@@ -27,7 +27,8 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import devices_linux, gnome, gnome_extension, linux, supervisor
+from jobos.client.recorder import (devices_linux, gnome, gnome_extension, linux, shared,
+                                   supervisor)
 from jobos.client.recorder.permissions import Permissions
 
 GIVEN = {"waiting": "answer"}
@@ -545,12 +546,16 @@ class Recording(Desktop):
         self.cfg = settings(self.root)
         Path(self.cfg["root"]).mkdir()
         self.paired = Path(self.cfg["bound_path"])
-        self.holders = []
+        self.holders, self.waiting = [], []
         self.display_answers = True
         popen = subprocess.Popen
-        hold = recorder.helper("linux", "hold", python=self.cfg["python"])
+        hold, locked = (recorder.helper("linux", verb, python=self.cfg["python"])
+                        for verb in ("hold", "locked"))
 
         def launch(command, **options):
+            if list(command) == locked:
+                self.waiting.append(Process(command, **options))
+                return self.waiting[-1]
             if list(command[:len(hold)]) != hold:
                 return popen(command, **options)
             holder = HolderProcess(command, **options)
@@ -644,6 +649,79 @@ class Recording(Desktop):
         self.session("5", LockedHint="yes")
         self.assertEqual(self.tick()["gate"], "locked")
         self.assertTrue(self.stopped())
+
+    def sees_a_lock(self):
+        """The feeder of the X display has seen that a program locks the screen. Returns the program
+        that waits for the end of that."""
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertFalse(self.capture.changed())
+        self.video.feeder.returncode = shared.LOCKED
+        for _ in range(2):
+            self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+        self.assertEqual((self.tick()["gate"], self.stopped()), ("locked", True))
+        self.assertFalse(self.capture.changed())
+        return self.waiting[-1]
+
+    def test_a_lock_that_the_feeder_sees_ends_both_writers_at_once(self):
+        """logind hears of it a second or two later, or never."""
+        waits = self.sees_a_lock()
+        self.assertEqual(waits.options["env"]["DISPLAY"], ":2")
+        for _ in range(3):
+            self.assertEqual((self.tick()["gate"], self.stopped()), ("locked", True))
+        self.assertEqual(self.waiting, [waits])
+        waits.returncode = 0
+        for _ in range(2):
+            self.assertTrue(self.capture.changed(), "the next pass has yet to see the end")
+        self.assertEqual((self.tick()["gate"], self.recording()), ("recording", True))
+        self.assertFalse(self.capture.changed())
+        # A display manager still shows its greeter on another virtual terminal for a moment.
+        self.sees_a_lock().returncode = 0
+        self.session("5", Active="no", State="online")
+        self.assertEqual(self.tick()["gate"], "locked")
+
+    def test_where_the_film_has_ended_by_itself_the_sound_ends_first(self):
+        """An encoder can take a while to close its film. In a pause the film still runs."""
+        def order(enter):
+            """In which order the pass after `enter` ends the writers."""
+            ended = []
+            enter()
+            with mock.patch.object(Writer, "end",
+                                   staticmethod(lambda proc, _feeder: ended.append(proc))):
+                both = {id(self.video.proc): "video", id(self.audio.proc): "audio"}
+                self.tick()
+            return [both[id(proc)] for proc in ended if id(proc) in both]
+        self.tick()
+        self.assertEqual(order(self.capture.pause.touch), ["video", "audio"])
+        self.capture.pause.unlink()
+        self.tick()
+        self.assertEqual(order(lambda: self.session("5", LockedHint="yes")), ["audio", "video"])
+        self.share()
+        self.assertEqual(order(lambda: self.capture.holder.say(closed=True, why="dark")),
+                         ["audio", "video"])
+
+    def test_the_end_of_such_a_lock_is_seen_in_a_pause_as_well(self):
+        """The recorder would make one pass after the other otherwise."""
+        waits = self.sees_a_lock()
+        self.capture.pause.touch()
+        self.assertEqual(self.tick()["gate"], "paused")
+        waits.returncode = 0
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertFalse(self.capture.changed())
+
+    def test_a_program_that_cannot_tell_the_end_brings_no_pass_at_once(self):
+        self.sees_a_lock().returncode = linux.NO_PICTURE
+        self.assertFalse(self.capture.changed())
+        self.assertEqual(self.tick()["gate"], "recording")
+
+    def test_the_program_that_waits_for_the_end_goes_with_the_login_and_with_the_recorder(self):
+        waits = self.sees_a_lock()
+        self.login(sid="6")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertEqual(waits.returncode, -9)
+        waits = self.sees_a_lock()
+        self.capture.close()
+        self.assertEqual(waits.returncode, -9)
+        self.assertFalse(self.capture.changed())
 
     def test_pairing_a_login_and_the_pause_file_each_gate_both_writers(self):
         self.paired.unlink()

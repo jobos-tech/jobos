@@ -178,6 +178,9 @@ REPORT_SECONDS = 10
 """How old the last report of a recorder can be to say what is recorded at this moment. A running
 one writes it in each pass."""
 
+LOCKED_SECONDS = 0.5
+"""How often the program `locked` asks the X display whether the screen is still locked."""
+
 DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
 has just gone dark, before it answers as for any other refusal."""
@@ -670,6 +673,7 @@ class Capture:
         self.check_at = 0       # monotonic time of the next look at the default devices
         self.others = False     # whether the sound server has told of others since the last one
         self.users = calls_linux.Users()    # who uses the sound
+        self.behind = None      # the program that runs until a lock on the X display is over
         self.holder = None      # the process that holds the ScreenCast session
         self._holder_python = None  # the interpreter that runs it, once it has been looked for
         self.socket = None      # where the holder gives out PipeWire connections
@@ -952,6 +956,10 @@ class Capture:
     def close(self) -> list[dict]:
         """End the holder and with it the share. Returns what the holder had said by its end and
         nobody had read, oldest first."""
+        if self.behind:
+            self.behind.kill()
+            self.behind.wait()
+            self.behind = None
         said = []
         if self.holder:
             self.holder.terminate()
@@ -1163,16 +1171,36 @@ class Capture:
 
     def changed(self) -> bool:
         """Whether the next pass is to come at once, which the supervisor asks four times a second
-        between two passes: the computer has slept, the sound server has other devices, or the
-        holder has said something. That is how the opening of the share went, or that the share is
-        over, as behind a lock. A holder that has ended counts as well. Nothing here takes time."""
+        between two passes: the computer has slept, the sound server has other devices, the holder
+        has said something, or the screen of an X display has been locked or is no longer so. What
+        the holder says is how the opening of the share went or that the share is over, as behind a
+        lock, and one that has ended counts as well. Nothing here takes time."""
         self._look_at_the_clocks()
         others = self.hears.changed()
         if others:
             self.others, self.check_at = True, 0
         return bool(self.slept_from) or others and self.audio.alive() or (
+            self.behind.poll() == 0 if self.behind else self._feeder_saw_a_lock()) or (
             self.holder is not None
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
+
+    def _feeder_saw_a_lock(self) -> bool:
+        feeder = self.video.feeder
+        return feeder is not None and feeder.poll() == shared.LOCKED
+
+    def _covered(self) -> bool:
+        """Whether a program has the screen of the X display locked, asked once in every pass. The
+        feeder looks at the windows anyway, and ends with that word. From then on the program
+        `locked` runs until it is over. The recorder waits for no X server itself."""
+        if self.behind and self.behind.poll() is not None:
+            self.behind = None
+        elif self._feeder_saw_a_lock():
+            env = helper_environment(dict(os.environ))
+            self.set_environment(env)
+            self.behind = subprocess.Popen(
+                self._program("locked"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=self.video.logfh, env=env, cwd=NO_ONES, preexec_fn=self.die_with_parent)
+        return bool(self.behind)
 
     def _look_at_the_clocks(self) -> None:
         """Note when the computer fell asleep, where it has slept since the last look. That moment is
@@ -1218,6 +1246,7 @@ class Capture:
         if self.slept_from:
             self._after_a_sleep()
         self._session()
+        covered = self._covered()
         self._closed_by_whom()
         request = _read(self.request).get("id", "")
         if request == self.answered:
@@ -1229,7 +1258,7 @@ class Capture:
             self.gate = "no_session"
         elif self.pause.exists():
             self.gate = "paused"
-        elif self.locked:
+        elif self.locked or covered:
             # A locked screen shows nothing of the person's work. A desktop that ends the share
             # for the lock gets it back from the saved token after the unlock.
             self.gate = "locked"
@@ -1271,8 +1300,11 @@ class Capture:
 
         if self.gate != "recording":
             # A writer with one dead half no longer counts as alive; its other half is stopped
-            # here too.
-            for writer in (self.video, self.audio):
+            # here too. Behind a lock the film has ended by itself, and its encoder can take a while
+            # to close it. The sound does not wait for that.
+            writers = self.video, self.audio
+            for writer in (reversed(writers) if self.gate in ("locked", "share_ended")
+                           else writers):
                 if writer.proc or writer.feeder:
                     writer.stop()
             return ""
@@ -2468,12 +2500,35 @@ def tell_size(wanted) -> int:
     return 0
 
 
+def locked() -> int:
+    """The program `locked`: wait until nothing has the screen of the X display locked any more
+    that `DISPLAY` names. Returns the exit code, which is `NO_PICTURE` where the display does not
+    tell it."""
+    try:
+        display = front_x11.Display()
+        try:
+            while display.locked():
+                time.sleep(LOCKED_SECONDS)
+        finally:
+            display.close()
+    except OSError:
+        return NO_PICTURE
+    # The window of the lock goes a moment before the greeter of a display manager does. The pass
+    # that comes at once would still find the login behind that, and the next one comes five seconds
+    # later. So this waits for logind as well, but no longer than for that next pass.
+    for _ in range(10):
+        if not local_session()[2]:
+            break
+        time.sleep(LOCKED_SECONDS)
+    return 0
+
+
 def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
     """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
     output, each new one, and the last one again once a second; or those of its main screen alone,
     where `main` is `wanted`. In the place of those in which a window can be seen that is left out,
     a plain one is written; `directory` has the list. `form` is one of `FORMS`. Returns the exit
-    code."""
+    code, `shared.LOCKED` once the screen has been locked."""
     try:
         display = front_x11.Display()
         part, there = recorded_part(display, wanted), every_monitor(display)
@@ -2488,6 +2543,12 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             return recorded_part(display, wanted) == part
         except OSError:
             return False        # the X server is gone, and the screen with it
+
+    def is_locked():
+        try:
+            return display.locked()
+        except OSError:
+            return False        # as above, which ends the feeder
     width, height = (side & ~1 for side in part[2:])
     (letters, each, _filters), own = FORMS[form], form == "bgr0"
     out = shared.Dated(sys.stdout.buffer, width, height, letters, float(fps), awake)
@@ -2498,7 +2559,7 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             grab_command(ffmpeg, form, *part[2:], fps, part[:2], copies=own and display.bgr0),
             int(width * height * each), out, same_screen=same_screen, clock=awake, judge=judge,
             plain=front.plain(width, height, bgr0=own), steady=True,
-            until=shared.film_ends(os.environ))
+            until=shared.film_ends(os.environ), locked=is_locked)
     finally:
         judge.close()
         display.close()
@@ -2543,5 +2604,6 @@ def main(module: str, programs: dict, in_order=()) -> int:
 
 if __name__ == "__main__":
     sys.exit(main("jobos.client.recorder.linux",
-                  {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size},
+                  {"hold": run_holder, "feed": feed, "screen": screen, "size": tell_size,
+                   "locked": locked},
                   in_order=("feed",)))
