@@ -271,8 +271,10 @@ def _behind(letters: str, words: list[str]) -> list[str]:
 
 def _publishes(name: str, words: list[str]) -> bool:
     """Whether a program of `PUBLISHES` does. For git its first word says so: `git stash push` stays
-    on this computer."""
-    return PUBLISHES[name] in (_behind("Cc", words)[:1] if name == "git" else words)
+    on this computer. Any other one also does with the option `--push`: `docker buildx build`."""
+    if name == "git":
+        return _behind("Cc", words)[:1] == [PUBLISHES[name]]
+    return PUBLISHES[name] in words or any(word.partition("=")[0] == "--push" for word in words)
 
 
 def _only_reads(name: str, words: list[str]) -> bool:
