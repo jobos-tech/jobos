@@ -151,9 +151,15 @@ counts for nothing. Where a program sees the variable DEVELOPER_DIR, that stands
 its call, as a shell would have it.
 
 As uv does, the stand-in keeps a tool in a directory of the tool's name, `jobos` in
-STAND_IN_TOOLS. A file `damaged` in it stands for an environment that uv removed in part.
-uv upgrades nothing in such a one, installs over it only when it is told to force that, and
-the `jobos` of such a one does not run.
+STAND_IN_TOOLS, with a receipt in it. A file `damaged` in it stands for an environment that uv
+removed in part. uv upgrades nothing in such a one or without the receipt, installs over a
+damaged one only when it is told to force that, and the `jobos` of such a one does not run, as
+none does whose directory is gone.
+
+The commands of the tool are the files of STAND_IN_MADE, which uv puts into STAND_IN_TOOL_BIN.
+One that is there already and that no receipt speaks of is another program's to uv. It says so,
+removes the environment that it has just made, and ends with an error, unless it is told to force
+the install.
 
 STAND_IN_SOURCE_HOLDS is the commit that the source holds when uv fetches it. The file
 `commit` of the tool holds the commit of the JobOS that is installed, which its `jobos`
@@ -195,12 +201,13 @@ if fails and call.startswith(fails):
 tool = os.path.join(os.environ["STAND_IN_TOOLS"], "jobos")
 damaged = os.path.exists(os.path.join(tool, "damaged"))
 installed = os.path.join(tool, "commit")
+receipt = os.path.join(tool, "uv-receipt.toml")
 holds = os.environ.get("STAND_IN_SOURCE_HOLDS", "")
 anew = any(words[at:at + 2] == ["--reinstall-package", "jobos"] for at in range(len(words)))
 
 
 def install():
-    with open(installed, "w", encoding="utf-8") as commit:
+    with open(installed, "w", encoding="utf-8") as commit, open(receipt, "w"):
         commit.write(holds)
 
 
@@ -219,21 +226,28 @@ elif words[:2] == ["tool", "dir"]:
     print(os.environ.get("STAND_IN_NOTICE", "")
           + os.environ["STAND_IN_TOOL_BIN" if "--bin" in words else "STAND_IN_TOOLS"])
 elif words[:2] == ["tool", "upgrade"]:
-    if damaged or not os.path.isdir(tool):
+    if damaged or not os.path.exists(receipt):
         sys.exit("error: Failed to upgrade jobos")
     if anew:
         install()
         print("Modified jobos environment")
     print("Nothing to upgrade")
 elif words[:2] == ["tool", "install"]:
+    import shutil
     if damaged and "--force" not in words:
         sys.exit("error: Invalid environment: missing Python executable")
+    ours = "--force" in words or os.path.exists(receipt)
     if "--force" in words:
-        import shutil
         shutil.rmtree(tool, ignore_errors=True)
     if anew or not os.path.isdir(tool):
         os.makedirs(tool, exist_ok=True)
         install()
+    for made in os.scandir(os.environ["STAND_IN_MADE"]):
+        command = os.path.join(os.environ["STAND_IN_TOOL_BIN"], made.name)
+        if os.path.exists(command) and not ours:
+            shutil.rmtree(tool)
+            sys.exit(f"error: Executable already exists: {made.name} (use `--force` to overwrite)")
+        shutil.copy2(made.path, command)
     print("Installed 1 executable: jobos")
 elif name == "cmd":
     print("a line that is the answer to no question")
@@ -241,8 +255,10 @@ elif name == "uname":
     print(os.environ["STAND_IN_SYSTEM"])
 elif name == "xcode-select":
     print("/Library/Developer/CommandLineTools")
+elif name == "another-jobos":
+    print("jobos 0.0.1 (7f424b4)")
 elif name == "jobos":
-    if damaged:
+    if damaged or not os.path.isdir(tool):
         sys.exit("error: this stand-in is the command of a damaged environment")
     for pair in filter(None, os.environ.get("STAND_IN_ENDS", "").split(";")):
         ends, _, number = pair.partition("=")
@@ -269,8 +285,9 @@ class Stage(unittest.TestCase):
         self.tmp = Path(tmp.name).resolve()
         self.bin = self.tmp / "bin"                 # all that is on the PATH
         self.staged = self.tmp / "staged"           # what uv's installer brings
+        self.made = self.tmp / "made"               # the command that uv makes for JobOS
         self.source = self.tmp / "source"
-        for directory in (self.bin, self.staged, self.source):
+        for directory in (self.bin, self.staged, self.made, self.source):
             directory.mkdir(parents=True)
         self.noted = self.tmp / "calls.txt"
         self.program = self.tmp / "stand_in.py"
@@ -278,7 +295,9 @@ class Stage(unittest.TestCase):
         self.env = {
             "PATH": str(self.bin), "JOBOS_SOURCE": str(self.source),
             "STAND_IN_CALLS": str(self.noted), "STAND_IN_PYTHON": sys.executable,
-            "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged)}
+            "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged),
+            "STAND_IN_MADE": str(self.made)}
+        self.stand_in("jobos", self.made)
         self.live_in("home")
         self.install = INSTALL + str(self.source)
         self.installed = ASKED + [self.install, "jobos --version"]
@@ -293,7 +312,6 @@ class Stage(unittest.TestCase):
         self.noted.unlink(missing_ok=True)          # nothing was asked for this account yet
         self.env.update(HOME=str(self.home), STAND_IN_TOOL_BIN=str(self.tools),
                         STAND_IN_TOOLS=str(self.kept))
-        self.stand_in("jobos", self.tools)
 
     def install_before(self, damaged=False, holds=None):
         """As after an earlier run: uv keeps a JobOS among its tools, of the commit `holds`
@@ -301,6 +319,8 @@ class Stage(unittest.TestCase):
         environment in part only."""
         tool = self.kept / "jobos"
         tool.mkdir(parents=True, exist_ok=True)
+        (tool / "uv-receipt.toml").write_text("", encoding="utf-8")
+        self.stand_in("jobos", self.tools)
         if holds:
             (tool / "commit").write_text(holds, encoding="utf-8")
         if damaged:
@@ -309,6 +329,8 @@ class Stage(unittest.TestCase):
     def forget(self):
         """Take away the JobOS that uv keeps, so that the next run is a first one."""
         shutil.rmtree(self.kept, ignore_errors=True)
+        for command in self.tools.glob("jobos*"):
+            command.unlink()
 
     def stand_in(self, name, directory, noted=None):
         """Put a stand-in for the program `name` into `directory`. Returns its file. Its
@@ -592,7 +614,6 @@ class InstallSh(SecondRun, Stage):
 
     def test_where_the_shell_finds_jobos_its_plain_name_is_given(self):
         self.stand_in("uv", self.bin)
-        self.stand_in("jobos", self.bin)
         code, out, err = self.run_script(STAND_IN_TOOL_BIN=str(self.bin))
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(out.endswith("\n    jobos setup\n"), out)
@@ -928,7 +949,8 @@ class InstallSh(SecondRun, Stage):
         self.stand_in("uv", self.bin)
         empty = self.tmp / "empty"
         empty.mkdir()
-        self.assertStopped(self.run_script(STAND_IN_TOOL_BIN=str(empty)),
+        self.assertStopped(self.run_script(STAND_IN_TOOL_BIN=str(empty),
+                                           STAND_IN_MADE=str(empty)),
                            f"no jobos command in {empty}", self.installed[:3])
 
     def test_it_stops_when_the_installed_jobos_does_not_run(self):
@@ -1116,6 +1138,7 @@ class InstallPs1(SecondRun, Stage):
         icon runs, uv removes the installed JobOS in part and stops, and no `jobos` command is
         left. So the script looks first, changes nothing, and names what a person can do."""
         self.stand_in("uv", self.bin)
+        self.install_before()
         running = self.program_of_the_tool()
         stopped = f"a program of JobOS runs from {self.kept / 'jobos'}, so nothing was changed"
         for source in (None, str(self.source)):
@@ -1138,6 +1161,7 @@ class InstallPs1(SecondRun, Stage):
         self.stand_in("uv", self.bin)
         for place, call in ((self.tools, f'& "{self.jobos}"'), (self.bin, "jobos")):
             with self.subTest(call):
+                self.install_before()
                 self.stand_in("jobos", place)
                 running = {words: self.program_of_the_tool(f"pythonw{number}")
                            for number, words in enumerate(ENDS)}
@@ -1156,6 +1180,45 @@ class InstallPs1(SecondRun, Stage):
                 code, out, err = self.run_script(**told)
                 self.assertEqual(code, 0, err)
                 self.assertTrue(out.endswith(UNKNOWN + NOW.format(call)), out)
+
+    def test_over_a_command_that_is_all_that_is_left_of_jobos_the_install_is_forced(self):
+        """uv leaves `jobos.exe` where that runs while uv works, and removes the rest. It then
+        takes the file for the command of another program and installs nothing over it. A person
+        who runs the install line had JobOS, so what ran before is what it goes on with."""
+        self.stand_in("uv", self.bin)
+        for source in (None, str(self.source)):
+            with self.subTest(source=source):
+                self.install_before()
+                shutil.rmtree(self.kept)
+                code, out, err = self.run_script(JOBOS_SOURCE=source)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls(), HAD + [
+                    f"{INSTALL}--force {source or REPOSITORY}", "jobos --version"])
+                self.assertTrue(out.startswith(
+                    f"Installing JobOS from {source or REPOSITORY}\n"), out)
+                self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{self.last}"),
+                                out)
+
+    def test_a_jobos_that_runs_without_uvs_receipt_is_replaced_whole(self):
+        """uv leaves one where it was forced and could not write the command. Installed over
+        without a word of force, it would be removed."""
+        self.stand_in("uv", self.bin)
+        self.install_before(holds=COMMIT)
+        (self.kept / "jobos" / "uv-receipt.toml").unlink()
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.calls(), HAD + [UPGRADE, f"{INSTALL}--force {REPOSITORY}",
+                                              "jobos --version"])
+        self.assertTrue(out.endswith(f"{SAME}{BESIDE}{self.last}"), out)
+
+    def test_the_command_of_another_jobos_is_left_to_it(self):
+        """Two that uv keeps in two directories have one directory for their commands, unless
+        a person names another. The one that is there runs, and uv refuses to replace it."""
+        self.stand_in("uv", self.bin)
+        self.stand_in("jobos", self.tools, noted="another-jobos")
+        done = self.run_script(JOBOS_SOURCE=None)
+        self.assertStopped(done, f"uv could not install JobOS from {REPOSITORY}",
+                           ASKED + ["another-jobos --version", INSTALL + REPOSITORY])
 
     def test_a_person_with_any_name_gets_to_the_end_of_a_first_run(self):
         """uv names its directories in UTF-8, and PowerShell reads what a program writes by the
@@ -1191,6 +1254,7 @@ class InstallPs1(SecondRun, Stage):
         wrongly, uv replaced JobOS under the recorder and the server that ran."""
         self.stand_in("uv", self.bin)
         self.live_in(NAMES[0])
+        self.install_before()
         self.program_of_the_tool()
         _, said, err = self.run_on_a_console_of_437(JOBOS_SOURCE=None)
         self.assertIn("jobos: a program of JobOS runs from ", err)
@@ -1280,7 +1344,6 @@ class InstallPs1(SecondRun, Stage):
 
     def test_where_powershell_finds_jobos_its_plain_name_is_given(self):
         self.stand_in("uv", self.bin)
-        self.stand_in("jobos", self.bin)
         code, out, err = self.run_script(STAND_IN_TOOL_BIN=str(self.bin))
         self.assertEqual(code, 0, err)
         self.assertTrue(out.endswith("\n    jobos setup\n"), out)
@@ -1446,7 +1509,8 @@ class InstallPs1(SecondRun, Stage):
         self.stand_in("uv", self.bin)
         empty = self.tmp / "empty"
         empty.mkdir()
-        self.assertStopped(self.run_script(STAND_IN_TOOL_BIN=str(empty)),
+        self.assertStopped(self.run_script(STAND_IN_TOOL_BIN=str(empty),
+                                           STAND_IN_MADE=str(empty)),
                            f"no jobos command in {empty}", self.installed[:3])
 
     def test_it_stops_when_the_installed_jobos_does_not_run(self):

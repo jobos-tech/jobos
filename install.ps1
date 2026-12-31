@@ -129,11 +129,11 @@
             Write-Host "         $call server autostart on`n         $call client autostart on`n"
             throw "a program of JobOS runs from $tool, so nothing was changed"
         }
-        $before = if ($had) { Read-Version $bin }
+        $before = Read-Version $bin
+        $left = -not $before -and (Find-Program "jobos" @($bin))
 
-        # Every commit of JobOS carries one version of the package. Where the source is an
-        # archive at an address, uv fetches the newer archive, takes the installed JobOS for
-        # it and leaves the older code in place. So uv is told to install the package of
+        # Every commit of JobOS carries one version of the package, and uv takes the installed
+        # JobOS for a newer archive of that version. So uv is told to install the package of
         # JobOS itself anew, and no other package, wherever it upgrades or installs JobOS.
         $upgraded = $false
         if ($had -and -not $env:JOBOS_SOURCE) {
@@ -147,11 +147,13 @@
             Write-Host "Installing JobOS from $from"
         }
         if (-not $upgraded) {
-            # uv does not install over an environment that is damaged, as one is that it could
-            # remove in part only. So a JobOS that is installed and does not run is replaced
-            # whole. One that runs is not: were the source not to build, nothing would be left.
+            # uv does not install over a damaged environment. A command for which it has no
+            # receipt it takes for another program's, and removes what it has just made. So a
+            # JobOS that does not run, has no receipt or has left its command alone is replaced
+            # whole. Any other is not: were the source not to build, nothing would be left.
+            $whole = (Test-Path -LiteralPath "$tool/uv-receipt.toml") -and (Read-Version $bin)
             $force = @()
-            if ($had -and -not (Read-Version $bin)) { $force = @("--force") }
+            if ($left -or ($had -and -not $whole)) { $force = @("--force") }
             & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }
@@ -168,13 +170,12 @@
         elseif (-not $before -or $version -ceq $before) { Write-Host "Installed: $version" }
         else { Write-Host ("Installed: JobOS {0}, in the place of {1}." -f
             ($version, $before -creplace "^jobos ")) }
-        if ($had -and -not $upgraded) {
+        if (($had -or $left) -and -not $upgraded) {
             Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
             Write-Host "installed again."
         }
         $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
-        if ($had) {
-            # What runs on this computer, and from which JobOS, is the command's to find out.
+        if ($had -or $left) {
             Write-Host "Now run this. It starts again what still runs from an older JobOS, and"
             Write-Host "names what does not run, with the line that starts it:`n"
             Write-Host "    $call update --finish"
@@ -183,8 +184,7 @@
         Write-Host "Set this computer up with:`n"
         if ($call -eq "jobos") { Write-Host "    jobos setup"; return }
         Write-Host "    $call setup`n"
-        # `uv tool update-shell` helps a PowerShell that finds uv by its name. One that does
-        # not, as the one that uv's installer has just run in, cannot run that command either.
+        # A PowerShell that uv's installer has just run in does not find uv by its name either.
         if (Find-Program "uv") {
             Write-Host 'PowerShell does not find the jobos command by its name yet.'
             Write-Host '`uv tool update-shell` puts it on the PATH of terminals opened afterward.'
