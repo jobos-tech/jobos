@@ -379,6 +379,13 @@ class Capture:
         again."""
         return False
 
+    def is_locked(self) -> bool:
+        """Whether the screen has been locked by now. Asked twice a second while a pass that records
+        waits for a program to begin or to close its file, which can take seconds on a busy
+        computer (`supervisor.Lookout`). At a yes the sound ends at once, and nothing is recorded
+        until the next pass, so whatever else brings that one (`changed`) is no reason for a yes."""
+        return False
+
     def signal(self, desktop_signal) -> str:
         """Decide the gate, once per pass of the supervisor. While the recorder waits for its ring,
         which can be on a volume that is not attached, the module is not asked.

@@ -1073,6 +1073,10 @@ class Gate(WithCapture):
                          ("", "no_session", [False, False]))
         self.assertEqual(self.capture.report([])["session_type"], "none")
 
+    def test_a_module_that_says_nothing_of_it_has_seen_neither_a_change_nor_a_lock(self):
+        """A yes to the second would end the sound at each change of files that takes a moment."""
+        self.assertEqual((self.capture.changed(), self.capture.is_locked()), (False, False))
+
     def test_what_the_system_still_lacks_is_the_gate(self):
         self.capture.needs = "consent_needed"
         self.assertEqual((self.look(), self.capture.gate), ("", "consent_needed"))

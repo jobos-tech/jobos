@@ -50,6 +50,7 @@ import sys
 import threading
 import time
 import traceback
+import weakref
 from pathlib import Path
 from typing import Callable
 
@@ -890,6 +891,38 @@ def ask_for_the_film(state: str | os.PathLike, at: float, who: str) -> None:
         files.write_json(film_request(state), {"id": secrets.token_hex(8), "at": at, "for": who})
 
 
+LOOK_OUT_SECONDS = 0.5
+"""How often a pass that waits for a program asks whether the screen has been locked."""
+
+
+class Lookout:
+    """Sees a lock of the screen while a pass of the recorder waits for a program: for an encoder to
+    close its file, or for one to begin it. That takes seconds on a busy computer, and what is said
+    in front of a locked one is not to be in the sound. So the pass goes on asking the capture
+    module (`Capture.is_locked`), and at a yes the programs of the sound are told to end. No other
+    feeder of it is started in that pass (`Writer.stopped`), and the next pass comes at once.
+
+    The film needs none of it: its feeder looks for the lock itself (`shared.feed_screen`)."""
+
+    def __init__(self, ask: Callable[[], bool] = lambda: False,
+                 end: Callable[[], None] = lambda: None) -> None:
+        self.ask, self.end = ask, end
+        self.on = self.locked = False
+        self.next_at = 0.0
+
+    def begin(self, on: bool) -> None:
+        """Forget what was seen, and look from now on where something is recorded (`on`)."""
+        self.on, self.locked = on, False
+
+    def look(self) -> None:
+        """Called again and again by whoever waits."""
+        if self.on and not self.locked and time.monotonic() >= self.next_at:
+            self.next_at = time.monotonic() + LOOK_OUT_SECONDS
+            if self.ask():
+                self.locked = True
+                self.end()
+
+
 class Writer:
     """One track's writer: an ffmpeg process, and its feeder where it has one.
 
@@ -906,6 +939,7 @@ class Writer:
         self.proc: subprocess.Popen | None = None
         self.feeder: subprocess.Popen | None = None
         self.capture = None
+        self.lookout = Lookout()
         self.started_at = 0.0
         self.last_growth_at = 0.0
         self.last_seen_bytes = -1
@@ -1201,10 +1235,34 @@ class Writer:
         for writer in (self, *others):
             ahead, writer.ahead = writer.ahead, None
             programs += writer.proc, writer.feeder, *(ahead or ())
-        self._stop_pair(*programs)
+        self._end(*programs)
+
+    def tell_to_end(self) -> None:
+        """Tell the programs of this writer to end, and wait for none."""
+        self._tell((self.proc,), (self.feeder,))
+
+    told: weakref.WeakSet = weakref.WeakSet()
+    """The programs that were told to end. ffmpeg takes a second interrupt for the order to break
+    off, and its file would lack its end."""
+
+    @classmethod
+    def _tell(cls, encoders, feeders) -> None:
+        """Tell these programs to end, each in its own way (`_stop_pair`) and once."""
+        for process in feeders if WINDOWS else (*encoders, *feeders):
+            if process is None or process in cls.told or process.poll() is not None:
+                continue
+            cls.told.add(process)
+            try:
+                process.send_signal(signal.SIGINT if process in encoders else signal.SIGTERM)
+            except OSError:
+                pass
+
+    def _end(self, *programs) -> None:
+        """End these programs (`_stop_pair`), and look out for a lock of the screen meanwhile."""
+        self._stop_pair(*programs, meanwhile=self.lookout.look)
 
     @staticmethod
-    def _stop_pair(*programs) -> None:
+    def _stop_pair(*programs, meanwhile: Callable[[], None] = lambda: None) -> None:
         """End an encoder and its feeder so that the file is closed properly. More such pairs can
         follow, as those of the next file and of the other writer, and end in the same time.
 
@@ -1220,16 +1278,10 @@ class Writer:
         the encoders. No program runs then, and the wall clock goes on: on waking the five
         seconds would be over, and the encoder killed before it had written the trailer.
         Whether another clock goes on as well differs from system to system. A wait in which
-        the computer slept counts as one wait on each.
+        the computer slept counts as one wait on each. `meanwhile` is called after each of them.
         """
         encoders, feeders = programs[::2], programs[1::2]
-        for process in feeders if WINDOWS else (*encoders, *feeders):
-            if process is None or process.poll() is not None:
-                continue
-            try:
-                process.send_signal(signal.SIGINT if process in encoders else signal.SIGTERM)
-            except OSError:
-                pass
+        Writer._tell(encoders, feeders)
         waits = round(STOP_SECONDS / STOP_LOOK)
         for process in (*encoders, *feeders):
             if process is None:
@@ -1237,6 +1289,7 @@ class Writer:
             while process.poll() is None and waits > 0:
                 time.sleep(STOP_LOOK)
                 waits -= 1
+                meanwhile()
             if process.poll() is None:
                 try:
                     process.kill()
@@ -1311,9 +1364,10 @@ class Writer:
         return True
 
     def stopped(self) -> bool:
-        """Whether the person has paused recording by now. Without a capture module a pause ends no
-        writer (`Ring.run`), so it keeps none from starting either."""
-        return bool(self.capture) and person_paused(self.cfg)
+        """Whether the person has paused recording by now, or this pass has seen a lock of the
+        screen while it waited (`Lookout`). Without a capture module a pause ends no writer
+        (`Ring.run`), so it keeps none from starting either."""
+        return bool(self.capture) and (self.lookout.locked or person_paused(self.cfg))
 
     def output_bytes(self, listing: Listing | None = None) -> int:
         """The size of this track's two newest segments together, or -1 when it has none.
@@ -1400,6 +1454,7 @@ class Writer:
             if not os.path.exists(self.target()):
                 return
             time.sleep(0.05)
+            self.lookout.look()
 
     def await_file(self) -> None:
         """Wait until the encoder that was started last has begun its file, for `BEGINS_SECONDS`
@@ -1408,6 +1463,7 @@ class Writer:
             if self.begun() or not self.alive():
                 return
             time.sleep(0.05)
+            self.lookout.look()
 
     # -- supervision -----------------------------------------------------------------------
 
@@ -1441,7 +1497,7 @@ class Writer:
             # Two encoders that read one pipe would each get a part of what comes, so this one ends
             # first. What the feeder delivers meanwhile waits in the pipe. Where the feeder has
             # ended by then, this writer is over, which `tick` finds.
-            self._stop_pair(proc, None)
+            self._end(proc, None)
             if feeder.poll() is None:
                 self.start(feeder)
                 self.restarts -= 1      # a new file is not a restart
@@ -1449,7 +1505,10 @@ class Writer:
         overlap = self.may_overlap(listing)
         until = self._may_go_on_until(listing) if overlap else 0.0
         if not overlap:
-            self._stop_pair(proc, feeder)
+            self._end(proc, feeder)
+            if self.stopped():      # that wait can have seen a lock
+                self._heard_of_its_end(feeder)
+                return
         since = self.started_at, self.segment_started_at
         self.start()
         self.restarts -= 1
@@ -1465,7 +1524,7 @@ class Writer:
                     log(self.logfh, f"{self.name}: the next file has no picture yet; this one goes "
                                     f"on for up to {round(until - now())} s")
                 return
-            self._stop_pair(proc, feeder)
+            self._end(proc, feeder)
         self._heard_of_its_end(feeder)
 
     def _may_go_on_until(self, listing: Listing | None) -> float:
@@ -1517,7 +1576,7 @@ class Writer:
         if self.goes_over():
             proc, feeder = self.proc, self.feeder
             self._take_the_next()
-            self._stop_pair(proc, feeder)
+            self._end(proc, feeder)
             self._heard_of_its_end(feeder)
             # The wait is over, so another cut has one of its own. One that was asked for meanwhile
             # is done: the film that was to be closed is closed.
@@ -1542,7 +1601,7 @@ class Writer:
     def _give_up_the_next(self) -> None:
         ahead, self.ahead = self.ahead, None
         if ahead:
-            self._stop_pair(*ahead)
+            self._end(*ahead)
 
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.
@@ -1575,6 +1634,8 @@ class Writer:
                 return self._state("waiting")
         if self.roll_due(listing):
             self._next_file(listing)
+            if self.stopped():
+                return self._state("waiting")
         self.silent_since = self.silent_since or t      # until its file is seen to grow
         if not self.alive():
             if self.proc is not None:
@@ -1698,8 +1759,10 @@ class Ring:
             self.logfh.close()
             self.lock.close()
             raise
+        self.lookout = Lookout(lambda: getattr(self.capture, "is_locked", lambda: False)(),
+                               self.writers[1].tell_to_end)
         for writer in self.writers:
-            writer.capture = self.capture
+            writer.capture, writer.lookout = self.capture, self.lookout
         # The kind of source is for the module to say, whatever the settings file holds. Like
         # the sentences in the status it is the class's, whose form was checked (`modules`).
         cfg["profile"] = getattr(type(self.capture), "profile", PROFILE)
@@ -2309,8 +2372,8 @@ class Ring:
         awaited = [writer for writer, named in known if named is not None
                    and named < max((name for _encoder, name in writer.encoders), default="")]
         for waited in range(int(seconds * 4)):
-            if (self.stop_flag or waited and (film.goes_over()
-                                              or any(writer.begun() for writer in awaited))
+            if (self.stop_flag or self.lookout.locked
+                    or waited and (film.goes_over() or any(writer.begun() for writer in awaited))
                     or changed() or self.look()):
                 return
             time.sleep(0.25)
@@ -2330,6 +2393,7 @@ class Ring:
                         f"segment={self.cfg['segment_seconds']}s limit={self.cfg['max_bytes']}")
         try:
             while not self.stop_flag:
+                self.lookout.begin(False)
                 self.follow()
                 self.note()
                 self.let_go_of_the_pause()
@@ -2353,6 +2417,7 @@ class Ring:
                     self.listen(listing)
                 else:
                     self.calls.stop()
+                self.lookout.begin(bool(sig))
                 per = self.turns(sig, listing)
                 if sig and self.capture and self.stopped_since():
                     # What a writer has started in its turn ends in this pass as well.

@@ -657,10 +657,11 @@ class Recording(Desktop):
         """The feeder of the X display has seen that a program locks the screen. Returns the program
         that waits for the end of that."""
         self.assertEqual(self.tick()["gate"], "recording")
-        self.assertFalse(self.capture.changed())
+        self.assertFalse(self.capture.changed() or self.capture.is_locked())
         self.video.feeder.returncode = shared.LOCKED
         for _ in range(2):
             self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+            self.assertTrue(self.capture.is_locked())
         self.assertEqual((self.tick()["gate"], self.stopped()), ("locked", True))
         self.assertFalse(self.capture.changed())
         return self.waiting[-1]
@@ -1225,6 +1226,27 @@ class Recording(Desktop):
         self.assertEqual(self.tick()["gate"], "share_ended")
         self.assertTrue(self.stopped())
         self.assertFalse(self.capture.changed())
+
+    def test_what_else_brings_the_next_pass_is_no_lock(self):
+        """A pass that waits for a program ends the sound at a lock, and it is in no file until the
+        next one. For other devices and headphones that would be a loss: their pass begins the new
+        file of the sound before it ends the present one."""
+        holder = self.share()
+
+        def said():
+            return self.capture.changed(), self.capture.is_locked()
+        self.assertEqual(said(), (False, False))
+        with mock.patch.object(self.capture.hears, "changed", return_value=True):
+            self.assertEqual(said(), (True, False))
+        with mock.patch.object(self.capture, "_headset_turns", return_value=True):
+            self.assertEqual(said(), (True, False))
+        with mock.patch.object(self.capture, "slept_from", 1.0):
+            self.assertEqual(said(), (True, False))
+        holder.say(screens=2)
+        self.assertEqual(said(), (True, False))
+        # The holder ends once the share is over.
+        holder.returncode = 0
+        self.assertEqual(said(), (True, True))
 
     def test_a_share_whose_holder_has_ended_is_over(self):
         holder = self.share()

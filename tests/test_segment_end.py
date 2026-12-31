@@ -289,7 +289,7 @@ class WhatTheRecorderSays(Recording):
         said = []
 
         @staticmethod
-        def hangs(*_programs):
+        def hangs(*_programs, **_more):
             """`_stop_pair` with a program that no signal ends."""
 
         def look():
@@ -418,7 +418,7 @@ class ASoundThatFfmpegCuts(Recording):
         said = []
 
         @staticmethod
-        def hangs(*_programs):
+        def hangs(*_programs, **_more):
             """`_stop_pair` with a program that no signal ends."""
 
         def new_programs():

@@ -1225,6 +1225,13 @@ class Capture:
             self.holder is not None
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
 
+    def is_locked(self) -> bool:
+        """Whether the feeder has seen that the X display is locked, or the holder has ended, as it
+        does once the share is over behind a lock. A word of the holder and other devices for the
+        sound are no lock: until the pass is over the sound would be in no file."""
+        return self._feeder_saw_a_lock() or (
+            self.holder is not None and self.holder.poll() is not None)
+
     def _feeder_saw_a_lock(self) -> bool:
         feeder = self.video.feeder
         return feeder is not None and feeder.poll() == shared.LOCKED

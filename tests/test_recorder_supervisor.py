@@ -1433,8 +1433,8 @@ class CaptureSeam(Case):
         start, end = audio.start, audio._stop_pair
         self.enterContext(mock.patch.object(audio, "start", lambda *feeder: (
             done.append("start"), start(*feeder))))
-        self.enterContext(mock.patch.object(audio, "_stop_pair", lambda *pair: (
-            done.append("end"), end(*pair))))
+        self.enterContext(mock.patch.object(audio, "_stop_pair", lambda *pair, **more: (
+            done.append("end"), end(*pair, **more))))
         return audio, clock, done
 
     def test_new_programs_that_are_asked_for_begin_before_the_old_ones_end(self):

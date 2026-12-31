@@ -492,7 +492,10 @@ class Capture(shared.Capture):
     def changed(self):
         """The screen has been locked while something is recorded. What is said in front of a locked
         computer is not to be in the sound, and one call within the process tells it."""
-        return self.gate == "recording" and self.login()[1]
+        return self.gate == "recording" and self.is_locked()
+
+    def is_locked(self):
+        return self.login()[1]
 
     def ask(self) -> None:
         """Learn what macOS allows the application, from a new process of it. A process that

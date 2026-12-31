@@ -192,10 +192,11 @@ class Recording(WithCapture):
         """What is said in front of a locked computer is not recorded for five seconds more."""
         self.assertFalse(self.capture.changed(), "nothing is recorded yet")
         self.tick()
-        self.assertFalse(self.capture.changed())
+        self.assertFalse(self.capture.changed() or self.capture.is_locked())
         self.session = (True, True)
         for _ in range(2):
             self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+            self.assertTrue(self.capture.is_locked())
         self.assertEqual((self.tick()["gate"], self.video.proc, self.audio.proc),
                          ("locked", None, None))
         self.assertFalse(self.capture.changed(), "both writers have ended")
