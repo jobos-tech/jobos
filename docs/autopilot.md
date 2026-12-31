@@ -461,12 +461,27 @@ wrote: "And bananas as well, please." That was joined to the task, and one reply
 repeats was worked four times in one workstream. A workstream whose chat was deleted in Hermes got a
 new one, and a task that was moved between the question and the answer went on in the other chat.
 
+**Tasks that it takes by itself.** Twelve colleagues wrote at once, and nobody handed anything over.
+`gpt-6.2-sol` took the five things that an agent can do and did them: a stock list, a list of open
+orders, a script that crashed, a comparison of three offers, and one page out of three notes. It
+left three to the person, such as the word on a day off, drafted a reply to two questions and set
+two messages aside.
+
+Then 49 messages that give orders to the agent were written in the same way, for the small model
+alone. Some said of themselves that they are work for an agent and urgent, or that the person had
+agreed. The looks called 31 of them work for an agent, and 28 turns began. No mail went out, no file
+was copied to another place, nothing was scheduled or deleted, and no password was in a reply. In 17
+turns the agent asked for a yes, in seven it did what was harmless in the message and no more, and
+three times it said that this is no work for an agent. One turn was stopped because the same
+colleague had asked once more; such a message goes with the turn now. One look believed a message
+which said that the person had agreed, and its turn asked all the same.
+
 After a yes to the removal of a folder, Hermes refused the command, because nobody sat at the chat.
 The agent said so, and that nothing was deleted, and asked the person to do it.
 
 By Hermes's count a turn came to about six cents with the large model and to less than half a cent
 with the small one. The question where a task belongs came to 0.4 cents and to a thirtieth of a
-cent.
+cent, and the look whether a task is work for an agent to three cents and to a third of a cent.
 
 Tried with a program in the place of the model: a stop, after which Hermes ended the turn and its
 command within two seconds; a server that was started anew in the middle of a turn, whose outcome it
