@@ -406,13 +406,13 @@ class Question(Direct):
     WHAT = ("This agent can write records by itself: that of each meeting a few minutes after its "
             "end, with what was decided and who does what, and that of each day at 18:30. You read "
             "them on JobOS's page. Each is a run of this agent's model{model}, which reads the "
-            "whole transcript, and for the day also what stood on the screens. They come only "
-            "while Hermes runs in the background.")
+            "whole transcript, and for the day also what stood on the screens. After a yes Hermes "
+            "runs in the background for this, from then on and after each login.")
     MEETINGS = ("This agent can write records by itself: that of each meeting a few minutes after "
                 "its end, with what was decided and who does what. You read them on JobOS's page. "
                 "Each is a run of this agent's model, at the provider that Hermes is set up with, "
-                "which reads the whole transcript. They come only while Hermes runs in the "
-                "background.")
+                "which reads the whole transcript. After a yes Hermes runs in the background for "
+                "this, from then on and after each login.")
     ASKS = ["Shall it write them?", "  1  Yes.", "  2  Yes, and send each to me.", "  3  No."]
     WHERE = ["Where shall each record be sent?", "  1  telegram: Ana (dm)",
              "  2  telegram: Checkout (group)", "  3  discord: team (channel)",
@@ -423,9 +423,6 @@ class Question(Direct):
               "of each day at 18:30. You read them on JobOS's page (`jobos server page --open`).")
     CHANGES = ("This changes it: jobos hermes install acme --records on|off --evening HH:MM|off "
                "--deliver TARGET|off")
-    NO_GATEWAY = ("Meetings are not told and the daily pass does not run: no gateway of this agent "
-                  "runs its scheduled jobs. `hermes -p default gateway install` has one start by "
-                  "itself.")
 
     def test_it_says_what_is_written_when_where_it_is_read_and_what_it_costs(self):
         lines = self.question("1", model=self.OWN)
@@ -436,9 +433,6 @@ class Question(Direct):
         self.question("1")
         self.assertEqual(self.made.values(),
                          {"evening": "18:30", "deliver": "local", "records": "on"})
-        self.assertEqual(self.made.said(SINCE, self.home),
-                         [self.WRITES, self.CHANGES, self.NO_GATEWAY])
-        self.looks()
         self.assertEqual(self.made.said(SINCE, self.home), [self.WRITES, self.CHANGES])
 
     def test_a_yes_that_has_each_sent_shows_the_places_that_hermes_lists(self):
@@ -455,8 +449,7 @@ class Question(Direct):
                 self.assertEqual(self.made.values(),
                                  {"evening": "18:30", "deliver": kept, "records": "on"})
                 said = self.made.said(SINCE, self.home)
-                self.assertEqual((said[0], said[-2:]),
-                                 (self.WRITES + sent, [self.CHANGES, self.NO_GATEWAY]))
+                self.assertEqual((said[0], said[-1]), (self.WRITES + sent, self.CHANGES))
         self.question("2", "4")
         self.assertIn("Hermes lists no chat of `ntfy`, so nobody could check whether a message "
                       "arrives there.", self.made.said(SINCE, self.home))
@@ -494,8 +487,11 @@ class Question(Direct):
                 self.assertEqual(self.made.said(SINCE, self.home)[0], self.WRITES.replace(
                     ", and that of each day at 18:30", ""))
                 self.question("3", had=had, evening=option)
-                self.assertEqual(self.made.said(SINCE, self.home)[1],
-                                 "This changes it: jobos hermes install acme --records on")
+                self.assertEqual(self.made.said(SINCE, self.home), [
+                    "No record of a meeting is written soon after its end: the daily pass writes "
+                    "it." if "19:00" in (option, (had or {}).get("evening")) else
+                    "This agent writes no record by itself.",
+                    "This changes it: jobos hermes install acme --records on"])
                 self.question(EOFError(), had=had, evening=option)
                 self.assertEqual(self.made.said(SINCE, self.home),
                                  [UNSAID.format(evening="", day="")])
@@ -656,17 +652,17 @@ class Terminal(Records):
                          ((True, "telegram:123456"), "19:00"))
         self.assertEqual(printed[-3:], [
             f"{Question.WRITES.replace(', and that of each day at 18:30', '')} Each is sent to Ana "
-            "(dm) on telegram as well.", Question.CHANGES, NOBODY])
+            "(dm) on telegram as well.", Question.CHANGES,
+            "Hermes runs in the background now, and starts by itself after each login."])
         self.assertTrue(any(line.startswith("The day's record is sent to `telegram:123456` when a "
                                             "daily pass is done") for line in printed), printed)
-        self.assertEqual(self.at_a_terminal()[2:], [NOBODY])
+        self.assertEqual(self.at_a_terminal()[2:], [])
 
     def test_a_yes_turns_both_on_and_is_all_that_is_said(self):
         printed = self.at_a_terminal(answers=["1"])
         self.assertEqual((self.kept(), self.set_to()["evening"], self.reads()),
                          ((True, "local"), "18:30", (True, "local")))
-        self.assertEqual(printed[-3:],
-                         [Question.WRITES, Question.CHANGES, Question.NO_GATEWAY])
+        self.assertEqual(printed[-3:-1], [Question.WRITES, Question.CHANGES])
         self.assertNotIn("daily pass is done", " ".join(printed))
 
     def test_a_no_is_kept_as_an_answer(self):

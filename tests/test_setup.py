@@ -55,6 +55,7 @@ HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names the
 which has no plugin and no settings."""
 import os
 import sys
+import time
 from pathlib import Path
 
 root = Path(os.environ["STAND_IN_HERMES"])
@@ -64,6 +65,9 @@ if sys.argv[1:] == ["config", "path"]:
     print(root / "config.yaml")
 elif sys.argv[1:3] == ["config", "get"]:
     sys.exit(f"Config key not set: {sys.argv[3]}")
+elif sys.argv[3:5] == ["gateway", "install"]:       # and it looks at the scheduled jobs at once
+    (root / "cron").mkdir(exist_ok=True)
+    (root / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
 '''
 
 

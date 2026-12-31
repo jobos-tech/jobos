@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -143,6 +144,10 @@ def model(asked: hermes.Hermes) -> str:
     return ", ".join(plain(name) for name in named if name and isinstance(name, str))
 
 
+STARTS_WITHIN = 30.0
+"""How many seconds the gateway has, once Hermes's command has ended, until it looks at the
+scheduled jobs of its agents."""
+
 NONE = "No record of a meeting is written soon after its end"
 
 
@@ -187,17 +192,19 @@ class Meetings:
     person types it for this agent, `profile` the agent's name in Hermes, and `records`, `deliver`
     and `evening` are what the three options were given, None where one was not. A place
     turns the records on where nobody has said anything about them, but not one that was named
-    beside the option for the replies of the agent: then `is_for_them` is false.
+    beside the option for the replies of the agent: then `is_for_them` is false. `runs` is whether
+    Hermes runs in the background for this agent already (`hermes.runs_in_background`).
 
     Raises `HermesFailed` where Hermes does not say what is set."""
 
     def __init__(self, asked: hermes.Hermes, again: str, profile: str | None,
                  records: str | None, deliver: str | None, is_for_them: bool = True,
-                 evening: str | None = None):
+                 evening: str | None = None, runs: bool = False):
         self.asked, self.again, self.profile = asked, again, profile
         self.records, self.deliver, self.is_for_them = records, deliver, is_for_them
-        self.evening = evening
+        self.evening, self.runs = evening, runs
         self.day: str | None = None     # when the daily pass comes that a yes sets
+        self.started = ""               # what came of Hermes's start in the background
         self.listed: dict[str, list[dict]] | None = None    # the chats, once they were asked for
         self.was_asked = False      # whether the person has answered the question
         had = asked.setting(f"{hermes.ENTRY}.settings")
@@ -299,8 +306,11 @@ class Meetings:
             + (f" ({whose})" if whose else ", at the provider that Hermes is set up with")
             + ", which reads the whole transcript"
             + (", and for the day also what stood on the screens" if day else "")
-            + ". They come only while Hermes runs in the background.\n"
-              "Shall it write them?")
+            + (". They come only while Hermes runs in the background, as it does now.\n"
+               if self.runs else
+               ". After a yes Hermes runs in the background for this, from then on and after each "
+               "login.\n")
+            + "Shall it write them?")
 
     def _chosen(self, terminal: Terminal, places: list[tuple[str, str, str]], stands: str) -> str:
         """The delivery that the person chooses from what Hermes lists. Empty for nobody."""
@@ -336,6 +346,40 @@ class Meetings:
         """What the setting `deliver` or `records` holds once everything is written."""
         return self.values().get(key, self.had.get(key))
 
+    def start(self, command: list[str], home: Path, system: str = sys.platform) -> None:
+        """After a yes, have Hermes run in the background where it does not yet. Its own command
+        does it, in this terminal, and the two options answer what that would ask. `command` is how
+        the program is called, and `home` the agent's.
+
+        The command can end well without anything having started, as in a container, where it only
+        says what to do. So it is looked for what a gateway does as soon as it has started. A
+        gateway that was started for a chat goes on, and the one that is installed waits for its
+        end."""
+        if not self.was_asked or self.records != "on" or self.runs:
+            return
+        install = by_hand("default", "gateway install")
+        print(f"Hermes starts in the background now, by its own command `{install}`:")
+        if system == "win32":
+            print("If it asks whether to open the UAC prompt, press Enter: that is a no, and "
+                  "Hermes needs no administrator for this.")
+        print(flush=True)
+        status = hermes.in_terminal([*command, "-p", "default", "gateway", "install",
+                                     "--start-now", "--start-on-login"])
+        print()
+        until = time.monotonic() + STARTS_WITHIN
+        while status == 0 and not following.has_scheduler(home) and time.monotonic() < until:
+            time.sleep(0.5)
+        if status != 0:
+            self.started = ("Hermes does not run in the background: its command did not end well, "
+                            "and what it said last stands above. What you chose stays, and the "
+                            f"records come once it runs. This tries it again: {install}")
+        elif following.has_scheduler(home):
+            self.started = ("Hermes runs in the background now, and starts by itself after each "
+                            "login.")
+        else:
+            self.started = ("Hermes does not run in the background yet, and the records come once "
+                            f"it does. This starts it: {by_hand('default', 'gateway start')}")
+
     def said(self, since: str, home: Path, replies: bool = False) -> list[str]:
         """What there is to say of the records once everything is written, as lines. `since` says
         from when on a gateway goes by it, and `replies` whether the agent drafts replies too. Of
@@ -343,7 +387,7 @@ class Meetings:
         deliver = self.now("deliver")
         to, ends = following.place(deliver), NONE
         if self.was_asked:
-            return self._answered(to, home, replies)
+            return self._answered(to)
         if not following.is_on(self.now("records")):
             if self.records is not None:
                 return [f"{ends}, {since}. `{self.again} --records on --deliver TARGET` has each "
@@ -370,23 +414,21 @@ class Meetings:
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")
         return lines
 
-    def _answered(self, to: str, home: Path, replies: bool) -> list[str]:
+    def _answered(self, to: str) -> list[str]:
         """What the agent does after the answer to the question, and the one command that changes
         it."""
         if self.records != "on":
-            return ["This agent writes no record by itself.",
-                    f"This changes it: {self._turns_on()}"]
+            by_day = self.had.get("evening") if self.evening is None else self.evening
+            return ["This agent writes no record by itself." if by_day in (None, "", "off") else
+                    f"{NONE}: the daily pass writes it.", f"This changes it: {self._turns_on()}"]
         day = f", and that of each day at {self.day}" if self.day else ""
         sent = "" if to.lower() == hermes.SENDS_NONE else (
             f" Each is sent to {described(to, self.listed)} as well.")
-        lines = [f"This agent writes the record of each meeting a few minutes after its end{day}. "
-                 f"You read them on JobOS's page (`jobos server page --open`).{sent}",
-                 *unchecked(to, self.listed),
-                 f"This changes it: {self.again} --records on|off --evening HH:MM|off --deliver "
-                 "TARGET|off"]
-        if not following.has_scheduler(home):
-            lines.append(no_gateway(True, bool(self.day), replies))
-        return lines
+        return [f"This agent writes the record of each meeting a few minutes after its end{day}. "
+                f"You read them on JobOS's page (`jobos server page --open`).{sent}",
+                *unchecked(to, self.listed),
+                f"This changes it: {self.again} --records on|off --evening HH:MM|off --deliver "
+                "TARGET|off", *([self.started] if self.started else [])]
 
     def _turns_on(self) -> str:
         """The command that has the agent write what the question speaks of."""

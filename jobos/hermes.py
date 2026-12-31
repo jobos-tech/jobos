@@ -707,10 +707,24 @@ def _gateways(agent: dict) -> dict[str, int]:
     the number of its process: the agent itself, and the one without a name, which Hermes runs one
     for all agents as. The command that restarts a gateway starts one where none runs, and goes on
     as that one."""
+    return {name: noted["pid"] for name, noted in _noted_gateways(agent).items()}
+
+
+def _noted_gateways(agent: dict) -> dict[str, dict]:
+    """The same with what Hermes has noted of each."""
     home = Path(agent["home"])
     root = home.parent.parent if home.parent.name == "profiles" else home
-    return {name: number for name, at in {"default": root, _name(agent): home}.items()
-            if (number := _gateway(at))}
+    return {name: noted for name, at in {"default": root, _name(agent): home}.items()
+            if (noted := _gateway(at))}
+
+
+def runs_in_background(agent: dict) -> bool:
+    """Whether Hermes looks at the scheduled jobs of this agent, and is there to stay. For a chat
+    it starts a gateway where none runs, which looks at them too. That one ends by itself after a
+    while, or with the session of the person, and nothing starts it again but another chat."""
+    noted = _noted_gateways(agent).values()
+    return hermes_plugin.following.has_scheduler(Path(agent["home"])) and not (
+        noted and all("--idle-exit" in (each.get("argv") or ()) for each in noted))
 
 
 def _can_have_a_terminal(pid: int) -> bool:
@@ -723,9 +737,10 @@ def _can_have_a_terminal(pid: int) -> bool:
         return True
 
 
-def _gateway(home: Path) -> int:
-    """The number of the gateway that runs in the name of the agent with this home, 0 where none
-    does. Hermes is not asked for it.
+def _gateway(home: Path) -> dict:
+    """What Hermes has noted of the gateway that runs in the name of the agent with this home: its
+    number as `pid`, and as `argv` the words with which it was started. Empty where none runs.
+    Hermes is not asked for it.
 
     A gateway has its number in `gateway.pid`, and removes that file when it ends. One that the
     system's service manager runs can have it in `gateway_state.json` alone, which stays and says
@@ -744,8 +759,8 @@ def _gateway(home: Path) -> int:
         if (noted.get("gateway_state") not in ended and isinstance(pid, int) and pid > 0
                 and running.alive(pid) and (start is None or not sys.platform.startswith("linux")
                                             or str(start) == supervisor.process_start(pid))):
-            return pid
-    return 0
+            return noted
+    return {}
 
 
 def _gone(home: Path) -> str:
@@ -978,7 +993,8 @@ def _install(args: argparse.Namespace) -> int:
             hermes, f"jobos hermes install {job['slug']}"
                     + (f" --profile {args.profile}" if args.profile else ""),
             args.profile, records and records.lower(), deliver,
-            is_for_them=replies is None, evening=evening)
+            is_for_them=replies is None, evening=evening,
+            runs=runs_in_background(agent))
         drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read,
                                         bot)
         terminal = hermes_records.somebody_there()
@@ -1068,6 +1084,8 @@ def _install(args: argparse.Namespace) -> int:
         # here. So it is said what becomes of one.
         print(f"{kept} `--deliver TARGET` has the day's record sent to you as a message, to "
               "`telegram` for example. A delivery that was set before is kept.")
+    # Last of all that is done, so that the gateway that starts has the plugin with what was set.
+    meetings.start(command, home)
     # Of a place that both go to, that nobody could check it is said once.
     for line in dict.fromkeys(meetings.said(since, home, drafts.are_on())
                               + drafts.said(since, home)):

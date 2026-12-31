@@ -38,10 +38,13 @@ is switched off is taken out of them.
 What was set is read back from `set.json`, in which `on`, `off` and their like have become the two
 values of a switch, as Hermes makes them. `chats.json` has what the agent lists as the places that
 it can send to. Without that file this is a Hermes that cannot list them.
+
+A gateway that is installed looks at the scheduled jobs of every agent at once.
 """
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 root = Path(os.environ["FAKE_HERMES_ROOT"])
@@ -119,6 +122,10 @@ elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
         sys.exit(1)
     print("a notice that Hermes prints first")
     print((home / name).read_text())
+elif words[:2] == ["gateway", "install"]:
+    for each in (root, *(root / "profiles").iterdir()):
+        (each / "cron").mkdir(exist_ok=True)
+        (each / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
 elif words[:2] == ["config", "set"]:
     value = {"on": True, "yes": True, "true": True, "off": False, "no": False,
              "false": False}.get(words[3].lower(), words[3])

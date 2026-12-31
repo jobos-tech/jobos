@@ -1,0 +1,156 @@
+"""Hermes in the background after a yes to the question about the records: which command of Hermes
+is run for it, what is said of how it ended, and where nothing is run."""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from jobos import hermes, hermes_records
+from tests import test_hermes_install_records as records
+
+RUN = ["-p", "default", "gateway", "install", "--start-now", "--start-on-login"]
+"""The command as Hermes is given it. The two options answer what it would ask."""
+
+BEGINS = ("Hermes starts in the background now, by its own command `hermes -p default gateway "
+          "install`:")
+RUNS = "Hermes runs in the background now, and starts by itself after each login."
+FAILED = ("Hermes does not run in the background: its command did not end well, and what it said "
+          "last stands above. What you chose stays, and the records come once it runs. This tries "
+          "it again: hermes -p default gateway install")
+NOT_YET = ("Hermes does not run in the background yet, and the records come once it does. This "
+           "starts it: hermes -p default gateway start")
+
+
+class AfterAYes(records.Records):
+    """The whole command at a terminal, with a stand-in for Hermes whose gateway looks at the
+    scheduled jobs of each agent as soon as it is started."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(hermes, "in_terminal", self.run_quietly))
+
+    @staticmethod
+    def run_quietly(command):
+        """What Hermes prints is not for the terminal of the tests."""
+        return subprocess.run(command, capture_output=True).returncode
+
+    def looks(self, home=None):
+        """Have a scheduler of Hermes look at the jobs of the agent."""
+        cron = (home or self.root) / "cron"
+        cron.mkdir(exist_ok=True)
+        (cron / "ticker_heartbeat").write_text(f"{time.time()} 4711", encoding="utf-8")
+
+    def runs(self):
+        """How often the gateway was started, and what Hermes was asked to do before."""
+        calls = self.calls()
+        return calls.count(RUN), calls[:calls.index(RUN)] if RUN in calls else calls
+
+    def test_hermes_starts_once_the_plugin_is_on_with_what_was_chosen(self):
+        printed = self.at_a_terminal(answers=["1"])
+        count, before = self.runs()
+        self.assertEqual((count, before[-1]), (1, ["plugins", "enable", "jobos"]))
+        self.assertEqual(self.kept(), (True, "local"))
+        self.assertEqual(printed[-6:], [BEGINS, "", "", records.Question.WRITES,
+                                        records.Question.CHANGES, RUNS])
+
+    def test_it_is_the_gateway_of_all_agents_that_starts_for_one_with_a_name_too(self):
+        printed = self.at_a_terminal("--profile", "acme-agent", answers=["1"])
+        self.assertEqual((self.runs()[0], printed[-1]), (1, RUNS))
+
+    def test_where_one_runs_already_none_is_started_and_the_question_says_so(self):
+        self.looks()
+        printed = self.at_a_terminal(answers=["1"])
+        self.assertEqual(self.runs()[0], 0)
+        self.assertEqual(printed[-2:], [records.Question.WRITES, records.Question.CHANGES])
+        self.assertIn(" They come only while Hermes runs in the background, as it does now.",
+                      "\n".join(printed))
+
+    def test_one_that_a_chat_has_started_does_not_count_because_it_ends_by_itself(self):
+        """Hermes notes the words with which a gateway was started. The process of these tests is
+        the gateway here."""
+        self.lists({})
+        for words, count in ((["gateway", "run", "--quiet", "--idle-exit"], 1),
+                             (["gateway", "run"], 0), (None, 0)):
+            with self.subTest(words=words):
+                self.looks()
+                noted = {"pid": os.getpid(), "argv": words}
+                (self.root / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
+                (self.root / "set.json").unlink(missing_ok=True)
+                (self.root / "calls.json").unlink(missing_ok=True)
+                printed = self.at_a_terminal(answers=["1"])
+                self.assertEqual((self.runs()[0], printed[-1]),
+                                 (count, RUNS if count else records.Question.CHANGES))
+                self.assertEqual(count, "\n".join(printed).count(
+                    "After a yes Hermes runs in the background for this, from then on"))
+
+    def test_without_a_yes_none_is_started(self):
+        self.lists({})
+        for answer in (EOFError(), "2"):
+            with self.subTest(answer=answer):
+                self.at_a_terminal(answers=[answer])
+                self.assertEqual(self.runs()[0], 0)
+        self.at_a_terminal("--records", "on", "--evening", "18:30")
+        self.at_a_terminal()        # which asks nothing, because the records are on now
+        self.assertEqual(self.runs()[0], 0)
+
+    def test_a_command_that_ends_badly_leaves_what_was_chosen_and_is_named(self):
+        """At once: no gateway is waited for."""
+        own = SimpleNamespace(sleep=self.fail, monotonic=lambda: 0.0)
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "gateway install"}), \
+                mock.patch.object(hermes_records, "time", own):
+            printed = self.at_a_terminal(answers=["1"])
+        self.assertEqual((self.kept(), self.set_to()["evening"]), ((True, "local"), "18:30"))
+        self.assertEqual(printed[-3:], [records.Question.WRITES, records.Question.CHANGES, FAILED])
+
+    def test_a_command_that_ends_well_and_starts_nothing_is_not_taken_for_one_that_runs(self):
+        """As in a container, or where the service was stopped by hand on macOS."""
+        with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
+                mock.patch.object(hermes_records, "STARTS_WITHIN", 0):
+            printed = self.at_a_terminal(answers=["1"])
+        self.assertEqual(printed[-3:], [records.Question.WRITES, records.Question.CHANGES, NOT_YET])
+
+    def test_the_scheduler_is_waited_for(self):
+        """The command ends before the gateway has read the scheduled jobs. The clock moves only
+        while it is waited, and it is the module's alone: Python's `subprocess` sleeps too."""
+        for comes, says in ((2, RUNS), (29, RUNS), (31, NOT_YET)):
+            with self.subTest(comes=comes):
+                clock = [100.0]
+
+                def sleep(seconds):
+                    clock[0] += seconds
+                    if clock[0] >= 100 + comes:
+                        self.looks()
+
+                (self.root / "cron" / "ticker_heartbeat").unlink(missing_ok=True)
+                (self.root / "set.json").unlink(missing_ok=True)
+                own = SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0])
+                with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
+                        mock.patch.object(hermes_records, "time", own):
+                    self.assertEqual(self.at_a_terminal(answers=["1"])[-1], says)
+                self.assertLessEqual(clock[0], 131)
+
+
+class OnWindows(records.Direct):
+    def test_it_says_which_answer_hermes_needs(self):
+        """There Hermes asks for the rights of an administrator, and goes on without them."""
+        for system, there in (("win32", True), ("linux", False), ("darwin", False)):
+            with self.subTest(system=system):
+                self.question("1")
+                printed = io.StringIO()
+                with mock.patch.object(hermes, "in_terminal", lambda command: 1), \
+                        contextlib.redirect_stdout(printed):
+                    self.made.start(["hermes"], self.home, system)
+                self.assertEqual(printed.getvalue().splitlines(), [
+                    BEGINS, *(["If it asks whether to open the UAC prompt, press Enter: that is a "
+                               "no, and Hermes needs no administrator for this."] if there else []),
+                    "", ""])
+
+
+if __name__ == "__main__":
+    unittest.main()

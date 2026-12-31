@@ -218,14 +218,24 @@ class TheRecords(Case):
                 if re.search(r"^config set .*\.(records|evening|deliver) ", call)]
 
     def test_the_question_comes_right_behind_the_yes_that_gives_it_the_recordings(self):
-        out = self.gives_it_the_job("Yes.")
+        with mock.patch.object(hermes, "in_terminal", lambda command: subprocess.call(command)):
+            out = self.gives_it_the_job("Yes.")
         self.assertEqual([question.splitlines()[-1] for question in self.person.questions],
                          [f"Hermes Agent is on this computer. Let it look into the recordings of "
                           f"Acme Ltd? {PROVIDER}", "Shall it write them?"])
         self.assertEqual(self.written(), ["evening 18:30", "deliver local", "records on"])
         self.assertInOrder(out, ["Shall it write them?", "This agent writes the record of each "
                                                          "meeting a few minutes after its end, "])
+        self.assertIn("\nHermes runs in the background now, and starts by itself after each "
+                      "login.\n", out)
         self.assertNotIn(self.LATER, out)
+
+    def test_a_hermes_that_does_not_start_in_the_background_does_not_end_the_setup(self):
+        with mock.patch.object(hermes, "in_terminal", lambda command: 1):
+            out = self.gives_it_the_job("Yes.")
+        self.assertEqual(self.written(), ["evening 18:30", "deliver local", "records on"])
+        self.assertIn("\nHermes does not run in the background: its command did not end well, ",
+                      out)
 
     def test_enter_takes_the_no(self):
         out = self.gives_it_the_job(None)
