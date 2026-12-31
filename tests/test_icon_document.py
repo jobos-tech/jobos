@@ -1,8 +1,10 @@
 """docs/icon.md on the menu of the icon, held against the one that the code makes."""
 
+import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import autostart, files
 from jobos.client import icon_linux, icon_menu, leave_out, pairing
@@ -86,7 +88,11 @@ class OnLinux(unittest.TestCase):
                 self.assertIn(way, there)
 
     def test_the_journal_is_that_of_the_icons_unit(self):
-        self.assertIn(f"`journalctl --user -u {autostart._Systemd('icon').unit}`", TEXT)
+        """As it is without a home of JobOS's own, whose unit has a mark in its name."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("JOBOS_HOME", None)
+            unit = autostart._Systemd("icon").unit
+        self.assertIn(f"`journalctl --user -u {unit}`", TEXT)
 
 
 if __name__ == "__main__":
