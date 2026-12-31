@@ -495,6 +495,9 @@ says whether it works, and if not, since when and why. The view Telegram of the 
 jobos server bot disconnect acme
 ```
 
-asks, and then forgets the bot, its people and its token. So does Disconnect on the page. What the
-bot has sent stays in the chats. To delete the bot itself, send `/deletebot` to `@BotFather`. `jobos
-uninstall` deletes the token as well ([Removing JobOS](install.md#removing-jobos)).
+asks, and then forgets the bot, its people and its token. So does Disconnect on the page. `jobos
+server changes acme` still lists what was changed of the bot. Those lines have its name, and the
+number in Telegram of each person who was given a role or taken off it ([Looking at a
+day](page.md)). What the bot has sent stays in the chats. To delete the bot itself, send
+`/deletebot` to `@BotFather`. `jobos uninstall` deletes the token as well ([Removing
+JobOS](install.md#removing-jobos)).
