@@ -28,7 +28,7 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Or say this to a coding agent that runs commands on that computer:
+Or say this to a coding agent on that computer:
 
 ```
 Install JobOS on this computer. Fetch https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md with curl and follow it. Ask me before you install anything.
@@ -50,15 +50,16 @@ In a new terminal, because the old one may not find `jobos` yet:
 jobos setup
 ```
 
-This says what will be recorded and how to stop it. Then it asks:
+This says what will be recorded and how to stop it. Then it asks, among other things:
 
 - **Where are the recordings kept?** On this computer, or on [another one that has JobOS
   already](docs/setup.md#more-computers).
-- **What is the job called?** A job is a customer, an employer or a project that should not mix
-  with the others.
-- **Should JobOS start now, and at every login?** It asks this twice: for what keeps the
-  recordings, and for what records.
-- **May AI agents look into the recordings?** Without one, it offers Hermes Agent.
+- **What is the job called?** A job is a customer, an employer or a project, kept apart from the
+  others.
+- **Should JobOS start now, and at every login?** It asks twice: for what keeps the recordings,
+  and for what records.
+- **May AI agents look into the recordings?** Without one, it offers Hermes Agent, which needs a
+  ChatGPT, Claude or Grok plan, or a key.
 - **May JobOS ask GitHub daily for a newer one?** The request [says nothing about
   you](docs/privacy.md#what-jobos-asks-github).
 
@@ -67,17 +68,17 @@ allow it. macOS holds back all notifications while JobOS records, [until you cha
 setting](docs/setup.md#notifications-on-a-mac).
 
 The setup makes a first recording of twenty seconds and offers to open your screen from it in your
-browser, so that you see it works. Later JobOS's icon opens that page (*Open the page of
-today*), or this command, on the computer that keeps the recordings:
+browser. Later JobOS's icon opens that page (*Open the page of today*), or this command, on the
+computer that keeps the recordings:
 
 ```
 jobos server page --open
 ```
 
 It shows the newest picture that was recorded. Above it stands a bar for each computer with its last
-twelve hours, and a block in it where something was recorded: in the first hour a small one, near
-the right end. Click into a block to see the screen at that moment, and play the recording from
-there. What is recorded now shows within about ten minutes.
+twelve hours, and a block where something was recorded: at first a small one, near the right end.
+Click into a block to see the screen at that moment, and play from there. What is recorded now shows
+within about ten minutes.
 
 ## What you can do with it
 
@@ -101,7 +102,8 @@ there. What is recorded now shows within about ten minutes.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
   recorded.
 - [Ask a bot in Telegram](docs/telegram.md) what you did, read drafted replies, and be told when
-  nothing is recorded, [a meeting](docs/calendar.md) begins or somebody in a call says your name.
+  nothing is recorded, [a meeting](docs/calendar.md) begins or somebody in a call says the name you
+  have set.
 - [Leave out applications, and websites or documents by their title](docs/leave-out.md). Password
   managers that JobOS knows are left out from the start on a Mac, Windows and Linux with X11, and on
   GNOME with Wayland from your next login.

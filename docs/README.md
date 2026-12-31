@@ -10,8 +10,9 @@ first hour is like. The guide has everything else, a page for each topic:
 - [Looking at a day](page.md): the page on which you see a day, play it and save a part of it
 - [Meetings and transcripts](meetings.md): how a meeting is found, and what was said in it
 - [The words on the screens](screen-words.md): finding again when something stood on a screen
-- [What a day went to](work.md): the hours of a day and of a week, for a time sheet
-- [Tasks](tasks.md): the messages in your work chats that await your answer
+- [What a day went to](work.md): the hours of a day, a week or a month, for a time sheet
+- [Tasks](tasks.md): the messages in your work chats that await your answer, and what you promised
+  in meetings
 - [The autopilot](autopilot.md): having your agent do what a colleague asked, off until you switch
   it on
 - [The week on your calendar](calendar.md): read off the screen, for being told of a meeting and for
