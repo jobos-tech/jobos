@@ -22,7 +22,8 @@ from jobos.client import cli as client_cli
 from jobos.client import deletions, dialog, leave_out_cli, pairing, plasma
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
-from jobos.client.recorder import AlreadyRunning, gnome_extension, helper_environment, linux
+from jobos.client.recorder import (AlreadyRunning, gnome_extension, helper_environment, linux,
+                                   windows)
 from jobos.server import run as server_run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -1262,7 +1263,6 @@ class TwoComputers(unittest.TestCase):
     def test_on_windows_stop_asks_the_recorder_of_its_own_ring(self):
         """A second copy of JobOS in the same login session has a ring and a recorder of its
         own, which this stop must not reach."""
-        from jobos.client.recorder import windows
         asked = mock.Mock(side_effect=[True, False, False])
         with mock.patch.object(client_cli, "_system", lambda: "win32"), \
                 mock.patch.object(windows, "request_stop", asked):
@@ -1498,7 +1498,8 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(self.asked, [])
 
     def test_allow_on_windows_has_nothing_to_ask(self):
-        code, out, err = self.allow("win32")
+        with mock.patch.object(windows, "microphone_allowed", lambda: True):
+            code, out, err = self.allow("win32")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Nothing to allow", out)
         self.assertFalse((self.client_dirs.state / "allow-screen.request").exists())

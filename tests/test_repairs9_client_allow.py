@@ -14,7 +14,7 @@ from unittest import mock
 from jobos import files, paths, setup
 from jobos.client import cli as client_cli
 from jobos.client import pairing
-from jobos.client.recorder import macos
+from jobos.client.recorder import macos, windows
 from jobos.client.recorder import modules as M
 from tests import test_recorder_modules_check as checks
 from tests import test_setup as first_runs
@@ -90,9 +90,18 @@ class TheCommand(checks.Case):
 
     def test_windows_keeps_its_own_sentence(self):
         self.configure(capture="stand-in")
-        self.assertEqual(self.allow("win32"), (0, [
-            "Nothing to allow: Windows lets a program record the screen and the sound without "
-            "asking."], ""))
+        with mock.patch.object(windows, "microphone_allowed", lambda: True):
+            self.assertEqual(self.allow("win32"), (0, [
+                "Nothing to allow: Windows lets a program record the screen and the sound without "
+                "asking."], ""))
+
+    def test_a_microphone_that_is_switched_off_on_windows_is_said_with_its_switch(self):
+        """Whether a recorder runs or not: Windows itself is asked."""
+        with mock.patch.object(windows, "microphone_allowed", lambda: False):
+            self.assertEqual(self.allow("win32"), (0, [
+                "Windows does not let desktop apps use the microphone, so your own voice is not "
+                "recorded. Switch it on in Settings, under Privacy & security, Microphone. The "
+                "screen and the sound that the computer plays are recorded without it."], ""))
 
 
 class TheSetup(first_runs.Computer):

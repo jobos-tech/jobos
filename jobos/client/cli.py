@@ -1366,17 +1366,24 @@ def _allow(args: argparse.Namespace) -> int:
     On Wayland that is the desktop's dialog for sharing a screen, which the recorder opens
     when it is asked to through a file in its state directory; it answers in `capture.json`.
     macOS asks about the helper application, which runs the recorder that starts at login. X11
-    and Windows let a program record without asking. What the capture module of a package needs
-    is not known here, so nothing is asked where the settings name one. Nor is anything asked
-    where they say `none`: no capture module is there to read the request.
+    and Windows let a program record without asking, but Windows has a switch for the microphone,
+    which only the person can turn on. What the capture module of a package needs is not known
+    here, so nothing is asked where the settings name one. Nor is anything asked where they say
+    `none`: no capture module is there to read the request.
     """
     from jobos.client.recorder import gnome_extension, modules, needs, supervisor
 
     dirs = paths.prepare(paths.dirs())
     system = _system()
     if system == "win32":
-        print("Nothing to allow: Windows lets a program record the screen and the sound "
-              "without asking.")
+        from jobos.client.recorder import windows
+
+        # Asked anew, because a recorder that is paused or does not run says nothing of it.
+        print("Nothing to allow: Windows lets a program record the screen and the sound without "
+              "asking." if windows.microphone_allowed() else
+              "Windows does not let desktop apps use the microphone, so your own voice is not "
+              "recorded. Switch it on in Settings, under Privacy & security, Microphone. The "
+              "screen and the sound that the computer plays are recorded without it.")
         return 0
     try:
         cfg = supervisor.load_config(supervisor.settings_path())

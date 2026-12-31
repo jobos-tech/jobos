@@ -13,7 +13,7 @@ from unittest import mock
 from jobos import files, paths, setup
 from jobos.client import cli as client_cli
 from jobos.client import pairing
-from jobos.client.recorder import macos
+from jobos.client.recorder import macos, windows
 from tests import test_recorder_modules_check as checks
 from tests import test_repairs9_client_allow as asking
 from tests import test_setup as first_runs
@@ -51,7 +51,8 @@ class TheCommand(checks.Case):
         wrote.assert_not_called()
 
     def test_windows_keeps_its_own_sentence(self):
-        code, [said], err = self.allow("win32")
+        with mock.patch.object(windows, "microphone_allowed", lambda: True):
+            code, [said], err = self.allow("win32")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(said.startswith("Nothing to allow: Windows lets a program record "), said)
 
