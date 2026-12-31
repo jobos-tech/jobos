@@ -29,7 +29,7 @@ class WhatIsFound(SaidCase):
                           turn(T0 + 30.5, "me", "Then the budget is done.", 2.25)],
                 "more_turns": 0}],
             "next": None,
-            "missing": {"meetings": 1, "without": 0, "open": 0,
+            "missing": {"meetings": 1, "without": 0, "in_part": 0, "open": 0,
                         "sentence": engines.choose({})[1]}})
 
     def test_a_turn_is_given_with_the_four_keys_that_it_has_today(self):
@@ -463,9 +463,13 @@ class WhatIsMissing(SaidCase):
 class WhatIsDeleted(SaidCase):
     def setUp(self):
         super().setUp()
-        self.recorded(T0 + 300, T0 + 600, track=ring.AUDIO)
-        self.gone = self.meeting(T0, (310, "me", "One a."))
+        self.gone = self.recorded_meeting()
         self.kept = self.meeting(T0 - DAY, (0, "me", "One b."))
+
+    def recorded_meeting(self) -> str:
+        """The meeting that loses the recording from `T0 + 300` on, in which its words are."""
+        self.recorded(T0 + 300, T0 + 600, track=ring.AUDIO)
+        return self.meeting(T0, (310, "me", "One a."))
 
     def test_a_meeting_whose_recordings_were_deleted_is_found_by_nobody(self):
         self.assertEqual(self.said("one"), [["One a."], ["One b."]])
@@ -488,11 +492,11 @@ class WhatIsDeleted(SaidCase):
                 self.setUp()
                 left = iter([self.gone])
 
-                def reading(store, root, meeting):
+                def reading(store, root, meeting, open):
                     due = meeting["id"] == self.gone and next(left, None)
                     if due and when == "before":
                         self.delete(T0 + 300, T0 + 400)
-                    document = published(store, root, meeting)
+                    document = published(store, root, meeting, open)
                     if due and when == "after":
                         self.delete(T0 + 300, T0 + 400)
                     return document
@@ -505,13 +509,23 @@ class WhatIsDeleted(SaidCase):
         """The words were found by then, and the answer is not given yet."""
         published, left = transcribe.published, iter([self.kept])
 
-        def reading(store, root, meeting):
+        def reading(store, root, meeting, open):
             if meeting["id"] == self.kept and next(left, None):
                 self.delete(T0 + 300, T0 + 400)
-            return published(store, root, meeting)
+            return published(store, root, meeting, open)
 
         with mock.patch.object(transcribe, "published", reading):
             self.assertEqual(self.said("one"), [["One b."]])
+
+
+class WhatIsDeletedOfWordsSoFar(WhatIsDeleted):
+    """The same of a meeting whose last recording waits to be heard. The transcript that was made
+    of it before somebody asked for a new one still has its file."""
+
+    def recorded_meeting(self) -> str:
+        meeting, _ = self.heard(T0, [], [(10, "me", "One a.")], None)
+        self.write(meeting, (310, "me", "One of before."))
+        return meeting
 
 
 class HowItReads(SaidCase):
@@ -543,11 +557,11 @@ class HowItReads(SaidCase):
         self.meeting(T0, (0, "me", "One."))
         published, asked = transcribe.published, []
 
-        def reading(store, root, meeting):
+        def reading(store, root, meeting, open):
             other = threading.Thread(target=lambda: asked.append(self.store.jobs()), daemon=True)
             other.start()
             other.join(30)
-            return published(store, root, meeting)
+            return published(store, root, meeting, open)
 
         with mock.patch.object(transcribe, "published", reading):
             self.said("one")

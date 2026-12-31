@@ -2,11 +2,12 @@
 what asks it.
 
 A meeting is written by the `Store`, and its transcript is a file where the server keeps it and in
-the form that the server gives it, so the tests ask of records and files as a server has them."""
+the form that the server gives it, so the tests ask of records and files as a server has them. The
+words of a meeting can also be in the records, recording by recording (`Meetings.heard`)."""
 
 from pathlib import Path
 
-from jobos import files
+from jobos import files, ring
 from jobos.server import said_search, transcribe
 from tests.text_search_case import Case
 
@@ -45,6 +46,27 @@ class Meetings:
             self.write(identifier, *turns)
         self.store.mark_meeting("acme", identifier, state, reason)
         return identifier
+
+    def heard(self, start: int, *recordings: list[tuple] | None,
+              client=None) -> tuple[str, list[dict]]:
+        """A meeting that is over, whose words the records have recording by recording: its
+        identifier, and its recordings. For each of these there are the turns that were heard in it
+        (`hear`), or None where it waits to be heard."""
+        ends = start + len(recordings) * ring.PERIOD
+        made = [self.recorded(at, at + ring.PERIOD, client, ring.AUDIO)
+                for at in range(start, ends, ring.PERIOD)]
+        identifier = self.meeting(start, lasts=ends - start, client=client, state="waiting")
+        for recording, turns in zip(made, recordings):
+            if turns is not None:
+                self.hear(recording, *turns)
+        return identifier, made
+
+    def hear(self, recording: dict, *turns: tuple) -> None:
+        """Have these turns be heard in a recording, each a tuple as `meeting` takes it, but with
+        the second of the recording."""
+        self.assertTrue(self.store.heard.write(recording, {
+            "turns": [turn(at, *said) for at, *said in turns], "seconds": float(ring.PERIOD),
+            "engine": "example", "model": None, "language": None}))
 
     def path(self, identifier: str) -> Path:
         return transcribe.kept(self.data, "acme", identifier)[0]
