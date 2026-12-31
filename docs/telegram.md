@@ -456,6 +456,9 @@ and that one began after five minutes, that it is over after half an hour, and t
 your name after one minute. When the server ends while it is at something that you have just
 pressed, the bot says afterward that it does not know how far that came, and does not do it again.
 
+An answer or a report for which there is no network is dropped after a quarter of an hour. The bot
+says so when the network is back within a day, and to which question it was, so that you ask again.
+
 ## The settings of the job
 
 The button **Settings of the job** under Settings shows what your agent does by itself for this job,

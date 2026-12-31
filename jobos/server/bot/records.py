@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from datetime import date
 
-from jobos.server import asking, clock
+from jobos.server import asking, clock, telling
 from jobos.server.bot import computers, reports, times
 from jobos.server.bot.feature import MENU, Bold, Button, Feature, Person, Press, Screen, in_rows
 
@@ -136,10 +136,11 @@ class Memory(Feature):
         """Have the agent write a report, and show it in the place of the message that says so."""
         store, job = self.bots.store, press.job
         by, label, on = clock.of(store, job), reports.LABELS[report.what], None
+        lost = _lost(f"{label}. Ask for it again.")
         try:
             on = press.desk.show(press.who, Screen((WRITES.format(label),),
                                                    ((_stopping(report.name),),)),
-                                 on=press.on, least=report.least)
+                                 on=press.on, least=report.least, lost=lost)
             if on is None:
                 return
             self._present.ask(job)
@@ -157,16 +158,18 @@ class Memory(Feature):
             with self._guard:
                 del self._reports[job]
             report.over.set()
-        press.desk.show(press.who, report.came, on=on, least=report.least)
+        press.desk.show(press.who, report.came, on=on, least=report.least, lost=lost)
 
     @staticmethod
     def _wait_for(press: Press, report: _Report) -> None:
         """Show somebody the report that another one had asked for."""
-        on = press.desk.show(press.who, Screen((WRITES.format(reports.LABELS[report.what]),),
-                                               ((MENU,),)), on=press.on, least=report.least)
+        label = reports.LABELS[report.what]
+        lost = _lost(f"{label}. Ask for it again.")
+        on = press.desk.show(press.who, Screen((WRITES.format(label),), ((MENU,),)), on=press.on,
+                             least=report.least, lost=lost)
         report.over.wait()
         if on is not None:
-            press.desk.show(press.who, report.came, on=on, least=report.least)
+            press.desk.show(press.who, report.came, on=on, least=report.least, lost=lost)
 
     # The record of the last day
 
@@ -238,13 +241,15 @@ class Memory(Feature):
         it. Who gets the answer is looked up again then: one for an admin can name a task."""
         desk, who, reads = press.desk, press.who, not press.who.may("admin")
         least = "subscriber" if reads else "admin"
+        lost = _lost(f"the answer to {telling._quoted(text, telling.FIRST)}. Ask it again.")
         try:
-            on = desk.show(who, Screen((AT_WORK,), ((_stopping(question),),)), least=least)
+            on = desk.show(who, Screen((AT_WORK,), ((_stopping(question),),)), least=least,
+                           lost=lost)
             if on is None:
                 return
             came = self._asking.ask(press.job, _chat(who), text, picture, reads=reads)
             desk.ask(who, "ask", Screen(marked(came.answer) or (came.sentence,), ((MENU,),)),
-                     seconds=GOES_ON, on=on, least=least, yields=True)
+                     seconds=GOES_ON, on=on, least=least, yields=True, lost=lost)
         finally:
             with self._guard:
                 del self._asked[press.job, who.number]
@@ -271,6 +276,12 @@ def _chat(who: Person) -> str:
 
 def _stopping(question: str) -> Button:
     return Button("Stop", f"stop:{question}")
+
+
+def _lost(what: str) -> Screen:
+    """What somebody gets in the place of an answer for which there was no network."""
+    return Screen(("Telegram could not be reached for a quarter of an hour, so you did not get "
+                   f"{what}",), (BACK,))
 
 
 def _still(question: str) -> Screen:

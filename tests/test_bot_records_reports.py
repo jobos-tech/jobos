@@ -4,11 +4,12 @@ gets one while the agent writes it. What it answers is a model's, and was tried 
 import re
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import readers, statements
 from jobos.server import asking, clock
-from jobos.server.bot import records, reports
+from jobos.server.bot import desk, records, reports
 from tests.bot_case import ADMIN, NOW, OWNER, READER
 from tests.test_bot_records import Case
 
@@ -174,9 +175,9 @@ class Reports(Case):
             self.report(who)
         self.assertEqual([reads for *_, reads in self.agent.asked], [False, False, True])
 
-    def meanwhile(self, first, *presses):
+    def meanwhile(self, first, *presses, ends=lambda: None):
         """What each of `presses`, a person and a button, hears while the agent writes one for
-        `first`."""
+        `first`. `ends` is called when it is done with it."""
         heard = []
 
         def asks():
@@ -185,6 +186,7 @@ class Reports(Case):
                 self.write(who, "/menu")
                 self.press(who, "Memory")
                 heard.append(self.press(who, label))
+            ends()
             return "Done\n- The pilot"
         self.agent.answers = [asks]
         self.report(*first)
@@ -198,6 +200,17 @@ class Reports(Case):
         self.assertEqual(len(self.agent.asked), 1)
         self.assertEqual({self.last(who).text for who in (OWNER, ADMIN)}, {self.last(READER).text})
         self.assertIn("The pilot", self.last(OWNER).text)
+
+    def test_everybody_who_waits_hears_of_one_that_no_network_took(self):
+        with mock.patch.object(desk, "PATIENCE", 0.05):
+            self.meanwhile((OWNER, "Past 24h"), (ADMIN, "Past 24h"), ends=self.there.stop)
+        self.there.start()
+        self.deliver()
+        for who in (OWNER, ADMIN):
+            self.assertEqual((self.last(who).text, self.last(who).rows), (
+                "Telegram could not be reached for a quarter of an hour, so you did not get Past "
+                "24h. Ask for it again.", [["Memory", "Menu"]]))
+        self.assertEqual(self.texts(READER), [])
 
     def test_one_is_written_at_a_time(self):
         self.assertEqual(self.meanwhile((OWNER, "Past 24h"), (OWNER, "Past 24h"),

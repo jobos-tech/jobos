@@ -364,6 +364,23 @@ class Show(Case):
         self.bots.end()
         self.assertEqual(got, [None])
 
+    def test_that_something_never_came_is_told_for_a_day(self):
+        """An answer that waited in vain is kept by nobody."""
+        for later, told in ((86399, ["Ask again."]), (86401, [])):
+            with self.subTest(later=later):
+                self.there.shown.clear()
+                self.there.stop()
+                with mock.patch.object(desk, "PATIENCE", 0.05):
+                    self.assertIsNone(self.desk.show(READER, Screen(("one",))))
+                    self.assertIsNone(self.desk.show(READER, Screen(("two",)), on=5,
+                                                     lost=Screen(("Ask again.",))))
+                self.now += later
+                self.there.start()
+                self.deliver()
+                self.deliver()
+                self.assertEqual(self.got(), {READER: told} if told else {})
+                self.assertEqual(self.rows("bot_words"), 0)
+
     def test_the_end_of_the_bot_ends_the_wait(self):
         self.there.stop()
         shown = threading.Thread(target=self.desk.show, args=(READER, Screen(("one",))))

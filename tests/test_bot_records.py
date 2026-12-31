@@ -5,9 +5,10 @@ given to Hermes is in `tests/test_asking_chats.py`."""
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from jobos.server import asking
-from jobos.server.bot import bots, records
+from jobos.server.bot import bots, desk, records
 from jobos.server.bot.feature import Bold, Feature, Screen
 from tests import test_bot_computers
 from tests.bot_case import ADMIN, KEEPER, NOW, OWNER, READER, BotCase
@@ -201,6 +202,20 @@ class Ask(Case):
         self.assertEqual(shown.number, seen[0].number, "it takes the place of that message")
         self.assertEqual(self.agent.asked, [("bot:13", "Who approved the pilot?", None, True)])
         self.assertEqual(self.sent, ["acme"], "the last minutes are sent for")
+
+    def test_an_answer_that_no_network_took_is_asked_for_again(self):
+        """Which question it was is said, for a day. The answer itself is kept by nobody."""
+        self.agent.answers = [lambda: self.there.stop() or "Ben did."]
+        with mock.patch.object(desk, "PATIENCE", 0.05):
+            shown = self.asks()
+        self.assertEqual(shown.text, records.AT_WORK)
+        self.there.start()
+        self.deliver()
+        shown = self.last(READER)
+        self.assertEqual((shown.text, shown.rows), (
+            "Telegram could not be reached for a quarter of an hour, so you did not get the answer "
+            "to \"Who approved the pilot?\". Ask it again.", [["Memory", "Menu"]]))
+        self.assertEqual(self.texts(OWNER), [])
 
     def test_what_follows_goes_on_until_the_menu_is_opened(self):
         self.asks()
