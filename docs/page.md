@@ -275,6 +275,13 @@ work. It says nothing about how well or how hard somebody worked.
 
 Where your agent has written [the record of the day](agents.md#the-daily-pass), that stands over all
 this with its title, as the record of a meeting stands over the words. A week and a month have none.
+Until there is one for today, a line in its place says when it comes, or what keeps the daily pass
+from running and the command that changes that. It says nothing where no pass is set, and once the
+time of the pass is over.
+
+While a day has no names yet, a line under its time without a name says who gives them: your agent
+when you ask it, and its daily pass where the naming of each day's work is on under
+[Settings](#settings). What is off, or keeps the pass from running, stands there too.
 
 "Name it" beside a time opens a field that proposes the pieces of the last weeks. Choose one, or
 give a new one a title of two to eight words. "Count it" does the same for time in which nothing

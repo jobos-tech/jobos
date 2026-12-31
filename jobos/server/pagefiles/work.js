@@ -19,7 +19,7 @@
 import {
   byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence, worded
 } from "./common.js";
-import { daily } from "./agent.js";
+import { recordToday, unnamed } from "./agent.js";
 import {
   ago, barDay, dayOf, daysBetween, longDay, minute, moved, nearDay, span, startOf
 } from "./clock.js";
@@ -975,12 +975,9 @@ function nameless() {
     block.append(crumbs(found.small));
   }
   if (!found.pieces.length) {
-    const once = "once you turn that on under Settings";
-    const hint = block.appendChild(make("p", "hint"));
-    hint.append(...daily(found.agent, "Nobody has named this day yet. " +
-      (found.agent && !found.agent.has ? "An" : "Your") + " agent does when you ask it, and its " +
-      "daily pass", found.naming ? "does by itself" : once,
-      found.naming ? "would by itself" : once));
+    unnamed(found.agent, found.naming).forEach(function (parts) {
+      block.appendChild(make("p", "hint")).append(...parts);
+    });
   }
   return block;
 }
@@ -1424,7 +1421,9 @@ function made() {
   place.hidden = true;
   record = records.room(page, place, function (at) {
     return page.link("timeline", Object.assign({ day: dayOf(at), at: at }, here()));
-  }, true);
+  }, true, function () {
+    return found && found.day === dayOf() ? recordToday(found.agent) : [];
+  });
   byId("view-work").append(joined(make("p", "days"), [parts.moves, parts.film, parts.back]),
     place, parts.sum, parts.how, parts.unread, parts.list, parts.done);
 }

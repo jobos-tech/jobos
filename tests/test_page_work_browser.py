@@ -710,7 +710,7 @@ class States(Answered):
             08:00-09:00 counts whole, because its words were read only in part.
             The names of the windows come later.
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
-once you turn that on under Settings.""")
+would by itself, but the naming of each day's work is off under Settings.""")
 
     def test_what_the_log_of_the_windows_shows_to_have_been_used_is_not_in_doubt(self):
         self.assertEqual([one for one in self.seen["2026-03-13"]["all"] if "whole" in one],
@@ -730,7 +730,7 @@ once you turn that on under Settings.""")
             something that is not recorded could be seen
             09:20-10:00
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
-once you turn that on under Settings.""")
+would by itself, but the naming of each day's work is off under Settings.""")
 
     def test_where_nothing_reads_the_words_the_view_says_so_once(self):
         self.day_is("2026-03-02", f"""
@@ -743,7 +743,7 @@ once you turn that on under Settings.""")
             09:00-09:30
             a meeting
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
-once you turn that on under Settings.""")
+would by itself, but the naming of each day's work is off under Settings.""")
         self.assertNotIn("not read", " ".join(self.seen["2026-03-03"]["all"]),
                          "the words of this day were read before that came up")
 
@@ -816,7 +816,7 @@ once you turn that on under Settings.""")
             51 min
             51 min in 23 places of less than 5 minutes
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
-once you turn that on under Settings.""")
+would by itself, but the naming of each day's work is off under Settings.""")
         self.assertEqual(len(self.seen["leads"]), 23)
         self.assertTrue(self.seen["places"][0].startswith(self.written("08:00-08:03 · 08:20")))
         self.assertEqual(self.seen["leads"][0][1], {

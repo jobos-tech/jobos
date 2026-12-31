@@ -37,8 +37,9 @@ const PASS_DAYS = 13;
 
 /* Room for a record in the element `holder`. It has two functions: `show` a record, and ask for it
    `again`. What `linked` gives is the address of a moment on the timeline. The title stands over
-   the text where the place is `headed`: over the words of a meeting the view has it already. */
-export function room(page, holder, linked, headed = false) {
+   the text where the place is `headed`: over the words of a meeting the view has it already. What
+   `missing` gives is a line for the place of a record that the server has not, as its parts. */
+export function room(page, holder, linked, headed = false, missing = null) {
   const line = make("p", "hint");
   const text = make("div", "answer");
   const more = pressed("", function () {
@@ -96,6 +97,18 @@ export function room(page, holder, linked, headed = false) {
     return other;
   }
 
+  /* Say this in the place of the record, given as the parts of a line, or nothing. */
+  function lacks(parts) {
+    const says = make("p");
+    says.append(...parts);
+    if (instead.textContent !== says.textContent) {
+      instead.replaceChildren(...says.childNodes);
+    }
+    if (!instead.isConnected) {
+      holder.after(instead);
+    }
+  }
+
   async function ask() {
     const mine = ++turn;
     if (!which) {
@@ -111,7 +124,13 @@ export function room(page, holder, linked, headed = false) {
       }
       return false;
     }
-    return mine === turn && told(found.record);
+    if (mine !== turn) {
+      return false;
+    }
+    if (missing) {
+      lacks(found.record ? [] : missing());
+    }
+    return told(found.record);
   }
 
   /* Show the record of this meeting or of this day, or none (null). That of another one goes at
@@ -121,6 +140,9 @@ export function room(page, holder, linked, headed = false) {
       which = next;
       all = false;
       told(null);
+      if (missing) {
+        lacks([]);
+      }
     }
     return ask();
   }
@@ -134,17 +156,10 @@ export function room(page, holder, linked, headed = false) {
        as the line stands. A server that does not say how the agent stands has no line. */
     of: function (answer) {
       const { agent, meeting = {}, turns = [] } = answer || {};
-      const lacks = agent && turns.length && !meeting.note && !meeting.so_far &&
+      const none = agent && turns.length && !meeting.note && !meeting.so_far &&
         meeting.transcript === "ready";
-      const says = make("p");
-      says.append(...(lacks ? unwritten(agent, meeting) : []));
-      if (instead.textContent !== says.textContent) {
-        instead.replaceChildren(...says.childNodes);
-      }
-      if (!instead.isConnected) {
-        holder.after(instead);
-      }
-      return show(meeting.note || lacks ? { meeting: meeting.id } : null);
+      lacks(none ? unwritten(agent, meeting) : []);
+      return show(meeting.note || none ? { meeting: meeting.id } : null);
     }
   };
 }
