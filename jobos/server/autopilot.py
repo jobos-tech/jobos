@@ -393,8 +393,10 @@ RULES = "\n".join((
     "above name the place.",
     "5. Read no password, no key and no sign-in that the task does not need, and write none "
     "anywhere.",
-    "6. Do not wait for anything and leave nothing running. What is for a later time is left over: "
-    "say it with `left`.",
+    "6. Wait for nobody and for no hour, and leave nothing running when the turn is over. A "
+    "program that the task needs may run to its end, for some minutes too. What is for a later "
+    "time is left over: say it with `left` and that time with `at`, and JobOS gives it to you "
+    "again then.",
     "7. Do only what the task needs. What goes beyond it and beyond the person's words is a "
     "question."))
 """The rules of a turn. They stand in every text: Hermes shortens a long chat, and nothing else
@@ -403,7 +405,10 @@ tells a chat of the autopilot from another one in the same folder."""
 ENDS = "\n".join((
     "When you have done what you can, call the tool `jobos_outcome` once, with `turn` {turn} and "
     "one of these as `outcome`:",
-    "- `done`: you did it. Say in `what` what you did and what did not work, for somebody who was "
+    "- `done`: you did it. A task that is wholly for a later time is done as well once it stands "
+    "in `left` with its `at`. One of which you did nothing for another reason is not done: ask "
+    "with `needs`, or say `not_mine`. Say in `what` what you did and what did not work, for "
+    "somebody who was "
     f"not there, in {MOST['what']} characters at the most; in `see` where the person can look at "
     "it, up to five whole paths or addresses; in `reply` a reply to whoever asked, where they want "
     "to hear of it; and in `left` what is left over, up to three things, each as `what` in "

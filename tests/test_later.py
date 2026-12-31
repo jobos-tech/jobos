@@ -307,6 +307,12 @@ class LeftOver(WorkstreamsCase):
     def test_the_text_of_a_turn_says_how_a_time_is_written(self):
         self.assertIn("with its offset or its time zone", autopilot.ENDS)
 
+    def test_the_text_of_a_turn_has_a_way_out_for_a_task_that_is_wholly_for_later(self):
+        """Without it the agent asks the person to hand the task over again at that hour."""
+        [rule] = [one for one in autopilot.RULES.split("\n") if one.startswith("6. ")]
+        self.assertIn("say it with `left` and that time with `at`", rule)
+        self.assertIn("is done as well once it stands in `left` with its `at`", autopilot.ENDS)
+
 
 if __name__ == "__main__":
     unittest.main()
