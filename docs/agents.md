@@ -443,9 +443,11 @@ jobos hermes install acme --deliver telegram
 With this the agent writes the record of each meeting a few minutes after the meeting's end, and
 Hermes sends you a message about it: what the meeting was about, what was decided, what you are to
 do, what others are to do and what stayed open, in a few short lines. The record itself is kept with
-the job's other notes on the JobOS server. The message goes to the place that you name and to no
-other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do
-the [replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
+the job's other notes on the JobOS server, and the server's page shows it over the [transcript of
+the meeting](page.md#the-picture-the-sound-and-the-transcript), as it shows the record of a day
+under [Work](page.md#work). The message goes to the place that you name and to no other. The day's
+record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do the
+[replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
 
 Nothing of this happens until you have named a place. At a terminal, `jobos hermes install acme`
 asks you once where the record of each meeting is to be sent. It shows the chats that Hermes lists,

@@ -47,7 +47,8 @@ yet: more of its sound waits to be made into words`.
 `, written before the meeting's words changed` was written from another transcript than the meeting
 has now, as when a late part of a recording has arrived since. The agent's daily pass writes such a
 record again ([The daily pass](agents.md#the-daily-pass)). With `--json` each meeting has `record`, which
-is `none`, `current` or `older`, and `note`.
+is `none`, `current` or `older`, and `note`, the identifier of that record. One that has a record has
+its `title` as well.
 
 The second prints what was said, one line for each turn:
 

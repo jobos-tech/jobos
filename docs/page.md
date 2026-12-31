@@ -42,8 +42,9 @@ The page shows one job in several views, and a link under its head leads to each
 - [**Timeline**](#choosing-a-day) shows the last twelve hours or one day: a bar for each computer,
   on which you see what was recorded, where the computer played sound and which meetings there were,
   the screen at any moment, the recording played from there with its sound, and the transcript of a
-  meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-transcripts)).
-- [**Work**](#work) says what a day went to, and for how long.
+  meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-transcripts)), with
+  the record that your agent wrote of it.
+- [**Work**](#work) says what a day went to, and for how long, with your agent's record of the day.
 - [**Search**](#search) finds when words stood on a screen or were said in a meeting.
 - [**Ask**](#ask) has a field for a question to your agent, and the answer stands under it.
 - [**Tasks**](#tasks) shows what awaits your answer, with the replies that your agent wrote.
@@ -159,6 +160,16 @@ to what was said at that moment, and on with the recording while it plays. Where
 it away from the words that are spoken, it stays, until you choose another moment or have these
 words in sight again. A click on a line of it plays the recording from there.
 
+Where your agent has written [the record of a meeting](agents.md#the-record-of-each-meeting), its
+title stands in the list of the meetings and over the transcript, and the record itself between that
+title and the words. A line says that your agent wrote it and when, and goes on with `More of the
+meeting's words have come since.` where the transcript has grown after that. Of a long record you
+see the first lines, and all of it when you press "Show all". Its text is shown as an answer under
+[Ask](#ask) is: a moment in it can lead to that moment on the timeline, and an address in it leads
+nowhere. Of a meeting that is over and has no record, a line says how you come to one. The page
+changes no record. When you remove one with `jobos server note remove` ([Notes](notes.md)), or it goes
+with a recording that you delete, it is gone from an open page within a minute.
+
 Open the page during a call or right after it, and the transcript shows what was said last. A
 meeting that may still be going on has `so far` behind its times, and the last line of its
 transcript says up to when its words go. More of them come by themselves while the page is open, and
@@ -256,6 +267,9 @@ which something was left out of the recording the view says that and no more. No
 was not recorded, and time in which nobody touched the computer or nothing changed on the screen
 ([What is counted](work.md#what-is-counted)). A length says for how long the recordings show this
 work. It says nothing about how well or how hard somebody worked.
+
+Where your agent has written [the record of the day](agents.md#the-daily-pass), that stands over all
+this with its title, as the record of a meeting stands over the words. A week and a month have none.
 
 "Name it" beside a time opens a field that proposes the pieces of the last weeks. Choose one, or
 give a new one a title of two to eight words. "Count it" does the same for time in which nothing
