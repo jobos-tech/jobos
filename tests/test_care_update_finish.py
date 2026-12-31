@@ -14,10 +14,11 @@ from unittest import mock
 from jobos import autostart, files, hermes, hermes_plugin, update
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
-from jobos.server import run, store
+from jobos.server import engines, run, store
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS, Computer
 from tests.test_autostart_windows_switch import OFF
 from tests.test_recorder_macos_build import Tools, with_a_shell
+from tests.test_words import were_read
 
 BOTH = ["end server", "end client", "start client", "start server"]
 
@@ -625,6 +626,19 @@ class Records(Finishing):
         held = {file.name: file.read_bytes() for file in killed.iterdir()}
         self.assertEqual(self.form(killed / "server.db"), 2)
         self.assertEqual({name: (killed / name).read_bytes() for name in held}, held)
+
+    def test_words_that_nothing_reads_any_more_are_told_of_until_they_are_read_again(self):
+        """An install over JobOS removed what read them. The records have what was read before."""
+        were_read(self.dirs, "calls")
+        beside = set()
+        self.enterContext(mock.patch.object(engines, "_importable", beside.__contains__))
+        self.updated()
+        said = ("\nWhat is said in calls is not written down: no speech recognition is installed.\n"
+                "Such words were read here before. ")
+        for _ in range(2):
+            self.assertIn(said, self.finish())
+        beside.add("faster_whisper")
+        self.assertNotIn("read here before", self.finish())
 
     def test_records_that_tell_no_form_are_left_to_the_opening_to_judge(self):
         path = self.records()

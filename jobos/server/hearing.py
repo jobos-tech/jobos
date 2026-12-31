@@ -440,6 +440,11 @@ class Heard:
                 db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                            (_HOLD, sentence))
 
+    def has_words(self) -> bool:
+        """Whether anything is kept of what an engine has heard."""
+        return self._store._one(
+            "SELECT 1 FROM heard WHERE turns IS NOT NULL LIMIT 1") is not None
+
     def held(self) -> str | None:
         """The sentence of `hold`, None where nothing waits for anything but its turn."""
         row = self._store._one("SELECT value FROM meta WHERE key = ?", (_HOLD,))

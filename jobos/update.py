@@ -910,6 +910,9 @@ class _Finish:
         if self.whole:
             self.tell_of_the_icon()
         self.tell_what_is_recorded()
+        if has_server and withheld is None:
+            # It opens the records. Those that could not be copied stay in their older form.
+            self.tell_of_lost_words()
         # Of a role that was ended and has not come up, `start` has said what is to be done.
         spoken = [role for role in ended if gaps[role] is None] + ["server"] * bool(self.newer)
         for line in _idle(self.dirs, spoken):
@@ -1190,6 +1193,14 @@ class _Finish:
         of another JobOS records what that one does."""
         if pairing.load(self.dirs) is not None and not self.found.roles["client"].other:
             told.tell(self.dirs, self.several, print)
+
+    def tell_of_lost_words(self) -> None:
+        """An install over JobOS can have removed what reads the words, and everything runs as
+        before. So the person is told, at each update until they are read again (`words.lost`)."""
+        from jobos import words
+
+        for line in words.lost(self.dirs):
+            print(line)
 
     def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
         """Say which roles were started again, and which of those the next login does not start. Of

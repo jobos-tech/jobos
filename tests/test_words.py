@@ -25,7 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import (about, autostart, cli, files, network, own_files, paths, setup, update,
+from jobos import (about, autostart, cli, files, network, own_files, paths, ring, setup, update,
                    words)
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
@@ -209,6 +209,28 @@ AT_IT = ("Another `jobos words install` or a setup is installing what reads the 
          "computer. Nothing was begun beside it, and `jobos words` says how both stand once it has "
          "ended.")
 MINUTES = "{ name = 'jobos-pass-minutes', editable = '/opt/minutes' }"
+
+
+def were_read(dirs, *kinds):
+    """Give the server of `dirs` records with a picture and a sound recording, and with the words
+    of these kinds in them."""
+    store = Store(run.store_path(dirs))
+    try:
+        store.add_job("acme", "Acme Ltd")
+        client, _ = store.pair(store.invite("acme"), "studio", "linux")
+        start = int(store.clock()) // ring.PERIOD * ring.PERIOD - ring.PERIOD
+        for track in (ring.VIDEO, ring.AUDIO):
+            store.record_segment(client.id, "acme", ring.segment_name(track, start), track, start,
+                                 100, "0" * 64, start + ring.PERIOD - 1)
+        if "screens" in kinds:
+            store.screen_text.write(store.screen_text.due(1, 7), "rapidocr 3.10.1", size=[1, 1],
+                                    chosen=[[0, 0, 299000, 1]], read=[[0, []]])
+        if "calls" in kinds:
+            store.heard.write(store.segment(client.id, ring.segment_name(ring.AUDIO, start)), {
+                "turns": [], "seconds": 299.0, "engine": "faster-whisper", "model": "small",
+                "language": "en"})
+    finally:
+        store.close()
 
 
 class Case(unittest.TestCase):
@@ -457,6 +479,56 @@ class Stands(Case):
         self.assertEqual((code, out), (1, ""))
         self.assertTrue(err.startswith("jobos: uv, which installed JobOS, was not found"), err)
         self.assertIn(" --with faster-whisper ", err)
+
+
+class Lost(Case):
+    """What an update says where words were read before and nothing reads them any more
+    (`words.lost`): an install over JobOS had uv remove what was beside it."""
+
+    BEFORE = ("Such words were read here before. An install over JobOS, unlike an update, leaves "
+              "out what was installed beside it. What is recorded until they are read again is "
+              "read afterward{}.")
+
+    def test_both_are_named_with_what_brings_them_back(self):
+        were_read(self.dirs, "screens", "calls")
+        for days, said in ((None, "7 days"), (3, "3 days"), (1, "day")):
+            with self.subTest(days=days):
+                self.settings(screen_text={"back_days": days} if days else {})
+                screens, calls, before, *way = words.lost(self.dirs)
+                self.assertEqual((screens, calls), (NO_SCREENS, NO_CALLS))
+                self.assertEqual(before, self.BEFORE.format(f", of the screens the last {said}"))
+                self.assertEqual("\n".join([screens, calls, *way]) + "\n", self.run_command()[1],
+                                 "`jobos words` says the same of them")
+
+    def test_of_one_that_was_never_read_nothing_is_said(self):
+        were_read(self.dirs, "calls")
+        calls, before, way = words.lost(self.dirs)
+        self.assertEqual((calls, before), (NO_CALLS, self.BEFORE.format("")))
+        self.assertTrue(way.startswith("`jobos words install calls` brings it. About "), way)
+
+    def test_nothing_is_said_where_no_word_was_read_before(self):
+        self.assertEqual(words.lost(self.dirs), [])
+        self.assertFalse(run.store_path(self.dirs).exists())
+        were_read(self.dirs)
+        self.assertEqual(words.lost(self.dirs), [])
+
+    def test_nothing_is_said_of_what_is_read_still_or_is_turned_off(self):
+        were_read(self.dirs, "screens", "calls")
+        self.puts("rapidocr", "onnxruntime")
+        self.assertEqual(words.lost(self.dirs)[0], NO_CALLS)
+        self.settings(transcribe={"engine": "off"})
+        self.assertEqual(words.lost(self.dirs), [])
+
+    def test_what_the_command_does_not_bring_is_named_without_it(self):
+        were_read(self.dirs, "calls")
+        self.settings(transcribe={"engine": "of-a-package"})
+        what, before = words.lost(self.dirs)
+        self.assertIn("'of-a-package'", what)
+        self.assertEqual(before, self.BEFORE.format(""))
+
+    def test_records_that_this_jobos_cannot_open_say_nothing(self):
+        run.store_path(self.dirs).write_text("no records", encoding="utf-8")
+        self.assertEqual(words.lost(self.dirs), [])
 
 
 class Beside(Case):

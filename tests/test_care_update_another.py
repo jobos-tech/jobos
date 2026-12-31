@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import autostart, files, hermes, update, update_window
+from jobos import autostart, files, hermes, update, update_window, words
 from jobos.client.recorder import macos, macos_build
 from jobos.server import run, store
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS
@@ -173,6 +173,16 @@ class Both(Another):
                         f"JobOS {OLD} is installed.\n"
                         f"{self.left_at_the_end('server')}{self.left_at_the_end('client')}"))
                     self.assert_untouched(before)
+                    self.forget()
+
+    def test_of_the_words_in_the_records_of_its_server_nothing_is_said(self):
+        """What reads them is beside the JobOS of that server, or is missing there."""
+        with mock.patch.object(words, "lost", lambda dirs: ["No word is read."]):
+            for theirs, told in (("server", False), ("client", True)):
+                with self.subTest(theirs=theirs):
+                    self.fill()
+                    self.has(theirs)
+                    self.assertIs("\nNo word is read.\n" in self.finish(), told)
                     self.forget()
 
     def test_no_application_is_built_where_one_could_be(self):

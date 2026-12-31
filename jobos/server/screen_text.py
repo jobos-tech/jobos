@@ -440,6 +440,10 @@ class Texts:
                 found = row["client"], row["name"]
         return found
 
+    def has_words(self) -> bool:
+        """Whether anything is kept of what an engine has read."""
+        return self._one("SELECT 1 FROM screen_text LIMIT 1") is not None
+
     def state(self) -> dict | None:
         """How the reading stands: `engine`, the name of the engine with its model, `sentence`,
         which says why nothing is read and is None where the reading works, and `since`, when it

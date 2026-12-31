@@ -119,12 +119,15 @@ main() {
     tools=$(run_uv tool dir) || fail "uv did not say where it keeps its tools"
     bin=$(run_uv tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
-    had=
-    before=
+    had= before= beside=
     if [ -d "$tools/jobos" ]; then
         had=yes
         # What the version at the end is held against. A JobOS that does not run has none.
         before=$("$jobos" --version 2>/dev/null) || before=
+        # Whether anything is beside it. uv's receipt has each package in a line of its own then.
+        [ ! -r "$tools/jobos/uv-receipt.toml" ] || while read -r line; do
+            case $line in '{ name = "jobos"'*) ;; '{ name = '*) beside=yes ;; esac
+        done <"$tools/jobos/uv-receipt.toml"
     fi
 
     # Every commit of JobOS carries one version of the package, and uv takes the installed
@@ -171,28 +174,26 @@ main() {
     else
         echo "Installed: $version"
     fi
-    if [ -n "$had" ] && [ -z "$upgraded" ]; then
-        echo "What was installed beside JobOS, such as the speech recognizer, has to be"
-        echo "installed again."
-    fi
+    call="\"$jobos\""
+    [ "$(command -v jobos)" != "$jobos" ] || call=jobos
     if [ -n "$had" ]; then
         echo "Now run this. It starts again what still runs from an older JobOS, and"
         echo "names what does not run, with the line that starts it:"
         echo
-        if [ "$(command -v jobos)" = "$jobos" ]; then
-            echo "    jobos update --finish"
-        else
-            echo "    \"$jobos\" update --finish"
-        fi
+        echo "    $call update --finish"
+        [ -n "$beside" ] && [ -z "$upgraded" ] || return 0
+        echo
+        echo "What was installed beside JobOS has to be installed again. Until the"
+        echo "recognizers are, no word of a screen or of a call is read. What is recorded"
+        echo "by then is read afterward. After the line above, this brings them:"
+        echo
+        echo "    $call words install"
         return 0
     fi
     echo "Set this computer up with:"
     echo
-    if [ "$(command -v jobos)" = "$jobos" ]; then
-        echo "    jobos setup"
-        return 0
-    fi
-    echo "    \"$jobos\" setup"
+    if [ "$call" = jobos ]; then echo "    jobos setup"; return 0; fi
+    echo "    $call setup"
     echo
     # `uv tool update-shell` helps a shell that finds uv by its name. One that does not, as
     # the one that uv's installer has just run in, cannot run that command either.

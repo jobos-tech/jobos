@@ -136,6 +136,9 @@
         }
         $before = Read-Version $bin
         $left = -not $before -and (Find-Program "jobos" @($bin))
+        # Whether anything is beside it. uv's receipt has each package in a line of its own then.
+        $beside = $had -and (Get-Content -LiteralPath (Join-Path $tool "uv-receipt.toml") `
+            -ErrorAction SilentlyContinue) -match '^\s*\{ name = "(?!jobos")'
 
         # Every commit of JobOS carries one version of the package, and uv takes the installed
         # JobOS for a newer archive of that version. So uv is told to install the package of
@@ -175,15 +178,16 @@
         elseif (-not $before -or $version -ceq $before) { Write-Host "Installed: $version" }
         else { Write-Host ("Installed: JobOS {0}, in the place of {1}." -f
             ($version, $before -creplace "^jobos ")) }
-        if (($had -or $left) -and -not $upgraded) {
-            Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
-            Write-Host "installed again."
-        }
         $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
         if ($had -or $left) {
             Write-Host "Now run this. It starts again what still runs from an older JobOS, and"
             Write-Host "names what does not run, with the line that starts it:`n"
             Write-Host "    $call update --finish"
+            if (-not $beside -or $upgraded) { return }
+            Write-Host "`nWhat was installed beside JobOS has to be installed again. Until the"
+            Write-Host "recognizers are, no word of a screen or of a call is read. What is recorded"
+            Write-Host "by then is read afterward. After the line above, this brings them:`n"
+            Write-Host "    $call words install"
             return
         }
         Write-Host "Set this computer up with:`n"

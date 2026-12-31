@@ -99,6 +99,9 @@ class Stand(NamedTuple):
     ours: bool
     """Whether the settings ask for the recognizer that `jobos words install` brings."""
 
+    was: bool
+    """Whether the server's records have words of this kind."""
+
 
 def elsewhere(dirs: paths.Dirs) -> str | None:
     """The address of the server that this computer sends its recordings to, where that is another
@@ -110,19 +113,21 @@ def elsewhere(dirs: paths.Dirs) -> str | None:
     return known.server
 
 
-def _noted(dirs: paths.Dirs) -> tuple[dict | None, str | None]:
-    """What the server's records say of the reading of the screens (`text_engines.standing`), and
-    what the sound of calls waits for (`hearing.Heard.held`). None for each where there are no
-    records, or a newer JobOS wrote them."""
+def _noted(dirs: paths.Dirs) -> tuple[dict | None, str | None, dict[str, bool]]:
+    """What the server's records say of the reading of the screens (`text_engines.standing`), what
+    the sound of calls waits for (`hearing.Heard.held`), and of each kind whether they have words
+    of it. None, and no words, where there are no records or a newer JobOS wrote them."""
+    nothing = None, None, dict.fromkeys(KINDS, False)
     path = run.store_path(dirs)
     if not path.exists():
-        return None, None
+        return nothing
     try:
         store = Store(path)
     except StoreError:
-        return None, None
+        return nothing
     try:
-        return store.screen_text.state(), store.heard.held()
+        return (store.screen_text.state(), store.heard.held(),
+                {"screens": store.screen_text.has_words(), "calls": store.heard.has_words()})
     finally:
         store.close()
 
@@ -130,13 +135,34 @@ def _noted(dirs: paths.Dirs) -> tuple[dict | None, str | None]:
 def stands(settings: dict, dirs: paths.Dirs) -> list[Stand]:
     """How both kinds stand."""
     screens, calls = text_engines._asked(settings), engines._chosen(settings)[0]
-    state, held = _noted(dirs)
+    state, held, was = _noted(dirs)
     says = {"screens": text_engines.standing(settings, state, clock.by_zone("", None), way=False),
             "calls": engines.standing(settings, way=False, held=held)}
     there = {"screens": screens == text_engines.OFF or text_engines.choose(settings)[0] is not None,
              "calls": calls == engines.OFF or engines.choose(settings)[0] is not None}
     ours = {"screens": screens == text_engines.Rapidocr.name, "calls": calls == engines.PACKAGE}
-    return [Stand(kind, says[kind], there[kind], ours[kind]) for kind in KINDS]
+    return [Stand(kind, says[kind], there[kind], ours[kind], was[kind]) for kind in KINDS]
+
+
+def lost(dirs: paths.Dirs) -> list[str]:
+    """What an update says of words that this computer read before and reads no more: how they
+    stand, and what brings them back. uv removes what was beside JobOS at an install that does not
+    name it, and the server goes on without a word. Nothing is said of what a person has turned
+    off."""
+    from jobos.server import text_search        # which brings much along that no install needs
+
+    settings = run.settings(dirs)
+    found = [stand for stand in stands(settings, dirs) if stand.was and not stand.there]
+    if not found:
+        return []
+    days = text_search.back_days(settings)
+    back = (", of the screens the last " + ("day" if days == 1 else f"{days} days")
+            if any(stand.kind == "screens" for stand in found) else "")
+    ours = tuple(stand.kind for stand in found if stand.ours)
+    return [*(stand.says for stand in found),
+            "Such words were read here before. An install over JobOS, unlike an update, leaves out "
+            "what was installed beside it. What is recorded until they are read again is read "
+            f"afterward{back}.", *([way(plan(settings, ours, found))] if ours else [])]
 
 
 # -- what is to be installed, and what that takes --------------------------------------------

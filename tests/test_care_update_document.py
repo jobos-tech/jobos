@@ -102,8 +102,8 @@ class Document(Computer):
             "Leave out `jobos update --finish`, which the script names at its end: the older JobOS "
             "cannot open the records before the copy is back. Delete `server.db-wal`",
             flat(self.guide))
-        for script, call in (("install.sh", "jobos"), ("install.ps1", "$call")):
-            self.assertIn(f"{call} update --finish", read(script))
+        for script in ("install.sh", "install.ps1"):
+            self.assertIn("$call update --finish", read(script))
 
     def test_a_finish_on_records_of_a_newer_jobos_names_what_the_page_says(self):
         records = self.records(form=store.SCHEMA + 1)

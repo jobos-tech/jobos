@@ -180,6 +180,7 @@ class AScript:
         self.stage.setUp()
         self.stage.stand_in("uv", self.stage.bin)
         self.last = f" {' '.join(self.stage.last.split())}"
+        self.beside = f"{self.last} {' '.join(self.stage.beside.split())}"
 
     def ends(self, **changes):
         """How a run ends: what it says from the line about the version on, with each
@@ -207,15 +208,13 @@ class AScript:
     def test_an_install_of_the_same_commit_has_only_the_rest_to_be_installed_again(self):
         self.stage.install_before(holds="3767854")
         said = self.ends(STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertEqual(said, f"JobOS was up to date already: jobos {INSTALLED} "
-                               f"{' '.join(scripts.BESIDE.split())}{self.last}")
+        self.assertEqual(said, f"JobOS was up to date already: jobos {INSTALLED}{self.beside}")
 
     def test_a_jobos_that_did_not_run_is_not_said_to_have_been_up_to_date(self):
         """It gives no version, and what is installed in its place has one."""
         self.stage.install_before(damaged=True, holds="3767854")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertEqual(said, f"Installed: jobos {INSTALLED} "
-                               f"{' '.join(scripts.BESIDE.split())}{self.last}")
+        self.assertEqual(said, f"Installed: jobos {INSTALLED}{self.beside}")
 
     def test_a_jobos_that_gives_a_version_and_fails_is_one_that_does_not_run(self):
         """The status of the command decides, and not what it printed."""
@@ -226,7 +225,7 @@ class AScript:
             fails, f'sys.exit(print("jobos {INSTALLED}") or 1)'), encoding="utf-8")
         self.stage.install_before(damaged=True, holds="3767854")
         said = self.ends(STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertTrue(said.startswith(f"Installed: jobos {INSTALLED} What was installed"), said)
+        self.assertEqual(said, f"Installed: jobos {INSTALLED}{self.beside}")
         self.assertIn("--force", self.stage.calls()[-2])
 
     def test_the_version_before_is_asked_for_before_anything_is_changed(self):

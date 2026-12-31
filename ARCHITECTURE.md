@@ -4711,8 +4711,9 @@ older code in place. With them uv installs the package of JobOS anew, and no oth
 `uv tool install` with a source writes a new receipt and removes what its command does not name. A
 script runs it for a first install, where `JOBOS_SOURCE` names a source, and where the upgrade
 failed, always with the same two words. After a failed upgrade it names the public archive and
-installs from there, whatever JobOS had been installed from. After an install over an installed
-JobOS it says that what was beside JobOS has to be installed again. uv does not install over a
+installs from there, whatever JobOS had been installed from. Before that it has read in the old
+receipt whether anything was beside JobOS. If so, it says at the end that this has to be installed
+again, and names `jobos words install` for the recognizers. uv does not install over a
 damaged environment, as one is that it could remove in part only. A script therefore asks the
 installed `jobos` for its version before it installs over it, and adds `--force` where there is no
 answer and nowhere else: with `--force` uv removes the environment before it builds the source, and
@@ -4807,6 +4808,9 @@ the plugin's files to each agent on JobOS's list. An agent that was given JobOS 
 list is known where it is Hermes's default one and its settings name the token file of this JobOS.
 The entries of [`jobos connect`](#entering-a-job-into-an-agent) name the Python of the JobOS that
 made them, and each that does not start the installed one is written anew.
+An install over JobOS that is no upgrade has removed the recognizers, and everything else runs as
+before. So where the server's records have words that were read and nothing reads any now, the
+second half says that and what brings them back. It asks nothing and installs nothing.
 Where the application is to be built, the server starts before the build and the recorder after it.
 What macOS has to be asked about the new application is asked last, when both run again and the
 journal is gone: the command waits minutes for a person then, and whatever ends it meanwhile leaves

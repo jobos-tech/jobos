@@ -118,7 +118,11 @@ place it took, or `JobOS was up to date already:`. It ends and starts nothing: r
 --finish` after it for the rest. Where the upgrade fails, the script says so and installs JobOS anew
 from the archive of the main branch, whatever it was installed from before. What was installed
 beside it then has to be installed again, as it has after a run with `JOBOS_SOURCE` set, which
-installs from that source over the JobOS that is there.
+installs from that source over the JobOS that is there. Where there was something, the script says
+so and names `jobos words install`, which brings the recognizers back. Until then no word of a
+screen or of a call is read. What is recorded meanwhile is read afterward, of the screens the last
+seven days ([`back_days`](screen-words.md)). `jobos update --finish` says it too, each time that you
+run it until the words are read again.
 [ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of these
 steps. On Windows the install line changes nothing while the server, the recorder or JobOS's icon
 runs, or an agent that has the tools of `jobos mcp`. It says so and names `jobos update`, which ends
@@ -177,7 +181,8 @@ the records before the copy is back. Delete `server.db-wal` and `server.db-shm` 
 there, copy the file from before the update over `server.db`, and start the server with `jobos
 server autostart on`. Then start the recorder again from the older JobOS with the commands that
 `jobos client status` names, and on Windows with `jobos client autostart on`. On a Mac it records
-through the newer helper application, which stays, and macOS asks nothing.
+through the newer helper application, which stays, and macOS asks nothing. The recognizers do not
+come along on the way back: where the script names `jobos words install`, run it at the very end.
 
 The copy knows nothing of what came after it. Recordings that reached the server after it stay on
 the disk, and nothing shows them any more. So go back soon, or not at all. A JobOS from before there
