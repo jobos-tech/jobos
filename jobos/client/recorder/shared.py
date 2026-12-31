@@ -228,8 +228,8 @@ class Capture:
 
     On Windows the supervisor leaves four things to the module of that system, and this class
     does none of them: the recorder's programs end with it however it ends, `jobos client stop`
-    reaches it, it closes its files when the login session ends, and it runs at a lower
-    priority than the person's own programs. `windows.Capture` does them when it is made.
+    reaches it, it closes its files when the login session ends, and the programs of the picture
+    give way to the person's own ones. `windows.Capture` does them when it is made.
     `docs/capture.md` in the repository says what that means for a module that derives from
     this class.
     """
@@ -693,6 +693,11 @@ PIECE_BYTES = 65536
 stays in the cache of a processor from one read to the next."""
 
 
+GRABBING: set[subprocess.Popen] = set()
+"""The programs that write pictures for this process (`Grabber`), for whoever sees to their priority
+(`windows.take_turns`)."""
+
+
 class Grabber:
     """A program that writes pictures of `size` bytes to its standard output, a thread that keeps
     the newest whole one, and a thread that reads what the program says meanwhile.
@@ -709,6 +714,7 @@ class Grabber:
         self.picture, self.count, self.ended, self.said = None, 0, False, b""
         self.size = size
         self.process = self.begin(command, **options)
+        GRABBING.add(self.process)
         # What its two threads read: the pictures, once there is a pipe for them, and its words.
         self.out, self.err = None, self.process.stderr
         self.reader = threading.Thread(target=self.read, daemon=True)
@@ -778,6 +784,7 @@ class Grabber:
     def close(self):
         self.process.kill()
         self.process.wait()
+        GRABBING.discard(self.process)
         for thread in (self.reader, self.listener):
             thread.join(5)      # it reads until the pipe ends, which it does with the process
         for thread, pipe in ((self.reader, self.out), (self.listener, self.err)):

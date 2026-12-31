@@ -778,6 +778,14 @@ class Screen(unittest.TestCase):
         self.addCleanup(grabber.close)
         self.wait_until(lambda: grabber.count > 20)
 
+    def test_a_program_that_grabs_is_known_until_it_is_closed(self):
+        """Whoever sees to its priority finds it so (`windows.take_turns`)."""
+        grabber = shared.Grabber(STEADY, SIZE)
+        self.addCleanup(grabber.close)
+        self.assertIn(grabber.process, shared.GRABBING)
+        grabber.close()
+        self.assertNotIn(grabber.process, shared.GRABBING)
+
     def test_a_picture_in_hand_is_not_written_over_by_the_next(self):
         """The feeder can still be writing it to an encoder that is slow to take it."""
         for kind in (shared.Grabber, shared.Steady):

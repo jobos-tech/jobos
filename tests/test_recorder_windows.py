@@ -56,6 +56,7 @@ class Writer:
         self.started_at = 0.0
         # What the capture module gave for the last start.
         self.encoder, self.arguments, self.command = "", [], []
+        self.encoders = []      # the programs that encode, each with the name of its file
         self.reasons = []       # why the module has ended this writer, where it said so
 
     def start(self):
@@ -108,10 +109,10 @@ class WithCapture(unittest.TestCase):
         self.encoding = {"h264_qsv"}
         self.system = System()
         self.windowed = threading.Event()
-        self.own_job = mock.Mock()
+        self.own_job, self.in_turns = mock.Mock(), mock.Mock()
         self.hidden_window = mock.Mock(side_effect=lambda answer: self.windowed.set())
         for name, stand_in in (
-                ("function", self.system), ("own_job", self.own_job),
+                ("function", self.system), ("own_job", self.own_job), ("in_turns", self.in_turns),
                 ("hidden_window", self.hidden_window),
                 ("session_state", lambda: self.session), ("display_mode", lambda: self.mode),
                 ("microphone_allowed", lambda: self.microphone)):
@@ -482,6 +483,7 @@ class Recording(WithCapture):
                 out.write(picture)
             return 0
         with mock.patch.object(W, "feed_screen", feeds), mock.patch.object(front, "Judge"), \
+                mock.patch.object(W, "in_turns"), \
                 mock.patch.object(W.sys, "stdout", mock.Mock(buffer=run.stdin)):
             command = self.video.command
             self.assertEqual(W.main(command[command.index("screen"):]), 0)
@@ -597,13 +599,22 @@ class OneRecorder(WithCapture):
         self.started = list(self.system.calls)
         self.system.calls.clear()
 
-    def test_a_recorder_is_told_first_of_the_sessions_end_and_gives_way_to_other_work(self):
+    def test_a_recorder_is_told_first_of_the_sessions_end(self):
         self.claimed.assert_called_once_with()
         self.own_job.assert_called_once_with()
         self.assertTrue(self.windowed.wait(30))
         self.hidden_window.assert_called_once_with(self.capture.session_message)
         self.assertIn(("SetProcessShutdownParameters", (0x3FF, 0)), self.started)
-        self.assertIn(("SetPriorityClass", (1, 0x4000)), self.started)
+
+    def test_it_runs_at_normal_priority_and_its_encoders_of_the_picture_take_turns(self):
+        """It is to see a lock also where other programs take every processor."""
+        self.assertEqual([given for name, given in self.started if name == "SetPriorityClass"],
+                         [(1, 0x20)])
+        [programs] = self.in_turns.call_args.args
+        self.assertEqual(programs(), [])
+        self.video.encoders = [("the one that closes its film", "v-1"), ("the next one", "v-2")]
+        self.audio.encoders = [("that of the sound", "a-1")]
+        self.assertEqual(programs(), ["the one that closes its film", "the next one"])
 
     def test_each_ring_has_names_of_its_own(self):
         """A second copy of JobOS in one login session has a ring of its own. Its recorder
@@ -678,11 +689,66 @@ class OneRecorder(WithCapture):
         self.assertNotEqual(W.RUNNING, W.STOP)
 
 
+class InTurns(unittest.TestCase):
+    """The programs that grab and encode the picture, by a clock that the test moves."""
+
+    def priorities(self, programs, begins=1000.0, until=1030.0):
+        """At which moments each program is given normal priority, and at which the one below. They
+        are told by their handles. `programs` says for a moment which ones run then."""
+        now, given, self.waits = [begins], {}, []
+
+        def set_class(handle, priority):
+            given.setdefault(handle, {0x20: [], 0x4000: []})[priority].append(now[0])
+            return 1
+
+        def wait(seconds):
+            self.waits.append(seconds)
+            now[0] += seconds
+            return now[0] >= until
+
+        system = System()
+        system.answers["SetPriorityClass"] = set_class
+        with mock.patch.object(W, "function", system), \
+                mock.patch.object(W, "clock", lambda: now[0]):
+            W.take_turns(lambda: programs(now[0]), mock.Mock(wait=wait))
+        return given
+
+    def test_a_program_has_one_second_of_every_five(self):
+        encoder = mock.Mock(_handle=7)
+        given = self.priorities(lambda _now: [encoder], until=1010.0)
+        self.assertEqual(given, {7: {0x20: [1000, 1005],
+                                     0x4000: [*range(1001, 1005), *range(1006, 1010)]}})
+
+    def test_all_have_their_turn_in_the_same_second_whenever_they_began(self):
+        """The recorder does it for one of the two and a feeder for the other, and a picture goes
+        from this to that."""
+        first, next_one = mock.Mock(_handle=1), mock.Mock(_handle=2)
+        given = self.priorities(
+            lambda now: [first] if now < 1013 else [first, next_one], begins=1003.25)
+        self.assertEqual(self.waits[:3], [0.75, 1.0, 1.0])
+        self.assertEqual(given[1][0x20], [1005, 1010, 1015, 1020, 1025])
+        self.assertEqual(given[2][0x20], [1015, 1020, 1025])
+
+    def test_it_goes_on_beside_the_program_that_asks_for_it(self):
+        asked = threading.Event()
+
+        def programs():
+            asked.set()
+            return []
+
+        with mock.patch.object(W, "function", System()):
+            over = W.in_turns(programs)
+            self.addCleanup(over.set)
+            self.assertTrue(asked.wait(30))
+        self.assertFalse(over.is_set())
+
+
 class Feeders(unittest.TestCase):
     def run_main(self, *argv):
         """`main` with its feeders and its judge replaced; what the feeders were given."""
         out = mock.Mock()
         with mock.patch.object(W, "own_job") as own_job, mock.patch.object(front, "Judge"), \
+                mock.patch.object(W, "in_turns") as self.in_turns, \
                 mock.patch.object(W, "feed_screen", return_value=0) as screen, \
                 mock.patch.object(W, "feed_sound", return_value=0) as sound, \
                 mock.patch.object(W.sys, "stdout", mock.Mock(buffer=out)), \
@@ -715,6 +781,18 @@ class Feeders(unittest.TestCase):
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):
             self.assertFalse(same_screen())
 
+    def test_what_grabs_the_screen_takes_turns_while_its_feeder_runs(self):
+        for screen in (("screen", "front", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab"),
+                       ("screens", "front", "ffmpeg.exe", "15", "gdigrab", "0,0,1920,1080,0",
+                        "1920,0,1920,1080,0")):
+            with self.subTest(screen[0]):
+                self.run_main(*screen)
+                [programs] = self.in_turns.call_args.args
+                self.assertIs(programs(), shared.GRABBING)
+                self.in_turns.return_value.set.assert_called_once_with()
+        self.run_main("sound")
+        self.in_turns.assert_not_called()
+
     def test_gdi_as_the_grabber_needs_no_second_look(self):
         _, _, screen, _, _ = self.run_main(
             "screen", "front", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
@@ -736,7 +814,7 @@ class Feeders(unittest.TestCase):
         screen = ("screen", "front", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
         for argv, loop in ((("sound",), "feed_sound"), (screen, "feed_screen")):
             with self.subTest(loop), mock.patch.object(W, "own_job"), \
-                    mock.patch.object(front, "Judge"), \
+                    mock.patch.object(front, "Judge"), mock.patch.object(W, "in_turns"), \
                     mock.patch.object(W, loop, side_effect=KeyboardInterrupt), \
                     mock.patch.object(W.sys, "stdout", mock.Mock()), \
                     mock.patch.object(W.sys, "stderr", mock.Mock()):
@@ -857,7 +935,7 @@ class ScreenFeeder(unittest.TestCase):
         program `grabbing` as its grabber and `still` as the one that takes one picture.
         `first` makes it the first screen feeder of a run. Returns its exit code."""
         programs = {False: grabbing, True: still}
-        with mock.patch.object(W, "own_job"), \
+        with mock.patch.object(W, "own_job"), mock.patch.object(W, "in_turns"), \
                 mock.patch.object(W, "display_mode", return_value=(64, 48, 0)), \
                 mock.patch.object(W, "grab_command",
                                   lambda *shape, once=False: programs[once]), \
@@ -1644,6 +1722,7 @@ from jobos.client.recorder import windows
 
 class Writer:
     proc = feeder = None
+    encoders = []
 
     def stop(self):
         pass
@@ -1679,6 +1758,25 @@ class OnWindows(unittest.TestCase):
         time.sleep(0.3)
         self.assertAlmostEqual(W.running() - ran, time.perf_counter() - began, delta=0.05)
         self.assertLess(ran, 86400 * 365)
+
+    def test_a_program_goes_from_one_priority_to_the_other_and_back(self):
+        """By the word of the kernel, here within a second."""
+        program = subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(60)"])
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        ask, seen = W.function("kernel32", "GetPriorityClass", c_uint32, c_void_p), []
+        for name, value in (("TURN_SECONDS", 0.25), ("EVERY_SECONDS", 1.0)):
+            self.enterContext(mock.patch.object(W, name, value))
+        over = W.in_turns(lambda: [program])
+        self.addCleanup(over.set)
+        for _ in range(1000):
+            found = ask(program._handle)
+            if seen[-1:] != [found]:
+                seen.append(found)
+            if len(seen) > 4:
+                break
+            time.sleep(0.01)
+        self.assertEqual(set(seen[-4:]), {W.NORMAL, W.BELOW_NORMAL})
 
     def start(self, *more, ready=True, ring=None):
         """A process that is the recorder of `ring` as far as Windows can tell. It records

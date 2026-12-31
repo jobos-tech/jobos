@@ -78,8 +78,12 @@ completes them for one ring.
 `Local\\` is the namespace of the session. Making and opening a name there needs no privilege,
 and each session has names of its own, so every person who is logged in can have a recorder."""
 
-BELOW_NORMAL = 0x00004000
-"""BELOW_NORMAL_PRIORITY_CLASS."""
+NORMAL, BELOW_NORMAL = 0x00000020, 0x00004000
+"""NORMAL_PRIORITY_CLASS and BELOW_NORMAL_PRIORITY_CLASS."""
+
+TURN_SECONDS, EVERY_SECONDS = 1.0, 5.0
+"""How long the programs of the picture have normal priority, and in how many seconds
+(`take_turns`)."""
 
 TURNS = {0: "", 1: ",transpose=clock", 2: ",hflip,vflip", 3: ",transpose=cclock"}
 """The filter that sets a picture of `ddagrab` upright, by the quarter turns of the screen.
@@ -389,6 +393,35 @@ def request_stop(root) -> bool:
 
 # The supervisor's side.
 
+def take_turns(programs, over: threading.Event) -> None:
+    """Have the programs that `programs()` names, those that grab the screen and those that encode
+    its picture, give way to the person's own work until `over` is set.
+
+    While other programs take every processor, Windows gives one of a lower priority no turn at all,
+    and nothing is recorded of the screen for as long. With normal priority all the time they would
+    take a good part of the processors from the person. So they have it for `TURN_SECONDS` out of
+    every `EVERY_SECONDS` and run below it otherwise.
+
+    A picture goes from the one program to the other, and the recorder has started the one and the
+    screen feeder the other. Both go by the performance counter, which is the same for all
+    processes, so the turns of the two fall together."""
+    set_class = function("kernel32", "SetPriorityClass", c_int, c_void_p, c_uint32)
+    while True:
+        now = clock()
+        priority = NORMAL if now % EVERY_SECONDS < TURN_SECONDS else BELOW_NORMAL
+        for one in list(programs()):    # a copy, because another thread starts and closes them
+            set_class(one._handle, priority)
+        if over.wait(TURN_SECONDS - now % TURN_SECONDS):
+            return
+
+
+def in_turns(programs) -> threading.Event:
+    """`take_turns` in a thread of its own, until the event that this returns is set."""
+    over = threading.Event()
+    threading.Thread(target=take_turns, args=(programs, over), daemon=True).start()
+    return over
+
+
 class Capture(shared.Capture):
     """When to record on Windows, and what the two writers run."""
 
@@ -397,7 +430,7 @@ class Capture(shared.Capture):
     lasting = ("audio",)
     """The feeder of the sound goes on from one file to the next, and ffmpeg cuts the files under
     it. A new one has to start Python and open the two devices before it can write anything, and
-    on a busy computer that takes long, because recording gives way to the person's own work.
+    on a busy computer that takes long.
 
     The picture gets a writer for each file. ffmpeg can cut it only at a picture that the encoder
     marks as a key frame, and of the encoders of the graphics chips only NVIDIA's has been tried.
@@ -435,10 +468,12 @@ class Capture(shared.Capture):
             0x3FF, 0)
         threading.Thread(target=hidden_window, args=(self.session_message,),
                          daemon=True).start()
-        # Recording gives way to the person's own work. The programs started from here inherit
-        # the priority, but for those of the sound (`supervisor.child`).
+        # The recorder is to see a lock also where other programs take every processor, and it needs
+        # next to nothing itself. It can have been started below normal priority, and what it starts
+        # would then run below it as well.
         function("kernel32", "SetPriorityClass", c_int, c_void_p, c_uint32)(
-            function("kernel32", "GetCurrentProcess", c_void_p)(), BELOW_NORMAL)
+            function("kernel32", "GetCurrentProcess", c_void_p)(), NORMAL)
+        in_turns(lambda: [encoder for encoder, _name in self.video.encoders])
 
     def claim(self):
         """Be the one recorder of this ring, and stop when `request_stop` asks for it."""
@@ -1417,12 +1452,14 @@ def main(argv=None) -> int:
         out = shared.Dated(pipe, width, height, b"NV12", fps, time.perf_counter)
         judge = front.Judge(front_windows.look, [one.box for one in there], Path(asked.front),
                             gone_seconds=front_windows.GONE_SECONDS, idle=front_windows.idle)
+        turns = in_turns(lambda: shared.GRABBING)
         try:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
                                strict=first, judge=judge, plain=front.plain(width, height),
                                running=running, until=shared.film_ends(os.environ),
                                locked=lambda: session_state()[1])
         finally:
+            turns.set()
             judge.close()
             pipe.close()
     except KeyboardInterrupt:

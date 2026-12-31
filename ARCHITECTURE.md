@@ -1030,6 +1030,18 @@ After a change of what is left out it goes on for three seconds, and so does the
 that end before their first picture are started again, and the capture module hears of it, so that
 it can try its other way.
 
+On Windows the programs that read the screen and encode its picture have the priority of the
+person's own programs for one second out of every five, and run below it otherwise
+(`windows.take_turns`). While others take every processor, Windows gives a program below that
+priority no turn at all. That was tried on a Windows 11 with four processors and four busy
+programs, one run of a minute for each figure. The film had 222 new pictures and none for 4.2
+seconds at the most, where it had had not one before, and the busy programs got 9 percent less done
+than beside a recorder that gave way all the time. With normal priority all the time it had ten
+pictures a second, and the others got 22 to 24 percent less done at the same clock. New programs do
+not come up at such a time whatever their priority, because their start waits for the virus scanner:
+at a change of files the film before had ended, and there was no picture for 27 seconds, until a
+processor was free.
+
 ffmpeg does not cut the picture itself there. It names a file in the moment in which the encoder
 hands over its first picture, and x264 holds pictures back: of a still screen, which has one a
 second, the next file was named ten seconds after its first picture. The encoder on Wayland holds

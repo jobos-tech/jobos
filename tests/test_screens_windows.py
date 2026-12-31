@@ -367,6 +367,7 @@ class Feeder(unittest.TestCase):
 
     def run_main(self, *argv):
         with mock.patch.object(W, "own_job"), mock.patch.object(front, "Judge") as judge, \
+                mock.patch.object(W, "in_turns"), \
                 mock.patch.object(W, "feed_screen", return_value=0) as fed, \
                 mock.patch.object(W.sys, "stdout", mock.Mock()), \
                 mock.patch.object(W.sys, "stderr", mock.Mock()):

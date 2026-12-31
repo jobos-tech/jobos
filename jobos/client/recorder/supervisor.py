@@ -119,14 +119,13 @@ NORMAL_PRIORITY = 0x00000020
 
 def child(writer: str) -> dict:
     """How the programs of this writer, "video" or "audio", are started: as `CHILD` says, and on
-    Windows those of the sound at normal priority.
+    Windows those of the sound at normal priority, whatever that of the recorder is.
 
-    The recorder gives way to the person's own programs there (`windows.Capture`), and what it
-    starts does so too unless it asks for another priority. The picture can wait: whatever the
-    screen shows once a feeder has its turn is the next one. A sound device keeps a few seconds
-    until somebody reads it, so while other programs take the whole processor the sound would be
-    lost. ffmpeg needs its turn as well, because the feeder waits while the pipe between them is
-    full."""
+    A program that is started by one of a lower priority there has that one too, unless it is given
+    another. A sound device keeps a few seconds until somebody reads it, so while other programs
+    take the whole processor the sound would be lost. ffmpeg needs its turn as well, because the
+    feeder waits while the pipe between them is full. The programs of the picture can wait, and give
+    way to the person's own ones by turns (`windows.take_turns`)."""
     if WINDOWS and writer == "audio":
         return dict(CHILD, creationflags=CHILD.get("creationflags", 0) | NORMAL_PRIORITY)
     return CHILD

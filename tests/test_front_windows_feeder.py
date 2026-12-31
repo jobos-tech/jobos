@@ -80,7 +80,7 @@ class Case(unittest.TestCase):
 
     def main(self, pipe=None, size=("64", "48")):
         """Run the feeder until it ends. Returns its exit code."""
-        with mock.patch.object(W, "own_job"), \
+        with mock.patch.object(W, "own_job"), mock.patch.object(W, "in_turns"), \
                 mock.patch.object(W, "display_mode", return_value=(64, 48, 0)), \
                 mock.patch.object(W, "grab_command", return_value=theirs.grabbing(
                     GRABS, self.shown, self.starts)), \

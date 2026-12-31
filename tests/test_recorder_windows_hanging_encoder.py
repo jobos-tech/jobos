@@ -26,7 +26,7 @@ while True:
     sys.stdout.buffer.flush()
     time.sleep(0.01)
 '''
-with mock.patch.object(W, "own_job"), \\
+with mock.patch.object(W, "own_job"), mock.patch.object(W, "in_turns"), \\
         mock.patch.object(W, "display_mode", return_value=(1920, 1080, 0)), \\
         mock.patch.object(W, "running", time.monotonic), \\
         mock.patch.object(W, "session_state", return_value=(True, False)), \\
