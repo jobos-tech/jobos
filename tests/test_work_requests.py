@@ -65,6 +65,23 @@ class Asked(served.AddressCase):
         return clock
 
 
+class BeforeTheWindowsAreTold(Asked):
+    """The sentence that `present.windows_later` has for a day, which the page shows as it is."""
+
+    def test_a_day_has_it_as_a_question_and_as_the_answer_to_a_change_gives_it(self):
+        self.instead(work_names, "name", return_value=[])
+        for says in ("A sentence.", None):
+            with self.subTest(says):
+                asked = self.service.present = mock.Mock()
+                asked.windows_later.return_value = says
+                day = self.get(day="2026-03-10")
+                self.assertEqual(day.get("windows"), says)
+                self.assertEqual("windows" in day, says is not None)
+                self.assertEqual(self.post("names", {
+                    "writer": "pass", "day": "2026-03-10", "names": [], "left": []})["day"], day)
+                asked.windows_later.assert_called_with("acme", day["unnamed"])
+
+
 class Reading(Asked):
     """The three questions, and what of each reaches the records."""
 

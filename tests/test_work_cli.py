@@ -9,7 +9,9 @@ from datetime import timedelta
 from unittest import mock
 
 from jobos import cli, files, paths, ring
-from jobos.server import text_engines, text_search, work_cli
+from jobos.client import leave_out
+from jobos.client.recorder import gnome_extension
+from jobos.server import present, text_engines, text_search, work_cli
 from tests import documents, work_case
 from tests.text_search_case import ENGINE, SIZE, line
 from tests.work_case import DESK, MEETING, NOW, at
@@ -300,6 +302,55 @@ class TwoComputers(CommandCase):
                          "a minute that both recorded counts once")
         self.assertIn("  15:05 to 15:48           desk, rack  testserver - Console", rows)
         self.assertIn("  15:48 to 16:12           desk        nightly-import.log - Terminal", rows)
+
+
+class BeforeTheWindowsAreTold(CommandCase):
+    """This computer is `desk`, on a GNOME that runs JobOS's extension from the next login on."""
+
+    SAYS = ("GNOME tells JobOS which window is in front from your next login on. Until then a time "
+            "without a name has a line of its screen here.")
+
+    def setUp(self):
+        super().setUp()
+        self.here, self.state = DESK, mock.Mock(return_value="waits")
+        for holder, name, put in ((present, "own", lambda *_: self.here),
+                                  (leave_out, "SYSTEM", "linux"),
+                                  (gnome_extension, "state", self.state)):
+            self.enterContext(mock.patch.object(holder, name, put))
+
+    def test_a_day_says_once_when_the_names_of_the_windows_come(self):
+        self.assertEqual(self.rows().count(self.SAYS), 1)
+        self.assertEqual(json.loads(self.printed("--json"))["windows"], self.SAYS)
+
+    def test_nothing_is_said_where_they_do_not_come_by_that(self):
+        for state in ("runs", "missing", "off", "all off", "fails", "", OSError("no settings")):
+            with self.subTest(state):
+                self.state.side_effect = [state]
+                self.assertNotIn(self.SAYS, self.printed())
+        self.state.side_effect = None
+        with mock.patch.object(leave_out, "SYSTEM", "mac"):
+            self.assertNotIn("windows", json.loads(self.printed("--json")))
+
+    def test_gnome_is_asked_about_a_time_of_this_computer_without_its_windows_alone(self):
+        self.state.reset_mock()
+        for here in (None, "c_000000000000"):
+            with self.subTest(here):
+                self.here = here
+                self.assertNotIn(self.SAYS, self.printed())
+        self.here = DESK
+        self.log_windows()
+        self.assertNotIn(self.SAYS, self.printed())
+        self.assertEqual(self.state.call_count, 0)
+
+    def test_it_takes_a_time_that_has_a_line_of_its_screen(self):
+        """A meeting has the title of its record, and what was not read has no line."""
+        one = {"head": "Mail", "meeting": None, "clients": [DESK], "from": at("09:00"),
+               "to": at("09:30")}
+        for change, said in (({}, self.SAYS), ({"head": None}, None), ({"meeting": MEETING}, None),
+                             ({"clients": ["c_000000000000"]}, None)):
+            with self.subTest(change):
+                self.assertEqual(present.windows_later(self.store, paths.dirs(), "acme",
+                                                       [{**one, **change}]), said)
 
 
 class ForAProgram(CommandCase):

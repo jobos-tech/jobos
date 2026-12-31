@@ -94,7 +94,15 @@ def _asked(handler, job: str, what: str | None, by: clock.Clock,
     if not (re.fullmatch("[0-9]{1,6}", words) and int(words) <= digest.ROOM):
         raise Refused(400, "bad_query", f"words is a whole number from 0 to {digest.ROOM}")
     day = _day(one("day"), "day", "bad_query", by) if "day" in query else by.date(now)
-    return work.day(job, day, by, settings, now, int(words))
+    return _of_day(service, job, day, by, now, int(words))
+
+
+def _of_day(service, job: str, day: date, by: clock.Clock, now: float, *words: int) -> dict:
+    """What a day went to (`Work.day`), and beside it `windows`, a sentence for the person, where
+    the names of the windows come with the next login (`present.windows_later`)."""
+    found = service.store.work.day(job, day, by, service.settings, now, *words)
+    said = service.present and service.present.windows_later(job, found["unnamed"])
+    return {**found, "windows": said} if said else found
 
 
 def _changed(handler, job: str, what: str, by: clock.Clock) -> dict:
@@ -117,7 +125,7 @@ def _changed(handler, job: str, what: str, by: clock.Clock) -> dict:
         day = _day(body.get("day"), "day", "bad_work", by)
         return {"names": work_names.name(store, job, body["writer"], day, names, left, by,
                                          settings, now, way),
-                "day": store.work.day(job, day, by, settings, now)}
+                "day": _of_day(service, job, day, by, now)}
     writer, piece, more = body.pop("writer", "person"), body.get("piece"), {}
     if writer not in work_names.WRITERS:
         raise Refused(400, "bad_work", f"writer is one of {_or(work_names.WRITERS)}")

@@ -24,8 +24,8 @@ import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import (clock, digest, run, tasks_cli, text_cli, text_engines, text_search,
-                          which_job, work, work_cut, work_names)
+from jobos.server import (clock, digest, present, run, tasks_cli, text_cli, text_engines,
+                          text_search, which_job, work, work_cut, work_names)
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
@@ -183,13 +183,16 @@ def _day(args: argparse.Namespace) -> int:
                                 settings, now)
         names, stands = text_cli._names(store, args.job), store.screen_text.state()
         skipped = text_engines.skipped(settings, store.clients())
+        later = present.windows_later(store, paths.dirs(), args.job, answer["unnamed"])
     if args.json:
-        return text_cli._print(answer)
+        return text_cli._print({**answer, "windows": later} if later else answer)
     # What is older than this is not read any more, and neither is what a setting leaves out.
     reads = answer["reading"]["sentence"] is None
     oldest = now - 86400 * text_search.back_days(settings)
     _say_day(args.job, answer, by, names, waits=lambda one: (
         reads and one["to"] > oldest and skipped.isdisjoint(one["clients"])))
+    if later:
+        tasks_cli._say(later)
     if not reads and any(one["meeting"] is None and one["words"] in ("unread", "in_part")
                          for one in answer["unnamed"]):
         tasks_cli._say(text_engines.standing(settings, stands, by))

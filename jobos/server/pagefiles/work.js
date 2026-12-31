@@ -959,6 +959,9 @@ function nameless() {
     return loose(one, one.times.map(function (part) { return part.slice(1); }), { again: true });
   }));
   block.append(headed("Without a name", found.sums.unnamed), list, ...unsure());
+  if (found.windows) {        /* a sentence of the server's: their names come with the next login */
+    block.append(make("p", "hint", found.windows));
+  }
   if (found.small.length) {
     block.append(crumbs(found.small));
   }
@@ -1280,6 +1283,7 @@ function ofDay() {
   }
   if (found.sums.unnamed) {
     list.push(["unnamed", [found.unnamed, found.small, found.pieces.length, computers, unread(),
+                           found.windows || "",
                            drafted(nameable().map(ofTime))], nameless]);
   }
   if (found.out.length) {

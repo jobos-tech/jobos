@@ -583,7 +583,8 @@ class States(Answered):
              loose("13:00-13:30", meeting="m_1", words="unread", about=True),
             loose("13:30-14:00", "Weekly planning", meeting="m_2"),
             loose("14:00-14:20", "Mail - user@example.com", left=True),
-            loose("17:40-18:25", words="unread")]),
+            loose("17:40-18:25", words="unread")],
+            windows="The names of the windows come later."),
         "2026-03-02": answer(unnamed=[loose("08:00-09:00", words="unread"),
                                       loose("09:00-09:30", meeting="m_1", words="unread")],
                              sentence=MISSING, unread=[[0, 1]]),
@@ -699,6 +700,7 @@ class States(Answered):
             recorded, not read yet
             09:00-11:00, 11:00-12:00 count whole, because their words were not read.
             08:00-09:00 counts whole, because its words were read only in part.
+            The names of the windows come later.
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
 once you turn that on under Settings.""")
 

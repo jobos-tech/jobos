@@ -54,7 +54,9 @@ JobOS notes which window is in front on a Mac, on Windows, on Linux with X11 and
 extension, on GNOME with Wayland ([What is noted of the
 windows](leave-out.md#what-is-noted-of-the-windows)). Where it has not noted that, a stretch has the
 title that stood on the screen for the longest time, and where it has noted less than half of a
-stretch it can have that too. Where the words on the screens are not read either, it has none.
+stretch it can have that too. Where the words on the screens are not read either, it has none. On
+GNOME the extension counts from the login after JobOS was set up. So the first hours are named by
+what stood on the screen, and the day says so once.
 
 The [view Work](page.md#work) of the server's page shows the same list and changes the same names,
 and each time in it opens the recording.

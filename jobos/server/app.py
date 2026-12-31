@@ -237,7 +237,8 @@ For the owner, with the owner token and from this computer only:
                                               a way to one of its files, for a browser
     GET  /v1/owner/jobs/<job>/work?day=...    what a day went to: its pieces of work with their
                                               stretches, and the time that has no name or is not
-                                              counted
+                                              counted; `windows` is a sentence for the person where
+                                              the windows have names from the next login on
     GET  /v1/owner/jobs/<job>/work/hours?from=...&to=...
                                               how many minutes each piece of work took on each of
                                               several days

@@ -61,7 +61,7 @@ import time
 from typing import Callable, Collection
 
 from jobos import files, paths
-from jobos.client import describe, pairing
+from jobos.client import describe, leave_out, pairing
 from jobos.server import battery, job_settings, text_engines, timeline
 from jobos.server.refused import Refused
 from jobos.server.store import Client
@@ -87,7 +87,38 @@ BACK = 15 * 60
 """How many seconds back the words are waited for at the most. No tool asks this for a longer
 time."""
 
+WINDOWS_LATER = ("GNOME tells JobOS which window is in front from your next login on. Until then a "
+                 "time without a name has a line of its screen here.")
+"""What a day says once where `windows_later` holds."""
+
 _ADDRESS = re.compile("/v1/owner/jobs/([^/]+)/now")
+
+
+def own(store, dirs: paths.Dirs, job: str) -> str | None:
+    """The pairing under which this computer records for the job, None where it does not. A pairing
+    with another server has a token that this one does not know."""
+    paired = None
+    with contextlib.suppress(OSError):
+        paired = pairing.load(dirs)
+    client = paired and store.client_by_token(paired.token)
+    return client.id if client and client.job == job else None
+
+
+def windows_later(store, dirs: paths.Dirs, job: str, unnamed: list[dict]) -> str | None:
+    """`WINDOWS_LATER` where one of the times without a name (`work.Work.day`) was recorded on this
+    computer without its windows, and GNOME tells them from the next login on: JobOS's extension is
+    installed and waits for it. None otherwise, and of another computer nothing is known. GNOME is
+    asked last, because that starts programs."""
+    from jobos.client.recorder import gnome_extension
+
+    mine = own(store, dirs, job)
+    if leave_out.SYSTEM == "linux" and any(
+            one["head"] and one["meeting"] is None and mine in one["clients"]
+            and not store.front.between([mine], one["from"], one["to"]) for one in unnamed):
+        with contextlib.suppress(OSError):      # GNOME's settings cannot be read
+            if gnome_extension.state() == "waits":
+                return WINDOWS_LATER
+    return None
 
 
 class Present:
@@ -151,14 +182,12 @@ class Present:
         except OSError:
             return False
 
+    def windows_later(self, job: str, unnamed: list[dict]) -> str | None:
+        """`windows_later` for the records of this server."""
+        return windows_later(self._store, self._dirs, job, unnamed)
+
     def _own(self, job: str) -> str | None:
-        """The pairing under which this computer records for the job, None where it does not. A
-        pairing with another server has a token that this one does not know."""
-        paired = None
-        with contextlib.suppress(OSError):
-            paired = pairing.load(self._dirs)
-        client = paired and self._store.client_by_token(paired.token)
-        return client.id if client and client.job == job else None
+        return own(self._store, self._dirs, job)
 
     def _against(self, own: str, what: str) -> str | None:
         """What stands against an answer about this moment, None where nothing does."""
