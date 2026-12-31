@@ -1,5 +1,6 @@
 """`jobos.own_files`: what JobOS writes into its three directories, and what is in them now."""
 
+import ast
 import contextlib
 import os
 import re
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import jobos
-from jobos import files, own_files, paths, ring
+from jobos import files, own_files, paths, ring, uninstall
 from jobos.client import pairing
 from jobos.client.recorder import macos_sign
 from jobos.own_files import Class, Kind
@@ -69,6 +70,9 @@ WORKING = {
         "what the last look at the windows has found": "front/now.json",
         "what the last look at who uses the sound has found": "front/sound.json",
         "what there is to say of the screens": "front/screens.json",
+        "what the icon has told of the screens": "front/screens-told.json",
+        "since when the list of what is left out counts on GNOME": "front/counted.json",
+        "what the icon has told of that": "front/counted-told.json",
         "since when several screens are recorded": "several-screens.json",
         "what the icon says of itself": "front/icon.json",
         "which replies the icon has said to be ready": "front/replies.json",
@@ -260,6 +264,12 @@ class Walk(unittest.TestCase):
                 for name in things.values()}
 
 
+NOT_WRITTEN = {"password_managers.json", "private_windows.json", "metadata.json", "frame.jpg"}
+"""Names of files in the client's modules that none of them writes into the three directories by
+that name: the two lists that come with JobOS, what an extension of GNOME has, and a picture in the
+directory of a reader's session, whose files have every name."""
+
+
 class Table(Walk):
     def test_each_thing_that_jobos_writes_has_its_class(self):
         made = self.everything()
@@ -444,6 +454,34 @@ class Table(Walk):
                 self.assertTrue(any(row.fits(name) for row in rows),
                                 f"{source} names {name} in the {place} directory")
 
+    def test_no_name_is_missing_that_a_module_of_the_client_gives_a_file(self):
+        """Most names of files are constants, and no line puts them behind one of the directories.
+        So every text of the client's modules that has the form of such a name is looked for. One
+        that is missing would be left behind by `jobos uninstall`, as no file of JobOS's."""
+        def rows(those):
+            for row in those:
+                yield row
+                yield from rows(row.inside or ())
+
+        known = [row for place in own_files.TABLE.values() for row in rows(place)]
+        front = next(row for row in own_files.TABLE["state"] if row.fits("front")).inside
+        named, in_front = set(), set()
+        for source in sorted(Path(pairing.__file__).parent.rglob("*.py")):
+            for one in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                name = getattr(one, "value", None) if isinstance(one, ast.Constant) else None
+                if not isinstance(name, str) or not re.fullmatch(
+                        r"[\w.-]+\.(?:json|jsonl|lock|png|jpg|request|txt|log)", name):
+                    continue
+                named.add(name)
+                if any(row.fits(name) for row in front):
+                    in_front.add(name)
+                with self.subTest(name=name, source=source.name):
+                    self.assertTrue(name in NOT_WRITTEN or any(row.fits(name) for row in known),
+                                    f"{source.name} names {name}, which is in no row of the table")
+        self.assertEqual(NOT_WRITTEN - named, set())
+        # The recorder's settings can have this directory elsewhere, and the uninstall then tells
+        # which of these are there. The picture is always in JobOS's own.
+        self.assertEqual(in_front - {"icon.png"}, set(uninstall.FRONT_FILES))
 
     def test_a_name_that_the_code_puts_together_is_that_of_the_example(self):
         """Of what no line of the package names behind one of the three directories."""

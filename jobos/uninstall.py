@@ -117,10 +117,12 @@ CAPTURE_FILES = ("capture.json", "portal-token", "portal-tokens.json", "allow-sc
 names: the module's last report, the desktop's permission to go on without asking, a request to ask,
 and since when several screens are recorded."""
 
-FRONT_FILES = ("list.json", "now.json", "sound.json", "screens.json")
+FRONT_FILES = ("list.json", "now.json", "sound.json", "screens.json", "counted.json",
+               "screens-told.json", "counted-told.json", "replies.json", "icon.json", "icon.lock")
 """What the recorder and its feeders keep in the directory `front` there: what is left out, what the
-last look at the windows has found, what the last one at who uses the sound, and what there is to
-say of the screens."""
+last look at the windows has found, what the last one at who uses the sound, what there is to say of
+the screens, and since when the list counts. Behind that what the icon keeps there: what it has told
+the person of these and of their replies, what it says of itself, and its lock."""
 
 _UNFINISHED = re.compile(own_files.UNFINISHED)
 
