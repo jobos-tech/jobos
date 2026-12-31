@@ -141,7 +141,7 @@ when the computer leaves the job or is paired for another one.
 So that it knows when a call is over, the recorder looks every two seconds which programs use the
 microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
 a call goes on or went on, and when it ended. The server keeps these times, because with them it
-finds a [short call](meetings.md) in which the others said little.
+finds a [short call](meetings.md#which-meetings-jobos-finds) in which the others said little.
 
 ## Your work chats, and the replies to them
 

@@ -332,8 +332,8 @@ The words within seconds are those of the computer on which the server runs. Wha
 one comes with its recordings, five to ten minutes later, so nobody is told of a name there. Such a
 computer reports once a minute, and by that you are told that a call began or ended there.
 
-They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) do, and on Linux the
-program `pactl`. A call is heard with a smaller model than its recordings, `base`. Where the
+They need a recognizer, as [transcripts](meetings.md#the-recognizer-and-its-model) do, and on Linux
+the program `pactl`. A call is heard with a smaller model than its recordings, `base`. Where the
 server's computer does not have it, the server fetches it by itself, about 150 MB from Hugging Face,
 as soon as a bot can use it: the job is the one of that computer, and "Somebody said your name" is
 on. None of that begins in a call, which needs the line itself. So the model comes after the call

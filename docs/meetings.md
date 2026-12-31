@@ -6,30 +6,19 @@ This page is for whoever wants to read what was said in a meeting. After it you 
 JobOS finds and which it cannot, and with a recognizer installed you can read their transcripts. The
 end of the page is for whoever adds a recognizer or a pass of their own.
 
-Nothing is started for a meeting. A recorded computer delivers its sound as two streams, what it
-plays and its microphone, and the running server takes a stretch in which the computer played
-sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
-recordings: a meeting begins and ends with a period and has one period added at each end, as far as
-the computer recorded then. So a call right after you have installed JobOS begins with the first
-recording, and one right after a gap in the recording begins behind the gap. A meeting is listed
-once its first recording with sound has arrived. On your first day with JobOS you see your first
-call there a few minutes after its first words, and for two hours a faint noise that a program plays
-all the time can show as a meeting too.
+- [Reading what was said](#reading-what-was-said)
+- [Which meetings JobOS finds](#which-meetings-jobos-finds)
+- [While a call goes on, and when it is over](#while-a-call-goes-on-and-when-it-is-over)
+- [Words that are missing](#words-that-are-missing)
+- [The recognizer and its model](#the-recognizer-and-its-model)
+- [The settings of the recognizer](#the-settings-of-the-recognizer)
+- [A recognizer or a pass of your own](#a-recognizer-or-a-pass-of-your-own)
 
-Two limits follow from that. A call that is taken on another device plays nothing on the recorded
-computer and is not found. And any sound that the computer plays for about a minute, a video for
-one, is listed as a meeting; sound without pauses is listed after less than that. A chime is none,
-also where the recording was paused for most of the five minutes around it.
+## Reading what was said
 
-A call on the recorded computer needs less, because JobOS knows it by the program in which you talk.
-One of a minute or longer is listed where the others were heard for some ten seconds, and stays one
-meeting through a pause of a quarter of an hour. A shorter one is listed only where any other sound
-would be, so what was said in it is mostly in no transcript.
-
-The server cannot tell whether somebody speaks again. So a meeting is listed with `so far` behind
-its times, which says that it may still be going on, until two periods without sound have followed
-its last one with sound, or four while its call goes on. Two are some ten minutes after that one
-ended, or some twelve where the computer has delivered nothing more.
+You start nothing for a meeting: JobOS finds it by the sound of the recorded computer. On the
+[server's page](page.md) it is a mark above the bar of that computer, and what was said stands
+beside the player. In a terminal:
 
 ```
 jobos server meetings acme
@@ -78,6 +67,34 @@ in during a call.
 ([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once
 that is over, and says how many it leaves out because they are still listed with `so far`.
 
+## Which meetings JobOS finds
+
+A recorded computer delivers its sound as two streams, what it plays and its microphone, and the
+running server takes a stretch in which the computer played sound for a meeting, whatever the
+microphone heard. It works in the five-minute periods of the recordings: a meeting begins and ends
+with a period and has one period added at each end, as far as the computer recorded then. So a call
+right after you have installed JobOS begins with the first recording, and one right after a gap in
+the recording begins behind the gap. A meeting is listed once its first recording with sound has
+arrived. On your first day with JobOS you see your first call there a few minutes after its first
+words, and for two hours a faint noise that a program plays all the time can show as a meeting too.
+
+Two limits follow from that. A call that is taken on another device plays nothing on the recorded
+computer and is not found. And any sound that the computer plays for about a minute, a video for
+one, is listed as a meeting; sound without pauses is listed after less than that. A chime is none,
+also where the recording was paused for most of the five minutes around it.
+
+A call on the recorded computer needs less, because JobOS knows it by the program in which you talk.
+One of a minute or longer is listed where the others were heard for some ten seconds, and stays one
+meeting through a pause of a quarter of an hour. A shorter one is listed only where any other sound
+would be, so what was said in it is mostly in no transcript.
+
+The server cannot tell whether somebody speaks again. So a meeting is listed with `so far` behind
+its times, which says that it may still be going on, until two periods without sound have followed
+its last one with sound, or four while its call goes on. Two are some ten minutes after that one
+ended, or some twelve where the computer has delivered nothing more.
+
+## While a call goes on, and when it is over
+
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
 when it has arrived, and its words are in the transcript from then on. The recorder closes a
 recording early when the call is over, and when the others have been silent for 45 seconds, so the
@@ -120,6 +137,8 @@ Where more words can come, the last line says so:
 The meeting may still be going on. These are its words up to 14:50.
 ```
 
+## Words that are missing
+
 A recording that cannot be made into words is tried once more. While the disk of the server's
 computer is full it waits instead, and that counts as no try. Where a later one was heard before
 that, a line stands in its place, such as `14:35 to 14:40: this stretch is being made into words`.
@@ -135,6 +154,8 @@ how many minutes are missing, and is asked to say so in what it writes of the me
 `jobos server transcribe JOB MEETING` has every recording of a meeting heard again, also one that
 could not be made into words. The words that were there go at once, and the new ones come one
 recording after the other.
+
+## The recognizer and its model
 
 A transcript needs a speech recognizer on the server's computer, the Python package
 `faster-whisper`, and JobOS runs without one: the meetings are then listed with the command that
@@ -188,6 +209,8 @@ has the transcript made, and the server does not have to be started again. Where
 cannot be loaded for another reason, the runtime is not named, and the words of the error are what
 says why.
 
+## The settings of the recognizer
+
 `transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
 the settings. `server.json` is one JSON object, and the settings that this guide shows one at a
 time are keys of it side by side, as in `{"listen": "0.0.0.0:8760", "keep_video_days": 90}`.
@@ -210,6 +233,8 @@ Every key of `transcribe` is optional, and the server reads the file when it sta
 `model` can also be the path of a directory that holds a model in the form that `faster-whisper`
 reads. Let its `tokenizer.json` be among the files: without it the package asks Hugging Face for
 one at every recording that is heard.
+
+## A recognizer or a pass of your own
 
 Another recognizer can also come as a Python package. A package names its engine in the
 entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,

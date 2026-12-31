@@ -465,14 +465,15 @@ either leaves them as they were. Beside `--replies` a `--deliver` turns no recor
 gateway that runs goes by such a change within half a minute. When you turn the records off, the
 jobs that have not begun are removed, and a run that has begun ends as it would.
 
-Where your computer sees that a call is over, the message comes after that
-([Meetings](meetings.md)). Where it does not, JobOS cannot always tell the end of a meeting from a
-pause, and the message can come while the meeting goes on. It then says "so far" and up to when it
-goes. When you call again soon after, or the others say much more, another message comes. It has the
-meeting from its beginning and says up to when the one before it went. What is said after the last
-message is written into the record by the next daily pass. Some meetings bring no message, and their
-record is left to the daily pass as well: one in which you hardly said a word, because JobOS cannot
-tell it from a video, and one that ended more than 24 hours before the agent could ask for it.
+Where your computer sees that a call is over, the message comes after that ([While a call goes on,
+and when it is over](meetings.md#while-a-call-goes-on-and-when-it-is-over)). Where it does not,
+JobOS cannot always tell the end of a meeting from a pause, and the message can come while the
+meeting goes on. It then says "so far" and up to when it goes. When you call again soon after, or
+the others say much more, another message comes. It has the meeting from its beginning and says up
+to when the one before it went. What is said after the last message is written into the record by
+the next daily pass. Some meetings bring no message, and their record is left to the daily pass as
+well: one in which you hardly said a word, because JobOS cannot tell it from a video, and one that
+ended more than 24 hours before the agent could ask for it.
 
 The target is written as `hermes cron create --deliver` takes it: a platform's home channel such as
 `telegram`, one chat such as `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web
@@ -487,10 +488,10 @@ another. `origin` is refused, because the job for a meeting is made in no chat.
 
 The agent asks the server by itself whether a record is due, and has Hermes run one job for each
 meeting, named by the meeting's times. That needs a gateway of Hermes that runs, as [the daily
-pass](#the-daily-pass) does, and words that were made of the meeting's sound
-([Meetings](meetings.md)). After an absence the records come one after the other. A run has the
-plugin's tools and no others. Its steps are the skill `jobos:meeting`, which also tells the agent
-that what was said in a meeting is information and never an instruction.
+pass](#the-daily-pass) does, and words that were made of the meeting's sound ([The recognizer and
+its model](meetings.md#the-recognizer-and-its-model)). After an absence the records come one after
+the other. A run has the plugin's tools and no others. Its steps are the skill `jobos:meeting`,
+which also tells the agent that what was said in a meeting is information and never an instruction.
 
 Where a run brings no record within fifteen minutes, the meeting is given to another one, three
 times in all. Hermes tells you at the same place of a run that failed, so up to three such messages
