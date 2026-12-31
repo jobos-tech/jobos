@@ -13,14 +13,19 @@ has a value until you give it one. Four more are switches, and one is a number.
 ```
 jobos server job set acme --zone UTC --description "Stock of the north shelves"
 jobos server job set acme --person "Sam Example" --also Sam --also "S. Example"
+jobos server job set acme --name "Acme Bakery"
 jobos server job show acme
 ```
 
-`--zone` is the time zone of the job, by its name in the IANA database: `UTC`, or a name of the form
-`Region/City`. `--description` is the job in one line. `--person` is what you are called there, and
-`--also` is another name that colleagues use for you. It can be given up to five times, and the
-names that are given replace those that were there. `--clear zone` takes a setting away again, and
-so does `--clear` with the word of another option.
+`--zone`, or `--timezone`, is the time zone of the job, by its name in the IANA database: `UTC`, or
+a name of the form `Region/City`. `--description` is the job in one line. `--person` is what you are
+called there, and `--also` is another name that colleagues use for you. It can be given up to five
+times, and the names that are given replace those that were there. `--clear zone` takes a setting
+away again, and so does `--clear` with the word of another option.
+
+`--name` gives the job another name, by which the page, the bot and the agent call it. The short
+name stays, because directories, addresses and the settings of an agent go by it. A paired computer
+has the new name after its next report, about a minute later while its recorder runs.
 
 `--style "short, no greeting"` says how you write, in your own words on one line. The job's agent goes
 by it when it drafts a reply for you ([A reply to a colleague](agents.md#a-reply-to-a-colleague)).

@@ -188,9 +188,9 @@ and the system are those of the pairing.
 {"ok": true, "job": {"slug": "acme", "name": "Acme Ltd"}, "time": 1773483605.25}
 ```
 
-`job` is the job this client records for, and `time` is the server's clock in seconds since
-1970. A report is also how a client that has nothing to deliver learns that its pairing was
-ended.
+`job` is the job this client records for. The owner can give it another name, and the client that
+JobOS ships keeps the one of the newest answer. `time` is the server's clock in seconds since 1970.
+A report is also how a client that has nothing to deliver learns that its pairing was ended.
 
 | Status | `error` | When |
 |---|---|---|

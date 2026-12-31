@@ -35,6 +35,9 @@ and where its transcript stands. Where the job's notes hold a record of the meet
 20260314T1430-4998  2026-03-14 14:30 to 14:55 so far    25 min  laptop                words up to 14:50
 ```
 
+In the place of the identifier, `last` is the newest meeting of the list, also one that may still be
+going on: `jobos server transcript acme last`.
+
 The third may still be going on, and what was said in it before 14:50 can be read. `transcript
 ready` stands there once the meeting is over and all of it was heard. With `--json` such a meeting
 is listed only where you add `--open`, so that a script does not take it for one that is over.
