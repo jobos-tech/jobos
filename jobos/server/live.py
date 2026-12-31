@@ -22,6 +22,7 @@ the next call begins. While the process runs, a recording waits for half an hour
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -38,7 +39,8 @@ import jobos
 from jobos import files, paths, ring
 from jobos.client import describe, pairing
 from jobos.client.recorder import listening
-from jobos.server import engines, live_hearing, memory, text_pass, timeline, transcribe
+from jobos.server import (engines, live_hearing, memory, present, text_pass, timeline,
+                          transcribe)
 from jobos.server.bot.desk import attempted
 from jobos.server.store import Client
 
@@ -77,6 +79,13 @@ none."""
 THREADS = 4
 
 DAY = 86400
+
+LOOK_WAITS = 10.0
+"""For how many seconds a picture of the screen is waited for. In a call nobody waits for longer."""
+
+LOOKS_BACK = (2, 10)
+"""How many seconds before the end of a recording its last picture is looked for. A recorder writes
+one each second at the least, and closes the file some time after the last."""
 
 ROOM = "live"
 """The name of this process in `memory.Room`."""
@@ -508,6 +517,43 @@ class Listener:
                     if not any(first <= turn["start"] < last for first, last in kept)
                     and not any(turn["start"] < last and turn["end"] > first
                                 for first, last in deleted)]
+
+
+class Look(NamedTuple):
+    """The screen of the server's own computer as it was a moment ago."""
+
+    jpeg: bytes
+    at: float
+
+    left_out: bool = False
+    """Whether something on it was left out (`timeline.left_out`)."""
+
+
+class NoLook(Exception):
+    """There is no such picture. The words say why, in a sentence for the person."""
+
+
+def look(service, listener: Listener, job: str) -> Look:
+    """The screen of the server's own computer as it is now, for an agent. It is the end of what
+    was recorded up to now (`jobos.server.present`), so where somebody else had asked within the
+    same minute it can be as old as that. `service` is the server's (`jobos.server.app.Service`).
+    Raises `NoLook`."""
+    store, own = service.store, listener.own(job)
+    if own is None:
+        raise NoLook("Only the screen of the server's own computer can be had at once.")
+    if not store.job_settings.all(job)["agent_pictures"]:
+        raise NoLook("Your agent gets no pictures of the screen, by the settings of this job.")
+    [said] = service.present.told(job, present.PICTURE, LOOK_WAITS, [own])["computers"]
+    if said["why"] is not None or said["up_to"] is None:
+        raise NoLook("The picture of the screen did not come within ten seconds."
+                     if said["why"] in (None, present.LATE) else
+                     "Nothing is recorded there now, so there is no picture of the screen.")
+    for back in LOOKS_BACK:
+        at = float(said["up_to"] - back)
+        with contextlib.suppress(timeline.TimelineError):
+            jpeg = timeline.frame(store, service.archive, job, at, [own], ffmpeg=service.ffmpeg)
+            return Look(jpeg, at, timeline.left_out(store, job, at, [own]))
+    raise NoLook("The picture of the screen could not be read.")
 
 
 def kept(store, call: Call) -> list[dict]:

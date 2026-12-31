@@ -63,7 +63,8 @@ ELSEWHERE = ("Only the server's own computer is heard at once. What is said at a
              "here five to ten minutes later.")
 
 NOT_WANTED = ("What is said is heard at once only while \"Somebody said your name\" is on in "
-              "Settings. Otherwise it comes here five to ten minutes later.")
+              "Settings or a meeting chat is open. Otherwise it comes here five to ten minutes "
+              "later.")
 
 
 class Heard(NamedTuple):
@@ -102,8 +103,9 @@ class Calls(live.Follower, Feature):
     # What the listener asks and tells
 
     def wants(self, job: str) -> list[str] | None:
-        store = self.bots.store
-        if store.people.bot(job) is None or not store.outbox.is_on(job, NAME):
+        store, chat = self.bots.store, self.bots.features.get("meeting")
+        if store.people.bot(job) is None or not (store.outbox.is_on(job, NAME)
+                                                 or chat is not None and chat.is_open(job)):
             return None
         return names(store, job)
 
@@ -116,7 +118,8 @@ class Calls(live.Follower, Feature):
         desk.tell(MEETINGS, _key(call), Screen(
             (Bold(f"A meeting began at {times.written(by, call.since, now)}"
                   f"{where(store, call.job, call.client)}."),),
-            ((WORDS,), (MENU,))), until=now + BEGAN_LASTS)
+            ((Button("Meeting chat", f"open:{call.since}", of="meeting"), WORDS), (MENU,))),
+            until=now + BEGAN_LASTS)
 
     def ended(self, call: Call) -> None:
         desk = self.desk(call.job)
@@ -182,8 +185,9 @@ class Calls(live.Follower, Feature):
         for words, some in (("Before it", before), ("After it", after)):
             if some:
                 parts += ["\n\n", Bold(words), "".join(f"\n{line_of(turn)}" for turn in some)]
-        return Screen(tuple(parts), ((
-            Button("Not meant", f"not:{mention.call.since}:{_mark(mention.name)}"),),))
+        return Screen(tuple(parts), (
+            (Button("Suggest reply", f"reply:{mention.call.since}", of="meeting"),),
+            (Button("Not meant", f"not:{mention.call.since}:{_mark(mention.name)}"),)))
 
     def _is_quiet(self, who: int, mention: Mention) -> bool:
         key = mention.call.job, who, mention.call.since, _mark(mention.name)
@@ -248,7 +252,8 @@ class Transcript(Feature):
             head, words, more = self._of_the_meeting(meeting)
         else:
             head, words, more = "Transcript", [], ["No meeting was recorded in the last 30 days."]
-        if self._goes_on_elsewhere(job):
+        going = going_on(self._listener, store, job)
+        if going is not None and going != call:
             more.append(ELSEWHERE)
         parts = [Bold(head), "".join(f"\n{line}" for line in lines_of(words))]
         parts += [f"\n\n{sentence}" for sentence in more]
@@ -295,14 +300,6 @@ class Transcript(Feature):
             return head, turns, [meeting["reason"] or "It waits to be made into words."]
         rest = "" if meeting["so_far"] else " The rest of its sound waits to be made into words."
         return head, turns, [f"Up to {by.written(upto, '%H:%M')}.{rest}"]
-
-    def _goes_on_elsewhere(self, job: str) -> bool:
-        """Whether a call goes on at a computer that is not heard at once."""
-        own, now = self._listener.own(job), self.bots.store.clock()
-        said = [_reported(client, now) for client in _paired(self.bots.store, job)
-                if client.id != own]
-        return self._listener.now(job) is None and any(
-            heard and not heard.call.is_over for heard in said)
 
 
 WORDS = Button("Transcript", of=Transcript.name)
@@ -354,6 +351,24 @@ def where(store, job: str, client: str) -> str:
 
 def _key(call: Call) -> str:
     return f"{call.client}:{call.since}"
+
+
+def last_call(store, job: str, client: str) -> Call | None:
+    """The last call of a computer by its report, None where nobody knows of one."""
+    heard = next((_reported(one, store.clock()) for one in _paired(store, job)
+                  if one.id == client), None)
+    return heard.call if heard else None
+
+
+def going_on(listener: live.Listener, store, job: str) -> Call | None:
+    """The call that goes on: the one at the server's own computer, and otherwise the one of any
+    other computer that began last."""
+    if (call := listener.now(job)) is not None:
+        return call
+    own, now = listener.own(job), store.clock()
+    said = [_reported(client, now) for client in _paired(store, job) if client.id != own]
+    return max((heard.call for heard in said if heard and not heard.call.is_over),
+               key=lambda call: call.since, default=None)
 
 
 def _paired(store, job: str) -> list[Client]:

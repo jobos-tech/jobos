@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS bot_outages (     -- each that was told and is not ov
     since  REAL NOT NULL,
     PRIMARY KEY (job, client)
 );
+CREATE TABLE IF NOT EXISTS bot_chats (       -- who has the chat of a meeting open (`bot.meeting`)
+    job    TEXT NOT NULL REFERENCES bots(job) ON DELETE CASCADE,
+    person INTEGER NOT NULL,
+    client TEXT NOT NULL,                    -- the pairing of the computer whose call it is
+    since  INTEGER NOT NULL,                 -- when that call began
+    used   REAL NOT NULL,                    -- when the person last wrote something there
+    PRIMARY KEY (job, person)
+);
 """
 
 TAKES = """

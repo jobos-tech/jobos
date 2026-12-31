@@ -185,6 +185,7 @@ KEPT = {
     "bot_work": "for whom the bot is at something, without what that is",
     "bot_switches": "which kinds of message the bot sends",
     "bot_outages": "since when a computer records nothing, and no recording",
+    "bot_chats": "who has the chat of a meeting open, and when that began, without a word of it",
 }
 """The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to

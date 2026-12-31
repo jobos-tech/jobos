@@ -668,6 +668,59 @@ class HowLongTheOthersWereHeard(unittest.TestCase):
             self.assertAlmostEqual(sounding.seconds(), 6, delta=1)
 
 
+class TheScreenNow(Case):
+    """The picture that goes with a question to the agent."""
+
+    def setUp(self):
+        super().setUp()
+        self.said = {"client": self.client.id, "up_to": SINCE + 90, "why": None}
+        self.cut = mock.Mock(return_value=b"a picture")
+        self.patched(live.timeline, "frame", self.cut)
+        self.patched(live.timeline, "left_out", lambda *_: False)
+        self.service = mock.Mock(store=self.store, ffmpeg="ffmpeg")
+        self.service.present.told.side_effect = lambda *_: {"computers": [self.said]}
+
+    def look_now(self):
+        return live.look(self.service, self.listener, self.job)
+
+    def test_it_is_the_end_of_what_was_recorded_up_to_now(self):
+        self.assertEqual(self.look_now(), live.Look(b"a picture", SINCE + 88.0, False))
+        self.service.present.told.assert_called_once_with(self.job, "picture", 10.0,
+                                                          [self.client.id])
+        self.cut.assert_called_once_with(self.store, self.service.archive, self.job, SINCE + 88.0,
+                                         [self.client.id], ffmpeg="ffmpeg")
+
+    def test_a_file_that_was_closed_late_has_its_last_picture_earlier(self):
+        gone = live.timeline.TimelineError("no_picture", "it had stopped by then")
+        self.cut.side_effect = [gone, b"a picture"]
+        self.assertEqual(self.look_now().at, SINCE + 80.0)
+        self.cut.side_effect = [gone, gone]
+        self.refused("could not be read")
+
+    def refused(self, why):
+        with self.assertRaisesRegex(live.NoLook, why):
+            self.look_now()
+
+    def test_the_agent_gets_none_where_the_person_gives_none(self):
+        """And the recorder is not asked for anything."""
+        self.store.job_settings.change(self.job, {"agent_pictures": False}, "command")
+        self.refused("gets no pictures")
+        self.service.present.told.assert_not_called()
+
+    def test_an_old_picture_is_none_of_now(self):
+        for why, said in (("late", "within ten seconds"), ("paused", "Nothing is recorded"),
+                          ("locked", "Nothing is recorded")):
+            self.said["why"] = why
+            self.refused(said)
+        self.said |= {"why": None, "up_to": None}
+        self.refused("within ten seconds")
+        self.cut.assert_not_called()
+
+    def test_no_other_computer_is_asked(self):
+        self.store.revoke(self.client.id)
+        self.refused("server's own computer")
+
+
 RECOGNIZER = '''"""Prints that it heard something from the first loud sample to the last one."""
 import array, json, sys, wave
 with wave.open(sys.argv[1]) as sound:
