@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from jobos.client import icon, watch
+from jobos.client.recorder import counted
 from tests.test_agent_install import fenced, refused
 from tests.test_icon_watch import HOUR, Desk
 
@@ -15,6 +16,7 @@ FLAT = " ".join(TEXT.split())
 
 class WhatItSays(Desk):
     NOT_ON_A_MAC = "JobOS has recorded no picture for 15 minutes"
+    ON_GNOME = {counted.ENDED, counted.AGAIN[0]}
 
     def rows(self):
         """The first column of the table: what JobOS says."""
@@ -53,8 +55,12 @@ class WhatItSays(Desk):
         self.ended()
         self.nothing(watch.GAP_SECONDS)
         said = [found.title for _at, found in self.said]
-        self.assertEqual(sorted(said), sorted(set(self.rows()) - {self.NOT_ON_A_MAC}))
+        self.assertEqual(sorted(said),
+                         sorted(set(self.rows()) - {self.NOT_ON_A_MAC} - self.ON_GNOME))
         self.assertEqual(len(said), 6)
+
+    def test_the_table_has_what_is_told_of_the_extension_of_gnome(self):
+        self.assertLessEqual(self.ON_GNOME, set(self.rows()))
 
     def test_the_table_has_what_is_never_told_on_a_mac(self):
         """A window of the list keeps the whole picture from being recorded elsewhere."""

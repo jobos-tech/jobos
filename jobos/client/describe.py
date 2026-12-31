@@ -18,6 +18,7 @@ from typing import Iterable, NamedTuple
 
 from jobos.client import pairing
 from jobos.client.deletions import WAITING, Deletion, Unreadable, pauses
+from jobos.client.recorder import counted
 from jobos.client.recorder.front import cannot_tell, named
 
 STALE_SECONDS = 60
@@ -419,7 +420,10 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
             if front.get("how") == "cut" else
             f"{'A window' if one else 'Windows'} of {who} can be seen, so {what} recorded. "
             f"{goes_on}")
-    return "recording", "JobOS records the screen and the sound."
+    records = "JobOS records the screen and the sound"
+    if how := counted.ended(capture.get("list")):
+        return "recording", f"{records}, your password manager with them: {how}."
+    return "recording", f"{records}."
 
 
 def _how_long(paused: str, now: float) -> str:

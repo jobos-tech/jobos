@@ -14,7 +14,7 @@ from jobos import files, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, screens_cli
 from jobos.client import told as what_is_told
-from jobos.client.recorder import (front, front_gnome, gnome_extension, linux, screens,
+from jobos.client.recorder import (counted, front, front_gnome, gnome_extension, linux, screens,
                                    supervisor)
 from tests import care_uninstall_support as uninstalls
 from tests import test_leave_out_commands as commands
@@ -309,6 +309,27 @@ class WhatAPersonIsTold(Gnome, commands.Computer):
         self.assertEqual(self.flat("extension", "off"), "The extension is gone, and so is its "
                          f"entry in GNOME's settings. {SAID['missing']}")
         self.assertEqual(self.settings(), self.OTHERS)
+
+    def test_after_the_command_nobody_is_told_what_it_has_said(self):
+        """The recorder keeps that the list has counted, to tell its end. Here a person ends it."""
+        kept = leave_out.kept_in(self.dirs) / "front" / counted.FILE
+        gnome_extension.install()
+        self.logs_in()
+        for was, wanted in (("runs", "off"), ("missing", "on")):
+            files.write_json(kept, {"counts": True})
+            with self.subTest(wanted):
+                self.assertEqual(gnome_extension.state(), was)
+                self.flat("extension", wanted)
+                self.assertFalse(kept.exists())
+            self.logs_in(runs=False)
+
+    def test_one_that_runs_already_keeps_what_is_known(self):
+        gnome_extension.install()
+        self.logs_in()
+        kept = leave_out.kept_in(self.dirs) / "front" / counted.FILE
+        files.write_json(kept, {"counts": True})
+        self.flat("extension", "on")
+        self.assertTrue(kept.exists())
 
     def test_where_it_does_not_run_after_that_the_command_fails_and_says_why(self):
         self.settings(disable_user_extensions=True)

@@ -376,7 +376,7 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     from jobos.client import told        # which uses this module itself
-    from jobos.client.recorder import gnome_extension
+    from jobos.client.recorder import counted, gnome_extension
 
     was = gnome_extension.state()
     if not was:
@@ -387,6 +387,7 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
             _print("The extension is not installed.")
             return 0
         gnome_extension.remove()
+        counted.forget(leave_out.kept_in(dirs) / "front")
         _print("The extension is gone, and so is its entry in GNOME's settings.",
                gnome_extension.SENTENCES["missing"])
         return 0
@@ -394,6 +395,8 @@ def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if is_now not in ("runs", "waits"):
         _print(gnome_extension.SENTENCES[is_now])
         return 1
+    if is_now == "waits":
+        counted.forget(leave_out.kept_in(dirs) / "front")
     # The log of the windows begins with the extension, and nothing else says so at that time.
     log = told.of_the_log(dirs)
     _print(gnome_extension.SENTENCES["waits"] if is_now == "waits" else

@@ -471,6 +471,12 @@ Where GNOME does not run the extension, nothing is left out, and the two command
 - **All extensions are switched off.** GNOME can do that by itself after its desktop has failed. The
   commands name the line that switches them on again.
 
+The recording goes on all the same. Where your list has counted before that, JobOS's icon [tells you
+so](icon.md#when-nothing-is-recorded) once, within a minute, with the line that brings the extension
+back, and once more when your list counts again. Between the two the icon, `jobos client status` and
+the view Computers on the server's page say it. Before the first login with the extension nothing
+comes, nor after `jobos client leave-out extension off`, which says it itself.
+
 `jobos uninstall` takes the extension away, and leaves your other extensions as they are.
 
 ## Changing it

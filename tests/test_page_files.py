@@ -407,7 +407,7 @@ class Files(unittest.TestCase):
         # last ones are the hours of several days, as a table and as lines for a report. The first
         # one is a command of the server's under a question to the agent: it has the job, the name
         # of the agent, and the identifier that Hermes gave the chat, and no word of an answer.
-        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[4:], [
+        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[5:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])

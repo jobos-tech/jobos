@@ -346,9 +346,10 @@ class Icon:
             word = self.tried(self.look)
             if word is not None:
                 self.face.say(*word)
-            word = self.tried(self.ready)
-            if word is not None:
-                self.face.say(*word, keep=True)
+            for says in (self.ready, self.counts):
+                word = self.tried(says)
+                if word is not None:
+                    self.face.say(*word, keep=True)
         key = self.face.chosen(max(0.0, min(PASS_SECONDS, self.look_at - time.monotonic())))
         self.opens = key == "open"
         if self.face.refused():
@@ -410,6 +411,19 @@ class Icon:
         *others, last = watch._some(waits)
         return watch.Word(f"{job}: {len(waits)} replies are ready",
                           f"Tasks {', '.join(others)} and {last}")
+
+    def counts(self) -> tuple[str, str] | None:
+        """That the list of what is left out counts no longer, or again, by the report of the
+        recorder that records now (`counted.notice`)."""
+        from jobos.client import cli, describe
+        from jobos.client.recorder import counted
+
+        status = autostart._wrote(pairing.recorder_dir(self.dirs) / "status.json")
+        capture = describe._capture(status)[0]
+        if not (self.there and capture.get("gate") == "recording"
+                and describe.runs(status, time.time(), cli._held(self.dirs))):
+            return None
+        return counted.notice(_front(self.dirs), capture.get("list"))
 
     def tried(self, does: Callable[..., Any], *words: str) -> Any:
         """What `does` returns, None where it fails. No fault in the watch or in the menu ends the

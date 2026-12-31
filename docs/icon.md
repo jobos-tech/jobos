@@ -177,13 +177,16 @@ screen is not locked.
 | JobOS is not recording the picture | For five minutes there was sound and no picture |
 | JobOS is not recording the sound | For five minutes there was a picture and no sound |
 | JobOS has recorded no picture for 15 minutes | On Windows and on Linux, where no picture is recorded while a window of an application that is left out can be seen: one could be seen all that time |
+| JobOS leaves nothing out anymore | On GNOME, once it no longer runs JobOS's extension: your password manager and what you left out are recorded again ([Leaving something out](leave-out.md#gnome-with-wayland)) |
+| JobOS leaves out again what is on your list | GNOME runs the extension again after you were told that it did not |
 | JobOS records again | A pause for a time that you chose is over, or the disk has room again after you were told that it has too little |
 | JobOS is still paused | You have paused without an end, and were at the computer for an hour since |
 | JobOS is still stopped | You have ended the recorder with `jobos client stop`, and were at the computer for an hour since |
 
 The first three come again after each further hour at the computer for as long as it lasts, and the
 last two once more on each later day. The one about a window comes once for as long as it can be
-seen. A computer that is not paired with a server is told nothing. A server that does not answer is
+seen. Each of the two about the list comes once for each change, also where the computer or JobOS was
+started again since. A computer that is not paired with a server is told nothing. A server that does not answer is
 no reason for a notification either: JobOS goes on recording, and what it records waits on this
 computer.
 

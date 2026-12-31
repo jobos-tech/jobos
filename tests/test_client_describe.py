@@ -234,6 +234,21 @@ class TheWord(unittest.TestCase):
         for seen in ({}, {"left_out": [], "how": "cut", "error": ""}):
             self.assertEqual(self.word(front=seen), self.RECORDS)
 
+    def test_that_nothing_is_left_out_anymore_stands_beside_what_is_recorded(self):
+        """On GNOME, by the recorder's own report. The menu below has the way back."""
+        for why, because in (("off", "GNOME has switched JobOS's extension off"),
+                             ("all off", "GNOME has switched all extensions off, and "
+                                         "JobOS's with them"),
+                             ("missing", "JobOS's extension is gone from GNOME"),
+                             ("fails", "JobOS's extension for GNOME gives no answer")):
+            found = status(list={"counts": False, "since": int(NOW), "why": why})
+            self.assertEqual(self.word(found), (
+                "recording", "JobOS records the screen and the sound, your password manager with "
+                             f"them: {because}."))
+        for said in ({"counts": True}, {"counts": False}, {"counts": False, "why": "another"},
+                     "off", None):
+            self.assertEqual(self.word(status(list=said)), self.RECORDS, said)
+
     def test_without_a_recorder_or_a_pairing_it_has_stopped(self):
         for found in (None, {}, status(video="stopped", audio="stopped"), status("unbound"),
                       self.silent("video", gate="unbound")):

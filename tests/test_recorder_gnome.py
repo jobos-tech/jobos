@@ -24,7 +24,8 @@ from unittest import mock
 
 from jobos import files
 from jobos.client import front_log, recorder
-from jobos.client.recorder import front, front_gnome, gnome, gnome_extension, linux, shared
+from jobos.client.recorder import (counted, front, front_gnome, gnome, gnome_extension, linux,
+                                   shared)
 from tests import test_recorder_linux as stand_ins
 from tests import test_recorder_wayland as passes
 from tests import x_stand_in
@@ -966,6 +967,38 @@ class Passes(passes.Passes):
             self.capture.ask_at = 0
             self.tick()
             self.assertEqual(brought.call_count, before)
+
+    def test_that_the_list_counts_no_longer_is_in_the_report_until_it_counts_again(self):
+        """It ends while a film is recorded: the feeder has waited for the extension by then."""
+        self.there = True
+        self.recording()
+        self.assertEqual(self.tick()["list"], {"counts": True})
+        self.there = False
+        with mock.patch.object(gnome_extension, "on_wayland", return_value="off"):
+            report = self.ends(linux.NOT_TOLD)
+        self.assertEqual((report["leaves_out"], report["list"]["counts"], report["list"]["why"]),
+                         ("", False, "off"))
+        self.assertAlmostEqual(report["list"]["since"], time.time(), delta=30)
+        self.there, self.capture.ask_at = True, 0
+        self.tick()
+        self.video.next_start_at = 0
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["list"], {"counts": True})
+
+    def test_after_a_login_the_first_question_can_be_too_early(self):
+        """GNOME runs its extensions some seconds after the recorder has started."""
+        files.write_json(Path(self.capture.front, counted.FILE), {"counts": True})
+        with mock.patch.object(gnome_extension, "on_wayland", return_value="all off"):
+            self.recording()
+            self.assertNotIn("list", self.tick())
+            self.capture.ask_at = 0
+            self.assertEqual(self.tick()["list"]["why"], "all off")
+
+    def test_before_the_list_has_ever_counted_the_report_says_nothing_of_it(self):
+        with mock.patch.object(gnome_extension, "on_wayland", return_value="waits"):
+            self.recording()
+            self.capture.ask_at = 0
+            self.assertNotIn("list", self.tick())
 
     def test_one_that_is_still_missing_changes_nothing(self):
         self.recording()

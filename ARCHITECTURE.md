@@ -1443,9 +1443,12 @@ in a login, where the extension is installed and its first answer is late or the
 as right after the login or after a restart of the recorder. Only where the desktop itself says that
 it has no such extension does that feeder start at once. While a film is recorded, `capture.json`
 says which of the two it is (`leaves_out`), and `jobos client leave-out`, the status and the icon go
-by that and not by a look of their own. GNOME runs only an extension that names the version of its
-shell, so the recorder brings an installed one up to the one in its package before it starts a
-feeder.
+by that and not by a look of their own. A person relies on the list once it has counted, and as a
+rule a login or a new recorder lies between that and its end. So the recorder keeps in
+`front/counted.json` that it has counted, and since when and why it does no longer (`counted.py`).
+Its report has the same as `list`, by which the icon tells each change once and the page says it for
+as long as it lasts. GNOME runs only an extension that names the version of its shell, so the
+recorder brings an installed one up to the one in its package before it starts a feeder.
 
 The feeder of such a desktop (`gnome.py`) reads the raw pictures of each screen that the person has
 shared from a GStreamer of its own, puts them into one as [several screens](#capture-per-system) of

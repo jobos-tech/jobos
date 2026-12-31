@@ -133,6 +133,10 @@ class States(Paired):
                  "shares": ("linux", "locked", {"consent": "needed"}),
                  "nobody": ("macos", "no_session", {"consent": "needed"})}
 
+    # What a recorder on GNOME has said of the list of what is left out.
+    COUNTED = {"ends": {"counts": False, "since": 1773483361, "why": "off"},
+               "counts": {"counts": True}, "strange": "off"}
+
     EVENING, NIGHT = DAY + 9 * HOUR + 12 * 60, DAY + 12 * HOUR + 10 * 60     # 21:12 and 0:10
 
     STEPS = """
@@ -188,11 +192,15 @@ class States(Paired):
         cls.reports("evening", report(), cls.EVENING)
         cls.reports("night", report(), cls.NIGHT)
         for name, system in (("a Mac", "macos"), ("a PC", "windows"),
-                             *((name, system) for name, (system, *_) in cls.HELD_BACK.items())):
+                             *((name, system) for name, (system, *_) in cls.HELD_BACK.items()),
+                             *((name, "linux") for name in cls.COUNTED)):
             client, _ = cls.store.pair(cls.store.invite("acme"), name, system)
             cls.who[name] = client.id
         for name, (_, gate, more) in cls.HELD_BACK.items():
             cls.reports(name, report(recorder={"capture": {"gate": gate, **more}}), cls.NOW - 5)
+        for name, said in cls.COUNTED.items():
+            cls.reports(name, report(recorder={"capture": {"gate": "recording", "list": said}}),
+                        cls.NOW - 5)
         # The laptop's pairing ended by its own word, and the owner ended another one.
         cls.store.leave(cls.who["laptop"])
         cls.paired("revoked", "revoked", "f08080", end="revoke")
@@ -230,6 +238,13 @@ class States(Paired):
                     "has macOS ask.",
             "may": locked, "older": locked, "shares": locked,
             "nobody": f"Now: {WORDS['no_session'][0]}"})
+
+    def test_that_a_computer_leaves_nothing_out_anymore_is_said_beside_what_it_does(self):
+        self.assertEqual({name: self.told(name)["says"][1] for name in self.COUNTED}, {
+            "ends": "Now: It records. But it leaves nothing out anymore, and password managers are "
+                    "recorded: GNOME there does not run JobOS's extension. The command jobos "
+                    "client status there says how to change that.",
+            "counts": "Now: It records.", "strange": "Now: It records."})
 
     def test_the_view_has_the_system_the_version_and_the_last_report_of_each_computer(self):
         """A moment of another day has its date. What a report does not say in a form that the page

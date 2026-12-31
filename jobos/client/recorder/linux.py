@@ -81,8 +81,8 @@ from typing import NamedTuple
 
 from jobos import files, paths, ring
 from jobos.client import pairing
-from jobos.client.recorder import (calls_linux, devices_linux, front, front_gnome, front_x11,
-                                   helper, helper_environment, monitors, screens, shared)
+from jobos.client.recorder import (calls_linux, counted, devices_linux, front, front_gnome,
+                                   front_x11, helper, helper_environment, monitors, screens, shared)
 from jobos.client.recorder.permissions import Permissions
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -635,6 +635,7 @@ class Capture:
         self.told_in = ""               # the login in which the desktop has told them, until a
                                         # feeder has waited for them in vain
         self.waited_in = ""             # the login in which one has
+        self.counts: dict | None = None     # what is known of the list (`counted.look`)
         self.ask_at = 0.0               # monotonic time at which it is asked again
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
@@ -1291,6 +1292,9 @@ class Capture:
         tells = self.told_in == login or front_gnome.there()
         if tells:
             self.told_in = login
+        if tells or runs or self.waited_in == login:
+            # The first question of a login can come before GNOME runs its extensions.
+            self.counts = counted.look(self.front, bool(tells))
         if not runs:
             if tells is None:
                 tells = self.waited_in != login and gnome_extension.place().is_dir()
@@ -1347,6 +1351,8 @@ class Capture:
                               that tells its windows
             leaves_out        what `leaves_out` answers for the film that is being recorded, on
                               Wayland alone, where it can change
+            list              what is known of the list of what is left out (`counted.look`), on
+                              a GNOME desktop on which it has counted
             updated_at        when this report was made
         """
         if segments:
@@ -1369,6 +1375,7 @@ class Capture:
                    if kind == "wayland" and self.tells else {}),
                 **({"leaves_out": "plain" if self.tells else ""}
                    if kind == "wayland" and self.video.feeder else {}),
+                **({"list": self.counts} if kind == "wayland" and self.counts else {}),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:

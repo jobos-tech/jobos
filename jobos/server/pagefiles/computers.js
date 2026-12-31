@@ -41,6 +41,12 @@ const ASKED = "macOS does not let JobOS record the screen either, so unlocking i
   "after that, somebody at the Mac has to answer macOS's questions. Where none is on the screen, " +
   "the command jobos client allow there has macOS ask.";
 
+/* What is said as well of a computer whose desktop no longer tells JobOS its windows. By then the
+   person has left things out there and relies on it (`jobos.client.recorder.counted`). */
+const COUNTED = "But it leaves nothing out anymore, and password managers are recorded: GNOME " +
+  "there does not run JobOS's extension. The command jobos client status there says how to " +
+  "change that.";
+
 /* What the entry module gives this view (`init`). */
 let page = null;
 
@@ -131,6 +137,9 @@ function does(one) {
   if (word === "locked" && one.system === "macos" &&
       one.status?.recorder?.capture?.consent === "needed") {
     return [DOES[word] + " " + ASKED];
+  }
+  if (word === "recording" && one.status?.recorder?.capture?.list?.counts === false) {
+    return [DOES[word] + " " + COUNTED];
   }
   if (Object.keys(DOES).includes(word)) {
     return [DOES[word]];
