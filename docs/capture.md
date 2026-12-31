@@ -617,7 +617,9 @@ helper application of a Mac is older than JobOS, the answer is `"apps"` if it do
 windows. If it does not know the list, the module has an answer of its own for that, `"older"`.
 
 The programs of the built-in modules that leave something out also note which window is in front, by
-the same looks ([What is recorded](privacy.md)). With a module of a package nothing is noted.
+the same looks ([What is left out, and what is noted
+besides](privacy.md#what-is-left-out-and-what-is-noted-besides)). With a module of a package nothing
+is noted.
 
 ## Several screens
 

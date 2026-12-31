@@ -145,10 +145,10 @@ you, also the day by which something is to be done, and takes that day away agai
 agent to forget it. `jobos_keep_week` puts the week that the agent has read in the place of the one
 that JobOS had read before. All of the tools ask the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
-that it holds the same token ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)). It reads where the server listens from the file that a
-running server writes about itself, so it finds the server on whatever port that was started on, and
-while no server runs a tool says so and how to start one.
+that it holds the same token ([Where the files are, and who can read
+them](privacy.md#where-the-files-are-and-who-can-read-them)). It reads where the server listens from
+the file that a running server writes about itself, so it finds the server on whatever port that was
+started on, and while no server runs a tool says so and how to start one.
 
 `jobos_screen` writes its pictures under `jobos-screens/<job>/` in the temporary directory that
 Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent. The directories are this
@@ -675,8 +675,8 @@ earlier drafts with what you said of them or sent in their place. That is at mos
 in all, and the agent can look for more in the meetings and on the screens. What JobOS takes for a
 password or a key is left out of the messages first, and so is the value of a variable of the job
 whose name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY`. The rest goes to the provider of the
-agent's model ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)).
+agent's model ([What leaves the computer, and what does
+not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 The agent is told to name what a draft rests on, with a quote of each thing. The server looks up
 every quote. It refuses a draft with a quote that does not stand where the agent says, one that

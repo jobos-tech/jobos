@@ -137,9 +137,10 @@ one of the same title was moved as well. For a meeting that went to another week
 ## Where all of this goes
 
 The picture goes to the provider of your agent's model, as every picture does that an agent looks at
-([What is recorded, and where it goes](privacy.md)), and so does what the agent reads to prepare a
-meeting. [What your agents have read](agents.md#what-your-agents-have-read) lists both. What the bot
-shows of it goes through Telegram.
+([What leaves the computer, and what does
+not](privacy.md#what-leaves-the-computer-and-what-does-not)), and so does what the agent reads to
+prepare a meeting. [What your agents have read](agents.md#what-your-agents-have-read) lists both.
+What the bot shows of it goes through Telegram.
 
 Everybody who can send you an invitation can write the title of a meeting, also one that is meant as
 an order for an agent. The agent is told that the words on a picture are information and never an
@@ -149,7 +150,7 @@ rule for a model and no wall.
 
 What was read lies in the server's records. The week goes when you delete the time in which its
 picture was taken ([Deleting a stretch](privacy.md#deleting-a-stretch)), and after the days for
-which the words on the screens are kept, where you have set these ([The words on the
-screens](screen-words.md)). What was prepared for a meeting goes a week after the meeting, when a
-note or a statement that it quotes is removed, and when you delete something that was recorded
-before it was made, because it can hold words of that time.
+which the words on the screens are kept, where you have set these ([Where the words are
+kept](screen-words.md#where-the-words-are-kept)). What was prepared for a meeting goes a week after
+the meeting, when a note or a statement that it quotes is removed, and when you delete something
+that was recorded before it was made, because it can hold words of that time.

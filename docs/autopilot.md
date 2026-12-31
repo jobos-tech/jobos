@@ -410,7 +410,8 @@ belongs is counted apart, under The workstreams.
 What you said with a task, the questions, your answers and what the agent said are kept with the
 task and go when it goes. What you have repeated is kept in your own words, also after you ended it.
 Hermes keeps the chat, as it keeps every other one, until you delete it there. What leaves your
-computer is what the agent gives its model: [Privacy](privacy.md).
+computer is what the agent gives its model ([What leaves the computer, and what does
+not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 ## What was tried
 

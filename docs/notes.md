@@ -82,4 +82,5 @@ all of them. No note goes by its age but a `preparation`, which goes a week afte
 Notes are in the server's records, the file `server.db` under `data`. A transcript can be made
 again from the recording it came from. A note cannot: nothing makes it again from the
 recordings, so the records file is what to back up. Copy it while no server runs (`jobos server
-stop`), as [What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes) says.
+stop`), as [Where the files are, and who can read
+them](privacy.md#where-the-files-are-and-who-can-read-them) says.

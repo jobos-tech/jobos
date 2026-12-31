@@ -154,11 +154,12 @@ message at the end of a pass is to begin with the list of the day. No other sche
 agent can name anything.
 
 For all of this the words that stood on your screens and the titles of your windows go to the
-agent's AI provider ([What is recorded, and where it goes](privacy.md)). Of time whose words are not
-read the agent has the titles alone, and can name it by them. Where there are none either it learns
-only when it was, and it is told to say so. Of time in which something was left out of the recording
-it learns that, and not what was open. No model has named a day through these tools yet: they have
-run with an invented day in the tests alone.
+agent's AI provider ([What leaves the computer, and what does
+not](privacy.md#what-leaves-the-computer-and-what-does-not)). Of time whose words are not read the
+agent has the titles alone, and can name it by them. Where there are none either it learns only when
+it was, and it is told to say so. Of time in which something was left out of the recording it learns
+that, and not what was open. No model has named a day through these tools yet: they have run with an
+invented day in the tests alone.
 
 ## A week, and a table for a spreadsheet
 

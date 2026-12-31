@@ -7,6 +7,18 @@ server read the words on the recorded screens, search them, and keep a job or a 
 reading. It also says where these words are kept, for how long, and what is left out of them. Its
 last part is about the applications that were in front, which needs no recognizer.
 
+- [How the words are read](#how-the-words-are-read)
+- [The recognizer and its settings](#the-recognizer-and-its-settings)
+- [When it reads, and what it can miss](#when-it-reads-and-what-it-can-miss)
+- [Where the words are kept](#where-the-words-are-kept)
+- [What is left out of the words](#what-is-left-out-of-the-words)
+- [Searching the words](#searching-the-words)
+- [A recognizer of your own](#a-recognizer-of-your-own)
+- [What was tried](#what-was-tried)
+- [Which application was in front](#which-application-was-in-front)
+
+## How the words are read
+
 The server reads the words that stood on the recorded screens and keeps them, so that you can find
 later when something was on a screen. It does so without being asked where the Python packages
 `rapidocr` and `onnxruntime` are installed for the Python that runs JobOS: for every job and every
@@ -52,6 +64,8 @@ laptop  84 recordings in the last 7 days: 81 read, 1 read in part, 2 waiting
 While nobody is at the server's computer the first line says that the reading has one whole
 processor, and what it has while somebody is.
 
+## The recognizer and its settings
+
 `rapidocr` is the recognizer that is used where the settings name none. Where it is missing, `jobos
 server text` names the command that installs it. A server that runs looks every twenty seconds
 whether it is there by now, and every ten minutes for one that is there and cannot be used.
@@ -86,6 +100,8 @@ starts:
 | `skip_jobs` | the short names of the jobs whose screens are not read, a list |
 | `skip_computers` | the computers whose screens are not read, a list of names or of identifiers of pairings |
 
+## When it reads, and what it can miss
+
 The server reads one recording at a time, the newest first, in a process of its own at the lowest
 priority. Of each it first reads five pictures at most, and the others once no recording waits for
 that. After each picture it rests, so that the reading takes a quarter of one processor, or what
@@ -119,6 +135,8 @@ So of a screen on which nothing else changes the server reads the last picture, 
 you left it. Where a word stood there for ten seconds or longer and was then deleted, or changed into
 another, it reads the last picture that had it too. One of fewer than six letters can still be
 missing then.
+
+## Where the words are kept
 
 The words lie in the server's records, the file `server.db` under `data`: each line with its time
 and its place on the screen. A backup or any other copy of that file holds them too. When
@@ -339,6 +357,8 @@ for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the Hermes 
 `jobos mcp` ([Giving a Hermes agent the
 recordings](agents.md#giving-a-hermes-agent-the-recordings)).
 
+## A recognizer of your own
+
 A Python package can add another recognizer. It names its engine in the entry-point group
 `jobos.text_engines`, and `"screen_text": {"engine": "NAME"}` in `server.json` has the server use
 it when it is started again. `jobos server text` then names it. JobOS loads only the engine that
@@ -351,18 +371,17 @@ JobOS and an engine may change until JobOS has a first release.
 A recording is read once. When the settings name another recognizer, what is read already stays as
 it is, and only what still waits is read with the new one. So do not try the example on the JobOS
 that holds your recordings: its four lines would stay in the place of your words. Try it in a
-second copy of JobOS, `jobos --home DIR` ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)).
+second copy of JobOS, `jobos --home DIR` ([A second copy on one
+account](privacy.md#a-second-copy-on-one-account)).
 
-The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of plain pages of text
-that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
-start, a deletion ended the reading of its recording, and the pictures of the places that a search
-found were those that had been read. On Debian 13 with Xfce `rapidocr` was installed beside JobOS
-and read half an hour of a recorded desktop for a server in five minutes. The search led to a word
-on it at the right second, and found nothing of a time that had been deleted. On macOS 27.2 and on
-Windows 11 a server began to read the recordings of a desktop within a minute after `jobos words
-install`. Not tried yet: a whole day of a real screen, what the reading takes of the processor and
-of the disk over a day, and a laptop on its battery. [The words on the
+## What was tried
+
+With `rapidocr` the reading was tried on Windows 11, macOS 27, Ubuntu 26.04 and Debian 13 with Xfce,
+each in a virtual machine: a search led to a word at the second at which it had stood on the screen,
+and found nothing of a time that had been deleted. On macOS and on Debian all words of an
+eleven-hour night, with one page over the whole screen, were read by its end. Tesseract 5.5.0 was
+tried on Debian 13 alone, with pages of text that ffmpeg had made. Not tried yet: a whole day of
+somebody's real work, and a laptop on its battery. [The words on the
 screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
 

@@ -83,8 +83,8 @@ where that lies before them. The moment with which the page opens is not in the 
 choose it or play from it, so a tab that you load anew the next morning shows the last hours of that
 morning. When you choose another job, the page stays on the last hours or on the day that you looked
 at. The page is in English. It is marked as one that is not to be translated, and Chrome and Edge do
-not offer it: they send the text of a page to Google or Microsoft for that ([What is recorded, and
-where it goes](privacy.md)).
+not offer it: they send the text of a page to Google or Microsoft for that ([What leaves the
+computer, and what does not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 Every time on the page is by the clock of the job ([What you set for a
 job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under
@@ -277,16 +277,16 @@ picture of its last minute, then its days, the newest first, and what was joined
 Search has one field and two lists: the places at which your words stood on the recorded screens,
 and those at which they were said in the meetings, the newest first. The key `/` leads to the field
 from every view, unless you are typing in another one. The words are found as the command `jobos
-server search` finds them ([The words on the screens](screen-words.md#the-words-on-the-screens)). A
-place on a screen has its times, its computer where the job has more than one, a small picture of
-that screen with a frame around each line that was found, its title, and the lines with your words
-marked. One that shows this page itself comes behind all others, with the word `itself` behind its
-title, where the computer keeps a log of its windows: your words stand in the field that you typed
-them into. A place in a meeting has up to three of its turns, with `me` and `them` as in the
-transcript, and of a turn with more than 500 letters the part around the first of your words. A
-click on a place shows its moment on the timeline, and the browser's Back button leads back to the
-place that you opened. Under each list stands what could not be searched: how far the screens are
-read, and how many meetings have no transcript.
+server search` finds them ([Searching the words](screen-words.md#searching-the-words)). A place on a
+screen has its times, its computer where the job has more than one, a small picture of that screen
+with a frame around each line that was found, its title, and the lines with your words marked. One
+that shows this page itself comes behind all others, with the word `itself` behind its title, where
+the computer keeps a log of its windows: your words stand in the field that you typed them into. A
+place in a meeting has up to three of its turns, with `me` and `them` as in the transcript, and of a
+turn with more than 500 letters the part around the first of your words. A click on a place shows
+its moment on the timeline, and the browser's Back button leads back to the place that you opened.
+Under each list stands what could not be searched: how far the screens are read, and how many
+meetings have no transcript.
 
 You can search all that was recorded, one day, or the stretch of time that a link to this view
 names. For a day and for a stretch the line What stood on the screens then opens the text that
@@ -555,7 +555,7 @@ Times are acme's clock, UTC.
 download delete acme 3` deletes one with its files. The recordings stay. When you delete a recording
 that a file was made from, the file goes too ([Deleting a
 stretch](privacy.md#deleting-a-stretch)). How much room all of them may take together is a setting
-([What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes)).
+([How much room it takes](privacy.md#how-much-room-it-takes)).
 
 These commands were tried on Debian 13, with a real server and with an hour that a Mac had recorded.
 None of them has been tried with a server on macOS or Windows.

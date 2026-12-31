@@ -82,8 +82,8 @@ lies beside a transcript in the server's `data` directory stays as it was writte
 whose clock it has where the job had a time zone then. The record of a day keeps its date.
 
 The description and the names are told to the job's agent when a chat begins, and go to its AI
-provider with every chat ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)).
+provider with every chat ([What leaves the computer, and what does
+not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 The commands were tried on Debian 13 beside a real server with records that were made for the test:
 for a time zone whose clock never changes, and for another one around the two days of a year on

@@ -195,13 +195,12 @@ that has the recordings. On GNOME it names the command for [JobOS's
 extension](leave-out.md#gnome-with-wayland). That there is nothing to set up it says only where
 nothing of this is missing.
 
-A settings file that is refused ([What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
-what is wrong with the file. A refused `recorder.json` ends it before anything is started. A
-refused `server.json` ends it where it was to start the server, and the server's entry for the
-login may be installed by then. Correct the file and run `jobos setup` again. Where you start the
-server in another terminal instead, the server says there what is wrong with the file, and the
-setup goes on waiting for it.
+A settings file that is refused ([The settings files](privacy.md#the-settings-files)) ends the setup
+with status 1 and a sentence that says what is wrong with the file. A refused `recorder.json` ends
+it before anything is started. A refused `server.json` ends it where it was to start the server, and
+the server's entry for the login may be installed by then. Correct the file and run `jobos setup`
+again. Where you start the server in another terminal instead, the server says there what is wrong
+with the file, and the setup goes on waiting for it.
 
 Options answer the questions beforehand:
 
@@ -277,8 +276,8 @@ Each step of the setup is a command of its own. With the server and the recorder
    a file system that cannot lock a file, it notices once the recorder's last report is a minute
    old.
 
-   On a computer with several screens one more line says which of them are recorded ([What is
-   recorded](privacy.md)).
+   On a computer with several screens one more line says which of them are recorded ([Several
+   screens](privacy.md#several-screens)).
 
    Where JobOS leaves no application out of the recording, as on GNOME with Wayland until its
    extension runs, one more line says so ([What is left out of the recording](leave-out.md)).
@@ -624,7 +623,7 @@ recordings are kept, and the server goes on by itself.
 
 On a computer with 4 GB and no swap a browser with a dozen pages left 0.4 GB. The words come there
 once the browser is closed. They come sooner with swap, with a server on another computer, or for
-the screens with [Tesseract](screen-words.md#the-words-on-the-screens).
+the screens with [Tesseract](screen-words.md#the-recognizer-and-its-settings).
 
 Where the memory runs out all the same, Linux ends a program. What reads the words has told it to
 be the first, before your browser and your desktop. The recorder and the server go on, and the
@@ -663,7 +662,7 @@ c_2b34b9d951f5  acme             linux    laptop                   ended 2026-03
 ```
 
 Where the server takes no recordings because its disk has too little room, a line under the list
-says so ([What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes)).
+says so ([How much room it takes](privacy.md#how-much-room-it-takes)).
 
 Where several computers of a job were recording at the same moment, `jobos server frame JOB
 --client NAME` says whose screen is meant. A computer that had stopped before that moment is not

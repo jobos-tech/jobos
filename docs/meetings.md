@@ -64,8 +64,8 @@ asks twice a second whether Windows has chosen another device, as it does when a
 in during a call.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
-([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once
-that is over, and says how many it leaves out because they are still listed with `so far`.
+([Searching the words](screen-words.md#searching-the-words)). It looks into a meeting once that is
+over, and says how many it leaves out because they are still listed with `so far`.
 
 ## Which meetings JobOS finds
 

@@ -304,13 +304,14 @@ can meet:
   stays in the system's journal for as long as the system keeps it, with the names of recordings in
   it. On Windows what you have chosen in its settings for JobOS's icon and its notifications stays,
   in entries that Windows itself has made.
-- **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
-  removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
-  copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its
-  own, and on macOS the helper application with its permissions. The command names that copy by its
-  directory. Where the system does not tell that, as Windows of a copy that was started with
-  `JOBOS_HOME` alone, it gives the number of the process that runs. Where the `hermes` command is
-  missing too, the plugin stays in the agents, because nothing then tells whose it is.
+- **A second copy of JobOS** on the account ([`--home
+  DIR`](privacy.md#a-second-copy-on-one-account)) is removed with `jobos --home DIR uninstall`. The
+  directory `DIR` itself stays. As long as another copy starts at login or runs, the tool stays,
+  also where that copy was installed as a tool of its own, and on macOS the helper application with
+  its permissions. The command names that copy by its directory. Where the system does not tell
+  that, as Windows of a copy that was started with `JOBOS_HOME` alone, it gives the number of the
+  process that runs. Where the `hermes` command is missing too, the plugin stays in the agents,
+  because nothing then tells whose it is.
 - **Another JobOS with the same home,** as one that uv keeps in a second place, goes on with all
   that the two share. Where an entry for the start at login starts that one, or an entry of `jobos
   connect` in an AI agent does, the command removes its own tool, and of the server, the recorder,
