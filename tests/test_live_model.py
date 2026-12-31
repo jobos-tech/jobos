@@ -191,6 +191,21 @@ class Fetching(Case):
         self.ends(1, error="No network.")
         self.assertEqual((own.exists(), others.exists()), (False, True))
 
+    def test_nor_where_windows_holds_the_file_for_a_moment_longer(self):
+        """It refuses to remove what a process had open that has just been ended."""
+        self.look()
+        own, refused = self.half("1"), [PermissionError(13, "it is used by another process")] * 3
+
+        def unlink(path, unlink=os.unlink):
+            if refused:
+                raise refused.pop()
+            unlink(path)
+
+        with mock.patch.object(files, "WINDOWS", True), mock.patch.object(os, "unlink", unlink), \
+                mock.patch.object(files.time, "sleep"):
+            self.look(False)
+        self.assertFalse(own.exists())
+
     def test_one_that_nobody_wants_any_more_is_ended(self):
         self.look()
         own = self.half("1")

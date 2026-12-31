@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from jobos import files
 from jobos.server import engines, live_hearing, text_pass
 
 log = logging.getLogger("jobos.server")
@@ -144,10 +145,11 @@ class Model:
         text_pass.end_child(child)
         with child.stdout as lines:
             said = [json.loads(line) for line in lines] if status is not None else []
-        # Of a file that did not arrive whole nothing is used again.
+        # Of a file that did not arrive whole nothing is used again. Windows still holds it for a
+        # moment after the process that wrote it was ended.
         for file in words.half_fetched(model) - self._halves:
             with contextlib.suppress(OSError):
-                file.unlink()
+                files.remove(file)
         if status is None:
             return
         self._missing = missing(self._settings)
