@@ -19,7 +19,7 @@ import json
 import re
 import shlex
 import sys
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .tools import Server
@@ -66,10 +66,10 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # By a command
 
 SENDERS = frozenset(("mail", "mailx", "msmtp", "mutt", "neomutt", "s-nail", "sendmail", "ssmtp",
-                     "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "jobos"))
-"""Programs that reach somebody or another computer however they are called. `hermes` sends to
-messengers and begins chats that belong to no turn, and with `jobos` an agent could say yes in the
-person's place."""
+                     "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "hermes_cli", "jobos"))
+"""Programs that reach somebody or another computer however they are called. `hermes`, whose module
+is `hermes_cli`, sends to messengers and begins chats that belong to no turn, and with `jobos` an
+agent could say yes in the person's place."""
 
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
@@ -95,6 +95,8 @@ KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "!",
 CURL_VALUES = "AbcCDeEHmoPQrtuUwxyYz"
 """The options of curl with one letter that take a value and send nothing."""
 
+_PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
+_MODULE = re.compile(r"-[^-WX]*?m(.*)$", re.DOTALL)
 _ASSIGNED = re.compile(r"\w+=")
 _PLAIN = re.compile(r"\+?[a-z][a-z-]*$")
 _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
@@ -113,16 +115,22 @@ def turn_of(message: Any) -> int | None:
     return int(numbers[-1]) if numbers else None
 
 
-def reaches(name: str, args: dict) -> str:
+def _nowhere() -> int:
+    """The port of a server that is not there."""
+    return 0
+
+
+def reaches(name: str, args: dict, own: Callable[[], int] = _nowhere) -> str:
     """What in a call of a tool reaches somebody else: the name of the tool or of the program, or
-    nothing."""
+    nothing. `own` gives the port of JobOS's server. It is asked where a command sends something to
+    this computer, and what it raises comes through."""
     if name == "tool_call":     # by which Hermes has tools called that it does not list
-        return next(filter(None, (reaches(str(one.get("name")), one.get("arguments") or {})
+        return next(filter(None, (reaches(str(one.get("name")), one.get("arguments") or {}, own)
                                   for one in args.get("calls") or [])), "")
     if name == "terminal":
-        return sends(str(args.get("command") or ""))
+        return sends(str(args.get("command") or ""), own)
     if name == "process_manage":        # which types into a program that runs
-        return sends(str(args.get("data") or ""))
+        return sends(str(args.get("data") or ""), own)
     if name == "cronjob_manage":
         return name if args.get("action") in STARTS_LATER else ""
     return name if name in OWN or not name.startswith("jobos_") and _says_so(name) else ""
@@ -135,16 +143,16 @@ def _says_so(name: str) -> bool:
     return not SENDS.isdisjoint(words) or READS.isdisjoint(words) and not SEEN.isdisjoint(words)
 
 
-def sends(text: str) -> str:
+def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     """The program in a command line that reaches somebody else, or nothing. It is found behind
     `sudo`, `env` and the like, behind a pipe, in a substitution and in what a shell is given to
     run."""
     for words in _commands(text):
         for word in words:
             inner = [word.partition("$(")[2], *word.split("`")[1::2]]
-            if found := next(filter(None, map(sends, filter(None, inner))), ""):
+            if found := next(filter(None, (sends(one, own) for one in inner if one)), ""):
                 return found
-        if found := _sender(words):
+        if found := _sender(words, own):
             return found
     return ""
 
@@ -176,7 +184,7 @@ def _commands(text: str) -> list[list[str]]:
     return commands
 
 
-def _sender(words: list[str]) -> str:
+def _sender(words: list[str], own: Callable[[], int]) -> str:
     """The program that reaches somebody else in the words of one command, or nothing."""
     words = [word.strip("`") for word in words]
     while words:
@@ -185,21 +193,25 @@ def _sender(words: list[str]) -> str:
             continue
         name = first.rpartition("/")[2].removesuffix(".exe")
         if name in SHELLS or name == "eval":
-            return sends(" ".join(words) if name == "eval" else _script(words))
+            return sends(" ".join(words) if name == "eval" else _script(words), own)
+        if _PYTHON.match(name):
+            words = _module(words)
+            continue
         if name in STARTS:
             if name == "command" and words[:1] in (["-v"], ["-V"]):     # which asks where one is
                 return ""
             words = _behind(STARTS[name], words)[name == "timeout":]
             continue
         if name == "find":
-            return next(filter(None, (_sender(words[at + 1:]) for at, word in enumerate(words)
+            return next(filter(None, (_sender(words[at + 1:], own)
+                                      for at, word in enumerate(words)
                                       if word in ("-exec", "-execdir", "-ok", "-okdir"))), "")
         said = " ".join(filter(_PLAIN.match, words))
         gone = (name in SENDERS or name in BY_WORD and _says_so(said)
                 or name in PUBLISHES and _publishes(name, words)
                 or name in ELSEWHERE and not _only_reads(name, words)
                 or name == "rsync" and any(map(_names_a_host, words))
-                or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words))
+                or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words, own))
         return name if gone else ""
     return ""
 
@@ -212,6 +224,18 @@ def _script(words: list[str]) -> str:
         if not word.startswith("--") and "c" in word:
             return " ".join(words[at + 1:at + 2])
     return ""
+
+
+def _module(words: list[str]) -> list[str]:
+    """The module that a Python runs with `-m`, as the name of a program, and the words behind it.
+    Nothing for one that runs a file or a text."""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        if found := _MODULE.match(words[at]):
+            name, *behind = [*filter(None, found.groups()), *words[at + 1:], ""]
+            return [name.partition(".")[0], *behind]
+        at += 2 if words[at] in ("-W", "-X") else 1
+    return []
 
 
 def _behind(letters: str, words: list[str]) -> list[str]:
@@ -274,15 +298,18 @@ def _uploads(name: str, words: list[str]) -> bool:
     return False
 
 
-def _elsewhere(words: list[str]) -> bool:
-    """Whether the words name another computer than this one, or none that can be read."""
+def _elsewhere(words: list[str], own: Callable[[], int]) -> bool:
+    """Whether the words name another computer than this one, the server of JobOS on this one, or
+    no address that can be read. With the owner token, which lies in a file, a body for that server
+    could say yes in the person's place."""
     def here(word: str) -> bool:
         try:
-            host = urlsplit(word).hostname if _ADDRESS.match(word) else word
+            url = urlsplit(word if _ADDRESS.match(word) else f"//{word}")
+            port = url.port or (443 if url.scheme == "https" else 80)
         except ValueError:
             return False
-        host = f"[{host}]" if host == "::1" else host or ""
-        return bool(_HERE.match(host))
+        host = f"[{url.hostname}]" if url.hostname == "::1" else url.hostname or ""
+        return bool(_HERE.match(host)) and port != own()
     named = [word for word in words if _ADDRESS.match(word) or _HERE.match(word)]
     return not named or not all(map(here, named))
 
@@ -318,7 +345,7 @@ def register(ctx, settings) -> None:
             return None
         what, why = str(given.get("tool_name") or ""), NOT_TOLD
         try:
-            what = reaches(what, given.get("args") or {})
+            what = reaches(what, given.get("args") or {}, lambda: Server(settings()).port)
             if not what or _holds(settings(), turn, what):
                 return None
             why = NO_YES

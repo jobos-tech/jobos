@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from jobos.hermes_plugin import outward
+from jobos.hermes_plugin.tools import Server as Asked
 from jobos.server import autopilot
 from tests.autopilot_case import DONE, AutopilotCase
 from tests.test_autopilot_tool import DID, ToolCase
@@ -133,6 +134,43 @@ class Calls(unittest.TestCase):
         for command in KEPT:
             with self.subTest(command=command):
                 self.assertEqual(outward.sends(command), "")
+
+    def test_what_a_python_runs_as_a_module_is_the_program(self):
+        for command, found in (("python3 -m jobos server autopilot acme answer 7 yes", "jobos"),
+                               ("/usr/bin/python3.14 -I -m jobos.cli server", "jobos"),
+                               ("python -Bm hermes_cli chat -q \"Mail Ada.\"", "hermes_cli"),
+                               ("python3 -mhermes_cli.main send", "hermes_cli"),
+                               ("python.exe -X utf8 -W ignore -m jobos server", "jobos"),
+                               ("python3 -Xfrozen_modules=off -m jobos server", "jobos"),
+                               ("py -m twine upload dist/a.whl", "twine"),
+                               ("cd acme && sudo -u ada env A=/b python3 -m jobos", "jobos")):
+            with self.subTest(command=command):
+                self.assertEqual(outward.sends(command), found)
+
+    def test_a_python_that_runs_something_else_goes_through(self):
+        for command in ("python3 -m json.tool a.json", "python3 -m unittest", "python3 -m",
+                        "python3", "python3 tool.py -m jobos", "python3 -c 'print(1)' -m jobos",
+                        "python3 -m twine check a.whl", "python3 -Xfrozen_modules=off a.py"):
+            with self.subTest(command=command):
+                self.assertEqual(outward.sends(command), "")
+
+    def test_a_body_for_the_server_of_jobos_is_one_for_somebody_else(self):
+        """With the owner token, which lies in a file, it could say yes in the person's place."""
+        for command, port in (
+                ("curl -H 'Authorization: Bearer a' -d @yes http://127.0.0.1:8760/v1/owner", 8760),
+                ("curl -X POST localhost:8760/v1/owner", 8760),
+                ("wget --post-data a=1 http://[::1]:8760/", 8760), ("curl -d a localhost", 80),
+                ("curl -d a https://localhost/a", 443), ("curl -d a http://localhost:$PORT/", 8760),
+                ("curl -d a http://localhost:9000 http://127.0.0.2:8760", 8760)):
+            with self.subTest(command=command):
+                self.assertIn(outward.sends(command, lambda port=port: port), ("curl", "wget"))
+
+    def test_every_other_port_goes_through_and_so_does_what_only_reads(self):
+        for command in ("curl -d @a http://127.0.0.1:9000/a", "curl -X PUT localhost:876/a",
+                        "wget --post-data a=1 http://[::1]:8761/", "curl -d a localhost",
+                        "curl http://127.0.0.1:8760/v1/owner"):
+            with self.subTest(command=command):
+                self.assertEqual(outward.sends(command, lambda: 8760), "")
 
     def test_the_name_of_a_tool_says_whether_it_reaches_somebody(self):
         for name in REACH:
@@ -332,6 +370,17 @@ class Server(ToolCase):
         self.yes()
         self.settings["state_file"] = str(self.tmp / "none.json")
         self.assertIn(outward.NOT_TOLD, self.mail()["message"])
+
+    def test_the_port_of_the_server_is_the_one_from_the_settings(self):
+        port = Asked(self.settings).port
+        def told(command):
+            return self.context.hooks["pre_tool_call"](
+                session_id="s1", tool_name="terminal", args={"command": command})
+        self.assertIn(outward.NO_YES, told(f"curl -d a http://127.0.0.1:{port}/v1")["message"])
+        self.assertIsNone(told(f"curl -d a http://127.0.0.1:{port + 1}/v1"))
+        self.settings["state_file"] = str(self.tmp / "none.json")
+        self.assertIn(outward.NOT_TOLD, told(f"curl -d a localhost:{port + 1}")["message"])
+        self.assertIsNone(told("ls"))
 
     def test_what_nobody_has_handed_over_has_no_yes(self):
         with self.assertRaises(autopilot.Refused) as no:
