@@ -3,7 +3,8 @@
 A note is a text of one kind. The person writes the brief and adds documents with the
 server's commands. The agent writes the records of meetings and of days, and facts, with
 `jobos_remember`, and finds and reads notes of every kind with `jobos_recall`. In a run of
-a cron job it writes the records and no fact.
+a cron job it writes the records and no fact. What was prepared for a meeting the server
+writes itself, from the answer of an agent.
 
 `jobos_recall` also gives the statements of the job, which `statements` has everything about.
 """
@@ -18,7 +19,7 @@ from . import statements, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, clock_of, server_of
 
-KINDS = ("brief", "meeting", "day", "fact", "document")
+KINDS = ("brief", "meeting", "day", "fact", "document", "preparation")
 """The kinds of note that the server keeps."""
 
 WRITTEN = ("meeting", "day", "fact")
@@ -89,8 +90,8 @@ def recall(settings: dict, args: dict) -> dict:
         return _whole(settings, identifier, args)
     kind = str(args.get("kind") or "").strip() or None
     if kind is not None and kind not in (*KINDS, *statements.KINDS):
-        raise No("`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `decision`, "
-                 "`constraint`, `commitment`, `question` or `action`.")
+        raise No("`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `preparation`, "
+                 "`decision`, `constraint`, `commitment`, `question` or `action`.")
     since = None
     if args.get("days") not in (None, ""):
         days = tools._number(args["days"])

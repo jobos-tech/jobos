@@ -1,8 +1,8 @@
 """The notes of a job: what was learned about it, written down to be found again.
 
 A note belongs to one job and has a kind, a title and a text. The server keeps notes and
-finds them, and writes none by itself: a person writes them with commands, and the job's
-agent writes them through the owner's addresses. There are five kinds:
+finds them: a person writes them with commands, and the job's agent writes them through the
+owner's addresses. There are six kinds:
 
     brief      what the job is about, in the person's own words. A job has one.
     meeting    the record of one meeting. A meeting has one, and it names the `input` of
@@ -13,6 +13,9 @@ agent writes them through the owner's addresses. There are five kinds:
     day        the record of one day. A day has one.
     fact       something that holds for the job. Any number.
     document   a text the person added. Any number.
+    preparation  what an agent drafted for a meeting to come. A meeting has one. No request
+               writes it: the server does, once it has looked up what the draft quotes
+               (`jobos.server.preparations`).
 
 Writing the brief, the note of a meeting or the note of a day again replaces the note that
 is there: it keeps its identifier and the moment it was created, and gets the new title and
@@ -44,7 +47,7 @@ import time
 import unicodedata
 from typing import Any, Callable, Iterable
 
-KINDS = ("brief", "meeting", "day", "fact", "document")
+KINDS = ("brief", "meeting", "day", "fact", "document", "preparation")
 
 TITLE_LIMIT = 200
 """Characters of a title, which is on one line."""
@@ -164,8 +167,8 @@ def _checked(body: Any) -> dict:
     if not isinstance(body, dict):
         raise _bad("a note is an object with kind, title and text")
     kind = body.get("kind")
-    if kind not in KINDS:
-        raise _bad(f"kind is one of {', '.join(KINDS)}")
+    if not isinstance(kind, str) or kind not in _TAKES:
+        raise _bad(f"kind is one of {', '.join(_TAKES)}")
     takes = ("kind", "title", "text", *_TAKES[kind])
     for key in body:
         if key == "id" and key not in takes:
@@ -287,7 +290,7 @@ class Notes:
         the white space around it and the text without the white space at its end.
 
         Refused with `bad_note` is a body that is none of this, with a sentence that says
-        in what: a kind that is none of the five, a key that its kind does not take, a key
+        in what: a kind that no request writes, a key that its kind does not take, a key
         that is missing, a value that is not text, a title that is empty, longer than
         `TITLE_LIMIT` characters or not on one line, a text that is empty or longer than
         `TEXT_LIMIT` characters, and a NUL in either. `no_note` refuses an `id` that no note
@@ -331,6 +334,21 @@ class Notes:
                 self._store.records.written(db, job, dict(meeting), note["wording"])
             row = db.execute(_NOTE, (job, identifier)).fetchone()
         return _given(row), held is not None
+
+    def put(self, db: sqlite3.Connection, job: str, kind: str, title: str, text: str,
+            identifier: str | None = None) -> str:
+        """Write a note that the server itself makes, in the transaction of the caller: over the one
+        with this identifier, or a new one without. Returns the identifier."""
+        now = self.clock()
+        if identifier is None:
+            identifier = self._free(db, job)
+            db.execute("INSERT INTO notes (job, id, kind, title, text, created, changed) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (job, identifier, kind, title, text, now, now))
+        else:
+            db.execute("UPDATE notes SET title = ?, text = ?, changed = ? WHERE job = ? AND id = ?",
+                       (title, text, now, job, identifier))
+        return identifier
 
     def _holds(self, meeting: sqlite3.Row, note: dict) -> None:
         """That the words which the note of a meeting was written from are still the meeting's."""

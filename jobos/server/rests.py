@@ -50,8 +50,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, chores, clock, digest, meetings, promises, screen_text, scrub,
-                          statements, text_search, transcribe)
+from jobos.server import (addressing, chores, clock, digest, meetings, preparations, promises,
+                          screen_text, scrub, statements, text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -258,6 +258,9 @@ class _Records:
             note = self.store.notes.note(self.job, thing.identifier)
         except NotesError:
             raise thing.missing(f"{self.job} has no note of that id") from None
+        if note["kind"] == preparations.KIND:
+            raise thing.missing("that note is a draft for a meeting, and nobody has said what it "
+                                "says")
         texts = note["text"], note["title"]
         there = next(filter(None, (statements.found(text, thing.quote) for text in texts)), None)
         if there is None:
@@ -791,6 +794,8 @@ def _known(store: Store, job: str, text: str, by: Clock) -> list[dict]:
                     times[one["id"]] += 1
                     found[one["id"]] = one["at"], _stated(one["id"], one)
             for note in store.notes.listed(job, [word], limit=ASKED, whole=True)[0]:
+                if note["kind"] == preparations.KIND:
+                    continue
                 piece = statements._Piece(list(enumerate(note["text"].splitlines())))
                 at = next(statements._each(wanted, piece.words), None)
                 if at is not None or statements.stands(wanted, statements.words(note["title"])):

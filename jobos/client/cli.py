@@ -465,6 +465,9 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
 _COUNTED_WHERE_THERE = {
     "calendars": ("What was read of a calendar on the screen at that time is deleted",
                   "what was read of a calendar at that time"),
+    "preparations": ("What was prepared for a meeting since then is deleted, because it can hold "
+                     "words of that time",
+                     "what was prepared for a meeting since then"),
 }
 """What a server deletes of which it says how much there is ever since it keeps any, in the words of
 the question and in those of the answer. One that names no number has none, unlike `_may_go`."""

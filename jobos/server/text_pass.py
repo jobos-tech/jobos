@@ -770,6 +770,7 @@ class Pass:
                 self.texts.expire(self.keep_days)
                 self.store.front.expire(self.keep_days)     # its titles are such words too
                 self.store.calendar.expire(self.keep_days)  # and so are those of meetings
+            self.store.preparations.expire()
             self._expires = self.clock() + HOUR     # where it fails, the next look does it
         if self._arrived:
             self._arrived = False

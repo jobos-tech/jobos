@@ -299,7 +299,7 @@ def _as_one(answers: list[dict]) -> dict:
     several of them, and on the record of a day that is in the plan of each: it counts once."""
     removed = [answer["removed"] for answer in answers if answer["removed"] is not None]
     found: dict[str, dict] = {kind: {} for kind in ("clients", "meetings", "notes", "day_notes",
-                                                    "statements", "downloads")}
+                                                    "statements", "downloads", "preparations")}
     writing = {}
     # A server that still runs an older JobOS does not count the recordings with words, and does not
     # say which replies it has counted.

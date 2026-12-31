@@ -33,6 +33,7 @@ from jobos.server import forgetting
 from jobos.server import looks
 from jobos.server import front
 from jobos.server import calendar_weeks
+from jobos.server import preparations
 from jobos.server import autopilot
 from jobos.server import workstreams
 from jobos.server import later
@@ -609,6 +610,7 @@ class Store:
         self.taking = taking.Taking(self)
         self.front = front.Front(self)
         self.calendar = calendar_weeks.Weeks(self)
+        self.preparations = preparations.Preparations(self)
         self.people = people.People(self)
         self.outbox = desk.Outbox(self)
         self.screen_text.kept["front"] = screen_text.Kept(front.TITLES, [math.inf, ""], 1000,
@@ -689,6 +691,7 @@ class Store:
             looks.install(db)
             front.install(db)
             calendar_weeks.install(db)
+            preparations.install(db)
             people.install(db)
             desk.install(db)
             autopilot.install(db)

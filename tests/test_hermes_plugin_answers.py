@@ -325,8 +325,8 @@ ANSWERS = (
         "jobos_recall", {"id": "n", "part": 2},
         answers={JOB + "/notes/n": (200, {"note": NOTE})}, more={"parts": 1}),
     Row("no such kind of note is kept",
-        "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `decision`, `constraint`, "
-        "`commitment`, `question` or `action`.", "jobos_recall", {"kind": "notes"}),
+        "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `preparation`, `decision`, "
+        "`constraint`, `commitment`, `question` or `action`.", "jobos_recall", {"kind": "notes"}),
     *(Row("`days` is no number, or none that is taken", DAYS_OF_NOTES, "jobos_recall",
           {"days": days}) for days in ("many", 0, 367, float("inf"))),
     *(Row("the job has no such note",

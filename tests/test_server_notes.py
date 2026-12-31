@@ -339,12 +339,12 @@ class Writing(NotesCase):
         for wrong in ("note", "", "Fact", "facts", None, 5, True, ["fact"], {"fact": 1}):
             with self.subTest(kind=wrong):
                 said = self.refused("bad_note", self.write, fact(kind=wrong))
-                for kind in notes_module.KINDS:
-                    self.assertIn(kind, said)
+                self.assertIn("kind is one of brief, meeting, day, fact, document", said)
         self.assertIn("kind", self.refused("bad_note", self.write,
                                            {"title": "Builds", "text": "Nightly."}))
         self.assertEqual(self.rows(), [])
-        self.assertEqual(notes_module.KINDS, ("brief", "meeting", "day", "fact", "document"))
+        self.assertEqual(notes_module.KINDS,
+                         ("brief", "meeting", "day", "fact", "document", "preparation"))
 
     def test_a_key_that_its_kind_does_not_take_is_refused_and_named(self):
         for body, key in ((fact(day=DAY), "day"), (fact(meeting=MEETING), "meeting"),

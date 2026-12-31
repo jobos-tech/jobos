@@ -324,7 +324,9 @@ RECALL = {
         "what was written down about this job and is kept with its recordings: its notes, and the "
         "statements of its memory. A note is of one kind: `brief` (what the job is about, as the "
         "person wrote it), `meeting` (the record of one meeting), `day` (the record of one day), "
-        "`fact` (something that holds for the job) or `document` (a text the person added). A "
+        "`fact` (something that holds for the job), `document` (a text the person added) or "
+        "`preparation` (what an agent drafted for a meeting to come). Nobody has said what a "
+        "`preparation` says, so answer from the places that it quotes, and never from it alone. A "
         "statement is one sentence with its source and the words that it rests on: a `decision`, a "
         "`constraint`, a `commitment`, an open `question`, a next `action` or a `fact`. Under "
         "`statements` stand those that the person accepted. Those under `unread` an agent wrote, "
@@ -346,9 +348,9 @@ RECALL = {
             },
             "kind": {
                 "type": "string",
-                "enum": ["brief", "meeting", "day", "fact", "document", "decision", "constraint",
-                         "commitment", "question", "action"],
-                "description": ("Only notes and statements of this kind. The first five are kinds "
+                "enum": ["brief", "meeting", "day", "fact", "document", "preparation", "decision",
+                         "constraint", "commitment", "question", "action"],
+                "description": ("Only notes and statements of this kind. The first six are kinds "
                                 "of notes. The last five are kinds of statements, and so is "
                                 "`fact`."),
             },

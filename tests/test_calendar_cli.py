@@ -162,7 +162,19 @@ class WhatGoesWithADeletion(Case):
         self.keeps(picture=self.now - 7200)
         told = self.deletes("--from", str(self.now - 700), "--to", str(self.now - 600), "--yes")[1]
         self.assertNotIn("calendar", told)
+        self.assertNotIn("prepared", told)
         self.assertEqual(self.week()["state"], "read")
+
+    def test_what_was_prepared_for_a_meeting_since_then_is_named(self):
+        held = self.store.preparations.keep("acme", "Stand-up", None, "Stand-up", "Say this.",
+                                            self.now, [], 0)
+        told = " ".join(self.deletes("--from", str(self.now - 700), "--to", str(self.now - 600),
+                                     "--yes")[1].split())
+        self.assertIn("What was prepared for these meetings since then can hold words of that time "
+                      f"and is deleted: {held['note']} Stand-up", told)
+        self.assertIn("Deleted: what was prepared for a meeting since then; the server had no "
+                      "recording", told)
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
 
 
 if __name__ == "__main__":

@@ -257,8 +257,8 @@ class Recall(Case):
 
     def test_a_kind_that_neither_of_the_two_has_is_refused_with_those_that_there_are(self):
         self.assertEqual(self.call("jobos_recall", kind="promise"), {
-            "error": "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `decision`, "
-                     "`constraint`, `commitment`, `question` or `action`."})
+            "error": "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `preparation`, "
+                     "`decision`, `constraint`, `commitment`, `question` or `action`."})
         self.assertEqual(self.asked(), [])
 
 
@@ -431,8 +431,8 @@ class WhatAModelReads(unittest.TestCase):
     def test_the_kinds_are_those_of_the_server(self):
         self.assertEqual(statements.KINDS, kept.KINDS)
         self.assertEqual(schemas.RECALL["parameters"]["properties"]["kind"]["enum"],
-                         ["brief", "meeting", "day", "fact", "document", "decision", "constraint",
-                          "commitment", "question", "action"])
+                         ["brief", "meeting", "day", "fact", "document", "preparation",
+                          "decision", "constraint", "commitment", "question", "action"])
 
 
 if __name__ == "__main__":

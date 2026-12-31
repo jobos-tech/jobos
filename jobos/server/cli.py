@@ -765,12 +765,16 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
     line by line."""
     plan, lines = answer["plan"], []
     # A server that still runs an older JobOS names neither these windows nor the promises below,
-    # and no downloads and no calendar.
+    # and no downloads, no calendar and no preparations.
     if plan.get("windows"):
         lines.append("The log of the windows of that time is deleted.")
     if weeks := plan.get("calendars"):
         lines.append("What was read of a calendar on the screen at that time is deleted: the "
                      f"week{'' if len(weeks) == 1 else 's'} of {engines._and(weeks)}.")
+    if plan.get("preparations"):
+        lines.append("What was prepared for these meetings since then can hold words of that time "
+                     "and is deleted:")
+        lines += _columns([(one["id"], one["title"]) for one in plan["preparations"]])
     if plan.get("downloads"):
         lines.append("These downloads are made from recordings of that time and are deleted:")
         lines += _columns([(str(one["number"]), by.span(one["from"], one["to"], sure=True))
@@ -907,6 +911,8 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     log = ["the log of the windows of that time"] if answer["plan"].get("windows") else []
     if answer["plan"].get("calendars"):
         log.append("what was read of a calendar at that time")
+    if answer["plan"].get("preparations"):
+        log.append("what was prepared for a meeting since then")
     replied = _replies_lost(answer)
     if answer["removed"] is None:
         records = [_counted(answer["notes"], "record")] if answer["notes"] else []

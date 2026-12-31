@@ -29,7 +29,9 @@ one of them goes, the words of the reply go, and the task stays (`forgetting.gon
 
 Which windows were in front goes too: in the stretch, in the time of the recordings that go, and in
 the time `around` the stretch where no recording of the picture stays. So does the week of a
-calendar that an agent read from a picture of that time (`calendar_weeks`).
+calendar that an agent read from a picture of that time (`calendar_weeks`). What an agent prepared
+for a meeting goes where it was made since that time began: it can hold words of it
+(`preparations`).
 
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
@@ -158,6 +160,8 @@ REMOVED = {
     "touches": "when nobody touched the computer goes with the windows of that time",
     "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",
     "calendar_failures": "why such a picture gave no week goes as well",
+    "preparations": "what was prepared for a meeting since then goes with its note, because it can "
+                    "hold words of that time",
     "bot_words": "the words of every message that the job's bot is still to send go, but for those "
                  "on whether it records: nobody can say what they were made of",
 }
@@ -465,6 +469,9 @@ class _Plan:
     calendars: list[str]
     """The weeks, each by its Monday, that were read from a picture of one of these times."""
 
+    preparations: list[dict]
+    """What was prepared for a meeting since that time began, each with its `id` and `title`."""
+
     with_words: int
     """Of how many of the recordings words on the screen were read, which go with them."""
 
@@ -537,7 +544,8 @@ class _Plan:
                 "replies": {key: self.replied[key]
                             for key in ("each", "of", "tasks", "unnamed", "unnamed_tasks")},
                 "promises": self.replied["promises"], "windows": self.windows,
-                "calendars": self.calendars, "with_words": self.with_words,
+                "calendars": self.calendars, "preparations": self.preparations,
+                "with_words": self.with_words,
                 "copies": self.copies}
 
 
@@ -791,6 +799,9 @@ class Deletions:
                                                                                  *span)}),
             calendars=sorted({week for client, *span in in_front
                               for week in self.store.calendar.would_go(db, client, *span)}),
+            # The recorded computer names its recordings by a clock that can be ahead.
+            preparations=[] if keep_notes else self.store.preparations.would_go(
+                db, job, min(first, goes["from"]) - AHEAD_SECONDS),
             with_words=self.store.screen_text.with_words(db, rows),
             copies=copies(self.store.path), left=found, being_written=being_written)
 
@@ -894,6 +905,7 @@ class Deletions:
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
         forgetting.take_out(self.store, db, plan.replied, now)
+        self.store.preparations.remove(db, job, [one["id"] for one in plan.preparations])
         for client, *span in plan.in_front:
             self.store.front.take_out(db, client, *span)
             self.store.calendar.take_out(db, client, *span)
@@ -1195,7 +1207,7 @@ def _beside(plan: _Plan) -> dict:
     """What a deletion takes beside what its entry counts, in numbers alone."""
     return {"windows": plan.windows, "promises": len(plan.replied["promises"]),
             "tasks": len(plan.replied["tasks"]), "with_words": plan.with_words,
-            "calendars": len(plan.calendars)}
+            "calendars": len(plan.calendars), "preparations": len(plan.preparations)}
 
 
 def _went_beside(plan: _Plan | None) -> dict:

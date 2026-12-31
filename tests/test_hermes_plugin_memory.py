@@ -26,7 +26,7 @@ from tests.clock_case import NOBODYS_ZONE
 from tests.test_hermes_plugin import OLDER, Wire
 from tests.test_hermes_plugin_evening import load
 
-KINDS = ("brief", "meeting", "day", "fact", "document")
+KINDS = ("brief", "meeting", "day", "fact", "document", "preparation")
 
 
 def local(seconds):
@@ -191,7 +191,7 @@ class Kept:
         if not isinstance(body, dict):
             raise Refused(400, "bad_json", "the request is not a JSON object")
         kind = body.get("kind")
-        if kind not in KINDS:
+        if kind not in self.BY_KIND:
             raise Refused(400, "bad_note", "kind is brief, meeting, day, fact or document")
         for key in body:
             if key not in ("kind", "title", "text") + self.BY_KIND[kind]:
@@ -662,8 +662,8 @@ class Recall(Memory):
         note = self.note()
         for args, said in (
                 ({"kind": "meetings"}, "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, "
-                                       "`decision`, `constraint`, `commitment`, `question` or "
-                                       "`action`."),
+                                       "`preparation`, `decision`, `constraint`, `commitment`, "
+                                       "`question` or `action`."),
                 ({"days": 0}, "`days` is a whole number from 1 to 366."),
                 ({"days": 367}, "`days` is a whole number from 1 to 366."),
                 ({"days": "many"}, "`days` is a whole number from 1 to 366."),

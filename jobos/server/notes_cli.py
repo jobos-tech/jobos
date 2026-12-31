@@ -65,9 +65,10 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     add = note_actions.add_parser(
         "add", help="add a fact or a document",
         description="Add a fact or a document to the notes of a job, and print the "
-                    "identifier of the new note. The other three kinds of note are not "
-                    "added here: the brief is set with `jobos server brief`, and the "
-                    "records of meetings and of days are written by the job's agent.")
+                    "identifier of the new note. The other four kinds of note are not "
+                    "added here: the brief is set with `jobos server brief`, the records of "
+                    "meetings and of days are written by the job's agent, and what is prepared "
+                    "for a meeting the bot has it write.")
     add.add_argument("job")
     add.add_argument("--kind", required=True, choices=ADDED,
                      help="fact: something that holds for the job; document: a text to keep")
