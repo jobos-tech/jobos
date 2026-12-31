@@ -18,6 +18,22 @@ goes through Telegram ([What Telegram gets](#what-telegram-gets)). If you have a
 also asks GitHub once a day whether there is a newer one, and that request holds nothing about you
 ([What JobOS asks GitHub](#what-jobos-asks-github)).
 
+- [Several screens](#several-screens)
+- [When a part is missing](#when-a-part-is-missing)
+- [What is left out, and what is noted besides](#what-is-left-out-and-what-is-noted-besides)
+- [Your work chats, and the replies to them](#your-work-chats-and-the-replies-to-them)
+- [What the desktop shows while JobOS records](#what-the-desktop-shows-while-jobos-records)
+- [What leaves the computer, and what does not](#what-leaves-the-computer-and-what-does-not)
+- [Where the files are, and who can read them](#where-the-files-are-and-who-can-read-them)
+- [How much room it takes](#how-much-room-it-takes)
+- [The settings files](#the-settings-files)
+- [A second copy on one account](#a-second-copy-on-one-account)
+- [Deleting a stretch](#deleting-a-stretch)
+- [What Telegram gets](#what-telegram-gets)
+- [What JobOS asks GitHub](#what-jobos-asks-github)
+
+## Several screens
+
 With several screens, macOS, Windows and Linux with X11 record all of them, in one picture, and
 Wayland the one that you share in the dialog, or on GNOME, with [JobOS's
 extension](leave-out.md#gnome-with-wayland), each one that you share there. `jobos client screens`
@@ -37,31 +53,43 @@ back to the main one ([What is recorded after an
 update](update.md#what-is-recorded-after-an-update)). `jobos client status` names it for a week
 after several screens were first recorded. Neither does once you have chosen.
 
-Where the picture gets another size because a screen is plugged in or taken away, the recorder
-begins a new file. Some seconds are missing before it, in trials about seven at the most on Windows
-11 and about four on macOS 27.2. Where Windows gives no picture of all screens together, the
-recorder records the main one alone and tries all of them again after ten minutes. `jobos client
-status` says so meanwhile.
-
-So that it knows when a call is over, the recorder looks every two seconds which programs use the
-microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
-a call goes on or went on, and when it ended. The server keeps these times, because with them it
-finds a [short call](meetings.md) in which the others said little.
-
 With GNOME on Wayland you can choose several screens in the dialog once [JobOS's
 extension](leave-out.md#gnome-with-wayland) is installed. Each of them is recorded from the next
 login on, all in one picture, as they stand beside each other. Your permission is kept for each set
 of screens that you have allowed, so a laptop is recorded by itself as well as at its dock once you
 have allowed both. Of screens that you have not allowed together the largest set is recorded that
 you have, and `jobos client status` says how many that is. Where you have allowed none of them,
-nothing is recorded, and the status says so until `jobos client allow` has your desktop ask. When a
-screen comes or goes, a few seconds are missing from the recording. On KDE Plasma you choose one
-monitor or all of them together, and that permission too is kept for the monitors that are there
-([KDE Plasma](setup.md#kde-plasma)).
+nothing is recorded, and the status says so until `jobos client allow` has your desktop ask. On KDE
+Plasma you choose one monitor or all of them together, and that permission too is kept for the
+monitors that are there ([KDE Plasma](setup.md#kde-plasma)).
 
 On GNOME with Wayland the mouse pointer is not in the picture. With the pointer in it, GNOME 50
 crashes when a recorded screen is unplugged or switched off and another one stays on, and your login
 ends with every open program.
+
+## When a part is missing
+
+**When a screen comes, goes or gets another resolution,** the recorder begins a new file, and some
+seconds are missing before it. It goes on by itself, and nothing has to be pressed. In trials these
+were about seven seconds at the most on Windows 11 and about four on macOS 27.2. On Ubuntu 26.04 one
+to three seconds of the picture and up to one of the sound were missing, and on 24.04 some seconds.
+On GNOME with Wayland it goes on with the screens that you have allowed ([Several
+screens](#several-screens)). Where Windows gives no picture of all screens together, the recorder
+records the main one alone and tries all of them again after ten minutes. `jobos client status` says
+so meanwhile.
+
+**While other programs take every processor,** as a long build can for minutes, no sound is missing,
+and on a Mac, on Debian with Xfce and on Ubuntu no picture either. On Windows 11 the picture stands
+still for up to about four seconds at a time then. After a pause or a stop it can also take up to
+half a minute there until JobOS records again, because Windows' virus scanner has to have its turn
+first. To leave JobOS's folder out of the scan does not change that. This was tried in virtual
+machines for a minute at a time, with four busy programs on four processors, and on the Mac with
+twelve on six.
+
+**When the computer loses its power,** the last seconds are missing: [how
+many](capture.md#a-computer-that-loses-its-power).
+
+## What is left out, and what is noted besides
 
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. On GNOME with Wayland that begins with the
@@ -110,6 +138,13 @@ the other accounts of the computer. A server that is older than the log does not
 client status` says so. What no server has taken within 30 days is deleted, and so is what is left
 when the computer leaves the job or is paired for another one.
 
+So that it knows when a call is over, the recorder looks every two seconds which programs use the
+microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
+a call goes on or went on, and when it ended. The server keeps these times, because with them it
+finds a [short call](meetings.md) in which the others said little.
+
+## Your work chats, and the replies to them
+
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps
 two files: `reader.json` with the switch and the names that you gave, and `reader-status.json` with
@@ -138,23 +173,23 @@ A deletion takes the words of every reply that rests on the time you delete, and
 replies go by themselves. What has gone to a messenger stays there: neither takes anything out of
 its chats.
 
+## What the desktop shows while JobOS records
+
 On Wayland the desktop shows a sign while the screen is shared, and it can end the share. GNOME does
 so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
-The recorder then opens the share again without asking: after a change within about twenty seconds,
-which are missing from the recording, and after a dark or a locked screen once it is back. On a busy
-computer that can take longer. KDE Plasma ends the share when the recorded monitor is unplugged or
-switched off, and the recorder waits until it is there again. Plasma lets a share go on behind its
-lock screen, so there the recorder ends it itself, as soon as Plasma says that it locks the screen.
-If the desktop asks you anew which screen to share, its dialog stays for two minutes, and it comes
-again later and after an unlock until you have answered it. After Cancel nothing is recorded until
-`jobos client allow`. A share that you end yourself, at the desktop's sign, is a pause: nothing is
-recorded until `jobos client resume`, which opens the share again without the dialog. Where you end
-it within two seconds after the arrangement of the screens changed, as when a monitor is plugged in,
-the recorder takes the change for the reason and opens the share once more; end it again, or run
-`jobos client pause`. Where another desktop ends a share and does not say why, the recorder takes it
-for your stop, and `jobos client status` says that recording is paused. A stop a few seconds before
-`jobos client delete`, or while it is at work, is kept as well
-([Deleting a stretch](#deleting-a-stretch)).
+The recorder then opens the share again without asking, after a dark or a locked screen once it is
+back. KDE Plasma ends the share when the recorded monitor is unplugged or switched off, and the
+recorder waits until it is there again. Plasma lets a share go on behind its lock screen, so there
+the recorder ends it itself, as soon as Plasma says that it locks the screen. If the desktop asks
+you anew which screen to share, its dialog stays for two minutes, and it comes again later and after
+an unlock until you have answered it. After Cancel nothing is recorded until `jobos client allow`. A
+share that you end yourself, at the desktop's sign, is a pause: nothing is recorded until `jobos
+client resume`, which opens the share again without the dialog. Where you end it within two seconds
+after the arrangement of the screens changed, as when a monitor is plugged in, the recorder takes
+the change for the reason and opens the share once more; end it again, or run `jobos client pause`.
+Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
+`jobos client status` says that recording is paused. A stop a few seconds before `jobos client
+delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
 On macOS the menu bar shows a purple sign while the screen and the sound are recorded. Its menu
 names JobOS, or the terminal in which you started the recorder, and has a page for the sound and one
@@ -188,6 +223,8 @@ When this was tried on macOS 27.2, in a virtual machine, each of 39 clicks on St
 the recording, and nothing stayed in the menu bar after any of them. Twenty of the 39 came within
 0.3 seconds before or after a change of files. In an hour with thirteen changes of files nothing of
 the sound was missing, and the picture went on over them as it does within a file.
+
+## What leaves the computer, and what does not
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To translate a page, Chrome and Edge send its text to Google or Microsoft. So this
@@ -288,6 +325,8 @@ recognizer (`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the m
 tried on Debian 13, and not on macOS or Windows. A recognizer of your own, for speech or for text, a
 pass and a capture module do what their programs do.
 
+## Where the files are, and who can read them
+
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
 notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
@@ -369,6 +408,8 @@ way, with the system's words, and the command ends with status 1:
 ```
 jobos: /mnt/disk/jobos/config cannot be used: Permission denied
 ```
+
+## How much room it takes
 
 The server keeps every recording unless it is told for how many days to keep video, which is most of
 what an archive holds. At 1920 by 1080 pixels, eight hours of a Linux desktop on which text scrolls
@@ -456,23 +497,25 @@ take. Where there is no room for another one, the server says so and you delete 
 deletes one to make room, and neither a lower setting nor `keep_video_days` takes one away. What
 `min_free_gb` keeps free for recordings stays free beside them.
 
-A `server.json` that cannot be read as settings keeps the server from starting too: a file that
-is not JSON, for which the line names the file and the line and column at which reading stopped,
-a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
-correct the file or to remove it; without the file the server runs with no settings. A file that
-your account may not read keeps the server from starting as well, with a line that names the file
-and what the system says of it.
+## The settings files
+
+A `server.json` that cannot be read as settings keeps the server from starting: a file that is not
+JSON, for which the line names the file and the line and column at which reading stopped, a file
+that is JSON and not an object, and a file that is not text in UTF-8. The line says to correct the
+file or to remove it; without the file the server runs with no settings. A file that your account
+may not read keeps the server from starting as well, with a line that names the file and what the
+system says of it.
 
 A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url`
 and `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double
-quotes. `transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is
-a list of texts, and `command` is a list of texts that begins with the program. `screen_text` is an
-object, and in it `engine`, `program` and `language` are text, `share` is a whole number from 5 to
-100, `back_days` one from 1 on and `keep_days` one from 0 on, and `skip_jobs` and `skip_computers`
-are lists of texts. `passes` is an object, and so is the value of every key in it.
-`client_delete_hours`, `min_free_gb` and `downloads_gb` are whole numbers, from 0 on. The line names
-the setting and shows how it is written. For a port that was written as a number,
-`{"listen": 8760}`, it reads:
+quotes. `transcribe` is an object, and in it `engine`, `model`, `live_model` and `language` are
+text, `during_calls` is `true` or `false`, `words` is a list of texts, and `command` is a list of
+texts that begins with the program. `screen_text` is an object, and in it `engine`, `program` and
+`language` are text, `share` is a whole number from 5 to 100, `back_days` one from 1 on and
+`keep_days` one from 0 on, and `skip_jobs` and `skip_computers` are lists of texts. `passes` is an
+object, and so is the value of every key in it. `client_delete_hours`, `min_free_gb` and
+`downloads_gb` are whole numbers, from 0 on. The line names the setting and shows how it is written.
+For a port that was written as a number, `{"listen": 8760}`, it reads:
 
 ```
 jobos: the settings file /home/you/.config/jobos/server.json holds 8760 as the setting listen, which is written as text in double quotes, such as "127.0.0.1:8760"; correct the file or remove the setting
@@ -545,6 +588,8 @@ and the server showed and played its picture and its tone. That was before two r
 package hides no other one now, and the recorder itself holds every module to the pairing and the
 pause. No capture module of a package has been tried on macOS or Windows. The interface between the
 recorder and a capture module may change until JobOS has a first release.
+
+## A second copy on one account
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
@@ -779,7 +824,7 @@ command says that the share has just ended or that recording is paused, and it s
 
 After a stop in the menu bar the recording can go on for some seconds, until the recorder has
 looked. `jobos client status` says whether it is paused. What else can happen in that menu is told
-under [What is recorded, and where it goes](#what-is-recorded-and-where-it-goes).
+under [What the desktop shows while JobOS records](#what-the-desktop-shows-while-jobos-records).
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names

@@ -423,18 +423,17 @@ nothing ends it, and the module has to. The module for Linux looks at two clocks
 ends both writers in the next pass. Until then a filter in ffmpeg keeps the sound that comes after
 the sleep out of the file from before it.
 
-A feeder that only had no turn goes on, as where all processors are at work for a while. While other
-programs took every processor of a Windows 11, the film had new pictures at least every five
-seconds, and none for 27 seconds at a change of files, because a new program waits there for the
-virus scanner. `shared.interleave` and `shared.feed_screen` tell the two apart by two clocks.
-`clock` goes on while the computer sleeps, and `running` stands still then. For that time the film
-stands still, and the sound has silence, because a device does not keep everything until it is read
-and need not say what is missing. A side of the sound whose `read` knows when each part was heard
-says `dated`, as the one for Windows does. It puts silence only where something is missing, and the
-rest is written. The next picture has the time at which it is written. Where the time for a new file
-came meanwhile, the feeder of the picture ends, because its film is over. That of the sound goes on
-and writes nothing for that time: ffmpeg would put all of it at the beginning of the new file and
-move everything behind it. A feeder that stood still for more than a minute ends in any case.
+A feeder that only had no turn goes on, as where all processors are at work for a while ([When a
+part is missing](privacy.md#when-a-part-is-missing) says what that costs on each system).
+`shared.interleave` and `shared.feed_screen` tell the two apart by two clocks. `clock` goes on while
+the computer sleeps, and `running` stands still then. For that time the film stands still, and the
+sound has silence, because a device does not keep everything until it is read and need not say what
+is missing. A side of the sound whose `read` knows when each part was heard says `dated`, as the one
+for Windows does. It puts silence only where something is missing, and the rest is written. The next
+picture has the time at which it is written. Where the time for a new file came meanwhile, the
+feeder of the picture ends, because its film is over. That of the sound goes on and writes nothing
+for that time: ffmpeg would put all of it at the beginning of the new file and move everything
+behind it. A feeder that stood still for more than a minute ends in any case.
 
 A pause ends both writers as soon as the recorder finds it, for which it looks four times a second
 between two passes. The command and the menu make a file for it, and on a disk that another program
