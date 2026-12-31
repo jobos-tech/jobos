@@ -10,6 +10,7 @@ import functools
 import json
 import os
 import sys
+import threading
 from unittest import mock
 
 from jobos import accounts, paths, talk
@@ -177,6 +178,10 @@ class WakingCase(AutopilotCase):
         for patch in (self.command, mock.patch.object(asking, "SETTLES", self.SETTLES)):
             patch.start()
             self.addCleanup(patch.stop)
+        # The servers of a test are over by then, and their threads end soon after that. One of them
+        # can be about to start its program, and would find the person's own `hermes` once the
+        # stand-in is gone, or have a program write into a directory that is being removed.
+        self.addCleanup(self.waits_no_more, seconds=60)
         self.waking = self.server()
 
     def server(self):
@@ -186,6 +191,11 @@ class WakingCase(AutopilotCase):
         self.servers.append(made)
         self.addCleanup(made.end)
         return made
+
+    def waits_no_more(self, seconds=15):
+        """Wait until no server of this process waits for a program."""
+        self.until(lambda: not any(one.name == "jobos-turn" for one in threading.enumerate()),
+                   "the end of the threads", seconds=seconds)
 
     def collected(self):
         """The programs that a server has left at work, once they were ended: the process of a test
@@ -260,10 +270,12 @@ class WakingCase(AutopilotCase):
 
     def at_work(self, **does):
         """A task that was handed over, with its agent at work on it. -> its number and that of the
-        turn."""
+        turn. The server knows the chat by then, where Hermes names it before the end."""
         self.does({"waits": True, "says": "Done.", **does})
         number = len(self.calls())
         task, turn = self.hand()
         self.waking.look()
         self.waits(number)
+        if not does.get("nameless"):
+            self.until(lambda: self.turn(turn)["session"], "the identifier of the chat")
         return task, turn

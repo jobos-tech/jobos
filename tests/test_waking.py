@@ -320,11 +320,16 @@ class Ending(WakingCase):
         self.assertEqual(told["says"], "It was stopped ({at})." + autopilot.GOES_ON)
 
     def test_one_that_is_over_its_time_is_ended_and_the_task_is_the_persons(self):
+        _, before = self.hand()
+        self.waking.look()
+        self.ended(before)      # Hermes was asked for its settings, which can take longer than this
+        self.does({"waits": True, "says": "Done."})
         with mock.patch.object(autopilot, "LONGEST", 0.5):
-            task, turn = self.at_work()
+            task, turn = self.hand()
+            self.waking.look()
             [row] = self.ended(turn)
         self.assertEqual((row["how"], self.state(task)), ("late", "yours"))
-        self.all_gone([self.calls()[0]["pid"]])
+        self.all_gone(self.pids())
 
     def test_both_goes_at_a_turn_have_its_time_together(self):
         with mock.patch.object(autopilot, "LONGEST", 1.5):
@@ -349,14 +354,8 @@ class Ending(WakingCase):
 
 
 class Restarting(WakingCase):
-    def waits_no_more(self):
-        """Wait until no server of this process waits for a program."""
-        self.until(lambda: not any(one.name == "jobos-turn" for one in threading.enumerate()),
-                   "the end of the threads")
-
     def test_a_server_that_ends_leaves_the_turn_alone(self):
         _, turn = self.at_work()
-        self.until(lambda: self.turn(turn)["session"], "the identifier of the chat")
         before = self.turn(turn)
         self.waking.end()
         self.waits_no_more()
@@ -824,8 +823,7 @@ class Serving(WakingCase):
             self.serve()()
             self.go()
             self.all_gone([self.calls()[0]["pid"]])
-            self.until(lambda: not any(one.name == "jobos-turn" for one in threading.enumerate()),
-                       "the end of the threads")
+            self.waits_no_more()
         raised.assert_not_called()      # as where one writes into records that are closed
         self.assertEqual((self.turn(turn)["state"], len(self.calls())), ("unknown", 1))
 
