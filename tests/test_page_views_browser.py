@@ -72,7 +72,7 @@ LINES = """
     };
   }
   function links() {
-    return Array.from(byId("views").querySelectorAll("a"));
+    return Array.from(byId("views").querySelectorAll("a:not([hidden])"));
   }
   /* Do something that leads to another view or to other words, and say what stands there once
      every question that it asked is answered. */
@@ -801,7 +801,8 @@ class Given(StoodIn):
         """As one that has no words of its own. The links of the row go by them too."""
         self.assertEqual(self.seen["silent"], [{"job": "acme", "view": "tasks", "task": "5"},
                                                {"job": "globex", "view": "tasks"}])
-        self.assertEqual(self.seen["row"], [f"#job=globex&view={name}" for name, *_ in views()])
+        self.assertEqual(self.seen["row"], [f"#job=globex&view={name}" for name, *_ in views()
+                                            if name != "autopilot"])
 
     def test_a_view_writes_into_the_head_and_says_where_the_keyboards_place_is(self):
         self.assertEqual(self.seen["texts"], ["Acme Ltd, a title", "JobOS: Acme Ltd, a title",

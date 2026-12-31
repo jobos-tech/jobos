@@ -453,11 +453,32 @@ class Taking:
             changes.made(db, now, way, "task_first", job, str(number))
         return turn
 
-    def _open(self, job: str, task: int | str) -> sqlite3.Row:
-        """A task that can have a place in the line, as `of` gives it, and where it is part of
-        another one that one. Refused are 409 `off`, 404 `no_task` and 409 `closed`."""
+    def keep(self, job: str, task: int | str, way: str) -> None:
+        """The person says that a task is not for the agent. A turn that is not over is stopped,
+        and what the agent asked or left undone there needs them no more. What waits to be taken by
+        itself is left to them for good: the agent gets it where they hand it over. `way` is as in
+        `first`. Refused are 404 `no_task` and 409 `closed`."""
         pilot = self.store.autopilot
-        pilot._held_on(job)
+        with self.store.transaction() as db:
+            number, now = self._open(job, task, on=False)["id"], self.store.clock()
+            turns = pilot._open_turns(db, number)
+            for turn in turns:
+                if turn["state"] != "over":
+                    pilot.stop(job, turn["id"], way, db=db)
+                    return
+                pilot._settle(db, turn, now)
+            if self.leave(db, job, number, now) or turns:
+                pilot.say(job, now, "left", number, "you said that it is not for your agent",
+                          db=db)
+                changes.made(db, now, way, "turn_stopped", job, str(number))
+
+    def _open(self, job: str, task: int | str, on: bool = True) -> sqlite3.Row:
+        """A task that can have a place in the line, as `of` gives it, and where it is part of
+        another one that one. Refused are 409 `off`, where it has to be `on`, 404 `no_task` and 409
+        `closed`."""
+        pilot = self.store.autopilot
+        if on:
+            pilot._held_on(job)
         found = pilot._task(job, task)
         if found["state"] == "closed":
             raise Refused(409, "closed", f"Task {found['id']} is closed. Open it again first.")

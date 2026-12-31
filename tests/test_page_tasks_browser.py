@@ -357,7 +357,8 @@ class Shown(Tasked):
     def test_the_link_to_the_tasks_says_how_many_drafts_are_ready(self):
         for elements, ready in ((self.page, 2), (self.unread, 0), (self.failing, 0)):
             links = self.found(self.one(elements, id="views"), tag="a")
-            self.assertEqual([link.text() for link in links], row(ready))
+            self.assertEqual([link.text() for link in links if "hidden" not in link.attrs],
+                             row(ready))
 
     def test_a_reader_whose_last_delivery_failed_is_said_above_the_list(self):
         """In the words of `jobos server reader`. The reader that found the browser in use

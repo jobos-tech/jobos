@@ -159,10 +159,15 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/bot/disconnect  take it away, with its people and its token
     GET  /v1/owner/jobs/<job>/autopilot       the tasks that were handed to the job's agent: what
                                               needs the person, what is worked and what came of it
+    GET  /v1/owner/jobs/<job>/autopilot/view  the same as the page shows it, with what waits, what
+                                              came back today and the log
     POST /v1/owner/jobs/<job>/autopilot/work  hand a task to the agent
     POST /v1/owner/jobs/<job>/autopilot/answer
                                               answer what it asked in a turn
     POST /v1/owner/jobs/<job>/autopilot/stop  take the task of a turn from it
+    POST /v1/owner/jobs/<job>/autopilot/first put a task that waits for it before the others
+    POST /v1/owner/jobs/<job>/autopilot/rank  say how urgent and how large a task is
+    POST /v1/owner/jobs/<job>/autopilot/keep  say that a task is not for it
     POST /v1/owner/jobs/<job>/autopilot/reach whether a yes holds for what reaches somebody
     POST /v1/owner/jobs/<job>/autopilot/outcome
                                               store what came of a task that was handed to the

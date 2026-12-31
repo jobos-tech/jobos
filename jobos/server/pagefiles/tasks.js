@@ -6,9 +6,10 @@
 
    Its one word in the address is the task that is open. */
 
-import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, pressed, put, quoted,
-         sentence, teller, worded } from "./common.js";
+import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, passage, pressed, put,
+         quoted, sentence, sure, teller, troubled, typedIn, worded } from "./common.js";
 import { ago, dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
+import { turnOf } from "./turns.js";
 
 /* How many events of the job's readers are listed, the newest. */
 const EVENTS = 10;
@@ -17,9 +18,8 @@ const EVENTS = 10;
    `jobos server tasks` does. */
 const FIRST = 80;
 
-/* For how many milliseconds a button that closes a task asks whether it is meant, and for how
-   many of them, the first ones, it takes no click, so that a double click does not confirm. */
-const ASKS = 3000;
+/* How many milliseconds after a field was left the page asks again for what came meanwhile. A
+   button that was pressed there has taken its click by then. */
 const PAUSE = 500;
 
 /* The headings of the list in their order, each with the states of the tasks that stand under it.
@@ -719,14 +719,6 @@ function became(draft, task) {
   }
   return (newest ? "set aside when the task was closed" : "replaced by a newer draft") +
     ", " + when(draft.replaced);
-}
-
-/* A text that somebody else wrote, whole and with its line breaks, in a direction of
-   its own. */
-function passage(className, text) {
-  const element = make("p", className, text);
-  element.dir = "auto";
-  return element;
 }
 
 /* One message of a conversation: when it was sent and by whom, and under that its words,
@@ -1556,20 +1548,6 @@ function placed(row, task) {
   });
 }
 
-/* A field for one line with its label. What is typed there is neither kept nor checked by the
-   browser, because some have that done elsewhere. */
-function typedIn(id, says, most) {
-  const label = make("label", "", says);
-  const field = make("input");
-  field.type = "text";
-  field.maxLength = most;
-  field.autocomplete = "off";
-  field.dir = "auto";
-  field.setAttribute("spellcheck", "false");
-  label.htmlFor = field.id = id;
-  return [label, field];
-}
-
 /* What counts in the chat of a task, which holds for every task of that chat: a button for each of
    the three, or on a page that only reads the sentence alone. */
 function followed(number) {
@@ -1597,13 +1575,6 @@ function followed(number) {
    reader could not tell, and in any other chat the messages that name the person. */
 function holds(task) {
   return task.follow || (task.kind === "two" || !task.kind ? "all" : "named");
-}
-
-/* Where the page says what went wrong with something that was pressed there. */
-function troubled() {
-  const trouble = make("p", "trouble");
-  trouble.setAttribute("role", "alert");
-  return trouble;
 }
 
 /* The command that does what this page does not, with the button that copies it. */
@@ -1662,47 +1633,10 @@ async function asked(part, number, body) {
   return found !== null;
 }
 
-/* A button for something that nobody is to do by mistake (`act`). A click makes it ask, and a
-   second one while it asks does it. The second half of a double click comes too early to be meant,
-   and does nothing. Neither does a click while the answer to what was sent in this `part` is on its
-   way. What goes wrong is said there. */
+/* A button that asks once more before it does something (`sure`). What goes wrong is said in this
+   `part`, and it takes no click while the answer to what was sent there is on its way. */
 function surely(part, says, act) {
-  const button = make("button", "quiet");
-  let asking = null;
-  let early = false;
-
-  function rest() {
-    clearTimeout(asking);
-    asking = null;
-    button.textContent = says;
-  }
-
-  rest();
-  button.type = "button";
-  /* Enter clicks again and again while it is held down, and that is one click all the same. */
-  button.addEventListener("keydown", function (event) {
-    if (event.repeat && event.key === "Enter") {
-      event.preventDefault();
-    }
-  });
-  button.addEventListener("click", async function () {
-    if (early || part.sent === left) {
-      return;
-    }
-    part.denied.textContent = "";
-    if (asking === null) {
-      button.textContent = says + "?";
-      asking = setTimeout(rest, ASKS);
-      early = true;
-      setTimeout(function () {
-        early = false;
-      }, PAUSE);
-      return;
-    }
-    await act();
-    rest();
-  });
-  return button;
+  return sure(says, act, part.denied, function () { return part.sent === left; });
 }
 
 /* A button that closes the task of that number, with the word `why`. Where that goes wrong, the
@@ -1876,20 +1810,6 @@ function worked(row, task) {
   if (part.form && !can("work")) {
     offers(row, part.form, false);
   }
-}
-
-/* A turn: how it stands, with the time in its place, each thing that was said in it under what it
-   is about, and the name by which the person finds the chat in Hermes. */
-function turnOf(turn) {
-  const day = turn.at === null ? null : dayOf(turn.at);
-  const time = day === null ? "" : (day === dayOf() ? "" : nearDay(day) + " ") + minute(turn.at);
-  const parts = [make("p", "", turn.says.split("{at}").join(time))];
-  turn.details.forEach(function (detail) {
-    parts.push(make("p", "label", detail.about + ":"));
-    detail.words.forEach(function (words) { parts.push(passage("words", words)); });
-  });
-  return parts.concat(turn.title
-    ? [worded("p", "hint", ["Its chat in Hermes: ", { quoted: turn.title }])] : []);
 }
 
 /* The place of it in the view of a task, and where this sign-in may change something the ways in

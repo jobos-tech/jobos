@@ -1,0 +1,29 @@
+/* How the page says what the job's agent does with a task, which the views of the tasks and of the
+   autopilot both show. The server makes the sentences, and leaves a mark where a time goes: a time
+   is written by the clock of the job, in the reader's language. */
+
+import { make, passage, worded } from "./common.js";
+import { dayOf, minute, nearDay } from "./clock.js";
+
+/* A sentence of the server with the time of `moment` in its place. A time of another day than
+   today has that day before it. */
+export function said(says, moment) {
+  if (moment === null) {
+    return says;
+  }
+  const day = dayOf(moment) === dayOf() ? "" : nearDay(dayOf(moment)) + " ";
+  return says.split("at {at}").join((day && "on " + day) + "at " + minute(moment))
+    .split("{at}").join(day + minute(moment));
+}
+
+/* A turn of the agent: how it stands, each thing that was said in it under what it is about, and
+   the name by which the person finds the chat in Hermes. */
+export function turnOf(turn) {
+  const parts = [make("p", "", said(turn.says, turn.at))];
+  turn.details.forEach(function (detail) {
+    parts.push(make("p", "label", detail.about + ":"));
+    detail.words.forEach(function (words) { parts.push(passage("words", words)); });
+  });
+  return parts.concat(turn.title
+    ? [worded("p", "hint", ["Its chat in Hermes: ", { quoted: turn.title }])] : []);
+}

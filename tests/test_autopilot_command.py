@@ -300,6 +300,7 @@ What waits, in the order in which it begins:
     Priority normal, size medium.
   `jobos server autopilot acme first TASK` puts one before the others, and `jobos server \
 autopilot acme set TASK --priority PRIORITY --size SIZE` says how urgent and how large it is.
+  `jobos server autopilot acme keep TASK` says that one is not for your agent.
 
 What came of the last ones:
   Turn {over}, task {did} of Ben Sample: {WORK}
@@ -345,6 +346,11 @@ What waits, in the order in which it begins:
         self.assertIn(f"  2. Task {due} of", waits)
         self.assertEqual([one["task"] for one in json.loads(self.says("acme", "--json"))["waits"]],
                          [low, due])
+        self.assertEqual(self.says("acme", "keep", due),
+                         f"Task {due} is yours. Your agent gets it only where you hand it over.\n")
+        self.assertEqual([one["task"] for one in json.loads(self.says("acme", "--json"))["waits"]],
+                         [low])
+        self.assertIn("no task of that number", self.fails("acme", "keep", 99))
 
     def test_what_is_set_of_a_task_is_one_word_or_two(self):
         task, _ = self.hand()

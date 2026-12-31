@@ -48,6 +48,7 @@ const VIEWS = [
     lasting: [] },
   { name: "ask", label: "Ask", file: "./ask.js", words: [], lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
+  { name: "autopilot", label: "Autopilot", file: "./autopilot.js", words: [], lasting: [] },
   { name: "memory", label: "Memory", file: "./memory.js", words: ["kind"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
@@ -73,7 +74,10 @@ const VIEWS = [
    `question` it has the job's agent asked, and at `stop` it ends that. At `botConnect` it gives the
    token of a bot, at `botWrote` it asks who has pressed Start there, at `botOwner` it says which of
    them the person is, at `botCancel` it waits no more, at `botRole` it gives a role, and at
-   `botDisconnect` it takes the bot away. A key reads all the others. */
+   `botDisconnect` it takes the bot away. At `workTask` it hands a task to the job's agent, at
+   `answerTurn` it answers what the agent asked, and at `stopTurn` it stops it. At `firstTask` it
+   puts a task that waits for the agent before the others, at `rankTask` it says how urgent and how
+   large one is, and at `keepTask` that it is not for the agent. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -125,6 +129,10 @@ const ADDRESSES = {
   workTask: "/v1/owner/jobs/{job}/autopilot/work",
   answerTurn: "/v1/owner/jobs/{job}/autopilot/answer",
   stopTurn: "/v1/owner/jobs/{job}/autopilot/stop",
+  autopilot: "/v1/owner/jobs/{job}/autopilot/view",
+  firstTask: "/v1/owner/jobs/{job}/autopilot/first",
+  rankTask: "/v1/owner/jobs/{job}/autopilot/rank",
+  keepTask: "/v1/owner/jobs/{job}/autopilot/keep",
   front: "/v1/owner/jobs/{job}/front",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",
@@ -723,15 +731,23 @@ function say(...parts) {
 
 /* Under the head a link leads to each view. They are ordinary links to the addresses of the views
    (`noted`), so the browser's way back leads to the view before. The one to the tasks says how
-   many drafts are ready. */
+   many drafts are ready, and the one to the autopilot what else of its work needs the person. That
+   one is there while the job has the autopilot switched on. */
 const row = byId("views");
 joined(row, views.map(function (view) {
   return view.link;
 }));
+counted(0, null);
 
-function counted(ready) {
+/* `pilot` is what the server says of an autopilot that is on, and null where none is. */
+function counted(ready, pilot) {
   const tasks = viewOf("tasks");
+  const autopilot = viewOf("autopilot");
+  const needs = pilot ? pilot.needs : 0;
   put(tasks.link, tasks.label + (ready ? " · " + ready + " ready" : ""));
+  put(autopilot.link, autopilot.label +
+    (needs ? " · " + needs + (needs === 1 ? " needs you" : " need you") : ""));
+  autopilot.link.hidden = !pilot;
 }
 
 /* Show what the address asks for: after the sign-in, and whenever the person changes the address
@@ -758,7 +774,7 @@ function ended() {
   });
   player.stop();
   player.still(null);
-  counted(0);
+  counted(0, null);
 }
 
 /* Show a job in a view. `words` are those of all views. */
@@ -826,18 +842,19 @@ function lacking(room) {
     "by itself when there is more room." : "";
 }
 
-/* Whether the keyboard's place is in a field of several lines, or in the one of a form of a task,
-   in a window that the person has in front. Another field of one line can keep the place for hours,
-   as the one for the words of a search does. */
+/* Whether the keyboard's place is in a field of several lines, or in the one of a form of a task or
+   of an answer to the agent, in a window that the person has in front. Another field of one line
+   can keep the place for hours, as the one for the words of a search does. */
 function typing() {
   return document.hasFocus() &&
-    document.activeElement.matches("textarea, .whole input, .whole select");
+    document.activeElement.matches("textarea, .whole input, .whole select, .entry input");
 }
 
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,
-   when a view asks for it, and by itself. The page says how many drafts are ready and whether the
-   server has room, and the view that is shown hears the answer. While the person types the page's
-   own lines stay as they are: they stand above the field, and would move it. */
+   when a view asks for it, and by itself. The page says how many drafts are ready, what else of
+   the autopilot needs the person and whether the server has room, and the view that is shown hears
+   the answer. While the person types the page's own lines stay as they are: they stand above the
+   field, and would move it. */
 async function look() {
   const mine = ++turn;
   let answers;
@@ -861,7 +878,7 @@ async function look() {
   if (!typing()) {
     counted(answers[0].tasks.filter(function (task) {
       return task.state === "ready";
-    }).length);
+    }).length, answers[0].autopilot || null);
     put(byId("full"), lacking(answers[1].no_room));
     /* The sentence stands above the picture, which gives way to it. */
     fit();

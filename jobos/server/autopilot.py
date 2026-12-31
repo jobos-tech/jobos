@@ -277,6 +277,10 @@ _WITH_ITS_CHAT = ("u.*, COALESCE(c.session, '') AS session, COALESCE(c.title, ''
                   "LEFT JOIN autopilot_chats c ON c.id = u.chat")
 """The columns of a turn, and those of its chat that go with them."""
 
+_NEEDS = "u.settled_at IS NULL AND (u.state = 'over' OR u.lost_at IS NOT NULL)"
+"""Whether the person has something to do about a turn `u`: it asks them something, or it came back
+without being done."""
+
 _OUTCOMES = {"done": ("what", "see", "reply", "left", "rests_on"),
              "needs": ("question", "hangs", "step", "rests_on"), "draft": ("reply",),
              "not_mine": ("reason", "rests_on"), "step_done": ("yes",)}
@@ -651,11 +655,13 @@ class Autopilot:
             changes.made(db, now, way, "turn_answered", job, str(asked["id"]))
         return made
 
-    def stop(self, job: str, turn: int | str, way: str) -> None:
+    def stop(self, job: str, turn: int | str, way: str,
+             db: sqlite3.Connection | None = None) -> None:
         """Take a task from the agent. A turn that waits begins no more, and one that runs is
         interrupted. The task is the person's then, with the reply that awaited them before, if
-        there was one. Refused are 404 `no_turn` and 409 `closed`, for a turn that is over."""
-        with self.store.transaction() as db:
+        there was one. With `db` this is a part of the transaction of the caller. Refused are 404
+        `no_turn` and 409 `closed`, for a turn that is over."""
+        with self.store.transaction() if db is None else contextlib.nullcontext(db) as db:
             now, row = self.store.clock(), self._turn(job, turn)
             if row["state"] == "over":
                 raise Refused(409, "closed", f"Turn {row['id']} is over already.")
@@ -1134,20 +1140,33 @@ class Autopilot:
           without being done, until they do something about them;
         - `working`, what the agent has: the turns that run, the ones that wait, and those of which
           nobody knows yet what came;
-        - `came`, what came of the last ten that are over, the newest first. A question is not among
-          them once it was answered: another turn went on with that."""
-        def turns(which: str) -> list[dict]:
-            return [self._shown(job, row) for row in self.store._all(
-                f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND {which}", (job,))]
+        - `came`, what came of the last ten that are over (`came`)."""
         kept, rests = self.settings(job), self.rests(job)
+        rests = rests if self.resting(job, self.store.clock()) else None
         if rests:
             rests["says"] = RESTS[rests["why"]][1]
         return {"on": kept["on"], "folder": kept["folder"], "offered": OFFERED, "rests": rests,
-                "needs": turns("u.settled_at IS NULL AND (u.state = 'over' OR u.lost_at IS NOT "
-                               "NULL) ORDER BY u.id"),
-                "working": turns("u.state != 'over' AND u.lost_at IS NULL ORDER BY u.id"),
-                "came": turns("u.settled_at IS NOT NULL AND u.how NOT IN ('needs', 'unknown', "
-                              "'joined') ORDER BY u.over_at DESC, u.id DESC LIMIT 10")}
+                "needs": self._turns(job, f"{_NEEDS} ORDER BY u.id"),
+                "working": self._turns(job, "u.state != 'over' AND u.lost_at IS NULL "
+                                            "ORDER BY u.id"),
+                "came": self.came(job)}
+
+    def came(self, job: str, since: float | None = None) -> list[dict]:
+        """What came of the turns that are over, the newest first: of all since a moment, or of the
+        last ten. A question is not among them once it was answered, and neither is a message that
+        adds to a task: another turn went on with that."""
+        return self._turns(job, "u.settled_at IS NOT NULL AND u.how NOT IN ('needs', 'unknown', "
+                                "'joined') AND u.over_at >= ? ORDER BY u.over_at DESC, u.id DESC "
+                                "LIMIT ?", *((0, 10) if since is None else (since, -1)))
+
+    def needs(self, job: str) -> int:
+        """How many turns `needs` of `told` has."""
+        return self.store._one("SELECT COUNT(*) FROM autopilot_turns u WHERE u.job = ? "
+                               f"AND {_NEEDS}", (job,))[0]
+
+    def _turns(self, job: str, which: str, *values: float) -> list[dict]:
+        return [self._shown(job, row) for row in self.store._all(
+            f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND {which}", (job, *values))]
 
     def last_task(self, job: str, turn: int | str) -> int:
         """The number of the task of a turn."""

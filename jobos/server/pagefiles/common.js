@@ -1,6 +1,6 @@
 /* What every file of the page's script uses: functions that make, fill and order elements, that
-   have a button copy a text or say what it did, and that word what the server refused. They ask the
-   server for nothing and know nothing of a view.
+   make buttons and fields, have a button copy a text or say what it did, and that word what the
+   server refused. They ask the server for nothing and know nothing of a view.
 
    Whatever came from a recording, a computer, a transcript or a chat is put into the page as
    text, through textContent, and never as markup. */
@@ -122,6 +122,14 @@ export function quoted(className, text) {
   return make("bdi", className, text);
 }
 
+/* A text that somebody else wrote, whole and with its line breaks, in a direction of
+   its own. */
+export function passage(className, text) {
+  const element = make("p", className, text);
+  element.dir = "auto";
+  return element;
+}
+
 /* Put parts into an element with a space between them, so that their words stay apart
    wherever the page is read as text. */
 export function joined(holder, parts) {
@@ -241,6 +249,75 @@ export function presses(button, act) {
     }, PAUSE);
     return act(event);
   });
+}
+
+/* For how many milliseconds a button of `sure` asks whether it is meant. */
+const ASKS = 3000;
+
+/* A button for something that nobody is to do by mistake (`act`). A click makes it ask, and a
+   second one while it asks does it. The second half of a double click comes too early to be meant,
+   and does nothing. Neither does a click while `busy()` says that the answer to another one is on
+   its way. What went wrong before is taken out of `denied` with the first click. */
+export function sure(says, act, denied, busy) {
+  const button = make("button", "quiet");
+  let asking = null;
+  let early = false;
+
+  function rest() {
+    clearTimeout(asking);
+    asking = null;
+    button.textContent = says;
+  }
+
+  rest();
+  button.type = "button";
+  /* Enter clicks again and again while it is held down, and that is one click all the same. */
+  button.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter") {
+      event.preventDefault();
+    }
+  });
+  button.addEventListener("click", async function () {
+    if (early || busy()) {
+      return;
+    }
+    denied.textContent = "";
+    if (asking === null) {
+      button.textContent = says + "?";
+      asking = setTimeout(rest, ASKS);
+      early = true;
+      setTimeout(function () {
+        early = false;
+      }, PAUSE);
+      return;
+    }
+    await act();
+    rest();
+  });
+  return button;
+}
+
+/* Fields */
+
+/* A field for one line with its label. What is typed there is neither kept nor checked by the
+   browser, because some have that done elsewhere. */
+export function typedIn(id, says, most) {
+  const label = make("label", "", says);
+  const field = make("input");
+  field.type = "text";
+  field.maxLength = most;
+  field.autocomplete = "off";
+  field.dir = "auto";
+  field.setAttribute("spellcheck", "false");
+  label.htmlFor = field.id = id;
+  return [label, field];
+}
+
+/* Where the page says what went wrong with something that was pressed there. */
+export function troubled() {
+  const trouble = make("p", "trouble");
+  trouble.setAttribute("role", "alert");
+  return trouble;
 }
 
 /* Buttons that say what they did */

@@ -553,6 +553,7 @@ class EveryAddress(PageCase):
         "pieces", "said",
         "activity", "statements", "statements/1", "statements/1/source", "downloads",
         "work", "work/hours", "work/piece", "reads", "questions", "bot", "autopilot/workstreams",
+        "autopilot/view",
     ))}
     CHANGES = {
         *(f"{TASKS}/1/{what}" for what in ("close", "mine", "wait", "same", "ask", "wrong",
@@ -568,7 +569,8 @@ class EveryAddress(PageCase):
         "/v1/owner/jobs/acme/questions", "/v1/owner/jobs/acme/questions/stop",
         *(f"/v1/owner/jobs/acme/bot/{what}" for what in ("connect", "wrote", "owner", "cancel",
                                                          "role", "disconnect")),
-        *(f"/v1/owner/jobs/acme/autopilot/{what}" for what in ("work", "answer", "stop")),
+        *(f"/v1/owner/jobs/acme/autopilot/{what}" for what in ("work", "answer", "stop", "first",
+                                                               "rank", "keep")),
         *(f"/v1/owner/jobs/acme/autopilot/workstreams/{what}" for what in ("move", "title")),
     }
     PROOF = "/v1/owner/proof"

@@ -136,6 +136,7 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/questions",
     r"/v1/owner/jobs/[^/]+/bot",
     r"/v1/owner/jobs/[^/]+/autopilot/workstreams",
+    r"/v1/owner/jobs/[^/]+/autopilot/view",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
@@ -144,8 +145,8 @@ job's screens, how far these are read, what was changed of a job, its settings, 
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
 when words were said in its meetings, what stood on its screens in a stretch of time, the
 statements of a job's memory, its downloads, what its days went to, what agents have read of it, the
-questions to its agent, its workstreams, and its bot in Telegram with the people on it. This is the
-whole list, and the one place where it is held."""
+questions to its agent, its workstreams, what its autopilot is at, and its bot in Telegram with the
+people on it. This is the whole list, and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -200,6 +201,9 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/work"), ("task", "words")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/answer"), ("turn", "words")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/stop"), ("turn",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/first"), ("task",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/keep"), ("task",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/rank"), ("task", "urgency", "size")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/workstreams/move"),
            ("task", "to", "new")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/workstreams/title"),
@@ -217,11 +221,12 @@ does so is the person: no body here may name a writer, and what an agent calls t
 not taken from the page. The value of a variable and the pass for a file are asked for here too,
 although they change nothing: a key that only looks is given to a page which others see, and is
 given no value and no file. So is a question to the job's agent, which takes from the person's plan,
-and its end. A task is handed to that agent, what it asks is answered and its turn is stopped. It
-works with every tool that it has, so the records refuse the first two until the person has switched
-that on with a command (`jobos.server.autopilot`). A bot in Telegram is connected and taken away,
-and its people get their roles. No answer has its token. This is the whole list, and the one place
-where it is held. An address or a body that is not here is refused."""
+and its end. A task is handed to that agent, what it asks is answered and its turn is stopped, and
+what waits for it gets another place or is taken away. It works with every tool that it has, so the
+records refuse whatever gives it work until the person has switched that on with a command
+(`jobos.server.autopilot`). A bot in Telegram is connected and taken away, and its people get their
+roles. No answer has its token. This is the whole list, and the one place where it is held. An
+address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program
@@ -267,6 +272,9 @@ FILES = {
     "/page/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
     "/page/ask.css": ("ask.css", "text/css; charset=utf-8"),
     "/page/answer.js": ("answer.js", "text/javascript; charset=utf-8"),
+    "/page/autopilot.js": ("autopilot.js", "text/javascript; charset=utf-8"),
+    "/page/autopilot.css": ("autopilot.css", "text/css; charset=utf-8"),
+    "/page/turns.js": ("turns.js", "text/javascript; charset=utf-8"),
     "/page/telegram.js": ("telegram.js", "text/javascript; charset=utf-8"),
     "/page/telegram.css": ("telegram.css", "text/css; charset=utf-8"),
 }

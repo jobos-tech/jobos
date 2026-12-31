@@ -169,6 +169,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             if for_chat:
                 return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
                              "as": "chat"}
+            if store.autopilot.is_on(job):      # the page then has a view of it
+                beside["autopilot"] = {"needs": store.autopilot.needs(job)}
             return 200, {"tasks": found, **beside}
         match = _TASK.fullmatch(path)
         if match:

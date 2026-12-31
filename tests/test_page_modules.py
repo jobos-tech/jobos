@@ -59,9 +59,10 @@ def views():
 
 def row(ready=0):
     """What the links of the row say, one for each view in the order of `VIEWS`: its label, and
-    behind that of the tasks how many drafts are ready."""
+    behind that of the tasks how many drafts are ready. The view of the autopilot is left out, as
+    for a job that has it switched off."""
     return [f"{label} · {ready} ready" if ready and name == "tasks" else label
-            for name, label, *_ in views()]
+            for name, label, *_ in views() if name != "autopilot"]
 
 
 class Modules(unittest.TestCase):

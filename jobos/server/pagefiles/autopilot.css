@@ -1,0 +1,144 @@
+/* The view of the autopilot. The colors and the type are those of `page.css`. */
+
+#view-autopilot a {
+  color: inherit;
+}
+
+#view-autopilot .how,
+.commands {
+  max-width: 46rem;
+}
+
+/* The commands that change how it stands, folded away until somebody wants one. */
+.commands {
+  margin-top: 0.75rem;
+}
+
+.commands summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.commands .hint {
+  margin-top: 0.75rem;
+}
+
+#view-autopilot .part > .command {
+  max-width: 46rem;
+}
+
+/* An entry of a list: who asked what, how it stands, and what can be done about it. */
+.entries {
+  max-width: 60rem;
+}
+
+.entry {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.entries .entry:first-child {
+  border-top: 0;
+}
+
+.entry h3,
+.entry .gist,
+.entry p {
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+
+.entry .whose {
+  margin-left: 0.25rem;
+}
+
+.entry .gist {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+}
+
+.entry .label {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.entry .words {
+  padding-left: 0.875rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
+.entry div:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+/* What waits has its place before it. */
+.entries.waits {
+  padding-left: 1.75rem;
+  list-style: decimal;
+}
+
+.entry .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-bottom: 0;
+}
+
+.entry .field .quiet {
+  margin-top: 0;
+}
+
+.entry a.quiet {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.rank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.rank label {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.rank select {
+  min-height: 2.75rem;
+  margin-right: 0.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
+.rank select:hover {
+  border-color: var(--ink);
+}
+
+/* Under the field for an answer, one of two sentences (`.notes` in `page.css`). */
+.entry:not(.news) .notes > :last-child,
+.entry.news .notes > :first-child {
+  visibility: hidden;
+}
+
+/* The log: a line each, with its time before it. */
+.entries.log .entry {
+  padding: 0.375rem 0;
+}
+
+.entries.log .entry div {
+  margin-top: 0;
+}
+
+.entries.log .at {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

@@ -20,7 +20,7 @@ import os
 import re
 
 from jobos import paths
-from jobos.server import (autopilot, clock, later_cli, notes_cli, run, taking,
+from jobos.server import (autopilot, autopilot_view, clock, later_cli, notes_cli, run, taking,
                           workstreams_cli)
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
@@ -35,11 +35,6 @@ LINES = 50
 TAKES = {taking.HANDED_OVER: "works only what you hand to it",
          taking.BY_ITSELF: "takes by itself what is work for your agent"}
 """What it does each way."""
-
-WORKS = {taking.HANDED_OVER: "Your agent works the tasks that you hand to it",
-         taking.BY_ITSELF: "Your agent takes by itself what is work for it, and works the tasks "
-                           "that you hand to it"}
-"""The same of one that is on."""
 
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
@@ -77,6 +72,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
              "yes to that step", "answer the question of a turn", _answer),
             ("stop", "TURN", "", "take the task of a turn from your agent", _stop),
             ("first", "TASK", "", "put a task before all others that wait", _before),
+            ("keep", "TASK", "", "say that a task is not for your agent: it gets it only where you "
+             "hand it over", _keep),
             ("open", "TASK", "", "open a task again that your agent has done", _open)):
         act = words.add_parser(word, help=about)
         act.add_argument("number", metavar=number)
@@ -175,7 +172,7 @@ def _switch(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         turned = "on" in _set(pilot, args.job, on=args.on, **_asked(args))
         folder = pilot.settings(args.job)["folder"]
-        works = WORKS[pilot.store.taking.settings(args.job)["takes"]]
+        works = autopilot_view.WORKS[pilot.store.taking.settings(args.job)["takes"]]
         has = [turn["state"] for turn in pilot.told(args.job)["working"]]
     if not turned:
         _say(f"The autopilot of {args.job} is {'on' if args.on else 'off'} already.")
@@ -256,6 +253,13 @@ def _before(args: argparse.Namespace) -> int:
     return 0
 
 
+def _keep(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        pilot.store.taking.keep(args.job, args.number, "command")
+    _say(f"Task {args.number} is yours. Your agent gets it only where you hand it over.")
+    return 0
+
+
 def _rank(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         holds = pilot.store.taking.rank(args.job, args.number, "command", args.priority, args.size)
@@ -311,17 +315,7 @@ def _stands(args: argparse.Namespace) -> int:
         print(json.dumps({**kept, **told}, indent=2))
         return 0
     command = f"`jobos server autopilot {args.job}"
-    says = [f"The autopilot of {args.job} is {'on' if kept['on'] else 'off'}."]
-    if kept["on"]:
-        says.append(f"{WORKS[told['takes']]}.")
-        if told["takes"] == taking.BY_ITSELF:
-            says.append("By itself it takes {of} a day at the most, and has taken {taken} "
-                        "today.".format(**told["day"]))
-        if rests := told["rests"]:
-            says.append(f"Nothing begins just now: {rests['says']}.")
-            if rests["until"] is not None:
-                says.append(f"JobOS tries again at {_when(rests['until'], by)}.")
-    _say(" ".join(says))
+    _say(" ".join(_timed(says, at, by) for says, at in autopilot_view.how(args.job, told)))
     _say()
     if kept["instructions"]:
         _say("Instructions:")
@@ -344,7 +338,8 @@ def _stands(args: argparse.Namespace) -> int:
              [f"{command} stop TURN` takes a task from your agent."]),
             ("What waits, in the order in which it begins:", told["waits"],
              [f"{command} first TASK` puts one before the others, and {command} set TASK "
-              "--priority PRIORITY --size SIZE` says how urgent and how large it is."]),
+              "--priority PRIORITY --size SIZE` says how urgent and how large it is.",
+              f"{command} keep TASK` says that one is not for your agent."]),
             ("What came of the last ones:", told["came"],
              [f"{command} open TASK` opens a task again."])):
         if turns:
