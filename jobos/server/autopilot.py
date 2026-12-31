@@ -130,10 +130,12 @@ HOW = {
     "late": "it ran for two hours and was stopped",
     "silent": "it ended twice without saying what came of it",
     "failed": "the agent could not be asked",
+    "joined": "it went on with another task",
     "unknown": "nobody knows what came of it",
 }
 """What came of a turn that is over, each word with the end of a sentence about it. The first four
-the agent stores, and the others the server."""
+the agent stores, and the others the server. One that was `joined` never began: its message adds to
+another task, and went there (`jobos.server.additions`)."""
 
 SAYS = {
     "done": "Your agent did it ({at}).",
@@ -143,6 +145,7 @@ SAYS = {
     "stopped": "It was stopped ({at}).",
     "late": "It ran for two hours and was stopped ({at}).",
     "silent": "Your agent ended twice without saying what came of it ({at}).",
+    "joined": "It went on with the task that it adds to ({at}).",
     "unknown": "Nobody knows what came of this turn.",
 }
 """The same for the person, in the terminal, on the page and wherever else they read it. Whoever
@@ -173,6 +176,7 @@ LOG = {
     "failed": "Could not be asked: {why}.",
     "unknown": "Not known: {why}.",
     "placed": "Has its place: {why}.",
+    "joined": "Joined: {why}.",
     "moved": "Moved: {why}.",
     "finished": "Finished a workstream: {why}.",
     "reopened": "Opened a workstream again: {why}.",
@@ -1023,8 +1027,8 @@ class Autopilot:
                 "needs": turns("u.settled_at IS NULL AND (u.state = 'over' OR u.lost_at IS NOT "
                                "NULL) ORDER BY u.id"),
                 "working": turns("u.state != 'over' AND u.lost_at IS NULL ORDER BY u.id"),
-                "came": turns("u.settled_at IS NOT NULL AND u.how NOT IN ('needs', 'unknown') "
-                              "ORDER BY u.over_at DESC, u.id DESC LIMIT 10")}
+                "came": turns("u.settled_at IS NOT NULL AND u.how NOT IN ('needs', 'unknown', "
+                              "'joined') ORDER BY u.over_at DESC, u.id DESC LIMIT 10")}
 
     def last_task(self, job: str, turn: int | str) -> int:
         """The number of the task of a turn."""
@@ -1071,10 +1075,13 @@ class Autopilot:
         if row["how"] in ("stopped", "late") and row["unseen"] is not None \
                 and self.store.clock() - row["unseen"] < LONGEST:
             says += asking.GOES_ON
+        wrote, when, until_then = self.store.additions.told(row) or ("", None, [])
+        if wrote:
+            says, at = wrote, when
         return {"turn": row["id"], "task": row["task"], "chat": row["chat"], "title": row["title"],
                 "session": row["session"], "from": task["author"], "where": task["title"],
                 "asks": task["text"], "state": row["state"], "how": row["how"],
-                "says": says, "at": at, "details": _details(row),
+                "says": says, "at": at, "details": [*_details(row), *until_then],
                 "asked_at": row["asked_at"], "way": row["way"],
                 "began": row["began"], "over_at": row["over_at"],
                 "held": row["held"] if row["state"] == "waits" else "",
@@ -1142,13 +1149,14 @@ class Autopilot:
                    (at, turn["id"]))
 
     def _back(self, db, turn, at: float) -> None:
-        """Give the task of a turn back to the person: with the reply that awaited them when they
-        handed it over, or as theirs. Where somebody else has brought it, it stays."""
+        """Give the task of a turn back to the person: with the reply that awaited them until the
+        turn took its place, or as theirs. Where somebody else has brought it, it stays."""
         [state] = db.execute("SELECT state FROM tasks WHERE id = ?", (turn["task"],)).fetchone()
         if state != "working":
             return
-        back = db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE task = ? "
-                          "AND state = 'superseded' AND replaced_at = ? AND gone_at IS NULL",
+        back = db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE id = "
+                          "(SELECT MAX(id) FROM drafts WHERE task = ? AND state = 'superseded' "
+                          "AND replaced_at >= ? AND gone_at IS NULL)",
                           (turn["task"], turn["asked_at"]))
         with self.moving():
             self.store.tasks.put(db, turn["task"], "ready" if back.rowcount else "yours", at)

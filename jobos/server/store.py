@@ -38,6 +38,7 @@ from jobos.server import workstreams
 from jobos.server import later
 from jobos.server import series
 from jobos.server import left_over
+from jobos.server import additions
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -597,6 +598,7 @@ class Store:
         self.later = later.Later(self)
         self.series = series.Series(self)
         self.left_over = left_over.LeftOver(self)
+        self.additions = additions.Additions(self)
         self.front = front.Front(self)
         self.calendar = calendar_weeks.Weeks(self)
         self.people = people.People(self)
@@ -679,6 +681,7 @@ class Store:
             later.install(db)
             series.install(db)
             left_over.install(db)
+            additions.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

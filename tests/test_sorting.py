@@ -269,6 +269,27 @@ class Asking(SortingCase):
         self.autopilot.set("acme", on=True)
         self.assertEqual(len(self.look()), 1)
 
+    def test_what_adds_to_a_task_is_brought_there_in_the_same_look(self):
+        self.answers(NEW_REPORT, "adds to 9\nIt corrects that.", "adds to 1\nIt corrects that.")
+        first, _ = self.hand()
+        self.look()
+        self.agent.work()
+        second, _ = self.hand("No, those of December, please.")
+        _, asked, again = self.look()
+        self.assertIn("`adds to 7`", asked)
+        self.assertIn("No task of that number", again)
+        self.assertIn("`adds to 7`", again)
+        self.assertEqual(self.tasks.task("acme", second)["part_of"], first)
+        [one] = self.agent.begin()
+        self.assertEqual(one.task, first)
+        third, _ = self.hand("And those of November?")
+        self.look()
+        self.assertIsNone(self.tasks.task("acme", third)["part_of"], "it is at work still")
+        self.agent.end(one)
+        self.look()
+        self.assertEqual(self.tasks.task("acme", third)["part_of"], first)
+        self.assertEqual(len(self.calls()), 4, "nobody has to be asked for that")
+
     def test_an_answer_of_another_form_is_said_once_more_in_the_same_chat(self):
         self.answers("I think it is alone.", NEW_REPORT)
         task, _ = self.hand()

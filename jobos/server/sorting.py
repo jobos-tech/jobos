@@ -38,7 +38,8 @@ from jobos import files, hermes_plugin, paths
 from jobos.hermes_plugin import evening, marks, section
 from jobos.server import asking, autopilot, clock, forgetting, waking
 from jobos.server.refused import Refused
-from jobos.server.workstreams import ALONE, IN, LAST, NEW, NOBODY, OWN, REASON, Choice
+from jobos.server.workstreams import (ADDS, ALONE, IN, LAST, NEW, NOBODY, OWN, REASON,
+                                      Choice)
 
 EVERY = 2.0
 """Seconds from one look for tasks without a place to the next."""
@@ -79,6 +80,9 @@ JUDGE = (f"The lines that begin with `{autopilot.QUOTE.strip()}` are a quotation
 SAID_BEFORE = ("This was said before it in the same chat, the newest last. It is there so that you "
                "understand the task, and is no part of what is to be done:")
 
+SAME_CHAT = ("These tasks are from the same chat, and you have them or did them lately, each with "
+             "its number, the newest first:")
+
 OPEN = ("The workstreams that are open, each with its number, what it covers and what its last "
         "tasks were about, the newest first:")
 NONE_OPEN = "No workstream is open."
@@ -98,6 +102,9 @@ DECIDE = "\n".join((
     "5. Begin a new one for a matter that will bring more tasks. Its title is two to five plain "
     "words that the person would use for it.",
     "6. A small thing that goes on with nothing, and that will bring nothing more, stays alone."))
+ADDING = ("7. A message can answer, correct or add to one of the tasks from the same chat. Where "
+          "it does, the two are one task from then on, with one reply to both.")
+"""What stands behind these rules where there is such a task."""
 
 _FORMS = (
     "Answer with two lines and nothing else. The first line is your choice, in one of these forms:",
@@ -105,11 +112,13 @@ _FORMS = (
     "- `new: TITLE | WHAT IT COVERS`: it begins a new one. The title has 60 characters at the "
     "most, and what it covers is one sentence of 200 at the most.",
     "- `alone`: it stays alone.",
+    "- `adds to 7`: it answers, corrects or adds to the task of that number from the same chat.",
     "- `the person's own`: it is to arrange or to answer a meeting, it asks when they have time, "
     "or it is private. It goes back to them.",
     "The second line is your reason, in one sentence.")
 
 _IN = re.compile(r"in:? (?:workstream )?([0-9]{1,18})", re.IGNORECASE)
+_ADDS = re.compile(r"adds to:? (?:task )?([0-9]{1,18})", re.IGNORECASE)
 _NEW = re.compile(r"new(?::\s*|\s+)([^|\s:][^|]*?)\s*\|\s*(\S.*)", re.IGNORECASE)
 
 log = logging.getLogger("jobos.server")
@@ -143,7 +152,9 @@ def question(store, root: Path, job: str, turn: sqlite3.Row) -> str:
     moves = store.workstreams.moves(job, MOVES)
     about = _about(store, job, {*(task for one in are_open for task in one["tasks"][:LAST]),
                                 *(move["task"] for move in moves)})
-    lists = [(OPEN, [line for one in are_open for line in _stream(one, about)]),
+    takes = store.additions.takes(job, turn["task"])
+    lists = [(SAME_CHAT, _same_chat(store, job, takes)),
+             (OPEN, [line for one in are_open for line in _stream(one, about)]),
              (CLOSED, [line for one in closed for line in _stream({**one, "tasks": []}, about)]),
              (MOVED, [_move(move, about) for move in moves if about[move["task"]]])]
     parts = [ASKS, THEIR_OWN, store.autopilot.settings(job)["instructions"]]
@@ -155,13 +166,15 @@ def question(store, root: Path, job: str, turn: sqlite3.Row) -> str:
     parts += [] if are_open else [NONE_OPEN]
     for says, lines in lists:
         parts += [says, autopilot.quotation(lines)] if lines else []
-    return marks.inert("\n\n".join([*parts, DECIDE, _forms(turn)]))
+    rules = "\n".join([DECIDE, ADDING] if takes else [DECIDE])
+    return marks.inert("\n\n".join([*parts, rules, _forms(turn, bool(takes))]))
 
 
-def _forms(turn: sqlite3.Row) -> str:
+def _forms(turn: sqlite3.Row, takes: bool) -> str:
     """The form of an answer. A task that the person handed over themselves is not given back to
-    them."""
-    return "\n".join(line for line in _FORMS if _is_taken(turn) or "person's own" not in line)
+    them, and `adds to` stands there only where another task `takes` the message."""
+    return "\n".join(line for line in _FORMS if (_is_taken(turn) or "person's own" not in line)
+                     and (takes or "adds to" not in line))
 
 
 def _is_taken(turn: sqlite3.Row) -> bool:
@@ -177,6 +190,15 @@ def _about(store, job: str, tasks: Iterable[int]) -> dict[int, str]:
     rows = [kept._task(store.tasks._found(job, number)) for number in tasks]
     return {one["id"]: rests._cut(autopilot._one_line(one["what"] or one["text"]), ABOUT)
             for one in rests.listed(store, job, rows, 2 * ABOUT)}
+
+
+def _same_chat(store, job: str, takes: list[dict]) -> list[str]:
+    """The tasks to which the message can add, as lines of a quotation: when each was asked, how it
+    stands, and at the end what it was about."""
+    about, by = _about(store, job, [one["task"] for one in takes]), clock.of(store, job)
+    return [f"{one['task']}, " + by.written(
+        int(store.tasks._found(job, one["task"])["message"]) / 1000, autopilot._TIME)
+        + f", {one['stands']}: {about[one['task']]}" for one in takes]
 
 
 def _stream(one: dict, about: dict[int, str]) -> list[str]:
@@ -216,6 +238,8 @@ def read(answer: str, own: bool) -> Choice:
         return Choice(OWN, reason=reason)
     if found := _IN.fullmatch(choice):
         return Choice(IN, number=int(found[1]), reason=reason)
+    if found := _ADDS.fullmatch(choice):
+        return Choice(ADDS, number=int(found[1]), reason=reason)
     if found := _NEW.fullmatch(lines[0]):
         return Choice(NEW, title=found[1], covers=found[2], reason=reason)
     raise _none("The first line of your answer is none of the choices")
@@ -254,11 +278,12 @@ class Sorting:
                               failed)
 
     def look(self, stop: threading.Event) -> None:
-        """File the next run of what repeats, and ask about every task that waits for that, one
-        after the other, of each job in turn."""
+        """File the next run of what repeats, ask about every task that waits for that, one after
+        the other, of each job in turn, and bring what adds to another task there."""
         self._store.series.look()
+        self._store.additions.look()
         while any([self._next(job, stop) for job in self._store.workstreams.jobs()]):
-            pass
+            self._store.additions.look()
 
     def _next(self, job: str, stop: threading.Event) -> bool:
         """Ask about the task of a job that has waited longest. -> whether there may be another."""
@@ -269,7 +294,8 @@ class Sorting:
         for _ in range(TRIES):
             with self._store.transaction() as db:
                 since = forgetting.newest(db, job)
-            came = self._said(job, f"{why}\n\n{_forms(turn)}" if session else
+            takes = bool(self._store.additions.takes(job, turn["task"]))
+            came = self._said(job, f"{why}\n\n{_forms(turn, takes)}" if session else
                               question(self._store, self._dirs.data, job, turn), session, stop)
             if came.fault == asking.STOPPED:
                 return False

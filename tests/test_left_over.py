@@ -1,5 +1,5 @@
-"""What an agent left over of a task, as tasks (`jobos.server.left_over`): whose they are, where they
-are worked, how often the agent looks again by itself, and how the words go."""
+"""What an agent left over of a task, as tasks (`jobos.server.left_over`): whose they are, where
+they are worked, how often the agent looks again by itself, and how the words go."""
 
 import unittest
 

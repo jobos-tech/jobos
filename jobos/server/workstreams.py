@@ -59,9 +59,10 @@ LAST = 5
 SAID = 200
 """How many characters of the message of such a task are told, and of a reply that was drafted."""
 
-IN, NEW, ALONE, OWN = "in", "new", "alone", "own"
+IN, NEW, ALONE, ADDS, OWN = "in", "new", "alone", "adds", "own"
 """What can be said of a task: that it is in a workstream that is there, that it begins a new one,
-that it has a chat of its own, or that it is the person's own and no work for an agent."""
+that it has a chat of its own, that its message adds to another task (`jobos.server.additions`), or
+that it is the person's own and no work for an agent."""
 
 YOU, PAST, AGENT, NOBODY = "you", "past", "agent", "nobody"
 """Who has given a task its place. `nobody` stands for an agent that was asked and did not say."""
@@ -124,9 +125,9 @@ _CAME = {**autopilot.HOW, "needs": "the person was asked something",
 
 
 class Choice(NamedTuple):
-    """Where a task belongs, as the agent says it: the `kind`, one of `IN`, `NEW`, `ALONE` and
-    `OWN`, the `number` of a workstream that is there, the `title` of a new one with the sentence on
-    what it `covers`, and the `reason`."""
+    """Where a task belongs, as the agent says it: the `kind`, one of `IN`, `NEW`, `ALONE`, `ADDS`
+    and `OWN`, the `number` of a workstream that is there or of the task to which it adds, the
+    `title` of a new one with the sentence on what it `covers`, and the `reason`."""
 
     kind: str
     number: int | None = None
@@ -184,7 +185,8 @@ class Workstreams:
             place = None if stream is None else stream["id"]
             before = self._place(number)
             if before is not None and before["workstream"] == place \
-                    and (stream is None or stream["state"] == "open"):
+                    and (stream is None or stream["state"] == "open") \
+                    and not self.store.additions.waits_for(number):
                 return self.place(job, number)
             if opened:
                 changes.made(db, now, way, "workstream_opened", job, str(place))
@@ -196,6 +198,7 @@ class Workstreams:
             pilot.say(job, now, "moved", number, why, db=db)
             changes.made(db, now, way, "task_moved", job, f"{number} to a chat of its own"
                          if stream is None else f"{number} to workstream {place}")
+            self.store.additions.leaves(db, number)
             self._decide(db, job, number, place, YOU, now)
             # What waits as an answer has the chat that asked, and that is another one now.
             db.execute("UPDATE autopilot_turns SET chat = NULL WHERE task = ? AND state = 'waits'",
@@ -271,8 +274,9 @@ class Workstreams:
         back to them with the reason, and has no place.
 
         A new title that is there already is that workstream, and one that was finished is opened
-        again. Where more would be open than `OPEN` with that, the task has a chat of its own.
-        Raises `Refused` for a workstream that this job has not, and for words that are none or too
+        again. Where more would be open than `OPEN` with that, the task has a chat of its own. What
+        adds to another task has the place of that one. Raises `Refused` for a workstream that this
+        job has not, for a task to which nothing can be added, and for words that are none or too
         long."""
         from jobos.server import forgetting      # which takes out what this module has in words
 
@@ -286,6 +290,12 @@ class Workstreams:
             if choice.kind == OWN:
                 self.store.autopilot.not_begun(db, waits[0], reason, now)
                 return False
+            if choice.kind == ADDS:
+                to = self._place(self.store.additions.adds(db, job, task, choice.number))
+                self.store.autopilot.say(job, now, "placed", task, "your agent says that it adds "
+                                         f"to task {to['task']}", db=db)
+                self._decide(db, job, task, to["workstream"], who, now, reason, chat=to["chat"])
+                return True
             try:
                 why = "your agent gave it a chat of its own" if who == AGENT else \
                     "your agent was asked twice and did not say, so it has a chat of its own"
@@ -325,12 +335,15 @@ class Workstreams:
     def chat_of(self, pilot: autopilot.Autopilot, db: sqlite3.Connection, job: str,
                 task: int) -> sqlite3.Row | NotYet:
         """The chat of the workstream of a task, or its own. `NotYet` until the time of the task has
-        come, and as long as nobody has said where it belongs."""
+        come, as long as nobody has said where it belongs, and until what adds to another task is
+        brought there."""
         if later := self.store.later.not_yet(job, task):
             return later
         place, now = self._place(task), self.store.clock()
         if place is None:
             return NotYet(ASKED)
+        if adds := self.store.additions.not_yet(task):
+            return adds
         if place["task"] != task:       # it is the next version of that one, or that is part of it
             pilot.say(job, now, "placed", task, f"it stays where task {place['task']} was", db=db)
             place = self._decide(db, job, task, place["workstream"], PAST, now,
@@ -380,6 +393,7 @@ class Workstreams:
         parts = [OTHERS] if not begins and ask(
             "SELECT 1 FROM autopilot_turns WHERE chat = ? AND task != ? AND id < ? "
             "AND began IS NOT NULL LIMIT 1", (turn["chat"], turn["task"], turn["id"])) else []
+        parts += self.store.additions.beside(turn)
         for stream in streams:
             if not stream["title"]:
                 continue
@@ -411,7 +425,8 @@ class Workstreams:
         return self.store._all(
             "SELECT * FROM autopilot_turns WHERE id IN (SELECT MAX(u.id) FROM autopilot_turns u "
             f"JOIN workstream_moves m ON m.task = u.task WHERE m.workstream = ? AND {_NEWEST} "
-            "AND u.task != ? AND u.state = 'over' AND u.how NOT IN ('stopped', 'failed') "
+            "AND u.task != ? AND u.state = 'over' "
+            "AND u.how NOT IN ('stopped', 'failed', 'joined') "
             "AND u.gone_at IS NULL GROUP BY u.task) ORDER BY over_at DESC, id DESC LIMIT ?",
             (stream["id"], but, LAST))[::-1]
 
