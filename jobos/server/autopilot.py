@@ -138,6 +138,10 @@ def because(why: str) -> str:
 UNASKED = ("no_agent", "gone", "no_tools", "other_job", "old_gateway")
 """Those of them that are seen before Hermes is asked, so that nothing has begun in the chat."""
 
+GOES_ON = (" Hermes could not be interrupted. JobOS lets your agent do nothing more in this turn, "
+           "but what it had started in the terminal goes on to its end.")
+"""What stands behind the sentence for a turn that was ended by killing Hermes's command."""
+
 HOW = {
     "done": "it is done",
     "needs": "it asked you something",
@@ -1081,6 +1085,15 @@ class Autopilot:
                          "can reach somebody else or speak for you", turn=row["id"], db=db)
         return holds
 
+    def why_over(self, job: str, turn: int | str) -> str:
+        """Why the agent has nothing more to do in a turn, for the plugin, which asks before each of
+        its tools: a word of `HOW`, `waits` for one that is not at work, or nothing. One that is
+        `unknown` goes on until the person was told so: its agent can be at work."""
+        row = self._turn(job, turn)
+        if row["state"] == "unknown":
+            return "" if row["lost_at"] is None else "unknown"
+        return "" if row["state"] == "running" else row["how"] or row["state"]
+
     def _under_way(self, row, chat: str) -> None:
         """Refuse what comes for a turn that is over, that has not begun, or that is another
         chat's. Hermes names the chat of a turn soon after it has begun. Until then only what comes
@@ -1256,7 +1269,7 @@ class Autopilot:
             says = asking.SAYS.get(row["fault"], asking.SAYS["nothing"])[0]
         if row["how"] in ("stopped", "late") and row["unseen"] is not None \
                 and self.store.clock() - row["unseen"] < LONGEST:
-            says += asking.GOES_ON
+            says += GOES_ON
         wrote, when, until_then = self.store.additions.told(row) or ("", None, [])
         if wrote:
             says, at = wrote, when

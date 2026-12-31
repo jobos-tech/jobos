@@ -5,6 +5,9 @@ records and every rule of them.
                                                  (`Taking.told`)
     GET  /v1/owner/jobs/<job>/autopilot/view     what the view of the page shows of it
                                                  (`jobos.server.autopilot_view`)
+    GET  /v1/owner/jobs/<job>/autopilot/turn/<number>
+                                                 whether the agent goes on in a turn, for the plugin
+                                                 -> `over`, as `Autopilot.why_over` has it
     POST /v1/owner/jobs/<job>/autopilot/work     hand a `task` to the agent, with what the person
                                                  adds as `words`
     POST /v1/owner/jobs/<job>/autopilot/answer   answer the question of a `turn` with `words`
@@ -37,7 +40,7 @@ from jobos.server.refused import Refused
 from jobos.server.tasks_api import _body
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/autopilot"
-                      r"(?:/(view|work|answer|stop|first|rank|keep|reach|outcome))?")
+                      r"(?:/(view|work|answer|stop|first|rank|keep|reach|outcome)|/turn/(\d+))?")
 
 _KEYS = {"work": ("task", "words"), "answer": ("turn", "words"), "stop": ("turn",),
          "first": ("task",), "rank": ("task", "urgency", "size"), "keep": ("task",),
@@ -54,6 +57,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         return None
     store, what = handler.service.store, match[2]
     job, pilot = store.job(match[1])["slug"], store.autopilot
+    if match[3]:
+        return 200, {"over": pilot.why_over(job, match[3])}
     if not what:
         return 200, store.taking.told(job)
     if what == "view":

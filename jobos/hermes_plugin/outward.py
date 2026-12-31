@@ -15,6 +15,7 @@ themselves.
 from __future__ import annotations
 
 import base64
+import contextlib
 import itertools
 import json
 import re
@@ -41,6 +42,13 @@ turn that is running then is still one."""
 SECONDS = 5.0
 """How long the server has to say whether a yes holds. Hermes gives a hook 30 seconds, and refuses
 the call after that."""
+
+A_MOMENT = 2.0
+"""The same for whether the turn goes on, which is asked before every tool."""
+
+NOTHING_MORE = "{why}, so do nothing more, call no other tool, and end your answer now."
+STOPPED = "The person has stopped this turn"
+ENDED = "This turn is over"
 
 REFUSED = ("JobOS did not let this through: {what} reaches somebody else or speaks for the person, "
            "and {why}. Take no other way to the same end. Where the step is needed, end the turn: "
@@ -720,6 +728,10 @@ def register(ctx, settings) -> None:
         turn = helpers.get(given.get("session_id")) or turns.get(given.get("session_id"))
         if not turn:
             return None
+        with contextlib.suppress(Exception):        # a server that does not say it changes nothing
+            if over := _over(settings(), turn):
+                why = STOPPED if over == "stopped" else ENDED
+                return {"action": "block", "message": NOTHING_MORE.format(why=why)}
         what, why = str(given.get("tool_name") or ""), NOT_TOLD
         try:
             what = reaches(what, given.get("args") or {}, lambda: Server(settings()).port)
@@ -733,6 +745,13 @@ def register(ctx, settings) -> None:
     for name, hook in (("pre_llm_call", begins), ("subagent_start", sent_off),
                        ("subagent_stop", back), ("pre_tool_call", asked)):
         ctx.register_hook(name, hook)
+
+
+def _over(settings: dict, turn: int) -> str:
+    """The server's word for why nothing more is to be done in a turn, or nothing while it goes on.
+    Hermes works on in its gateway where nothing could interrupt it."""
+    return json.loads(Server(settings).about_job(f"autopilot/turn/{turn}", A_MOMENT,
+                                                 handed_on=False))["over"]
 
 
 def _holds(settings: dict, turn: int, what: str) -> bool:

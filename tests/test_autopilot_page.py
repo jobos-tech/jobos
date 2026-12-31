@@ -56,6 +56,22 @@ class Requests(PageCase):
                           self.store.changes.listed("acme", 3)], [
             ("page", "turn_stopped"), ("page", "turn_answered"), ("page", "task_handed")])
 
+    def over(self, turn, status=200, **more):
+        """What the plugin in the agent is told of whether a turn goes on."""
+        found, answer = self.ask("GET", f"{PILOT}/turn/{turn}", **{"token": OWNER, **more})
+        self.assertEqual(found, status, answer)
+        return answer.get("over")
+
+    def test_the_plugin_is_told_whether_a_turn_goes_on(self):
+        turn = self.sends("work", {"task": self.task})["turn"]["turn"]
+        self.assertEqual(self.over(turn), "waits")
+        [begun] = self.agent.begin()
+        self.assertEqual((begun.turn, self.over(turn)), (turn, ""))
+        self.sends("stop", {"turn": turn})
+        self.assertEqual(self.over(turn), "stopped")
+        self.over(turn + 1, 404)
+        self.over(turn, 403, token=self.key, headers=self.own)
+
     def test_a_program_of_the_owner_does_the_same(self):
         turn = self.sends("work", {"task": self.task}, token=OWNER, headers=None)["turn"]
         self.assertEqual((turn["words"], turn["way"]), ("", "program"))

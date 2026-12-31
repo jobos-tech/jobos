@@ -384,9 +384,12 @@ close the task, say that you do it yourself or wait for somebody, or when the co
 message. On Linux and macOS Hermes is interrupted then, as by Ctrl-C, and so is the command that it
 runs. What was done up to then stays done.
 
-**On Windows a stopped turn may go on.** JobOS can only close the program that waits for the answer
-there, and Hermes may work on for a while without it. The task says so. The agent can store nothing
-for the task any more, but what it does in files and on the network it still does.
+**On Windows nothing interrupts Hermes.** JobOS can only close the program that waits for the answer
+there. So its plugin asks before each step of your agent whether the turn still runs, and lets a
+stopped one do nothing more: no command, no file and no page. What runs in the terminal at that
+moment goes on to its end, and your agent says its last words, which takes a little from your plan.
+The task says so. The plugin asks on Linux and macOS as well, where an interrupt can fail. While
+JobOS's server is away nobody can tell your agent, and it works on.
 
 A turn that has run for two hours is stopped in the same way.
 

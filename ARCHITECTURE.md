@@ -4485,6 +4485,12 @@ It knows a turn by the text that begins it, which the hook `pre_llm_call` sees, 
 chat that sent it off. Once the person writes in the chat themselves, it is no turn any more. None
 of this is a wall. A program that the agent writes can send, and so can a page that it operates.
 
+The same hook asks first of all whether the turn goes on (`Autopilot.why_over`), and lets one that
+is over use no tool, whoever ended it. The turn lives in Hermes's gateway, where the end of the
+command does not reach it, and on Windows nothing interrupts it. A turn of which the server has lost
+sight goes on until the person is told that nobody knows what came of it. Where the server does not
+answer, all goes on as before.
+
 A yes is said by the person and by no agent for them, and not in the person's own chats either,
 where the agent reads what colleagues wrote. So `jobos server autopilot` refuses each of its words
 that changes something, and each option that sets something, to whatever a turn of Hermes started

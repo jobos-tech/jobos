@@ -161,6 +161,8 @@ For the owner, with the owner token and from this computer only:
                                               needs the person, what is worked and what came of it
     GET  /v1/owner/jobs/<job>/autopilot/view  the same as the page shows it, with what waits, what
                                               came back today and the log
+    GET  /v1/owner/jobs/<job>/autopilot/turn/<number>
+                                              whether the agent goes on in a turn
     POST /v1/owner/jobs/<job>/autopilot/work  hand a task to the agent
     POST /v1/owner/jobs/<job>/autopilot/answer
                                               answer what it asked in a turn

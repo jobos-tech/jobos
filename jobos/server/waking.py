@@ -14,7 +14,8 @@ a turn. The end of the command does not, nor that of this server. So a server th
 turns alone, and the next one finds their rows (`Autopilot.restart`). Tried with Hermes Agent 1.1.2:
 the command was killed in the middle of a turn, and the agent took its next steps all the same. On
 Windows, which has no interrupt for a program without a window, a turn that is stopped can go on for
-that reason. Its chat gets no other turn then.
+that reason. The plugin refuses it every tool then (`hermes_plugin.outward`), and its chat gets no
+other turn.
 
 One thread looks at the records every `EVERY` seconds, and at once after `wake`. A command in a
 terminal hands over, answers and stops by writing there. A look interrupts the turns that were

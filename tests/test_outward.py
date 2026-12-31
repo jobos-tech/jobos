@@ -409,13 +409,70 @@ class Server(ToolCase):
         self.yes()
         self.store_it("step_done", yes=self.turn)
         self.store_it("needs", question="And the other sheet?")
-        self.assertIn(outward.NO_YES, self.mail()["message"])
+        self.assertIn(outward.ENDED, self.mail()["message"])
         self.autopilot.ended("acme", self.turn, "answered")
         self.now += 60
         self.turn = self.begun(self.autopilot.answer("acme", self.turn, "The newer one.", "page"))
         self.context.hooks["pre_llm_call"](
             session_id="s1", user_message=self.autopilot.text("acme", self.turn, self.data))
         self.assertIn(outward.NO_YES, self.mail()["message"])
+
+    def nothing_more(self, why, chat="s1", hooks=None):
+        """Whether every tool is refused from now on, also one that only reads and the one that
+        stores an outcome."""
+        hooks = hooks or self.context.hooks
+        for name, args in (("terminal", {"command": "ls"}), ("read_file", {"path": "a"}),
+                           ("jobos_outcome", {"turn": self.turn}), ("mcp__docs__search", {})):
+            with self.subTest(why=why, chat=chat, tool=name):
+                self.assertEqual(
+                    hooks["pre_tool_call"](session_id=chat, tool_name=name, args=args),
+                    {"action": "block", "message": outward.NOTHING_MORE.format(why=why)})
+
+    def looks(self, chat="s1"):
+        return self.context.hooks["pre_tool_call"](session_id=chat, tool_name="read_file",
+                                                   args={"path": "a"})
+
+    def test_a_turn_that_the_person_has_stopped_does_nothing_more(self):
+        """On Windows nothing interrupts Hermes, and it works on in its gateway."""
+        hooks = {}      # the stand-in for Hermes keeps one hook of a name, and `usage` has some too
+        outward.register(mock.Mock(register_hook=hooks.__setitem__), lambda: self.settings)
+        hooks["subagent_start"](parent_session_id="s1", child_session_id="h1")
+        self.assertIsNone(self.looks())
+        self.autopilot.stop("acme", self.turn, "page")
+        for chat in ("s1", "h1"):
+            self.nothing_more(outward.STOPPED, chat, hooks)
+        self.assertEqual(self.log(), [], "nothing of it reached anybody")
+        for word in ("stopped", "do nothing more", "end your answer now"):
+            self.assertIn(word, outward.NOTHING_MORE.format(why=outward.STOPPED))
+        self.assertIsNone(self.looks("s2"), "another chat")
+        self.context.hooks["pre_llm_call"](session_id="s1", user_message="Go on, please.")
+        self.assertIsNone(self.looks(), "the person's own chat by now")
+
+    def test_so_it_is_with_one_that_is_over_for_another_reason(self):
+        self.store_it(what=DID)
+        self.nothing_more(outward.ENDED)
+
+    def test_one_of_which_nobody_knows_goes_on_until_the_person_was_told_that(self):
+        """A server that was started anew has lost sight of a turn, whose agent can be at work."""
+        self.autopilot.restart()
+        self.assertIsNone(self.looks())
+        self.autopilot.give_up(self.now + autopilot.LONGEST)
+        self.nothing_more(outward.ENDED)
+
+    def test_a_server_that_does_not_say_whether_it_goes_on_changes_nothing(self):
+        self.yes()
+        for wrong in (OSError("no server"), TimeoutError("late"), ValueError("no answer")):
+            with self.subTest(wrong=wrong), mock.patch.object(outward, "_over", side_effect=wrong):
+                self.assertIsNone(self.looks())
+                self.assertIsNone(self.mail(), "a yes holds")
+
+    def test_the_server_is_asked_for_a_moment_and_leaves_no_line_of_a_reading(self):
+        with mock.patch.object(Asked, "about_job", return_value=b'{"over": ""}') as asks:
+            self.assertIsNone(self.looks())
+        [asked] = asks.call_args_list
+        self.assertEqual(asked, mock.call(f"autopilot/turn/{self.turn}", outward.A_MOMENT,
+                                          handed_on=False))
+        self.assertLessEqual(outward.A_MOMENT, 3)
 
     def test_whatever_a_turn_begins_with_has_the_guard(self):
         """A task that was handed over, the second go at it, an answer, and a look that the agent
