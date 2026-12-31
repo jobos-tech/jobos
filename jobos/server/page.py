@@ -134,6 +134,7 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/work/piece",
     r"/v1/owner/jobs/[^/]+/reads",
     r"/v1/owner/jobs/[^/]+/questions",
+    r"/v1/owner/jobs/[^/]+/bot",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
@@ -141,8 +142,9 @@ transcript, a job's tasks and one task, the state of a job's readers, when words
 job's screens, how far these are read, what was changed of a job, its settings, the variables
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
 when words were said in its meetings, what stood on its screens in a stretch of time, the
-statements of a job's memory, its downloads, what its days went to, what agents have read of it, and
-the questions to its agent. This is the whole list, and the one place where it is held."""
+statements of a job's memory, its downloads, what its days went to, what agents have read of it, the
+questions to its agent, and its bot in Telegram with the people on it. This is the whole list, and
+the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -188,6 +190,12 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/reads/clear"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/questions"), ("question",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/questions/stop"), ("number",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/connect"), ("token",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/wrote"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/owner"), ("number",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/cancel"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/role"), ("number", "role")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/disconnect"), (), ({},)),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed, is
 done, is made the person's own or waits for somebody, a reply to it is asked for or is called wrong,
@@ -200,7 +208,8 @@ and out of them. Who does so is the person: no body here may name a writer, and 
 the time of a day is not taken from the page. The value of a variable and the pass for a file are
 asked for here too, although they change nothing: a key that only looks is given to a page which
 others see, and is given no value and no file. So is a question to the job's agent, which takes from
-the person's plan, and its end. This is the whole list, and the one place where it is held. An
+the person's plan, and its end. A bot in Telegram is connected and taken away, and its people get
+their roles. No answer has its token. This is the whole list, and the one place where it is held. An
 address or a body that is not here is refused."""
 
 HEADERS = {
@@ -247,6 +256,8 @@ FILES = {
     "/page/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
     "/page/ask.css": ("ask.css", "text/css; charset=utf-8"),
     "/page/answer.js": ("answer.js", "text/javascript; charset=utf-8"),
+    "/page/telegram.js": ("telegram.js", "text/javascript; charset=utf-8"),
+    "/page/telegram.css": ("telegram.css", "text/css; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 

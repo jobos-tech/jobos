@@ -1,0 +1,74 @@
+/* What the view of the bot has alone. The rest of its look is the page's (`page.css`), and the
+   field that hides a token is that of the variables (`variables.css`). */
+
+#view-telegram > p:not(.hint):not(.trouble) {
+  max-width: 46rem;
+  margin-top: 0.375rem;
+  overflow-wrap: anywhere;
+}
+
+#view-telegram .warning {
+  max-width: 46rem;
+  margin-top: 1rem;
+}
+
+#view-telegram .steps {
+  max-width: 46rem;
+  margin-top: 1rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+#view-telegram .steps li {
+  margin-top: 0.375rem;
+}
+
+#view-telegram .field textarea {
+  font: 0.875rem/1.5 var(--mono);
+  resize: none;
+}
+
+#view-telegram > .controls {
+  margin-top: 0.75rem;
+}
+
+#view-telegram a {
+  color: inherit;
+}
+
+/* The name of somebody and what they are stand in one row where they fit, and the buttons under
+   them. */
+.people {
+  max-width: 60rem;
+  margin-top: 0.75rem;
+}
+
+.person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.person .called {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.person .is {
+  color: var(--muted);
+}
+
+.person .controls,
+.person .question,
+.person .trouble {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.person .controls {
+  margin-top: 0.375rem;
+  padding-bottom: 0;
+}

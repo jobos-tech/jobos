@@ -56,6 +56,7 @@ const VIEWS = [
   { name: "reads", label: "Read by agents", file: "./reads.js", words: ["within", "about"],
     lasting: ["within", "about"] },
   { name: "computers", label: "Computers", file: "./computers.js", words: [], lasting: [] },
+  { name: "telegram", label: "Telegram", file: "./telegram.js", words: [], lasting: [] },
   { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];
 
@@ -69,8 +70,10 @@ const VIEWS = [
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
    the address of a file once. At `clear` it removes the list of what agents have read. At
-   `question` it has the job's agent asked, and at `stop` it ends that. A key reads all the
-   others. */
+   `question` it has the job's agent asked, and at `stop` it ends that. At `botConnect` it gives the
+   token of a bot, at `botWrote` it asks who has pressed Start there, at `botOwner` it says which of
+   them the person is, at `botCancel` it waits no more, at `botRole` it gives a role, and at
+   `botDisconnect` it takes the bot away. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -109,6 +112,13 @@ const ADDRESSES = {
   questions: "/v1/owner/jobs/{job}/questions",
   question: "/v1/owner/jobs/{job}/questions",
   stop: "/v1/owner/jobs/{job}/questions/stop",
+  bot: "/v1/owner/jobs/{job}/bot",
+  botConnect: "/v1/owner/jobs/{job}/bot/connect",
+  botWrote: "/v1/owner/jobs/{job}/bot/wrote",
+  botOwner: "/v1/owner/jobs/{job}/bot/owner",
+  botCancel: "/v1/owner/jobs/{job}/bot/cancel",
+  botRole: "/v1/owner/jobs/{job}/bot/role",
+  botDisconnect: "/v1/owner/jobs/{job}/bot/disconnect",
   front: "/v1/owner/jobs/{job}/front",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",

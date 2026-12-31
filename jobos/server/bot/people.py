@@ -113,6 +113,11 @@ def token(dirs: paths.Dirs, job: str) -> str:
         return ""
 
 
+def link(name: str) -> str:
+    """Where somebody opens a bot and presses Start."""
+    return f"https://t.me/{name}"
+
+
 def may_change(by: str | None, had: str | None, to: str | None) -> bool:
     """Whether somebody who is `by` may make somebody who was `had` into `to`. None stands for
     whoever has no role, before it or after it. Nobody makes an owner this way or takes the role

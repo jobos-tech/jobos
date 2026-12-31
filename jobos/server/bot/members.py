@@ -103,9 +103,9 @@ class People(Feature):
         more = (Button(f"Who wrote to the bot: {len(wrote)}", "wrote"),) if wrote else ()
         return Screen((
             Bold("People on this bot"), "\n", "\n".join(lines),
-            f"\n\nTo let somebody in, have them open https://t.me/"
-            f"{store.people.bot(press.job).name} and press Start. You are asked then what they may "
-            "be."), (*in_rows(buttons), more, (MENU,)))
+            "\n\nTo let somebody in, have them open "
+            f"{people.link(store.people.bot(press.job).name)} and press Start. You are asked then "
+            "what they may be."), (*in_rows(buttons), more, (MENU,)))
 
     def _wrote(self, press: Press) -> Screen:
         store = self.bots.store

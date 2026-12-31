@@ -327,7 +327,7 @@ class Addresses(Viewed):
         its place here."""
         self.assertEqual(self.seen["alone"]["row"], [
             "Timeline", "Work", "Search", "Ask", "Tasks", "Memory", "Environment variables",
-            "AI usage", "Read by agents", "Computers", "Settings"])
+            "AI usage", "Read by agents", "Computers", "Telegram", "Settings"])
 
     def test_the_row_has_a_link_for_each_view_and_marks_the_one_that_is_shown(self):
         for name, label in (("alone", "Timeline"), ("task", "Tasks"), ("back", "Timeline")):

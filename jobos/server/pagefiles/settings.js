@@ -73,7 +73,13 @@ const CHANGED = {
   work_uncounted: "said that the piece of work {} is no work",
   work_counted: "said that the piece of work {} is work",
   said_forgotten: "forgot what was said of {} tasks",
-  reads_cleared: "cleared the list of what agents have read, lines in it: {}"
+  reads_cleared: "cleared the list of what agents have read, lines in it: {}",
+  bot_connected: "connected the bot @{} in Telegram",
+  bot_disconnected: "disconnected the bot @{} in Telegram",
+  bot_tells: "switched a kind of message of the bot on: {}",
+  bot_tells_not: "switched a kind of message of the bot off: {}",
+  bot_role: "gave somebody a role on the bot, by their number in Telegram: {}",
+  bot_person_removed: "took somebody off the bot, by their number in Telegram: {}"
 };
 
 /* What the entry module gives this view (`init`). */

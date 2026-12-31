@@ -37,7 +37,7 @@ SIZES = {
     "downloads.js": 19_000,
     "index.html": 12_000,
     "page.css": 32_000,
-    "page.js": 43_000,
+    "page.js": 44_000,
     "settings.js": 16_000,
     "tasks.js": 79_000,
     "timeline.js": 61_000,
@@ -58,6 +58,8 @@ SIZES = {
     "work.js": 55_000,
     "front.css": 5_000,
     "front.js": 29_000,
+    "telegram.css": 2_000,
+    "telegram.js": 19_000,
     "answer.js": 5_000,
     "ask.css": 2_000,
     "ask.js": 12_000,
@@ -395,6 +397,7 @@ class Files(unittest.TestCase):
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
+                          "button, command, denied, page.aloud",
                           "button, source, denied, page.aloud"])
         # The texts: the statements for a chat as the server put them into one text, what stood on
         # the screens in a stretch of time as the server tells it, the reply to a message, which the
@@ -403,10 +406,11 @@ class Files(unittest.TestCase):
         # number, the one that starts a program with the variables of the job, the one after which
         # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
         # computer they have the identifier of its pairing, which the server made, and nothing that
-        # it said of itself. The first four of that view stand in sentences and have no button. The
+        # it said of itself. The first five of that view stand in sentences and have no button. The
         # last ones are the hours of several days, as a table and as lines for a report. The first
         # one is a command of the server's under a question to the agent: it has the job, the name
-        # of the agent, and the identifier that Hermes gave the chat, and no word of an answer.
+        # of the agent, and the identifier that Hermes gave the chat, and no word of an answer. The
+        # one before the last connects a bot to the job, on a page that only reads.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[5:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',

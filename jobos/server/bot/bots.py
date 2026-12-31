@@ -23,7 +23,7 @@ import time
 from typing import Callable, NamedTuple
 
 from jobos import paths
-from jobos.server.bot import computers, members, menu, people, settings
+from jobos.server.bot import computers, connecting, members, menu, people, settings
 from jobos.server.bot.desk import KINDS, PAUSES, PEOPLE, Desk, Line, attempted, raised
 from jobos.server.bot.feature import MENU, ROLES, Feature, Person, Press, Screen, named
 from jobos.server.bot.telegram import WAIT, Telegram, TelegramError
@@ -81,6 +81,7 @@ class Bots:
         self.store = store
         self.dirs = dirs
         self.features: dict[str, Feature] = {}
+        self.begun = connecting.Begun(store, dirs, address)
         self._address = address
         self._lock = threading.RLock()
         self._running: dict[str, _Running] = {}
@@ -122,6 +123,7 @@ class Bots:
 
     def look(self) -> None:
         """Have each job that has a bot be served, and no other."""
+        self.begun.forget()
         with self._lock:
             for job in {*(bot.job for bot in self.store.people.bots()), *self._running}:
                 line = self.line(job)
@@ -155,6 +157,7 @@ class Bots:
 
     def end(self) -> None:
         """End every bot, and wait a moment for their threads."""
+        self.begun.end()
         with self._lock:
             running, self._running = list(self._running.values()), {}
         for one in running:
