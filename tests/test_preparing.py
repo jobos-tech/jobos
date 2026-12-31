@@ -329,6 +329,9 @@ class TheAgent(Case):
 
     def test_whether_it_can_be_asked(self):
         self.assertEqual(self.preparing.hindered("acme"), "")
+        self.agent.no_gateway = {"says": "Hermes's gateway does not run:", "does": "hermes x"}
+        self.assertEqual(self.preparing.hindered("acme"),
+                         "Hermes's gateway does not run: hermes x")
         self.agent.nobody = {"says": "No agent has this job yet. This gives it:", "does": "jobos x"}
         self.assertEqual(self.preparing.hindered("acme"),
                          "No agent has this job yet. This gives it: jobos x")

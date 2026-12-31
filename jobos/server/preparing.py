@@ -183,7 +183,7 @@ class Preparing:
     def hindered(self, job: str) -> str:
         """Why nothing can be prepared for this job, in a sentence for the person, and empty where
         it can, as far as that is known without asking the agent."""
-        hindered = self._asking.hindered(job)
+        hindered = self._asking.hindered(job, reads=True)
         return asking.sentence(**hindered) if hindered else ""
 
     def at(self, job: str) -> float | None:

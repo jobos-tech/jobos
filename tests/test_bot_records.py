@@ -25,6 +25,7 @@ class Agent:
         self.ended = []         # the chats in which a question was stopped
         self.answers = []       # an answer, or a function that gives one, for each of the next
         self.nobody = None
+        self.no_gateway = None  # why one is refused of somebody who may not see the tasks
         self.at = None
 
     def ask(self, job, chat, text, picture=None, seconds=asking.SECONDS, reads=False, first=False):
@@ -43,8 +44,8 @@ class Agent:
     def leave(self, job, chat):
         self.left.append(chat)
 
-    def hindered(self, job):
-        return self.nobody
+    def hindered(self, job, reads=False):
+        return self.nobody or (self.no_gateway if reads else None)
 
     def install(self, job):
         return f"jobos hermes install {job}"
@@ -240,6 +241,18 @@ class Ask(Case):
                          ("Nobody has it. This gives it: jobos x", [["Memory", "Menu"]]))
         self.write(READER, "Who approved the pilot?")
         self.assertEqual(self.agent.asked, [])
+
+    def test_whoever_may_not_see_the_tasks_is_told_at_once_that_a_gateway_has_to_run(self):
+        """Their question would be refused for that once they had written it."""
+        self.agent.no_gateway = {"says": "Hermes's gateway does not run:", "does": "hermes x"}
+        for button in ("Ask", "Past 24h"):
+            with self.subTest(button=button):
+                self.assertEqual(self.opens(READER, button).text,
+                                 "Hermes's gateway does not run: hermes x")
+        self.assertEqual(self.agent.asked, [])
+        self.assertIn(records.ASK, self.opens(ADMIN, "Ask").text)
+        self.opens(ADMIN, "Past 24h")
+        self.assertEqual(len(self.agent.asked), 1)
 
     def test_a_failure_says_why_and_the_next_message_is_a_question_again(self):
         self.agent.answers = [asking.Answer("failed", "", "Your agent was too slow.")]

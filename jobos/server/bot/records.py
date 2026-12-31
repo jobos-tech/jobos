@@ -118,7 +118,7 @@ class Memory(Feature):
 
     def _report(self, press: Press, what: str) -> Screen | str | None:
         """Have the agent write a report, or have somebody wait for the one that it writes."""
-        hindered = self._asking.hindered(press.job)
+        hindered = self._asking.hindered(press.job, reads=not press.who.may("admin"))
         if hindered:
             return Screen((asking.sentence(**hindered),), (BACK,))
         who, there = press.who, _Report(what, self.bots.store.clock(), press.who.number,
@@ -203,7 +203,7 @@ class Memory(Feature):
             question = self._asked.get((press.job, press.who.number))
         if question:
             return _still(question)
-        hindered = self._asking.hindered(press.job)
+        hindered = self._asking.hindered(press.job, reads=not press.who.may("admin"))
         if hindered:
             return Screen((asking.sentence(**hindered),), (BACK,))
         self._asking.leave(press.job, _chat(press.who))
