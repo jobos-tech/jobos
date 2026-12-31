@@ -264,7 +264,7 @@ class Listing(Case):
         for action in ("list", "search", "show", "chat"):
             words = () if action == "list" else ("s_000000000000",)
             self.assertEqual(self.refused(action, "nowhere", *words),
-                             "there is no job called nowhere")
+                             'there is no job called nowhere. Your job is acme ("Acme Ltd").')
         for words in (("list", "acme", "--kind", "note"), ("list", "acme", "--days", "week"),
                       ("list",), ("search", "acme"), ("show", "acme"), ("chat", "acme"), ()):
             with self.subTest(words=words):

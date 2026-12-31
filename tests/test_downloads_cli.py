@@ -175,7 +175,8 @@ class Adding(Case):
         self.refuses("a file is 20 seconds long at the least, and this stretch has 10", *ten)
         self.refuses("no picture was recorded for acme in that stretch", "add", "acme", "--from",
                      "2026-03-14T08:00:00", "--to", "2026-03-14T08:10:00", "--yes")
-        self.refuses("there is no job called globex", "add", "globex", "--last", "10m", "--yes")
+        self.refuses('there is no job called globex. Your job is acme ("Acme Ltd").', "add",
+                     "globex", "--last", "10m", "--yes")
         self.assertEqual(self.states(), {})
 
     def test_the_settings_of_the_server_hold_here_too(self):
@@ -258,7 +259,8 @@ class Listing(Case):
 
     def test_a_job_without_a_download_and_a_job_that_is_not_there(self):
         self.assertEqual(self.download("list", "acme"), (0, "acme has no download.\n", ""))
-        self.refuses("there is no job called globex", "list", "globex")
+        self.refuses('there is no job called globex. Your job is acme ("Acme Ltd").', "list",
+                     "globex")
 
     def test_a_computers_name_does_not_drive_the_terminal(self):
         with self.store.transaction() as db:

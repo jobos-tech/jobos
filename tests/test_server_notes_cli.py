@@ -175,7 +175,8 @@ class Brief(CommandCase):
                       ("note", "show", "nowhere", MISSING),
                       ("note", "remove", "nowhere", MISSING)):
             said = self.refused(*words, stdin=None)
-            self.assertEqual(said, "jobos: there is no job called nowhere", words)
+            self.assertEqual(said, 'jobos: there is no job called nowhere. Your jobs are acme '
+                                   '("Acme Ltd") and globex.', words)
 
 
 class Adding(CommandCase):

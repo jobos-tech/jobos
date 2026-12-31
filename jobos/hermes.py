@@ -54,7 +54,7 @@ from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths, programs, talk
 from jobos.own_files import SCREENS, is_link, picture_dirs, pictures
-from jobos.server import run, running
+from jobos.server import run, running, which_job
 from jobos.server.store import Store, StoreError
 
 GUIDE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
@@ -923,7 +923,7 @@ def _install(args: argparse.Namespace) -> int:
     try:
         store = Store(run.store_path(dirs))     # records that cannot be opened are refused
         try:
-            job = store.job(args.job)
+            job = store.job(which_job.meant(args.job, store.jobs()))
             looks = store.job_settings.all(job["slug"])["looks"]
             is_read = bool(store.tasks.reader(job["slug"]))
             bot = store.outbox.reaches(job["slug"], "replies", "admin")

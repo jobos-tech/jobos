@@ -36,6 +36,8 @@ MARK = "\ufeff"
 """The byte order mark that editors and shells on Windows put in front of a text in UTF-8."""
 
 ASKS = "Value of {} (it is not shown while you type): "
+JOBS = 'Your jobs are acme ("Acme Ltd") and globex.'
+NOWHERE = f"there is no job called nowhere. {JOBS}"
 REPLACES = ("dev/DB_HOST has a value already. Put the new one in its place? The old one is gone "
             "then. [y/N] ")
 REMOVES = ("Remove dev/DB_HOST? The tools that read it no longer get it, and it cannot be brought "
@@ -289,7 +291,7 @@ class List(CommandCase):
                          "acme has no environment prdo; it has default and dev")
         self.assertEqual(self.refused("list", "acme", ""),
                          'acme has no environment ""; it has default and dev')
-        self.assertEqual(self.refused("list", "nowhere"), "there is no job called nowhere")
+        self.assertEqual(self.refused("list", "nowhere"), NOWHERE)
 
 
 class Set(CommandCase):
@@ -511,7 +513,7 @@ class Set(CommandCase):
             said = self.refused("set", "acme", *words, typed="")
             self.assertEqual((said[:len(says)], self.asked), (says, []))
         self.assertEqual(self.refused("set", "nowhere", "DB_HOST", typed=""),
-                         "there is no job called nowhere")
+                         NOWHERE)
         self.keep("DB_HOST", "one")
         self.assertEqual(self.refused("set", "acme", "db_host", typed="", hidden="two"),
                          "db_host differs from DB_HOST in dev by its capitals alone, and Windows "
@@ -598,7 +600,7 @@ class Unset(CommandCase):
                 (("DB_NAME",), "acme has no variable DB_NAME in default")):
             self.assertEqual(self.refused("unset", "acme", *words, "--yes"), says)
         self.assertEqual(self.refused("unset", "nowhere", "DB_HOST", "--yes"),
-                         "there is no job called nowhere")
+                         NOWHERE)
 
     def test_a_variable_that_was_changed_while_the_question_was_asked_stays(self):
         self.keep("DB_HOST", "one")
@@ -668,7 +670,7 @@ class NotTaken(CommandCase):
     def test_who_forgets_the_job_is_told_so_before_any_other_word_is_looked_at(self):
         for name in ("get", "set", "unset", "import"):
             self.assertEqual(self.refused(name, "DB_HOST", "hidden-in-this", typed=""),
-                             "there is no job called DB_HOST")
+                             f"there is no job called DB_HOST. {JOBS}")
             self.assertEqual(self.asked, [])
 
     def test_what_stands_in_the_place_of_the_action_is_not_repeated(self):
@@ -859,7 +861,7 @@ class Dotenv(CommandCase):
                              "reader: use `get` or `run`")
         self.assertEqual(self.refused("dotenv", "acme", "--env", "prdo"),
                          "acme has no environment prdo; it has default and dev")
-        self.assertEqual(self.refused("dotenv", "nowhere"), "there is no job called nowhere")
+        self.assertEqual(self.refused("dotenv", "nowhere"), NOWHERE)
 
 
 class Run(CommandCase):
@@ -996,7 +998,7 @@ class Run(CommandCase):
                              (1, b"", f"jobos: {says}\n"))
         self.assertFalse(self.out.exists())
         self.assertEqual(self.refused("run", "nowhere", "--", "tool"),
-                         "there is no job called nowhere")
+                         NOWHERE)
 
     def test_what_stands_in_front_of_the_two_hyphens_is_the_commands_and_is_not_repeated(self):
         for words in (("acme",), ("acme", "--"), ("acme", "--", ""), ("--", "tool"),
@@ -1015,7 +1017,8 @@ class Run(CommandCase):
 
     @unittest.skipIf(files.WINDOWS, "there no process becomes another one")
     def test_the_records_are_closed_and_the_signals_heeded_when_the_program_starts(self):
-        """Python ignores two signals, and a program takes over what is ignored."""
+        """Python ignores two signals, and a program takes over what is ignored. The records are
+        opened twice: for the job that is meant, and for its variables."""
         self.restore_signals()
         events, close = [], Store.close
 
@@ -1029,7 +1032,7 @@ class Run(CommandCase):
         with mock.patch.object(Store, "close", closed), \
                 mock.patch.object(self, "become", started):
             self.run_command("run", "acme", "--", "tool")
-        self.assertEqual(events, ["closed", signal.SIG_DFL, signal.SIG_DFL])
+        self.assertEqual(events, ["closed", "closed", signal.SIG_DFL, signal.SIG_DFL])
 
 
 class RunOnWindows(CommandCase):
@@ -1506,7 +1509,7 @@ class Get(CommandCase):
                  "acme has no environment prdo; it has default and dev")):
             self.assertEqual(self.refused("get", "acme", *words), says)
         self.assertEqual(self.refused("get", "nowhere", "API_URL"),
-                         "there is no job called nowhere")
+                         NOWHERE)
 
     def test_it_writes_the_value_and_one_line_feed_whatever_the_output_is(self):
         """As on Windows, where Python opens an output in an encoding that lacks most characters

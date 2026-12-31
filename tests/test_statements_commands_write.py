@@ -293,7 +293,7 @@ class Adding(Case):
             with self.subTest(sentence=sentence):
                 self.assertEqual(self.refused("add", "acme", "--kind", "fact", *words), sentence)
         self.assertEqual(self.refused("add", "nowhere", "--kind", "fact", "It is so."),
-                         "there is no job called nowhere")
+                         'there is no job called nowhere. Your job is acme ("Acme Ltd").')
         for words in (("acme", "It is so."), ("acme", "--kind", "fact"),
                       ("acme", "--kind", "note", "It is so."),
                       ("acme", "--kind", "fact", "It is so.", "--meeting", meeting, "--document",

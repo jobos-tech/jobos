@@ -140,7 +140,8 @@ class Connect(Case):
             self.assertEqual((status, err.count("\n")), (1, 1))
             self.assertIn(words, err)
         status, out, err = self.run_command("connect", "globex")
-        self.assertEqual((status, out, err), (1, "", "jobos: there is no job called globex\n"))
+        self.assertEqual((status, out, err), (1, "", "jobos: there is no job called globex. Your "
+                                                     'job is acme ("Acme Ltd").\n'))
 
     def test_a_terminal_does_not_show_the_token_or_is_refused(self):
         import getpass

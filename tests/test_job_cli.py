@@ -149,7 +149,8 @@ class Show(CommandCase):
         for words in (("show", "globex"), ("show", "globex", "--json"),
                       ("set", "globex", "--zone", "UTC")):
             self.assertEqual(self.run_command(*words),
-                             (1, "", "jobos: there is no job called globex\n"))
+                             (1, "", 'jobos: there is no job called globex. Your job is acme '
+                                     '("Acme Ltd").\n'))
 
     def test_a_character_that_the_terminal_lacks_is_written_out(self):
         self.set("--description", "A \u2192 B")

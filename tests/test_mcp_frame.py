@@ -472,21 +472,20 @@ class AtATerminal(Case):
                 self.assertEqual(json.loads(done.stdout), Messages.PONG)
 
     def test_the_job_is_named_by_the_short_name_that_the_records_have(self):
-        """That is the name by which the tools ask for the job. The records take no other form
-        of it today, so one that they would take is stood in for."""
+        """That is the name by which the tools ask for the job, and a person can type the other."""
         self.records("acme")
-        with mock.patch.object(Store, "job", return_value={"slug": "acme", "name": "Acme Corp"}):
-            said, _, stanza = self.told("mcp", "Acme Corp").split("\n\n")
+        said, _, stanza = self.told("mcp", "acme  CORP").split("\n\n")
         self.assertIn(" for the job acme and ", said)
         [(name, entry)] = json.loads(stanza)["mcpServers"].items()
         self.assertEqual((name, entry["args"][-2:]), ("jobos-acme", ["mcp", "acme"]))
 
     def test_a_job_that_the_server_does_not_have_is_refused(self):
         self.records("acme")
-        for job in ("globex", "acm", "acme-2", "ACME", " acme", "Acme Corp", ""):
+        for job in ("globex", "acm", "acme-2", "ACME", " acme", "Acme", ""):
             with self.subTest(job=job):
                 self.assertEqual(self.said("mcp", job),
-                                 (1, "", f"jobos: there is no job called {job}\n"))
+                                 (1, "", f"jobos: there is no job called {job}. Your job is acme "
+                                         '("Acme Corp").\n'))
 
     def test_where_there_are_no_records_it_names_the_computer_that_has_them(self):
         for home in (None, self.home):

@@ -239,7 +239,8 @@ class Listing(CommandCase):
         self.assertIn("This is for globex.", self.printed("tasks", "globex"))
         self.assertNotEqual(ours, theirs)
         self.assertEqual(self.refused("tasks", "nowhere"),
-                         "jobos: there is no job called nowhere")
+                         'jobos: there is no job called nowhere. Your jobs are acme ("Acme Ltd") '
+                         "and globex.")
 
     def test_a_state_that_is_none_is_wrong_usage(self):
         code, out, err = self.run_command("tasks", "acme", "--state", "done")
@@ -428,7 +429,8 @@ class One(CommandCase):
             self.assertEqual(self.refused("task", "acme", missing),
                              "jobos: this job has no task of that number")
         self.assertEqual(self.refused("task", "nowhere", str(ours)),
-                         "jobos: there is no job called nowhere")
+                         'jobos: there is no job called nowhere. Your jobs are acme ("Acme Ltd") '
+                         "and globex.")
         self.assertEqual(self.run_command("task", "acme")[0], 2)
 
 
@@ -484,7 +486,8 @@ class Dismissing(CommandCase):
         self.assertEqual(self.refused("dismiss", "acme", str(task), "--note", "n" * 1001),
                          "jobos: note has 1001 characters and may have 1000")
         self.assertEqual(self.refused("dismiss", "nowhere", str(task)),
-                         "jobos: there is no job called nowhere")
+                         'jobos: there is no job called nowhere. Your jobs are acme ("Acme Ltd") '
+                         "and globex.")
         self.assertEqual((self.state(task)[0], self.state(theirs, "globex")[0]), ("new", "new"))
         self.assertEqual(self.run_command("dismiss", "acme")[0], 2)
 
@@ -502,7 +505,8 @@ class Reading(CommandCase):
         self.assertEqual(json.loads(self.printed("reader", "acme", "--json")),
                          {"readers": [], "counted": self.kept.counted("acme", 0), "events": []})
         self.assertEqual(self.refused("reader", "nowhere"),
-                         "jobos: there is no job called nowhere")
+                         'jobos: there is no job called nowhere. Your jobs are acme ("Acme Ltd") '
+                         "and globex.")
 
     def test_each_computer_takes_a_line_with_its_last_delivery_and_its_last_good_one(self):
         self.deliver(read(said(5)))

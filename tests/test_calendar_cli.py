@@ -132,7 +132,8 @@ class WhichWeek(Case):
         self.assertEqual(self.command("calendar", "acme", "--week", "next"),
                          (1, "", "jobos: not a day: next (try 2026-03-14)\n"))
         self.assertEqual(self.command("calendar", "nowhere"),
-                         (1, "", "jobos: there is no job called nowhere\n"))
+                         (1, "", 'jobos: there is no job called nowhere. Your job is acme ("Acme '
+                                 'Ltd").\n'))
 
 
 class ForAProgram(Case):

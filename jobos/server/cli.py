@@ -43,6 +43,7 @@ from jobos.server import front_cli
 from jobos.server import autopilot_cli
 from jobos.server import front_delete
 from jobos.server import calendar_cli
+from jobos.server import which_job
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import UNREADABLE, Client, Store, StoreError, unusable
 
@@ -171,10 +172,12 @@ def _store() -> Store:
 
 
 def _guarded(function):
-    """Print what the records refuse, and what SQLite fails on, as one line instead of a
+    """Have a command begin with the job that it is for by its short name, however it was typed
+    (`which_job`). Print what the records refuse, and what SQLite fails on, as one line instead of a
     traceback."""
     def command(args: argparse.Namespace) -> int:
         try:
+            which_job.settle(args)
             return function(args)
         except (StoreError, timeline.TimelineError, ValueError) as error:
             print(f"jobos: {error}", file=sys.stderr)

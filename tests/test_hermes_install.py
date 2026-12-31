@@ -231,6 +231,12 @@ class Install(unittest.TestCase):
                          + [["config", "get"], ["plugins", "enable"], ["config", "get"]])
         self.assertEqual(self.calls()[-1], ["config", "get", "model.provider", "--json"])
 
+    def test_the_job_by_its_name_is_set_by_its_short_name(self):
+        code, _, err = self.run_command("hermes", "install", " acme  LTD")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.set_to()["job"], "acme")
+        self.assertEqual([agent["job"] for agent in hermes.known_agents(self.dirs)], ["acme"])
+
     def test_every_setting_that_the_plugin_reads_is_set_but_for_the_daily_pass(self):
         """`evening` turns the daily pass on, and `records` the records of meetings that come by
         themselves. Both are the person's to set, and an install that does not name one leaves it

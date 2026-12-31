@@ -255,7 +255,8 @@ class TheCommand(ChangesCase):
 
     def test_a_job_that_is_not_there_is_said_in_one_line(self):
         code, out, err = self.run_command("changes", "nowhere")
-        self.assertEqual((code, out, err), (1, "", "jobos: there is no job called nowhere\n"))
+        self.assertEqual((code, out, err), (1, "", 'jobos: there is no job called nowhere. Your '
+                                                   'jobs are acme ("Acme Ltd") and globex.\n'))
 
     def test_with_json_it_prints_the_lines_as_the_records_give_them(self):
         self.close()

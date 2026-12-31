@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, connect, jsontext, mcp
+from jobos.server import run, which_job
 from tests.connect_support import COMMANDS, FILES, SETTINGS, Account
 
 MADE = {
@@ -320,6 +321,7 @@ class Words(Account):
 
     KNOWN = "claude-code, claude-app, codex, cursor, vscode, gemini"
     JOIN = " To pair this computer with a server: `jobos client join SERVER CODE`.\n"
+    JOBS = 'Your jobs are acme ("Acme Ltd") and globex ("Globex").'
 
     def test_an_agent_that_jobos_does_not_know(self):
         for command in ("connect", "disconnect"):
@@ -339,7 +341,7 @@ class Words(Account):
         for word in ("http://192.0.2.10:8760", "192.0.2.10", "ABCD-EFGH-JKMN"):
             with self.subTest(word=word):
                 self.assertEqual(self.jobos("connect", word), (
-                    1, "", f"jobos: there is no job called {word}.{self.JOIN}"))
+                    1, "", f"jobos: there is no job called {word}. {self.JOBS}{self.JOIN}"))
 
     def test_the_two_words_in_the_other_order(self):
         for words, status in ((("connect", "codex"), 1), (("connect", "codex", "acme"), 2),
@@ -353,7 +355,7 @@ class Words(Account):
     def test_a_job_that_the_server_does_not_have(self):
         self.has("cursor")
         self.assertEqual(self.jobos("connect", "acm", "cursor", "--yes"),
-                         (1, "", "jobos: there is no job called acm.\n"))
+                         (1, "", f"jobos: there is no job called acm. {self.JOBS}\n"))
         self.assertEqual(self.text("cursor"), SETTINGS["cursor"])
 
     def test_a_computer_without_a_server(self):
@@ -608,15 +610,51 @@ class TakingOut(Account):
                          2)
         self.assertEqual((self.noted(), self.calls()), ([], calls))
 
+    def test_a_job_by_its_name_goes_in_and_out_by_its_short_name(self):
+        """The entry has the short name, by which the tools ask for the job."""
+        self.has("cursor")
+        out = self.connected("cursor", "ACME  ltd")
+        self.assertIn("`jobos disconnect acme cursor`", out)
+        self.assertEqual(list(self.servers("cursor")), ["files", "jobos-acme"])
+        self.assertEqual(self.servers("cursor")["jobos-acme"]["args"][-2:], ["mcp", "acme"])
+        self.assertEqual(self.noted(), [("cursor", "acme")])
+        self.assertEqual(self.jobos("disconnect", "Acme ltd", "cursor")[::2], (0, ""))
+        self.assertEqual((self.noted(), self.text("cursor")), ([], SETTINGS["cursor"]))
+        self.connected("cursor", "Acme Ltd")
+        self.assertEqual(self.jobos("disconnect", "Acme Ltd")[::2], (0, ""))
+        self.assertEqual((self.noted(), self.text("cursor")), ([], SETTINGS["cursor"]))
+
+    def test_an_entry_goes_before_the_name_of_another_job(self):
+        """Its own job can be gone from the records, and another one have its name since."""
+        self.has("cursor")
+        self.connected("cursor")
+        run.store_path(self.dirs).unlink()
+        self.add_job("acme-2", "Acme")
+        self.assertEqual(self.jobos("disconnect", "acme")[::2], (0, ""))
+        self.assertEqual((self.noted(), self.text("cursor")), ([], SETTINGS["cursor"]))
+
+    def test_where_the_records_cannot_say_whose_name_it_is_the_entries_are_named(self):
+        self.has("cursor")
+        self.connected("cursor")
+        said = "JobOS has entered the job Acme Ltd into no AI agent. It has entered acme.\n"
+        records = run.store_path(self.dirs)
+        for kind in ("no records", "a file that is none"):
+            with self.subTest(kind):
+                records.write_bytes(b"The words of a person. " * 200)
+                if kind == "no records":
+                    records.unlink()
+                self.assertEqual(self.jobos("disconnect", "Acme Ltd"), (0, said, ""))
+        self.assertEqual(self.jobos("disconnect", "acme")[0], 0)
+
     def test_a_job_that_is_not_entered_there_is_no_reason_to_think_that_all_is_out(self):
-        """The full name in the place of the short one, or a slip: the agent goes on with the job
-        that is entered, and the person thinks that they have taken it out."""
+        """With a slip, the agent goes on with the job that is entered, and the person thinks that
+        they have taken it out."""
         self.has("cursor", "codex")
         self.connected("cursor")
         self.connected("cursor", "globex")
         before = self.noted(), self.text("cursor")
-        self.assertEqual(self.jobos("disconnect", "Acme Ltd", "cursor"),
-                         (0, "There is no entry `jobos-Acme Ltd` in the settings of Cursor (Grok "
+        self.assertEqual(self.jobos("disconnect", "acm", "cursor"),
+                         (0, "There is no entry `jobos-acm` in the settings of Cursor (Grok "
                              f"Build), {self.file('cursor')}. JobOS has entered acme and globex "
                              "there.\n", ""))
         self.assertEqual(self.jobos("disconnect", "acme", "codex"),
@@ -636,7 +674,7 @@ class TakingOut(Account):
     def test_a_job_that_the_server_no_longer_has_goes_as_well(self):
         self.has("cursor")
         self.connected("cursor")
-        with mock.patch.object(mcp, "known_job", side_effect=AssertionError("was asked")):
+        with mock.patch.object(which_job, "known", side_effect=AssertionError("was asked")):
             self.assertEqual(self.jobos("disconnect", "acme")[0], 0)
         self.assertEqual(self.text("cursor"), SETTINGS["cursor"])
 

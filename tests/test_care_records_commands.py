@@ -572,7 +572,8 @@ class TheServer(CommandCase):
         with mock.patch.object(self.deletions, "by_owner", side_effect=refused):
             self.assertEqual(self.deletes(*self.words), (1, "", "jobos: this stretch is none\n"))
         self.assertEqual(self.command("delete", "globex", *self.words),
-                         (1, "", "jobos: there is no job called globex\n"))
+                         (1, "", 'jobos: there is no job called globex. Your job is acme ("Acme '
+                                 'Ltd").\n'))
 
     def test_a_server_that_gives_no_answer(self):
         real, asked = self.deletions.by_owner, []
@@ -677,7 +678,8 @@ class TheList(CommandCase):
                          (0, "Nothing was deleted of acme.\n", ""))
         self.assertEqual(self.command("deletions", "acme", "--json"), (0, "[]\n", ""))
         self.assertEqual(self.command("deletions", "globex"),
-                         (1, "", "jobos: there is no job called globex\n"))
+                         (1, "", 'jobos: there is no job called globex. Your job is acme ("Acme '
+                                 'Ltd").\n'))
 
 
 if __name__ == "__main__":

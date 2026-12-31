@@ -208,7 +208,8 @@ class WhatItPrints(Command):
             "model in Hermes, from the next start of Hermes after: jobos hermes install globex\n"),
             ""))
         self.assertEqual(self.command("nowhere"),
-                         (1, "", "jobos: there is no job called nowhere\n"))
+                         (1, "", 'jobos: there is no job called nowhere. Your jobs are acme '
+                                 '("Acme Ltd") and globex.\n'))
         for words in (("globex", "--days", "30"), ("globex", "--day", "2026-03-12")):
             self.assertTrue(self.printed(*words).startswith("Nothing has been counted for globex"))
 
@@ -653,7 +654,8 @@ class ForAProgram(Command):
         self.assertEqual((answer["since"], answer["all"]["requests"], len(answer["bars"])),
                          (None, 0, 7))
         self.assertEqual(self.command("nowhere", "--json"),
-                         (1, "", "jobos: there is no job called nowhere\n"))
+                         (1, "", 'jobos: there is no job called nowhere. Your jobs are acme '
+                                 '("Acme Ltd") and globex.\n'))
 
 
 class TakingIn(Command):

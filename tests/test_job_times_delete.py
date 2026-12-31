@@ -137,7 +137,8 @@ class TheStretchOfADeletion(TimesCase):
         for words in (("--day", "someday"), ("--from", "2026-07-14T11:32"), ("--last", "1h")):
             with self.subTest(words=words):
                 self.assertEqual(self.command("delete", "globex", *words),
-                                 (1, "", "jobos: there is no job called globex\n"))
+                                 (1, "", 'jobos: there is no job called globex. Your job is acme '
+                                         '("Acme Ltd").\n'))
 
     def test_the_question_that_is_asked_again_says_whose_clock_it_is_as_well(self):
         def later():

@@ -215,7 +215,8 @@ class WhoRead(Command):
 
     def test_a_question_that_cannot_be_answered_is_refused(self):
         for words, said in (
-                (("nowhere",), "there is no job called nowhere"),
+                (("nowhere",), "there is no job called nowhere. Your jobs are acme "
+                               '("Acme Ltd") and globex.'),
                 (("acme", "--days", "0"), "--days is a whole number from 1 to 366"),
                 (("acme", "--days", "367"), "--days is a whole number from 1 to 366"),
                 (("acme", "--day", "yesterday"), "not a day: yesterday (try 2026-03-13)"),

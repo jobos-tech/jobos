@@ -50,8 +50,8 @@ from typing import BinaryIO
 
 from jobos import about, autostart, hermes, hermes_plugin, paths, prepared, zone
 from jobos.hermes_plugin import schemas, section, tools
-from jobos.server import run
-from jobos.server.store import Store, StoreError
+from jobos.server import which_job
+from jobos.server.store import StoreError
 
 MODERN = "2026-07-28"
 """The revision of the protocol without an opening. A request is of this one where its `_meta`
@@ -126,7 +126,7 @@ def _run(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty():
         return _serve(args.job)
     try:
-        job = known_job(args.job)
+        job = which_job.known(args.job)
     except StoreError as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
@@ -140,27 +140,6 @@ def _run(args: argparse.Namespace) -> int:
           "agent whose settings have another form takes the same command and arguments.\n\n"
           f"{stanza(job)}")
     return 0
-
-
-def known_job(name: str) -> str:
-    """The short name of the job `name`, by which the tools ask for it, from the records of the
-    server on this computer. Raises `StoreError` where they have no such job or cannot be opened,
-    and where this account has no server here, with a sentence for the person."""
-    records = run.store_path(paths.dirs())
-    try:
-        # `Store` would make the file where there is none. Any other error, as that of a
-        # directory which is closed to this account, says no such thing and is `cli.main`'s.
-        records.stat()
-    except FileNotFoundError:
-        raise StoreError("no_records", (
-            f"this account has no JobOS server on this computer, since {records} does not exist; "
-            "run this on the computer that runs the server, as the account that owns it.")) \
-            from None
-    store = Store(records)      # records that cannot be opened are refused
-    try:
-        return store.job(name)["slug"]
-    finally:
-        store.close()
 
 
 def command(job: str) -> list[str]:

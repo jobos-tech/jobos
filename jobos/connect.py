@@ -25,11 +25,13 @@ and whatever else has to know of the entries goes by that list and searches no s
 from __future__ import annotations
 
 import argparse
+import contextlib
 import enum
 import errno
 import json
 import os
 import re
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -41,6 +43,7 @@ from typing import Any, NamedTuple
 
 from jobos import files, jsontext, mcp, paths, programs
 from jobos.jsontext import Unexpected
+from jobos.server import which_job
 from jobos.server.store import StoreError
 
 SECONDS = 120
@@ -828,7 +831,7 @@ def _connect(args: argparse.Namespace) -> int:
     if args.agent is not None and args.agent not in AGENTS:
         return _no_such_agent(args)
     try:
-        job = mcp.known_job(args.job)
+        job = which_job.known(args.job)
     except StoreError as error:
         print(f"jobos: {str(error).rstrip('.')}.{_meant(args)}", file=sys.stderr)
         return 1
@@ -944,6 +947,11 @@ def _disconnect(args: argparse.Namespace) -> int:
         return _no_such_agent(args)
     dirs = paths.dirs()
     every_one = entries(dirs)
+    if all(one.job != args.job for one in every_one):
+        # It can be the name of the job. Where the records cannot say, or are gone, it stays what it
+        # is: an entry is taken out without them.
+        with contextlib.suppress(StoreError, OSError, sqlite3.Error):
+            args.job = which_job.known(args.job)
     known = [one for one in every_one if one.job == args.job and args.agent in (None, one.agent)]
     if not known and args.agent:
         # One that a person put in, or that JobOS no longer knows of, goes as well where it is as
