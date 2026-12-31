@@ -81,8 +81,8 @@ there. What is recorded now shows within about ten minutes.
 
 ## What you can do with it
 
-- [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or
-  choose a stretch of the day, watch that and save it as a video file.
+- [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or save
+  a stretch as a video file.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
   find a word in all meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
@@ -99,7 +99,9 @@ there. What is recorded now shows within about ten minutes.
   keys that its programs read.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
-  recorded, [on your phone too, through Telegram](docs/telegram.md).
+  recorded.
+- [Ask a bot in Telegram](docs/telegram.md) what you did, read drafted replies there, and be told when
+  nothing is recorded, [a meeting](docs/calendar.md) begins or somebody in a call says your name.
 - [Leave out applications, and websites or documents by their title](docs/leave-out.md). Password
   managers that JobOS knows are left out from the start on a Mac, Windows and Linux with X11, and on
   GNOME with Wayland from your next login.
@@ -112,16 +114,16 @@ real account yet.
 
 JobOS records the screen, the sound that the computer plays and the microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
-other people say. JobOS also notes which window is in front, with its title, and from when to when
-nobody touches the keys or the mouse.
+other people say. JobOS also notes which window is in front, with its title, and when nobody touches
+the keys or the mouse.
 
-The recordings go to the computer you chose and nowhere else: JobOS has no service of its own. The
-connection to another computer is not encrypted yet, so use one only in a network you trust. If you
-give an AI agent the recordings, what it reads goes to its provider.
+[The recordings go to the computer you chose and nowhere else](docs/privacy.md): JobOS has no
+service of its own. The connection to another computer is not encrypted yet, so use one only in a
+network you trust. If you give an AI agent the recordings, what it reads goes to its provider. What
+a bot in Telegram shows goes through Telegram.
 
 Eight hours of a Linux desktop can take three gigabytes. Everything is kept until you delete it,
 unless you set after how many days the pictures go.
-[What is recorded, and where it goes](docs/privacy.md) says more.
 
 | What you want | What you type |
 |---|---|
@@ -140,10 +142,9 @@ JobOS is in early development and has no release yet: the lines above install th
 `jobos update` a newer one. JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon,
 Ubuntu with GNOME on Wayland, and Debian with Xfce on X11. What is built for others stays, and
 nobody develops it further for now. JobOS was tried on Debian 13 with Xfce, Debian 13 with GNOME 48,
-Ubuntu 26.04, Windows 11 and 10, and macOS 27.2 and 27.3 on Apple silicon, always in a virtual
-machine without a real monitor or microphone, and on no Windows computer used through Remote
-Desktop. [The table](ARCHITECTURE.md#status) says of each part what was tried.
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to report what fails.
+Ubuntu 26.04 and 24.04, Windows 11 and 10, and macOS 27.2 and 27.3 on Apple silicon, always in
+virtual machines without a real monitor or microphone. [The table](ARCHITECTURE.md#status) says of
+each part what was tried. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report what fails.
 
 ## The guide
 
@@ -186,8 +187,8 @@ Parts of these pages:
 
 ## How it is built
 
-JobOS is two programs, on one computer or several: a client on each recorded computer, and a server
-that keeps the recordings. The agent, its models and its chats are those of [Hermes
+JobOS is two programs: a client on each recorded computer, and a server that keeps the recordings.
+The agent, its models and its chats are those of [Hermes
 Agent](https://github.com/NousResearch/hermes-agent), to which JobOS adds its tools as a plugin.
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts and the reasons for the design.
 
