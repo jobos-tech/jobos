@@ -198,7 +198,9 @@ In ten minutes:
 ```
 
 **Prepare a meeting** has a button for each of the next eight meetings, and **Another meeting** for
-one that is not in the calendar, whose title you write. The bot asks what it is about, which you can
+one that is not in the calendar, whose title you write. What is prepared already says so on this
+list, also for a meeting that is not in the calendar. To prepare one, Hermes's gateway has to run,
+as for [the meeting chat](#the-meeting-chat). The bot asks what the meeting is about, which you can
 skip, and then how much you want:
 
 | Size | To say, and open | You may be asked | Your agent has | Fits |
