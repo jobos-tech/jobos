@@ -4237,12 +4237,13 @@ that somebody else wrote is taken for markup.
 role is looked up at every press, because an old message keeps its buttons, and for every message
 when it goes out. Data of a button that no part has does nothing.
 
-**What comes in is done once at the most.** Before an update is handled the records say that its
-handling began, and after it which one is the next (`bots.py`). An update whose handling had begun
-when the server ended is not handled again: nobody can say how far it came, and the person is told
-that. Each press has a thread, and is answered after two seconds even where its work goes on, which
-stops the wheel on the button. Work that goes on is written down with the person who waits for it,
-so they are told as well when the server ended before it was done.
+**What comes in is done once at the most.** Until the server asks for them, Telegram keeps a message
+for a day and a press for about two and a half minutes. Before an update is handled the records say
+that its handling began, and after it which one is the next (`bots.py`). An update whose handling
+had begun when the server ended is not handled again: nobody can say how far it came, and the person
+is told that. Each press has a thread, and is answered after two seconds even where its work goes
+on, which stops the wheel on the button. Work that goes on is written down with the person who waits
+for it, so they are told as well when the server ended before it was done.
 
 **What goes out waits in the records** (`desk.Outbox`) with a key, the role that it takes and the
 moment from which nobody needs it. A key that is there is not told again, so a server that starts

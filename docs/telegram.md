@@ -57,8 +57,9 @@ page](page.md#looking-at-a-day) does the same in a browser.
 The bot has to be for JobOS alone. Telegram gives each message to one reader, so a bot that another
 program reads, such as your Hermes, does not work here. JobOS says so when it finds that out.
 
-The bot answers while the server runs. What is pressed or written while it does not is done when it
-is back, if that is within a day. Telegram keeps it no longer.
+The bot answers while the server runs. What is written while it does not is done when it is back, if
+that is within a day. A press on a button waits for two minutes, because Telegram keeps it no
+longer: press it again if the server was away for more.
 
 ## The menu
 

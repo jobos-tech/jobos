@@ -319,6 +319,7 @@ class Line:
         self.features = features
         self.stop = stop or threading.Event()
         self.woken = threading.Event()          # something was told
+        self.through = threading.Event()        # Telegram took a request, or the bot is ended
         self._lock = threading.Lock()
         self._turns: dict[int, threading.RLock] = {}
         self._next: dict[int, float] = {}       # from when on each person gets the next message
@@ -484,7 +485,9 @@ class Line:
 
     def _call(self, method: str, **fields):
         try:
-            return self.telegram.call(method, **fields)
+            took = self.telegram.call(method, **fields)
+            self.through.set()
+            return took
         except TelegramError as error:
             if error.status == 429:
                 self._rest = time.monotonic() + max(1.0, error.retry_after)

@@ -11,7 +11,7 @@ from jobos.server.bot import bots, desk, people, telegram
 from jobos.server.bot.bots import Bots, Reception
 from jobos.server.bot.feature import MENU, ROLES, Button, Feature, Person, Screen
 from tests.bot_case import ADMIN, KEEPER, NAMES, NOW, OWNER, READER, STRANGER, BotCase
-from tests.telegram_stand_in import READ_BY_ANOTHER, TOKEN, refusal
+from tests.telegram_stand_in import READ_BY_ANOTHER, TOKEN, refusal, slow_down
 from tests.test_bot_desk import Case, Part
 
 LATER = desk.Line.later
@@ -402,6 +402,57 @@ class Served(Case):
             self.assertEqual(len(logged.output), 1)
             with mock.patch.object(bots, "LOOKS", 0.05):
                 self.until(lambda: len(looks) > 2)
+
+    def test_a_message_that_gets_through_has_its_buttons_answered_at_once(self):
+        self.patched(bots, "PAUSES", (60.0, 60.0))
+        self.part.gives = "Done."
+        self.there.stop()
+        with self.assertLogs("jobos.server.bot", "WARNING"):
+            self.serve()
+            self.until(lambda: self.store.people.bot("acme").failed_at)
+        self.there.start()
+        self.there.presses(READER, "part:x", 1, *NAMES[READER])
+        self.desk.tell("meetings", "1", Screen(("It has begun.",)))
+        self.assertEqual(len(self.there.waits_for(1, "answerCallbackQuery")), 1)
+        self.assertIsNone(self.store.people.bot("acme").failed_at)
+
+    def test_the_end_does_not_wait_for_a_network_that_is_away(self):
+        self.patched(bots, "PAUSES", (60.0, 60.0))
+        self.there.stop()
+        with self.assertLogs("jobos.server.bot", "WARNING"):
+            self.serve()
+            self.until(lambda: self.store.people.bot("acme").failed_at)
+        self.stop.set()
+        self.serving.join(20)
+        self.assertEqual(self.threads(), [])
+
+    def test_the_end_does_not_wait_while_telegram_wants_a_rest(self):
+        """Also where the thread that waits has its turn only once everything is told to end."""
+        self.patched(bots, "PAUSES", (60.0, 60.0))
+        self.there.answers["getUpdates"] = [slow_down(60)]
+        waits = self.line.stop.wait
+
+        def late(seconds=None):
+            ended = waits(seconds)
+            time.sleep(0.2 if ended else 0)
+            return ended
+
+        with mock.patch.object(self.line.stop, "wait", late), \
+                self.assertLogs("jobos.server.bot", "WARNING"):
+            self.serve()
+            self.until(lambda: self.store.people.bot("acme").failed_at)
+            self.stop.set()
+            self.serving.join(20)
+        self.assertEqual(self.threads(), [])
+
+    def test_telegram_is_asked_no_sooner_than_it_wants(self):
+        self.patched(bots, "PAUSES", (0.01, 0.01))
+        self.there.answers["getUpdates"] = [slow_down(1)]
+        began = time.monotonic()
+        with self.assertLogs("jobos.server.bot", "WARNING"):
+            self.serve()
+            self.until(lambda: len(self.there.given) > 1)
+        self.assertGreaterEqual(time.monotonic() - began, 1.0)
 
     def test_the_end_waits_for_a_part_that_is_at_work(self):
         began, ended = threading.Event(), []

@@ -10,9 +10,10 @@ Who presses or writes is looked up in the list of people each time. Whoever has 
 answer, and in a group nobody does: the bot leaves it.
 
 The number of the next update is kept once one was handled, and before that it is written down that
-its handling began. So what was pressed while the server was away is done when it is back, and
-nothing is done twice. Of what the server was at when it ended nobody can say how far it came, and
-the person is told that.
+its handling began. So what was written while the server was away is done when it is back, and
+nothing is done twice. Telegram keeps a message for a day and a press for about two and a half
+minutes. Of what the server was at when it ended nobody can say how far it came, and the person is
+told that.
 """
 
 from __future__ import annotations
@@ -172,6 +173,7 @@ class Bots:
     def _end(running: _Running) -> None:
         running.line.stop.set()
         running.line.woken.set()
+        running.line.through.set()
         running.line.telegram.close()
 
     @staticmethod
@@ -216,7 +218,11 @@ class Reception:
                 if self.line.stop.is_set():
                     return
                 self.failed(error)
-                self.line.stop.wait(max(pause, error.retry_after))
+                self.line.stop.wait(error.retry_after)
+                # A message that gets through ends the wait: whoever has it presses its buttons.
+                self.line.through.clear()
+                if not self.line.stop.is_set():     # which `Bots._end` sets before `through`
+                    self.line.through.wait(pause)
                 pause = min(2 * pause, AGAIN)
             except Exception as error:
                 # The records can be out of reach for a while, as on a full disk.
