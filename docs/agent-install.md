@@ -57,7 +57,7 @@ below makes this computer its own server, so the recordings stay on it until the
 them, and that JobOS starts at every login. The missing encryption matters for a server elsewhere.
 On GNOME with Wayland add that password managers are recorded until the person's next login.
 
-Then ask, and wait for the answers:
+Then ask, and wait for the answers. Ask the first by itself, with no answer marked as recommended:
 
 1. Do they want this computer to be recorded? Without a plain yes, stop here.
 2. What is the job called? A job is a customer, an employer or a project, kept apart from others.

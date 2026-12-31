@@ -164,6 +164,13 @@ class AgentInstall(unittest.TestCase):
                       "wget, and follow what that gives you.", said)
         self.assertIn("a copy that is days old", said)
 
+    def test_being_recorded_is_asked_by_itself_and_no_answer_is_recommended(self):
+        """An agent that asks it together with the install gets one yes for two things. A form that
+        marks an answer as recommended has it chosen as well, so that Enter alone says yes."""
+        said = " ".join(section(self.text, "## 2. Say what is recorded, and ask").split())
+        self.assertIn("Ask the first by itself, with no answer marked as recommended: "
+                      "1. Do they want this computer to be recorded?", said)
+
     def test_the_person_is_told_to_press_share_and_nothing_else(self):
         """GNOME has a single screen chosen already. An agent that has the person select it first
         has them take the choice away: Share is gray then until the next click."""
