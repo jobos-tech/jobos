@@ -17,6 +17,12 @@ import { dayOf, daysBetween, minute, when } from "./clock.js";
 const WHOLE = [12, 900];
 const FIRST = [8, 600];
 
+/* What is to be done is among those to its end where it has no more lines than that. */
+const TASKS = 14;
+
+/* A line with fewer characters over it, such as those of a heading, is begun without room too. */
+const FEW = 100;
+
 /* A text is cut at a blank where one is among so many characters before the place. */
 const WORD = 40;
 
@@ -69,12 +75,13 @@ export function room(page, holder, linked, headed = false, missing = null) {
       head.append(quoted("titled", record.title));
     }
     empty(text);
-    text.append(...blocks(record ? headings(record.text) : "", linked));
-    const long = behind(text, ...WHOLE) !== null;
-    if (long && !all) {
-      cut(behind(text, ...FIRST));
+    const { lines, over } = headings(record ? record.text : "");
+    text.append(...blocks(lines.join("\n"), linked));
+    const rest = later(text, over && blocks(over.join("\n"), linked).length);
+    if (rest && !all) {
+      cut(rest);
     }
-    more.hidden = !long;
+    more.hidden = !rest;
     put(more, all ? "Show less" : "Show all");
     more.setAttribute("aria-expanded", String(all));
   }
@@ -193,49 +200,95 @@ function unwritten(agent, meeting) {
     : [says];
 }
 
-/* The text of a record with each heading as a line in bold. No agent is told to write none, and
-   `blocks` would show its signs. In a block of code nothing is a heading. */
+/* The lines of a record, each heading as one in bold, and those `over` its first heading, or null
+   where it has none. `blocks` would show the signs of a heading. In a block of code nothing is
+   one. */
 function headings(text) {
   let code = false;
-  return text.split("\n").map(function (line) {
+  let over = null;
+  const lines = text.split("\n").map(function (line, index, all) {
     code = code !== line.trimStart().startsWith("\x60\x60\x60");
     const sign = code ? null : /^ {0,3}#{1,6} +(?=\S)/.exec(line);
+    over = over || (sign ? all.slice(0, index) : null);
     const words = sign ? line.slice(sign[0].length).trimEnd().replaceAll("**", "") : line;
     /* What can have a form of its own in it keeps that, and the line is plain. */
     return sign && !/[*[\x60]/.test(words) ? "**" + words + "**" : words;
-  }).join("\n");
+  });
+  return { lines: lines, over: over };
+}
+
+/* What of a record stands there only once the person asks for all, or null where nothing does. Its
+   first heading comes behind so many blocks, `over`, which is null where it has none. What is to be
+   done is the first list under a heading, in whatever language: an agent is told to begin so. */
+function later(holder, over) {
+  const long = behind(holder, ...WHOLE);
+  if (!long || over === null) {
+    return long && behind(holder, ...FIRST);
+  }
+  const rest = behind(holder, ...FIRST, true);
+  let last = Array.from(holder.children).slice(over).find(listed);
+  /* One that begins far below is not among the first lines. */
+  if (last && long.comparePoint(last, 0) < 0) {
+    const tasks = document.createRange();
+    tasks.setStartBefore(last);
+    while (listed(last.nextElementSibling)) {       /* an empty line between two items */
+      last = last.nextElementSibling;
+    }
+    tasks.setEndAfter(last);
+    if (!behind(tasks.cloneContents(), TASKS, Infinity) &&
+        rest.comparePoint(last, last.childNodes.length) >= 0) {
+      rest.setStartAfter(last);
+    }
+  }
+  return rest.collapsed ? null : rest;
+}
+
+function listed(block) {
+  return block !== null && block.matches("ul, ol");
 }
 
 /* Where these blocks have had so many lines or so many characters: from there to their end. Null
-   where they end before that. */
-function behind(holder, lines, signs) {
+   where they end before that. With `whole` that is where a line begins, or the heading over it: one
+   with nothing under it would say that there was nothing. A line with few characters over it can
+   then have as many as a whole record, and is cut within behind these. */
+function behind(holder, lines, signs, whole = false) {
   const texts = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
   const rest = document.createRange();
   let block = null;
   let line = 0;
   let sign = 0;
+  let within = true;      /* whether it can end within this line */
   rest.selectNodeContents(holder);
   while (texts.nextNode()) {
     const text = texts.currentNode;
     const own = text.parentNode.closest("p, li, pre");
-    line += own !== block || text.data[0] === "\n" ? 1 : 0;
-    if (line > lines) {
+    if (own !== block || text.data[0] === "\n") {
+      line += 1;
+      within = !whole || sign < FEW;
       if (own === block) {
         rest.setStart(text, 0);
-      } else {
+      } else if (within || !bold(block)) {
         rest.setStartBefore(own);
       }
-      return rest;
     }
-    if (sign + text.length > signs) {
-      const blank = text.data.lastIndexOf(" ", signs - sign);
-      rest.setStart(text, blank > signs - sign - WORD ? blank : signs - sign);
+    const most = (whole && within ? WHOLE[1] : signs) - sign;
+    if (line > lines || text.length > most) {
+      if (line <= lines && within) {
+        const blank = text.data.lastIndexOf(" ", most);
+        rest.setStart(text, blank > most - WORD ? blank : most);
+      }
       return rest;
     }
     block = own;
     sign += text.length;
   }
   return null;
+}
+
+/* Whether a paragraph is bold words and nothing else, as a heading is. */
+function bold(block) {
+  const words = block.localName === "p" && block.firstElementChild;
+  return words && words.localName === "strong" && words.textContent === block.textContent;
 }
 
 /* Take away what comes from there on, and say so where that is in the middle of a line. */

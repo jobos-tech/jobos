@@ -46,7 +46,7 @@ SIZES = {
     "reads.css": 2_000,
     "reads.js": 13_000,
     "records.css": 2_000,
-    "records.js": 10_000,
+    "records.js": 12_000,
     "computers.js": 10_000,
     "computers.css": 1_000,
     "search.css": 6_000,

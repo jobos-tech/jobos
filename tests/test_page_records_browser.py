@@ -415,6 +415,119 @@ class Records(Kept):
         self.assertTrue(self.seen["kept"].endswith("0"), "nothing in the lasting store")
 
 
+SAYS = ("You and Owen went through what is left to do before the café opens, and most of it is on "
+        "its way. The countertop becomes oak. It has to be ordered tomorrow morning so that it is "
+        "there on the first day, the 14th of January. The painters begin once the walls are dry.")
+
+
+def tasks(number, sign="-"):
+    return [f"{sign} You: send Owen the papers of the insurance for shelf {one:02}, with the price."
+            for one in range(1, number + 1)]
+
+
+def flat(lines):
+    """What the page has of these lines: each is an item or a paragraph, and its sign is away. One
+    that is further in goes on with the item before it."""
+    return "".join(re.sub(r"^(?:#+|-|\d+\.) ", "", re.sub("^  ", "\n", line)).replace("**", "")
+                   for line in lines)
+
+
+class Shortened(Kept):
+    """What stands there of a long record with headings before the person asks for all of it."""
+
+    BUDGET = 1_500_000
+
+    PARAGRAPH = ("The walls of the front room have been dry since Tuesday. " * 4).strip()
+    LATER = ["## Decided", "- The countertop is oak, for $3,680 with delivery.", "## Said", SAYS]
+    FORMS = {
+        # What is to be done, whatever the language and the signs of the list.
+        "nine tasks": ([SAYS, "## To do", *tasks(9)], LATER),
+        "in French": ([SAYS, "## À faire", *tasks(9, "1.")], LATER),
+        "fourteen": ([SAYS, "## To do", *tasks(14)], LATER),
+        "of several calls": (["# 15:11 to 15:13: menus", SAYS, "## To do", *tasks(9)],
+                             ["# 15:22 to 15:29: Martin", SAYS, "## To do", *tasks(2)]),
+        "behind long sentences": ([" ".join([SAYS] * 3), "## To do", *tasks(3)], LATER),
+        "an item of two lines": ([SAYS, "## To do", *tasks(4), "  And ask whether the price of "
+                                  "last year still holds for them."], LATER),
+        # No other line is begun that has no room, and no heading stands there alone.
+        "a heading at the end": ([SAYS, "## To do", *tasks(4)], [*LATER, SAYS]),
+        "fifteen": ([SAYS, "## To do", *tasks(4)], [*tasks(15)[4:], *LATER]),
+        "short lines": (["## To do", *tasks(3), "## Open", "- One.", "- Two.", "- Three."],
+                        ["- Four.", *LATER]),
+        "paragraphs": (["## Said", PARAGRAPH, PARAGRAPH], [PARAGRAPH, PARAGRAPH]),
+        "a bold word": (["## Said", PARAGRAPH, "It is **oak**. " + PARAGRAPH], [PARAGRAPH, SAYS]),
+        "a long one under a heading": (["## Said", " ".join([SAYS] * 3)], [PARAGRAPH, SAYS]),
+        "a list far below": (["## Said", PARAGRAPH, PARAGRAPH],
+                             [PARAGRAPH, PARAGRAPH, "## To do", *tasks(3)]),
+        "a list over the heading": ([SAYS, *tasks(4)], [*tasks(12)[4:], *LATER])}
+    """The lines that stand there of each, and those that come when they are asked for."""
+    WHOLE = [SAYS, "## To do", *tasks(9)]
+
+    STEPS = Kept.STEPS + """
+    const place = byId("record");
+    const button = place.querySelector("button");
+    await pick("markup");
+    function shown() {
+      const text = place.querySelector(".answer").textContent;
+      return [text, shows(button) ? button.textContent : null];
+    }
+    async function written(text) {
+      await call("writes", "markup", "Last steps", text);
+      return next().then(shown);
+    }
+    seen.forms = {};
+    for (const [name, text] of Object.entries(/*FORMS*/)) {
+      seen.forms[name] = await written(text);
+    }
+    async function pressed() {
+      await sleep(600);
+      button.click();
+      return shown();
+    }
+    seen.all = await pressed();
+    seen.less = await pressed();
+    seen.whole = await written(/*WHOLE*/);
+    seen.apart = await written(/*APART*/);
+    seen.close = await written(/*CLOSE*/);
+    seen.endless = await written(/*ENDLESS*/);
+    """
+
+    @classmethod
+    def given(cls):
+        def text(lines):
+            return "".join(("\n" if re.match(r"-|\d|  ", line) else "\n\n") + line
+                           for line in lines)
+        return {**super().given(), "WHOLE": text(cls.WHOLE),
+                "APART": "\n\n".join(cls.WHOLE + cls.LATER),
+                "CLOSE": "\n".join(cls.WHOLE + cls.LATER),
+                "ENDLESS": "word " * 400 + "\n\n## To do\n- One.",
+                "FORMS": {name: text(first + later) for name, (first, later) in cls.FORMS.items()}}
+
+    def test_what_is_to_be_done_is_there_to_its_end_and_no_line_is_there_in_part(self):
+        for name, (first, _) in self.FORMS.items():
+            with self.subTest(name):
+                self.assertEqual(self.seen["forms"][name], [flat(first), "Show all"])
+
+    def test_all_of_it_comes_when_it_is_asked_for(self):
+        first, later = self.FORMS["a list over the heading"]
+        self.assertEqual((self.seen["all"], self.seen["less"]), (
+            [flat(first + later), "Show less"], [flat(first), "Show all"]))
+
+    def test_where_nothing_comes_behind_that_there_is_nothing_to_ask_for(self):
+        self.assertGreater(len(flat(self.WHOLE)), 900)
+        self.assertEqual(self.seen["whole"], [flat(self.WHOLE), None])
+
+    def test_empty_lines_make_no_difference(self):
+        """Those between two items, nor a heading that has none over it."""
+        self.assertEqual(self.seen["apart"], [flat(self.WHOLE), "Show all"])
+        self.assertEqual(self.seen["close"], [
+            f"{SAYS}\n{flat(self.WHOLE[1:])}", "Show all"])
+
+    def test_a_first_line_that_is_longer_than_a_whole_record_ends_within(self):
+        self.assertEqual(self.seen["endless"], [
+            ("word " * 180).strip() + " \N{HORIZONTAL ELLIPSIS}", "Show all"])
+
+
 PASS = {"stands": "comes", "does": "", "at": float(at("12:00"))}
 OFF = {"stands": "none", "does": "jobos hermes install acme --evening 18:30", "at": None}
 TURNS_ON = "jobos hermes install acme --records on"

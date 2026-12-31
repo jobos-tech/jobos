@@ -31,6 +31,11 @@ class ThePage(Case):
                   "(agents.md#the-record-of-each-meeting)")
         self.says(self.code, since, '"Show all"')
 
+    def test_how_much_of_what_is_to_be_done_is_seen_at_once(self):
+        self.says(part("docs/page.md", "## The picture, the sound and the transcript"),
+                  "you see that list whole as long as it has no more than fourteen lines")
+        self.says(self.code, "const TASKS = 14;")
+
     def test_the_record_of_a_day(self):
         self.says(part("docs/page.md", "## Work"), "(agents.md#the-daily-pass)",
                   "A week and a month have none.")
