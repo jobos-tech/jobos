@@ -59,7 +59,8 @@ class Case(unittest.TestCase):
 
     @contextlib.contextmanager
     def a_server(self):
-        """A server that runs in this home, until the end of the block."""
+        """A server that runs in this home, until the end of the block. It is known by its number:
+        one that is ended before it listens to signals leaves its file behind."""
         (self.dirs.config / "server.json").write_text(
             json.dumps({"listen": "127.0.0.1:0", "min_free_gb": 0}), encoding="utf-8")
         with open(self.home / "said", "w", encoding="utf-8") as said:
@@ -68,7 +69,8 @@ class Case(unittest.TestCase):
                                       stdin=subprocess.DEVNULL, stdout=said, stderr=said)
         try:
             until = time.monotonic() + 30
-            while not (self.dirs.state / "server.json").exists():
+            running = self.dirs.state / "server.json"
+            while files.read_json(running, default={}).get("pid") != server.pid:
                 self.assertIsNone(server.poll(), (self.home / "said").read_text(encoding="utf-8"))
                 self.assertLess(time.monotonic(), until, "the server does not start")
                 time.sleep(0.05)
