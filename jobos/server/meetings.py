@@ -121,6 +121,9 @@ PROBE_SECONDS = 60
 """How long `ffprobe` may take for one segment. A sound segment takes a fraction of a
 second."""
 
+AGAIN_SECONDS = 3600.0
+"""When a segment is tried again for which `ffprobe` was not ready in time."""
+
 EVERY = 60.0
 """Seconds from one pass to the next, where no sound file arrives in between."""
 
@@ -167,20 +170,29 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
     The length is what the packets cover, from the first one's start to the last one's end.
     A writer that was ended before it could close its file leaves no length in the header,
     and its packets are all there.
+
+    Raises `subprocess.TimeoutExpired` where `ffprobe` was not ready in time, twice. That says
+    nothing of the file: on Windows the time goes on while the computer sleeps, and on a computer
+    whose processors are all at work it can be too short.
     """
     command = [ffprobe, "-v", "error", "-show_entries",
                "stream=index,codec_type:stream_tags=title"
                ":packet=stream_index,size,pts_time,duration_time", "-of", "json",
                *ffmpeg_input(path)]
-    try:
-        # A complaint names the path of the file, in an encoding that need not be the one that
-        # Python takes here by itself. Nothing reads it.
-        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              timeout=PROBE_SECONDS, **programs.quiet())
-    except FileNotFoundError:
-        raise _no_ffprobe(ffprobe) from None
-    except (OSError, subprocess.SubprocessError):
-        return None
+    for again in (True, False):
+        try:
+            # A complaint names the path of the file, in an encoding that need not be the one that
+            # Python takes here by itself. Nothing reads it.
+            done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  timeout=PROBE_SECONDS, **programs.quiet())
+            break
+        except subprocess.TimeoutExpired:
+            if not again:
+                raise
+        except FileNotFoundError:
+            raise _no_ffprobe(ffprobe) from None
+        except (OSError, subprocess.SubprocessError):
+            return None
     if done.returncode != 0:
         return None
     try:
@@ -541,6 +553,7 @@ class Pass:
         self._woken = threading.Event()
         self.ffprobe = probe_for(settings)
         self._said = False
+        self._later: dict[tuple[str, str], float] = {}      # when these segments are tried again
 
     def once(self, stop: threading.Event | None = None) -> dict:
         """One pass. Returns how many segments were `measured` and the identifiers of the
@@ -553,9 +566,18 @@ class Pass:
         for segment in self.store.unmeasured(MEASURE_AT_ONCE):
             if (stop is not None and stop.is_set()) or (count and time.monotonic() >= deadline):
                 break
+            this = segment["client"], segment["name"]
+            if self.clock() < self._later.get(this, 0):
+                continue
             path = self.archive.path(segment["job"], segment["client"], segment["name"])
             try:
                 measured = measure(path, self.ffprobe)
+            except subprocess.TimeoutExpired:
+                # What is noted of a segment is noted for good, and nothing is known of this one.
+                self._later[this] = self.clock() + AGAIN_SECONDS
+                log.warning("ffprobe was not ready with a recording in %d s; it is tried again in "
+                            "an hour", PROBE_SECONDS)
+                continue
             except MeetingsError as error:
                 # Not a fault of this segment: none can be measured now, and none is noted
                 # as one that cannot be.
@@ -564,6 +586,7 @@ class Pass:
                     self._said = True
                 break
             self._said = False
+            self._later.pop(this, None)
             self._publish(segment, measured)
             count += 1
         return count

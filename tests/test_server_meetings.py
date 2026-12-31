@@ -115,6 +115,26 @@ class Measuring(unittest.TestCase):
                         "testsrc=size=64x48:rate=5", "-t", "1", str(picture)], check=True)
         self.assertIsNone(meetings.measure(picture), "a file without sound")
 
+    def test_a_file_whose_time_ran_out_is_measured_once_more(self):
+        """The time runs out on Windows where the computer sleeps meanwhile, whatever file it is."""
+        path, real, tried = self.tmp / "a.mkv", subprocess.run, []
+        sound_file(path, far=True, near=True, seconds=2)
+
+        def run(command, **more):
+            tried.append(command)
+            if len(tried) == 1:
+                raise subprocess.TimeoutExpired(command, more["timeout"])
+            return real(command, **more)
+        with mock.patch.object(meetings.subprocess, "run", run):
+            self.assertAlmostEqual(meetings.measure(path)["seconds"], 2, delta=0.5)
+
+    def test_a_file_whose_time_ran_out_twice_is_not_said_to_be_damaged(self):
+        with mock.patch.object(meetings.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("ffprobe", 60)) as run:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                meetings.measure(self.tmp / "a.mkv")
+        self.assertEqual(run.call_count, 2)
+
     def test_a_file_that_is_a_script_for_ffmpeg_is_not_read_as_one(self):
         """A paired computer decides what bytes its segments hold. Left to find out what a
         file is, ffprobe takes this one for a list of files and measures the recording
@@ -319,7 +339,10 @@ class PassCase(unittest.TestCase):
         if self.probe is not None:
             raise self.probe
         self.calls.append(path.name)
-        return self.sizes[path.parent.parent.name, path.name]
+        size = self.sizes[path.parent.parent.name, path.name]
+        if isinstance(size, Exception):
+            raise size
+        return size
 
     def segment(self, client, period, far=QUIET, near=QUIET, seconds=300.0, sha="0" * 64,
                 late=0):
@@ -555,6 +578,22 @@ class Passing(PassCase):
         self.assertEqual((noted["far"], noted["near"], noted["seconds"]), (None, None, None))
         self.assertEqual(self.spans(), [(3, 8)], "a period that is not known is a pause")
         self.assertEqual(self.store.unmeasured(10), [])
+
+    def test_a_segment_whose_time_ran_out_is_not_noted_and_tried_again_after_an_hour(self):
+        self.hours(self.one, periods=3)
+        newest = ring.segment_name("a", T0 + 2 * P)
+        size = self.sizes[self.one.id, newest]
+        self.sizes[self.one.id, newest] = subprocess.TimeoutExpired("ffprobe", 60)
+        with self.assertLogs("jobos.server", "WARNING"):
+            self.assertEqual(self.watch.once()["measured"], 2, "the others do not wait for it")
+        self.now += 3590
+        self.watch.once()
+        self.assertEqual(self.calls.count(newest), 1, "it does not hold up every pass")
+        self.assertEqual([row["name"] for row in self.store.unmeasured(9)], [newest])
+        self.sizes[self.one.id, newest] = size
+        self.now += 10
+        self.assertEqual(self.watch.once()["measured"], 1)
+        self.assertEqual(self.store.unmeasured(9), [])
 
     def test_a_segment_delivered_again_with_other_bytes_is_measured_again(self):
         self.hours(self.one, loud=(4, 5))
