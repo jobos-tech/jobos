@@ -392,8 +392,10 @@ class Recording(WithCapture):
         report = self.tick()
         self.assertEqual(report["gate"], "recording")
         self.assertIn("Microphone", report["error"])
+        self.assertEqual(report["allowed"], {"microphone": "denied"})
         self.microphone = True
-        self.assertEqual(self.tick()["error"], "")
+        report = self.tick()
+        self.assertEqual((report["error"], report["allowed"]), ("", {"microphone": "granted"}))
 
     def test_the_files_are_closed_before_windows_ends_the_session(self):
         order = []

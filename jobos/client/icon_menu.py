@@ -14,14 +14,15 @@ something has a key, by which the face says that it was chosen, and `Menu.choose
     tasks             open the server's page at the tasks of the job
     page              open the server's page of today
     start             start the recorder, now and at every login
-    allow             have the system ask whether JobOS may record the screen
+    allow             have the system ask what JobOS may record
+    microphone        open the page of the system's settings on which the microphone is allowed
 
 An item without a key says something or has a menu below it, and one without a text is the line
 between two groups.
 
-Deleting, starting, allowing and opening the page take longer than a moment. Each is a program of
-its own, a command of JobOS but for the page, for which this module is the program
-(`open_the_page`).
+Deleting, starting, allowing and opening a page take longer than a moment. Each is a program of
+its own, a command of JobOS but for the pages, for which this module is the program
+(`open_the_page`, `open_the_settings`).
 
 Of how things stand two things alone are kept from one look to the next. One is what the running
 recorder can leave out, which its capture module says and which takes longer to ask for than a file
@@ -45,6 +46,7 @@ from urllib.parse import urlsplit
 import jobos
 from jobos import files, paths, talk
 from jobos.client import describe, pairing, run
+from jobos.client.recorder import screens
 
 PAUSES = (("For 5 minutes", 300), ("For 15 minutes", 900), ("For 30 minutes", 1800),
           ("For an hour", 3600))
@@ -61,11 +63,20 @@ NOT_PAIRED = "Not paired. Pair this computer with: jobos client join SERVER CODE
 
 FAILED = {"delete": "JobOS has not deleted everything", "start": "JobOS is not recording",
           "allow": "JobOS is not recording", "page": "JobOS could not open the page",
-          "tasks": "JobOS could not open the page"}
+          "tasks": "JobOS could not open the page",
+          "microphone": "JobOS could not open the settings"}
 """The title over what the program of a click has said where it did not do its work. Every title has
 the name in it, because Windows signs a notification with the program that gives it, and that is
 Python."""
 
+
+MICROPHONE = {
+    "darwin": ("Allow the microphone in System Settings",
+               "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"),
+    "win32": ("Allow the microphone in Settings", "ms-settings:privacy-microphone"),
+}
+"""The item for a microphone that the person has kept from JobOS, on each system that asks about it,
+and the address of the page to which it leads. No program can allow it."""
 
 OPEN_SECONDS = 600
 """For how long the menu can lie open once a face has said that it opens, where nothing is chosen in
@@ -150,6 +161,7 @@ class Menu:
             "delete": ["jobos", "client", "delete", "--last", last, "--yes"],
             "start": ["jobos", "client", "autostart", "on"],
             "allow": ["jobos", "client", "allow"],
+            "microphone": ["jobos.client.icon_menu", "microphone"],
             "tasks": ["jobos.client.icon_menu", "tasks"],
             "page": ["jobos.client.icon_menu"]}[what])
 
@@ -182,8 +194,8 @@ class Menu:
                     if still.refusal is not None else f"not answered since {since}"
                     + ", and another program answers in its place" * bool(still.stranger))
             first.append(_item(f"The server has {what}. What is recorded waits on this computer."))
-        does = [self._way_on(state, status, known, paused), _pause(),
-                *self._what_is_left_out(state, status, front), _delete()]
+        does = [self._way_on(state, status, known, paused), *self._ways_to_more(state, status),
+                _pause(), *self._what_is_left_out(state, status, front), _delete()]
         menu: list = []
         for group in (first, does, self._pages(known, now)):
             there = [item for item in group if item is not None]
@@ -219,6 +231,20 @@ class Menu:
         if state == "cannot" and gate == "consent_needed":
             return _item("Allow it now", "allow")
         return None
+
+    def _ways_to_more(self, state: str, status: dict) -> list:
+        """The items that lead to where a person allows what the system keeps from JobOS, while it
+        records the rest. The first line of the menu says what that is."""
+        lets, items = describe.allowed(status), []
+        if state not in ("recording", "left_out"):
+            return items
+        if lets.microphone == "unknown":
+            items.append(_item("Allow the microphone now", "allow"))    # the system asks
+        elif lets.microphone == "denied" and self.system in MICROPHONE:
+            items.append(_item(MICROPHONE[self.system][0], "microphone"))
+        if lets.asks and lets.screens[0] < lets.screens[1]:
+            items.append(_item(screens.allow_the_others(*lets.screens), "allow"))
+        return items
 
     def _what_is_left_out(self, state: str, status: dict, front: dict) -> list:
         """The item for the application in front, None where there is none, and the menu that says
@@ -581,5 +607,23 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform, view: str = "tim
     return 0
 
 
+def open_the_settings(system: str = sys.platform) -> int:
+    """The program of the item about the microphone: open the page of the system's settings on which
+    the person allows it (`MICROPHONE`). Returns the status."""
+    _, address = MICROPHONE[system]
+    try:
+        if system == "darwin":
+            from jobos.client.recorder import macos
+
+            macos.show_settings(address)
+        else:
+            os.startfile(address)
+    except OSError as error:
+        print(f"jobos: {_refusal(error)}", file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(open_the_page(paths.dirs(), view="tasks" if "tasks" in sys.argv[1:] else "timeline"))
+    sys.exit(open_the_settings() if "microphone" in sys.argv[1:] else
+             open_the_page(paths.dirs(), view="tasks" if "tasks" in sys.argv[1:] else "timeline"))

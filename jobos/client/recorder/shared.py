@@ -437,7 +437,8 @@ class Capture:
         return ""
 
     def report(self, segments) -> dict:
-        """The capture part of the status.
+        """The capture part of the status. A module that knows how much the system lets it record
+        adds that as `allowed`, which `jobos.client.describe.allowed` reads.
 
         `segments` is the listing of the video track, oldest first, each `(path, size,
         modified)`. The newest one tells when the last picture was written, if it holds any.

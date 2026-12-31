@@ -414,17 +414,20 @@ class Icon:
         return _word(str(known.job.get("slug")), waits, asks) if says else None
 
     def counts(self) -> tuple[str, str] | None:
-        """That the list of what is left out counts no longer, or again, by the report of the
-        recorder that records now (`counted.notice`)."""
+        """That the list of what is left out counts no longer, or again, or that the desktop lets
+        JobOS see fewer screens than there are now, by the report of the recorder that records now
+        (`counted.notice`, `screens.notice`)."""
         from jobos.client import cli, describe
-        from jobos.client.recorder import counted
+        from jobos.client.recorder import counted, screens
 
         status = autostart._wrote(pairing.recorder_dir(self.dirs) / "status.json")
         capture = describe._capture(status)[0]
         if not (self.there and capture.get("gate") == "recording"
                 and describe.runs(status, time.time(), cli._held(self.dirs))):
             return None
-        return counted.notice(_front(self.dirs), capture.get("list"))
+        lets = describe.allowed(status)
+        return (counted.notice(_front(self.dirs), capture.get("list"))
+                or lets.asks and screens.notice(_front(self.dirs), *lets.screens) or None)
 
     def tried(self, does: Callable[..., Any], *words: str) -> Any:
         """What `does` returns, None where it fails. No fault in the watch or in the menu ends the

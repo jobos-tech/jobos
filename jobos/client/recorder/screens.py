@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from fractions import Fraction
 from itertools import combinations
+from pathlib import Path
 from typing import NamedTuple, Sequence
+
+from jobos import files
 
 ALL, MAIN = "all", "main"
 """The two words of the setting `screens`."""
@@ -142,3 +145,47 @@ def told(there: Sequence[Screen], wanted: str) -> dict:
     many are recorded, and what `jobos client status` says of it."""
     return {"screens": {"recorded": len(recorded(there, wanted)),
                         "says": sentence(there, wanted)}} if len(there) > 1 else {}
+
+
+# -- screens that the system keeps from JobOS ------------------------------------------------------
+
+def part(recorded: int, there: int) -> str:
+    """How many of the screens are recorded, for the middle of a sentence."""
+    return f"{'one' if recorded == 1 else recorded} of your {there} screens"
+
+
+def allow_the_others(recorded: int, there: int) -> str:
+    """The item in the menu of the icon that has the desktop ask about the screens again."""
+    return f"Allow the other screen{'' if there - recorded == 1 else 's'} now"
+
+
+TOLD = "screens-told.json"
+"""The file with what the icon has told of the screens (`notice`), in its directory."""
+
+
+def notice(directory: Path, recorded: int, there: int) -> tuple[str, str] | None:
+    """The title and the text of the notification that is due where the desktop has let JobOS see
+    `recorded` of the screens that are `there` now, and None where none is.
+
+    Each such state is told once. Whoever wants it so puts the computer on the same desk every day,
+    and pauses it, and starts it anew. A state is told again where more screens were recorded since:
+    the person had allowed them, and does not expect it. One that cannot be kept is not told at all,
+    because it would be told at every look, and the menu of the icon says it all the time."""
+    try:
+        kept = files.read_json(directory / TOLD)
+    except (OSError, ValueError):
+        kept = None
+    told = [one for one in kept if isinstance(one, list) and len(one) == 2
+            and all(isinstance(number, int) for number in one)] if isinstance(kept, list) else []
+    now = [one for one in told if one[0] >= recorded]
+    due = recorded < there and [recorded, there] not in now
+    if due:
+        now.append([recorded, there])
+    if now != told:
+        try:
+            files.write_json(directory / TOLD, now)
+        except OSError:
+            return None
+    return (f"JobOS records {part(recorded, there)}",
+            f"Choose {allow_the_others(recorded, there)} in the menu of the icon, or run `jobos "
+            "client allow`. Your desktop asks then which screens JobOS may see.") if due else None

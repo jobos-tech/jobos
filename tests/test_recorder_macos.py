@@ -270,9 +270,11 @@ class Supervised(unittest.TestCase):
         report = self.tick()
         self.assertEqual(report["gate"], "recording")
         self.assertIn("Microphone", report["error"])
+        self.assertEqual(report["allowed"], {"microphone": "denied"})
         self.allows["microphone"] = "granted"
         self.now += 5
-        self.assertEqual(self.tick()["error"], "")
+        report = self.tick()
+        self.assertEqual((report["error"], report["allowed"]), ("", {"microphone": "granted"}))
 
     def test_a_writer_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
         """The log names it where the next one starts, as after a pass that has seen it."""

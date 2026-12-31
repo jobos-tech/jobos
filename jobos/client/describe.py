@@ -18,7 +18,7 @@ from typing import Iterable, NamedTuple
 
 from jobos.client import pairing
 from jobos.client.deletions import WAITING, Deletion, Unreadable, pauses
-from jobos.client.recorder import counted
+from jobos.client.recorder import counted, screens
 from jobos.client.recorder.front import cannot_tell, named
 
 STALE_SECONDS = 60
@@ -337,6 +337,37 @@ def _capture(status: dict) -> tuple[dict, str]:
     return {}, "recording" if status.get("signal") else "no_session"
 
 
+class Allowed(NamedTuple):
+    """How much of the screens and of the sound the system lets a recorder record that records."""
+
+    microphone: str = "granted"
+    """Else "denied", or "unknown" while the system waits for the person's answer."""
+    screens: tuple[int, int] = (1, 1)
+    """How many screens are recorded, and how many there are that would be. They are the same where
+    nothing keeps one from JobOS, and also where nobody tells."""
+    asks: bool = False
+    """Whether it is the desktop's question which of the screens JobOS may see."""
+
+    def what(self) -> str:
+        """The screens that are recorded, for the middle of a sentence."""
+        return screens.part(*self.screens) if self.screens[0] < self.screens[1] else "the screen"
+
+
+def allowed(status: object) -> Allowed:
+    """What the recorder that wrote `status` has reported of that, while it records. By this alone
+    the menu of the icon and its notification name what the system keeps from JobOS. The sentences
+    of `lines` are those of the capture module itself."""
+    capture, gate = _capture(status) if isinstance(status, dict) else ({}, "")
+    said = capture.get("allowed")
+    if gate != "recording" or not isinstance(said, dict):
+        return Allowed()
+    microphone, numbers = said.get("microphone"), said.get("screens")
+    whole = (isinstance(numbers, list) and len(numbers) == 2
+             and all(isinstance(number, int) for number in numbers) and numbers[0] > 0)
+    return Allowed(microphone if microphone in ("denied", "unknown") else "granted",
+                   tuple(numbers) if whole else (1, 1), capture.get("session_type") == "wayland")
+
+
 def _writers(status: dict) -> dict[str, dict]:
     """What the status says of the writer of the picture and of that of the sound."""
     return {"picture": status.get("video") or {}, "sound": status.get("audio") or {}}
@@ -394,7 +425,7 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
                  writer has written nothing for `SILENT_SECONDS`, or nobody can tell which windows
                  are open
     left_out     a window of an application that is left out can be seen
-    recording    everything else
+    recording    everything else, with what the system keeps from JobOS meanwhile (`allowed`)
 
     `front` is what was found at the last look at the windows (`leave_out.seen_now`), and `paused`
     the text of the pause that is in force (`pairing.whose_pause`), None where there is none. `held`
@@ -428,16 +459,17 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
     if front.get("error"):
         # The recorder has the whole sentence, also where the reason is a list that is damaged.
         return "cannot", (capture.get("front") or {}).get("error") or cannot_tell(front["error"])
-    names = front.get("left_out")
+    names, lets = front.get("left_out"), allowed(status)
+    without = "" if lets.microphone == "granted" else ", without your microphone"
     if names:
         who, one = named(names), len(names) == 1
         what, goes_on = not_recorded(names, front.get("how"))
         return "left_out", (
-            f"{who} {'is' if one else 'are'} left out. The rest is recorded."
+            f"{who} {'is' if one else 'are'} left out. The rest is recorded{without}."
             if front.get("how") == "cut" else
             f"{'A window' if one else 'Windows'} of {who} can be seen, so {what} recorded. "
-            f"{goes_on}")
-    records = "JobOS records the screen and the sound"
+            f"{goes_on.removesuffix('.')}{without}.")
+    records = f"JobOS records {lets.what()} and the sound{without}"
     if how := counted.ended(capture.get("list")):
         return "recording", f"{records}, your password manager with them: {how}."
     return "recording", f"{records}."

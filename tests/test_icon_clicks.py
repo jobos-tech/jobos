@@ -18,7 +18,7 @@ from unittest import mock
 
 from jobos import files
 from jobos.client import icon_menu, leave_out, pairing
-from jobos.client.recorder import linux
+from jobos.client.recorder import linux, macos
 from jobos.server import page, running
 from jobos.server.run import store_path
 from jobos.server.store import Store, StoreError
@@ -178,11 +178,14 @@ class OfItsOwn(Case):
         "Open the page of today": ["jobos.client.icon_menu"],
         "Allow it now": ["jobos", "client", "allow"],
         "Start recording": ["jobos", "client", "autostart", "on"],
+        "Allow the microphone in System Settings": ["jobos.client.icon_menu", "microphone"],
     }
 
     def offers(self, text):
         """Bring the computer into the state in which the menu has this item."""
-        self.recorder_says("consent_needed" if text == "Allow it now" else "recording")
+        self.recorder_says(capture={
+            "gate": "consent_needed" if text == "Allow it now" else "recording", "error": "",
+            "allowed": {"microphone": "denied" if "microphone" in text else "granted"}})
         self.held = text != "Start recording"
 
     def test_each_has_its_command_and_nothing_waits_for_it(self):
@@ -430,6 +433,34 @@ class ARealProgram(unittest.TestCase):
         with mock.patch.object(sys, "executable", os.path.join(tempfile.gettempdir(), "no-such")), \
                 self.assertRaises(OSError):
             icon_menu._Program(["jobos", "client", "allow"])
+
+
+class TheSettings(unittest.TestCase):
+    """The program that opens the page of the system's settings about the microphone."""
+
+    def run_as(self, system):
+        with mock.patch.object(sys, "argv", ["icon_menu.py", "microphone"]), \
+                mock.patch.object(sys, "platform", system), \
+                warnings.catch_warnings(), self.assertRaises(SystemExit) as ended:
+            warnings.simplefilter("ignore", RuntimeWarning)         # the module is loaded already
+            runpy.run_module("jobos.client.icon_menu", run_name="__main__")
+        return ended.exception.code
+
+    def test_each_system_opens_the_page_of_its_own(self):
+        opened = []
+        with mock.patch.object(macos, "show_settings", opened.append), \
+                mock.patch.object(os, "startfile", opened.append, create=True):
+            self.assertEqual([self.run_as("darwin"), self.run_as("win32")], [0, 0])
+        self.assertEqual(opened, [
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+            "ms-settings:privacy-microphone"])
+
+    def test_what_the_system_refuses_is_one_line_and_a_status(self):
+        err = io.StringIO()
+        with mock.patch.object(os, "startfile", mock.Mock(side_effect=DENIED), create=True), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(self.run_as("win32"), 1)
+        self.assertEqual(err.getvalue(), f"jobos: {REFUSED[:-1]}\n")
 
 
 class ThePage(case.Computer):

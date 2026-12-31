@@ -264,6 +264,40 @@ class TheWord(unittest.TestCase):
                      "off", None):
             self.assertEqual(self.word(status(list=said)), self.RECORDS, said)
 
+    def test_what_the_system_keeps_from_jobos_is_said_with_what_is_recorded(self):
+        for allowed, said in (
+                ({"microphone": "denied"},
+                 "JobOS records the screen and the sound, without your microphone."),
+                ({"microphone": "unknown"},
+                 "JobOS records the screen and the sound, without your microphone."),
+                ({"screens": [1, 2]}, "JobOS records one of your 2 screens and the sound."),
+                ({"microphone": "granted", "screens": [2, 3]},
+                 "JobOS records 2 of your 3 screens and the sound."),
+                ({"microphone": "denied", "screens": [1, 3]},
+                 "JobOS records one of your 3 screens and the sound, without your microphone.")):
+            with self.subTest(allowed):
+                self.assertEqual(self.word(status(allowed=allowed)), ("recording", said))
+
+    def test_a_report_in_which_nothing_is_kept_from_jobos_or_that_is_damaged(self):
+        for allowed in ({}, None, "all", {"microphone": "granted"}, {"screens": [2, 2]},
+                        {"screens": [1, 1]}, {"screens": [0, 2]}, {"screens": [1]},
+                        {"screens": "1 of 2"}, {"screens": [1, "2"]}, {"microphone": 1}):
+            with self.subTest(allowed):
+                self.assertEqual(self.word(status(allowed=allowed)), self.RECORDS)
+
+    def test_the_microphone_is_missed_beside_what_is_left_out_as_well(self):
+        """On a Mac an application can be left out all day."""
+        found = status(allowed={"microphone": "denied", "screens": [1, 2]})
+        for how, said in (
+                ("cut", "KeePassXC is left out. The rest is recorded, without your microphone."),
+                ("part", "A window of KeePassXC can be seen, so the screen with it is not "
+                         "recorded. The rest is recorded, without your microphone."),
+                ("plain", "A window of KeePassXC can be seen, so no picture is recorded. The "
+                          "sound goes on, without your microphone.")):
+            with self.subTest(how):
+                self.assertEqual(self.word(found, dict(self.KEEPASS, how=how)),
+                                 ("left_out", said))
+
     def test_without_a_recorder_or_a_pairing_it_has_stopped(self):
         for found in (None, {}, status(video="stopped", audio="stopped"), status("unbound"),
                       self.silent("video", gate="unbound")):

@@ -623,11 +623,12 @@ class Capture(shared.Capture):
         if (segments and self.error.startswith("macOS gave no picture")
                 and segments[-1][2] >= self.video.started_at):
             self.error = report["error"] = ""
-        wanted = screens.chosen(self.cfg)
+        wanted, allowed = screens.chosen(self.cfg), {"microphone": self.microphone}
         told = screens.told(self.there, wanted)
         if told and wanted == screens.ALL and not self.knows_screens:
             told = {"screens": {"recorded": 1, "says": ALONE}}
-        return dict(report, grabber="screencapturekit", **told)
+            allowed["screens"] = [1, len(self.there)]
+        return dict(report, grabber="screencapturekit", allowed=allowed, **told)
 
 
 # -- the feeders ----------------------------------------------------------------------------------

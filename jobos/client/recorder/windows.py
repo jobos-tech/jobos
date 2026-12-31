@@ -456,6 +456,7 @@ class Capture(shared.Capture):
         # Whether another desktop is in front, and whether one has been since the picture's feeder
         # was started.
         self.asking = self.asked = False
+        self.hears = True           # whether Windows lets JobOS use the microphone
         self.closed = threading.Event()
         self.users = calls.Handed.of_recorder(cfg["state_dir"])
         self.claim()
@@ -539,7 +540,8 @@ class Capture(shared.Capture):
         return self.login()[1]
 
     def ready(self):
-        self.error = "" if microphone_allowed() else (
+        self.hears = microphone_allowed()
+        self.error = "" if self.hears else (
             "Windows does not let desktop apps use the microphone (Settings, Privacy & "
             "security, Microphone). Your own voice is not recorded.")
         self.there = monitors()
@@ -718,7 +720,9 @@ class Capture(shared.Capture):
         told = {} if self.refused else screens.told(self.there, screens.chosen(self.cfg))
         if self.users.headset():
             told = dict(told, headset=True)
-        return dict(super().report(segments), grabber=self.way(), **told)
+        allowed = {"microphone": "granted" if self.hears else "denied",
+                   **({"screens": [1, len(self.there)]} if self.refused else {})}
+        return dict(super().report(segments), grabber=self.way(), allowed=allowed, **told)
 
 
 # The screen feeder.

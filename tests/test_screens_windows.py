@@ -273,9 +273,11 @@ class Recording(recorders.WithCapture):
         self.assertEqual((report["gate"], report["error"], report["grabber"]),
                          ("recording", W.ALONE, "ddagrab"))
         self.assertNotIn("screens", report, "the error says what is recorded")
+        self.assertEqual(report["allowed"]["screens"], [1, 2])
         self.there = [FULL_HD, ON_THE_LEFT]
         report = self.tick()
         self.assertEqual((report["error"], report["grabber"]), ("", "ddagrab"))
+        self.assertNotIn("screens", report["allowed"])
         self.assertEqual(self.feeder()[-1], "first", "others are tried at once")
 
     def test_they_are_tried_again_after_a_while(self):

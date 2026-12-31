@@ -677,6 +677,7 @@ class Capture:
         self.again_at = 0.0     # monotonic time from which the next one is tried
         self.shown = 0          # how many screens the share has, 0 where nobody has counted them
         self.partly = {}        # what there is to say where not every screen was allowed
+        self.allowed = {}       # how many the share has of how many there are, once it is counted
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input that the sound writer hears
         self.check_at = 0       # monotonic time of the next look at the default devices
@@ -1012,7 +1013,7 @@ class Capture:
             self.holder = None
             self.socket.unlink(missing_ok=True)
         self.asking = ""
-        self.waiting, self.partly = "", {}
+        self.waiting, self.partly, self.allowed = "", {}, {}
         self.portal = "closed"
         return said
 
@@ -1121,6 +1122,7 @@ class Capture:
     def _compare_screens(self, there: int) -> None:
         """Note what there is to say where the share has fewer screens than there are now."""
         shown = self.shown
+        self.allowed = {"allowed": {"screens": [shown, there]}} if there else {}
         self.partly = {"screens": {"recorded": shown, "says": PARTLY.format(
             "One" if shown == 1 else shown, there, "is" if shown == 1 else "are")}} \
             if shown < there else {}
@@ -1491,6 +1493,8 @@ class Capture:
             error             the last fault, "" without one
             screens           what `screens.told` has of several screens, on X11 and on a GNOME
                               that tells its windows
+            allowed           as `screens` how many of them the share has and how many there are, on
+                              a GNOME that tells its windows, once the desktop has said it
             leaves_out        what `leaves_out` answers for the film that is being recorded, on
                               Wayland alone, where it can change
             list              what is known of the list of what is left out (`counted.look`), on
@@ -1518,6 +1522,7 @@ class Capture:
                 **(shared.read(self.front / SCREENS) if kind == "x11" else
                    self.partly or shared.read(self.front / SCREENS)
                    if kind == "wayland" and self.tells else {}),
+                **(self.allowed if kind == "wayland" and self.tells else {}),
                 **({"leaves_out": "plain" if self.tells else ""}
                    if kind == "wayland" and self.video.feeder else {}),
                 **({"list": self.counts} if kind == "wayland" and self.counts else {}),

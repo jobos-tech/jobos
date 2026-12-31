@@ -248,9 +248,12 @@ class TheRecorder(recorders.Supervised):
         report = self.tick()
         self.assertEqual(self.feeders(), [["screen", self.app, *self.ONE], ["sound", self.app]])
         self.assertEqual(report["screens"], {"recorded": 1, "says": macos.ALONE})
+        self.assertEqual(report["allowed"]["screens"], [1, 2])
         self.cfg["screens"] = "main"
-        self.assertEqual(self.tick()["screens"]["says"],
+        report = self.tick()
+        self.assertEqual(report["screens"]["says"],
                          "Your main screen is recorded, and the other one is in no picture.")
+        self.assertNotIn("screens", report["allowed"], "the person has chosen it")
         self.screens, self.cfg["screens"] = [FULL_HD], "all"
         self.assertNotIn("screens", self.tick())
 

@@ -1094,10 +1094,12 @@ class Passes(passes.Passes):
             self.feeder_says("Both.")       # of the share before
             self.tick()
             self.capture.holder.say(consent="granted", streams=streams, screens=there)
-            self.assertEqual(self.tick().get("screens"),
-                             says and {"recorded": streams, "says": says})
+            found = self.tick()
+            self.assertEqual(found.get("screens"), says and {"recorded": streams, "says": says})
+            self.assertEqual(found["allowed"], {"screens": [streams, there]})
             self.capture.close()
-            self.assertNotIn("screens", self.capture.report([]))
+            for name in ("screens", "allowed"):
+                self.assertNotIn(name, self.capture.report([]))
         self.feeder_says("Both of these.")
         self.assertEqual(self.capture.report([])["screens"]["says"], "Both of these.")
 
@@ -1110,9 +1112,11 @@ class Passes(passes.Passes):
         found = self.tick()
         self.assertEqual((found["gate"], found["screens"]["recorded"]), ("recording", 1))
         self.assertIn("One of your 2 screens is recorded.", found["screens"]["says"])
+        self.assertEqual(found["allowed"], {"screens": [1, 2]})
         self.capture.holder.say(screens=1)
         found = self.tick()
         self.assertEqual((found["gate"], found.get("screens")), ("recording", None))
+        self.assertEqual(found["allowed"], {"screens": [1, 1]})
         self.assertEqual(self.capture.holder.signals, [])
 
     def test_the_recorder_tells_what_the_feeder_has_noted_of_several_screens(self):

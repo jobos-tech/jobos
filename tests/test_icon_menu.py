@@ -95,6 +95,43 @@ class EachState(Case):
                     first, PAUSE, f"Leave out Firefox from now on  [leave-out {FIREFOX}]",
                     LEFT_OUT, DELETE))
 
+    def test_while_the_system_keeps_a_part_from_it(self):
+        """The item behind the first line leads to where a person changes that. Windows can give no
+        picture of two screens together, and nobody can change it."""
+        microphone = "JobOS records the screen and the sound, without your microphone."
+        one = "JobOS records one of your 2 screens and the sound."
+        for system, allowed, first, item in (
+                ("darwin", {"microphone": "denied"}, microphone,
+                 "Allow the microphone in System Settings  [microphone]"),
+                ("darwin", {"microphone": "unknown"}, microphone,
+                 "Allow the microphone now  [allow]"),
+                ("win32", {"microphone": "denied"}, microphone,
+                 "Allow the microphone in Settings  [microphone]"),
+                ("win32", {"screens": [1, 2]}, one, None),
+                ("linux", {"screens": [1, 2]}, one, "Allow the other screen now  [allow]"),
+                ("linux", {"screens": [2, 3]}, one.replace("one of your 2", "2 of your 3"),
+                 "Allow the other screen now  [allow]"),
+                ("linux", {"screens": [1, 3]}, one.replace("2", "3"),
+                 "Allow the other screens now  [allow]"),
+                ("linux", {"screens": [2, 2]}, RECORDS, None)):
+            with self.subTest(system=system, allowed=allowed):
+                self.menu.system = system
+                self.recorder_says(capture={
+                    "gate": "recording", "error": "", "allowed": allowed,
+                    "session_type": "wayland" if system == "linux" else "desktop"})
+                self.assertMenu("recording", whole(
+                    first, *filter(None, [item]), PAUSE,
+                    f"Leave out Firefox from now on  [leave-out {FIREFOX}]", LEFT_OUT, DELETE))
+
+    def test_the_item_is_there_beside_what_is_left_out_and_not_while_nothing_is_recorded(self):
+        item = "Allow the microphone in System Settings"
+        self.recorder_says(capture={"gate": "recording", "error": "",
+                                    "allowed": {"microphone": "denied"}})
+        self.front_is(FIREFOX, "Firefox", left_out=["KeePassXC"], how="cut")
+        self.assertIn(item, self.texts())
+        pairing.pause(self.flag)
+        self.assertNotIn(item, self.texts())
+
     def test_while_it_is_paused_for_a_time_and_without_an_end(self):
         for until, first in ((NOW + 1800, "JobOS is paused until 14:45. Nothing is recorded."),
                              (None, "JobOS is paused until you resume it. Nothing is recorded.")):
