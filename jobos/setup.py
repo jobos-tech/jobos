@@ -1280,8 +1280,9 @@ class Setup:
 
     def first_recording(self) -> None:
         """Step 10: wait for the first recording of this setup to reach the server, and show the
-        screen a moment after its start (`_into`): on the page, where the person wants that, and
-        otherwise as a picture, cut as `jobos server frame` cuts one.
+        screen a moment after its start (`_into`), or at its start where the film has a hole at that
+        moment: on the page, where the person wants that, and otherwise as a picture, cut as
+        `jobos server frame` cuts one.
 
         The first recording is one of this pairing that began after the setup did. The job
         may hold recordings of other computers, and what an earlier pairing for the same job
@@ -1355,16 +1356,18 @@ class Setup:
                     "client status` says what the recorder is doing, and "
                     f"`jobos server timeline {self.slug}` shows when a recording has arrived.")
                 return
-            ended = mine[0]["ended"]
-            at = _into(mine[0]["start"], ended)
-            try:
-                picture = timeline.frame(store, Archive(self.dirs.data), self.slug, at,
-                                         [self.known.client], None,
-                                         str(run.settings(self.dirs).get("ffmpeg") or "ffmpeg"))
-            except timeline.TimelineError as error:
-                self.terminal.say("The first recording has arrived, but no picture could be "
-                                  f"cut from it: {error}.")
-                return
+            start, ended = mine[0]["start"], mine[0]["ended"]
+            ffmpeg = str(run.settings(self.dirs).get("ffmpeg") or "ffmpeg")
+            for at in (_into(start, ended), start):
+                try:
+                    picture = timeline.frame(store, Archive(self.dirs.data), self.slug, at,
+                                             [self.known.client], None, ffmpeg)
+                    break
+                except timeline.TimelineError as error:
+                    if at == start or error.code != "no_picture":
+                        self.terminal.say("The first recording has arrived, but no picture could "
+                                          f"be cut from it: {error}.")
+                        return
         finally:
             store.close()
         self.shown = at, ended

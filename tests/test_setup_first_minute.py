@@ -7,19 +7,22 @@ The computer is that of `tests/test_setup.py`. Its recorder follows the request 
 """
 
 import json
+import subprocess
 import unittest
 from unittest import mock
 
 from jobos import files, ring, setup
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
+from jobos.server.archive import Archive
 from tests import test_setup
-from tests.test_setup import LEAVE, NOW, T0, clock_time
+from tests.test_setup import FFMPEG, LEAVE, NOW, T0, clock_time
 
 MADE = "JobOS makes a short first recording now, to show you your screen as it is recorded."
 ON_ITS_WAY = "The first recording is on its way to the server."
 TODAY = "A recording is closed and delivered every 5 minutes on the clock."
 PICTURE = b"\xff\xd8 a picture"
+FRAME = setup.timeline.frame     # what cuts a picture, unreplaced
 
 
 def closes_in(seconds):
@@ -89,6 +92,50 @@ class TheShortFilm(Case):
         with mock.patch.object(setup.timeline, "frame", return_value=PICTURE) as cut:
             self.setup()
         self.assertEqual(cut.call_args.args[3], NOW + 5)
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_film_that_has_a_hole_at_that_moment_is_shown_from_its_start(self):
+        """A computer that is busy with what was just installed can leave the recorder without a
+        turn there. It is the first picture that a person sees of JobOS, and a film begins with
+        one."""
+        noted, made = self.film, []
+
+        def film(start, ended):
+            client = self.records().client(pairing.load(self.dirs).client)
+            made.append(Archive(self.dirs.data).path(client.job, client.id,
+                                                     ring.segment_name("v", start)))
+            made[0].parent.mkdir(parents=True)
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc=size=320x240:rate=5:duration=20", "-vf",
+                            "select='lt(t,3)+gt(t,12)'", "-c:v", "libx264", "-preset",
+                            "ultrafast", str(made[0])], check=True)
+            noted(start, ended)
+
+        with mock.patch.object(self, "film", film), \
+                mock.patch.object(setup.timeline, "frame", FRAME):
+            out = self.setup()
+        picture = self.dirs.state / f"acme-ltd-{clock_time(NOW, '%Y%m%dT%H%M%S')}.jpg"
+        self.assertIn(f"This is your screen as it was recorded at {clock_time(NOW, '%H:%M:%S')}: "
+                      f"{picture}\n", out)
+        self.assertEqual(picture.read_bytes(),
+                         setup.timeline.cut_frame(made[0], 0, None, FFMPEG))
+
+    def asked_for(self, code, sentence):
+        """The moments of which a picture is asked for, where each is refused with this word."""
+        with mock.patch.object(setup.timeline, "frame",
+                               side_effect=setup.timeline.TimelineError(code, sentence)) as cut:
+            out = self.setup()
+        self.assertEqual(out.count("The first recording has arrived, but no picture could be cut "
+                                   f"from it: {sentence}.\n"), 1, out)
+        self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
+        return [asked.args[3] for asked in cut.call_args_list]
+
+    def test_where_the_start_has_no_picture_either_that_is_said(self):
+        self.assertEqual(self.asked_for("no_picture", "the recording had stopped by that moment"),
+                         [NOW + 5, NOW])
+
+    def test_an_ffmpeg_that_takes_too_long_is_not_waited_for_twice(self):
+        self.assertEqual(self.asked_for("timeout", "cutting the picture took too long"), [NOW + 5])
 
     def test_one_request_is_written_once_the_recorder_runs(self):
         self.clock.after(10, self.serve)
