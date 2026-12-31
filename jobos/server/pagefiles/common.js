@@ -386,6 +386,30 @@ export function copier(button, source, denied, aloud) {
   });
 }
 
+/* Write a sentence into a block, and under it the command that it leads to, with a button that
+   copies it. What stands there already is left alone. */
+export function commanded(block, what, aloud) {
+  const words = what ? what.says + " " + what.does : "";
+  if (block.dataset.words === words) {
+    return;
+  }
+  block.dataset.words = words;
+  empty(block);
+  if (!what) {
+    return;
+  }
+  block.appendChild(make("p", "", what.says));
+  if (what.does) {
+    const command = make("code", "", what.does);
+    const button = make("button", "quiet", "Copy the command");
+    const denied = make("p", "trouble");
+    button.type = "button";
+    denied.setAttribute("role", "alert");
+    copier(button, command, denied, aloud);
+    block.append(joined(make("p", "command"), [command, button]), denied);
+  }
+}
+
 /* What went wrong with a request */
 
 /* A request that got no answer or was refused: the word for it, what the server said of it in

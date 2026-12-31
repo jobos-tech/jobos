@@ -118,6 +118,25 @@
   margin-top: 1rem;
 }
 
+/* Under two empty lists: a sentence and beside it a button, or below it a command. */
+#view-search .further {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  max-width: 46rem;
+  margin-top: 1.75rem;
+}
+
+#view-search .further > div {
+  flex: 1 1 100%;
+}
+
+#view-search .further:empty,
+#view-search .further > div:empty {
+  display: none;
+}
+
 /* A place is one link, from its picture to the last of its lines. */
 
 #view-search .places {

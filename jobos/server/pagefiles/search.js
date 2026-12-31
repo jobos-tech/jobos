@@ -23,7 +23,8 @@
    one only when its place is in sight, and for one after the other. */
 
 import {
-  Trouble, byId, copier, drawn, empty, joined, line, lines, make, put, quoted, sentence
+  Trouble, byId, commanded, copier, drawn, empty, joined, line, lines, make, pressed, put, quoted,
+  sentence
 } from "./common.js";
 import { dayOf, exact, fromTo, moved, offset, startOf, turns } from "./clock.js";
 
@@ -32,6 +33,8 @@ const HINT = "All of the words have to have stood on one screen at the same time
   "whatever its case.";
 
 const THEN = "What stood on the screens then";
+
+const ANSWERS = "Search finds words, not answers.";
 
 /* The two lists. Each has its head, the words of the sentence on the number of its places, for none
    and for some, and what asks for them. `place` makes a place, and `far` the sentences on what was
@@ -102,7 +105,7 @@ let asked = null;
 export function init(given) {
   page = given;
   page.minute(heard);
-  page.keys(pressed);
+  page.keys(keyed);
   sight = new IntersectionObserver(sighted);
 }
 
@@ -119,6 +122,9 @@ export function show(words) {
   if (!parts) {
     made();
   }
+  if (comes) {
+    parts.further.of = null;    /* an agent can have come or gone, or no answer has come */
+  }
   if (JSON.stringify(other) !== JSON.stringify(stretch) || chosen !== app) {
     stretch = other;
     app = chosen;
@@ -134,7 +140,8 @@ export function show(words) {
   } else if (!parts.lists.some(function (list) { return list.found.length; })) {
     page.focus(parts.field);
   }
-  return Promise.all([text].concat(answers || parts.lists.map(resumed).concat(pictures())));
+  return Promise.all([text].concat(answers ||
+    parts.lists.map(resumed).concat(pictures(), leads())));
 }
 
 export function leave(over) {
@@ -166,7 +173,7 @@ function heard(found) {
 
 /* The key that leads to this view gives its field the keyboard's place, with what stands there
    chosen, so that it is typed over. */
-function pressed(event) {
+function keyed(event) {
   if (event.key === "/") {
     event.preventDefault();
     page.focus(parts.field);
@@ -201,11 +208,13 @@ function made() {
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
   parts = { field: field, when: chooser(), applications: applicationsOf(), digest: digestOf(),
-            lists: [SCREENS, MEETINGS].map(listOf) };
+            lists: [SCREENS, MEETINGS].map(listOf),
+            further: { block: make("div", "further"), of: null } };
+  parts.further.block.setAttribute("role", "status");
   narrower.append(parts.when.block, parts.applications.block);
   both.append(...parts.lists.map(function (list) { return list.block; }));
   byId("view-search").append(joined(row, [label, field, button]), hint, narrower,
-    parts.digest.block, both);
+    parts.digest.block, both, parts.further.block);
 }
 
 /* When: everything, one day, or the stretch that the address named. What is chosen is searched at
@@ -537,6 +546,7 @@ function asks() {
   opened = null;
   unpictured();
   parts.lists.forEach(fresh);
+  empty(parts.further.block);
   return question ? Promise.all(parts.lists.map(function (list) {
     return look(list, "newest");
   })) : null;
@@ -552,9 +562,7 @@ async function look(list, which) {
   }
   const turn = ++list.turn;
   const older = which === "older";
-  const asked = Object.assign({
-    words: question.map(function (word) { return word.typed; }).join(" ")
-  }, bounds(), inOne());
+  const asked = Object.assign({ words: sought() }, bounds(), inOne());
   if (older) {
     asked.next = list.next;
   }
@@ -584,9 +592,7 @@ async function look(list, which) {
   list.far = answer.missing || list.far;
   list.noted = answer.reading ? answer.reading.computers : [];
   added(list, answer.places);
-  if (!older && list.kind.measure) {
-    await measured(list, turn);
-  }
+  await (!older && list.kind.measure ? measured(list, turn) : leads());
 }
 
 /* What a list was asked for when the view was left. */
@@ -609,6 +615,7 @@ async function measured(list, turn) {
     list.waits = null;
     list.far = far;
     told(list);
+    await leads();
   }
 }
 
@@ -617,6 +624,70 @@ function content(answer) {
   return answer.json().catch(function () {
     throw new Trouble("unreachable");
   });
+}
+
+/* Who can answer */
+
+/* The words that are looked for, as one text. */
+function sought() {
+  return question.map(function (word) { return word.typed; }).join(" ");
+}
+
+/* Whether they read like a question. Chinese and Japanese put no blanks between words, so there
+   the mark at the end alone tells. */
+function isQuestion() {
+  return question.length > 2 || /[?？؟]$/.test(sought());
+}
+
+/* Whether both lists have their answers, and no place but those that show this page. The words
+   stand in its field, so whoever asks the same again finds himself asking. */
+function inVain() {
+  return parts.lists.every(function (list) {
+    return !list.waits && !list.trouble.textContent &&
+      list.found.every(function (one) { return one.place.own; });
+  });
+}
+
+/* Where a question was looked for in vain, the line under the lists leads on: to the agent that has
+   the job, or else to what was done on a day. The server is asked for the agent only then, and once
+   for each question. */
+async function leads() {
+  const line = parts.further;
+  if (!question || line.of === question || !isQuestion() || !inVain()) {
+    return;
+  }
+  const mine = line.of = question;
+  let hindered = {};
+  if (page.changes()) {
+    try {
+      hindered = (await content(await page.ask("questions", { job: page.job().slug }))).hindered;
+    } catch (found) {
+      /* The day is there all the same. */
+    }
+  }
+  if (mine === question) {
+    line.block.replaceChildren(...(hindered ? toTheDay(hindered) : toTheAgent()));
+  }
+}
+
+/* The agent is not asked from here, because that takes from the person's plan. */
+function toTheAgent() {
+  return [make("p", "", ANSWERS), pressed("Ask your agent", function () {
+    page.open("ask", wordsOf(), sought());
+  })];
+}
+
+/* The view of the work, on the day that is searched where one is, and why no agent can be asked,
+   where the server says that, with the command that changes it. */
+function toTheDay(hindered) {
+  const says = make("p", "", ANSWERS + " What was done on a day stands in ");
+  const work = make("a", "", "Work");
+  const agent = make("div");
+  work.href = page.link("work",
+    Object.assign(wordsOf(), stretch ? { date: dayOf(stretch.since) } : {}));
+  says.append(work, ".");
+  commanded(agent, hindered.says ? hindered : null, page.aloud);
+  return [says, agent];
 }
 
 /* The places */

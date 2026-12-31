@@ -32,12 +32,12 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # line has room in advance.
 SIZES = {
     "clock.js": 17_000,
-    "common.js": 16_000,
+    "common.js": 17_000,
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 12_000,
     "page.css": 35_000,
-    "page.js": 46_000,
+    "page.js": 47_000,
     "settings.js": 18_000,
     "tasks.js": 91_000,
     "timeline.js": 61_000,
@@ -47,8 +47,8 @@ SIZES = {
     "reads.js": 13_000,
     "computers.js": 10_000,
     "computers.css": 1_000,
-    "search.css": 5_000,
-    "search.js": 39_000,
+    "search.css": 6_000,
+    "search.js": 42_000,
     "usage.css": 6_000,
     "usage.js": 30_000,
     "variables.css": 3_000,
@@ -61,7 +61,7 @@ SIZES = {
     "telegram.css": 2_000,
     "telegram.js": 19_000,
     "answer.js": 5_000,
-    "ask.css": 2_000,
+    "ask.css": 3_000,
     "ask.js": 12_000,
     "autopilot.css": 3_000,
     "autopilot.js": 20_000,
@@ -399,9 +399,9 @@ class Files(unittest.TestCase):
         self.assertIn("    const text = one.field.value;\n", read("tasks.js"))
         self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
-                         ["button, command, denied, page.aloud",
+                         ["button, code, denied, page.aloud",
+                          "button, source, denied, aloud", "button, command, denied, aloud",
                           "button, code, denied, page.aloud",
-                          "button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, parts.text, parts.denied, page.aloud",
                           "button, digest.text, denied, page.aloud",
                           "button, command, denied, page.aloud",
@@ -418,11 +418,11 @@ class Files(unittest.TestCase):
         # computer they have the identifier of its pairing, which the server made, and nothing that
         # it said of itself. The first five of that view stand in sentences and have no button. The
         # last ones are the hours of several days, as a table and as lines for a report. The first
-        # one is a command of the server's under a question to the agent: it has the job, the name
-        # of the agent, and the identifier that Hermes gave the chat, and no word of an answer. The
-        # second one is a command that changes the autopilot of the job, which the server made, or
-        # the one that lists its log. The one before the last connects a bot to the job, on a page
-        # that only reads.
+        # one is a command that changes the autopilot of the job, which the server made, or the one
+        # that lists its log. The third one is a command of the server's under a question to the
+        # agent, or under a search for one: it has the job, the name of the agent, and the
+        # identifier that Hermes gave the chat, and no word of an answer. The one before the last
+        # connects a bot to the job, on a page that only reads.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[5:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',

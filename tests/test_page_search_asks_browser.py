@@ -1,0 +1,445 @@
+"""A question that is typed into the page's search, in a headless Chrome: what stands under the two
+lists where nothing was found, how the words get into the field of the view Ask, and what becomes
+of those that stood there.
+
+The page is driven as in `tests/test_page_search_browser.py`, and the agent is held as in
+`tests/test_page_ask_browser.py`.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from jobos import accounts, files, paths
+from jobos.server import asking
+from jobos.server.front import Stretch
+from tests.clock_case import NOBODYS_ZONE
+from tests.test_page2_bars import DAY
+from tests.test_page_ask_browser import Played
+from tests.test_page_browser import chrome
+from tests.test_page_search_browser import Searched, met
+from tests.test_page_settings_browser import HOUR
+
+QUESTION = "what did I do yesterday"
+MARKED = "is <b>\"this\"</b> & 'that' <img src=x onerror=alert(1)> here?"
+HEBREW = "מה עשיתי אתמול?"
+
+ANSWERS = "Search finds words, not answers."
+THE_DAY = f"{ANSWERS} What was done on a day stands in Work."
+AGENT = {"says": [ANSWERS], "buttons": ["Ask your agent"], "commands": [], "links": []}
+WORK = {"says": [THE_DAY], "buttons": [], "commands": [],
+        "links": [["Work", "#job=acme&view=work"]]}
+
+
+class Leads(Searched):
+    """A computer whose recordings are all read, with one line on its screens and one in a call."""
+
+    HAS = ("acme",)     # the jobs that a Hermes agent has
+
+    BEGIN = Searched.BEGIN + """
+    const room = byId("view-ask");
+    const QUESTION = /*QUESTION*/;
+    function texts(holder, selector) {
+      return Array.from(holder.querySelectorAll(selector)).map(function (one) {
+        return one.textContent;
+      });
+    }
+    /* What stands under the two lists, or null. */
+    function line() {
+      const block = one(".further");
+      return block && block.getClientRects().length ? {
+        says: texts(block, "p:not(.command):not(.trouble)"), buttons: texts(block, "button"),
+        commands: texts(block, "code"),
+        links: Array.from(block.querySelectorAll("a")).map(function (link) {
+          return [link.textContent, link.getAttribute("href")];
+        })
+      } : null;
+    }
+    /* Search for a text: what stands there then, and what the page asked the server for. */
+    async function tried(text) {
+      asked.splice(0);
+      const found = await asks(text);
+      return { line: line(), counts: [found.count, found.said.count],
+               asked: asked.map(function (one) { return one[0]; }) };
+    }
+    /* What stands in the view Ask. */
+    function asking() {
+      const place = document.activeElement;
+      return { text: byId("asked-about").value, stood: texts(room, ".stood p"),
+               asked: texts(room, ".asked h2"), place: place.id || place.textContent };
+    }
+    /* A button takes no press within half a second after another one. */
+    async function press(holder, label) {
+      await sleep(600);
+      await after(function () {
+        Array.from(holder.querySelectorAll("button")).filter(function (one) {
+          return one.textContent === label;
+        })[0].click();
+      });
+      return asking();
+    }
+    function toTheAgent() {
+      return press(byId("view-search"), "Ask your agent");
+    }
+    /* Have the answers to a request wait, by the last word of its address, until the function that
+       this gives is called. */
+    function held(name) {
+      let release;
+      late[name] = new Promise(function (resolve) { release = resolve; });
+      return function () {
+        late[name] = null;
+        release();
+        return rested();
+      };
+    }
+    """
+
+    @classmethod
+    def words(cls):
+        for minute in range(0, 60, 5):
+            cls.read("laptop", f"08:{minute:02}", (0, ["Notes", "a budget stands here"]))
+
+    @classmethod
+    def said(cls):
+        return [met(cls.who["laptop"], (DAY + 8 * HOUR, "them", "we talk of the pilot"))]
+
+    @classmethod
+    def load(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(files.patiently, tmp.cleanup)
+        dirs = paths._under(Path(tmp.name))
+        paths.prepare(dirs)
+        files.write_json(dirs.config / "agents.json",
+                         [{"home": tmp.name, "profile": None, "job": job} for job in cls.HAS])
+        cls.instead(accounts, "hermes_command", lambda: ["hermes"])
+        cls.service.asking = Played(cls.store, dirs)
+        cls.addClassCleanup(cls.service.asking.end)
+        super().load()
+
+    @classmethod
+    def given(cls):
+        return {"QUESTION": QUESTION, "MARKED": MARKED, "HEBREW": HEBREW}
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ToTheAgent(Leads):
+    """An agent has the job."""
+
+    TEXTS = {
+        "a word": "nowhere", "two words": "not anywhere", "three words": "not anywhere either",
+        "a mark": "nowhere?", "a mark alone": "not anywhere ?", "Chinese": "昨天我做了什么？",
+        "Arabic": "أين؟", "on the screens": "a budget here", "in a call": "talk of the pilot"}
+
+    STEPS = """
+    seen.first = line();
+    seen.tried = {};
+    for (const [name, text] of Object.entries(/*TEXTS*/)) {
+      seen.tried[name] = await tried(text);
+    }
+    seen.emptied = (await tried("")).line;
+
+    await chosen("Ask");
+    byId("asked-about").value = "  ";
+    await chosen("Search");
+    await tried(QUESTION);
+    const entries = history.length;
+    sent.splice(0);
+    seen.opens = await toTheAgent();
+    seen.sent = sent.length;
+    seen.entries = history.length - entries;
+    seen.address = location.hash;
+    seen.keeps = JSON.stringify([location.href, history.state, document.title,
+      Object.assign({}, sessionStorage), Object.assign({}, localStorage)]);
+    asked.splice(0);
+    await after(function () { history.back(); });
+    seen.back = { line: line(), field: field().value,
+                  asked: asked.filter(function (one) { return one[0] === "questions"; }).length };
+
+    await chosen("Ask");
+    seen.stays = asking();
+    byId("asked-about").value = "half a question";
+    await chosen("Search");
+    await tried(/*MARKED*/);
+    seen.marked = await toTheAgent();
+    seen.returned = await press(room, "Put it back");
+    await chosen("Search");
+    await tried(/*HEBREW*/);
+    seen.hebrew = await toTheAgent();
+    await chosen("Search");
+    seen.again = await toTheAgent();
+    seen.markup = document.querySelectorAll("main b, #view-ask img, .further img").length;
+    seen.unsent = sent.length;
+    byId("asked-about").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Enter", bubbles: true, cancelable: true }));
+    await sleep(1600);
+    seen.pressed = Object.assign({ sent: sent }, asking());
+    await job("globex");
+    await chosen("Ask");
+    seen.other = asking();
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "TEXTS": cls.TEXTS}
+
+    def test_the_line_comes_where_nothing_was_found_and_the_words_read_like_a_question(self):
+        self.assertIsNone(self.seen["first"])
+        for name in ("three words", "a mark", "a mark alone", "Chinese", "Arabic"):
+            with self.subTest(text=self.TEXTS[name]):
+                self.assertEqual(self.seen["tried"][name]["line"], AGENT)
+
+    def test_nothing_changes_for_other_words_and_where_a_place_was_found(self):
+        for name in ("a word", "two words", "on the screens", "in a call"):
+            with self.subTest(text=self.TEXTS[name]):
+                self.assertIsNone(self.seen["tried"][name]["line"])
+                self.assertNotIn("questions", self.seen["tried"][name]["asked"])
+        self.assertIsNone(self.seen["emptied"], "the line goes with the question")
+        self.assertEqual([count.partition(" ")[0] for name in ("on the screens", "in a call")
+                          for count in self.seen["tried"][name]["counts"]],
+                         ["“a”,", "No", "No", "“talk”,"], "one list has a place, the other none")
+
+    def test_the_server_is_asked_for_the_agent_last_and_once(self):
+        asked = self.seen["tried"]["three words"]["asked"]
+        self.assertEqual((sorted(asked[:3]), asked[3:]), (["said", "search", "text"], ["questions"]))
+
+    def test_the_button_brings_the_words_into_the_field_and_sends_nothing(self):
+        opens = self.seen["opens"]
+        self.assertEqual(opens, {"text": QUESTION, "stood": [], "asked": [],
+                                 "place": "asked-about"}, "blanks alone are no text to keep")
+        self.assertEqual((self.seen["sent"], self.seen["unsent"]), (0, 0))
+
+    def test_the_words_are_in_no_address_and_in_nothing_that_the_browser_keeps(self):
+        self.assertEqual((self.seen["address"], self.seen["entries"]), ("#job=acme&view=ask", 1))
+        self.assertIn("jobos-page-key", self.seen["keeps"])
+        self.assertNotIn("yesterday", self.seen["keeps"])
+
+    def test_the_way_back_leads_to_the_words_and_their_line(self):
+        self.assertEqual(self.seen["back"], {"line": AGENT, "field": QUESTION, "asked": 1})
+        self.assertEqual(self.seen["stays"], {"text": QUESTION, "stood": [], "asked": [],
+                                              "place": "title"}, "nothing is handed over twice")
+
+    def test_what_stood_in_the_field_makes_way_and_can_be_put_back(self):
+        marked = self.seen["marked"]
+        self.assertEqual((marked["text"], marked["stood"]),
+                         (MARKED, ["In the field stood “half a question”."]))
+        returned = self.seen["returned"]
+        self.assertEqual((returned["text"], returned["stood"], returned["place"]),
+                         ("half a question", [f"In the field stood “{MARKED}”."], "asked-about"))
+
+    def test_words_that_stand_there_already_push_nothing_out(self):
+        self.assertEqual(self.seen["again"], self.seen["hebrew"])
+        self.assertEqual((self.seen["again"]["text"], self.seen["again"]["stood"]),
+                         (HEBREW, ["In the field stood “half a question”."]))
+
+    def test_words_are_text_wherever_they_stand(self):
+        self.assertEqual(self.seen["markup"], 0)
+
+    def test_the_person_asks_it_and_the_other_text_stays_to_be_put_back(self):
+        pressed = self.seen["pressed"]
+        self.assertEqual((pressed["sent"], pressed["text"], pressed["asked"], pressed["stood"]),
+                         ([{"question": HEBREW}], "", [HEBREW],
+                          ["In the field stood “half a question”."]))
+
+    def test_nothing_of_it_stays_with_another_job(self):
+        other = self.seen["other"]
+        self.assertEqual((other["text"], other["stood"]), ("", []))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OnItsWay(Leads):
+    """The view Ask was left before the server had answered to a question."""
+
+    STEPS = """
+    await chosen("Ask");
+    const answer = held("questions");
+    byId("asked-about").value = "Who called?";
+    byId("asked-about").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Enter", bubbles: true, cancelable: true }));
+    await chosen("Search");
+    await answer();
+    await tried(QUESTION);
+    seen.opens = await toTheAgent();
+    """
+
+    def test_a_question_that_the_server_has_is_not_offered_to_be_put_back(self):
+        self.assertEqual(self.seen["opens"], {"text": QUESTION, "stood": [],
+                                              "asked": ["Who called?"], "place": "asked-about"})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ToTheDay(Leads):
+    """No agent has the job."""
+
+    HAS = ()
+    SET = {"zone": NOBODYS_ZONE}
+
+    STEPS = """
+    seen.line = (await tried(QUESTION)).line;
+    await onDay("2026-03-13");
+    seen.day = line();
+    await after(function () { one(".further a").click(); });
+    seen.work = [sight().current[0], words().date];
+    await after(function () { history.back(); });
+    seen.back = [field().value, words().since === undefined, line().links];
+    instead.questions = [200, JSON.stringify({ questions: [], chats: false, forget: "",
+      hindered: { says: "Another one has this job. Ask <b>there</b>.", does: "" } })];
+    seen.another = (await tried(QUESTION)).line;
+    """
+
+    def test_the_line_names_the_work_and_how_an_agent_gets_the_job(self):
+        self.assertEqual(self.seen["line"], {
+            **WORK, "says": [THE_DAY, asking.SAYS["no_agent"][0]],
+            "buttons": ["Copy the command"], "commands": ["jobos hermes install acme"]})
+
+    def test_the_link_leads_to_the_day_that_is_searched_and_back_to_the_search(self):
+        [[label, address]] = self.seen["day"]["links"]
+        self.assertEqual(label, "Work")
+        self.assertTrue(address.startswith("#job=acme&view=work&date=2026-03-13&since="), address)
+        self.assertEqual(self.seen["work"], ["Work", "2026-03-13"])
+        self.assertEqual(self.seen["back"], [QUESTION, False, self.seen["day"]["links"]])
+
+    def test_an_agent_that_cannot_be_asked_from_here_is_named_in_the_servers_words(self):
+        self.assertEqual(self.seen["another"]["says"],
+                         [THE_DAY, "Another one has this job. Ask <b>there</b>."])
+        self.assertEqual((self.seen["another"]["buttons"], self.seen["another"]["commands"]),
+                         ([], []))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OnlyReads(Leads):
+    """A sign-in that only reads, for a job that an agent has."""
+
+    READ_ONLY = True
+
+    STEPS = """
+    seen.tried = await tried(QUESTION);
+    """
+
+    def test_the_line_names_the_work_alone_and_nobody_is_asked_for(self):
+        self.assertEqual(self.seen["tried"]["line"], WORK)
+        self.assertNotIn("questions", self.seen["tried"]["asked"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Late(Leads):
+    """Answers that are late, or that do not come."""
+
+    STEPS = """
+    seen.late = {};
+    for (const name of ["search", "said", "text", "questions"]) {
+      const comes = held(name);
+      const before = (await tried(QUESTION)).line;
+      await comes();
+      seen.late[name] = [before, line()];
+    }
+    let comes = held("questions");
+    await tried(QUESTION);
+    await tried("a budget here");
+    await comes();
+    seen.overtaken = line();
+    comes = held("questions");
+    await tried(QUESTION);
+    await chosen("Timeline");
+    await comes();
+    await chosen("Search");
+    seen.back = line();
+    instead.said = null;
+    seen.failed = await tried(QUESTION);
+    delete instead.said;
+    instead.questions = null;
+    seen.unknown = (await tried(QUESTION)).line;
+    """
+
+    def test_the_line_waits_for_every_answer(self):
+        for name, stood in self.seen["late"].items():
+            with self.subTest(request=name):
+                self.assertEqual(stood, [None, AGENT])
+
+    def test_an_answer_that_another_question_has_overtaken_writes_nothing(self):
+        self.assertIsNone(self.seen["overtaken"])
+
+    def test_what_was_waited_for_is_asked_for_again_when_the_view_is_chosen_again(self):
+        self.assertEqual(self.seen["back"], AGENT)
+
+    def test_where_a_list_fails_nobody_knows_whether_there_is_a_place(self):
+        self.assertIsNone(self.seen["failed"]["line"])
+        self.assertNotIn("questions", self.seen["failed"]["asked"])
+
+    def test_where_nobody_knows_of_the_agent_the_line_names_the_work(self):
+        self.assertEqual(self.seen["unknown"], WORK)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Itself(Leads):
+    """The question was typed into this page before, and the screen was recorded then."""
+
+    STEPS = """
+    seen.itself = await tried(QUESTION);
+    seen.elsewhere = await tried("who wrote the plan");
+    """
+
+    @classmethod
+    def words(cls):
+        super().words()
+        at = DAY + 9 * HOUR
+        cls.recorded("laptop", "09:00", "09:05")
+        cls.read("laptop", "09:00", (0, ["Search", QUESTION, "who wrote the plan"]),
+                 (120, ["Mail", "who wrote the plan"]))
+        cls.store.front.take(cls.who["laptop"], [Stretch(at, at + 300, [
+            (at, "firefox", "Firefox", "JobOS: Acme Ltd, Search"), (at + 120, "mail", "Mail", "")])])
+
+    def test_a_place_that_is_this_page_is_no_answer(self):
+        self.assertEqual(self.seen["itself"]["counts"][0].rpartition("”")[2],
+                         " stood on the screen together once.")
+        self.assertEqual(self.seen["itself"]["line"], AGENT)
+
+    def test_a_place_beside_it_is_one(self):
+        self.assertIsNone(self.seen["elsewhere"]["line"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Telephone(Leads):
+    """A window as wide as a telephone, and words without a place at which a line can break."""
+
+    STEPS = """
+    document.documentElement.style.width = "390px";
+    function wide(holder) {
+      return Array.from(holder.querySelectorAll("*")).filter(function (one) {
+        return one.getBoundingClientRect().right > 390;
+      }).map(function (one) { return one.localName + "." + one.className; });
+    }
+    const long = "w".repeat(300) + "?";
+    await tried(long);
+    const button = one(".further button");
+    button.focus();
+    seen.button = [document.activeElement === button, button.getBoundingClientRect().height,
+      Boolean(field().compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)];
+    seen.search = wide(one(".further"));
+    await toTheAgent();
+    await chosen("Search");
+    await tried(QUESTION);
+    await toTheAgent();
+    seen.stood = texts(room, ".stood p").length;
+    seen.ask = wide(room);
+    instead.questions = [200, JSON.stringify({ questions: [], chats: false, forget: "",
+      hindered: { says: "It has no agent:", does: "jobos hermes install " + "x".repeat(300) } })];
+    await chosen("Search");
+    await tried(QUESTION);
+    seen.command = [texts(one(".further"), "code").length, wide(one(".further"))];
+    """
+
+    def test_nothing_is_wider_than_the_window(self):
+        self.assertEqual((self.seen["search"], self.seen["ask"], self.seen["command"]),
+                         ([], [], [1, []]))
+        self.assertEqual(self.seen["stood"], 1)
+
+    def test_the_keyboard_and_a_finger_reach_the_button(self):
+        reached, height, behind = self.seen["button"]
+        self.assertTrue(reached and behind)
+        self.assertGreaterEqual(height, 40)
+
+
+if __name__ == "__main__":
+    unittest.main()

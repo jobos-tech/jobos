@@ -30,7 +30,8 @@ import { chosen, whose } from "./clock.js";
    init(page)    once, before the first `show`: keep `page`, find the elements of its own section
                  and register every listener on them
    show(words)   the view comes into sight, or its words in the address have changed. `words` has
-                 a text for each of its words, or null
+                 a text for each of its words, or null. As `handed` it has what another view hands
+                 this one (`open`) and no address may have, and else null
    leave(over)   another view is chosen. With `over` the job or the sign-in has ended as well:
                  empty the section and forget everything. The one exception is what the person
                  typed into a reply, which stands nowhere else: the view of the tasks keeps it for
@@ -666,6 +667,13 @@ function given(view) {
       return other ? written(job || state.job, other, words || {}) : null;
     },
 
+    /* Go to another view, as a press on its link does, and hand it a text that may stand in no
+       address. The `show` that this leads to has it as `handed`, and nothing keeps it. */
+    open: function (name, words, handed) {
+      location.hash = written(state.job, viewOf(name), words);
+      follow(handed);
+    },
+
     /* The address of a file of a download, for the `href` of a link. It is good once, as the pass
        is that stands in it. */
     file: function (pass) {
@@ -760,11 +768,12 @@ function counted(ready, pilot) {
 }
 
 /* Show what the address asks for: after the sign-in, and whenever the person changes the address
-   by hand, opens a link in this tab, or goes back. */
-function follow() {
+   by hand, opens a link in this tab, or goes back. `handed` is for the view alone (`open`). */
+function follow(handed) {
   const asked = wanted();
   known = location.hash;
-  show((named(asked.job) || named(state.job) || state.jobs[0]).slug, asked.view, asked.words);
+  show((named(asked.job) || named(state.job) || state.jobs[0]).slug, asked.view, asked.words,
+    handed);
 }
 
 /* A view goes out of sight, and its requests end. */
@@ -787,8 +796,8 @@ function ended() {
   counted(0, null);
 }
 
-/* Show a job in a view. `words` are those of all views. */
-function show(job, view, words) {
+/* Show a job in a view. `words` are those of all views, and `handed` is for this one. */
+function show(job, view, words, handed) {
   const before = state.view;
   if (job !== state.job) {
     ended();
@@ -828,7 +837,7 @@ function show(job, view, words) {
   if (first) {
     called(view, "init", given(view));
   }
-  const own = {};
+  const own = { handed: handed || null };
   view.words.forEach(function (word) {
     own[word] = words[word] || null;
   });

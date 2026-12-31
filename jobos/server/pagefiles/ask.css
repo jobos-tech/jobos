@@ -23,6 +23,21 @@
   color: var(--muted);
 }
 
+/* What stood in the field before words came from another view. */
+.stood {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  max-width: 46rem;
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.stood .hint {
+  min-width: 0;
+}
+
 .hindered,
 .keeps {
   max-width: 46rem;
@@ -35,6 +50,7 @@
   font-size: 0.9375rem;
 }
 
+.stood:empty,
 .hindered:empty,
 .keeps:empty {
   display: none;

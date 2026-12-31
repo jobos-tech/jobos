@@ -7,7 +7,9 @@
    put into the page is for `answer.js` to say. */
 
 import { blocks } from "./answer.js";
-import { byId, copier, empty, joined, make, pressed, put, quoted, sentence } from "./common.js";
+import {
+  byId, commanded, empty, make, pressed, put, quoted, sentence, worded
+} from "./common.js";
 import { dayOf, minute, timeOfReading, when } from "./clock.js";
 
 /* How many milliseconds after an answer of the server it is asked again while the agent is at a
@@ -43,8 +45,14 @@ let asked = {};
 let question = new AbortController();
 let next = null;
 
-/* The question that is on its way to the server, or null. */
+/* The question that is on its way to the server, and the one that was when the view was left: what
+   the server says next tells whether it has that one. Null where there is none. */
 let sent = null;
+let unsure = null;
+
+/* Whether another view has just handed words over, so that the field is to have the keyboard's
+   place as soon as it takes one. */
+let handed = false;
 
 /* The view, as the entry module calls it */
 
@@ -61,23 +69,29 @@ export function init(given) {
    stands in the field stays, but for a question that was on its way when the view was left: the
    answer to that does not come any more, and the server can have taken it. */
 export async function show(words) {
-  const before = sent;
-  sent = null;
+  if (sent !== null) {
+    unsure = sent;
+    sent = null;
+  }
   if (!parts) {
     made();
+  }
+  if (words.handed) {
+    handed = true;
+    puts(words.handed);
   }
   asked = {};
   empty(parts.list);
   await load();
-  taken(before);
 }
 
 /* What the person typed stays while another view is shown, and with `over` nothing does. */
 export function leave(over) {
   clearTimeout(next);
   question.abort();
+  handed = false;
   if (over) {
-    parts = sent = null;
+    parts = sent = unsure = null;
     asked = {};
     empty(byId("view-ask"));
   }
@@ -150,13 +164,43 @@ async function asks(text) {
   taken(text);
 }
 
-/* The field lets go of a question that the server has. */
+/* The field lets go of a question that the server has, and so does the line under it. */
 function taken(text) {
-  if (text !== null && parts.field.value === text && Object.values(asked).some(function (part) {
+  if (text === null || !Object.values(asked).some(function (part) {
     return part.question === text.trim();
   })) {
+    return;
+  }
+  if (parts.field.value === text) {
     parts.field.value = "";
   }
+  if (parts.before === text) {
+    stood(null);
+  }
+}
+
+/* Put words into the field, where the person asks them or not. Those that they typed there before
+   make way, because these are what they want to ask now. */
+function puts(text) {
+  const before = parts.field.value;
+  parts.field.value = text;
+  if (before.trim() && before !== text) {
+    stood(before);
+  }
+}
+
+/* Say under the field what stood in it, with a button that puts it back. With null nothing stands
+   there any more. */
+function stood(text) {
+  parts.before = text;
+  parts.stood.replaceChildren(...(text === null ? [] : [
+    worded("p", "hint", ["In the field stood “", { quoted: text }, "”."]),
+    pressed("Put it back", function () {
+      stood(null);
+      puts(text);
+      page.focus(parts.field);
+    })
+  ]));
 }
 
 async function stops(number) {
@@ -190,12 +234,19 @@ function told(found) {
     goesOn(asked[one.number], one);
   });
   parts.field.disabled = parts.send.disabled = !free;
-  commanded(parts.hindered, may ? found.hindered : { says: ONLY_READS, does: SIGN_IN });
+  if (handed) {
+    handed = false;
+    page.focus(parts.field);
+  }
+  commanded(parts.hindered, may ? found.hindered : { says: ONLY_READS, does: SIGN_IN },
+    page.aloud);
   parts.first.hidden = !free || held.length > 0;
   if (parts.chats) {
     parts.chats.hidden = !found.chats;
   }
-  commanded(parts.keeps, found.forget ? { says: DELETES, does: found.forget } : null);
+  commanded(parts.keeps, found.forget ? { says: DELETES, does: found.forget } : null, page.aloud);
+  taken(unsure);
+  unsure = null;
   again();
 }
 
@@ -246,7 +297,7 @@ function goesOn(part, one) {
       return page.link("timeline", { at: at });
     }));
   } else {
-    commanded(part.comes, one);
+    commanded(part.comes, one, page.aloud);
   }
   if (had) {
     page.focus(parts.field);
@@ -254,30 +305,6 @@ function goesOn(part, one) {
   /* A question that was over when the view came is not news. */
   if (part.seen) {
     page.aloud(one.state === "answered" ? "Your agent has answered." : one.says);
-  }
-}
-
-/* Write a sentence into a block, and under it the command that it leads to, with a button that
-   copies it. What stands there already is left alone. */
-function commanded(block, what) {
-  const words = what ? what.says + " " + what.does : "";
-  if (block.dataset.words === words) {
-    return;
-  }
-  block.dataset.words = words;
-  empty(block);
-  if (!what) {
-    return;
-  }
-  block.appendChild(make("p", "", what.says));
-  if (what.does) {
-    const command = make("code", "", what.does);
-    const button = make("button", "quiet", "Copy the command");
-    const denied = make("p", "trouble");
-    button.type = "button";
-    denied.setAttribute("role", "alert");
-    copier(button, command, denied, page.aloud);
-    block.append(joined(make("p", "command"), [command, button]), denied);
   }
 }
 
@@ -309,9 +336,11 @@ function made() {
   send.type = "button";
   send.addEventListener("click", function () { asks(field.value); });
   parts = {
-    field: field, send: send, trouble: make("p", "trouble"), hindered: make("div", "hindered"),
-    first: make("div", "first"), chats: null, list: make("ol", "asked"), keeps: make("div", "keeps")
+    field: field, send: send, stood: make("div", "stood"), before: null,
+    trouble: make("p", "trouble"), hindered: make("div", "hindered"), first: make("div", "first"),
+    chats: null, list: make("ol", "asked"), keeps: make("div", "keeps")
   };
+  parts.stood.setAttribute("role", "status");
   parts.trouble.setAttribute("role", "alert");
   /* A page whose sign-in only reads has none of these at all, not even hidden ones. */
   if (page.changes()) {
@@ -322,6 +351,6 @@ function made() {
   }
   parts.first.hidden = true;
   row.append(field, send);
-  byId("view-ask").append(label, row, parts.trouble, parts.hindered, parts.first, who, parts.list,
-    parts.keeps);
+  byId("view-ask").append(label, row, parts.stood, parts.trouble, parts.hindered, parts.first,
+    who, parts.list, parts.keeps);
 }
