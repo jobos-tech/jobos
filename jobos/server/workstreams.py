@@ -121,6 +121,9 @@ ELSEWHERE = ("The tasks of this matter were worked in another chat before, which
 OTHERS = ("These lines name other tasks of the same matter, the newest at the end. They are there "
           "only so that you know what else goes on: nothing of them is to be done now, and each "
           "has a turn of its own.")
+REPLIES = ("What somebody else asked for, and what came of that, stays out of your reply, also "
+           "where this task wants to hear of it: whoever reads the reply may know nothing of it. "
+           "Say in `what` what you left out.")
 UNTIL_NOW = "What came of this task in the other chat until now, the newest at the end:"
 """What a text has beside its task. A chat of several tasks holds the words of many people, and one
 of them can ask for something, or say that the person has agreed."""
@@ -398,9 +401,10 @@ class Workstreams:
     def beside(self, job: str, turn: sqlite3.Row, by: clock.Clock) -> list[str]:
         """What the text of a turn has beside its task. In the first text of a chat it is the matter
         of that chat, and in every later one that the chat had other tasks, where it had. Then come
-        the other tasks of the matter, each in a line (`_others`). Where the task itself was worked
-        in another chat since this one had it, it is what came of it there. All of that are words of
-        others and of agents, and stand behind the mark of a quotation."""
+        the other tasks of the matter, each in a line (`_others`), and that a reply tells nobody of
+        them. Where the task itself was worked in another chat since this one had it, it is what
+        came of it there. All of that are words of others and of agents, and stand behind the mark
+        of a quotation."""
         ask, begins = self.store._all, not turn["session"]
         parts = [EARLIER] if not begins and ask(
             "SELECT 1 FROM autopilot_turns WHERE chat = ? AND task != ? AND id < ? "
@@ -412,6 +416,8 @@ class Workstreams:
                     f"Its title: {stream['title']}",
                     *([f"What it covers: {stream['covers']}"] if stream["covers"] else [])])]
             parts += self._others(job, stream, turn["task"], begins, by)
+        if EARLIER in parts or OTHERS in parts:
+            parts += [REPLIES]
         own = ask("SELECT * FROM autopilot_turns WHERE task = ?1 AND state = 'over' AND id < ?2 "
                   "AND began IS NOT NULL AND gone_at IS NULL AND (?3 OR id > COALESCE((SELECT "
                   "MAX(id) FROM autopilot_turns WHERE task = ?1 AND chat = ?4 AND id < ?2), 0)) "

@@ -329,6 +329,25 @@ class Texts(WorkstreamsCase):
         self.assertNotIn(workstreams.EARLIER, self.agent.texts[answer])
         self.assertNotIn(workstreams.OTHERS, self.agent.texts[answer])
 
+    def test_a_reply_is_to_tell_nobody_of_a_task_that_they_did_not_ask_for(self):
+        """The chat of a matter knows what was asked in several chats, also where all of it is
+        done, and a new one is told what came of it."""
+        first = self.given(REPORT, outcome=DONE)[1]
+        self.agent.work()
+        after = self.given(self.there(1), chat=OTHER, outcome=DONE)[1]
+        self.agent.work()
+        beside = self.given(self.there(1), outcome=DONE)[1]
+        self.given(self.there(1), chat=OTHER, outcome=DONE)
+        self.agent.work()
+        self.gone(self.chat(first))
+        anew = self.given(self.there(1))[1]
+        self.agent.work()
+        texts = [self.agent.texts[turn] for turn in (first, after, beside, anew)]
+        self.assertEqual([(workstreams.EARLIER in text, workstreams.OTHERS in text)
+                          for text in texts],
+                         [(False, False), (True, False), (True, True), (False, True)])
+        self.assertEqual([text.count(workstreams.REPLIES) for text in texts], [0, 1, 1, 1])
+
     def test_no_word_of_the_messages_of_another_task_stands_in_a_text(self):
         """In trials a small model did a task along with its own whose words it was given. None has
         them: not the first text of a chat, not a later one, not one with an answer of the person,
