@@ -299,7 +299,7 @@ class TheJudge(Case):
         for word in (*VAULT, "vault", "bank"):
             self.assertNotIn(word.lower().encode(), written)
         self.assertEqual(self.noted(), [line(0, MAIL), line(3, front_log.LEFT_OUT),
-                                        line(6.5, MAIL)])
+                                        line(6.6, MAIL)])
 
     def test_while_something_is_left_out_no_other_window_has_a_line_either(self):
         """The one of the list is beside the one in front."""

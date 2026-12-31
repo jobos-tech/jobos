@@ -141,6 +141,7 @@ class Waiting(judge_case.Case):
         self.assertFalse(self.it.allows(self.now))
         self.list_private({})
         self.it.read_list()
+        self.it.see()
         self.now += 1
         self.assertEqual(self.asked()[:2], (True, False))
 

@@ -90,9 +90,9 @@ the other. So its settings do, which are named here: the first has it lock at al
 has the saver lock. Both are on until somebody switches them off."""
 
 GONE_SECONDS = 0.5
-"""How long a picture can still show a window after the last look that had it (`front.Judge`). What
-decides it is the program that puts the windows together on the display. Many let a window that has
-gone fade out, and it is on no list by then.
+"""How long a picture can still show a window after the first look that does not have it any more
+(`front.Judge`). What decides it is the program that puts the windows together on the display. Many
+let a window that has gone fade out, and it is on no list by then.
 
 On a virtual computer with four processors and no graphics chip, a window of one color was hidden,
 closed, minimized, sent to another desktop and ended with its program, once at rest and once beside

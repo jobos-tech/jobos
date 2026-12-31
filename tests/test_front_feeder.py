@@ -339,9 +339,9 @@ class Film(unittest.TestCase):
             desk.feed(still=["look"] if changes else None)
             self.assertEqual(len(desk.starts), 4)
             for start, gone in zip(desk.starts[1:], (6.0, 10.5, 17.0)):
-                # The last look that saw the window was at most a tenth of a second before its end.
-                self.assertGreaterEqual(start, gone - 0.1 + 0.5 - 1e-9)
-                self.assertLess(start, gone + 0.5 + 0.11)
+                # The first look that did not see it was at most a tenth of a second behind its end.
+                self.assertGreaterEqual(start, gone + 0.5 - 1e-9)
+                self.assertLess(start, gone + 0.1 + 0.5 + 0.11)
 
     def test_the_film_comes_back_as_soon_as_the_new_program_has_a_picture(self):
         desk = Desk((5.0, 6.0))
@@ -436,11 +436,11 @@ class Film(unittest.TestCase):
     def test_a_program_that_lost_the_screen_meanwhile_is_not_started_twice(self):
         """It ended by itself after the window had gone, and the one that takes its place is young
         enough. The picture in hand is still one of the first."""
-        desk = Desk((5.0, 6.0), ends=(6.05,), until=12.0)
+        desk = Desk((5.0, 6.0), ends=(6.15,), until=12.0)
         desk.feed()
         self.shows_nothing(desk)
         self.assertEqual(len(desk.starts), 2)
-        self.assertAlmostEqual(desk.starts[1], 6.05 + 0.5, places=6)
+        self.assertAlmostEqual(desk.starts[1], 6.15 + 0.5, places=6)
         self.assertGreater(len([one for one in desk.pictures() if one.at > 7.5]), 20)
 
     def test_the_last_picture_of_a_program_that_lost_the_screen_goes_by_that_program(self):

@@ -50,9 +50,9 @@ ANSWER_SECONDS = 1.0
 busy computer can take its time for a picture."""
 
 GONE_SECONDS = 0.5
-"""How long a picture can still show a window after the last look that had it (`front.Judge`). GNOME
-takes a window off its list when it is closed, and lets it fade out for 0.15 seconds after that. A
-window that is minimized stays on the list until the last of it is gone."""
+"""How long a picture can still show a window after the first look that does not have it any more
+(`front.Judge`). GNOME takes a window off its list when it is closed, and lets it fade out for 0.15
+seconds after that. A window that is minimized stays on the list until the last of it is gone."""
 
 NOWHERE = 0, 0, 0, 0
 """The place of a window of which nothing can be seen."""

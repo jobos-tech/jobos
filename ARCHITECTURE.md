@@ -1509,8 +1509,10 @@ Neither Windows nor X11 takes an application out of a picture. So the feeder hol
 back there while something on the person's list can be seen, and writes a plain gray one, for all
 screens where several are recorded. The sound goes on. A judge (`front.Judge`) decides that for each
 picture before it is written, by the rule of the Mac: the look at the windows that is made after its
-arrival finds none that is to be left out, and it was taken long enough after the last look that
-found one. Each system has a number of its own for that, because a window can be drawn for a while
+arrival finds none that is to be left out, and it was taken long enough after the first look that
+found none any more. Nobody knows when the window went between that look and the one before, and
+where the feeder gets no turn on a busy computer more than a second can lie there. So no picture of
+that time is written. Each system has a number of its own, because a window can be drawn for a while
 after it has gone from every list. On Windows it is 1.2 seconds: a slow computer without a graphics
 chip drew one for up to 0.87 seconds. On X11 it is half a second: many desktops let a window fade
 out, and the longest fading that was measured took 0.37 seconds. A raw picture does not say when it
@@ -1651,8 +1653,8 @@ shared from a GStreamer of its own, puts them into one as [several screens](#cap
 Windows are, and leaves encoding to the ffmpeg of the writer. While nothing changes GStreamer goes
 on handing over the last picture with a new time. So after a window that was left out it is started
 anew, as the grabbing programs are, and GNOME draws the screen for the new reader. Half a second is
-long enough after the last look there: a window that is closed goes from the list at once and fades
-for 0.15 seconds, and one that is minimized stays on it until the last of it is gone.
+long enough there after the first look without the window: one that is closed goes from the list at
+once and fades for 0.15 seconds, and one that is minimized stays on it until the last of it is gone.
 
 A desktop on Wayland has a few buffers for all readers of its stream, eight on GNOME, and passes
 over one that a reader still holds. A reader that is killed holds its buffer until nobody reads the

@@ -22,10 +22,10 @@ from jobos.client.recorder import front
 from jobos.client.recorder.windows import GUID, call, function, last_error, release
 
 GONE_SECONDS = 1.2
-"""How long a picture can still show a window after the last look that had it. Windows says at once
-that a window is minimized or closed, and only then shrinks it toward the task bar or fades it out.
-On a slow computer without a graphics chip, pictures showed a minimized window for up to 0.87
-seconds after that look. This is a third more."""
+"""How long a picture can still show a window after the first look that does not have it any more
+(`front.Judge`). Windows says at once that a window is minimized or closed, and only then shrinks it
+toward the task bar or fades it out. On a slow computer without a graphics chip, pictures showed a
+minimized window for up to 0.87 seconds after the last look that had it. This is a third more."""
 
 SHOWS_THROUGH = 0x00080000 | 0x00000020
 """WS_EX_LAYERED and WS_EX_TRANSPARENT: the styles of a window through which the one behind it can

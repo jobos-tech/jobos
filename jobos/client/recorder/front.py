@@ -294,11 +294,16 @@ class Judge:
     """Whether a picture of the screen may be written.
 
     One rule decides it: a picture is written if the look that was made after it had arrived sees
-    no window of the list, and if it was taken at least `gone_seconds` after the last look that did.
-    The first half is for a window that comes. The second is for one that goes: on a busy computer a
-    picture arrives more than a second after it was taken, so when it arrives says nothing about
-    what it shows. A window that was left out for its title and is still there is left out for
-    `TITLE_SECONDS` in all once the words have gone from it (`after_the_words`).
+    no window of the list, and if it was taken at least `gone_seconds` after the first look that did
+    not see it any more. The first half is for a window that comes. The second is for one that goes:
+    on a busy computer a picture arrives more than a second after it was taken, so when it arrives
+    says nothing about what it shows. A window that was left out for its title and is still there is
+    left out for `TITLE_SECONDS` in all once the words have gone from it (`after_the_words`).
+
+    **What the last look had is there until the next one that does not have it.** The window went at
+    some moment between the two, and more than a second can lie there where this process gets no
+    turn. Counted from the last look that had it, `gone_seconds` could be over while it still stood
+    there whole. At rest this costs a tenth of a second of the film each time.
 
     A look is made with each picture and, by a thread of the judge, ten times a second besides. The
     feeder can be waiting for a program or for the encoder while a window comes and goes, and that
@@ -331,10 +336,10 @@ class Judge:
         `allows` is told when a picture was taken. A window that is left out makes the whole
         picture plain, on whichever of the screens it can be seen.
 
-        `gone_seconds` is how long a picture can still show a window after the last look that had
-        it. A system draws a window for a while after it has taken it off its list, as while it
-        fades out. How long differs from system to system, and the film stays plain for that time,
-        so the module that has the look says it.
+        `gone_seconds` is how long a picture can still show a window after the first look that does
+        not have it any more. A system draws a window for a while after it has taken it off its
+        list, as while it fades out. How long differs from system to system, and the film stays
+        plain for that time, so the module that has the look says it.
 
         `idle()` says for how many seconds nobody has touched a key or the mouse in this session,
         and None where the system does not tell it. It is asked with each look, for the log.
@@ -348,11 +353,14 @@ class Judge:
         self.log = front_log.Log(self.directory)
         self.keep_titles = False            # until a list says so
         self.listed: dict | None = None     # None until a list could be read
-        self.seen_at = float("-inf")        # when a look saw a window of the list last
-        self.words_at: dict[str, float] = {}    # when one of an application was so for its title
+        self.seen_at = float("-inf")        # until when a window of the list counts as there
+        self.there = False                  # whether the last look had one, or could not tell
+        self.words_at: dict[str, float] = {}    # until when one of an application, for its title
+        self.worded: set[str] = set()       # the applications of which the last look had such a one
         self.plain = False                  # from then on until a picture may be written again
         self.unsure = False                 # whether that is because nobody could tell the windows
         self.held: dict[int, float] = {}    # the windows for which the pictures wait (`awaited`)
+        self.open: set[int] = set()         # those of them that the last look had
         self.holding = False                # whether there were any when `allows` answered last
         self.names: list[str] = []          # the applications that the last look saw
         self.since: float | None = None     # when that began, None while nothing is left out
@@ -393,7 +401,7 @@ class Judge:
         return allowed
 
     def gone(self) -> bool:
-        """Whether no window of the list has been seen for `gone_seconds`. If a picture is still
+        """Whether no window of the list has been there for `gone_seconds`. If a picture is still
         not allowed then, it is time to start the program that grabs the screen anew."""
         return self.clock() >= self.seen_at + self.gone_seconds
 
@@ -466,11 +474,13 @@ class Judge:
             now, before = self.clock(), (self.names, self.front, self.error)
             self.see_to_the_time(now)
             self.looked_at = now
-            if out or error:
+            there = bool(out or error)
+            if there or self.there:     # also the first look without it: it can have gone just now
                 self.seen_at = now
-            elif after:
+            if after:
                 last = max(self.words_at[one.app.lower()] for one in after)
                 self.seen_at = max(self.seen_at, last + TITLE_SECONDS - self.gone_seconds)
+            self.there = there
             if names or error:
                 self.plain, self.unsure = True, not names
             self.since = None if not names else now if self.since is None else self.since
@@ -497,8 +507,8 @@ class Judge:
 
     def awaited(self, windows: list[Window], listed: dict, now: float) -> dict[int, float]:
         """The windows that a picture can show and of which nobody knows whether they are private
-        ones: the number of each, and when a look last saw it so. `windows` are those of the look
-        that was made at the moment `now`.
+        ones: the number of each, and until when it counts as there, which is the first look that
+        does not have it so. `windows` are those of the look that was made at the moment `now`.
 
         One that says that it is an ordinary one is none of them from that look on. One that has
         gone without a word still is, and so is one that is covered by now, unless it says just
@@ -509,20 +519,24 @@ class Judge:
             ordinary = {one.number for one in windows} - {
                 one.number for one in windows
                 if has_yet_to_say(one, listed) or _is_listed(one, listed)}
-            held = {number: at for number, at in held.items() if number not in ordinary}
-        return held | {one.number: now for place, one in enumerate(windows)
-                       if has_yet_to_say(one, listed)
-                       and _shows(one, windows[:place], self.screens)}
+            held = {number: now if number in self.open else at for number, at in held.items()
+                    if number not in ordinary}
+        self.open = {one.number for place, one in enumerate(windows) if has_yet_to_say(one, listed)
+                     and _shows(one, windows[:place], self.screens)}
+        return held | dict.fromkeys(self.open, now)
 
     def after_the_words(self, windows: list[Window], out: list[Window],
                         listed: dict) -> list[Window]:
         """Those of `windows` that are left out although no words of the list are in their title any
         more, beside those in `out`. It is every one in sight of an application that had one left
-        out for its title in the last `TITLE_SECONDS`, and not that window alone."""
+        out for its title in the last `TITLE_SECONDS`, and not that window alone. These too count
+        from the first look without the words."""
+        before, self.worded = self.worded, {one.app.lower() for one in out
+                                            if caught_by(one, listed)}
         if not listed["titles"]:
             return []
         now = self.clock()
-        self.words_at.update((one.app.lower(), now) for one in out if caught_by(one, listed))
+        self.words_at.update(dict.fromkeys(before | self.worded, now))
         self.words_at = {app: at for app, at in self.words_at.items() if now - at < TITLE_SECONDS}
         return [one for one in left_out(windows, self.screens, {**NOTHING, "apps": self.words_at})
                 if one not in out] if self.words_at else []
@@ -626,6 +640,7 @@ class Judge:
             last = left["seen"]
             if left["left_out"] or left["error"]:
                 last = left["at"] + OLD_SECONDS
+                self.there = wall < last
             # A clock that was set back since makes it a moment that is still to come.
             self.seen_at = now - max(0.0, wall - last)
             if left["left_out"] and not left["error"] and wall - left["at"] < OLD_SECONDS:

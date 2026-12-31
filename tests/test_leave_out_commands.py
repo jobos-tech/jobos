@@ -763,6 +763,7 @@ class ByTitle(Computer):
                                (("remove", "--title", "Example Bank"), True)):
             self.says(*words)
             judge.read_list()
+            judge.see()     # the first look without the window: from there on a picture is allowed
             self.assertIs(judge.allows(judge.clock()), allowed)
             self.assertEqual(judge.told()["left_out"],
                              [] if allowed else ["Firefox (by its title)"])

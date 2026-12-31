@@ -59,6 +59,12 @@ class Case(unittest.TestCase):
     def said(self):
         return json.loads((self.directory / "now.json").read_text(encoding="utf-8"))
 
+    def clears(self, judge):
+        """The windows that are there go, and a minute passes behind the look that finds none."""
+        self.windows = []
+        judge.see()
+        self.now += 60
+
 
 class Rule(Case):
     def test_a_picture_is_written_while_nothing_of_the_list_can_be_seen(self):
@@ -108,8 +114,9 @@ class Rule(Case):
         [[concerns]] = given
         self.assertEqual([concerns(one) for one in self.windows],
                          [True, True, False, True, True, False, True, False])
-        self.now += front.TITLE_SECONDS     # for so long the words count that were in a title
         self.windows = [window("mail.exe", title="Lunch"), window("vault.exe")]
+        judge.see()
+        self.now += front.TITLE_SECONDS     # for so long the words count that were in a title
         judge.see()
         self.assertEqual([concerns(one) for one in self.windows], [False, True])
 
@@ -118,20 +125,53 @@ class Rule(Case):
         judge = self.judge()
         self.windows = [window("vault.exe")]
         judge.allows(self.now)
-        gone_at, self.windows = self.now, []
+        self.windows = []
+        judge.see()
+        gone_at = self.now
         for _ in range(7):
             self.now += 1
             judge.see()
-        for later, allowed in ((-1, False), (0, False), (0.49, False), (0.5, True), (3, True)):
+        for later, allowed in ((-1, False), (0, False), (0.4375, False), (0.5, True), (3, True)):
             self.assertIs(judge.allows(gone_at + later), allowed, later)
 
+    def test_it_is_there_until_the_first_look_that_does_not_have_it(self):
+        """A busy computer can leave this program without a turn for more than a second. Nobody
+        knows when the window went meanwhile, and until then every picture shows it whole."""
+        for gone in (0.5, 1.25):
+            for passes in (0.125, gone + 0.125, front.MISSED_SECONDS - 0.125):
+                with self.subTest(gone=gone, passes=passes):
+                    judge = self.judge(gone_seconds=gone)
+                    self.now, self.windows = self.now + 60, [window("vault.exe")]
+                    self.assertFalse(judge.allows(self.now))
+                    self.now, self.windows = self.now + passes, []
+                    for later in (-passes, -0.0625, 0, gone - 0.0625):
+                        self.assertFalse(judge.allows(self.now + later), later)
+                    self.assertFalse(judge.gone())
+                    self.assertTrue(judge.allows(self.now + gone))
+                    # And from the first one on: no later look that has nothing begins it anew.
+                    self.now += gone
+                    self.assertTrue(judge.allows(self.now))
+                    self.assertTrue(judge.gone())
+
+    def test_a_look_that_fails_in_between_begins_it_anew(self):
+        """It cannot tell whether the window is still there, so the first one after it counts."""
+        judge, self.windows = self.judge(), [window("vault.exe")]
+        judge.see()
+        for passes, there in ((0.75, OSError("no answer")), (0.75, [])):
+            self.now, self.windows = self.now + passes, there
+            self.assertFalse(judge.allows(self.now))
+        self.assertFalse(judge.allows(self.now + 0.4375))
+        self.assertTrue(judge.allows(self.now + 0.5))
+
     def test_each_system_says_for_how_long_its_pictures_can_show_a_window_that_has_gone(self):
-        for seconds in (0.2, 0.5, 1.25):
+        for seconds in (0.25, 0.5, 1.25):
             judge = self.judge(gone_seconds=seconds)
             self.windows = [window("vault.exe")]
             judge.allows(self.now)
-            gone_at, self.windows = self.now, []
-            for later, over in ((seconds - 0.01, False), (seconds, True)):
+            self.windows = []
+            judge.see()
+            gone_at = self.now
+            for later, over in ((seconds - 0.0625, False), (seconds, True)):
                 self.now = gone_at + later
                 self.assertEqual((judge.allows(self.now), judge.gone(), judge.wait()),
                                  (over, over, shared.REPEAT_SECONDS if over else 0.1),
@@ -141,19 +181,17 @@ class Rule(Case):
         with self.assertRaisesRegex(TypeError, "gone_seconds"):
             front.Judge(self.look, [(0, 0, *SCREEN)], self.directory)
 
-    def test_it_has_gone_half_a_second_after_the_last_look_that_saw_it(self):
+    def test_it_has_gone_half_a_second_after_the_first_look_that_did_not_see_it(self):
         judge = self.judge()
         self.assertTrue(judge.gone())
         self.windows = [window("vault.exe")]
         judge.allows(self.now)
-        self.now += 0.4
-        judge.allows(self.now)
         self.windows = []
-        self.now += 0.25        # more than half a second after the first look, not after the last
-        judge.allows(self.now)
-        self.assertFalse(judge.gone())
         self.now += 0.25
-        self.assertTrue(judge.gone())
+        judge.allows(self.now)
+        for passes, gone in ((0.375, False), (0.125, True)):
+            self.now += passes
+            self.assertIs(judge.gone(), gone)
 
     def test_the_feeder_waits_as_ever_and_a_tenth_of_a_second_while_something_is_left_out(self):
         judge = self.judge()
@@ -192,7 +230,7 @@ class Rule(Case):
                 ([window("glass.exe", box=(0, 0, *SCREEN), solid=False),
                   window("vault.exe")], False),                                 # it shows through
                 ([window("vault.exe", box=(640, 0, 300, 300))], True)):         # beside the screen
-            self.now += 60
+            self.clears(judge)
             self.windows = windows
             self.assertIs(judge.allows(self.now), allowed, windows)
 
@@ -202,7 +240,7 @@ class Rule(Case):
             judge = self.judge()
             for app, allowed in (("VAULT.EXE", False), ("vault.exe", False),
                                  ("vault.exe.exe", True), ("my vault.exe", True)):
-                self.now += 60
+                self.clears(judge)
                 self.windows = [window(app)]
                 self.assertIs(judge.allows(self.now), allowed, (listed, app))
 
@@ -211,7 +249,7 @@ class Rule(Case):
         judge = self.judge()
         for title, allowed in (("Accounts - EXAMPLE Bank - Browser", False), ("Bank", True),
                                ("Example\u00a0Bank", False), ("", True)):
-            self.now += 60
+            self.clears(judge)
             self.windows = [window("browser.exe", title=title)]
             self.assertIs(judge.allows(self.now), allowed, title)
 
@@ -236,14 +274,25 @@ class AfterTheWords(Case):
 
     def test_it_stays_left_out_for_two_seconds(self):
         """In all, whatever a system draws of a window that has gone."""
-        for gone in (0.5, 1.2):
+        for gone in (0.5, 1.25):
             judge = self.judge(gone_seconds=gone)
             page = window("browser.exe", title=self.NEXT)
             self.assertFalse(self.after(60, window("browser.exe", title=self.BANK), judge=judge))
-            for seconds in (0.1, 0.7, 0.7, 0.45):
+            for seconds in (0.125, 0.75, 0.75, 0.4375):
                 self.assertFalse(self.after(seconds, page, judge=judge), (gone, seconds))
-            self.assertTrue(self.after(0.05, page, judge=judge), gone)
+            self.assertTrue(self.after(0.0625, page, judge=judge), gone)
             self.assertEqual(judge.told()["left_out"], [])
+
+    def test_the_words_are_there_until_the_first_look_without_them(self):
+        """The old page can be in a picture for as long after the change of the title, whenever that
+        was between two looks."""
+        page = window("browser.exe", title=self.NEXT)
+        for passes in (0.125, 1.875, front.TITLE_SECONDS + 0.5):
+            judge = self.judge()
+            self.assertFalse(self.after(60, window("browser.exe", title=self.BANK), judge=judge))
+            self.assertFalse(self.after(passes, page, judge=judge), passes)
+            self.assertFalse(self.after(1.875, page, judge=judge), passes)
+            self.assertTrue(self.after(0.125, page, judge=judge), passes)
 
     def test_the_words_of_the_next_page_come_before_that_is_over(self):
         judge, bank = self.judge(), window("browser.exe", title=self.BANK)
@@ -263,8 +312,9 @@ class AfterTheWords(Case):
     def test_a_window_that_has_gone_itself_is_waited_for_as_ever(self):
         judge, editor = self.judge(), window("editor.exe", title=self.NEXT)
         self.assertFalse(self.after(60, window("browser.exe", title=self.BANK), judge=judge))
-        self.assertFalse(self.after(0.4, editor, judge=judge))
-        self.assertTrue(self.after(0.1, editor, judge=judge))
+        for seconds in (0.125, 0.4375):
+            self.assertFalse(self.after(seconds, editor, judge=judge))
+        self.assertTrue(self.after(0.0625, editor, judge=judge))
 
     def test_one_that_the_words_do_not_catch_in_sight_leaves_nothing_behind(self):
         """Wholly covered it was in no picture, so the one before it is not left out for it."""
@@ -278,6 +328,7 @@ class AfterTheWords(Case):
         self.assertFalse(self.after(60, window("vault.exe", title="Notes"), judge=judge))
         self.list("other.exe", titles=["example bank"])
         judge.read_list()
+        self.assertFalse(self.after(0, window("vault.exe", title="Notes"), judge=judge))
         self.assertTrue(self.after(0.5, window("vault.exe", title="Notes"), judge=judge))
 
     def test_while_no_words_are_on_the_list_a_look_reads_the_clock_once(self):
@@ -297,6 +348,7 @@ class AfterTheWords(Case):
         self.assertFalse(self.after(60, page, judge=judge))
         self.list("vault.exe")
         judge.read_list()
+        self.assertFalse(self.after(0, page, judge=judge))
         self.assertTrue(self.after(0.5, page, judge=judge))
 
 
@@ -373,7 +425,7 @@ class WithoutAWord(Case):
     def test_what_was_taken_until_half_a_second_after_it_waits_and_is_never_written(self):
         editor = window("editor.exe", ahead=True)
         self.assertEqual(self.after(0, fox(1), editor), self.WAITS)
-        for seconds in (0.125, 0.25):
+        for seconds in (0.125, 0.375):
             self.assertEqual(self.after(seconds, editor), self.WAITS)
             self.assertEqual(self.it.wait(), front.LOOK_SECONDS)
         self.assertEqual(self.after(0.125, editor), self.ANEW)
@@ -383,6 +435,16 @@ class WithoutAWord(Case):
         self.began = self.now       # the program is started anew
         for seconds in (0, 0.125, 1.5):
             self.assertEqual(self.after(seconds, editor), self.WRITTEN)
+
+    def test_it_is_there_until_the_first_look_that_does_not_have_it(self):
+        """Also where that one comes late: the window can have gone right before it."""
+        self.assertEqual(self.after(0, fox(1)), self.WAITS)
+        self.assertEqual(self.after(0.75), self.WAITS)
+        gone_at = self.now
+        self.assertEqual(self.after(0.375), self.WAITS)
+        self.assertEqual(self.after(0.125), self.ANEW)
+        self.assertFalse(self.it.allows(gone_at + 0.4375), "a picture of its fading")
+        self.assertTrue(self.it.allows(gone_at + 0.5))
 
     def test_the_log_waits_until_it_has_gone_and_no_longer(self):
         """Also where another window is in front of it."""
@@ -401,14 +463,14 @@ class WithoutAWord(Case):
                 self.assertEqual(self.after(0, fox(1), fox(2)), self.WAITS)
                 self.assertEqual(self.after(0.125, fox(stays)), self.WAITS)
                 self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.WAITS)
-                self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.WAITS)
+                self.assertEqual(self.after(0.25, fox(stays, ORDINARY)), self.WAITS)
                 self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.ANEW)
 
     def test_one_that_goes_while_another_has_yet_to_say_it(self):
         """The program is started anew for the first one, and the pictures wait for the other."""
         self.after(0, fox(1), fox(2))
         self.after(0.125, fox(2))
-        self.assertEqual(self.after(0.375, fox(2)), (False, True, True))
+        self.assertEqual(self.after(0.5, fox(2)), (False, True, True))
         self.began = self.now
         self.assertEqual(self.after(0.125, fox(2)), self.WAITS)
         self.assertEqual(self.after(0.125, fox(2, ORDINARY)), self.WRITTEN)
@@ -445,7 +507,7 @@ class WithoutAWord(Case):
                 self.it, self.began = self.judge(), self.now
                 self.assertEqual(self.after(0, fox(1)), self.WAITS)
                 self.assertEqual(self.after(0.125, over, fox(1)), self.WAITS)
-                self.assertEqual(self.after(0.25, *then), self.WAITS)
+                self.assertEqual(self.after(0.375, *then), self.WAITS)
                 self.assertEqual(self.after(0.125, *then), self.ANEW)
         self.it, self.began = self.judge(), self.now
         self.after(0, fox(1))
@@ -478,8 +540,8 @@ class CannotTell(Case):
             self.assertFalse(judge.allows(self.now), error)
             self.windows = []
             self.now += 1
-            self.assertFalse(judge.allows(self.now - 0.6))
-            self.assertTrue(judge.allows(self.now))
+            self.assertFalse(judge.allows(self.now + 0.4375))
+            self.assertTrue(judge.allows(self.now + 0.5))
 
     def test_so_does_one_that_gives_something_else(self):
         judge = self.judge()
@@ -523,8 +585,7 @@ class CannotTell(Case):
         for content in ("", "{not json"):
             (self.directory / "list.json").write_text(content, encoding="utf-8")
             judge.read_list()
-            self.now += 60
-            self.windows = []
+            self.clears(judge)
             self.assertTrue(judge.allows(self.now))
             self.windows = [window("vault.exe")]
             self.assertFalse(judge.allows(self.now))
@@ -658,6 +719,15 @@ class TakenOver(Case):
             self.assertFalse(self.allowed(self.now), said)
             self.left(at=time.time() - 3600, seen=time.time() - 3601, **said)
             self.assertTrue(self.allowed(self.now), said)
+
+    def test_it_is_there_until_the_first_look_of_this_feeder(self):
+        """That can come late, and the window can have gone right before it."""
+        for said in ({"left_out": ["Vault"]}, {"error": "Access is denied"}):
+            self.left(seen=time.time(), **said)
+            judge = self.judge()
+            self.now += 0.75
+            self.assertFalse(judge.allows(self.now + 0.4375), said)
+            self.assertTrue(judge.allows(self.now + 0.5), said)
 
     def test_a_clock_that_was_set_back_holds_the_film_for_half_a_second_and_no_longer(self):
         self.left(seen=time.time() + 3600)
