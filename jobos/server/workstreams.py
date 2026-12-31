@@ -409,7 +409,7 @@ class Workstreams:
         parts = [EARLIER] if not begins and ask(
             "SELECT 1 FROM autopilot_turns WHERE chat = ? AND task != ? AND id < ? "
             "AND began IS NOT NULL LIMIT 1", (turn["chat"], turn["task"], turn["id"])) else []
-        parts += self.store.additions.beside(turn)
+        parts += self.store.additions.beside(turn) + self.store.series.beside(turn)
         for stream in ask("SELECT * FROM workstreams WHERE chat = ?", (turn["chat"],)):
             if begins and stream["title"]:
                 parts += [MATTER, autopilot.quotation([

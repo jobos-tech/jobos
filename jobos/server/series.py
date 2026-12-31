@@ -39,6 +39,11 @@ EVERY = {"day": "1234567", "weekday": "12345"}
 WAY = "series"
 """By which way a run was handed over, as its turn has it."""
 
+ONE_RUN = ("The person has this done again and again, and this turn is for one run. JobOS gives "
+           "out the next one by itself: leave nothing over for it.")
+"""What the text of a turn says of a run. An agent that reads "every day" can take the days to come
+for something that it has not finished."""
+
 TABLES = """
 CREATE TABLE IF NOT EXISTS autopilot_series (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -183,6 +188,11 @@ class Series:
         with self.store.transaction() as db:
             for one in self._on(self.store._all(which)):
                 self._file(db, one, self.store.clock())
+
+    def beside(self, turn: sqlite3.Row) -> list[str]:
+        """What the text of a turn says where its task is a run of a series, or nothing."""
+        return [ONE_RUN] if self.store._one(
+            "SELECT 1 FROM autopilot_turns WHERE task = ? AND way = ?", (turn["task"], WAY)) else []
 
     def told(self, job: str) -> list[dict]:
         """The series of a job, the first one at the beginning, also those that were `ended`: the

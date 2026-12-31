@@ -171,6 +171,21 @@ class Runs(SeriesCase):
         self.goes_on()
         self.assertEqual(self.ahead()[1], at + 2 * DAY)
 
+    def test_the_agent_is_told_that_the_next_run_comes_by_itself(self):
+        """In a trial a small model left the runs to come over, as a task of the person. It is told
+        too where an answer goes on with a run, and in no other task of the same chat."""
+        self.add(choice=REPORT)
+        task, at = self.ahead()
+        self.agent.will(task, {"outcome": "needs", "question": "Which sheet?"})
+        self.clock.now = at
+        [run] = self.agent.work()
+        answer = self.autopilot.answer("acme", run.turn, "The second.", "page")
+        _, other = self.given(self.there(1))
+        self.agent.work()
+        self.assertEqual([self.agent.texts[turn].count(series.ONE_RUN)
+                          for turn in (run.turn, answer, other)], [1, 1, 0])
+        self.assertEqual(self.chat(run.turn), self.chat(other))
+
     def test_a_question_about_one_run_does_not_hold_up_the_next(self):
         self.add()
         task, at = self.ahead()
