@@ -131,9 +131,8 @@ something of the time that you chose is left, JobOS says what that is and who go
 also says why a click did not do what its item says.
 
 On a Mac the icon says these words itself: they stand in a bubble under it for some seconds, and the
-menu begins with them when you open it the next time. macOS gets them as a notification too, but
-shows none while the screen is recorded, unless you have allowed that in System Settings. On Windows
-and on Linux they are a notification.
+menu begins with them when you open it the next time. On Windows and on Linux they are a
+notification.
 
 ## Without a mouse
 
@@ -189,10 +188,10 @@ from [a bot in Telegram](telegram.md), if you connect one.
 
 The first three come again after each further hour at the computer for as long as it lasts, and the
 last two once more on each later day. The one about a window comes once for as long as it can be
-seen. Each of the two about the list comes once for each change, also where the computer or JobOS was
-started again since. A computer that is not paired with a server is told nothing. A server that does not answer is
-no reason for a notification either: JobOS goes on recording, and what it records waits on this
-computer.
+seen. Each of the two about the list comes once for each change, also where the computer or JobOS
+was started again since then. A computer that is not paired with a server is told nothing. A server
+that does not answer is no reason for a notification either: JobOS goes on recording, and what it
+records waits on this computer.
 
 On a disk with less than about 2 gigabytes free JobOS records nothing, because your other programs
 need that room. It deletes none of its recordings for it, and goes on by itself once there is
@@ -265,8 +264,8 @@ server's page, under Autopilot ([The autopilot](autopilot.md#what-you-see-of-it)
 On a Mac you have to allow the notifications first ([macOS asks first](#macos-asks-first)). Until
 then nothing is said of a reply or of a question.
 
-The item of the menu and this notification were tried on Debian 13 with Xfce. Nobody has tried them
-yet on a Mac, on Windows or on GNOME.
+The item of the menu and this notification were tried on Debian 13 with Xfce, on Ubuntu 26.04, on
+Windows 11 and on macOS 27.3.
 
 ## Starting at login
 

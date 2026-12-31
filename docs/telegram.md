@@ -292,8 +292,8 @@ It began at 10:15 and took 47 minutes.
 
 A call has begun once a program holds the microphone and the others were heard for twelve seconds. A
 video that plays while a program listens to the microphone looks the same, and a call on a telephone
-beside the computer is not seen. How JobOS knows that a call is over stands in [Meetings and
-transcripts](meetings.md#meetings-and-transcripts).
+beside the computer is not seen. The page on meetings says how JobOS knows [that a call is
+over](meetings.md#while-a-call-goes-on-and-when-it-is-over).
 
 **Somebody said your name.** The bot sends the sentence, with the two before it:
 
