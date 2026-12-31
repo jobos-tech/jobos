@@ -753,7 +753,8 @@ off, the jobs that have not begun are removed, and a look that has begun ends as
 `--deliver` says, which can be a chat that others read too, and `--replies` leaves that as it is.
 Only while you have named no chat for the replies, `on` sends them there as well. Beside `--replies`
 a `--deliver` turns no records of meetings on, and by itself it does. With `on` and no messenger in
-either setting JobOS does what it does with `here`, and the command says so.
+either setting the [bot of the job in Telegram](telegram.md#tasks-and-replies) tells you. Without a
+bot JobOS does what it does with `here`, and the command says so.
 
 **When the agent looks.** It looks at a chat once nobody has written there for a minute, so several
 messages in a row are one look. After five minutes it looks at a chat that goes on without a pause

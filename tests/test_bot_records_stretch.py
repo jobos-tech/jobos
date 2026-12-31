@@ -5,6 +5,7 @@ The recordings are in an archive, and the deletion is the server's own."""
 
 import hashlib
 import io
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from jobos.server.archive import Archive
 from jobos.server.bot import bots, stretch
 from tests.bot_case import ADMIN, KEEPER, NOW, OWNER, READER, BotCase
 from tests.care_records_case import content
+from tests.documents import read
 
 P = 300
 FIRST = int(NOW) - 1400
@@ -210,6 +212,13 @@ class Typed(Case):
             with self.subTest(text=text):
                 self.assertEqual(stretch.typed(text, self.by, int(NOW)),
                                  (self.at(first), self.at(last)))
+
+    def test_the_examples_of_the_guide_and_of_the_bot_can_be_written_so(self):
+        for text in (read("docs/telegram.md"), stretch.WHEN):
+            found = re.findall(r"(?:yesterday |2026-03-13 )?14:05 to (?:14:20|now)", text)
+            self.assertEqual(len(found), 4)
+            for one in found:
+                stretch.typed(one, self.by, int(NOW))
 
     def test_what_is_none_is_asked_again_with_the_reason(self):
         self.opens("From when to when")

@@ -85,8 +85,9 @@ class TheGuide(Case):
                   "of the job's secret variables",
                   "What has gone to a messenger stays there: to delete a recording in JobOS takes "
                   "nothing out of a chat of the messenger.",
-                  "With `on` and no messenger in either setting JobOS does what it does with "
-                  "`here`")
+                  "With `on` and no messenger in either setting the [bot of the job in "
+                  "Telegram](telegram.md#tasks-and-replies) tells you. Without a bot JobOS does "
+                  "what it does with `here`")
 
     def test_the_replies_have_a_place_of_their_own(self):
         read_ = {"replies": "on", "replies_to": "", "deliver": "telegram"}

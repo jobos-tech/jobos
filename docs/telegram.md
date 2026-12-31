@@ -3,8 +3,10 @@
 [All pages of the guide](README.md)
 
 With a bot of your own in Telegram you see on your phone whether your computer records, and the bot
-tells you when nothing is recorded. Others can use it too: a colleague who reads along, or somebody
-who only looks after the computer and is shown nothing of what was recorded.
+tells you when nothing is recorded. You can ask what you did since yesterday, look at the replies
+that your agent has drafted, and take back the last minutes. Others can use it too: a colleague who
+reads along, or somebody who only looks after the computer and is shown nothing of what was
+recorded.
 
 You need Telegram, and a JobOS server that reaches the internet. Each job has a bot of its own.
 JobOS does everything else without one.
@@ -12,9 +14,13 @@ JobOS does everything else without one.
 - [What goes through Telegram](#what-goes-through-telegram)
 - [Connecting a bot](#connecting-a-bot)
 - [The menu](#the-menu)
+- [What was recorded](#what-was-recorded)
+- [Tasks and replies](#tasks-and-replies)
+- [Leaving out a stretch](#leaving-out-a-stretch)
 - [When nothing is recorded](#when-nothing-is-recorded)
 - [Who may use it](#who-may-use-it)
 - [Which messages come](#which-messages-come)
+- [The settings of the job](#the-settings-of-the-job)
 - [When the bot does not answer](#when-the-bot-does-not-answer)
 - [Taking it away](#taking-it-away)
 
@@ -75,6 +81,12 @@ Recording since 08:02
   when it was last heard from, and up to when its pictures and the words on them have arrived. Where
   a Hermes agent belongs to the job, it says when the daily pass comes ([The daily
   pass](agents.md#the-daily-pass)).
+- **Memory** tells what was recorded and what comes next ([What was
+  recorded](#what-was-recorded)).
+- **Tasks** has what waits for you, with the replies that your agent has drafted ([Tasks and
+  replies](#tasks-and-replies)).
+- **Leave out a stretch** deletes what was recorded in it ([Leaving out a
+  stretch](#leaving-out-a-stretch)).
 - **Ping** says whether the server and each computer answer, and nothing else.
 - **People** shows who may use the bot ([Who may use it](#who-may-use-it)).
 - **Settings** has the switches of its messages ([Which messages come](#which-messages-come)).
@@ -83,6 +95,67 @@ Recording since 08:02
 You see the buttons that your role allows, and no other. Every time is that of the job's clock
 ([What you set for a job](job.md#what-you-set-for-a-job)), wherever your phone is. Status says how
 far that clock is from UTC.
+
+## What was recorded
+
+**Memory** has four buttons. Everybody on the bot has them but those who are there for maintenance
+only.
+
+- **Past 24h** is for the call in which everybody says what they did. It ends when you press, and
+  begins 24 hours before, on a Monday on Friday at noon. The agent is told to put under Done only
+  what somebody said or wrote is finished, with who said it and when. What stood on a screen belongs
+  under Worked on, because a screen does not show that something is done. Open has what is left.
+- **Next 24h** has what was promised in the last seven days, what is to be done next, and which
+  questions are open.
+- **Digest** is the record of the newest day that has one, as your agent wrote it ([The daily
+  pass](agents.md#the-daily-pass)). While today has none, it says when that comes.
+- **Ask** takes your next message as a question about the record, also a picture with the question
+  under it. What you write after the answer goes on from there until you open the menu.
+
+The reports and the answers come from the job's Hermes agent ([Giving a Hermes agent the
+recordings](agents.md#giving-a-hermes-agent-the-recordings)), and each takes some of its model. The
+bot says that the agent is at it, and shows what came of it in the same place. **Stop** ends it.
+Nobody checks what the agent writes, so read a report before you tell it to others.
+
+Where a subscriber asks, the agent can look at the record, but it can neither show a task or a
+drafted reply nor store anything. For that, Hermes's gateway has to have been started since JobOS
+put its present tools there. Until then the bot asks nothing for a subscriber, and says what the
+owner has to do.
+
+## Tasks and replies
+
+**Tasks** is for the owner and the admins. It shows what the view Tasks of the page shows, in the
+same order: first what is yours, then what is with your agent, whom you wait for, and what is new.
+Behind the button of a task stands who asked what and when, what the reply rests on, and the reply
+itself.
+
+- **Copy** copies the reply, and you paste it into the chat with your colleague. Telegram lets a
+  button copy 256 characters. A longer reply is copied by a tap on its words.
+- **Edit** takes your next message as the reply. The bot shows it to you once more, and keeps it
+  when you press Keep it.
+- **It is done** and **Dismiss** take the task off the list. Where a reply goes with it, the bot
+  asks first. **Open again** brings the task back, without the reply.
+
+JobOS sends nothing to a colleague. What looks like a password or a key and the values of the job's
+secret variables are left out of the list, of the question and of the reply. A reply that has lost
+something in this way has no Copy, and the page has all of it.
+
+The bot tells the owner and the admins when a reply is ready where you have [switched the replies
+on](agents.md#replies-that-come-by-themselves) and named no messenger for them, and it does not
+where your agent sends them to one or you chose `--replies here`. Settings says so then.
+
+## Leaving out a stretch
+
+**Leave out a stretch** is for the owner and the admins, for a private call or a password on the
+screen. It deletes what was recorded in the last 5, 15 or 60 minutes, or from when to when. You
+write that as `14:05 to 14:20` or `14:05 to now`, and for another day as `yesterday 14:05 to 14:20`
+or `2026-03-13 14:05 to 14:20`, by the clock of the job.
+
+It is the deletion of `jobos server delete` ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+The bot shows what goes and what stays, asks whether to delete it, and asks once more. Nothing
+brings it back. When more would go at your second yes than you were shown, such as a recording that
+has arrived since, nothing is deleted and you are shown anew. What the bot has sent before stays in
+the chats.
 
 ## When nothing is recorded
 
@@ -118,7 +191,7 @@ computer. There you are told, and on any other computer its icon tells whoever i
 |---|---|
 | Owner | One person: whoever said "that is me" when the bot was connected. Sees everything, turns the switches, and says who may use the bot and as what. |
 | Admin | The same, but for other admins: an admin neither makes one nor takes one off. |
-| Subscriber | Sees everything that the bot shows of the record, and changes nothing. |
+| Subscriber | Sees everything that the bot shows of the record and asks the agent about it. Sees no task and no reply, and changes nothing. |
 | Maintenance only | Hears when nothing is recorded, and sees with Ping whether the computers answer. Is shown nothing of what was recorded. |
 
 To let somebody in, have them open the address of the bot and press Start. They get no answer. The
@@ -157,6 +230,13 @@ A message comes once. One that could not be sent waits for the network, and is d
 come too late to be of use: a message about a computer that records nothing after a day. When the
 server ends while it is at something that you have just pressed, the bot says afterward that it does
 not know how far that came, and does not do it again.
+
+## The settings of the job
+
+The button **Settings of the job** under Settings shows what your agent does by itself for this job,
+how often in a day it looks at your work chats, and how you write, each with what it means. The
+owner and the admins change it there, as on the [page](page.md) and with `jobos server job set
+acme`. The time zone, the description of the job and your names are set only in those two places.
 
 ## When the bot does not answer
 

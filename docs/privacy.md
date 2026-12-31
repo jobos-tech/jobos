@@ -892,9 +892,11 @@ Debian 13, both commands were tried before their last changes and not since.
 Nothing, until you connect a bot of your own to a job ([A bot in Telegram](telegram.md)). From then
 on everything that the bot shows and everything that is written to it goes through Telegram, and
 Telegram can read it: the name of the job, the names of its computers and whether they record, who
-is on the bot and as what, and whatever else the bot shows in answer to a button. It goes to the
-people whom the owner and the admins of the bot let in, each by their role, and to nobody else.
-Telegram also learns the network address of your server.
+is on the bot and as what, what your agent answers there about the record, what colleagues asked you
+with the replies that were drafted, and whatever else the bot shows in answer to a button. It goes
+to the people whom the owner and the admins of the bot let in, each by their role, and to nobody
+else. The tasks and the replies go to the owner and the admins alone. Telegram also learns the
+network address of your server.
 
 JobOS sends what somebody asked for by a button, and the kinds of message that are switched on under
 Settings in the bot. A deletion in JobOS takes the words out of the messages that wait to be sent,
