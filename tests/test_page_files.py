@@ -31,7 +31,7 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 17_000,
+    "clock.js": 18_000,
     "common.js": 17_000,
     "downloads.css": 2_000,
     "downloads.js": 19_000,

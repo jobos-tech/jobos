@@ -29,11 +29,13 @@ VIEW = SEES + """
     function row() {
       return texts(all("#views a"));
     }
+    /* Go there. What the list of tasks said for a screen reader before is not of this view. */
     async function go() {
       all("#views a").filter(function (link) {
         return link.textContent.indexOf("Autopilot") === 0;
       })[0].click();
       await sleep(400);
+      one("#copied").textContent = "";
     }
     /* The page asks by itself once a minute. */
     async function minute() {

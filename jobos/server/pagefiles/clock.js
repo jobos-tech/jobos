@@ -307,8 +307,8 @@ function told(form, moment, always) {
   return shows[form].format(moment * 1000) + behind(moment, always);
 }
 
-/* Hours, minutes and seconds. */
-export function time(moment) {
+/* Hours, minutes and seconds, those of now without a moment. */
+export function time(moment = Date.now() / 1000) {
   return told("time", moment);
 }
 

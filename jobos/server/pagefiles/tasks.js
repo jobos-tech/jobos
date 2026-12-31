@@ -385,7 +385,7 @@ async function heard(found) {
     : SAYS.nothing_open + (found.last === null ? ""
       : " The last message was read " + at(found.last) + "."));
   /* Where nothing waits, nothing else shows that the page has looked. */
-  const now = "This page looked at " + time(Date.now() / 1000) + ".";
+  const now = "This page looked at " + time() + ".";
   put(byId("looked"), shown.length ? "" : now);
   if (presses) {
     presses = false;
