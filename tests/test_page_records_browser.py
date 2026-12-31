@@ -483,6 +483,23 @@ class Unwritten(Kept):
     seen.gone = line();
     await opened("job=acme&view=timeline&day=2026-03-10");
     seen.elsewhere = line();
+
+    /* A day that is over, of which nothing else is asked for by itself. */
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    await until("the meetings", function () { return tower().length > 5; });
+    seen.past = await says("none");
+    const reached = window.fetch;
+    window.fetch = function (address, more) {
+      return String(address).indexOf("/record") > 0 ? Promise.reject(new TypeError("gone"))
+        : reached(address, more);
+    };
+    await next();
+    seen.alone = [line(), shows(byId("record"))];
+    window.fetch = reached;
+    await call("writes", "none", "Asked for", "The agent was asked for it.");
+    const written = await next();
+    seen.asked = [line(), written.over, written.titles.none,
+      byId("record").querySelector(".answer").textContent];
     """
 
     @classmethod
@@ -531,6 +548,13 @@ class Unwritten(Kept):
 
     def test_the_list_says_nothing_of_it(self):
         self.assertNotIn("record", self.seen["list"])
+
+    def test_a_record_that_was_asked_for_comes_by_itself_also_on_a_day_that_is_over(self):
+        self.assertEqual(self.seen["past"], self.seen["off"])
+        self.assertEqual(self.seen["alone"], [self.seen["off"], False],
+                         "no word of an answer that did not come")
+        self.assertEqual(self.seen["asked"],
+                         [[], "Asked for", "Asked for", "The agent was asked for it."])
 
     def test_the_command_can_be_marked_while_the_page_asks_again(self):
         self.assertEqual(self.seen["marked"], ["jobos", True])

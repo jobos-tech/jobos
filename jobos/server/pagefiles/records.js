@@ -105,7 +105,7 @@ export function room(page, holder, linked, headed = false) {
     try {
       found = await (await page.ask("record", { job: page.job().slug }, which)).json();
     } catch (trouble) {
-      if (mine === turn && !record) {
+      if (mine === turn && !record && !instead.textContent) {
         put(line, sentence(trouble));
         holder.hidden = false;
       }
@@ -130,7 +130,8 @@ export function room(page, holder, linked, headed = false) {
     again: ask,
     /* Show the record of a meeting by the server's answer with its transcript, or none (null).
        Where there is none, a line says how one comes to it: once every word is there, since
-       nobody writes one before. A server that does not say how the agent stands has no line. */
+       nobody writes one before. The person can go and do that, so the record is asked for as long
+       as the line stands. A server that does not say how the agent stands has no line. */
     of: function (answer) {
       const { agent, meeting = {}, turns = [] } = answer || {};
       const lacks = agent && turns.length && !meeting.note && !meeting.so_far &&
@@ -143,7 +144,7 @@ export function room(page, holder, linked, headed = false) {
       if (!instead.isConnected) {
         holder.after(instead);
       }
-      return show(meeting.note ? { meeting: meeting.id } : null);
+      return show(meeting.note || lacks ? { meeting: meeting.id } : null);
     }
   };
 }
