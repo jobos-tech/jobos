@@ -287,7 +287,10 @@ def of_windows(number, words, kind=OSError):
 class NotLoaded(unittest.TestCase):
     """The built-in recognizer where its package is installed and its import fails. A
     package of the test's own takes the place of `faster-whisper`: a directory on the path
-    whose import ends in the error that the test names."""
+    whose import ends in the error that the test names. Where it is a Windows, it has winget."""
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(engines.programs, "find", lambda name: name))
 
     def package(self, raises):
         """Put a package `faster_whisper` first on the path whose import executes the
@@ -328,6 +331,13 @@ class NotLoaded(unittest.TestCase):
         self.package(f"raise FileNotFoundError({NO_LIBRARY!r})")
         self.assertEqual(self.said(), NOT_LOADED + "FileNotFoundError: " + NO_LIBRARY
                          + (RUNTIME if sys.platform == "win32" else ""))
+
+    def test_a_windows_without_winget_is_given_the_address_of_the_installer(self):
+        with mock.patch.object(engines.programs, "find", lambda name: None):
+            said = engines.lacks_runtime(FileNotFoundError(NO_LIBRARY), "win32")
+        self.assertEqual(said, " What is usually missing is Microsoft's Visual C++ runtime, which "
+                               "Microsoft's installer at https://aka.ms/vs/17/release/"
+                               "vc_redist.x64.exe installs.")
 
     def test_on_windows_the_line_for_the_runtime_follows_a_library_that_is_not_found(self):
         unloaded = engines.FasterWhisper.unloaded

@@ -797,10 +797,22 @@ def has_runtime() -> bool:
     return not windows or (Path(windows) / "System32" / "msvcp140.dll").is_file()
 
 
+RUNTIME_INSTALLER = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+"""Where Microsoft has the installer of that runtime."""
+
+
+def brings_runtime() -> str:
+    """What installs that runtime on this Windows, for the middle of a sentence: the line of winget,
+    or Microsoft's own installer where there is no winget."""
+    if programs.find("winget"):
+        return f"`{FasterWhisper.RUNTIME}`"
+    return f"Microsoft's installer at {RUNTIME_INSTALLER}"
+
+
 def lacks_runtime(error: BaseException, platform: str | None = None) -> str:
-    """The sentence that names Microsoft's Visual C++ runtime and the line that installs it, with a
-    blank in front, where `error` says on Windows that a library, or one that it needs, was not
-    found: the runtime is usually what is missing. Nothing elsewhere.
+    """The sentence that names Microsoft's Visual C++ runtime and what installs it, with a blank in
+    front, where `error` says on Windows that a library, or one that it needs, was not found: the
+    runtime is usually what is missing. Nothing elsewhere.
 
     Windows has the number 126 for that. For a library that `ctypes` loads, which is how the
     package's own library is loaded, Python raises a `FileNotFoundError` in words of its own that
@@ -813,7 +825,7 @@ def lacks_runtime(error: BaseException, platform: str | None = None) -> str:
             or isinstance(error, ImportError) and not has_runtime()):
         return ""
     return (" What is usually missing is Microsoft's Visual C++ runtime, which "
-            f"`{FasterWhisper.RUNTIME}` installs.")
+            f"{brings_runtime()} installs.")
 
 
 class Command:

@@ -942,9 +942,10 @@ class InAWindow(Windows):
                 mock.patch.object(setup.Terminal, "choose", side_effect=AssertionError):
             self.assertEqual(self.run_command("install"), (1, "", (
                 "jobos: What reads the words needs Microsoft's Visual C++ runtime, and this "
-                "Windows does not have it. Nothing was fetched. `winget install "
-                "Microsoft.VCRedist.2015+.x64 --source winget` installs it, and Windows asks for "
-                "your consent then. After that, `jobos words install` brings the rest.\n")))
+                "Windows does not have it. Nothing was fetched. Microsoft's installer at "
+                "https://aka.ms/vs/17/release/vc_redist.x64.exe installs it, and Windows asks for "
+                "your consent then. After that, `jobos words install` brings the rest.\n")),
+                "no line of a winget that is not there, and no question about it")
         self.assertEqual((self.asked(), self.put), ([], []))
 
     def test_what_is_in_the_way_is_said_before_anything_is_fetched(self):
@@ -1013,6 +1014,7 @@ class Runtime(Windows):
 
         for owner, name, value in (
                 (engines, "has_runtime", lambda: (self.tmp / "runtime").exists()),
+                (engines.programs, "find", lambda name: self.winget and self.winget[0]),
                 (words, "_winget", lambda: self.winget), (setup.Terminal, "choose", choose)):
             patch = mock.patch.object(owner, name, value)
             patch.start()
@@ -1026,7 +1028,9 @@ class Runtime(Windows):
     def assertNothing(self, asked):
         """The runtime is named and nothing was fetched. `asked` is how often it was asked for."""
         code, out, err = self.run_command("install")
-        self.assertEqual((code, err), (1, f"jobos: {words.NO_RUNTIME}\n"))
+        self.assertEqual((code, err), (1, f"jobos: {words.no_runtime()}\n"))
+        self.assertIn(f"Nothing was fetched. `winget {self.LINE}` installs it" if self.winget else
+                      "Nothing was fetched. Microsoft's installer at https://aka.ms/", err)
         self.assertEqual((self.asked(), self.put, len(self.questions)), ([], [], asked))
 
     def test_after_a_yes_winget_installs_it_and_the_install_goes_on_by_itself(self):
@@ -1034,15 +1038,22 @@ class Runtime(Windows):
         self.assertEqual((code, err), (0, ""), out)
         [(question, choices, default)] = self.questions
         for said in ("the Visual C++ runtime, a part of Microsoft's", "for the whole computer",
-                     "Windows asks for your consent"):
+                     "Windows asks for your consent",
+                     "without it JobOS records, and no words are read"):
             self.assertIn(said, question)
-        self.assertEqual(choices[default], "No.", "Enter installs nothing")
+        self.assertEqual(choices[default], "Yes, install Microsoft's Visual C++ runtime.",
+                         "whoever is asked has chosen the words")
         self.assertEqual(self.ran(), self.LINE, "nothing is accepted for the person")
         self.assertEqual(len(self.put), 1)
 
-    def test_without_a_yes_winget_is_not_started(self):
-        for asked, self.answer in enumerate((None, 1), 1):
-            self.assertNothing(asked)
+    def test_enter_is_a_yes(self):
+        self.answer = None
+        self.assertEqual(self.run_command("install")[0], 0)
+        self.assertEqual(self.ran(), self.LINE)
+
+    def test_after_a_no_winget_is_not_started(self):
+        self.answer = 1
+        self.assertNothing(1)
         self.assertIsNone(self.ran())
 
     def test_where_winget_does_not_bring_it_the_line_is_named(self):

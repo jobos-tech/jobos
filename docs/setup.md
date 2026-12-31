@@ -569,14 +569,18 @@ and an AI agent that was given `jobos mcp`, you have to end before, and the comm
 it fetches anything.
 
 Both recognizers also need Microsoft's Visual C++ runtime on Windows, which a new Windows lacks. The
-command and the setup ask whether winget shall install it. That is a question of its own, and Enter
-is no, because the runtime is installed for the whole computer. After a yes winget works in your
-terminal, and Windows asks for your consent. Without it nothing is fetched, and Microsoft's line is
-named, for you to run:
+command and the setup ask whether winget shall install it. That is a question of its own, because
+the runtime is installed for the whole computer. Enter is a yes, since you have just chosen the
+words. winget then works in your terminal, and Windows asks for your consent before anything is
+installed. After a no, and where nobody can answer, nothing is fetched: JobOS records, and no words
+are read. The line is named, for you to run:
 
 ```
 winget install Microsoft.VCRedist.2015+.x64 --source winget
 ```
+
+A Windows without `winget` is not asked. The address of [Microsoft's own
+installer](https://aka.ms/vs/17/release/vc_redist.x64.exe) is named there instead.
 
 All of this was tried on Debian 13 with Xfce, on macOS 27.2 on Apple silicon and on Windows 11, each
 in a virtual machine. On the first two the server and the recorder went on running, and on Windows

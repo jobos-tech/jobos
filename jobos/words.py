@@ -325,33 +325,39 @@ def not_now(plan: Plan, dirs: paths.Dirs, asks: bool) -> str | None:
     if why is not None or not plan.lacks:
         return why
     if not engines.has_runtime() and not (asks and _winget()):
-        return NO_RUNTIME
+        return no_runtime()
     return update.hindered_beside(dirs)
 
 
-NO_RUNTIME = ("What reads the words needs Microsoft's Visual C++ runtime, and this Windows does "
-              f"not have it. Nothing was fetched. `{engines.FasterWhisper.RUNTIME}` installs it, "
-              "and Windows asks for your consent then. After that, `jobos words install` brings "
-              "the rest.")
+def no_runtime() -> str:
+    """What is said where this Windows lacks Microsoft's runtime and the person has to install
+    it."""
+    return ("What reads the words needs Microsoft's Visual C++ runtime, and this Windows does not "
+            f"have it. Nothing was fetched. {engines.brings_runtime()} installs it, and Windows "
+            "asks for your consent then. After that, `jobos words install` brings the rest.")
+
 
 RUNTIME_QUESTION = (
     "What reads the words needs the Visual C++ runtime, a part of Microsoft's that many programs "
-    "use, and this Windows does not have it. Shall winget, the installer of Windows, get it from "
-    "Microsoft and install it for the whole computer? winget can have a question of its own "
-    "first, and then Windows asks for your consent.")
+    "use, and this Windows does not have it: without it JobOS records, and no words are read. "
+    "Shall winget, the installer of Windows, get it from Microsoft and install it for the whole "
+    "computer? winget can have a question of its own first, and then Windows asks for your "
+    "consent.")
 RUNTIME_CHOICES = ["Yes, install Microsoft's Visual C++ runtime.", "No."]
 
 
 def bring_runtime(terminal) -> str | None:
     """Where this Windows lacks Microsoft's runtime, ask whether winget shall install it, and have
-    winget do so after a yes. It is a question of its own, and Enter is no, because this is
-    installed for the whole computer and not for JobOS alone. winget keeps the terminal: what it
-    asks, the person reads and answers. Returns what is said where the runtime is not there after
-    that, and None where it is."""
-    if not engines.has_runtime() and terminal.choose(RUNTIME_QUESTION, RUNTIME_CHOICES, 1) == 0:
+    winget do so after a yes. A Windows without winget does not come this far (`not_now`). It is a
+    question of its own, because this is installed for the whole computer and not for JobOS alone.
+    Enter is a yes all the same: whoever is asked has just chosen the words, and has none without
+    it. Nothing is installed by an Enter alone, because Windows asks for consent, and winget can ask
+    something before that. winget keeps the terminal: what it asks, the person reads and answers.
+    Returns what is said where the runtime is not there after that, and None where it is."""
+    if not engines.has_runtime() and terminal.choose(RUNTIME_QUESTION, RUNTIME_CHOICES) == 0:
         with contextlib.suppress(OSError):      # it cannot be started
             subprocess.run([*_winget(), *engines.FasterWhisper.RUNTIME.split()[1:]])
-    return None if engines.has_runtime() else NO_RUNTIME
+    return None if engines.has_runtime() else no_runtime()
 
 
 def _winget() -> list[str] | None:
