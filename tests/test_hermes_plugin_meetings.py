@@ -218,8 +218,9 @@ class Tools(unittest.TestCase):
             f"{local(self.t0 + 64, '%H:%M:%S')} me: Good morning to you."]))
         self.assertEqual({key: answer[key] for key in ("meeting", "computer", "from", "to",
                                                        "part", "parts")},
-                         {"meeting": identifier, "computer": "laptop", "from": local(self.t0),
-                          "to": local(self.t0 + 3 * P), "part": 1, "parts": 1})
+                         {"meeting": identifier, "computer": "laptop",
+                          "from": local(self.t0 + 61), "to": local(self.t0 + 120),
+                          "part": 1, "parts": 1}, "from its first word to the end of its last")
         self.assertIn("Part 1 of 1", answer["note"])
         self.assertIn("`me`", answer["note"])
         self.assertNotIn("Ask for part", answer["note"])
