@@ -78,6 +78,13 @@ class _Parser(argparse.ArgumentParser):
     def __init__(self, **more):
         super().__init__(**{**more, "allow_abbrev": False})
 
+    def add_argument(self, *names, **more):
+        """As argparse adds one. What is one word of a few goes by those few, so a line that lacks
+        it is told `on|off` and not the name that it has in the program."""
+        if more.get("choices"):
+            more.setdefault("metavar", "|".join(map(str, more["choices"])))
+        return super().add_argument(*names, **more)
+
     def parse_known_args(self, args=None, namespace=None):
         self.at_work = args, argparse.Namespace() if namespace is None else namespace
         try:

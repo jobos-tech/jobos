@@ -66,6 +66,16 @@ def found(typed: str) -> str | None:
         return None
 
 
+def only() -> str | None:
+    """The short name of the only job that there is. None where there is none or another one, and
+    where the records cannot say."""
+    try:
+        jobs = _jobs()
+    except (StoreError, OSError, sqlite3.Error):
+        return None
+    return jobs[0]["slug"] if len(jobs) == 1 else None
+
+
 def _jobs() -> list[dict]:
     records = run.store_path(paths.dirs())
     try:

@@ -877,8 +877,11 @@ def _no_such_agent(args: argparse.Namespace) -> int:
 def _meant(args: argparse.Namespace) -> str:
     """What a person can have meant with words that name no job or no agent, as a sentence more:
     the job and the agent in the other order, or to pair a computer."""
-    if args.job in AGENTS:
-        return f" The job comes first, as in `jobos {args.command} JOB {args.job}`."
+    typed = args.job.lower()
+    if agents := [word for word in AGENTS if typed in (word, word.partition("-")[0])]:
+        job = which_job.only() or "JOB"
+        lines = [f"`jobos {args.command} {job} {agent}`" for agent in agents]
+        return f" The job comes first, as in {' or '.join(lines)}."
     if any(_FOR_JOIN.fullmatch(word) for word in (args.job, args.agent) if word):
         return " To pair this computer with a server: `jobos client join SERVER CODE`."
     return ""

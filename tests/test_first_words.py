@@ -178,5 +178,56 @@ class WithoutItsOption(Words):
                 self.assertIn("unrecognized arguments", self.wrong("server", "page", *typed))
 
 
+class OneWordForAnother(Words):
+    """The name of an option, of an agent and of a switch, as somebody types it who has not read
+    the help."""
+
+    def test_the_time_zone_by_its_whole_name(self):
+        self.has(BAKERY)
+        self.assertEqual(self.jobos("server", "job", "set", "acme-bakery", "--timezone", "UTC"),
+                         (0, "Set for acme-bakery: the time zone.\n", ""))
+        self.assertIn("UTC", self.jobos("server", "job", "show")[1])
+        for words in (["work", "1"], ["repeat", "Look at the orders", "--every", "day"]):
+            line = ["server", "autopilot", "acme-bakery", *words, "--at", "09:00"]
+            with self.subTest(line=line):
+                self.assertEqual(
+                    cli.build_parser().parse_args([*line, "--timezone", "UTC"]).zone, "UTC")
+
+    def test_an_agent_without_its_job_is_answered_with_the_line_that_has_both(self):
+        """`claude` alone is two of the agents."""
+        self.has(BAKERY)
+        for typed, agents in (("claude", ["claude-code", "claude-app"]), ("codex", ["codex"]),
+                              ("Claude", ["claude-code", "claude-app"]), ("Codex", ["codex"])):
+            with self.subTest(typed=typed):
+                said = self.refused("connect", typed)
+                lines = " or ".join(f"`jobos connect acme-bakery {agent}`" for agent in agents)
+                self.assertEqual(said, (
+                    f'there is no job called {typed}. Your job is acme-bakery ("Acme Bakery"). The '
+                    f"job comes first, as in {lines}."))
+                self.assertEqual(len(self.commands_in(said)), len(agents))
+        for command in ("connect", "disconnect"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "codex", "Acme Bakery", status=2).endswith(
+                    f" The job comes first, as in `jobos {command} acme-bakery codex`."))
+
+    def test_with_several_jobs_the_line_has_the_place_of_the_job(self):
+        self.has(BAKERY, ("globex", "Globex"))
+        self.assertTrue(self.refused("connect", "claude").endswith(
+            '("Globex"). The job comes first, as in `jobos connect JOB claude-code` or `jobos '
+            "connect JOB claude-app`."))
+
+    def test_what_is_one_word_of_a_few_goes_by_those(self):
+        for command, words in (("client icon", "on|off|status|run"),
+                               ("client autostart", "on|off|status"),
+                               ("server autostart", "on|off|status"),
+                               ("client leave-out private", "on|off")):
+            with self.subTest(command=command):
+                self.assertEqual(self.wrong(*command.split()),
+                                 f"the following arguments are required: {words}")
+                self.assertTrue(self.wrong(*command.split(), "maybe").startswith(
+                    f"argument {words}: invalid choice: 'maybe'"))
+        self.assertRegex(self.jobos("server", "job", "set", "--help")[1], r"--[a-z-]+ on\|off")
+
+
 if __name__ == "__main__":
     unittest.main()

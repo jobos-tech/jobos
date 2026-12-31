@@ -20,8 +20,8 @@ def add_words(words: argparse._SubParsersAction, guarded, opened) -> None:
     work = words.choices["work"]
     work.add_argument("--at", metavar="TIME", help="not before this time, as in \"2027-01-07 "
                       "09:00\", by the clock of the job")
-    work.add_argument("--zone", metavar="ZONE", help="the time zone of that time, as in "
-                      "Europe/Berlin, where it is by another clock")
+    work.add_argument("--zone", "--timezone", metavar="ZONE", help="the time zone of that time, "
+                      "as in Europe/Berlin, where it is by another clock")
     work.set_defaults(opened=opened)
     listed = words.add_parser("later", help="what your agent works at a later time")
     listed.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
@@ -39,8 +39,8 @@ def add_words(words: argparse._SubParsersAction, guarded, opened) -> None:
     repeat.add_argument("--every", metavar="DAYS", help="day, weekday, or days of the week, as in "
                         "monday,thursday")
     repeat.add_argument("--at", metavar="TIME", help="the time of the day, as in 08:00")
-    repeat.add_argument("--zone", metavar="ZONE", help="the time zone of that time, as in "
-                        "Europe/Berlin, where it is by another clock than that of the job")
+    repeat.add_argument("--zone", "--timezone", metavar="ZONE", help="the time zone of that time, "
+                        "as in Europe/Berlin, where it is by another clock than that of the job")
     repeat.add_argument("--text", metavar="TEXT", help="another text for that number")
     repeat.add_argument("--end", action="store_true", help="end what repeats under that number")
     repeat.set_defaults(run=guarded(_refused(_repeat)), opened=opened)

@@ -52,8 +52,9 @@ def add_parsers(jobs: argparse._SubParsersAction, guarded) -> None:
         else:
             value, use = _TAKES[name]
             action = "append" if isinstance(kind.empty, list) else "store"
-            setting.add_argument(kind.option, dest=f"set_{name}", action=action, metavar=value,
-                                 help=use)
+            also = ["--timezone"] if name == "zone" else []
+            setting.add_argument(kind.option, *also, dest=f"set_{name}", action=action,
+                                 metavar=value, help=use)
     setting.add_argument("--clear", action="append", default=[], choices=list(_words()),
                          metavar="SETTING", help="take a setting away again: "
                                                  f"{', '.join(_words())}. It can be given more "
