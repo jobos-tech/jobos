@@ -163,7 +163,8 @@ def _join(args: argparse.Namespace) -> int:
                     "client leave` removes it.")
         return _not_paired(dirs, made, f"the pairing could not be saved ({error})",
                            "make a new one to try again", left)
-    print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")
+    # Nothing records by this alone: `jobos setup` asks next whether the recorder shall start.
+    print(f"This computer is paired for {_job(made)}: what it records goes to {made.server}.")
     if aside:
         whose = f"made for {before['job']}" if before else "made before this pairing"
         sent = sum(one.name in have for one in aside)

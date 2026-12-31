@@ -134,7 +134,8 @@ class TwoComputers(unittest.TestCase):
     def test_join_record_upload_status_leave(self):
         code, out, err = self.join()
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("now records for Acme Ltd", out)
+        self.assertIn("This computer is paired for Acme Ltd: what it records goes to "
+                      f"{self.url}.\n", out)
         self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
 
         names = [self.record("v", T0), self.record("a", T0), self.record("v", T0 + 300)]

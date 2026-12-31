@@ -100,7 +100,7 @@ class ARoleThatEndedRightAfterItsStart(stand_ins.Computer):
         self.assertIsNotNone(pairing.load(self.dirs))
         self.assertEqual(err.splitlines(), [f"jobos: {ENDED}"] * 2, "once for each role")
         self.assertInOrder(out, [
-            INSTALLED, "This computer now records for Acme Ltd.", INSTALLED,
+            INSTALLED, "This computer is paired for Acme Ltd: ", INSTALLED,
             "The recorder is recording the screen and the sound.",
             "The JobOS server starts at every login.", "The recorder starts at every login."])
 
@@ -135,7 +135,7 @@ class ARecorderThatStartsAtLoginAlready(stand_ins.Computer):
         self.assertEqual(self.person.questions, [])
         self.assertEqual((self.starts.roles, self.starts.asked), ([], ["client", "client"]),
                          "the system is asked for the sentence and for the one at the end")
-        self.assertInOrder(out, ["This computer now records for Acme Ltd.", ALREADY,
+        self.assertInOrder(out, ["This computer is paired for Acme Ltd: ", ALREADY,
                                  "The recorder is recording the screen and the sound.",
                                  "The recorder starts at every login."])
         for other in ("is already installed", "The recorder runs already.",

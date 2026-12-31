@@ -72,7 +72,7 @@ class TheQuestionBelowTheNeeds(stand_ins.Computer):
         """The setup's step that looks at the needs, on a computer that is not paired yet: what
         it said of them."""
         _, out, _ = self.first_run([*answers, None, None], job="Acme Ltd", wait=False)
-        self.assertEqual(out.count("This computer now records for Acme Ltd."), 1)
+        self.assertEqual(out.count("This computer is paired for Acme Ltd: "), 1)
         return out.partition("\n\n")[2].partition("The job's short name")[0].splitlines()
 
     def asks(self):

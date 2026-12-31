@@ -411,7 +411,7 @@ class OnOneComputer(Computer):
         self.assertInOrder(out, [
             "The job's short name is acme-ltd.",
             "The server is started and starts at every login, says the stand-in.",
-            "This computer now records for Acme Ltd.",
+            "This computer is paired for Acme Ltd: ",
             "The client is started and starts at every login, says the stand-in.",
             "The recorder is recording the screen and the sound.",
             "The JobOS server starts at every login.", "The recorder starts at every login.",
@@ -762,7 +762,7 @@ class OnOneComputer(Computer):
         self.assertEqual(self.starts.roles, [], "nothing is installed that starts at login")
         self.assertInOrder(out, [
             "    jobos server run", f"Waiting for the server to answer at {self.url}.",
-            "This computer now records for Acme Ltd.", "    jobos client run",
+            "This computer is paired for Acme Ltd: ", "    jobos client run",
             "Waiting for the recorder to record.",
             "The recorder is recording the screen and the sound.",
             "The JobOS server runs for as long as `jobos server run` runs in its terminal. "
@@ -914,7 +914,7 @@ class OnOneComputer(Computer):
         _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
         self.assertInOrder(out, ["Starting the JobOS server, now and at every login.",
                                  "The server is started", "Pairing this computer for Acme Ltd.",
-                                 "This computer now records",
+                                 "This computer is paired for Acme Ltd: ",
                                  "Starting the recorder, now and at every login.",
                                  "The client is started"])
 
@@ -1076,7 +1076,7 @@ class OnOneComputer(Computer):
         code, out, err = self.first_run([installs_it, None, None], job="Acme Ltd", wait=False)
         self.assertEqual((code, err), (0, ""))
         self.assertInOrder(out, shown + ["This computer has what the recorder needs.",
-                                         "This computer now records for Acme Ltd."])
+                                         "This computer is paired for Acme Ltd: "])
         self.assertEqual(out.count("xdpyinfo"), 1, "only what is missing is shown")
         self.assertEqual(len(self.checked), 2)
 
@@ -1322,7 +1322,7 @@ class WithAServerOnAnotherComputer(Computer):
         self.assertFalse(server_run.store_path(self.dirs).exists(), "and keeps no records")
         self.assertInOrder(out, [
             "`jobos server invite JOB`", f"Pairing this computer with {self.url}.",
-            "This computer now records for Acme Ltd.", "The client is started",
+            "This computer is paired for Acme Ltd: ", "The client is started",
             "The recorder is recording the screen and the sound.",
             "The words on the screens and in calls are read on the server's computer: `jobos "
             "words` says there whether they are.\n",

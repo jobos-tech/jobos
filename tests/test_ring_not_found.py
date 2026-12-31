@@ -71,7 +71,7 @@ class Joins(NotFound):
                 why = self.hidden(number)
                 self.client("leave")
                 self.assertEqual(self.joins(), (0, (
-                    f"This computer now records for Globex. Recordings go to {self.url}.\n"
+                    f"This computer is paired for Globex: what it records goes to {self.url}.\n"
                     f"{self.SAID.format(why)}\n"), ""))
 
     def test_it_is_as_the_command_says(self):
@@ -119,7 +119,7 @@ class Joins(NotFound):
     def test_nothing_is_said_where_the_directory_is_there(self):
         self.client("leave", "--delete-recordings")
         self.assertEqual(self.joins(), (0, (
-            f"This computer now records for Globex. Recordings go to {self.url}.\n"), ""))
+            f"This computer is paired for Globex: what it records goes to {self.url}.\n"), ""))
 
 
 class Leaves(NotFound):
