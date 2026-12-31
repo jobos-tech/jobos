@@ -172,6 +172,25 @@ class Pauses(unittest.TestCase):
                     {"start": 2.4, "end": 2.7, "text": " there."},
                     {"start": 13.4, "end": 14.0, "text": " We can"}])
 
+    def test_what_the_model_writes_over_the_rest_behind_the_last_word_is_nothing(self):
+        """Where the model has ended with a whole sentence, the package gives it what is left of the
+        sound in a window of its own: some tenths of a second behind the last word. The model takes
+        that for silence and writes "Thank you" over it all the same. The sound that it hears here
+        is 5 seconds long."""
+        self.speech[:] = [(1, 3), (13, 14.8)]
+        for start, silent, kept in ((4.3, 0.7, False), (4.21, 0.61, False), (4.3, 0.6, True),
+                                    (4.19, 0.97, True)):
+            with self.subTest(start=start, silent=silent):
+                rest = Piece(start, start + 0.1, " Thank you.", timed(
+                    (start, start, "Thank"), (start, start + 0.1, "you.")))
+                rest.no_speech_prob = silent
+                said = Piece(3.6, 4.2, " Goodbye.", timed((3.6, 4.2, "Goodbye.")))
+                said.no_speech_prob = 0.9
+                self.assertEqual([one["text"] for one in self.said(said, rest)],
+                                 [" Goodbye."] + [" Thank you."] * kept)
+                self.assertEqual(self.engine.brief(bytes(2 * 12 * RATE)),
+                                 "Goodbye." + " Thank you." * kept)
+
     def test_a_piece_without_the_times_of_its_words_is_put_back_by_its_own(self):
         self.speech[:] = [(1, 3), (13, 16)]
         self.assertEqual(self.said(Piece(0.4, 1.5, " Six.", []), Piece(3.6, 4.0, " Eight.")), [

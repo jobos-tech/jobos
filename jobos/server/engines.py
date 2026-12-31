@@ -719,6 +719,13 @@ class FasterWhisper:
     sentences had -0.94, and the highest of 24 pieces of noise, tones and clicks -1.93. To some of
     these the model gave a small probability that nobody speaks, and a sentence."""
 
+    REST = 0.8
+    """Within how many seconds of the end of what the model hears a piece begins that can be written
+    over nothing. Where the model has ended with a whole sentence, the package gives it what is left
+    behind the last word in a window of its own. That is seldom more than the `ENDS` of the last
+    stretch and the breath that the voice detection took for speech. The model takes it for silence
+    (`SILENT`) and can write "Thank you" over it all the same."""
+
     def __init__(self, settings: dict):
         self.model = str(settings.get("model") or MODEL)
         self._loaded = None
@@ -815,6 +822,10 @@ class FasterWhisper:
         # recognizer is told that a name exists and how it is written.
         pieces, _ = model.transcribe(sound, language=language or None,
                                      initial_prompt=", ".join(words) if words else None, **how)
+        if stretches:
+            end = stretches[-1].heard + stretches[-1].end - stretches[-1].start
+            pieces = [piece for piece in pieces if end - piece.start >= self.REST
+                      or getattr(piece, "no_speech_prob", 0.0) <= self.SILENT]
         return pieces, stretches
 
     def brief(self, sound: bytes, language: str | None = None,
