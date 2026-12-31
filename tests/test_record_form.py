@@ -232,6 +232,17 @@ class AskedOfADay(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.skill)
 
+    def test_each_call_of_a_meeting_has_its_line_and_its_tasks(self):
+        """Of two calls ten minutes apart the second was in neither the record of the day nor the
+        message, and with it an appointment and what the person had to bring to it."""
+        self.assertIn("Where its record has several parts, each is a call of its own: it has a line "
+                      "with its own time, and its tasks stand above.", self.skill)
+        self.assertIn("`## Meetings` with a line for each, and for each call of one that was "
+                      "several", self.tool)
+
+    def test_what_the_person_has_to_do_comes_first(self):
+        self.assertIn("What the person has to do comes first.", self.skill)
+
     def test_a_meeting_in_which_nothing_was_made_out_is_not_named(self):
         """Three silent test pages stood in the record of a day as a meeting of ten minutes."""
         self.assertIn("Leave out one in which nothing was made out, also in the message.",

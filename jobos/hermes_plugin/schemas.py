@@ -433,8 +433,9 @@ REMEMBER = {
                     "the language of its meeting, its headings too. It speaks of the meeting and "
                     "never of the transcript or of itself. That of a day begins with one to three "
                     "sentences on what the day went to and what matters next. Then come `## To "
-                    "do`, `## Meetings` with a line for each, `## Open` and `## Worked on`, and "
-                    "as the last line when work was recorded."),
+                    "do`, `## Meetings` with a line for each, and for each call of one that was "
+                    "several, `## Open` and `## Worked on`, and as the last line when work was "
+                    "recorded."),
             },
             "meeting": {
                 "type": "string",

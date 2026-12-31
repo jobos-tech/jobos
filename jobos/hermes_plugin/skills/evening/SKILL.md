@@ -84,11 +84,12 @@ record of the day. It uses the `jobos_` tools and nothing else. Do its steps in 
    three sentences: what the day went to and what matters next. Then come these headings:
 
    - `## To do`: what is still to do, a line each, who first and by when, from today's
-     meetings and from the record that was there.
+     meetings and from the record that was there. What the person has to do comes first.
    - `## Meetings`: a line for each, with its time to the minute and one sentence on what
-     came of it. Two about the same matter have one line. Leave out one in which nothing was
-     made out, also in the message. One that has `so_far` and no `call_ended` is named as one
-     that may still be going on.
+     came of it. Where its record has several parts, each is a call of its own: it has a line
+     with its own time, and its tasks stand above. Two about the same matter have one line.
+     Leave out one in which nothing was made out, also in the message. One that has `so_far`
+     and no `call_ended` is named as one that may still be going on.
    - `## Open`: what is still open, a line each.
    - `## Worked on`: what the screens showed, in two or three lines, without the pages and
      the setup of JobOS unless they were the work.
