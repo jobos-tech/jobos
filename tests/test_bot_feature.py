@@ -115,6 +115,23 @@ class Long(unittest.TestCase):
                          [[("bold", message["text"])] for message in messages])
         self.assertEqual(len(messages), 2)
 
+    def test_a_line_of_several_texts_is_not_cut_either(self):
+        lines = [f"{number}: " + "\U0001f600 word " * 6 + "end" for number in range(300)]
+        messages = written(*(part for line in lines for part in (
+            Bold(line.partition(" ")[0]), " " + line.partition(" ")[2] + "\n")))
+        self.assertGreater(len(messages), 3)
+        self.assertEqual("\n".join(message["text"] for message in messages).split("\n"), lines)
+        self.assertEqual([mark for message in messages for mark in marked(message)],
+                         [("bold", f"{number}:") for number in range(300)])
+
+    def test_no_message_has_more_marks_than_telegram_shows(self):
+        messages = written(*(part for number in range(250) for part in (Bold(number), "\n")))
+        self.assertEqual([len(message["entities"]) for message in messages], [100, 100, 50])
+        self.assertEqual([mark for message in messages for mark in marked(message)],
+                         [("bold", str(number)) for number in range(250)])
+        self.assertEqual([len(message["entities"])
+                          for message in written(*([Bold("a"), Exact("b")] * 75))], [100, 50])
+
     def test_the_buttons_stand_under_the_last_one(self):
         first, second = written("a" * 5000, rows=((MENU,),))
         self.assertNotIn("reply_markup", first)
@@ -162,11 +179,37 @@ class Buttons(unittest.TestCase):
             self.rows((Button("x", "é" * 30 + "a"),))
 
     def test_a_press_copies_256_characters(self):
-        self.assertEqual(self.rows((Button("x", copy="a" * 256),)),
-                         [[{"text": "x", "copy_text": {"text": "a" * 256}}]])
-        for text in ("a" * 257, "\U0001f600" * 129):
+        for text in ("a" * 256, "\U0001f600" * 256):
+            self.assertEqual(self.rows((Button("x", copy=text),)),
+                             [[{"text": "x", "copy_text": {"text": text}}]])
+        for text in ("a" * 257, "\U0001f600" * 257):
             with self.assertRaisesRegex(ValueError, "256 are the most"):
                 self.rows((Button("x", copy=text),))
+
+    def test_a_page_that_telegram_does_not_open_has_none(self):
+        for url in ("http://localhost:8765/", "https://example/", "https://user@example.com/",
+                    "https://[2001:db8::1]/", "https://[::ffff:192.0.2.7]/", "https://[",
+                    "https://a.example:99999/", "https://", "zoommtg://a.example/join?a=1",
+                    "msteams:/l/meetup-join/1", "mailto:user@example.com", "tel:123", "a.example"):
+            with self.subTest(url):
+                self.assertEqual(self.rows((Button("Open", url=url), MENU)),
+                                 [[{"text": "Menu", "callback_data": "home:"}]])
+
+    def test_an_address_is_written_as_telegram_takes_it(self):
+        for url, there in (
+                ('https://a.example/\u00e9?b="<c>"', "https://a.example/\u00e9?b=%22%3Cc%3E%22"),
+                ("http://192.0.2.7:8765/a?b=%20&c#d", "http://192.0.2.7:8765/a?b=%20&c#d")):
+            self.assertEqual(self.rows((Button("Open", url=url),)),
+                             [[{"text": "Open", "url": there}]])
+
+    def test_a_message_has_100_at_the_most(self):
+        rows = [(Button("Yes", f"yes{number}"), Button("No", f"no{number}"))
+                for number in range(51)]
+        self.assertEqual(len(self.rows(*rows[:50])), 50)
+        self.assertEqual(len(self.rows(*rows, may=lambda part, data: data != "no0" and
+                                       data != "yes0")), 50)
+        with self.assertRaisesRegex(ValueError, "100 buttons at the most, not 102"):
+            self.rows(*rows)
 
     def test_one_that_would_do_two_things_or_has_no_words_is_refused(self):
         for button in (Button("x", "a", copy="b"), Button("x", copy="b", url="https://a.example"),

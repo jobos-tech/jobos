@@ -2,6 +2,7 @@
 
 It is no second Telegram. It keeps what it was asked and gives the answers that a test wrote down
 for it. Without one, all is well: a message gets the next number, and every other request `true`.
+Only a message that the real one does not take is refused here too, with the same words (`fault`).
 
 What somebody writes or presses is put in by `writes`, `presses` and `joins`, and goes to whoever
 asks for the updates. As with Telegram, an update is given again until a later one is asked for.
@@ -9,6 +10,7 @@ asks for the updates. As with Telegram, an update is given again until a later o
 
 import contextlib
 import json
+import re
 import socket
 import threading
 import time
@@ -35,6 +37,32 @@ SAME = refusal(400, "Bad Request: message is not modified: specified new message
                     "message")
 READ_BY_ANOTHER = refusal(409, "Conflict: terminated by other getUpdates request; make sure that "
                                "only one bot instance is running")
+
+
+def fault(fields: dict) -> dict | None:
+    """What Telegram says to a message that it does not take. Each was seen in a trial with the real
+    one, which also leaves out without a word what is beyond the hundredth mark or button."""
+    text = fields.get("text", "")
+    units = len(text.encode("utf-16-le")) // 2
+    buttons = [button for row in (fields.get("reply_markup") or {}).get("inline_keyboard", ())
+               for button in row]
+    if not text.strip():
+        return refusal(400, "Bad Request: text must be non-empty")
+    if len(text) > 4096:
+        return refusal(400, "Bad Request: MESSAGE_TOO_LONG")
+    for mark in fields.get("entities", ()):
+        if mark["offset"] + mark["length"] > units:
+            return refusal(400, f"Bad Request: entity beginning at UTF-16 offset {mark['offset']} "
+                                f"ends after the end of the text at UTF-16 offset {units}")
+    for button in buttons:
+        if "url" in button and not re.fullmatch(r"https?://[^/@:]+\.[^/@:]+(:\d+)?(/[^<>\"]*)?",
+                                                button["url"]):
+            return refusal(400, "Bad Request: BUTTON_URL_INVALID")
+        if len(button.get("callback_data", "").encode()) > 64:
+            return refusal(400, "Bad Request: BUTTON_DATA_INVALID")
+        if len(button.get("copy_text", {}).get("text", "")) > 256:
+            return refusal(400, "Bad Request: BUTTON_COPY_TEXT_INVALID")
+    return None
 
 
 def slow_down(seconds: int) -> dict:
@@ -161,6 +189,8 @@ class StandIn:
                 self._changed.notify_all()
             if waiting:
                 return waiting.pop(0)
+            if method in ("sendMessage", "editMessageText") and fault(fields):
+                return fault(fields)
             if method == "getMe":
                 return _well({"id": int(token.partition(":")[0]), "is_bot": True,
                               "first_name": "Acme", "username": NAME})

@@ -19,6 +19,7 @@ To whom something goes is asked of the list of people when it goes out (`jobos.s
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -376,11 +377,20 @@ class Line:
                         return None
                     if not _never_left(error):
                         log.warning("the bot of %s could not show something: %s", self.job, error)
+                        if not error.maybe:
+                            self._refused(person)
                         return None
                     if time.monotonic() + pause > until or self.stop.wait(pause):
                         return None
                     pause = min(2 * pause, PAUSES[1])
         return None
+
+    def _refused(self, person: Person) -> None:
+        """Say that Telegram took something not, so that whoever asked for it does not wait. The
+        caller has their turn."""
+        if self._wait(person.number):
+            with contextlib.suppress(TelegramError):
+                self._send(person, MENU.of, NOT_TAKEN)
 
     def answer(self, press: str, text: str = "") -> None:
         """Answer a press with a short notice, or with nothing, which stops the wheel on the button.
@@ -575,6 +585,9 @@ class Desk:
 
 CANCEL = Button("Cancel", "cancel", of=MENU.of)
 """Ends a question, under its words."""
+
+NOT_TAKEN = Screen(("Telegram did not take what was to be shown here. The server's log says why.",),
+                   ((MENU,),))
 
 
 def attempted(work: Callable[[], object], name: str) -> object:

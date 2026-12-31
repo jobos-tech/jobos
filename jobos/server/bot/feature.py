@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING, Callable, Iterable, NamedTuple
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from jobos.server.bot.desk import Desk
@@ -28,7 +29,16 @@ TITLES = {"maintenance": "Maintenance only", "subscriber": "Subscriber", "admin"
 """How a role is written for a person."""
 
 MOST = 4096
-"""How many characters a message has at the most, as Telegram counts them (`size`)."""
+"""How many characters a message has at the most. Telegram counts an emoji as one of them, and as
+two in the place of a mark (`size`). A message is cut by the second count, so none is too long."""
+
+MARKS = 100
+"""How many marks a message has at the most. Telegram leaves out what is beyond them, so a message
+with more is cut."""
+
+BUTTONS = 100
+"""How many buttons a message has at the most. Telegram leaves out what is beyond them, the last row
+first, so a part shows a longer list in pages."""
 
 DATA_BYTES = 64
 """How many bytes the data of a button has at the most, with the name of its part."""
@@ -87,6 +97,9 @@ class Button(NamedTuple):
     """What a press copies, `COPIED` characters at the most."""
 
     url: str = ""
+    """The page that a press opens. Where it is none that Telegram takes, the button is left out: a
+    link out of an invitation can be anything, and Telegram refuses the whole message for it. A part
+    that has such a link gives it in the words too."""
 
     of: str = ""
     """The name of the part whose button it is, where that is not the one that shows it. A button of
@@ -237,8 +250,11 @@ def written(screen: Screen, name: str, may: Callable[[str, str], bool]) -> list[
             "resize_keyboard": True, "is_persistent": True,
         } if screen.keys else {"remove_keyboard": True}
     rows = [[_button(button, name) for button in row
-             if button.copy or button.url or may(button.of or name, button.data)]
+             if button.copy or _address(button.url) or
+             not button.url and may(button.of or name, button.data)]
             for row in screen.rows]
+    if sum(map(len, rows)) > BUTTONS:
+        raise ValueError(f"a message has {BUTTONS} buttons at the most, not {sum(map(len, rows))}")
     if any(rows):
         messages[-1]["reply_markup"] = {"inline_keyboard": [row for row in rows if row]}
     return messages
@@ -251,10 +267,10 @@ def _button(button: Button, name: str) -> dict:
     if not button.text:
         raise ValueError("a button has words")
     if button.url:
-        return {"text": button.text, "url": button.url}
+        return {"text": button.text, "url": _address(button.url)}
     if button.copy:
-        if size(button.copy) > COPIED:
-            raise ValueError(f"the button {button.text!r} copies {size(button.copy)} characters, "
+        if len(button.copy) > COPIED:       # counted as a person does, and not by `size`
+            raise ValueError(f"the button {button.text!r} copies {len(button.copy)} characters, "
                              f"and {COPIED} are the most")
         return {"text": button.text, "copy_text": {"text": button.copy}}
     data = f"{button.of or name}:{button.data}"
@@ -264,39 +280,36 @@ def _button(button: Button, name: str) -> dict:
     return {"text": button.text, "callback_data": data}
 
 
+def _address(url: str) -> str:
+    """The address of a page as Telegram takes it, empty for one that it refuses: another kind than
+    http and https, a host without a dot or as a number of IPv6, and one with a name to sign in."""
+    try:
+        there = urlsplit(url)
+        host, port = there.hostname or "", there.port
+    except ValueError:
+        return ""
+    if there.scheme not in ("http", "https") or "." not in host or ":" in host or port == 0 \
+            or "@" in there.netloc:
+        return ""
+    return url.translate({ord(sign): f"%{ord(sign):02X}" for sign in '<>"'})
+
+
 def _pieces(parts: tuple[str, ...]) -> list[tuple[str, list[dict]]]:
     """The words as the texts of messages, each with its marks. A text that is copied as it is
     stays in one message where it fits into one."""
-    done: list[tuple[str, list[dict]]] = []
-    text, marks = "", []
-
-    def end() -> None:
-        nonlocal text, marks
-        if text.strip():
-            done.append(_trimmed(text, marks))
-        text, marks = "", []
-
+    text, marks, done, first = "".join(parts), [], [], 0
     for part in parts:
-        rest = str(part)
-        while rest:
-            room = MOST - size(text)
-            if size(rest) <= room:
-                cut = len(rest)
-            elif isinstance(part, Exact) and size(rest) <= MOST:
-                cut = 0
-            else:
-                cut = _cut(rest, room, alone=not text)
-            if not cut:
-                end()
-                continue
-            taken, rest = rest[:cut], rest[cut:]
-            if isinstance(part, Bold | Exact):
-                marks.append((size(text), size(taken), _mark(part)))
-            text += taken
-            if rest:
-                end()
-                rest = rest[1:] if rest[0] in "\n " else rest
-    end()
+        if isinstance(part, Bold | Exact) and part:
+            marks.append((first, first + len(part), part))
+        first += len(part)
+    first = 0
+    while first < len(text):
+        last = _end(text, marks, first)
+        here = [(size(text[first:max(first, start)]), size(text[max(first, start):min(last, end)]),
+                 _mark(part)) for start, end, part in marks if start < last and end > first]
+        if text[first:last].strip():
+            done.append(_trimmed(text[first:last], here))
+        first = last
     return done
 
 
@@ -305,16 +318,23 @@ def _mark(part: str) -> str:
     return "bold" if isinstance(part, Bold) else "pre" if "\n" in part else "code"
 
 
-def _cut(text: str, room: int, alone: bool) -> int:
-    """Where to cut a text that is longer than `room`: before a line break or, where none is in the
-    second half of what fits, before a space. With neither, 0 where it can begin a message of its
-    own, and as late as it fits where it is `alone` in one already."""
-    end = min(room, len(text))
-    while size(text[:end]) > room:
-        end -= max(1, (size(text[:end]) - room) // 2)
-    line = text.rfind("\n", 0, end + 1)
-    at = line if line > end // 2 else max(line, text.rfind(" ", 0, end + 1))
-    return at if at > 0 else end if alone else 0
+def _end(text: str, marks: list[tuple[int, int, str]], first: int) -> int:
+    """Where the message ends that begins at `first`: before a line break or, where none is in the
+    second half of what fits, before a space, and with neither as late as it fits."""
+    end = min(first + MOST, len(text))
+    while size(text[first:end]) > MOST:
+        end -= max(1, (size(text[first:end]) - MOST) // 2)
+    here = [start for start, last, _ in marks if last > first]
+    if len(here) > MARKS:
+        end = min(end, here[MARKS])
+    if end == len(text):
+        return end
+    for start, last, part in marks:
+        if first < start < end < last and isinstance(part, Exact) and size(part) <= MOST:
+            return start
+    line = text.rfind("\n", first, end + 1)
+    at = line if line > (first + end) // 2 else max(line, text.rfind(" ", first, end + 1))
+    return at if at > first else end
 
 
 def _trimmed(text: str, marks: list[tuple[int, int, str]]) -> tuple[str, list[dict]]:

@@ -8,7 +8,7 @@ from unittest import mock
 from jobos.server.bot import desk
 from jobos.server.bot.feature import MENU, Bold, Button, Exact, Feature, Screen
 from tests.bot_case import ADMIN, KEEPER, NOW, OWNER, READER, STRANGER, BotCase
-from tests.telegram_stand_in import BLOCKED, SAME, SILENT, refusal, slow_down
+from tests.telegram_stand_in import BLOCKED, SAME, SILENT, fault, refusal, slow_down
 
 
 class Part(Feature):
@@ -349,6 +349,46 @@ class Show(Case):
             self.assertIsNone(self.desk.show(READER, Screen(("a secret",))))
         self.assertEqual(len(self.there.of("sendMessage")), 1)
         self.assertNotIn("secret", logged.output[0])
+
+
+    def test_what_telegram_does_not_take_is_said(self):
+        self.there.answers["sendMessage"] = [refusal(400, "Bad Request: BUTTON_URL_INVALID")]
+        with self.assertLogs("jobos.server.bot", "WARNING") as logged:
+            self.assertIsNone(self.desk.show(READER, Screen(("a secret",))))
+        self.assertEqual((self.last(READER).text, self.last(READER).rows),
+                         (desk.NOT_TAKEN.parts[0], [["Menu"]]))
+        self.assertIn("BUTTON_URL_INVALID", logged.output[0])
+        self.assertNotIn("secret", logged.output[0])
+
+    def test_and_not_to_a_chat_that_telegram_does_not_know(self):
+        self.there.answers["sendMessage"] = [refusal(400, "Bad Request: chat not found")] * 2
+        with self.assertLogs("jobos.server.bot", "WARNING") as logged:
+            self.assertIsNone(self.desk.show(READER, Screen(("one",))))
+        self.assertEqual((len(logged.output), len(self.there.of("sendMessage"))), (1, 2))
+
+
+class TheStandIn(unittest.TestCase):
+    def test_it_refuses_what_the_real_one_refuses(self):
+        def key(**button):
+            return {"text": "x", "reply_markup": {"inline_keyboard": [[{"text": "x", **button}]]}}
+
+        for fields, said in (
+                ({"text": " \n"}, "text must be non-empty"),
+                ({"text": "a" * 4097}, "MESSAGE_TOO_LONG"),
+                ({"text": "\U0001f600", "entities": [{"type": "bold", "offset": 1, "length": 2}]},
+                 "entity beginning at UTF-16 offset 1 ends after the end of the text at UTF-16 "
+                 "offset 2"),
+                (key(url="https://a.example/<b>"), "BUTTON_URL_INVALID"),
+                (key(url="http://localhost/"), "BUTTON_URL_INVALID"),
+                (key(callback_data="\u00e9" * 33), "BUTTON_DATA_INVALID"),
+                (key(copy_text={"text": "a" * 257}), "BUTTON_COPY_TEXT_INVALID")):
+            with self.subTest(said):
+                self.assertEqual(fault(fields), refusal(400, f"Bad Request: {said}"))
+        for fields in ({"text": "\U0001f600" * 4096}, key(url="https://a.example:1/b?c=d"),
+                       key(callback_data="a" * 64), key(copy_text={"text": "\U0001f600" * 256}),
+                       {"text": "\U0001f600", "entities": [
+                           {"type": "bold", "offset": 0, "length": 2}]}):
+            self.assertIsNone(fault(fields))
 
 
 class Pace(Case):

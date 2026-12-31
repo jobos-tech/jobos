@@ -78,7 +78,7 @@ class Calls(Case):
         self.telegram.call("getMe")
         self.there.stop()
         self.there.start()
-        self.assertEqual(self.telegram.call("sendMessage", chat_id=7)["message_id"], 101)
+        self.assertEqual(self.telegram.call("sendMessage", chat_id=7, text="x")["message_id"], 101)
 
     def test_a_late_answer_is_not_taken_for_that_of_the_next_request(self):
         answer = StandIn._answer
@@ -90,7 +90,8 @@ class Calls(Case):
 
         with mock.patch.object(StandIn, "_answer", slow):
             self.refused("getMe", seconds=0.1)
-            self.assertEqual(self.telegram.call("sendMessage", chat_id=7)["message_id"], 101)
+            sent = self.telegram.call("sendMessage", chat_id=7, text="x")
+            self.assertEqual(sent["message_id"], 101)
 
     def test_a_file_is_fetched(self):
         self.there.files["photos/one two.jpg"] = b"\xff\xd8picture"
@@ -162,7 +163,7 @@ class Updates(Case):
 
         with mock.patch.object(StandIn, "_answer", side_effect=answers) as asked:
             sends = threading.Thread(target=lambda: sent.append(
-                self.telegram.call("sendMessage", chat_id=7)))
+                self.telegram.call("sendMessage", chat_id=7, text="x")))
             sends.start()
             until = time.monotonic() + 20
             while not asked.called and time.monotonic() < until:
