@@ -446,6 +446,69 @@ class AnEar(unittest.TestCase):
             live_hearing.Ear({"transcribe": {"engine": "off"}}, [], self.work)
 
 
+class TooSlow(unittest.TestCase):
+    """The recognizer is at one piece for minutes, while the others talk on."""
+
+    def setUp(self):
+        self.said, self.at, self.meanwhile = [], 0, lambda: None
+        self.hearing = live_hearing.Hearing(
+            {"work": "", "ring": "", "since": T0, "ffmpeg": ""}, self, self.said.append)
+
+    def hears(self, piece):
+        self.meanwhile()
+        return []
+
+    def reads(self, seconds, speaks=False):
+        """So many seconds of sound were read."""
+        for _ in range(seconds):
+            self.hearing._take("far", T0 + self.at, sound((voice if speaks else still)(1)))
+            self.hearing._take("near", T0 + self.at, sound(still(1)))
+            self.at += 1
+
+    def slow(self):
+        return [one["slow"] for one in self.said if "slow" in one]
+
+    def test_it_says_so_while_it_is_at_the_piece_and_when_that_is_over(self):
+        self.hearing._begin()
+        self.reads(4, speaks=True)
+        self.reads(1)
+
+        def talk_goes_on():
+            self.reads(54)
+            self.assertEqual(self.slow(), [])
+            self.reads(2)
+            self.assertEqual(self.slow(), [True])
+            self.reads(30)
+
+        self.meanwhile = talk_goes_on
+        self.assertTrue(self.hearing._hear(True))
+        self.assertEqual(self.slow(), [True], "once")
+        self.reads(1)
+        self.assertEqual(self.slow(), [True, False])
+
+    def test_what_waits_behind_it_counts_too(self):
+        self.hearing._begin()
+        for _ in range(3):
+            self.reads(9, speaks=True)
+            self.reads(1)
+        self.assertTrue(self.hearing._hear(False))
+        self.reads(34)
+        self.assertEqual(self.slow(), [True])
+
+    def test_what_was_said_while_the_model_was_loaded_does_not(self):
+        self.reads(50, speaks=True)
+        self.reads(1)
+        self.hearing._begin()
+        self.meanwhile = lambda: self.reads(55)
+        self.assertTrue(self.hearing._hear(True))
+        self.assertEqual(self.slow(), [])
+
+    def test_nor_does_silence(self):
+        self.hearing._begin()
+        self.reads(200)
+        self.assertEqual(self.slow(), [])
+
+
 class Words:
     """Stands in the place of an `Ear`: it says of each piece when it lies."""
 

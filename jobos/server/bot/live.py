@@ -21,7 +21,8 @@ import time
 import zlib
 from typing import NamedTuple
 
-from jobos.server import addressing, clock, live, meetings, timeline, transcribe
+from jobos.server import (addressing, clock, live, live_hearing, meetings, timeline,
+                          transcribe)
 from jobos.server.bot import desk, times
 from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen, size
 from jobos.server.live import Call
@@ -41,7 +42,7 @@ BEFORE, AFTER = 120.0, 20.0
 """Of the sentences before a name the last two are shown, where they began no more than so many
 seconds before it. Those that begin within so many seconds behind it follow into the message."""
 
-NAME_LASTS = 60.0
+NAME_LASTS = live_hearing.SLOW
 """For how many seconds after somebody said the name it is worth to be told of it. The others have
 gone on to something else then."""
 
@@ -302,21 +303,21 @@ class Transcript(Feature):
                     ([] if turns else ["No words were heard in it."])
                     + ([f"The server's computer was too slow for it, and heard {names_}."]
                        if late else []))
-        more, upto = [], listener.upto(call.job)
+        more, upto, is_behind = [], listener.upto(call.job), listener.is_behind(call.job)
         if listener.follower.wants(call.job) is None:
             more.append(NOT_WANTED)
         elif why := listener.lacks(call.job):
             more.append(why)
-        elif not turns:
-            more.append("Nobody has said anything yet.")
-        elif upto:
+        elif turns and upto:
             more.append(f"Up to {by.written(upto, '%H:%M:%S')}.")
+        elif not turns and not is_behind:
+            more.append("Nobody has said anything yet.")
         missed = listener.missed(call.job)
-        if late or missed:
-            did = ([f"passed over {times.length(missed)} of talk"] if missed else []) + (
-                [f"heard {names_}"] if late else [])
-            more.append(f"{TOO_SLOW} It {' and '.join(did)}. The recordings of it are heard whole "
-                        "later.")
+        did = ([f"passed over {times.length(missed)} of talk"] if missed else []) + (
+            [f"heard {names_}"] if late else [])
+        if did or is_behind:
+            more.append(f"{TOO_SLOW}{' It ' + ' and '.join(did) + '.' if did else ''} The "
+                        "recordings of it are heard whole later.")
         return f"The call since {times.written(by, call.since, now)}{on}", turns, more
 
     def _of_the_meeting(self, recorded: dict) -> tuple[str, list[dict], list[str]]:

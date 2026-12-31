@@ -307,6 +307,11 @@ class Suggested(Meets):
         self.write(OWNER, "Suggest reply")
         self.assertEqual(self.last(OWNER).text,
                          "The recognizer is being loaded. So nothing was asked.")
+        self.listener.sentence, self.listener.is_slow = "", True
+        self.write(OWNER, "Suggest reply")
+        self.assertEqual(self.last(OWNER).text,
+                         "The server's computer is too slow to hear this call as it goes on. So "
+                         "nothing was asked.")
         self.assertEqual(self.asks.asked, [])
 
     def test_while_nobody_hears_the_call_there_is_no_reply_to_what_was_said_before(self):

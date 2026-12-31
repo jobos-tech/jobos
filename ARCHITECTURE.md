@@ -4419,13 +4419,16 @@ speaks pauses for 0.6 seconds, and after nine seconds at the quietest place of t
 half. The model gets a window of ten seconds even for a single word, so a piece under six seconds
 waits for up to three for what the same side says next. Where more than twenty seconds of one side
 wait, as after the loading of the model or beside a program that takes the processor, the newest are
-heard first, up to 28 at once, because a name or a reply is of use for a minute. What waits for
-more than 90 seconds is given up. The bot tells a name up to 60 seconds after it was said
+heard first, up to 28 at once, because a name or a reply is of use for a minute. What waits for more
+than 90 seconds is given up. The bot tells a name up to 60 seconds after it was said
 (`bot.live.NAME_LASTS`). A computer that kept up was fifteen seconds late at the most, also with a
-processor at 0.7 GHz, and one that did not was late by a minute or two. The first sentence of the
-others that comes so late or is given up has the bot say once in the call that the computer is too
-slow for it. Transcript counts the names that came too late and what was given up. The recognizer
-gives no times of single words, so when a name was said is reckoned by its place in the sentence.
+processor at 0.7 GHz, and one that did not was late by a minute or two. The bot says once in a call
+that the computer is too slow for it. It does so as soon as sixty seconds of sound lie behind
+something that is not heard yet (`SLOW`), or where a sentence of the others comes so late or is
+given up. The thread that reads the sound sees the first of these, because the recognizer can be at
+one piece for minutes there. Transcript counts the names that came too late and what was given up.
+The recognizer gives no times of single words, so when a name was said is reckoned by its place in
+the sentence.
 
 Whoever asks for a reply has what is being said cut and heard without a wait: the server writes the
 moment into the file `now` in the working directory of the process, and the answer says that the

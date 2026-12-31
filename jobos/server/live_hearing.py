@@ -18,6 +18,8 @@ What it has to say goes line by line, as JSON, to its standard output, which the
     {"start": 1773483001.2, "end": 1773483004.9, "side": "them", "text": "Shall we start?"}
     {"upto": 1773483010.0}                          what was said up to then was heard
     {"passed": [1773483020.1, 1773483050.7]}        and this was not: the computer is too slow
+    {"slow": true}                                  something is not heard a minute after it was
+                                                    said, and `false` once that is over
     {"now": 1773483012.0}                           the answer to the file `now`, see below
     {"error": "..."}                                why there are no words, in one sentence
 
@@ -98,6 +100,10 @@ in short pieces."""
 
 LATEST = 90.0
 """What was said longer ago than so many seconds is not heard any more."""
+
+SLOW = 60.0
+"""Where so many seconds of sound lie behind something that is not heard yet, the computer is too
+slow for the call. What was said while the model was loaded does not count."""
 
 LOOK = 0.25
 """Seconds between two looks at the files and at the file `now`."""
@@ -524,6 +530,9 @@ class Hearing:
         self._waiting = Waiting()
         self._read = {side: float(task["since"]) for side in transcribe.SIDES}
         self._told = 0.0
+        self._loaded: float | None = None       # up to when the sound was read by then
+        self._hears: float | None = None        # when the piece began that is heard now
+        self._is_slow = False
 
     def run(self, stop: threading.Event) -> None:
         """Hear until `stop` is set. The sound is read from the first moment on, also while the
@@ -534,7 +543,7 @@ class Hearing:
         thread.start()
         try:
             self._ear.load()
-            self._say({"ready": True})
+            self._begin()
             asked, until = None, 0.0
             while not stop.is_set():
                 if self._following.failed is not None:
@@ -557,11 +566,25 @@ class Hearing:
             over.set()
             thread.join()
 
+    def _begin(self) -> None:
+        with self._lock:
+            self._loaded = max(self._read.values())
+        self._say({"ready": True})
+
     def _take(self, side: str, at: float, sound: bytes) -> None:
+        """Take what was read, in the thread that reads. The recognizer can be at one piece for
+        minutes meanwhile, so it is seen here whether it keeps up."""
         with self._lock:
             for piece in self._cutters[side].feed(at, sound):
                 self._waiting.add(piece)
             self._read[side] = at + len(sound) / 2 / RATE
+            unheard = min((moment for moment in (self._hears, self._waiting.first())
+                           if moment is not None), default=None)
+            is_slow = (unheard is not None and self._loaded is not None
+                       and max(self._read.values()) - max(unheard, self._loaded) >= SLOW)
+            was_slow, self._is_slow = self._is_slow, is_slow
+        if is_slow != was_slow:
+            self._say({"slow": is_slow})
 
     def _asked(self) -> float | None:
         """The moment in the file `now`, which is removed with that."""
@@ -583,12 +606,15 @@ class Hearing:
         with self._lock:
             piece = self._waiting.next(self._read, hurry)
             passed = self._waiting.passed_over()
+            self._hears = piece.start if piece else None
         for stretch in passed:
             self._say({"passed": [round(moment, 2) for moment in stretch]})
         if piece is None:
             return False
         for turn in self._ear.hears(piece):
             self._say(turn)
+        with self._lock:
+            self._hears = None
         return True
 
     def _waits_since(self, moment: float) -> bool:
@@ -638,10 +664,12 @@ def _alone() -> Callable[[dict], None]:
     os.dup2(nowhere, 1)
     os.dup2(nowhere, 2)
     os.close(nowhere)
+    one_line = threading.Lock()
 
     def say(what: dict) -> None:
-        out.write(json.dumps(what) + "\n")
-        out.flush()
+        with one_line:
+            out.write(json.dumps(what) + "\n")
+            out.flush()
 
     return say
 

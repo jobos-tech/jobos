@@ -88,6 +88,14 @@ class InACall(Shown):
         self.assertIn("It passed over 2 minutes of talk and heard your name 2 times too late to "
                       "tell you.", self.shown())
 
+    def test_that_nothing_is_heard_yet_on_a_slow_computer_is_no_silence(self):
+        self.listener.is_slow = True
+        self.assertTrue(self.shown().endswith(
+            f"\n\n{live_bot.TOO_SLOW} The recordings of it are heard whole later."), self.shown())
+        self.assertNotIn("Nobody has said", self.shown())
+        self.listener.is_slow = False
+        self.assertTrue(self.shown().endswith("\n\nNobody has said anything yet."), self.shown())
+
     def test_a_name_that_came_too_late_is_known_after_the_call_too(self):
         self.store.job_settings.change(self.job, {"person": "Maria"}, "command")
         self.says("What do you think, Maria?", 20, late=61)

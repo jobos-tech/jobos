@@ -202,6 +202,7 @@ class Listener:
         self._turns: list[dict] = []            # what was said in it
         self._upto: float | None = None         # up to when that was heard
         self._missed = 0.0                      # seconds of talk that were passed over
+        self._is_behind = False                 # something waits for a minute to be heard
         self._child: subprocess.Popen | None = None
         self._lacks = ""                        # why nothing is heard, in a sentence
         self._caught_up = 0.0                   # the last answer to the file `now`
@@ -241,6 +242,12 @@ class Listener:
         hear everything as it comes. The recordings of it are heard whole later."""
         with self._told:
             return self._missed if self.last(job) else 0.0
+
+    def is_behind(self, job: str) -> bool:
+        """Whether something that was said in that call a minute ago is not heard yet, because this
+        computer is too slow."""
+        with self._told:
+            return self._is_behind and self._child is not None and self.now(job) is not None
 
     def upto(self, job: str) -> float | None:
         """Up to when that call was heard, None where nothing of it was."""
@@ -429,6 +436,7 @@ class Listener:
         self._not_before = 0.0
         with self._told:
             self._child, self._lacks, self._caught_up = child, GETS_READY, 0.0
+            self._is_behind = False
         threading.Thread(target=self._read, args=(child, call), name="jobos-live",
                          daemon=True).start()
         log.info("the call at this computer since %s is heard for %s", call.since, call.job)
@@ -494,6 +502,8 @@ class Listener:
                 self._upto = max(self._upto or 0, said["upto"])
             elif "passed" in said:
                 self._missed += said["passed"][1] - said["passed"][0]
+            elif "slow" in said:
+                self._is_behind = said["slow"]
             elif "now" in said:
                 self._caught_up = said["now"]
             elif "ready" in said:
@@ -503,7 +513,7 @@ class Listener:
             self._told.notify_all()
         if turn is not None:
             attempted(lambda: self.follower.said(call, turn), "a sentence of a call")
-        elif "passed" in said:
+        elif "passed" in said or said.get("slow"):
             attempted(lambda: self.follower.passed(call), "a stretch of a call that nobody hears")
 
     # What is not kept

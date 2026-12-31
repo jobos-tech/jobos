@@ -16,6 +16,7 @@ class Listener:
     def __init__(self, store):
         self.store = store
         self.not_heard = 0.0                    # seconds of talk that it did not get to
+        self.is_slow = False                    # what was said a minute ago is not heard yet
         self.follower: live.Follower | None = None
         self.call: live.Call | None = None      # the last one, which goes on while it is not over
         self.client = ""                        # the pairing of the computer of the server
@@ -42,6 +43,9 @@ class Listener:
 
     def missed(self, job):
         return self.not_heard if self.last(job) else 0.0
+
+    def is_behind(self, job):
+        return self.is_slow and self.now(job) is not None
 
     def upto(self, job):
         return self.heard_to if self.last(job) else None
