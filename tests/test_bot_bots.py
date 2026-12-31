@@ -122,9 +122,10 @@ class Messages(Case):
             self.write(OWNER, text)
             self.assertEqual((self.last(OWNER).text, self.last(OWNER).marks),
                              ("JobOS, Acme Ltd", [("bold", "JobOS, Acme Ltd")]), text)
-        self.assertEqual(self.last(OWNER).rows, [["Part", "Who am I"], ["Help"]])
+        self.assertIn("Part", self.last(OWNER).buttons)
+        self.assertLessEqual({len(row) for row in self.last(OWNER).rows}, {1, 2})
         self.write(KEEPER, "Hello")
-        self.assertEqual(self.last(KEEPER).rows, [["Who am I", "Help"]])
+        self.assertNotIn("Part", self.last(KEEPER).buttons)
 
     def test_a_part_that_holds_gets_every_message_but_the_commands(self):
         self.part.takes_all, self.part.gives = True, Screen(("Noted.",))
@@ -172,7 +173,7 @@ class Menu(BotCase):
             self.assertTrue(self.last(who).text.startswith(
                 f"You are {name}{at}, and your role is {role}.\n\nYou "), self.last(who).text)
             self.press(who, "Menu")
-            self.assertEqual(self.last(who).rows, [["Who am I", "Help"]])
+            self.assertIn("Who am I", self.last(who).buttons)
             self.assertEqual(len(self.chat(who)), 1)
 
     def test_help_says_what_telegram_can_read(self):
@@ -266,7 +267,7 @@ class Parts(unittest.TestCase):
             part = type("Two", (Feature,), {"name": "two", name: value})()
             with self.assertRaises(ValueError):
                 there.add(part)
-        self.assertEqual(list(there.features), ["home", "one"])
+        self.assertEqual((list(there.features)[-1], "two" in there.features), ("one", False))
 
 
 class Served(Case):

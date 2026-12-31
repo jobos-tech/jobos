@@ -128,6 +128,14 @@ class Present:
         return {"now": self._store.clock(),
                 "computers": [{"client": client, **one} for client, one in said.items()]}
 
+    def here(self, client: str) -> tuple[int | None, int | None, bool]:
+        """Up to which moment the pictures of a pairing are there and up to which their words, None
+        where none are, and whether the words are read at all. It is for a person who looks: no
+        recorder is asked for anything, and nothing is waited for."""
+        films, since = self._lately(client), self._from(None)
+        return (self._up_to(films, PICTURE, since), self._up_to(films, WORDS, since),
+                not self._is_unread(client))
+
     # This computer
 
     def _own(self, job: str) -> str | None:

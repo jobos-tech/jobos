@@ -62,6 +62,8 @@ class BotCase(unittest.TestCase):
         self.now = NOW
         self.store = Store(run.store_path(self.dirs), clock=lambda: self.now)
         self.addCleanup(self.store.close)
+        # The tests write often, and none of them is about a computer that loses its power.
+        self.store._connection.execute("PRAGMA synchronous = OFF")
         self.store.add_job(self.job, "Acme Ltd")
         self.there = telegram_stand_in.StandIn().start()
         self.addCleanup(self.there.stop)

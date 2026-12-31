@@ -7,7 +7,8 @@ from jobos.server.bot.desk import PEOPLE
 from jobos.server.bot.feature import (MENU, ROLES, TITLES, Bold, Button, Feature, Person, Press,
                                       Screen, in_rows)
 
-COMMANDS = {"menu": "home:", "start": "home:", "help": "home:help", "whoami": "home:me"}
+COMMANDS = {"menu": "home:", "start": "home:", "help": "home:help", "whoami": "home:me",
+            "status": "status:", "ping": "ping:"}
 """What somebody can type in the place of a button, each with the data of that button. Every other
 word with a stroke in front opens the menu."""
 
@@ -21,6 +22,9 @@ MAY = {
                    "Nothing of what was recorded is shown to you.",
 }
 """What each role is told of itself."""
+
+LAST = ("ping",)
+"""Those parts of the bot whose buttons come after all others in the menu, in this order."""
 
 
 def told_role(store, job: str, person: Person) -> None:
@@ -54,10 +58,14 @@ class Home(Feature):
 
     def _menu(self, press: Press) -> Screen:
         press.desk.canceled(press.who)      # whoever goes back to the menu answers nothing any more
-        buttons = [Button(feature.label, of=name) for name, feature in self.bots.features.items()
-                   if feature.label and press.who.may(feature.needs(""))]
+        features = self.bots.features
+        buttons = [Button(features[name].label, of=name)
+                   for name in (*(name for name in features if name not in LAST), *LAST)
+                   if features[name].label and press.who.may(features[name].needs(""))]
         buttons += [Button("Who am I", "me"), Button("Help", "help")]
-        return Screen((Bold(f"JobOS, {self._title(press.job)}"),), in_rows(buttons))
+        title = Bold(f"JobOS, {self._title(press.job)}")
+        records = features["status"].line(press.job) if "status" in features else ""
+        return Screen((title, f"\n{records}"), in_rows(buttons))
 
     def _me(self, press: Press) -> Screen:
         who = press.who
