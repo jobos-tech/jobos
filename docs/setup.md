@@ -209,12 +209,12 @@ switches it on. With `--join`, and with `--job` and the name of another job, not
 the setup says that `jobos client leave` ends that pairing first.
 
 On such a computer the setup also names what is missing, each with the command that brings it. It
-asks about one thing: where there is no AI agent, it offers each time to install Hermes Agent, as in
-a first run, so an answer of "No" or "Not now" is not for good. What the recorder needs is looked
-for while it runs as well: one that runs goes on with a program that was removed, and fails at its
-next start. Where the server is this
-computer, the setup looks for what reads the words on your screens and in calls, and for an AI agent
-that has the recordings. On GNOME it names the command for [JobOS's
+asks about two things: on a Windows without `winget`, whether to fetch an ffmpeg that is missing,
+and where there is no AI agent, whether to install Hermes Agent, as in a first run. It asks each
+time, so an answer of "No" or "Not now" is not for good. What the recorder needs is looked for while
+it runs as well: one that runs goes on with a program that was removed, and fails at its next start.
+Where the server is this computer, the setup looks for what reads the words on your screens and in
+calls, and for an AI agent that has the recordings. On GNOME it names the command for [JobOS's
 extension](leave-out.md#gnome-with-wayland). That there is nothing to set up it says only where
 nothing of this is missing.
 
