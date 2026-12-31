@@ -17,7 +17,8 @@
         {"not_made": 57}                   a look that was handed out could not be begun
         {"told": [56]}                     the message about these looks was sent
         {"not_told": [56], "why": "2"}     it was not, and what the program ended with that was to
-                                           send it
+                                           send it. Both have in `turns` which turns of the
+                                           autopilot the message told of, where `tell` had that
 
 Both are asked by the plugin of the agent, with the owner token. No page key is let through to them.
 A report is answered with two nulls, also one about a look that there is not: whoever reports it can
@@ -37,7 +38,8 @@ _LOOK = re.compile(r"/v1/owner/jobs/([^/]+)/looks/([0-9]{1,18})")
 
 _TAKES = ("This request has an empty object or `tells`, true or false, to ask for work. To report "
           "something it has `not_made` with the number of a look, `told` with a list of such "
-          "numbers, or `not_told` with a list of them and in `why` what the program ended with.")
+          "numbers, or `not_told` with a list of them and in `why` what the program ended with. "
+          "Beside the last two `turns` can have a list of the numbers of turns.")
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
@@ -64,7 +66,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if what == "not_made":
         store.looks.not_made(job, given)
     else:
-        store.looks.told(job, given, now, body.get("why"))
+        store.looks.told(job, given, now, body.get("why"), body.get("turns", ()))
     return 200, {"look": None, "tell": None}
 
 
@@ -76,8 +78,12 @@ def _reported(body: dict) -> tuple[str, bool | None | int | list[int]]:
     if keys == {"not_made"} and type(body["not_made"]) is int:
         return "not_made", body["not_made"]
     for word, beside in (("told", set()), ("not_told", {"why"})):
-        if keys == {word} | beside and isinstance(body[word], list) \
-                and all(type(look) is int for look in body[word]) \
+        if keys - {"turns"} == {word} | beside and _are_numbers(body[word]) \
+                and _are_numbers(body.get("turns", [])) \
                 and all(isinstance(body[key], str) for key in beside):
             return word, body[word]
     raise Refused(400, "bad_request", _TAKES)
+
+
+def _are_numbers(given: object) -> bool:
+    return isinstance(given, list) and all(type(one) is int for one in given)

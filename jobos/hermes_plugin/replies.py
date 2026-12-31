@@ -251,6 +251,8 @@ class Replies(following.Looks):
         ended = [self._sent(place, tell.get("pieces") or [tell]) for place in to] or ["no place"]
         said = {"told": tell["looks"]} if None in ended else \
             {"not_told": tell["looks"], "why": ended[0]}
+        if tell.get("turns"):
+            said["turns"] = tell["turns"]
         with contextlib.suppress(tools.Failed):     # the server then never learns of it
             server.to_job("looks/next", said)
 

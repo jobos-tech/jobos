@@ -714,10 +714,10 @@ KEPT = {"at", "ok", "error", "detail", "seconds", "rows", "read", "failed", "ski
         "restored", "lost", "filed", "closed", "frames"}
 """What is kept of a pass (`Worker._keep`)."""
 
-OF_THE_PLAN = ("front", "say", "front_at")
+OF_THE_PLAN = ("front", "say", "asks", "front_at")
 """What is kept of the last plan (`Worker._planned`), where the server says it: how many tasks are
-the person's, the numbers of those of whose ready reply this computer is to tell them, and when the
-plan came."""
+the person's, the numbers of those of whose ready reply this computer is to tell them, of those
+about which their agent asks something, and when the plan came."""
 
 
 def status_file(dirs: paths.Dirs) -> Path:
@@ -742,11 +742,13 @@ def last_pass(dirs: paths.Dirs) -> dict | None:
 
 class Yours(NamedTuple):
     """The tasks that are the person's: how many there are, the numbers of those of whose ready
-    reply this computer is to tell them, and when the plan came that said so."""
+    reply this computer is to tell them, when the plan came that said so, and the numbers of those
+    about which their agent asks something."""
 
     count: int = 0
     say: tuple[int, ...] = ()
     at: int = 0
+    asks: tuple[int, ...] = ()
 
 
 def yours(dirs: paths.Dirs, now: float) -> Yours:
@@ -761,17 +763,21 @@ def yours(dirs: paths.Dirs, now: float) -> Yours:
     if (not said or not isinstance(at, int) or abs(now - at) > COUNT_SECONDS
             or not switch(dirs).on):
         return Yours()
-    return Yours(said["front"], tuple(said["say"]), at)
+    return Yours(said["front"], tuple(said["say"]), at, tuple(said.get("asks", ())))
 
 
 def _numbers(said: dict) -> dict:
-    """`front` and `say` of a plan or of the file, which are numbers and nothing else. Empty where
-    it has not both, as the plan of an older server."""
-    front, say = said.get("front"), said.get("say")
-    if (type(front) is int and front >= 0 and isinstance(say, list)
-            and all(type(one) is int for one in say)):
-        return {"front": front, "say": say}
-    return {}
+    """`front`, `say` and `asks` of a plan or of the file, which are numbers and nothing else. Empty
+    where it has not the first two, as the plan of an older server. The third is there only where
+    the agent asks something."""
+    front, say, asks = said.get("front"), said.get("say"), said.get("asks")
+    if type(front) is not int or front < 0 or not _are_numbers(say):
+        return {}
+    return {"front": front, "say": say, **({"asks": asks} if asks and _are_numbers(asks) else {})}
+
+
+def _are_numbers(given: object) -> bool:
+    return isinstance(given, list) and all(type(one) is int for one in given)
 
 
 def forget(dirs: paths.Dirs) -> None:

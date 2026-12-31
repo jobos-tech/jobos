@@ -138,6 +138,20 @@ class WhereItGoes(Sending):
         self.assertEqual(self.server.asked[1:], [TOLD])
 
 
+class AboutTurns(Sending):
+    """A message that tells of what an agent did at the tasks of the job (`telling_work`)."""
+
+    def test_the_report_names_them_too(self):
+        for ends, said in ((0, {"told": [], "turns": [31, 32]}),
+                           (2, {"not_told": [], "why": "2", "turns": [31, 32]})):
+            with self.subTest(ends=ends):
+                self.does(**{"telegram:123456": ends})
+                self.server.asked, self.server.answers = [], [
+                    NOTHING | {"tell": TELL | {"looks": [], "turns": [31, 32]}}, NOTHING]
+                self.once()
+                self.assertEqual(self.server.asked[1:], [(NEXT, said)])
+
+
 class InPieces(Sending):
     """A message that is longer than a messenger takes comes cut from the server."""
 

@@ -31,7 +31,7 @@ import unicodedata
 from datetime import date, timedelta
 
 from jobos import ring
-from jobos.server import clock, digest, meetings, promises, rests
+from jobos.server import clock, digest, meetings, promises, rests, telling_work
 from jobos.server.clock import Clock
 from jobos.server.tasks import FAILING
 
@@ -320,6 +320,8 @@ def _whole(job: dict, task: dict, by: Clock, now: float, answers: bool = True) -
     replies = _ready(task)
     things = replies[0]["rests_on"] if replies else task["rests_on"]
     blocks = [_head(job, task, by, now)]
+    if task.get("came"):
+        blocks.append(telling_work.lines(task["came"], by, now))
     if task["missing"] and not replies:
         none = "I have no reply for this." if answers else "There is no reply for this yet."
         blocks.append([f"{none} Not known: {_sentence(task['missing'])}"])
@@ -401,8 +403,9 @@ def _blocks(job: dict, tasks: list[dict], by: Clock, now: float, last: str) -> l
     times are those of the clock `by`, as somebody names them at the moment `now`. `last`, such as
     "20 of 20", says that no look of this day comes after the one that it is about.
 
-    A task can have a key more than `Tasks.task` gives: `again`, the word with which the person sent
-    the reply before this one back. A thing on which it rests can have two: `begins`, when its
+    A task can have two keys more than `Tasks.task` gives: `again`, the word with which the person
+    sent the reply before this one back, and `came`, what their agent did at the task before
+    (`telling_work.came`). A thing on which it rests can have two: `begins`, when its
     meeting began, and beside that `promised`, where the person promised in it what is to be done.
     Without them the message says less, and nothing that is wrong."""
     _, *blocks = (block for task in tasks[:FEW]
@@ -501,6 +504,7 @@ def _about(store, job: str, looks: list[sqlite3.Row]) -> dict[int, sqlite3.Row]:
     # A task that is part of another one is not listed. It is told with that one.
     his = {task["id"] for task in store.tasks.tasks(job, "open")
            if task["who"] == "you" and (task["draft"] or task["missing"] or task["to_do"])}
+    his -= telling_work.asked(store, job)
     last = store.looks.last_at(job, looks)
     return {number: look for look in looks for number in json.loads(look["tasks"])
             if number in his and last[number] == look["id"]}
@@ -552,7 +556,7 @@ def _clean(store, job: str, task: dict) -> dict:
 
 def _with_more(store, job: str, task: dict) -> dict:
     """A task with the keys more that its message can use."""
-    task["again"] = _again(task)
+    task["again"], task["came"] = _again(task), telling_work.came(store, job, task["id"])
     for one in (task, *task["drafts"]):
         for thing in one["rests_on"]:
             meeting = store._one("SELECT start FROM meetings WHERE job = ? AND client = ? "
@@ -586,6 +590,9 @@ def due(store, job: str, now: float) -> dict | None:
     reported whether it was sent: the same message twice would make the person doubt each number.
     One that could not be sent comes again, twice (`AGAIN`).
 
+    What the agent asks that works the tasks of the job goes before all of that
+    (`jobos.server.telling_work`). A message that tells of its turns names them in `turns`.
+
     Where nothing is ready, the message says what is wrong, once for each fault and only to somebody
     who has been at work for a while. Where nothing is read of the chats, no look is told of. The
     answer has a whole number in `fault` then, which is to be kept in `meta` as `looks_fault:` and
@@ -595,7 +602,8 @@ def due(store, job: str, now: float) -> dict | None:
     what is to be noted under `again`."""
     from jobos.server import once_more      # which makes its message with what stands here
 
-    return _news(store, job, now) or _wrong(store, job, now) or once_more.due(store, job, now)
+    return telling_work.due(store, job, now) or _news(store, job, now) \
+        or _wrong(store, job, now) or once_more.due(store, job, now)
 
 
 def _ripe(store, job: str, now: float,
@@ -628,7 +636,9 @@ def _news(store, job: str, now: float) -> dict | None:
     tasks = [for_a_messenger(store, job, store.tasks.task(job, number))
              for number in sorted(about)]
     ended, last = _last(store, job, looks, now)
+    turns = [task["came"]["turn"] for task in tasks if task["came"]]
     return {"looks": sorted({*(look["id"] for look in about.values()), *ended}),
+            **({"turns": turns} if turns else {}),
             **message(store.job(job), tasks, clock.of(store, job), now, last)}
 
 
@@ -740,8 +750,9 @@ def for_the_icon(store, job: str, now: float) -> dict:
     of which a notice says that a reply is ready.
 
     Where no agent asks for work, nobody but the person is at the new tasks, and they count too.
-    `say` is empty where an agent sends messages for the job. Like `due` it names a task once, and
-    once more after a day (`jobos.server.once_more`), and it notes that itself."""
+    `say` is empty where an agent sends messages for the job. Where the agent that works the tasks
+    asks something, `asks` has the numbers of those tasks. Like `due` it names a task once, and once
+    more after a day (`jobos.server.once_more`), and it notes that itself."""
     from jobos.server import once_more      # which makes its message with what stands here
 
     today = store.looks.today(job, now)
@@ -759,4 +770,6 @@ def for_the_icon(store, job: str, now: float) -> dict:
         # The notice speaks of a reply, so a question of the agent is none for it.
         again = [one for one in once_more.waits(store, job, now) if one["what"] == "reply"]
         once_more.note(db, job, again, now)
-    return {"front": front, "say": sorted({*say, *(one["task"] for one in again)})}
+        asks = telling_work.for_the_icon(store, db, job, now)
+    return {"front": front, "say": sorted({*say, *(one["task"] for one in again)}),
+            **({"asks": asks} if asks else {})}

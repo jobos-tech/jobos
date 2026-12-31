@@ -123,6 +123,57 @@ class ANotice(Case):
         self.assertGreater(len(title), 55)
 
 
+class AQuestion(Case):
+    """The agent that works the tasks of the job asks the person something about one of them."""
+
+    ASKS = "acme: your agent asks you something"
+
+    def test_it_is_a_notice_of_its_own_and_said_once(self):
+        self.plan_says(asks=[12], what=WORDS[1])
+        self.assertEqual(self.said(300), [(self.ASKS, "Task 12")])
+        self.plan_says(asks=[13, 14])
+        self.assertEqual(self.said(300), [("acme: your agent asks you 2 things",
+                                           "Tasks 13 and 14")])
+
+    def test_a_reply_and_a_question_in_one_plan_are_two(self):
+        self.plan_says(12, asks=[13])
+        self.assertEqual(self.said(300), [(READY, "Task 12"), (self.ASKS, "Task 13")])
+
+    def test_it_waits_until_somebody_sees_it_and_an_icon_that_starts_anew_says_it(self):
+        self.locked = True
+        self.plan_says(asks=[12])
+        self.assertEqual(self.said(), [])
+        self.plan_says(13, asks=[14])
+        self.assertEqual(self.said(), [])
+        self.icon = icon.Icon(self.dirs, self.face)
+        self.locked = False
+        self.assertEqual(self.said(300), [(READY, "Task 13"), (
+            "acme: your agent asks you 2 things", "Tasks 12 and 14")])
+        self.icon = icon.Icon(self.dirs, self.face)
+        self.assertEqual(self.said(300), [])
+
+    def test_a_name_of_the_job_that_is_long_leaves_the_end_of_the_title(self):
+        self.known = pairing.Pairing(server=case.HERE, client="c_0123456789ab", token="a-token",
+                                     job={"slug": "a" * 63, "name": "Acme Ltd"})
+        pairing.save(self.dirs, self.known)
+        for number, asks in enumerate(([1], [*range(100, 200)])):
+            self.plan_says(asks=asks)
+            [(title, _text)] = self.said()
+            self.assertRegex(title, (r"\Aa+…: your agent asks you something\Z",
+                                     r"\Aa+…: your agent asks you 100 things\Z")[number])
+            self.assertLessEqual(len(title), 63)
+
+    def test_what_it_kept_can_be_damaged(self):
+        path = files.private_dir(self.dirs.state / "front") / icon.SAID
+        for asks in ("12", "{}", "null"):
+            with self.subTest(asks), self.assertNoLogs("jobos.icon"):
+                path.write_text('{"client": "c_0123456789ab", "plan": [], "waits": [], "asks": '
+                                f"{asks}}}", encoding="utf-8")
+                self.icon = icon.Icon(self.dirs, self.face)
+                self.plan_says(asks=[12])
+                self.assertEqual(self.said(), [(self.ASKS, "Task 12")])
+
+
 class WhatWaits(Case):
     """The server names a reply once. A notification that comes while nobody is there is gone by the
     time they are back, and Windows shows none at all then."""
@@ -194,9 +245,10 @@ class ThePage(Case):
         self.plan_says(12)
         [(title, line)] = self.said()
         self.assertIn(f"\n```\n{title}\n{line}\n```\n", there)
-        self.plan_says(13, 14, 15)
-        [(title, line)] = self.said()
-        self.assertIn(f"\"{title}\"", " ".join(there.split()))
+        for more in ({"say": (13, 14, 15)}, {"asks": [16]}):
+            self.plan_says(*more.pop("say", ()), **more)
+            [(title, line)] = self.said()
+            self.assertIn(f"\"{title}\"", " ".join(there.split()))
 
 
 class WhereNothingIsShown(Case):

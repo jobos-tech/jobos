@@ -315,7 +315,7 @@ class Looks:
         While the autopilot of the job is on, `rates` stands beside a look: the agent then also says
         whether another one could do what is asked (`jobos.server.taking`). Without the autopilot
         there is no such key."""
-        from jobos.server import once_more      # which rests on the records
+        from jobos.server import once_more, telling_work        # which rest on the records
 
         with self._store.transaction() as db:
             asked = self._note(db, job, tells, now)
@@ -329,6 +329,8 @@ class Looks:
                 tell = {key: value for key, value in tell.items() if key != "fault"}
             if tell and "again" in tell:
                 once_more.note(db, job, tell.pop("again"), now)
+            if tell:
+                tell = telling_work.given(db, job, tell, now)
             for told in tell["looks"] if tell else ():
                 db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
                            "WHERE job = ? AND id = ?", (now, job, told))
@@ -626,18 +628,24 @@ class Looks:
             else:
                 db.execute("UPDATE looks SET tries = tries - 1 WHERE id = ?", (look,))
 
-    def told(self, job: str, looks: list[int], now: float, why: str | None = None) -> None:
+    def told(self, job: str, looks: list[int], now: float, why: str | None = None,
+             turns: Iterable[int] = ()) -> None:
         """Note what became of a message about these looks that was handed out: it was sent, or with
         `why` it was not, which is what the program ended with that was to send it. A look of which
-        no message was handed out stays as it is, and one that is reported already."""
+        no message was handed out stays as it is, and one that is reported already. So do `turns` of
+        the autopilot, of which the message told as well."""
+        from jobos.server import telling_work       # which rests on the records
+
         with self._store.transaction() as db:
+            turns = telling_work.reported(db, job, turns, why is None)
             given = [look for look in looks if self._row(job, look, "told = 'given'")]
             for look in given:
                 db.execute("UPDATE looks SET told = ?, told_at = ? WHERE id = ?",
                            ("sent" if why is None else "failed", now, look))
-        if given and why is not None:
-            log.warning("the message about looks %s of %s was not sent: %s",
-                        ", ".join(map(str, given)), job,
+        if (given or turns) and why is not None:
+            log.warning("the message about %s of %s was not sent: %s", " and ".join(
+                f"{what} {', '.join(map(str, numbers))}"
+                for what, numbers in (("looks", given), ("turns", turns)) if numbers), job,
                         why if _WHY.fullmatch(why) else "something else")
 
     # The life of a look

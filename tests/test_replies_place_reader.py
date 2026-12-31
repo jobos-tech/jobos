@@ -62,6 +62,19 @@ class WhatTheServerSays(Case):
             self.assertEqual((self.kept()["front"], self.kept()["say"]), (front, say))
             self.assertEqual(self.yours(), (front, tuple(say)))
 
+    def test_the_questions_of_the_agent_are_kept_where_there_are_some(self):
+        self.says(front=2, say=[12], asks=[14])
+        self.worker.step()
+        self.assertEqual((self.kept()["asks"], run.yours(self.dirs, self.now).asks), ([14], (14,)))
+        self.says(front=2, say=[12])
+        self.minute()
+        self.assertEqual((self.kept().get("asks"), run.yours(self.dirs, self.now).asks), (None, ()))
+        for asks in ("14", 14, ["14"], [None], {"14": 1}, None):
+            with self.subTest(asks=asks):
+                self.says(front=2, say=[12], asks=asks)
+                self.minute()
+                self.assertEqual((self.kept().get("asks"), self.yours()), (None, (2, (12,))))
+
     def test_an_older_server_says_neither_and_then_there_is_nothing(self):
         self.worker.step()
         self.assertEqual((self.kept().keys(), self.yours()), (run.KEPT, NOTHING))

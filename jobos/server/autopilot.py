@@ -246,6 +246,9 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     yes        INTEGER NOT NULL DEFAULT 0,     -- whether `words` is a yes to the step it answers
     used_at    REAL,                           -- when the agent took that step with it
     let_at     REAL,                           -- when something was let through to somebody in it
+    told       TEXT NOT NULL DEFAULT '',       -- given, sent, failed or here (`telling_work`)
+    told_at    REAL,                           -- when the person was told of it for the first time
+    tells      INTEGER NOT NULL DEFAULT 0,     -- how often a message about it was given out
     gone_at    REAL                            -- when the words were taken out
 );
 CREATE INDEX IF NOT EXISTS autopilot_turns_by_task ON autopilot_turns (task);
@@ -692,7 +695,8 @@ class Autopilot:
         elif seconds is None:
             return
         db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, json.dumps(
-            {"why": why, "when": now, "until": None if seconds is None else now + seconds})))
+            {"why": why, "when": before["when"] if before and before["why"] == why else now,
+             "until": None if seconds is None else now + seconds})))
 
     def over(self, turns: list[int]) -> dict[int, tuple[str, float]]:
         """Of these turns the ones that are over: what came of each, and when."""
@@ -982,8 +986,10 @@ class Autopilot:
         if row["left_at"] is not None:      # no server sees its program end
             db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, row["id"]))
             db.execute("UPDATE autopilot_chats SET left_at = NULL WHERE id = ?", (row["chat"],))
-        if reply:
-            return      # `drafts.settle` has made the task ready with it
+        if reply:       # `drafts.settle` has made the task ready with it
+            if kind == "done":
+                db.execute("UPDATE tasks SET to_do = '' WHERE id = ?", (task,))
+            return
         with self.moving():
             if kind == "done":
                 db.execute("UPDATE tasks SET note = ? WHERE id = ?", (said["what"], task))
@@ -1396,8 +1402,14 @@ def _stands(row) -> tuple[str, float | None]:
 
 def _details(row) -> list[dict]:
     """What the person and the agent said in a turn, each with what it is about."""
+    theirs = "You answered" if row["answers"] is not None else "You said with it"
     return [{"about": about, "words": words} for about, words in (
-        ("You answered" if row["answers"] is not None else "You said with it", [row["words"]]),
+        *([(theirs, [row["words"]])] if row["words"] else []), *_its(row))]
+
+
+def _its(row) -> list[tuple[str, list[str]]]:
+    """What the agent said in a turn, each with what it is about."""
+    return [(about, words) for about, words in (
         ("It did", [row["what"]]), ("Look at it in", json.loads(row["see"])),
         ("Left over", json.loads(row["left_over"])), ("It asks", [row["question"]]),
         ("What hangs on it", [row["hangs"]]), ("It asks for your yes to this step", [row["step"]]),

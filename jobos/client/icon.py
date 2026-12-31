@@ -89,9 +89,9 @@ notification has named yet (`waits`). An icon that starts later goes on from the
 a reply once. So a number in the next plan is of another reply, such as one that the person asked
 for because the first was too long, and is said again."""
 
-JOB_MOST = 40
-"""How much of the name of the job the title of such a notification has. Windows takes 63 characters
-for a title, and the end of this one says what it is about."""
+JOB_MOST, JOB_ASKS = 40, 30
+"""How much of the name of the job the title of such a notification has, and that of one about a
+question. Windows takes 63 characters for a title, and the end of this one says what it is about."""
 
 NOTIFICATIONS = {
     "allowed": "",
@@ -377,8 +377,9 @@ class Icon:
         return self.watch.look(now, self.there)
 
     def ready(self) -> watch.Word | None:
-        """That replies have become ready, by the numbers that the reader of the chats has kept of
-        the server's last plan. Each is said once, and all that wait are said together: a
+        """That replies have become ready, or that the agent which works the tasks asks something,
+        by the numbers that the reader of the chats has kept of the server's last plan. Each is said
+        once, and all replies that wait are said together, as are all questions after them: a
         notification that comes while nobody is at the computer is gone by the time they are back.
         The words name the job and the tasks and nobody else, because whoever looks at the screen
         sees them, also while the person shares it.
@@ -397,22 +398,19 @@ class Icon:
                 isinstance(said.get(name), list) for name in ("plan", "waits"))
             self.said = said if whole else {"client": known.client, "plan": [], "waits": []}
         yours = reader.yours(self.dirs, time.time())
-        plan = [yours.at, *yours.say]
-        new = yours.say if plan != self.said["plan"] else ()
-        waits = [*dict.fromkeys((*self.said["waits"], *new))]
-        says = bool(waits and yours.count and self.there and _shows_words())
-        if new or says:
-            self.said = {"client": known.client, "plan": plan, "waits": [] if says else waits}
+        plan = [yours.at, *yours.say, *yours.asks]
+        new = yours if plan != self.said["plan"] else reader.Yours()
+        asked = self.said.get("asks")
+        waits = [*dict.fromkeys((*self.said["waits"], *new.say))]
+        asks = [*dict.fromkeys((*(asked if isinstance(asked, list) else ()), *new.asks))]
+        says = bool((waits or asks) and yours.count and self.there and _shows_words())
+        left = ([], asks if waits else []) if says else (waits, asks)
+        if new.say or new.asks or says:
+            self.said = {"client": known.client, "plan": plan, "waits": left[0],
+                         **({"asks": left[1]} if left[1] else {})}
             with contextlib.suppress(OSError):  # a full disk, on which it is said once all the same
                 files.write_json(kept, self.said)
-        if not says:
-            return None
-        job = watch._short(str(known.job.get("slug")), JOB_MOST)
-        if len(waits) == 1:
-            return watch.Word(f"{job}: a reply is ready", f"Task {waits[0]}")
-        *others, last = watch._some(waits)
-        return watch.Word(f"{job}: {len(waits)} replies are ready",
-                          f"Tasks {', '.join(others)} and {last}")
+        return _word(str(known.job.get("slug")), waits, asks) if says else None
 
     def counts(self) -> tuple[str, str] | None:
         """That the list of what is left out counts no longer, or again, by the report of the
@@ -481,6 +479,18 @@ def _shows_words() -> bool:
     from jobos.client import icon_windows
 
     return icon_windows.shows_words()
+
+
+def _word(job: str, waits: list[int], asks: list[int]) -> watch.Word:
+    """The notification that these replies are ready, or where there is none, that the agent asks
+    something about these tasks."""
+    job, many = watch._short(job, JOB_MOST if waits else JOB_ASKS), len(waits or asks)
+    if waits:
+        title = f"{job}: a reply is ready" if many == 1 else f"{job}: {many} replies are ready"
+    else:
+        title = f"{job}: your agent asks you {'something' if many == 1 else f'{many} things'}"
+    *others, last = watch._some(waits or asks)
+    return watch.Word(title, f"Tasks {', '.join(others)} and {last}" if others else f"Task {last}")
 
 
 def _front(dirs: paths.Dirs) -> Path:
