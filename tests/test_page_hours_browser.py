@@ -283,10 +283,12 @@ OPENS = """
 class Opens(Lately):
     """A page whose address names no moment. The studio recorded last, from 9:30 to 9:35, and its
     picture ended three seconds before its sound. The laptop recorded two days before as well, and
-    its last file was closed two seconds after its last picture. The desk had a meeting and has no
-    recording."""
+    its last file was closed two seconds after its last picture. Of what it recorded from 10:00 to
+    10:05 only the sound has come so far, as of the day three days before. The desk had a meeting
+    and has no recording."""
 
     MOMENT = DAY + 9 * HOUR + 34 * 60 + 56
+    SOUNDS = DAY + 10 * HOUR, DAY - 72 * HOUR
     BUDGET = 600_000
 
     STEPS = OPENS + """
@@ -300,6 +302,8 @@ class Opens(Lately):
     seen.before = opens();
     await pressed("earlier");
     seen.none = opens();
+    await pressed("earlier");
+    seen.sound = opens();
     await pressed("last");
     seen.back = opens();
 
@@ -348,6 +352,12 @@ class Opens(Lately):
                                      "0" * 64, ended=ended)
         cls.store.note_sound(cls.who["studio"], "acme", ring.segment_name("a", begin), begin,
                              "0" * 64, {"far": 0, "near": 0, "seconds": 300})
+        for begin in cls.SOUNDS:
+            name = ring.segment_name("a", begin)
+            cls.store.record_segment(cls.who["laptop"], "acme", name, "a", begin, 1000, "0" * 64,
+                                     ended=begin + 300)
+            cls.store.note_sound(cls.who["laptop"], "acme", name, begin, "0" * 64,
+                                 {"far": 0, "near": 0, "seconds": 300})
         cls.recorded("laptop", "00:00", "00:10", day=-1)
         cls.paired("desk", "desk", "0d0000")
         cls.met("desk", "9:00", "9:20", "Good evening.")
@@ -373,8 +383,9 @@ class Opens(Lately):
         self.assertEqual(set(seen["words"]) - {"day"}, {"job", "view"})
 
     def test_the_page_opens_with_the_newest_moment_that_has_a_picture(self):
-        """On the bar of the computer that recorded last. Nothing plays. The line under the bars
-        goes on saying how a moment is chosen."""
+        """On the bar of the computer that recorded it. A recording of which only the sound has come
+        is passed over. Nothing plays. The line under the bars goes on saying how a moment is
+        chosen."""
         for name in ("last", "back"):
             with self.subTest(step=name):
                 self.chooses(self.seen[name], "studio", self.MOMENT)
@@ -387,6 +398,14 @@ class Opens(Lately):
         self.chooses(self.seen["before"], "laptop", last - 2, last, last - 1)
         self.assertEqual([self.seen[name]["field"] for name in ("day", "before")],
                          ["2026-03-13", "2026-03-12"])
+
+    def test_where_nothing_has_a_picture_the_page_says_why(self):
+        seen, last = self.seen["sound"], self.SOUNDS[1] + 299
+        self.assertEqual((seen["field"], seen["marks"], seen["picture"]),
+                         ("2026-03-10", [["laptop", last]], False))
+        self.assertEqual(seen["asked"], [["pieces", self.who["laptop"], None],
+                                         ["frame", self.who["laptop"], last]])
+        self.assertTrue(seen["says"])
 
     def test_a_range_without_a_recording_says_so_and_no_more(self):
         seen = self.seen["none"]

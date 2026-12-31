@@ -348,16 +348,22 @@ function recordedNear(at) {
   return row ? row.client : null;
 }
 
-/* Choose the last moment that has a picture on the bar of the computer that recorded last. So who
-   opens a range and names no moment sees a picture, and need not hit a block of a few pixels. */
+/* Choose the last moment that has a picture on the bar of the computer that recorded it. So who
+   opens a range and names no moment sees a picture, and need not hit a block of a few pixels. The
+   sound of a recording comes before its picture, so a stretch that has sound alone is passed over,
+   unless no other has more. */
 async function newest() {
-  const row = state.rows.filter(function (one) {
-    return one.own.length;
-  }).sort(function (one, other) {
-    return lastOf(other.own) - lastOf(one.own);
+  const all = state.rows.flatMap(function (one) {
+    return one.own;
+  });
+  const pictured = all.filter(function (one) {
+    return one.video_bytes;
+  });
+  const last = (pictured.length ? pictured : all).sort(function (one, other) {
+    return lastOf([other]) - lastOf([one]);
   })[0];
-  if (row) {
-    await edge(row.client, lastOf(row.own), 1, row.own, true);
+  if (last) {
+    await edge(last.client, lastOf([last]), 1, [last], true);
   }
 }
 
