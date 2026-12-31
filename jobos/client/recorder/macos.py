@@ -612,8 +612,8 @@ class Capture(shared.Capture):
                 pairing.pause(self.pause)
         elif code == NO_PICTURE and writer == "video":
             self.error = "macOS gave no picture of the screen."
-        elif writer == "audio":
-            shared.say_why(self.audio, code)
+        else:
+            shared.say_why(self.video if writer == "video" else self.audio, code)
 
     def report(self, segments):
         report = super().report(segments)
@@ -770,7 +770,8 @@ def main(argv):
 
     return feed_screen([app, "screen", str(width), str(height), str(fps), *argv[5:]],
                        width * height * 3 // 2, out, same_screen=same_screen,
-                       final=(STOPPED, REFUSED), clock=clock, locked=lambda: session_state()[1])
+                       final=(STOPPED, REFUSED), clock=clock,
+                       ended=shared.Ending(lambda: session_state()[1]).look)
 
 
 if __name__ == "__main__":

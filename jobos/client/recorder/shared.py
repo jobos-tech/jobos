@@ -53,7 +53,7 @@ LOCKED, PAUSED = 9, 10
 because recording has been paused."""
 
 PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
-"""The variable that tells the feeder of the sound where the flag of a pause is."""
+"""The variable that tells a feeder where the flag of a pause is."""
 
 ASK_SECONDS = 0.5
 """How often the feeder of the sound asks whether it has to end (`Ending`)."""
@@ -182,13 +182,13 @@ def stop_writers(*writers) -> None:
         running[0].stop(others=running[1:])
 
 
-def say_why(sound, code: int | None) -> None:
-    """Have the log name the lock or the pause at the next start of the writer `sound`, where its
-    feeder has ended for one of them (`Ending`), as after a pass that has seen it. That is no
-    failure. `code` is the feeder's exit code."""
+def say_why(writer, code: int | None) -> None:
+    """Have the log name the lock or the pause at the next start of this writer, where its feeder
+    has ended for one of them (`Ending`), as after a pass that has seen it. That is no failure.
+    `code` is the feeder's exit code."""
     why = {LOCKED: "locked", PAUSED: "paused"}.get(code)
     if why:
-        sound.stop(f"recording was not allowed ({why})")
+        writer.stop(f"recording was not allowed ({why})")
 
 
 def read(path: Path | str) -> dict:
@@ -519,12 +519,12 @@ class Rounds:
 # The sound feeder.
 
 class Ending:
-    """Whether the feeder of the sound has to end, because the screen is locked or recording is
-    paused. What is said then is not to be in the sound.
+    """Whether a feeder has to end, because the screen is locked or recording is paused. Nothing of
+    that time is to be recorded.
 
-    The recorder ends the sound at either as well, but it can be held up at that moment. While other
-    programs take every processor, Windows took up to 23 seconds to open a file for it that had just
-    been written.
+    The recorder ends its writers at either as well, but it can be held up at that moment. While
+    other programs take every processor, Windows took up to 23 seconds to open a file for it that
+    had just been written.
 
     `locked` says whether the screen is locked. Where the flag of a pause is, the environment says
     (`PAUSE_FLAG`), and without that word only `locked` is asked. Every flag counts, also that of a
@@ -536,17 +536,18 @@ class Ending:
         self.code = 0           # the exit code of the feeder, once it has to end
 
     def look(self) -> int:
-        """Ask once, before the feeder opens a device: a pass that had looked before it came to that
-        can have started it."""
-        if self.locked():
-            self.code = LOCKED
-        elif self.pause and os.path.exists(self.pause):
-            self.code = PAUSED
+        """Ask once: the exit code with which the feeder has to end at this moment, 0 while it goes
+        on. That of the screen asks before each picture (`feed_screen`), and that of the sound
+        before it opens a device, because a pass that had looked before it came to that can have
+        started it."""
+        self.code = (LOCKED if self.locked() else
+                     PAUSED if self.pause and os.path.exists(self.pause) else 0)
         return self.code
 
     def watch(self, over: threading.Event) -> None:
         """Ask again and again, until the feeder has to end or `over` is set. That is for a thread
-        of its own, because the loop that reads the devices waits for nothing (`interleave`)."""
+        of the sound's feeder, whose loop waits for nothing while it reads the devices
+        (`interleave`)."""
         while not over.wait(ASK_SECONDS):
             if self.look():
                 return
@@ -1184,7 +1185,7 @@ def film_ends(env: Mapping[str, str]) -> float | None:
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
                 clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None,
                 steady=False, running=time.monotonic, wall=time.time, until=None,
-                locked=lambda: False):
+                ended=lambda: 0):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
     `command` can also be a function that starts the program, or several, and returns what stands
@@ -1232,9 +1233,10 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     feeder ends then, also where the recorder has no turn to end it. The time up to that is counted
     by `clock`, because somebody can set the other one meanwhile.
 
-    `locked` says whether the screen is locked at this moment. It is asked before each picture is
-    written, and the loop ends with `LOCKED` where it is. The picture in hand can show the lock
-    screen then, and the page of a day opens at the last one of the film.
+    `ended` gives the exit code with which the feeder has to end at this moment, as once the screen
+    is locked, and 0 while it goes on (`Ending.look`). It is asked before each picture is written.
+    The picture in hand can show the lock screen then, and the page of a day opens at the last one
+    of the film.
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
@@ -1327,8 +1329,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                     good = clock()
                     ask_at = good + FIRST_SECONDS
             if due is not None:
-                if locked():
-                    return LOCKED
+                if code := ended():
+                    return code
                 try:
                     out.write(due)
                     out.flush()

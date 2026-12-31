@@ -244,15 +244,17 @@ class Recording(WithCapture):
         self.assertEqual(self.video.encoder, "h264_amf")
         self.assertIn("-c:v h264_amf -rc cqp -qp_i 28 -qp_p 28", " ".join(self.video.arguments))
 
-    def test_a_sound_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
+    def test_a_writer_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
         """The log names it where the next one starts, as after a pass that has seen it."""
         self.tick()
-        self.capture.feeder_exit(1, "audio")
-        self.assertEqual(self.audio.reasons, [])
-        self.capture.feeder_exit(shared.LOCKED, "audio")
-        self.capture.feeder_exit(shared.PAUSED, "audio")
-        self.assertEqual(self.audio.reasons, ["recording was not allowed (locked)",
-                                              "recording was not allowed (paused)"])
+        for writer in self.writers:
+            with self.subTest(writer.name):
+                self.capture.feeder_exit(1, writer.name)
+                self.assertEqual(writer.reasons, [])
+                self.capture.feeder_exit(shared.LOCKED, writer.name)
+                self.capture.feeder_exit(shared.PAUSED, writer.name)
+                self.assertEqual(writer.reasons, ["recording was not allowed (locked)",
+                                                  "recording was not allowed (paused)"])
 
     def test_the_feeder_is_told_where_the_flag_of_a_pause_is(self):
         env = {}
@@ -773,9 +775,9 @@ class Feeders(unittest.TestCase):
             _, _, told, _, _ = self.run_main(
                 "screen", "front", "ffmpeg.exe", "1081", "1921", "1", "15", "ddagrab")
         self.assertEqual(told.call_args.kwargs["until"], 1009)
-        for locked in (False, True):
+        for locked, code in ((False, 0), (True, shared.LOCKED)):
             with mock.patch.object(W, "session_state", return_value=(True, locked)):
-                self.assertIs(screen.call_args.kwargs["locked"](), locked)
+                self.assertEqual(screen.call_args.kwargs["ended"](), code)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):
@@ -960,6 +962,18 @@ class ScreenFeeder(unittest.TestCase):
         pipe = Pipe(picture(7), count=3)
         self.assertEqual(self.feed(DELIVERS, pipe, AS_IT_IS), shared.LOCKED)
         self.assertEqual(pipe.pictures, [])
+
+    def test_no_picture_is_written_once_recording_is_paused(self):
+        """The recorder can hang meanwhile, as where a busy computer opens a file for it."""
+        flag = self.root / "paused"
+        self.enterContext(mock.patch.dict(os.environ, {shared.PAUSE_FLAG: str(flag)}))
+        pipe = Pipe(picture(7), count=3)
+        writes, pipe.write = pipe.write, lambda data: (flag.touch(), writes(data))[1]
+        self.assertEqual(self.feed(DELIVERS, pipe), shared.PAUSED)
+        self.assertEqual(pipe.pictures, [picture(7)])
+        pipe.pictures.clear()
+        self.assertEqual(self.feed(DELIVERS, pipe), shared.PAUSED)
+        self.assertEqual(pipe.pictures, [], "nor by a feeder that begins behind the pause")
 
     def test_a_grabbing_program_that_ends_after_its_pictures_is_started_again(self):
         """Another desktop is in front for a while, or the graphics driver restarted."""

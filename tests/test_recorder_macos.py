@@ -274,14 +274,15 @@ class Supervised(unittest.TestCase):
         self.now += 5
         self.assertEqual(self.tick()["error"], "")
 
-    def test_a_sound_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
+    def test_a_writer_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
         """The log names it where the next one starts, as after a pass that has seen it."""
         for code, why in ((shared.LOCKED, "recording was not allowed (locked)"),
                           (shared.PAUSED, "recording was not allowed (paused)"), (1, None)):
-            with self.subTest(code):
-                self.audio.ended = None
-                self.capture.feeder_exit(code, "audio")
-                self.assertEqual(self.audio.ended, why)
+            for writer in self.writers:
+                with self.subTest(code=code, writer=writer.name):
+                    writer.ended = None
+                    self.capture.feeder_exit(code, writer.name)
+                    self.assertEqual(writer.ended, why)
 
     def test_the_feeder_is_told_where_the_flag_of_a_pause_is(self):
         env = {}
@@ -717,6 +718,11 @@ class Feeders(unittest.TestCase):
     def test_no_picture_of_a_locked_screen_is_written(self):
         code, _, size, _ = self.feed('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n', locked=True)
         self.assertEqual((code, size), (shared.LOCKED, 0))
+
+    def test_nor_is_one_once_recording_is_paused(self):
+        self.flag().touch()
+        code, _, size, _ = self.feed('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n')
+        self.assertEqual((code, size), (shared.PAUSED, 0))
 
     def test_the_screen_feeder_goes_on_only_while_the_screen_keeps_its_size(self):
         script = '#!/bin/sh\ncat "$0.data"\nexec sleep 30\n'

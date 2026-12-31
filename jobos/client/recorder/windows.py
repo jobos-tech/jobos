@@ -657,8 +657,8 @@ class Capture(shared.Capture):
         return self.users.read()
 
     def feeder_exit(self, code, writer="video"):
-        """A writer ended by itself, and its feeder with `code`. That of the sound ends so at a lock
-        and at a pause (`shared.Ending`). The rest is about the video writer.
+        """A writer ended by itself, and its feeder with `code`. Either ends so at a lock and at a
+        pause (`shared.Ending`). The rest is about the video writer.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
         the other way, and so do two in a row that got no picture (`TWICE_SECONDS`). Of the main
@@ -672,8 +672,8 @@ class Capture(shared.Capture):
         row gives way to x264 for the rest of the run. One that hangs has failed, too, and is seen
         to have done so `HANGS_SECONDS` later.
         """
+        shared.say_why(self.video if writer == "video" else self.audio, code)
         if writer != "video":
-            shared.say_why(self.audio, code)
             return
         if code in (NO_PICTURE, CANNOT_GRAB) and self.asked:
             # It could not have a picture. What a first feeder was to find out, the next one is to.
@@ -1457,7 +1457,7 @@ def main(argv=None) -> int:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
                                strict=first, judge=judge, plain=front.plain(width, height),
                                running=running, until=shared.film_ends(os.environ),
-                               locked=lambda: session_state()[1])
+                               ended=shared.Ending(lambda: session_state()[1]).look)
         finally:
             turns.set()
             judge.close()

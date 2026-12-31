@@ -113,13 +113,13 @@ go on while an encoder closes its film. A disk that another program keeps busy h
 at a change of files, where the recorder waits until the old encoder has closed its file. It goes on
 asking meanwhile whether the screen was locked, and ends the sound at a yes. On Windows it can hang
 where it cannot ask: while other programs take every processor, the virus scanner let it wait for up
-to 23 seconds for a file that had just been written, and a new program for up to 25. So the feeder
-of the sound asks for the lock itself there, as that of the screen does, and looks for the flag of a
-pause. So does that of a Mac. One thread has the recordings written out, and another writes the
-status and then wakes the uploader (`jobos/client/recorder/notes.py`). A status that the disk takes
-late has the time of its pass, by which a deletion knows whether the recordings are closed for its
-pause. The recorder reads without having Linux note the time of the access, because that waits for
-the disk on ext4.
+to 23 seconds for a file that had just been written, and a new program for up to 25. So the feeders
+of the sound and of the screen ask for the lock themselves there and look for the flag of a pause,
+and so do those of a Mac. One thread has the recordings written out, and another writes the status
+and then wakes the uploader (`jobos/client/recorder/notes.py`). A status that the disk takes late
+has the time of its pass, by which a deletion knows whether the recordings are closed for its pause.
+The recorder reads without having Linux note the time of the access, because that waits for the disk
+on ext4.
 
 `jobos client pause` and `jobos client resume` are the person's switch. A person who ends the
 recording at the desktop's own sign for it, on Wayland or on macOS, has paused it too ([Capture per

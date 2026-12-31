@@ -130,17 +130,17 @@ class Feeder(Case):
     def test_the_feeder_is_told_when_the_display_is_locked(self):
         said = []
 
-        def feed_screen(_command, _size, _out, locked, **_options):
-            said.append(locked())
+        def feed_screen(_command, _size, _out, ended, **_options):
+            said.append(ended())
             self.server.add("light-locker", "Light-locker", popup=True)
-            said.append(locked())
+            said.append(ended())
             self.server.close()
-            said.append(locked())       # `same_screen` ends the feeder then
+            said.append(ended())        # `same_screen` ends the feeder then
             return shared.LOCKED
         with mock.patch.object(shared, "feed_screen", feed_screen), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock()):
             self.assertEqual(linux.screen(str(self.front), "ffmpeg", "bgr0", "10"), shared.LOCKED)
-        self.assertEqual(said, [False, True, False])
+        self.assertEqual(said, [0, shared.LOCKED, 0])
 
     def test_another_main_screen_ends_the_feeder(self):
         def other():

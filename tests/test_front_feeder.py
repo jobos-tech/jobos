@@ -228,7 +228,7 @@ class BehindALock(unittest.TestCase):
         def locked():
             desk.events.append(("asked", desk.now))
             return desk.now >= self.LOCKED
-        code = desk.feed(locked=locked, **options)
+        code = desk.feed(ended=lambda: shared.LOCKED if locked() else 0, **options)
         for number, (event, at) in enumerate(desk.events):
             if event == "write":
                 self.assertIn(("asked", at), desk.events[:number])
@@ -263,6 +263,12 @@ class BehindALock(unittest.TestCase):
         """As ffmpeg does on Windows, where another desktop is in front with the lock."""
         desk = self.feed(Desk(ends=(self.LOCKED,)))
         self.assertLessEqual(desk.now, self.LOCKED + 2 * shared.REPEAT_SECONDS)
+
+    def test_whatever_it_has_to_end_for_is_its_exit_code(self):
+        desk = Desk()
+        self.assertEqual(desk.feed(ended=lambda: shared.PAUSED if desk.now >= 5 else 0),
+                         shared.PAUSED)
+        self.assertLess(desk.now, 5.2)
 
     def test_a_feeder_that_begins_behind_the_lock_writes_nothing(self):
         with mock.patch.object(self, "LOCKED", 0.0, create=True):

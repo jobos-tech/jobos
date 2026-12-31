@@ -2654,7 +2654,7 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             grab_command(ffmpeg, form, *part[2:], fps, part[:2], copies=own and display.bgr0),
             int(width * height * each), out, same_screen=same_screen, clock=awake, judge=judge,
             plain=front.plain(width, height, bgr0=own), steady=True,
-            until=shared.film_ends(os.environ), locked=is_locked)
+            until=shared.film_ends(os.environ), ended=shared.Ending(is_locked).look)
     finally:
         judge.close()
         display.close()
