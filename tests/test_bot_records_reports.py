@@ -392,6 +392,14 @@ class Lacks(live_case.Case):
             "\n\nThe call that ended at 14:43 on studio is not in it yet. The call since 14:43 on "
             "laptop is not in it yet."))
 
+    def test_what_another_computer_hears_meanwhile_is_not_said_in_it(self):
+        laptop = self.pairs("laptop")
+        self.begins(client=laptop)
+        self.goes_on(laptop)
+        self.recorded(self.studio, SINCE, (5, "them", "Shall we start?"))
+        self.meets(self.studio, (SINCE, SINCE + 600, True))
+        self.assertEqual(self.lacks(), "\n\nThe call since 14:43 on laptop is not in it yet.")
+
     def test_nothing_of_what_can_come_no_more(self):
         """A call of which there is no meeting, and one that the person has deleted."""
         self.begins()
@@ -408,8 +416,28 @@ class Lacks(live_case.Case):
         self.assertEqual(self.lacks(), "")
         with self.store.transaction() as db:
             db.execute("DELETE FROM deletions")
+        # Its sound is here when it ends. That there is a meeting in it is known once the five
+        # minutes are over in which it ended, and nothing more is awaited of them.
         self.recorded(self.studio, SINCE + 300, heard=False)
-        self.assertEqual(self.lacks(), "")
+        for at, stands in (("14:53:25", True), ("14:57:59", True), ("14:58:00", False)):
+            self.now = datetime.fromisoformat(f"2026-03-14T{at}+00:00").timestamp()
+            self.assertEqual("is not in it yet" in self.lacks(), stands, at)
+
+    def test_one_whose_words_take_the_server_long(self):
+        self.begins()
+        self.over(SINCE + 500)
+        self.recorded(self.studio, SINCE, heard=False, seconds=520.0)
+        self.meets(self.studio, (SINCE, SINCE + 600, False))
+        self.now += 7200
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:51 is not in it yet.")
+
+    def test_one_whose_sound_waits_at_its_computer(self):
+        """For as long as it does, because no agent has heard of it."""
+        self.begins()
+        self.recorded(self.studio, SINCE, heard=False)
+        self.over(SINCE + 400)
+        self.now += 7200
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:50 is not in it yet.")
 
     def test_nor_of_one_whose_end_nobody_knows(self):
         """The recorder was stopped in the middle of it, or the computer went away."""

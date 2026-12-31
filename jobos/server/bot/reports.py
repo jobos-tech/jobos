@@ -25,6 +25,7 @@ from datetime import timedelta
 from typing import Iterator
 
 from jobos import ring
+from jobos.server import meetings
 from jobos.server.bot import live, times
 from jobos.server.clock import Clock
 from jobos.server.live import Call
@@ -47,6 +48,9 @@ UNCHECKED = "The agent wrote this, and nobody has checked it."
 
 HEARS = 60
 """The bot hears of the end of a call up to so many seconds after it."""
+
+FINDS = meetings.DELIVERY + 60
+"""So many seconds after a period of sound is over it is known whether there was a meeting in it."""
 
 _FORM = """
 Write at most five lines in a part, each beginning with a hyphen, and about 150 words in all. \
@@ -189,21 +193,24 @@ def _unread(store, job: str, since: float, now: float) -> Iterator[tuple[Call, i
         there = [one for one in store.meetings(job, call.since - DAY, int(until), open=True)
                  if one["client"] == client and one["end"] > call.since]
         upto = max((store.heard.said_until(one) or 0 for one in there), default=0)
-        if not call.is_over or upto < until - HEARS and not _is_settled(store, call, there):
+        if not call.is_over or upto < until - HEARS and not _is_settled(store, call, there, now):
             yield call, upto if upto > call.since else None
 
 
-def _is_settled(store, call: Call, there: list[dict]) -> bool:
-    """Whether no more words come of a call that is over: its sound is here or was deleted, and
-    none of it waits to be made into words. `there` is its meetings."""
+def _is_settled(store, call: Call, there: list[dict], now: float) -> bool:
+    """Whether no more words come of a call that is over. Its end was deleted, or its sound is here
+    and everything in it that is a meeting was found. `there` is these meetings, and nothing of them
+    waits to be made into words."""
     if any(one["state"] in ("waiting", "running") for one in there):
         return False
-    newest = store._one("SELECT MAX(start) FROM segments WHERE client = ? AND track = ?",
-                        (call.client, ring.AUDIO))[0]
-    return newest is not None and newest + ring.PERIOD > call.ended or any(
-        one["first"] <= call.ended <= one["last"] and (
+    if any(one["first"] <= call.ended <= one["last"] and (
             one["clients"] is None or call.client in one["clients"])
-        for one in store.deletions(call.job))
+           for one in store.deletions(call.job)):
+        return True
+    upto = store._one("SELECT MAX(COALESCE(ended, start)) FROM segments WHERE client = ? "
+                      "AND track = ?", (call.client, ring.AUDIO))[0]
+    return upto is not None and upto >= call.ended \
+        and now >= (call.ended // ring.PERIOD + 1) * ring.PERIOD + FINDS
 
 
 def _typed(by: Clock, moment: float) -> str:
