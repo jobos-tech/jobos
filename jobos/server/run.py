@@ -19,9 +19,9 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (asking, battery, deletion, downloads, engines, live, meetings, memory,
-                          page, passes, play, present, reads, retention, text_pass, transcribe,
-                          unattended, usage)
+from jobos.server import (asking, battery, calendar_read, deletion, downloads, engines, live,
+                          meetings, memory, page, passes, play, present, reads, retention,
+                          text_pass, transcribe, unattended, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.bot import bots, computers, meeting, outages, records, tasks
@@ -467,6 +467,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         store, service.archive, service.ffmpeg,
         configured.get("downloads_gb", downloads.LIMIT_GB))
     service.asking = asking.Asking(store, dirs)
+    service.calendar = calendar_read.Reader(service, calls, dirs)
     # The bots of the jobs in Telegram, for which a part of the server is taken in here.
     service.bots = bots.Bots(store, dirs)
     service.bots.add(computers.Status(service.present, service.archive),

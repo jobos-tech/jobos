@@ -302,6 +302,7 @@ from jobos.server import work_api
 from jobos.server import reads_api
 from jobos.server import front_api
 from jobos.server import calendar_api
+from jobos.server import calendar_read
 from jobos.server import asking
 from jobos.server import present
 from jobos.server import bot_api
@@ -700,6 +701,10 @@ class Service:
 
     present: present.Present | None = None
     """What answers for the last minutes, which `run.serve` gives the service."""
+
+    calendar: calendar_read.Reader | None = None
+    """What has the job's agent read the week of the calendar, which `run.serve` gives the
+    service."""
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:

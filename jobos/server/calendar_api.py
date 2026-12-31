@@ -12,7 +12,8 @@ what was read of it, and the one with which an agent says what a picture of it s
                                                    computer that is meant, where several recorded
                                                    then. The answer is the `week` as it is kept
 
-A reading is of a picture that there is. So the moment has to be one of a recording of the job.
+A reading is of a picture that there is. So the moment has to be that of the picture about which the
+server asks the agent just now (`jobos.server.calendar_read`), or one of a recording of the job.
 
 A title is a word that stood on somebody's screen. A refusal repeats it to the agent that has said
 it, and no line of the server's log has it.
@@ -45,7 +46,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     store, now = handler.service.store, handler.service.clock()
     job = store.job(match.group(1))["slug"]
     if method == "POST":
-        return 200, {"week": _kept(store, job, handler._json(BODY_BYTES))}
+        return 200, {"week": _kept(handler.service, job, handler._json(BODY_BYTES))}
     asked = parse_qs(query, keep_blank_values=True).get("week")
     return 200, {"now": now, "coming": store.calendar.coming(job, now),
                  "week": store.calendar.week(job, _day(asked[0]) if asked else
@@ -59,8 +60,9 @@ def _day(text: str) -> date:
         raise Refused(400, "bad_query", "week is a day of it, such as 2026-03-14") from None
 
 
-def _kept(store, job: str, said: dict) -> dict:
+def _kept(service, job: str, said: dict) -> dict:
     """Keep what an agent says of a picture, and return the week as it is then."""
+    store, reader = service.store, service.calendar
     moment, clients = said.get("moment"), said.get("clients")
     if not _is_moment(moment):
         raise Refused(400, "bad_calendar", "moment is the one of the picture, in seconds since "
@@ -68,8 +70,12 @@ def _kept(store, job: str, said: dict) -> dict:
     if clients is not None and not (isinstance(clients, list)
                                     and all(isinstance(one, str) for one in clients)):
         raise Refused(400, "bad_calendar", "clients is a list of identifiers of computers")
-    client = timeline.holding(store, job, math.floor(moment), clients)[0]["client"]
-    return store.calendar.keep(job, client, moment, said)
+    client = (reader.whose(job, moment) if reader else None) or timeline.holding(
+        store, job, math.floor(moment), clients)[0]["client"]
+    week = store.calendar.keep(job, client, moment, said)
+    if reader:
+        reader.took(job, moment, week)
+    return week
 
 
 def _is_moment(value: Any) -> bool:
