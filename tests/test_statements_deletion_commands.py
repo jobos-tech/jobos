@@ -15,7 +15,7 @@ from jobos.server.store import Store
 from tests import statements_case, tasks_before
 from tests.statements_case import CREW, P, PILOT, SIGNS
 from tests.test_care_client_command import Deletes
-from tests.test_care_records_commands import CommandCase, span, table
+from tests.test_care_records_commands import CommandCase, counted, span, table
 
 
 class AtTheServer(CommandCase, statements_case.Case):
@@ -31,7 +31,7 @@ class AtTheServer(CommandCase, statements_case.Case):
         """What `jobos server delete` prints of that recording, line by line."""
         status, out, err = self.deletes(*self.words, *words, "--yes")
         self.assertEqual((status, err), (0, ""))
-        return out.splitlines()
+        return counted(out).splitlines()
 
     def of_another_meeting(self) -> None:
         """From now on it is a recording of another meeting, which has no statement."""

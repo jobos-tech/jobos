@@ -239,4 +239,4 @@ These records of the meetings are deleted:
 2 replies name nothing that they rest on, and stay. `jobos server drafts acme --forget all` takes the words of all replies and what was said of all tasks.
 ...
 It cannot be undone.
-Deleted: 3 recordings (0.0 MB), from 2026-07-14 11:30:00 to 11:44:59; 1 meeting loses the words of that time; 1 record is deleted.
+Deleted: 3 recordings (0.0 MB), from 2026-07-14 11:30:00 to 11:44:59; 1 meeting loses the words of that time; 1 record is deleted. Recordings go whole, so a part of what was recorded from 2026-07-14 11:30:00 on and up to 2026-07-14 11:44:59 went too.

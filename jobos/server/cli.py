@@ -562,7 +562,8 @@ def _delete(args: argparse.Namespace) -> int:
             break
         terminal.say("By now more would go than you were shown, so nothing was deleted. This is "
                      "what goes now:")
-    terminal.say(_deleted(answer, by))
+    terminal.say(" ".join(filter(None, [_deleted(answer, by),
+                                        _went_whole(answer["removed"], by, first, last)])))
     still = client_deletions.remove_deleted_there(
         dirs, asked.get("clients", [client.id for client in paired]), first, last)
     _refuse_unfinished(answer["unfinished"], args.job, len(still))
@@ -922,6 +923,17 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     said += replied
     said += _work_lost(answer["plan"]["work"])
     return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])
+
+
+def _went_whole(removed: dict | None, by: clock.Clock, first: float, last: float) -> str:
+    """How far the recordings that went reach beyond the stretch that was asked for, in the words
+    of the command at a recorded computer. Empty where they do not."""
+    from jobos.client import describe
+
+    if removed is None:
+        return ""
+    return describe.went_whole(by.written(removed["from"]) if removed["from"] < first else None,
+                               by.written(removed["to"]) if removed["to"] > last else None)
 
 
 def _being_written(answer: dict, by: clock.Clock, sure: bool = False) -> list[str]:

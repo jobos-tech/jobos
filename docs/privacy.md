@@ -554,9 +554,9 @@ jobos server delete acme --day 2026-03-14
 jobos server delete acme --app Signal
 ```
 
-The command shows what goes and asks before anything is changed; `--yes` leaves the question out.
-It cannot be undone. A duration is a number with `s`, `m` or `h`. A moment is a date and a time by
-the clock of the job ([What you set for a job](job.md#what-you-set-for-a-job)), and the question has the
+The command shows what goes and asks before anything is changed; `--yes` leaves the question out. It
+cannot be undone. A duration is a number with `s`, `m` or `h`. A moment is a date and a time by the
+clock of the job ([What you set for a job](job.md#what-you-set-for-a-job)), and the question has the
 offset from UTC behind every time. With a day, which is one by the same clock, the whole of it goes,
 and with today's date what was recorded on it so far. Where the server's computer does not know the
 time zone of the job, the command takes no day, and a moment only with its offset. Whole recordings
@@ -564,6 +564,7 @@ are deleted, the picture and the sound, and a recording is a file of up to five 
 deletion usually begins earlier and ends later than what was asked for. The question names the time
 that you asked for, and then how far the recordings reach that go. A recording that holds nothing of
 the time you asked for stays, even where it lies within that reach, such as one of another computer.
+The answer says of the time beyond yours that a part of what was recorded in it went too.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them, the records that an agent wrote of those meetings and the

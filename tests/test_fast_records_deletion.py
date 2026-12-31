@@ -10,7 +10,7 @@ from jobos.client import cli as client_cli
 from jobos.server import cli, clock, records
 from tests.care_records_case import P, T0
 from tests.test_care_client_command import Deletes
-from tests.test_care_records_commands import CommandCase, span
+from tests.test_care_records_commands import CommandCase, counted, span
 from tests.test_fast_records_due import TEN, said
 from tests.test_fast_records_next import FIRST, LAST, NOTES, TOKEN, Handed
 from tests.test_fast_words_transcript import BEGAN, turn
@@ -403,7 +403,7 @@ class ThePlanAtTheServer(CommandCase):
         status, out, err = self.deletes(*self.stretch(BEGAN + P + 10, BEGAN + P + 20), "--yes")
         self.assertEqual((status, err), (0, ""))
         first, last = BEGAN + 10, BEGAN + 5 * P + 20
-        lines = out.splitlines()
+        lines = counted(out).splitlines()
         self.assertIn(f"A record of the meeting of {span(first, last, True, '%H:%M')} was being "
                       "written. It is not kept, but its message may still arrive.", lines)
         self.assertTrue(lines[-1].endswith(

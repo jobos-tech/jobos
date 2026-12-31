@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import threading
 import unittest
 from datetime import datetime, timedelta
@@ -75,6 +76,12 @@ class Keyboard(io.StringIO):
             return ""
         line = self.lines.pop(0)
         return f"{line() if callable(line) else line}\n"
+
+
+def counted(said: str) -> str:
+    """What `jobos server delete` has said, without how far the recordings reach that went. In most
+    tests the stretch begins and ends within one, and the test is about something else."""
+    return re.sub(r" Recordings go whole, so a part of what was recorded .* went too\.", "", said)
 
 
 class CommandCase(Case):
@@ -207,10 +214,29 @@ class ThePlan(CommandCase):
                 else:
                     said = ("Deleted: the server had no recording of that time, and turns away "
                             "what comes of it later.\n")
-                self.assertTrue(out.endswith(f"Go on? [y/N] {said}"), out[-200:])
+                self.assertTrue(counted(out).endswith(f"Go on? [y/N] {said}"), out[-300:])
         self.assertEqual((len(self.names(self.client)), self.names(self.other)), (12, []))
         self.assertEqual([note["id"] for note in self.store.notes.listed("acme")[0]],
                          [self.saturday["id"]])
+
+    def test_how_far_the_recordings_went_beyond_the_stretch_is_said_as_a_part(self):
+        """In the words of `jobos client delete` and of the icon, by the clock of the job."""
+        begins, _, ends = span(T0 + 8 * P, T0 + 15 * P - 1).partition(" to ")
+        ends = f"{begins.partition(' ')[0]} {ends}"
+        for first, last, further in (
+                (T0 + 8 * P + 60, T0 + 15 * P - 60, f"from {begins} on and up to {ends}"),
+                (T0 + 8 * P, T0 + 15 * P - 60, f"up to {ends}"),
+                (T0 + 8 * P + 60, T0 + 15 * P, f"from {begins} on")):
+            answer = {"from": T0 + 8 * P, "to": T0 + 15 * P - 1}
+            with self.subTest(further):
+                said = server_cli._went_whole(answer, clock.of(self.store, "acme"), first, last)
+                self.assertEqual(said, "Recordings go whole, so a part of what was recorded "
+                                       f"{further} went too.")
+        status, out, err = self.deletes(*self.stretch(T0 + 8 * P + 60, T0 + 15 * P - 60), "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(out.endswith(
+            "; 1 record is deleted. Recordings go whole, so a part of what was recorded from "
+            f"{begins} on and up to {ends} went too.\n"), out[-300:])
 
     def test_yes_shows_the_plan_and_asks_nothing(self):
         status, out, err = self.deletes(*self.words, "--yes")
@@ -231,7 +257,7 @@ class ThePlan(CommandCase):
         self.assertEqual(status, 0)
         self.assertTrue(out.startswith(self.shown(records=self.records(),
                                                   days=self.days(self.GO))), out)
-        self.assertIn("; 2 records are deleted.\n", out)
+        self.assertIn("; 2 records are deleted.\n", counted(out))
         self.assertEqual(self.store.notes.listed("acme")[0], [])
 
     def test_the_records_of_meetings_stay_with_keep_notes(self):
@@ -240,7 +266,7 @@ class ThePlan(CommandCase):
         self.assertTrue(out.startswith(self.shown(
             records=["What was written about these meetings is kept."],
             days=self.days(self.KEPT))), out)
-        self.assertTrue(out.endswith("; 2 meetings lose the words of that time.\n"), out)
+        self.assertTrue(counted(out).endswith("; 2 meetings lose the words of that time.\n"), out)
         self.assertEqual(len(self.store.notes.listed("acme")[0]), 2)
 
     def test_one_computer_is_named_by_its_name_or_its_identifier(self):

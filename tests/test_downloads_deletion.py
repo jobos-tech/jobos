@@ -238,7 +238,8 @@ class Told(Builds, test_care_records_commands.CommandCase):
         self.assertIn("These downloads are made from recordings of that time and are deleted:\n"
                       f"  1  {by.span(T0, T0 + 60, sure=True)}\n"
                       f"  2  {by.span(T0 + 5, T0 + 100, sure=True)}\n", out)
-        self.assertTrue(out.endswith("; 2 downloads are deleted: 1 and 2.\n"), out[-200:])
+        self.assertTrue(test_care_records_commands.counted(out).endswith(
+            "; 2 downloads are deleted: 1 and 2.\n"), out[-300:])
         status, out, _ = self.command("deletions", "acme")
         self.assertEqual(status, 0)
         self.assertTrue(out.splitlines()[1].endswith(", 2 downloads"), out)

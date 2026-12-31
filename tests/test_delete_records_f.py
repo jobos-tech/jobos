@@ -6,7 +6,7 @@ from unittest import mock
 
 from jobos import ring
 from tests.care_records_case import NOW, P, T0
-from tests.test_care_records_commands import CommandCase, Keyboard, at, span
+from tests.test_care_records_commands import CommandCase, Keyboard, at, counted, span
 
 EMPTY = ("jobos server delete: error: --client takes the name of a computer of the job; leave the "
          "option out to delete for the whole job\n")
@@ -35,7 +35,7 @@ class WhatIsSaid(CommandCase):
         """The status of a deletion that is confirmed, the last line that it prints, and what it
         prints as an error."""
         status, out, err = self.deletes(*words, "--yes")
-        return status, out.splitlines()[-1], err
+        return status, counted(out).splitlines()[-1], err
 
     def in_use(self):
         """While this lasts, no recording can be removed, as on Windows where another program has
@@ -116,7 +116,7 @@ class WhatBecomesOfAMeeting(CommandCase):
         when = span(self.meeting["start"], self.meeting["end"], True, "%H:%M")
         self.assertIn("The transcripts of these meetings are deleted:\n"
                       f"  {self.meeting['id']}  {when}  laptop  {becomes}\n", out)
-        self.assertTrue(out.endswith(
+        self.assertTrue(counted(out).endswith(
             f"{span(T0 + first * P, T0 + (last + 1) * P - 1)}; 1 meeting loses the words of that "
             "time.\n"), out)
 

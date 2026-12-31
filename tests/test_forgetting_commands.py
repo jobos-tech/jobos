@@ -11,7 +11,7 @@ from jobos.client import cli as client_cli
 from tests.forgetting_case import P, T0, Case, heard
 from tests.statements_case import PILOT
 from tests.test_care_client_command import Deletes
-from tests.test_care_records_commands import CommandCase
+from tests.test_care_records_commands import CommandCase, counted
 
 ALL = ("`jobos server drafts acme --forget all` takes the words of all replies and what was said "
        "of all tasks.")
@@ -28,7 +28,7 @@ class AtTheServer(CommandCase, Case):
         """What `jobos server delete` prints of the third recording of the meeting."""
         status, out, err = self.deletes(*self.words, *words, "--yes")
         self.assertEqual((status, err), (0, ""))
-        return out.splitlines()
+        return counted(out).splitlines()
 
     def of_replies(self, lines: list[str]) -> list[str]:
         return [line for line in lines if "repl" in line or "What was said" in line]
