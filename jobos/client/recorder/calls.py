@@ -55,6 +55,11 @@ programs hold the microphone while their person is muted, so few mutes are taken
 STALE_SECONDS = 30
 """Where the last look is longer ago, nobody knows whether the call goes on."""
 
+HEADSET_SECONDS = 10
+"""How long a microphone over Bluetooth stays open after the last look that found another program
+listening. A program can let go of its microphone while its person is muted, and the headphones are
+not to change over each time."""
+
 
 @dataclass
 class _Use:
@@ -164,6 +169,30 @@ class Calls:
         if self.since is None or self.goes_on() and t - self.at > STALE_SECONDS:
             return {}
         return {"since": int(self.since), "ended": None if self.ended is None else int(self.ended)}
+
+
+class Headset:
+    """When a microphone that comes over Bluetooth is open.
+
+    Headphones over Bluetooth play music well or have a microphone, and not both at once. As soon as
+    any program opens their microphone the system changes them over to the sound of a telephone, and
+    back when the last one has closed it. The recorder would hold it open all day. So it opens such
+    a microphone only while another program listens, to this microphone or to another one: a call is
+    worth more than the music beside it. Any other microphone is open for as long as the sound is
+    recorded, and nobody asks here for it.
+    """
+
+    def __init__(self) -> None:
+        self.at = -math.inf     # the last look that found a listener, or that could not tell
+
+    def open(self, others: Collection[Hashable] | None, now: float) -> bool:
+        """Whether it is open now. `others` are the programs that listen to a microphone by the last
+        look, without those of JobOS. Where nobody can tell which do, they are None, and it is
+        open. `now` is in seconds, by the same clock each time."""
+        if others is None or others:
+            self.at = now
+        # Behind a clock that was set back no moment that was noted fits any more.
+        return 0 <= now - self.at < HEADSET_SECONDS
 
 
 KEEP_SECONDS = 10

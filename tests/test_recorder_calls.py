@@ -284,6 +284,42 @@ class WithoutLooks(unittest.TestCase):
         self.assertEqual({"since": T0, "ended": T0 + 58}, looks.calls.report(looks.t))
 
 
+class AHeadset(unittest.TestCase):
+    """When a microphone that comes over Bluetooth is open."""
+
+    def looks(self, *looks):
+        """What the rule says to each of these looks: how many seconds after the beginning it was
+        made, and which programs listened then."""
+        headset = calls.Headset()
+        return [headset.open(others, T0 + seconds) for seconds, others in looks]
+
+    def test_it_is_closed_while_nobody_listens(self):
+        self.assertEqual(self.looks((0, set()), (2, set()), (90_000, set())), [False] * 3)
+
+    def test_it_is_open_from_the_look_that_finds_a_listener(self):
+        self.assertEqual(self.looks((0, set()), (2, {"teams"}), (4, {"teams"}), (6, {"zoom"})),
+                         [False, True, True, True])
+
+    def test_it_stays_open_for_ten_seconds_after_the_last_listener(self):
+        """A program that lets go while its person is muted does not make the headphones change over
+        each time."""
+        self.assertEqual(calls.HEADSET_SECONDS, 10)
+        self.assertEqual(
+            self.looks((0, {"teams"}), (8, {"teams"}), (10, set()), (17.9, set()), (18, set()),
+                       (20, {"teams"}), (28, set()), (30, set())),
+            [True, True, True, True, False, True, True, False])
+
+    def test_it_is_open_where_nobody_can_tell_who_listens(self):
+        self.assertEqual(self.looks((0, None), (90_000, None)), [True, True])
+        self.assertEqual(
+            self.looks((0, set()), (2, None), (4, set()), (8, None), (12, set()), (18, set())),
+            [False, True, True, True, True, False], "a look now and then does not close it")
+
+    def test_a_clock_that_is_set_back_does_not_keep_it_open(self):
+        self.assertEqual(self.looks((7200, {"teams"}), (3600, set()), (3602, {"teams"}),
+                                    (3604, set())), [True, False, True, True])
+
+
 class WhatTheDocumentsSay(unittest.TestCase):
     """The numbers of the rules stand in the documents as well."""
 
