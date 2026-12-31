@@ -24,6 +24,11 @@ on one where two people are logged in at the same time.
   has the server, what reads the words takes up to 720 MB more while it works, and on a Mac up to
   1.6 GB. On Linux it waits where that is not free ([How much memory it
   takes](setup.md#how-much-memory-it-takes)).
+- Disk: 6.5 GB free on Windows, Ubuntu and Debian, and 8 GB on a Mac. JobOS, ffmpeg and both
+  recognizers take up to 1.5 GB of that, and 3 GB on a Mac, where Apple's tools are 1.4 GB. The
+  other 5 GB have to stay free, or the server takes no recordings. Hermes Agent takes 3.5 GB more,
+  measured on Debian 13. Eight hours of recording add up to 3 GB ([How much room it
+  takes](privacy.md#how-much-room-it-takes)).
 - On a recorded computer, what its system needs for the screen and the sound:
 
 | System | Besides ffmpeg | Tried on |
