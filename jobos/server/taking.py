@@ -43,7 +43,7 @@ import json
 import sqlite3
 from typing import Any, Callable, NamedTuple
 
-from jobos.server import autopilot, changes, promises, tasks
+from jobos.server import autopilot, changes, clock, promises, tasks
 from jobos.server.refused import Refused
 
 HANDED_OVER, BY_ITSELF = "handed-over", "by-itself"
@@ -71,6 +71,10 @@ NORMAL, MEDIUM = "normal", "medium"
 
 DUE = "It waits since {at}, and your agent takes it by itself."
 """What is said of a task that is taken as soon as it is its turn and there is a place for it."""
+
+A_DAY, MOST = 10, 50
+"""How many tasks a job's autopilot takes by itself in a day where the person has set no other
+number, and how many they may set."""
 
 HOUR = 3600.0
 """After how many seconds a task rises a step that could have been given out. Waits that began
@@ -102,6 +106,7 @@ CREATE TABLE IF NOT EXISTS autopilot_tasks (
     own_urgency TEXT,                   -- the same as the person has set it, NULL where unset
     own_size TEXT,
     first_at REAL,                      -- when the person put the turn that waited then first
+    taken_at REAL,                      -- when the autopilot took it by itself
     left_at REAL                        -- when somebody else than a look did something with it
 );
 CREATE INDEX IF NOT EXISTS autopilot_tasks_by_job ON autopilot_tasks (job);
@@ -133,19 +138,23 @@ def install(connection: sqlite3.Connection) -> None:
 class Waits(NamedTuple):
     """What waits for the agent: a `task` as `Taking.of` gives it, the `turn` at it that waits, or
     None where it is taken by itself, and `since` when it was handed over or can be taken. An answer
-    of the person makes a new turn, and the task has waited since before it."""
+    of the person makes a new turn, and the task has waited since before it. `full` is None, or why
+    nothing more is taken today, and until when."""
 
     task: sqlite3.Row
     turn: sqlite3.Row | None
     since: float
+    full: autopilot.NotYet | None = None
 
     def _until(self) -> float:
         """Until when it was held back, or 0 where nobody named a time."""
-        return self.turn["held_until"] or 0.0 if self.turn else 0.0
+        until = self.turn["held_until"] if self.turn else self.full and self.full.until
+        return until or 0.0
 
     def held(self, now: float) -> str:
         """Why it cannot be given out now, or nothing."""
-        return self.turn["held"] if self.turn and not 0 < self._until() <= now else ""
+        why = self.turn["held"] if self.turn else self.full.why if self.full else ""
+        return "" if 0 < self._until() <= now else why
 
     def first(self) -> bool:
         """Whether the person has put it first since it was handed over."""
@@ -237,63 +246,82 @@ class Taking:
     # The way
 
     def settings(self, job: str) -> dict:
-        """What the autopilot of a job `takes`, one of `WAYS`, and `since` when it takes tasks by
-        itself, or None."""
-        row = self.store._one("SELECT value FROM meta WHERE key = ?", (_key(job),))
-        return {"takes": HANDED_OVER, "since": None, **(json.loads(row[0]) if row else {})}
+        """What the autopilot of a job `takes`, one of `WAYS`; `since` when it takes that, or None
+        where it was never on; and how many it takes `a_day`."""
+        return {"takes": HANDED_OVER, "since": None, "a_day": A_DAY,
+                **(self._kept(_key(job)) or {})}
 
     def by_itself(self, job: str) -> bool:
         """Whether the autopilot of a job is on and takes tasks by itself."""
         return self.settings(job)["takes"] == BY_ITSELF and self.store.autopilot.is_on(job)
 
-    def set(self, job: str, takes: str) -> dict:
-        """Set what the autopilot of a job takes, and return what `settings` gives then. By itself
-        it takes what is filed from this moment on. Only the command of the terminal calls this.
-        Raises `Refused` for what is no way."""
-        if not isinstance(takes, str) or takes not in WAYS:
+    def set(self, job: str, takes: str | None = None, a_day: int | None = None) -> dict:
+        """Set what the autopilot of a job takes or how many it takes by itself in a day, or both,
+        and return what `settings` gives then. By itself it takes what is filed from the moment on
+        in which that is set. Only the command of the terminal calls this. Raises `Refused` for what
+        is no way, and for a number that is not from 1 to `MOST`."""
+        if takes is not None and (not isinstance(takes, str) or takes not in WAYS):
             raise Refused(400, "bad_request", f"The autopilot takes {' or '.join(WAYS)}.")
+        if a_day is not None and (type(a_day) is not int or not 1 <= a_day <= MOST):
+            raise Refused(400, "bad_request", f"The autopilot takes 1 to {MOST} tasks a day by "
+                                              "itself.")
         with self.store.transaction() as db:
-            if takes != self.settings(job)["takes"]:
-                now = self.store.clock()
-                self._keep(db, job, takes, now)
+            kept, now = self.settings(job), self.store.clock()
+            if takes not in (None, kept["takes"]):
+                self._keep(db, job, takes=takes, since=now)
                 changes.made(db, now, "command", "setting_set", job,
                              f"the way of the autopilot to {takes}")
                 self.store.autopilot.say(job, now, "takes", None, f"{WAYS[takes]}, as you set it "
                                          "with a command", db=db)
+            if a_day not in (None, kept["a_day"]):
+                self._keep(db, job, a_day=a_day)
+                changes.made(db, now, "command", "setting_set", job,
+                             f"how many tasks the autopilot takes in a day to {a_day}")
         return self.settings(job)
 
     def switched(self, db, job: str, now: float) -> None:
         """The autopilot of a job was switched on or off. What was filed until now is left to the
         person."""
-        self._keep(db, job, self.settings(job)["takes"], now)
+        self._keep(db, job, since=now)
+
+    def _keep(self, db, job: str, **sets) -> None:
+        self._put(db, _key(job), {**self.settings(job), **sets})
+
+    def _kept(self, key: str) -> Any:
+        """What stands under a key of the records, or None."""
+        row = self.store._one("SELECT value FROM meta WHERE key = ?", (key,))
+        return json.loads(row[0]) if row else None
 
     @staticmethod
-    def _keep(db, job: str, takes: str, now: float) -> None:
-        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (_key(job), json.dumps(
-            {"takes": takes, "since": now if takes == BY_ITSELF else None})))
+    def _put(db, key: str, value: Any) -> None:
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                   (key, json.dumps(value)))
 
     def told(self, job: str) -> dict:
-        """What the person sees of a job: what `Autopilot.told` gives; what it `takes`; and in
-        `waits` what waits for the agent, in the order in which it is given out.
+        """What the person sees of a job: what `Autopilot.told` gives; what it `takes`; how many it
+        has `taken` by itself in this `day`, and `of` how many; and in `waits` what waits for the
+        agent, in the order in which it is given out.
 
         Each of these has the number of the `task` and of the `turn` that was handed over for it, or
         None where it is taken by itself; who asked what and where; what it `says` of itself with a
         time `at`, as a turn does; how urgent and how large it is, whether that is the person's
         `own` word, and whether they put it `first`; the day `by` which it is to be done; and why it
         was `held` back and `until` when, as the turn has it."""
-        now = self.store.clock()
-        return {**self.store.autopilot.told(job), "takes": self.settings(job)["takes"],
+        now, kept = self.store.clock(), self.settings(job)
+        return {**self.store.autopilot.told(job), "takes": kept["takes"],
+                "day": {"taken": self._taken(job, now), "of": kept["a_day"]},
                 "waits": [self._shown(job, one, now) for one in self.line(job, now)]}
 
     def _shown(self, job: str, one: Waits, now: float) -> dict:
         task = tasks._task(self.store.tasks._found(job, one.task["id"]))
-        says, at = autopilot._stands(one.turn) if one.turn else (DUE, one.since)
+        says, at = autopilot._stands(one.turn) if one.turn else (
+            f"It waits since {{at}}: {one.full.why}." if one.full else DUE, one.since)
         return {"task": task["id"], "turn": one.turn["id"] if one.turn else None,
                 "from": task["author"], "where": task["title"], "asks": task["text"],
                 "says": says, "at": at, "urgency": one.urgency(now), "size": _size(one.task),
                 "by": one.task["deadline"], "first": one.first(), "held": one.held(now),
                 "own": bool(one.task["own_urgency"] or one.task["own_size"]),
-                "until": one.turn["held_until"] if one.turn else None}
+                "until": one._until() or None}
 
     # What is known of a task
 
@@ -441,8 +469,25 @@ class Taking:
         were handed over, and the tasks that are taken by themselves."""
         waits = [Waits(self.of(turn["task"]), turn, self._handed(turn))
                  for turn in self.store.autopilot.waiting(job)]
-        waits += [Waits(task, None, task["said_at"]) for task in self._due(job)]
+        full = self._full(job, now)
+        waits += [Waits(task, None, task["said_at"], full) for task in self._due(job)]
         return sorted(waits, key=lambda one: one.place(now))
+
+    def _taken(self, job: str, now: float) -> int:
+        """How many tasks the autopilot of a job has taken by itself in the day of this moment, by
+        the clock of the job. What came of them since changes nothing of that."""
+        by = clock.of(self.store, job)
+        return self.store._one("SELECT COUNT(*) FROM autopilot_tasks WHERE job = ? "
+                               "AND taken_at >= ?", (job, by.day(by.date(now))[0]))[0]
+
+    def _full(self, job: str, now: float) -> autopilot.NotYet | None:
+        """Why nothing more is taken by itself in this day, and until when, or None."""
+        a_day, by = self.settings(job)["a_day"], clock.of(self.store, job)
+        if self._taken(job, now) < a_day:
+            return None
+        what = f"the {a_day} tasks" if a_day > 1 else "the one task"
+        return autopilot.NotYet(f"it has taken {what} of today by itself",
+                                by.day(by.date(now))[1])
 
     def _handed(self, turn: sqlite3.Row) -> float:
         """When the task of a turn was handed over last, which an answer is not."""
@@ -469,21 +514,43 @@ class Taking:
 
     def take(self, now: float | None = None) -> list[int]:
         """Hand over the tasks that are due, whose turn it is and for which there is a place now. ->
-        the numbers of their turns. The line is that of all jobs in which something can begin, and
-        what is held back has no place in it. Where nothing is due this writes nothing."""
+        the numbers of their turns. The line is that of all jobs in which something can begin. What
+        is held back has no place in it, and neither has what is more than a job takes in a day.
+        Where nothing is due this writes nothing."""
         now = self.store.clock() if now is None else now
-        if not self.jobs():
+        due = self.jobs()
+        if not due:
             return []
         pilot, turns = self.store.autopilot, []
         with self.store.transaction() as db:        # what anybody did meanwhile holds
-            line = [(one.place(now), job, one) for job in {*self.jobs(), *pilot.jobs()}
+            line = [(one.place(now), job, one) for job in {*due, *pilot.jobs()}
                     if pilot.is_on(job) and not pilot.resting(job, now)
                     for one in self.line(job, now) if not one.held(now)]
-            for _, job, one in sorted(line)[:pilot.free(now)]:
+            left = {job: self.settings(job)["a_day"] - self._taken(job, now) for job in due}
+            places = pilot.free(now)
+            for _, job, one in sorted(line):
+                if places <= 0:
+                    break
                 if one.turn is None:
+                    if not left[job]:
+                        continue
+                    left[job] -= 1
+                    self._note(db, job, one.task["id"], taken_at=now)
                     turns.append(pilot.hand_over(job, one.task["id"], None, "program",
                                                  _why(one, now), db=db))
+                places -= 1
+            for job in due:
+                self._say_full(db, job, now)
         return turns
+
+    def _say_full(self, db, job: str, now: float) -> None:
+        """Say once a day that no more is taken by itself today, as soon as something waits for the
+        next one."""
+        full, waits = self._full(job, now), len(self._due(job))
+        if full and waits and self._kept(f"autopilot-full:{job}") != full.until:
+            self._put(db, f"autopilot-full:{job}", full.until)
+            self.store.autopilot.say(job, now, "held", None, f"{full.why}, and {waits} "
+                                     f"{'waits' if waits == 1 else 'wait'} for tomorrow", db=db)
 
 
 def _key(job: str) -> str:

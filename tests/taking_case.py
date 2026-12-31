@@ -12,8 +12,8 @@ RESULTS = {"to_do": {"to_do": TO_DO}, "missing": {"text": "Which of the two shee
 
 
 class TakingCase(AutopilotCase, LooksCase):
-    """`acme` has the autopilot on, and it takes tasks by itself from the beginning of the test on.
-    The person is at their computer, and an agent asks for looks."""
+    """`acme` has the autopilot on, and it takes tasks by itself from the beginning of the test on,
+    as many as it can. The person is at their computer, and an agent asks for looks."""
 
     rows = LooksCase.rows
 
@@ -21,7 +21,7 @@ class TakingCase(AutopilotCase, LooksCase):
         super().setUp()
         self.taking = self.store.taking
         self.chats = 0
-        self.taking.set("acme", "by-itself")
+        self.taking.set("acme", "by-itself", a_day=50)
         self.later(1)
 
     def chat(self):
@@ -44,6 +44,15 @@ class TakingCase(AutopilotCase, LooksCase):
         chat."""
         task = self.asks(text, chat=chat or self.chat(), **about or {})
         self.look(task, outcome, **said)
+        return task
+
+    def due(self, job="acme", **said):
+        """A task that is due, in a job of which no look is taken."""
+        task = self.task(job=job)
+        with self.store.transaction() as db:
+            self.taking.filed(db, job, task, lambda: True)
+            db.execute("UPDATE tasks SET state = 'yours', to_do = ? WHERE id = ?", (TO_DO, task))
+            self.taking.judged(db, job, task, {"agent": "yes", **said}, self.clock.now)
         return task
 
     def runs(self):

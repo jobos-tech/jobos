@@ -24,7 +24,8 @@ from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
 
-NAMES = {"instructions": "the instructions", "folder": "the folder"}
+NAMES = {"instructions": "the instructions", "folder": "the folder",
+         "a_day": "how many tasks it takes by itself in a day"}
 
 TAKES = {taking.HANDED_OVER: "works only what you hand to it",
          taking.BY_ITSELF: "takes by itself what is work for your agent"}
@@ -62,6 +63,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     takes.add_argument("way", metavar="WAY", choices=taking.WAYS,
                        help=f"{taking.HANDED_OVER}, as it is at first, or {taking.BY_ITSELF}: also "
                             "what colleagues ask from now on and an agent can do without you")
+    _a_day(takes, None)
     takes.set_defaults(run=guarded(_takes))
     for word, number, says, about, does in (
             ("work", "TASK", "what you want to say with it",
@@ -96,6 +98,20 @@ def _settings(parser: argparse.ArgumentParser, default: object) -> None:
                      help="the same from a file, or from the standard input with -")
     parser.add_argument("--folder", metavar="PATH", default=default,
                         help="the folder in which your agent works in these chats")
+    _a_day(parser, default)
+
+
+def _a_day(parser: argparse.ArgumentParser, default: object) -> None:
+    parser.add_argument("--a-day", metavar="N", type=_number, default=default,
+                        help=f"how many tasks it takes by itself in a day, 1 to {taking.MOST}, and "
+                             f"{taking.A_DAY} at first. What you hand to it does not count")
+
+
+def _number(text: str) -> int:
+    """How many tasks a day, as it is typed."""
+    if text.isdecimal() and 1 <= int(text) <= taking.MOST:
+        return int(text)
+    raise argparse.ArgumentTypeError(f"{text!r} is no number from 1 to {taking.MOST}")
 
 
 @contextlib.contextmanager
@@ -109,9 +125,11 @@ def _pilot(job: str):
         store.close()
 
 
-def _asked(args: argparse.Namespace) -> dict[str, str]:
+def _asked(args: argparse.Namespace) -> dict:
     """What the options set. A folder is kept whole, because the server is started elsewhere."""
     asked = {}
+    if args.a_day is not None:
+        asked["a_day"] = args.a_day
     if args.instructions is not None:
         asked["instructions"] = args.instructions
     if args.instructions_file is not None:
@@ -121,9 +139,11 @@ def _asked(args: argparse.Namespace) -> dict[str, str]:
     return asked
 
 
-def _set(pilot, job: str, **asked) -> list[str]:
+def _set(pilot, job: str, a_day: int | None = None, **asked) -> list[str]:
     """Set these, and print which of them differ now. -> their names."""
-    before, after = pilot.settings(job), pilot.set(job, **asked)
+    kept = pilot.store.taking
+    before = {**pilot.settings(job), **kept.settings(job)}
+    after = {**pilot.set(job, **asked), **kept.set(job, a_day=a_day)}   # the first can refuse
     differ = [name for name in after if before[name] != after[name]]
     if said := ", ".join(NAMES[name] for name in NAMES if name in differ):
         _say(f"Set for {job}: {said}.")
@@ -150,7 +170,8 @@ def _switch(args: argparse.Namespace) -> int:
 def _takes(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         kept = pilot.store.taking
-        differs = kept.settings(args.job)["takes"] != kept.set(args.job, args.way)["takes"]
+        before, after = kept.settings(args.job), kept.set(args.job, args.way, args.a_day)
+        differs, a_day = (before[name] != after[name] for name in ("takes", "a_day"))
         on = pilot.is_on(args.job)
     does = TAKES[args.way]
     _say(f"The autopilot of {args.job} {does}{'' if differs else ' already'}."
@@ -158,6 +179,8 @@ def _takes(args: argparse.Namespace) -> int:
     if differs and args.way == taking.BY_ITSELF:
         _say("That holds for what colleagues ask from now on. What was there before is worked only "
              "where you hand it over.")
+    if a_day:
+        _say(f"Set for {args.job}: {NAMES['a_day']}.")
     return 0
 
 
@@ -245,9 +268,17 @@ def _stands(args: argparse.Namespace) -> int:
         print(json.dumps({**kept, **told}, indent=2))
         return 0
     command = f"`jobos server autopilot {args.job}"
-    rests = f" Nothing begins just now: {told['rests']['says']}." if told["rests"] else ""
-    _say(f"The autopilot of {args.job} is on. {WORKS[told['takes']]}.{rests}" if kept["on"] else
-         f"The autopilot of {args.job} is off.")
+    says = [f"The autopilot of {args.job} is {'on' if kept['on'] else 'off'}."]
+    if kept["on"]:
+        says.append(f"{WORKS[told['takes']]}.")
+        if told["takes"] == taking.BY_ITSELF:
+            says.append("By itself it takes {of} a day at the most, and has taken {taken} "
+                        "today.".format(**told["day"]))
+        if rests := told["rests"]:
+            says.append(f"Nothing begins just now: {rests['says']}.")
+            if rests["until"] is not None:
+                says.append(f"JobOS tries again at {_when(rests['until'], by)}.")
+    _say(" ".join(says))
     _say()
     if kept["instructions"]:
         _say("Instructions:")

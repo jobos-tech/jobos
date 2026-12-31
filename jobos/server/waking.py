@@ -91,6 +91,7 @@ class _Came(NamedTuple):
     session: str = ""
     fault: str = ""
     goes_on: bool = False
+    resets: float | None = None
 
 
 @dataclass
@@ -256,7 +257,8 @@ class Waking:
             return _Came(REFUSED, fault=OPEN.get(refused[1], ELSE))
         if goes_on:
             return _Came("lost", said, session)
-        return _Came("failed", said, session, asking._reason(f"{ended.notes}\n{said}"))
+        why = f"{ended.notes}\n{said}"
+        return _Came("failed", said, session, asking._reason(why), resets=asking._resets(why))
 
     def _text(self, job: str, turn: int) -> str:
         """The text of a turn. It has what was written in a chat, so the person finds it among what

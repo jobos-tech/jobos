@@ -46,14 +46,19 @@ class CommandCase(AutopilotCase):
 
     def fails(self, *words, status=1, **more):
         """What the command prints as an error, where it changes nothing."""
-        before = self.kept(), self.rows(), self.settings()
+        before = self.stands()
         found, out, err = self.command(*words, **more)
         self.assertEqual((found, out), (status, ""))
-        self.assertEqual((self.kept(), self.rows(), self.settings()), before)
+        self.assertEqual(self.stands(), before)
         return err
 
     def settings(self):
         return [self.autopilot.settings(job) for job in ("acme", "globex")]
+
+    def stands(self):
+        """All that a command could have changed."""
+        return self.kept(), self.rows(), self.settings(), [
+            self.store.taking.settings(job) for job in ("acme", "globex")]
 
 
 class Setting(CommandCase):
@@ -165,7 +170,8 @@ hand it over.
                          "already.\n")
         self.assertTrue(self.says("acme").startswith(
             "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
-            "works the tasks that you hand to it.\n"))
+            "works the tasks that you hand to it. By itself it takes 10 a day at the most, and has "
+            "taken 0 today.\n"))
         self.assertEqual(json.loads(self.says("acme", "--json"))["takes"], "by-itself")
         self.assertEqual(self.says("acme", "takes", "handed-over"),
                          "The autopilot of acme works only what you hand to it.\n")
@@ -179,6 +185,33 @@ hand it over.
                       "that you hand to it, with all of its tools, in",
                       self.says("globex", "on", "--instructions", "Notes only.", "--folder",
                                 self.folder))
+
+    def test_how_many_it_takes_in_a_day_is_set_beside_the_way_or_alone(self):
+        self.assertEqual(self.says("acme", "takes", "by-itself", "--a-day", 5), """\
+The autopilot of acme takes by itself what is work for your agent.
+That holds for what colleagues ask from now on. What was there before is worked only where you \
+hand it over.
+Set for acme: how many tasks it takes by itself in a day.
+""")
+        self.assertTrue(self.says("acme").startswith(
+            "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
+            "works the tasks that you hand to it. By itself it takes 5 a day at the most, and has "
+            "taken 0 today.\n"))
+        self.assertEqual(self.says("acme", "--a-day", 7),
+                         "Set for acme: how many tasks it takes by itself in a day.\n")
+        self.assertEqual(self.says("acme", "takes", "by-itself", "--a-day", 7),
+                         "The autopilot of acme takes by itself what is work for your agent "
+                         "already.\n")
+        self.assertEqual(json.loads(self.says("acme", "--json"))["day"], {"taken": 0, "of": 7})
+        self.assertIn("no instructions yet", self.fails("globex", "on", "--a-day", 9))
+        self.assertIn("Set for globex: the instructions, the folder, how many tasks it takes by "
+                      "itself in a day.\n",
+                      self.says("globex", "on", "--instructions", "Notes only.", "--folder",
+                                self.folder, "--a-day", 3))
+        self.assertEqual(self.store.taking.settings("globex")["a_day"], 3)
+        for number in (0, 51, "many", "-3", "2.5"):
+            self.assertIn(f"argument --a-day: '{number}' is no number from 1 to 50",
+                          self.fails("acme", f"--a-day={number}", status=2))
 
     def test_there_is_no_third_way(self):
         self.assertIn("invalid choice: 'all'", self.fails("acme", "takes", "all", status=2))
@@ -346,7 +379,11 @@ What waits, in the order in which it begins:
         self.autopilot.rest("acme", "no_sign_in")
         self.assertTrue(self.says("acme").startswith(
             "The autopilot of acme is on. Your agent works the tasks that you hand to it. Nothing "
-            "begins just now: your agent's model needs a sign-in.\n"))
+            "begins just now: your agent's model needs a sign-in. JobOS tries again at 2026-12-24 "
+            "14:46.\n"))
+        self.autopilot.rest("acme", "gone")
+        self.assertIn("begins just now: Hermes is not on this computer any more.\n",
+                      self.says("acme"))
 
     def test_an_answer_goes_to_the_agent_and_a_yes_is_named(self):
         _, turn = self.hand(outcome=self.NEEDS)

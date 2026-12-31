@@ -196,6 +196,12 @@ _REASONS = (
 writes them. The first one that fits holds. A network that is missing is none of them: Hermes waits
 for it, for hours, and says nothing."""
 
+LIMITS = ("no_credit", "busy")
+"""The words of `SAYS` for a limit of the model's service, of which Hermes can say when it ends."""
+
+_RESETS = re.compile(r"Limit resets at \d{1,2}:\d\d \(in (?:(\d{1,3})h )?(\d{1,2})m\)")
+"""How Hermes Agent 1.1.2 says when a limit ends: by the clock of this computer, and in how long."""
+
 CUT = "\n\n(The answer is longer. This is its beginning.)"
 
 WINDOWS = files.WINDOWS
@@ -785,6 +791,13 @@ def _text(out: bytes) -> str:
 def _reason(said: str) -> str:
     """The word of `SAYS` for what Hermes said when it ended without an answer."""
     return next((why for why, words in _REASONS if words.search(said)), "nothing")
+
+
+def _resets(said: str) -> float | None:
+    """In how many seconds the limit ends that Hermes has met, by what it said when it ended without
+    an answer, or None where it names no time."""
+    found = _RESETS.search(said) if _reason(said) in LIMITS else None
+    return (int(found[1] or 0) * 60 + int(found[2])) * 60.0 if found else None
 
 
 def _run(command: list[str], said: str, env: dict[str, str], where: Path, until: float,

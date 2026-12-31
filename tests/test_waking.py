@@ -598,6 +598,27 @@ class Failing(WakingCase):
         self.waking.look()
         self.assertEqual(self.turn(waits)["state"], "running")
 
+    def test_the_time_that_hermes_names_holds_where_it_names_one(self):
+        """It is told as so many hours and minutes, which needs no clock and no zone."""
+        for says, why, seconds in (
+                (SEEN["no_credit"][2], "no_credit", 2 * HOUR), (SEEN["busy"][0], "busy", 60),
+                (SEEN["no_credit"][2].replace("(in 2h 00m)", "(in 75h 12m)"), "no_credit",
+                 75.2 * HOUR),
+                (SEEN["no_credit"][2].replace("(in 2h 00m)", "(in 2 weeks)"), "no_credit", HOUR),
+                (SEEN["busy"][1], "busy", HOUR / 6),
+                (SEEN["no_sign_in"][0] + " Limit resets at 12:32 (in 2h 00m).", "no_sign_in",
+                 HOUR)):
+            with self.subTest(says=says[-60:]):
+                self.does({"status": 1, "says": says})
+                task, turn = self.hand()
+                self.waking.look()
+                self.ended(turn)
+                rests = self.autopilot.rests("acme")
+                self.assertEqual((rests["why"], round(rests["until"] - self.clock.now)),
+                                 (why, round(seconds)))
+                self.tasks.close("acme", task, "dismissed", way="page")
+                self.autopilot.rest("acme", None)
+
     def test_a_task_that_the_person_hands_over_ends_the_rest_at_once(self):
         (failed, _), _ = self.resting()
         self.autopilot.hand_over("acme", failed, None, "program", why="it is due today")

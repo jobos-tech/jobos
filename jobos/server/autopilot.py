@@ -119,7 +119,8 @@ RESTS = {
 would end like this one, and all that wait would come back to the person within minutes. So none
 begins for these many seconds, or for None until somebody says that the agent is there again. An
 answer of the person or a task that they hand over ends that at once: they have put it right, or
-want to see. Beside the seconds stands the reason, as the log has it."""
+want to see. Where Hermes names the time at which a limit ends, that holds and not the seconds.
+Beside them stands the reason, as the log has it."""
 
 HOW = {
     "done": "it is done",
@@ -644,12 +645,14 @@ class Autopilot:
         with self.store.transaction() as db:
             self._rest(db, job, why, self.store.clock())
 
-    def _rest(self, db, job: str, why: str | None, now: float = 0.0) -> None:
+    def _rest(self, db, job: str, why: str | None, now: float = 0.0,
+              resets: float | None = None) -> None:
         key, before = f"autopilot-rest:{job}", self.rests(job)
         if why is None:
             db.execute("DELETE FROM meta WHERE key = ?", (key,))
             return
         seconds, reason = RESTS[why]
+        seconds = seconds if resets is None else resets
         if before is None or before["why"] != why:
             self.say(job, now, "held", None, reason, db=db)
         elif seconds is None:
@@ -742,12 +745,14 @@ class Autopilot:
         return chat
 
     def ended(self, job: str, turn: int, how: str, said: str = "", session: str = "",
-              fault: str = "", goes_on: bool = False, now: float | None = None) -> str:
+              fault: str = "", goes_on: bool = False, resets: float | None = None,
+              now: float | None = None) -> str:
         """Take that the program of a turn has ended. `how` is `answered`, where it ended well,
         `late` after `LONGEST`, `failed` with the `fault` as a word of `asking.SAYS`, `stopped`, or
         `lost`, where it ended and the agent did not. `said` is what it said and `session` the
         identifier of its chat. The agent `goes_on` where it could not be interrupted: its chat gets
-        no other turn then.
+        no other turn then. A limit of its model's service `resets` in so many seconds, where Hermes
+        has named that.
 
         -> `over` where the turn is over now, or was already: with an outcome that the agent stored,
         or because the person stopped it. One that is `lost` becomes `unknown`, and is over for
@@ -768,7 +773,7 @@ class Autopilot:
             if how == "answered":
                 self._rest(db, job, None)
             elif fault in RESTS and row["state"] != "over":
-                self._rest(db, job, fault, now)
+                self._rest(db, job, fault, now, resets)
             if row["state"] == "over":
                 db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn))
                 return "over"

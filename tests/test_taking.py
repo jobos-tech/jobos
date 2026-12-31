@@ -21,7 +21,8 @@ NEEDS = {"outcome": "needs", "question": "Which sheet do you mean?"}
 
 class Ways(TakingCase):
     def test_at_first_it_works_only_what_is_handed_over(self):
-        self.assertEqual(self.taking.settings("globex"), {"takes": "handed-over", "since": None})
+        self.assertEqual(self.taking.settings("globex"),
+                         {"takes": "handed-over", "since": None, "a_day": 10})
         self.taking.set("acme", "handed-over")
         self.later(1)
         task = self.looked()
@@ -91,7 +92,7 @@ class Ways(TakingCase):
         self.assertTrue(self.taking.by_itself("acme"))
 
     def test_there_are_two_ways_and_no_third(self):
-        for way in ("all", "", None, ["by-itself"]):
+        for way in ("all", "", True, ["by-itself"]):
             with self.subTest(way=way), self.assertRaises(Refused) as no:
                 self.taking.set("acme", way)
             self.assertEqual((no.exception.status, no.exception.code), (400, "bad_request"))
@@ -101,7 +102,7 @@ class Ways(TakingCase):
         self.assertEqual([self.taking.told(job)["takes"] for job in ("acme", "globex")],
                          ["by-itself", "handed-over"])
         self.assertEqual({key: value for key, value in self.taking.told("acme").items()
-                          if key not in ("takes", "waits")}, self.autopilot.told("acme"))
+                          if key not in ("takes", "day", "waits")}, self.autopilot.told("acme"))
 
     def test_a_change_is_on_record_and_in_the_log(self):
         self.taking.set("acme", "by-itself")        # which it is already
