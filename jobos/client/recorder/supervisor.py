@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import ctypes
 import errno
 import importlib
@@ -58,6 +59,7 @@ from jobos.client.recorder import (AlreadyRunning, front, helper_environment, mo
                                    screens, shared)
 from jobos.client.recorder.calls import LOOK_SECONDS, Calls
 from jobos.client.recorder.listening import CALL_OVER, Listening
+from jobos.client.recorder.notes import CLOCK_STEP, Notes
 
 VERSION = "1"
 """The number of the status file's form, which the file and the log state. The JobOS that
@@ -1723,6 +1725,7 @@ class Ring:
         self.unwritten: set[str] = set()
         self.written_out_at = 0.0
         self.writing_out: threading.Thread | None = None
+        self.notes = Notes()                    # writes the status
         self.refused = False                    # whether the disk has refused the last one
 
     def place(self) -> str:
@@ -1755,7 +1758,9 @@ class Ring:
         with contextlib.suppress(OSError):      # the disk that it was on is gone
             self.lock.close()
         if not waits:
-            files.remove(os.path.join(self.at, "status.json"))      # nothing waits any more
+            # Nothing waits any more. The status that says so can still be under way.
+            left = os.path.join(self.at, "status.json")
+            self.notes.lay(left=lambda: files.remove(left))
             remove_leftovers(self.cfg)
             own_files.close_ring(place, self.cfg["state_dir"])
         self.at, self.lock = place, lock
@@ -1981,27 +1986,48 @@ class Ring:
                 "error": error and (self.no_list or front.cannot_tell(error)) or ""}
 
     def write_status(self, status: dict) -> None:
-        """Replace the status file in one step. A status that cannot be written is skipped:
-        the next pass writes a newer one. So is one for a ring that has gone since this pass began:
-        the write would make its directory anew.
+        """Have the status file replaced in one step, by a thread that this pass does not wait for
+        longer than a moment (`notes`). The capture module writes its report there as well.
+
+        A status that cannot be written is skipped: the next pass writes a newer one. So is one for
+        a ring that has gone since this pass began, because the write would make its directory
+        anew, and one that the disk takes only after the recorder has ended.
+
+        The file has the time of this pass, also where the disk takes it later. Whoever waits for
+        the files to be closed for a pause goes by it (`run.closed_for_a_pause`). A status from
+        before the pause would otherwise pass for a newer one, and the writers can have begun since.
 
         On a disk without any room there is none for a second file, and the first would go on saying
         that the recorder records. The new status is then written over it, on one line, in which it
         is shorter and needs no more room than the file has. A reader that comes in that moment
         finds no status that it understands, and finds this one at its next look."""
-        if self.capture:
-            self.note_the_screens(status["capture"])
-            self.capture.write_status(status["capture"])
-        if self.place() != self.at:
-            return
-        path = os.path.join(self.at, "status.json") if self.away() else self.cfg["status_path"]
-        try:
-            files.write_json(path, status)
-        except OSError as error:
-            if error.errno == errno.ENOSPC:
-                with contextlib.suppress(OSError), open(path, "r+", encoding="utf-8") as out:
-                    out.write(json.dumps(status))
-                    out.truncate()
+        at, status, laid = self.at, copy.deepcopy(status), time.time() - CLOCK_STEP
+        path = os.path.join(at, "status.json") if self.away() else self.cfg["status_path"]
+
+        def still() -> bool:
+            return not self.notes.over and self.place() == at
+
+        def as_of() -> float | None:
+            return None if self.notes.awaited else laid
+
+        def write() -> None:
+            if not still():
+                return
+            try:
+                files.write_json(path, status, lasting=False, still=still, as_of=as_of)
+            except OSError as error:
+                if error.errno == errno.ENOSPC:
+                    with contextlib.suppress(OSError):
+                        with open(path, "r+", encoding="utf-8") as out:
+                            out.write(json.dumps(status))
+                            out.truncate()
+                        if (changed := as_of()) is not None:
+                            os.utime(path, (changed, changed))
+
+        report = status.get("capture")
+        self.notes.lay(status=write, **({
+            "screens": lambda: self.note_the_screens(report),
+            "capture": lambda: self.capture.write_status(report)} if self.capture else {}))
 
     def note_the_screens(self, report: object) -> None:
         """Note when several screens were recorded for the first time, by the capture module's
@@ -2334,6 +2360,9 @@ class Ring:
             state = "stopped" if self.stop_flag and not self.failed else "no_signal"
             self.write_status(self.status(
                 [writer._state(state, alive=False) for writer in self.writers]))
+            if not self.notes.end(STOP_SECONDS):
+                log(self.logfh, f"the disk is busy and has not taken the last status in "
+                                f"{STOP_SECONDS} seconds. The one before it stays")
             self.forget()
         return 0
 
@@ -2419,9 +2448,11 @@ def main(argv: list[str] | None = None) -> int:
             cfg["status_path"] = os.path.join(default, "status.json")
         try:
             with open(cfg["status_path"], encoding="utf-8") as source:
-                print(source.read())
+                said = source.read()
+            json.loads(said)        # a loss of power can leave a part of it
+            print(said)
             return 0
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             print(f"no status: {exc}", file=sys.stderr)
             return 1
     if args.tracks:

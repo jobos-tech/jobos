@@ -48,7 +48,9 @@ def remove(path: Path | str) -> bool:
 
 
 def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
-                 mode: int | None = None, still: Callable[[], bool] | None = None) -> bool:
+                 mode: int | None = None, still: Callable[[], bool] | None = None,
+                 lasting: bool = True,
+                 as_of: Callable[[], float | None] | None = None) -> bool:
     """Replace `path` with `data` in one step, creating its directory if needed.
 
     The file has the rights that the umask leaves to a new one. A program of JobOS makes its files
@@ -60,6 +62,12 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
     `still` is for a file that another program writes too. It is asked at the last moment whether
     the file is still the one that `data` was made from. Where it says no, nothing is replaced and
     the result is False.
+
+    Without `lasting` nobody waits until the disk has the file. That is for one that is written
+    anew all the time. After a loss of power it can be empty or cut off.
+
+    `as_of` is asked once `data` is written. It answers with the time that the file is to have as
+    that of its last change, or with None where that is the present one.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +90,11 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
                 os.fchmod(out.fileno(), mode)
             out.write(data)
             out.flush()
-            os.fsync(out.fileno())
+            if lasting:
+                os.fsync(out.fileno())
+        changed = as_of() if as_of is not None else None
+        if changed is not None:
+            os.utime(temporary, (changed, changed))
         return patiently(put)       # after the close: Windows renames no open file
     except BaseException as error:
         try:
@@ -215,8 +227,9 @@ def private_dir(path: Path | str) -> Path:
     return path
 
 
-def write_json(path: Path | str, value: Any, private: bool = False) -> None:
-    write_atomic(path, json.dumps(value, indent=2, sort_keys=True) + "\n", private=private)
+def write_json(path: Path | str, value: Any, private: bool = False, **how: Any) -> None:
+    """`how` is for `write_atomic`."""
+    write_atomic(path, json.dumps(value, indent=2, sort_keys=True) + "\n", private=private, **how)
 
 
 def read_json(path: Path | str, default: Any = None) -> Any:

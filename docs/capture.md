@@ -91,7 +91,8 @@ cannot be loaded or its class lacks something. That one stays ended until the ne
 ### When it asks
 
 The recorder works in passes, five seconds apart, and calls the object from one thread, one
-method after the other. One pass asks in this order:
+method after the other. `write_status` alone is called from another one, because it can have to wait
+for the disk. The next pass can begin meanwhile. One pass asks in this order:
 
 1. `signal`, which asks `login`, then `ready` where nothing else stands against recording, and
    then `screen` where nothing stands against it at all.
@@ -108,8 +109,8 @@ as well where the module asks for that with `renew`, and that of the sound for a
 `close`, and asks for `report` and `write_status` once more, for the status that says that it has
 stopped.
 
-A pass waits for every answer, so no method may take long. An exception from any of them ends the
-recorder.
+A pass waits for every other answer, so none of the other methods may take long. An exception from
+any of them ends the recorder.
 
 ### The methods
 

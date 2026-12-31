@@ -1440,10 +1440,15 @@ class Capture:
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
-        """Write `report` to `capture.json`, then remove a request that it answers."""
+        """Write `report` to `capture.json`, then remove a request that it answers.
+
+        Where the desktop asks the person, the report is on the disk before that. A recorder that
+        starts after a loss of power must not ask again where the person has said no."""
+        answered = report.get("consent_request")
         try:
-            files.write_json(self.status, report, private=True)
-            if self.answered and _read(self.request).get("id") == self.answered:
+            files.write_json(self.status, report, private=True,
+                             lasting=report.get("consent") != "not_needed")
+            if answered and _read(self.request).get("id") == answered:
                 self.request.unlink(missing_ok=True)
         except OSError as exc:
             self.error = str(exc)

@@ -423,9 +423,10 @@ class Capture:
 
     def write_status(self, report) -> None:
         """Keep `report` for the next start of the recorder. A file that cannot be written now
-        is written on a later pass, with a newer report."""
+        is written on a later pass, with a newer report. A loss of power can take it (`lasting`):
+        the recorder then does not know when it last recorded until it records again."""
         try:
-            save(self.status, report)
+            files.write_json(self.status, report, private=True, lasting=False)
         except OSError:
             pass
 
