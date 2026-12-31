@@ -187,6 +187,26 @@ class Recording(WithCapture):
                     (gate, None, None, None))
                 leave()
 
+    def test_the_next_pass_comes_at_once_when_the_screen_is_locked(self):
+        """What is said in front of a locked computer is not recorded for five seconds more."""
+        self.assertFalse(self.capture.changed(), "nothing is recorded yet")
+        self.tick()
+        self.assertFalse(self.capture.changed())
+        self.session = (True, True)
+        for _ in range(2):
+            self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+        self.assertEqual((self.tick()["gate"], self.video.proc, self.audio.proc),
+                         ("locked", None, None))
+        self.assertFalse(self.capture.changed(), "both writers have ended")
+
+    def test_a_lock_is_not_asked_for_where_nothing_is_recorded(self):
+        for gate, enter in ("paused", self.paused.touch), ("unbound", self.paired.unlink):
+            with self.subTest(gate):
+                enter()
+                self.assertEqual(self.tick()["gate"], gate)
+                with mock.patch.object(self.capture, "login", side_effect=AssertionError):
+                    self.assertFalse(self.capture.changed())
+
     def test_a_screen_without_a_mode_is_no_session(self):
         self.mode = (0, 0, 0)
         self.assertEqual((self.tick()["gate"], self.video.proc), ("no_session", None))

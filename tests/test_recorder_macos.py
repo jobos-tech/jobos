@@ -149,6 +149,27 @@ class Supervised(unittest.TestCase):
             ("recording", "macos", "granted", "screencapturekit"))
         self.assertEqual(self.video.encoder, "h264_videotoolbox")
 
+    def test_the_next_pass_comes_at_once_when_the_screen_is_locked(self):
+        """What is said in front of a locked computer is not recorded for five seconds more."""
+        self.assertFalse(self.capture.changed(), "nothing is recorded yet")
+        self.tick()
+        self.assertFalse(self.capture.changed())
+        self.session = (True, True)
+        for _ in range(2):
+            self.assertTrue(self.capture.changed(), "the next pass has yet to see it")
+        self.assertEqual((self.tick()["gate"], self.video.proc, self.audio.proc),
+                         ("locked", None, None))
+        self.assertFalse(self.capture.changed(), "both writers have ended")
+
+    def test_a_lock_is_not_asked_for_where_nothing_is_recorded(self):
+        pause = Path(self.cfg["pause_path"])
+        for gate, enter in ("paused", pause.touch), ("unbound", self.paired.unlink):
+            with self.subTest(gate):
+                enter()
+                self.assertEqual(self.tick()["gate"], gate)
+                with mock.patch.object(self.capture, "login", side_effect=AssertionError):
+                    self.assertFalse(self.capture.changed())
+
     def test_both_streams_last_and_ffmpeg_studies_neither_before_it_names_their_files(self):
         self.tick()
         self.assertEqual(self.capture.lasting, ("video", "audio"))

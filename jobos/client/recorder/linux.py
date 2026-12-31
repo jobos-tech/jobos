@@ -1083,12 +1083,6 @@ class Capture:
         return bool(self.asking) or (self.waiting == "answer" and
                                      time.monotonic() - self.waits_since >= ASKS_SECONDS)
 
-    def share_is_over(self) -> bool:
-        """Whether the holder of an open share has said that it has ended, or has ended itself. What
-        it has said is read in the next pass (`_answer`), for which the supervisor asks this."""
-        return (self.holder is not None and self.portal == "open"
-                and bool(select.select([self.holder.stdout], [], [], 0)[0]))
-
     def _outside_close(self, why: str) -> None:
         """The desktop ended the share, and `why` is what the holder found to explain it:
         "dark", "displays" or "". It is "exited" where the holder has ended without a word. GNOME
@@ -1170,13 +1164,14 @@ class Capture:
     def changed(self) -> bool:
         """Whether the next pass is to come at once, which the supervisor asks four times a second
         between two passes: the computer has slept, the sound server has other devices, or the
-        desktop has said how the opening of the share went. Nothing here takes time."""
+        holder has said something. That is how the opening of the share went, or that the share is
+        over, as behind a lock. A holder that has ended counts as well. Nothing here takes time."""
         self._look_at_the_clocks()
         others = self.hears.changed()
         if others:
             self.others, self.check_at = True, 0
         return bool(self.slept_from) or others and self.audio.alive() or (
-            self.holder is not None and self.portal == "closed"
+            self.holder is not None
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
 
     def _look_at_the_clocks(self) -> None:

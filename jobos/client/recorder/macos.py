@@ -488,6 +488,11 @@ class Capture(shared.Capture):
     def login(self):
         return session_state()
 
+    def changed(self):
+        """The screen has been locked while something is recorded. What is said in front of a locked
+        computer is not to be in the sound, and one call within the process tells it."""
+        return self.gate == "recording" and self.login()[1]
+
     def ask(self) -> None:
         """Learn what macOS allows the application, from a new process of it. A process that
         runs already keeps being told what was true when it first asked.

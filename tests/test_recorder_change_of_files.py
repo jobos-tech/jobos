@@ -170,9 +170,11 @@ class AtAChangeOfFiles(InTheLoop):
             self.afresh()
 
     def test_a_stream_that_a_lock_has_ended_is_no_stop(self):
-        with mock.patch.object(macos, "session_state",
-                               side_effect=[(True, False)] * 2 + [(True, True)] * 9):
-            self.assertEqual(self.changes(macos.STOPPED), GOES_ON)
+        """The lock comes once the pass has seen none, as the next files begin. The pass after that
+        comes at once and ends the recording, and nobody's pause is made of it."""
+        with mock.patch.object(macos, "session_state", lambda: (True, len(self.programs) > 4)):
+            self.assertEqual(self.changes(macos.STOPPED),
+                             ("locked", ["no_signal", "no_signal"], None, []))
 
     def test_a_feeder_that_does_not_end_has_said_nothing(self):
         """It is killed after the five seconds that a pair has to end, and nothing waits longer."""

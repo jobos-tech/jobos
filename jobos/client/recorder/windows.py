@@ -494,6 +494,11 @@ class Capture(shared.Capture):
     def login(self):
         return session_state()
 
+    def changed(self):
+        """The screen has been locked while something is recorded. What is said in front of a locked
+        computer is not to be in the sound, and one call within the process tells it."""
+        return self.gate == "recording" and self.login()[1]
+
     def ready(self):
         self.error = "" if microphone_allowed() else (
             "Windows does not let desktop apps use the microphone (Settings, Privacy & "

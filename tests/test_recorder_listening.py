@@ -698,24 +698,6 @@ class WhatTheRecorderDoes(recorders.Case):
         without.signal_text = ":7"
         self.assertEqual(rests(without, pauses_at=5), 5, "also where no module records")
 
-    def test_a_pass_comes_as_soon_as_the_share_of_the_screen_is_over(self):
-        """As behind a lock. The picture has ended with it, and the sound ends in that pass."""
-        waits = []
-
-        def rests():
-            """How many quarters of a second the recorder waits."""
-            waits.clear()
-            with mock.patch.object(S, "time", SimpleNamespace(sleep=waits.append)):
-                self.made.rest(S.PASS_SECONDS)
-            return len(waits)
-
-        self.one_pass()
-        self.assertEqual(rests(), 20, "a module need not know of a share")
-        self.made.capture.share_is_over = lambda: len(waits) >= 3
-        self.assertEqual(rests(), 3)
-        self.one_pass(sig="")
-        self.assertEqual(rests(), 20, "nothing is recorded")
-
     def test_a_module_is_asked_for_a_change_only_while_the_passes_ask_it(self):
         """While the recorder waits for its ring they do not, and nothing would take note of the
         change. One pass would follow the other without a rest, until the ring is there."""

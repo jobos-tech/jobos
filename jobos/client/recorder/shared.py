@@ -341,8 +341,9 @@ class Capture:
 
     def changed(self) -> bool:
         """Whether something has happened for which the next pass is to come at once, and not after
-        its five seconds. Asked four times a second between two passes, so it only looks at what is
-        at hand. Once `signal` has seen to it, the answer is no again."""
+        its five seconds, such as a lock of the screen. Asked four times a second between two
+        passes, so it only looks at what is at hand. Once `signal` has seen to it, the answer is no
+        again."""
         return False
 
     def signal(self, desktop_signal) -> str:

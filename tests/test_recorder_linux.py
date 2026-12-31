@@ -27,7 +27,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import gnome, gnome_extension, linux, supervisor
+from jobos.client.recorder import devices_linux, gnome, gnome_extension, linux, supervisor
 from jobos.client.recorder.permissions import Permissions
 
 GIVEN = {"waiting": "answer"}
@@ -559,6 +559,8 @@ class Recording(Desktop):
             return holder
 
         self.enterContext(mock.patch.object(subprocess, "Popen", launch))
+        # Nobody listens to the sound server here.
+        self.enterContext(mock.patch.object(devices_linux.Devices, "changed", return_value=False))
         self.start_recorder()
         self.paired.touch()
 
@@ -1108,27 +1110,29 @@ class Recording(Desktop):
         self.assertTrue(self.capture.pause.exists())
         self.assertEqual(len(self.holders), 1)
 
-    def test_that_a_share_is_over_is_known_before_the_next_pass(self):
-        """The supervisor asks for it, so that the sound does not go on for long behind a lock."""
-        self.assertFalse(self.capture.share_is_over(), "nothing has begun")
+    def test_what_the_holder_says_brings_the_next_pass_at_once(self):
+        """How the opening of the share went, and that the share is over. The sound does not go on
+        for long behind a lock then."""
         self.wayland()
         self.capture.token.write_text("saved")
         self.tick()
+        self.assertFalse(self.capture.changed())
         self.capture.holder.say(consent="granted")
-        self.assertFalse(self.capture.share_is_over(), "it has just been opened")
-        self.tick()
-        self.assertFalse(self.capture.share_is_over())
+        self.assertTrue(self.capture.changed(), "it has just been opened")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertFalse(self.capture.changed())
         self.capture.holder.say(closed=True, why="dark")
         for _ in range(2):
-            self.assertTrue(self.capture.share_is_over(), "the next pass has yet to read it")
+            self.assertTrue(self.capture.changed(), "the next pass has yet to read it")
         self.assertEqual(self.tick()["gate"], "share_ended")
         self.assertTrue(self.stopped())
-        self.assertFalse(self.capture.share_is_over())
+        self.assertFalse(self.capture.changed())
 
     def test_a_share_whose_holder_has_ended_is_over(self):
         holder = self.share()
+        self.assertFalse(self.capture.changed())
         holder.says.close()
-        self.assertTrue(self.capture.share_is_over())
+        self.assertTrue(self.capture.changed())
 
     def test_a_feeder_without_a_picture_has_the_share_opened_again(self):
         holder = self.share()

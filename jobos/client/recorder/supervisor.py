@@ -2072,12 +2072,6 @@ class Ring:
         how their feeders end, and a stop that followed that pause is not lost."""
         return person_paused(self.cfg)
 
-    def share_is_over(self) -> bool:
-        """Whether the capture module knows since this pass that the desktop shares the screen no
-        more. The picture has ended with the share, and the sound would go on until the next
-        pass."""
-        return getattr(self.capture, "share_is_over", lambda: False)()
-
     def hear(self) -> None:
         """Tell the capture module of a feeder that has ended with the person's stop by now
         (`stop_codes`), also one that has since the module looked. The module makes the pause then,
@@ -2222,10 +2216,10 @@ class Ring:
         after the pass had read the ring. The same holds for the film after one that was closed on
         request, whose end comes in time as well (`close_on_request`). And the next pass comes as
         soon as the person has paused what is recorded or has written the settings anew: the menu
-        and the commands tell them at once what is recorded. It also does where the share of the
-        screen is over, as behind a lock (`share_is_over`), and where the capture module asks for it
-        (`changed`). While the recorder waits for its ring no pass would take note of what the
-        module has seen (`run`), so it is not asked then.
+        and the commands tell them at once what is recorded. It also does where the capture module
+        asks for it (`changed`), as when the screen has been locked. While the recorder waits for
+        its ring no pass would take note of what the module has seen (`run`), so it is not asked
+        then.
 
         What is recorded is written to the disk here, every `WRITE_OUT_SECONDS`, however often a
         pass comes."""
@@ -2243,7 +2237,7 @@ class Ring:
             if not 0 <= now() - self.written_out_at < WRITE_OUT_SECONDS:    # or the clock was set
                 self.write_out()
             if self.signal_text and (
-                    self.stopped_since() or self.close_on_request() or self.share_is_over()
+                    self.stopped_since() or self.close_on_request()
                     or self.settings and _written(self.settings) != self.settings_met):
                 return
 
