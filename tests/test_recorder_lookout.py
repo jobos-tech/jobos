@@ -1,5 +1,6 @@
 """A lock of the screen that comes once a pass of the recorder has asked (`supervisor.Lookout`)."""
 
+import itertools
 import signal
 import time
 import types
@@ -99,10 +100,19 @@ class WhileAPassWaits(Case):
 
     def test_the_sound_ends_while_its_next_file_begins(self):
         """The recorder waits three seconds for a new file, which nothing begins here. The new
-        programs end, and those of the file before. The module does not hear of a feeder that has
-        ended: it would take that for a fault."""
-        for windows in (False, True):
-            with self.subTest(windows=windows), mock.patch.object(S, "WINDOWS", windows):
+        programs end, and those of the file before, which are at work until then. They do not wait
+        for a look into the ring, which can take seconds on a busy disk. The module does not hear of
+        a feeder that has ended: it would take that for a fault."""
+        begun = self.sound.begun
+
+        def look_into_the_ring(seconds):
+            self.passed += seconds if self.ring.lookout.locked else 0
+            return begun()
+
+        for windows, takes in itertools.product((False, True), (0, 4)):
+            with self.subTest(windows=windows, takes=takes), \
+                    mock.patch.object(S, "WINDOWS", windows), \
+                    mock.patch.object(self.sound, "begun", lambda: look_into_the_ring(takes)):
                 self.programs.clear()
                 self.ring.lookout.begin(False)
                 self.film.stop()

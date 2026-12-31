@@ -973,6 +973,9 @@ class Writer:
         self.ahead: tuple[subprocess.Popen, subprocess.Popen | None] | None = None
         self.goes_on_until = 0.0
         self.ahead_since = 0.0, 0.0
+        # The encoder of the file before the present one, and its feeder. Both go on until that has
+        # begun (`_next_file`).
+        self.before: tuple[subprocess.Popen | None, subprocess.Popen | None] = None, None
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
         self.encoder: str | None = None
@@ -1244,8 +1247,9 @@ class Writer:
         self._end(*programs)
 
     def tell_to_end(self) -> None:
-        """Tell the programs of this writer to end, and wait for none."""
-        self._tell((self.proc,), (self.feeder,))
+        """Tell the programs of this writer to end, and wait for none. Those of the file before are
+        told as well, because they still run while the present one begins."""
+        self._tell((self.proc, self.before[0]), (self.feeder, self.before[1]))
 
     told: weakref.WeakSet = weakref.WeakSet()
     """The programs that were told to end. ffmpeg takes a second interrupt for the order to break
@@ -1529,6 +1533,7 @@ class Writer:
         self.start()
         self.restarts -= 1
         if overlap:
+            self.before = proc, feeder
             self.await_file()
             if until > now() and not self.begun():
                 self.ahead = self.proc, self.feeder
