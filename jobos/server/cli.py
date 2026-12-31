@@ -42,6 +42,7 @@ from jobos.server import work
 from jobos.server import front_cli
 from jobos.server import autopilot_cli
 from jobos.server import front_delete
+from jobos.server import hermes_turn
 from jobos.server import calendar_cli
 from jobos.server import which_job
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
@@ -500,9 +501,22 @@ def _names_a_job(typed: list[str]) -> str | None:
 def _page(args: argparse.Namespace) -> int:
     """Print the address that signs a browser in to the page of the running server, and
     with `--open` hand it to this computer's browser. `jobos.server.page` says what the
-    ticket in that address is."""
-    address, opened = page.show(paths.dirs(), args.read_only, browser=args.open)
-    can = ("look for twelve hours and changes nothing" if args.read_only else
+    ticket in that address is.
+
+    With an address that can change things an agent could say a yes on the page in the person's
+    place, so the one that a turn of Hermes is given only looks. With `--open` the page goes to the
+    person's own browser, and the address is not told."""
+    by_agent = hermes_turn.started_this()
+    looks = args.read_only or by_agent and not args.open
+    address, opened = page.show(paths.dirs(), looks, browser=args.open)
+    if by_agent and args.open:
+        line = "jobos server page --open" + " --read-only" * args.read_only
+        theirs = f"the person runs `{line}` in a terminal of their own"
+        if not opened:
+            raise ValueError(f"no browser could be started; {theirs}")
+        print(f"The page opens in this computer's browser. If none appears, {theirs}.")
+        return 0
+    can = ("look for twelve hours and changes nothing" if looks else
            "change what the page offers for twelve hours")
     once = f"within two minutes. It signs one browser in, once, and that browser can {can}"
     if not args.open:
@@ -516,7 +530,10 @@ def _page(args: argparse.Namespace) -> int:
     print(f"    {address}")
     if not args.open:
         print()
-        print("With `--open` the command opens it in this computer's browser itself.")
+        print("With `--open` the command opens it in this computer's browser itself."
+              if looks == args.read_only else
+              "Because an agent asked for it, this address only looks: `jobos server page --open` "
+              "opens the page on which the person can change things, in this computer's browser.")
     return 0
 
 

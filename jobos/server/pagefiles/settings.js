@@ -4,11 +4,11 @@
 
    What a setting may be, what is said of a wrong one and which of them are switches is the server's
    to know (`jobos.server.job_settings`). So what was typed is sent as it was typed, and this file
-   has no bound of its own. On a page that only reads the settings stand there as text, and nothing
-   in the view can be pressed. */
+   has no bound of its own. On a page that only reads the settings stand there as text behind a
+   sentence that says so, and nothing in the view can be pressed. */
 
 import { daily } from "./agent.js";
-import { byId, empty, joined, line, lines, make, sentence, teller } from "./common.js";
+import { SAYS, byId, empty, joined, line, lines, make, sentence, teller } from "./common.js";
 import { knows, ownZone, when, whose, zones } from "./clock.js";
 
 /* How many lines of the record of changes are listed, the newest. */
@@ -330,6 +330,9 @@ function listed(changes) {
 function made(switches) {
   const changes = page.changes();
   const section = byId("view-settings");
+  if (!changes) {
+    section.appendChild(make("p", "hint", SAYS.only_shows));
+  }
   const holder = changes ? section.appendChild(make("form", "settings")) : section;
   const kind = changes ? "div" : "dl";
   parts = { lacks: make(changes ? "p" : "dd", "trouble"), changed: make("ul", "events") };

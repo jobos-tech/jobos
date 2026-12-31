@@ -61,6 +61,8 @@ export const SAYS = {
   only_reads: "This page only reads. To dismiss this task, run the command below on " +
     "the server's computer.",
   only_reads_again: "This page only reads. To open this task again, run the command below on " +
+    "the server's computer.",
+  only_shows: "This page only reads. To change something here, run jobos server page --open on " +
     "the server's computer."
 };
 

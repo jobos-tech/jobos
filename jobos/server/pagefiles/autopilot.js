@@ -11,8 +11,8 @@
    While the person types an answer nothing in it moves: what came meanwhile is shown when they
    leave the field. */
 
-import { byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence,
-         sure, troubled, typedIn, worded } from "./common.js";
+import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted,
+         sentence, sure, troubled, typedIn, worded } from "./common.js";
 import { dayOf, nearDay, whose } from "./clock.js";
 import { BESIDE, chatOf, refusing, said, turnOf } from "./turns.js";
 
@@ -202,6 +202,9 @@ function made(section) {
   parts.begins.append("To hand a task to your agent, open it under ", tasks,
     " and choose Have it worked.");
   section.append(parts.how, parts.change, parts.begins, parts.trouble);
+  if (!page.changes()) {
+    parts.how.after(make("p", "hint", SAYS.only_shows));
+  }
   LISTS.forEach(function (list) {
     const part = { block: make("div", "part"), none: make("p", "hint", list.none),
                    list: make(list.name === "waits" ? "ol" : "ul", "entries " + list.name) };

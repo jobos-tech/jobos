@@ -721,9 +721,12 @@ class OnlyLooked(Overseen):
         for job in ("acme", "globex"):      # the clock is no reason to begin the view anew
             cls.store.job_settings.change(job, {"zone": "UTC"}, "command")
 
-    def test_where_there_is_nothing_it_does_not_say_how_to_hand_something_over(self):
+    def test_it_says_why_nothing_can_be_done_there_and_not_how_to_hand_something_over(self):
         self.assertEqual(self.seen["empty"], [
-            ["Needs you", "The log"], [], ["jobos server autopilot globex log --since 30d"]])
+            ["Needs you", "The log"], [
+                "This page only reads. To change something here, run jobos server page --open on "
+                "the server's computer."],
+            ["jobos server autopilot globex log --since 30d"]])
 
     def test_once_the_page_is_signed_out_nothing_of_it_is_left(self):
         self.assertEqual(self.seen["ended"], 0)

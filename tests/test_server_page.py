@@ -824,6 +824,52 @@ class Command(unittest.TestCase):
                 self.assertEqual(out.splitlines()[0], "No browser could be started. Open this "
                                                       f"address in one on this computer {can}")
 
+    MARKS = ({"HERMES_SESSION_ID": "local-7f"},     # a command in the terminal of a chat
+             {"HERMES_TURN_LINEAGE": "1"})          # the Python of `execute_code`
+    THEIRS = "the person runs `jobos server page --open{}` in a terminal of their own"
+
+    def test_an_address_that_an_agent_asks_for_only_looks(self):
+        """With a whole one it could say a yes on the page in the person's place."""
+        port = self.serve()
+        for marks in self.MARKS:
+            with self.subTest(marks=marks), mock.patch.dict(os.environ, marks):
+                code, out, err, opened = self.run_command("server", "page")
+                said, _, address, _, last = out.splitlines()
+                self.assertEqual((code, err, opened.call_count), (0, "", 0))
+                self.assertEqual(said, "Open this address in a browser on this computer "
+                                       + self.LOOK)
+                self.assertEqual(last, (
+                    "Because an agent asked for it, this address only looks: `jobos server page "
+                    "--open` opens the page on which the person can change things, in this "
+                    "computer's browser."))
+                self.assertIs(self.exchange(port, address.partition("#ticket=")[2])[1]["changes"],
+                              False)
+                out = self.run_command("server", "page", "--read-only")[1]
+                self.assertTrue(out.endswith("\nWith `--open` the command opens it in this "
+                                             "computer's browser itself.\n"), "as it asked for it")
+
+    def test_with_open_an_agent_opens_the_whole_page_for_the_person_and_sees_no_address(self):
+        port = self.serve()
+        for marks in self.MARKS:
+            for words, changes in ((), True), (("--read-only",), False):
+                with self.subTest(marks=marks, words=words), mock.patch.dict(os.environ, marks):
+                    code, out, err, opened = self.run_command("server", "page", "--open", *words)
+                    theirs = self.THEIRS.format("".join(f" {word}" for word in words))
+                    self.assertEqual((code, out, err), (
+                        0, "The page opens in this computer's browser. If none appears, "
+                           f"{theirs}.\n", ""))
+                    [address] = opened.call_args.args
+                    self.assertIs(self.exchange(port, address.partition("#ticket=")[2])[1]
+                                  ["changes"], changes)
+
+    def test_with_open_and_no_browser_an_agent_is_told_who_opens_it(self):
+        self.serve()
+        with mock.patch.dict(os.environ, self.MARKS[0]):
+            code, out, err, _ = self.run_command("server", "page", "--open",
+                                                 browser=mock.Mock(return_value=False))
+        self.assertEqual((code, out, err), (
+            1, "", f"jobos: no browser could be started; {self.THEIRS.format('')}\n"))
+
     def test_a_server_that_does_not_know_the_word_gives_its_address_all_the_same(self):
         """A server that was started before an update goes on with the older code. It reads no
         body of this request, and each of its keys changes nothing."""

@@ -834,6 +834,7 @@ class SettingsShown(InSettings):
     STEPS = """
     seen.view = settings();
     seen.tab = document.title;
+    seen.why = inner(":scope > .hint").length;
     seen.about = inner("label").map(function (label) {
       const one = byId(label.htmlFor);
       return [label.textContent, byId(one.getAttribute("aria-describedby")).textContent,
@@ -889,6 +890,7 @@ class SettingsShown(InSettings):
     def test_the_settings_stand_in_fields_with_the_sentence_under_each(self):
         """In the order of the page, under its title. The sentences are the server's own."""
         view = self.seen["view"]
+        self.assertEqual(self.seen["why"], 0, "it does not only read")
         self.assertEqual((view["title"], self.seen["tab"]),
                          ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
         self.assertEqual(list(view["fields"].items()), [
@@ -1606,7 +1608,8 @@ class SettingsOfAPageThatOnlyReads(InSettings):
                }),
                controls: inner("input, textarea, select, button, a, label").length,
                markup: inner("b, i").length, heads: texts(inner("h2")),
-               changed: texts(inner(".events li")).length, clock: byId("clock").textContent };
+               changed: texts(inner(".events li")).length, clock: byId("clock").textContent,
+               why: texts(inner(":scope > .hint")) };
     }
     seen.acme = shown();
     await command({ zone: "UTC", others: [] });
@@ -1637,6 +1640,9 @@ class SettingsOfAPageThatOnlyReads(InSettings):
                                   if looks or name != "looks"])
                 self.assertEqual((seen["controls"], seen["markup"]), (0, 0))
                 self.assertEqual(seen["heads"], ["What your agents may do", "What was changed"])
+                self.assertEqual(seen["why"], [
+                    "This page only reads. To change something here, run jobos server page --open "
+                    "on the server's computer."])
         self.assertEqual((self.seen["acme"]["changed"], self.seen["sent"]), (4, []))
 
     def test_the_line_under_the_title_does_not_lead_to_where_nothing_can_be_set(self):
