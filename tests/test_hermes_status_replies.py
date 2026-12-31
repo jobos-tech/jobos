@@ -71,7 +71,7 @@ class WhereTheyGo(Replies):
 
     def test_the_bot_of_jobos_is_where_they_are_read_unless_a_place_is_named(self):
         last = f"An agent last asked for a chat to look at on {self.asks(30)}."
-        bot = f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
+        bot = f"You get it from the bot of this job in Telegram, with what it rests on, {YOURSELF}"
         with self.records() as store:
             store.people.connect("acme", 1234567890, "acme_example_bot", Person(11, "Ana", "owner"))
         for on, words, where in ((False, ("on",), no_messenger("empty")), (True, ("on",), bot),

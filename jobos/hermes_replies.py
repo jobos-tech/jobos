@@ -87,7 +87,7 @@ def where(settings: dict, listed: dict[str, list[dict]] | None, again: str,
         to = " and ".join(hermes_records.described(place, listed) for place in places)
         return f"You get it at {to}, by the setting `{held}`, with what it rests on, {YOURSELF}"
     if bot and settings["replies"] != plugin.HERE:
-        return f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
+        return f"You get it from the bot of this job in Telegram, with what it rests on, {YOURSELF}"
     why, place = "", settings[held]
     if settings["replies"] == plugin.BOT:
         why = NO_BOT

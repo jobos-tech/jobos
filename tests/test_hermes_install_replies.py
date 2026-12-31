@@ -36,7 +36,7 @@ WHILE = ("Replies are drafted only while Hermes's gateway runs: `hermes cron sta
 NOT_READ = ("JobOS has read none of your work chats yet, and only what it reads there gets a "
             "reply. `jobos client reader on` begins that, on the computer where you use them.")
 TAKES = "--replies takes the word on, here, bot or off, or the chat of a messenger"
-BOT = f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
+BOT = f"You get it from the bot of this job in Telegram, with what it rests on, {YOURSELF}"
 ANA, GROUP = "telegram:123456", "telegram:-100777"
 
 
