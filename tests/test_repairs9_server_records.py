@@ -295,7 +295,7 @@ class ACommandThatReads(Commands):
     def test_the_sentence_names_the_records_of_the_home_that_was_given(self):
         other = self.home.with_name("other")
         locked = numbered("SQLITE_BUSY", "database is locked")
-        with mock.patch.object(store.Store, "job", side_effect=locked):
+        with mock.patch.object(store.Store, "jobs", side_effect=locked):
             _, _, said = self.run_command("--home", str(other), "hermes", "install", "acme")
         self.assertEqual(said, self.sentence("database is locked",
                                              other / "data" / "server.db"))

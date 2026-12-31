@@ -123,13 +123,14 @@ class AHomeThatCannotBeUsed(Refusals):
         anything or change anything."""
         asks_for = {
             "config": (
-                "server job list", "server job add acme", "server invite acme",
-                "server clients", "server revoke 0123", "server timeline acme",
-                "server frame acme", "server meetings acme", "server transcript acme 1",
-                "server transcribe acme 1", "server note list acme",
-                "server note search acme plan", "server brief acme", "server task list acme",
+                "server job list", "server job add acme", "server clients", "server revoke 0123",
                 "server run", "client join http://127.0.0.1:9 AAAA-BBBB-CCCC", "client pause",
                 "client upload --once", "client upload", "client allow", "hermes install acme"),
+            "data/server.db": (     # which job is meant
+                "server invite acme", "server timeline acme", "server timeline",
+                "server frame acme", "server meetings acme", "server transcript acme 1",
+                "server transcribe acme 1", "server note list acme",
+                "server note search acme plan", "server brief acme", "server task acme 1"),
             "config/server.json": ("server engines", "server passes"),
             "config/client.json": ("client status", "client status --json", "client leave"),
             "config/recorder.json": ("client stop",),
