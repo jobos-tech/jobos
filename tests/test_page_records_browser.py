@@ -419,7 +419,11 @@ OFF = {"stands": "none", "does": "jobos hermes install acme --evening 18:30", "a
 TURNS_ON = "jobos hermes install acme --records on"
 GIVES = "jobos hermes install acme"
 STARTS = "hermes -p default gateway install"
+SIGNS_IN = "jobos hermes sign-in"
+AWAY = {"stands": "no_account", "does": SIGNS_IN, "at": None}
 YET = "This meeting has no record yet. Your agent writes one "
+NO_ACCOUNT = ("This meeting has no record yet, because no account is signed in for your agent. "
+              "This signs one in: ")
 
 
 def stands(meetings="comes", does="", daily=OFF, has="hermes"):
@@ -437,6 +441,7 @@ class Unwritten(Kept):
     CASES = {
         "nobody": stands("none", GIVES, has=None), "other": stands("none", GIVES, has="other"),
         "off": stands("none", TURNS_ON), "comes": stands(), "waits": stands("no_gateway", STARTS),
+        "away": stands("no_account", SIGNS_IN), "away, pass": stands("none", TURNS_ON, AWAY),
         "unknown": stands("unknown"), "daily": stands("none", TURNS_ON, PASS),
         "both": stands(daily=PASS), "sometime": stands("unknown", daily={**PASS, "at": None}),
         "in time": stands("unknown", daily={**PASS, "at": PASS["at"] + 11 * 86_400}),
@@ -544,6 +549,7 @@ class Unwritten(Kept):
             "comes": (YET + spoke + asked, None),
             "waits": (YET + asked + " By itself it writes none, because no gateway of Hermes runs. "
                       "This has one start by itself: ", STARTS),
+            "away": (NO_ACCOUNT, SIGNS_IN), "away, pass": (NO_ACCOUNT, SIGNS_IN),
             "unknown": (YET + asked, None),
             "daily": (YET + daily + turns_on, TURNS_ON),
             "both": (YET + spoke + daily, None),

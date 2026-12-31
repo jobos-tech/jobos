@@ -158,6 +158,13 @@ function unwritten(agent, meeting) {
     return ["This meeting has no record. An agent writes it, and none has this job. This gives " +
       "the job to your Hermes agent: ", make("code", "", does)];
   }
+  const away = [agent.meetings, agent.daily].find(function (its) {
+    return its.stands === "no_account";
+  });
+  if (away) {
+    return ["This meeting has no record yet, because no account is signed in for your agent. " +
+      "This signs one in: ", make("code", "", away.does)];
+  }
   const { at } = agent.daily;
   const daily = agent.daily.stands === "comes" &&
     daysBetween(dayOf(meeting.start), at ? dayOf(at) : dayOf()) < PASS_DAYS;

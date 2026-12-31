@@ -48,6 +48,8 @@ _NO_PASS = {
     agent_state.PAUSED: "The agent's daily pass is paused in Hermes.",
     agent_state.NO_GATEWAY: "The agent's daily pass does not come, because no gateway of Hermes "
                             "runs.",
+    agent_state.NO_ACCOUNT: "The agent's daily pass does not come, because no account is signed in "
+                            "for the agent.",
     agent_state.RESTART: "The agent's daily pass comes once Hermes's gateway was started anew.",
 }
 """Why the daily pass of an agent does not come (`jobos.server.agent_state`)."""

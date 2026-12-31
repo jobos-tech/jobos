@@ -14,6 +14,9 @@ command that changes it, empty where there is nothing to change or nothing is kn
     none        it is not on
     paused      the person has paused it in Hermes, which only the daily pass can be
     no_gateway  it is on, and no gateway runs the agent's scheduled jobs
+    no_account  it is on, and Hermes began no run the last time, because no account is signed in for
+                the agent. Only the outcome of a run tells that, and only until something is changed
+                in the agent's settings or accounts
     restart     it is on, and the gateway that runs has not taken it over
     unknown     the agent's settings do not say, which only the records of meetings can be
 """
@@ -32,8 +35,8 @@ HERMES, OTHER = "hermes", "other"
 """Which agent has the job: a Hermes agent, or another one, to which JobOS gave its tools and which
 does nothing by itself."""
 
-COMES, NONE, PAUSED, NO_GATEWAY, RESTART, UNKNOWN = (
-    "comes", "none", "paused", "no_gateway", "restart", "unknown")
+COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, UNKNOWN = (
+    "comes", "none", "paused", "no_gateway", "no_account", "restart", "unknown")
 
 _PLACE = ["plugins", "entries", "jobos", "settings"]
 _KEY = re.compile(r"( *)([\w.-]+):(?: +(.*))?")
@@ -44,7 +47,7 @@ _WORDS = {"true": True, "yes": True, "on": True, "false": False, "no": False, "o
 def told(dirs: paths.Dirs, job: str) -> dict:
     """How the agent of a job stands: `has`, which one has it (`HERMES`, `OTHER` or None), and
     `meetings` and `daily`, each with `stands` and `does`, the second with `at` as well."""
-    from jobos import connect, hermes       # which import the server's modules
+    from jobos import accounts, connect, hermes     # which import the server's modules
 
     agent = next((one for one in reversed(hermes.known_agents(dirs)) if one["job"] == job), None)
     profile = agent["profile"] if agent else None
@@ -54,8 +57,16 @@ def told(dirs: paths.Dirs, job: str) -> dict:
         return {"has": OTHER if another else None, "meetings": {"stands": NONE, "does": install},
                 "daily": {"stands": NONE, "does": install, "at": None}}
     home = Path(agent["home"])
-    settings, runs = _settings(home), following.has_scheduler(home)
-    waits = NO_GATEWAY, hermes.by_hand("default", "gateway install")
+    settings, listed = _settings(home), following.jobs(home)
+    pass_ = next((one for one in listed if one.get("name") == evening.NAME), None)
+    last = following.not_begun([one for one in listed
+                                if one is pass_ or one.get("owner_plugin") == "jobos"])
+    if not following.has_scheduler(home):
+        comes = NO_GATEWAY, hermes.by_hand("default", "gateway install")
+    elif following.NO_ACCOUNT in str(last.get("last_error")) and not following.changed(home, last):
+        comes = NO_ACCOUNT, accounts._command("sign-in", profile)
+    else:
+        comes = COMES, ""
 
     def meetings() -> tuple[str, str]:
         if settings is None:
@@ -63,7 +74,7 @@ def told(dirs: paths.Dirs, job: str) -> dict:
         if not following.is_on(settings.get("records")) \
                 or not following.place(settings.get("deliver")):
             return NONE, f"{install} --records on"
-        return (COMES, "") if runs else waits
+        return comes
 
     def daily() -> tuple[str, str]:
         off = pass_ is None or pass_.get("paused_reason") == evening.PAUSED
@@ -71,11 +82,9 @@ def told(dirs: paths.Dirs, job: str) -> dict:
             return NONE, f"{install} --evening {hermes.EVENING}"
         if not off and not pass_.get("enabled", True):
             return PAUSED, hermes.by_hand(profile, f"cron resume {pass_.get('id')}")
-        if not runs:
-            return waits
-        return (RESTART, hermes.by_hand("default", "gateway restart")) if off else (COMES, "")
+        return (RESTART, hermes.by_hand("default", "gateway restart")) \
+            if off and comes[0] == COMES else comes
 
-    pass_ = next((one for one in following.jobs(home) if one.get("name") == evening.NAME), None)
     of_meetings, of_day = meetings(), daily()
     return {"has": HERMES, "meetings": dict(zip(("stands", "does"), of_meetings)),
             "daily": {**dict(zip(("stands", "does"), of_day)),

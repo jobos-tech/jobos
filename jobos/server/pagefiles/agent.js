@@ -10,6 +10,7 @@ const BUT = {
   none: "none is set. This sets one: ",
   paused: "it is paused in Hermes. This has it go on: ",
   no_gateway: "no gateway of Hermes runs. This has one start by itself: ",
+  no_account: "no account is signed in for your agent. This signs one in: ",
   restart: "Hermes's gateway has not taken it over. This starts it anew: "
 };
 

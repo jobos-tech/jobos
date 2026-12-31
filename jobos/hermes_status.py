@@ -17,10 +17,12 @@ import argparse
 import functools
 import json
 import sys
+import textwrap
 from datetime import datetime
 from pathlib import Path
 
-from jobos import autostart, hermes, hermes_plugin, hermes_records, hermes_replies, paths
+from jobos import (
+    accounts, autostart, hermes, hermes_plugin, hermes_records, hermes_replies, paths)
 from jobos.hermes import HermesFailed, by_hand
 from jobos.hermes_plugin import clock, evening, following, replies, tasks, tools
 from jobos.server import looks, run
@@ -75,7 +77,9 @@ class Agent:
         settings = self._settings()
         if settings is None:
             return
-        self.clock, self.title, self.newest, self.untold = None, self.agent["job"], None, []
+        self.clock, self.title, self.newest = None, self.agent["job"], None
+        self.untold: list = []      # the meetings that were given up, and those that got too old
+        self.late: list = []
         self.looks: dict | None = None
         self.bot = False        # whether JobOS's bot would tell of a reply
         self._server(settings)
@@ -156,6 +160,7 @@ class Agent:
                 self.title = store.job(self.agent["job"])["name"]
                 self.newest = store.newest(self.agent["job"])
                 self.untold = store.records.without_a_record(self.agent["job"])
+                self.late = store.records.too_late(self.agent["job"])
                 now = store.clock()
                 self.bot = store.outbox.reaches(self.agent["job"], "replies", "admin")
                 self.looks = {**store.looks.today(self.agent["job"], now), "now": now,
@@ -212,7 +217,8 @@ class Agent:
         over = [job for job in following.made(self.home) if job.get("last_run_at")]
         if over:
             last = max(over, key=lambda job: str(job["last_run_at"]))
-            self._outcome(last, f"The last run for a record (\"{last.get('name')}\")")
+            self._outcome(last, f"The last run for a record (\"{last.get('name')}\")",
+                          ", and the meetings of the last 24 hours get their record then")
         for row in self.untold:
             day, first = self._time(row["first"], "%Y-%m-%d"), self._time(row["first"], "%H:%M")
             writes = ("The next daily pass writes it." if passes else
@@ -220,7 +226,26 @@ class Agent:
             self.fails(f"The meeting of {day}, {first} to {self._time(row['last'], '%H:%M')}, has "
                        f"no record: {row['tries']} runs brought none, and there is no other. "
                        f"{writes}")
+        if self.late:
+            self.holds(self._too_late(passes))
         return None
+
+    def _too_late(self, passes: bool) -> str:
+        """What becomes of the meetings that nobody can write the record of by itself any more,
+        because no run could begin or bring one in time."""
+        first, last = self.late[0], self.late[-1]
+        since, until = (self._time(row["first"], "%Y-%m-%d") for row in (first, last))
+        if len(self.late) == 1:
+            which, them = (f"The meeting of {since}, {self._time(first['first'], '%H:%M')} to "
+                           f"{self._time(first['last'], '%H:%M')}, has"), "it"
+        else:
+            days = f"of {since}" if since == until else f"from {since} to {until}"
+            which, them = f"{len(self.late)} meetings {days} have", "them"
+        asks = by_hand(self.profile, f"chat -q \"Write the record of each meeting since {since} "
+                                     "that has none.\"")
+        return (f"{which} no record, because none could be written within 24 hours. "
+                + (f"The next daily pass writes {them}." if passes else
+                   f"None comes by itself any more. This has the agent write {them}: `{asks}`"))
 
     @functools.cached_property
     def _chats(self) -> dict[str, list[dict]] | None:
@@ -284,17 +309,29 @@ class Agent:
         except OSError:
             return 0
 
-    def _outcome(self, job: dict, what: str) -> None:
-        """Say how the last run of a job ended, where that was not well."""
-        error, undelivered = (" ".join(str(job.get(key) or "").split())[:REASON_CHARACTERS]
+    def _outcome(self, job: dict, what: str, then: str = "") -> None:
+        """Say how the last run of a job ended, where that was not well. `then` is what comes once
+        an account is signed in, where none was."""
+        error, undelivered = (textwrap.shorten(str(job.get(key) or ""), REASON_CHARACTERS,
+                                               placeholder=" \u2026", break_on_hyphens=False)
                               for key in ("last_error", "last_delivery_error"))
         other = f"`{self.again} --deliver TARGET` names another place."
         listed = by_hand(self.profile, f"cron runs {job.get('id')}")
         runs = f"`{listed}` says more."
-        if job.get("last_status") == "blocked_config":
+        blocked = job.get("last_status") == following.BLOCKED
+        if blocked and following.NO_ACCOUNT in error:
+            if following.changed(self.home, job):
+                return self.holds(f"{what} was not begun by Hermes, because no account was signed "
+                                  "in for this agent then. Its settings or accounts were changed "
+                                  "since, so the next one is tried.")
+            self.fails(f"{what} was not begun by Hermes, because no account is signed in for this "
+                       f"agent. `{accounts._command('sign-in', self.profile)}` signs one in{then}. "
+                       f"Hermes says: {error} {runs}")
+        elif blocked:
             self.fails(f"{what} was not begun by Hermes: {error} "
                        f"{other if 'deliver' in error else runs}")
         elif job.get("last_status") not in (None, "ok"):
             self.fails(f"{what} failed: {error} {runs}")
         elif undelivered:
             self.fails(f"{what} was done, and its message did not arrive: {undelivered} {other}")
+        return None

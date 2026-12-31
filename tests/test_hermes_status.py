@@ -267,9 +267,9 @@ class DoesNotWork(Status):
                 ({"last_status": "blocked_config", "last_error": "[blocked_config] no provider."},
                  " was not begun by Hermes: [blocked_config] no provider. `hermes cron runs {id}` "
                  "says more."),
-                ({"last_status": "error", "last_error": "RuntimeError: HTTP 500: " + "x" * 300},
-                 " failed: RuntimeError: HTTP 500: " + "x" * 176 + " `hermes cron runs {id}` says "
-                                                                   "more."),
+                ({"last_status": "error", "last_error": "RuntimeError: HTTP 500: " + "ab " * 99},
+                 " failed: RuntimeError: HTTP 500: " + "ab " * 58
+                 + "… `hermes cron runs {id}` says more."),
                 ({"last_status": "ok", "last_delivery_error": "Chat not found."},
                  " was done, and its message did not arrive: Chat not found." + other)):
             with self.subTest(ended=ended):
@@ -290,6 +290,65 @@ class DoesNotWork(Status):
         # One that has not run yet hides no failure.
         self.jobs(EVENING, MEETING | ended, {**MEETING, "last_run_at": None, "last_status": None})
         self.assertIn("did not arrive: Chat not found.", self.status(code=1)[3])
+
+    def test_a_run_that_did_not_begin_for_want_of_an_account(self):
+        """JobOS's own command comes first, and then what Hermes says, up to the end of a word."""
+        self.install("--evening", "18:30", "--deliver", "telegram")
+        lacks = {"last_status": "blocked_config", "last_run_at": "2026-03-14T11:01:00+00:00",
+                 "last_error": "[blocked_config] provider credential missing: " + "abcd " * 60}
+        said = (" was not begun by Hermes, because no account is signed in for this agent. `jobos "
+                "hermes sign-in` signs one in{}. Hermes says: [blocked_config] provider credential "
+                "missing: " + "abcd " * 30 + "… `hermes cron runs {}` says more.")
+        self.looks()
+        self.jobs(EVENING | lacks, MEETING | lacks)
+        lines = self.status(code=1)
+        self.assertEqual(lines[2], "The last daily pass" + said.format("", EVENING["id"]))
+        self.assertEqual(
+            lines[4], "The last run for a record (\"Meeting of 10:30 to 10:58\")" + said.format(
+                ", and the meetings of the last 24 hours get their record then", MEETING["id"]))
+        # Once something was changed, nobody knows it any more, and nothing is wrong by itself.
+        (self.root / "auth.json").write_text("{}")
+        self.assertEqual(self.status()[2], (
+            "The last daily pass was not begun by Hermes, because no account was signed in for "
+            "this agent then. Its settings or accounts were changed since, so the next one is "
+            "tried."))
+
+    def test_the_sign_in_of_an_agent_with_a_name(self):
+        self.install("--deliver", "telegram", "--profile", "acme-agent")
+        home = self.root / "profiles" / "acme-agent"
+        self.looks(home)
+        self.jobs(MEETING | {"last_status": "blocked_config",
+                             "last_error": "[blocked_config] provider credential missing: none."},
+                  home=home)
+        self.assertIn(" `jobos hermes sign-in --profile acme-agent` signs one in, and the ",
+                      "\n".join(self.status(code=1)))
+
+    def test_the_meetings_that_are_too_old_to_come_by_themselves(self):
+        def late(*days):
+            return [{"first": 1773484210.0 - day * 86400, "last": 1773485900.0 - day * 86400}
+                    for day in days]
+
+        one = ("The meeting of 2026-03-12, 10:30 to 10:58, has no record, because none could be "
+               "written within 24 hours. ")
+        for found, said, them in (
+                (late(2), one, "it"),
+                (late(2, 2), one.replace("The meeting of 2026-03-12, 10:30 to 10:58, has",
+                                         "2 meetings of 2026-03-12 have"), "them"),
+                (late(4, 3, 2), one.replace("The meeting of 2026-03-12, 10:30 to 10:58, has",
+                                            "3 meetings from 2026-03-10 to 2026-03-12 have"),
+                 "them")):
+            with self.subTest(said=said), \
+                    mock.patch("jobos.server.records.Records.too_late", lambda records, job: found):
+                self.install("--deliver", "telegram", "--evening", "off")
+                self.looks()
+                day = "2026-03-10" if len(found) == 3 else "2026-03-12"
+                self.assertEqual(self.status()[-1], (
+                    f"{said}None comes by itself any more. This has the agent write {them}: "
+                    f"`hermes chat -q \"Write the record of each meeting since {day} that has "
+                    "none.\"`"))
+                self.install("--evening", "18:30")
+                self.jobs(EVENING)
+                self.assertEqual(self.status()[-1], f"{said}The next daily pass writes {them}.")
 
     def test_a_meeting_whose_three_runs_brought_no_record(self):
         lost = {"first": 1773484210.0, "last": 1773485900.0, "tries": 3}
@@ -357,6 +416,41 @@ class OfTheServer(next_.Handed):
         self.assertEqual(len(self.lost()), 1)
         self.now += 1
         self.assertEqual(self.lost(), [])
+
+    def late(self, job="acme"):
+        return [(row["meeting"], row["tries"]) for row in self.store.records.too_late(job)]
+
+    def test_one_that_nobody_could_begin_with_is_named_once_it_is_too_old_to_be_handed_out(self):
+        """For as long as a daily pass would still write its record."""
+        for _ in range(5):
+            self.next(not_made=self.given())
+            self.now += 3600
+        day = next_.records.RECENT
+        self.now = self.meeting()["end"] + day
+        self.assertIsNotNone(self.given())
+        self.next(not_made=self.meeting()["id"])
+        self.now += 899
+        self.assertEqual((self.late(), self.lost()), ([], []))
+        self.now += 1
+        named = [(self.meeting()["id"], 0)]
+        self.assertEqual((self.late(), self.lost(), self.late("globex")), (named, [], []))
+        self.assertIsNone(self.given())
+        self.now = next_.LAST + 14 * day - 1
+        self.assertEqual(self.late(), named)
+        self.now += 1
+        self.assertEqual(self.late(), [])
+        self.now -= 1
+        self.record()
+        self.assertEqual(self.late(), [])
+
+    def test_one_that_somebody_is_at_work_on_is_not_too_old_yet(self):
+        self.now = self.meeting()["end"] + 3600
+        self.assertIsNotNone(self.given())
+        self.now += 899
+        with mock.patch.object(next_.records, "RECENT", 3600):
+            self.assertEqual(self.late(), [])
+            self.now += 1
+            self.assertEqual(len(self.late()), 1)
 
     def test_a_record_that_somebody_else_wrote_is_one(self):
         self.given()

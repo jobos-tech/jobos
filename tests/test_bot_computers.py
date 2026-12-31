@@ -262,6 +262,10 @@ class DailyPass(Case):
                 ({"next_run_at": None}, "Hermes does not say when the agent's daily pass comes."),
                 ({"next_run_at": "soon"}, "Hermes does not say when"),
                 ({"enabled": False}, "The agent's daily pass is paused in Hermes."),
+                ({"last_run_at": "2026-03-13T18:30:00+00:00", "last_status": "blocked_config",
+                  "last_error": "[blocked_config] provider credential missing: none is set up."},
+                 "The agent's daily pass does not come, because no account is signed in for the "
+                 "agent."),
                 ({"enabled": False, "paused_reason": evening.PAUSED},
                  "The agent has no daily pass.")):
             with self.subTest(change=change):

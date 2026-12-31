@@ -117,7 +117,7 @@ class TheQuestion(Handed):
             given = [one.answer["meeting"] for one in asking if one.answer != NOTHING]
             self.assertEqual([one["id"] for one in given], [self.meeting()["id"]])
             self.next(not_made=self.meeting()["id"])
-        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows("tries"), [(0,)])
 
     def test_a_question_that_hands_out_nothing_leaves_the_log_alone(self):
         """And it writes nothing into the records: an agent asks many times a minute."""
@@ -331,14 +331,31 @@ class GivenBack(Handed):
     def test_a_meeting_that_was_not_made_into_a_job_is_given_back_and_counts_no_try(self):
         identifier = self.given()
         self.assertEqual(self.next(not_made=identifier), NOTHING)
-        self.assertEqual(self.rows(), [])
         for number in range(3):
             for back in (True, False):
                 self.assertEqual(self.given(), identifier)
                 for _ in range(2 * back):       # the second time nobody is at work on it
                     self.next(not_made=identifier)
                     self.assertEqual(self.rows("tries", "began", "ended", "how"),
-                                     [(number, None, None, None)] if number else [])
+                                     [(number, None, None, None)])
+            self.now += 900
+        self.assertIsNone(self.given())
+        self.assertEqual(self.rows("tries", "how"), [(3, "given_up")])
+
+    def test_one_that_could_not_begin_five_times_is_handed_out_as_at_the_first_time(self):
+        for _ in range(5):
+            self.next(not_made=self.given())
+            self.now += 3600
+        answer = self.next()
+        self.assertEqual((answer["meeting"]["id"], answer["last_try"]),
+                         (self.meeting()["id"], False))
+        self.record(self.wording())
+        self.assertEqual(self.rows("tries", "how"), [(1, "written")])
+
+    def test_a_run_that_failed_counts_beside_those_that_did_not_begin(self):
+        for _ in range(3):
+            self.next(not_made=self.given())
+            self.assertIsNotNone(self.given())
             self.now += 900
         self.assertIsNone(self.given())
         self.assertEqual(self.rows("tries", "how"), [(3, "given_up")])
@@ -350,7 +367,7 @@ class GivenBack(Handed):
             self.now += 900
         self.say(3, said(100))
         self.next(not_made=self.given())
-        self.assertEqual(self.rows("tries", "how"), [(3, "given_up")])
+        self.assertEqual(self.rows("tries", "how"), [(3, "given_up"), (0, None)])
         self.assertIsNotNone(self.given())
         self.assertEqual(self.rows("tries", "how"), [(3, "given_up"), (1, None)])
 

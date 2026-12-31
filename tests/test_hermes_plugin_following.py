@@ -6,6 +6,7 @@ import contextlib
 import contextvars
 import importlib.util
 import json
+import os
 import re
 import shutil
 import sys
@@ -20,7 +21,7 @@ from unittest import mock
 from jobos import hermes_plugin
 from jobos.hermes_plugin import evening, following, tools
 from jobos.server import meetings
-from tests.test_fast_records_next import FIRST, LAST, Handed
+from tests.test_fast_records_next import FIRST, LAST, TOKEN, Handed
 from tests.test_hermes_plugin_evening import SKILL as THE_DAY
 from tests.test_hermes_plugin_evening import SKILLS, Context, Cron, settled
 
@@ -406,6 +407,115 @@ class OneMeeting(Agent):
         self.assertEqual(self.once(), following.EVERY_SECONDS)
         self.assertEqual(self.server.asked, [ASKED])
         self.assertEqual(len(self.waiting()), 1)
+
+
+class NotBegun(Agent):
+    """Hermes checks what a run needs before it asks a model, and begins none where an account is
+    missing. No model was asked then, so that was no try."""
+
+    LACKS = "[blocked_config] provider credential missing: No provider is set up."
+
+    def setUp(self):
+        super().setUp()
+        self.server.answers = [NOTHING]
+
+    def ends(self, ago=0.0, status="blocked_config", error=LACKS, job="1f", **more):
+        """Have this be the only job that Hermes was to run, so many seconds ago."""
+        at = datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat()
+        self.hermes.cron.store(job_of(
+            job, prompt=following.ASKED.format(id=ID, first="11:30", last="11:59"),
+            state="completed", last_run_at=at, last_status=status, last_error=error, **more))
+
+    def settings_are_from(self, ago, name="config.yaml", home=None):
+        """Have a file of the agent's settings be written so many seconds ago."""
+        file = (home or self.home) / name
+        file.write_text("x", encoding="utf-8")
+        os.utime(file, (time.time() - ago,) * 2)
+
+    def asks(self):
+        """What the next look asks of the server."""
+        self.server.asked = []
+        self.assertEqual(self.once(), following.EVERY_SECONDS)
+        return self.server.asked
+
+    def test_its_meeting_is_given_back_once_and_none_is_asked_for_in_that_hour(self):
+        self.ends()
+        self.assertEqual(self.asks(), [BACK])
+        for ago in (20, 1800, 3590):
+            self.ends(ago)
+            self.assertEqual(self.asks(), [], ago)
+        self.ends(3610)
+        self.assertEqual(self.asks(), [ASKED])
+
+    def test_the_hour_goes_on_where_hermes_was_started_anew(self):
+        self.ends(1800)
+        for _ in range(2):
+            self.looks = following.Looks(self.hermes, self.hermes.read)
+            self.assertEqual(self.asks(), [BACK], "the server knows whether that is over")
+
+    def test_the_next_one_is_given_back_as_well(self):
+        self.ends(3610)
+        self.assertEqual(self.asks(), [BACK, ASKED])
+        self.ends(job="2f")
+        self.assertEqual(self.asks(), [BACK])
+
+    def test_after_a_change_of_the_settings_or_the_accounts_a_quarter_of_an_hour_is_enough(self):
+        for name in ("config.yaml", ".env", "auth.json"):
+            with self.subTest(name=name):
+                self.settings_are_from(5000, name)
+                self.looks.given_back = "1f"
+                self.ends(1000)
+                self.assertEqual(self.asks(), [], "it was written before that run")
+                self.settings_are_from(950, name)
+                self.assertEqual(self.asks(), [ASKED])
+                self.ends(800)
+                self.settings_are_from(10, name)
+                self.assertEqual(self.asks(), [], "the last one was less than that ago")
+                (self.home / name).unlink()
+
+    def test_an_agent_with_a_name_can_have_the_account_of_the_one_without(self):
+        home = self.home / "profiles" / "second"
+        home.mkdir(parents=True)
+        self.settings_are_from(950, "auth.json")
+        self.ends(1000)
+        [job] = self.hermes.cron.stored()
+        self.assertTrue(following.changed(home, job))
+        self.assertFalse(following.changed(self.home / "elsewhere" / "second", job))
+
+    def test_every_other_outcome_is_a_try_and_holds_back_nothing(self):
+        for status, error in (("ok", None), ("error", "RuntimeError: HTTP 401: no key"),
+                              ("delivery_failed", None), (None, None)):
+            with self.subTest(status=status):
+                self.ends(status=status, error=error)
+                self.assertEqual(self.asks(), [ASKED])
+
+    def test_a_job_that_waits_or_is_at_work_is_the_one_that_counts(self):
+        self.ends(1800)
+        self.hermes.cron.store(*self.hermes.cron.stored(), job_of("2f"))
+        self.assertEqual(self.asks(), [ASKED])
+
+    def test_a_later_run_that_began_ends_the_hour(self):
+        self.ends(1800)
+        [blocked] = self.hermes.cron.stored()
+        self.ends(900, status="ok", error=None, job="2f")
+        [later] = self.hermes.cron.stored()
+        for found in ((blocked, later), (later, blocked)):
+            self.hermes.cron.store(*found)
+            self.assertEqual(self.asks(), [ASKED])
+
+    def test_a_server_that_does_not_answer_is_told_at_the_next_look(self):
+        self.ends()
+        self.server.answers = [tools.Failed(f"{tools.STOPPED} at http://127.0.0.1:1"), NOTHING]
+        self.assertEqual([self.asks(), self.asks(), self.asks()], [[BACK], [BACK], []])
+
+    def test_a_job_whose_words_or_time_somebody_changed(self):
+        """Nobody knows its meeting then, or when it ran."""
+        self.ends()
+        [job] = self.hermes.cron.stored()
+        self.hermes.cron.store({**job, "prompt": "Say hello."})
+        self.assertEqual(self.asks(), [])
+        self.hermes.cron.store({**job, "last_run_at": "yesterday"})
+        self.assertEqual(self.asks(), [ASKED])
 
 
 class TurnedOff(Agent):
@@ -880,10 +990,35 @@ class WithTheServer(Handed):
         self.hermes.cron.raises = {"create": ValueError("Blocked")}
         with self.assertLogs(LOG, "WARNING"):
             self.assertEqual(self.looks.once(), following.AGAIN_SECONDS)
-        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows("tries"), [(0,)])
         self.hermes.cron.raises, self.hermes.cron.outside = {}, True
         self.once()
         self.assertEqual(self.rows("tries"), [(1,)])
+
+    def runs(self, status, ago=0):
+        """Have Hermes have run the newest job, so many seconds ago, with this outcome."""
+        *before, job = self.hermes.cron.stored()
+        at = datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat()
+        self.hermes.cron.store(*before, {
+            **job, "state": "completed", "last_run_at": at, "last_status": status,
+            "last_error": None if status == "ok" else NotBegun.LACKS})
+
+    def test_a_person_who_signs_in_after_five_runs_that_did_not_begin_gets_the_record(self):
+        for number in range(5):
+            self.assertEqual(self.once(), following.EVERY_SECONDS)
+            self.assertEqual(len(self.hermes.cron.stored()), number + 1)
+            self.runs("blocked_config")
+            self.once()
+            self.assertEqual(self.rows("tries", "began", "how"), [(0, None, None)])
+            self.runs("blocked_config", ago=3700)       # an hour goes by
+            self.now += 3700
+        self.once()
+        self.runs("ok")
+        with mock.patch.object(self.service, "owner_token", TOKEN):
+            self.record(self.wording())
+        self.once()
+        self.assertEqual(self.rows("tries", "how"), [(1, "written")])
+        self.assertEqual(len(self.hermes.cron.stored()), 6)
 
     def test_nothing_is_asked_of_it_while_the_records_are_off(self):
         self.hermes.settings["records"] = "off"

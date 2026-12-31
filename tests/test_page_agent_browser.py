@@ -32,6 +32,7 @@ class Stands(Answered):
               "2026-03-07": stands("no_gateway", GATEWAY),
               "2026-03-08": stands("restart", "hermes -p default gateway restart"),
               "2026-03-09": stands("none", "jobos hermes install acme", has="other"),
+              "2026-03-10": stands("no_account", "jobos hermes sign-in"),
               "2026-03-11": stands("none", "jobos hermes install acme", has=None)}
     DAYS = {day: answer(unnamed=[loose("08:00-09:00", "Mail")], naming=day > "2026-03-02")
             for day in AGENTS}
@@ -98,7 +99,8 @@ class Stands(Answered):
                 ("2026-03-06", "it is paused in Hermes. This has it go on: "),
                 ("2026-03-07", "no gateway of Hermes runs. This has one start by itself: "),
                 ("2026-03-08", "Hermes's gateway has not taken it over. This starts it anew: "),
-                ("2026-03-09", "only a Hermes agent has one. This gives the job to yours: ")):
+                ("2026-03-09", "only a Hermes agent has one. This gives the job to yours: "),
+                ("2026-03-10", "no account is signed in for your agent. This signs one in: ")):
             with self.subTest(why=why):
                 does = self.AGENTS[day]["daily"]["does"]
                 self.assertEqual(self.says(day), [

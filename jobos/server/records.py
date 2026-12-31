@@ -73,13 +73,16 @@ RECENT = 24 * 3600
 """How many seconds ago the sound of a meeting ended at the most, where its record is due by itself.
 After an absence the older ones are the daily pass's."""
 
+PASS_SECONDS = 14 * 24 * 3600
+"""How far back a daily pass looks for a meeting without a record, as its skill says it."""
+
 TRY_SECONDS = 15 * 60
 """How long a meeting that was handed out is left to the one who got it. An agent begins within two
 minutes or not at all, and has written its record after a few more."""
 
 TRIES = 3
 """How often a meeting is handed out for one message. Every try is a run of a model that the person
-pays for."""
+pays for, and a run that did not begin is none (`Records.give_back`)."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS handouts (
@@ -296,14 +299,12 @@ class Records:
 
     def give_back(self, job: str, identifier: str) -> None:
         """Take back that a meeting was handed out, because who got it could not begin. That was no
-        try, and the next who asks can have the meeting."""
+        try, and the next who asks can have the meeting. The row stays, so that it is known which
+        meeting nobody could begin with (`too_late`)."""
         with self._store.transaction() as db:
             for row in filter(self._at_work, self._open(db, job, identifier)):
-                if row["tries"] == 1:
-                    db.execute("DELETE FROM handouts WHERE id = ?", (row["id"],))
-                else:
-                    db.execute("UPDATE handouts SET tries = tries - 1, began = NULL, ended = NULL, "
-                               "how = NULL WHERE id = ?", (row["id"],))
+                db.execute("UPDATE handouts SET tries = tries - 1, began = NULL, ended = NULL, "
+                           "how = NULL WHERE id = ?", (row["id"],))
 
     @staticmethod
     def _open(db: sqlite3.Connection, job: str, identifier: str) -> list[sqlite3.Row]:
@@ -313,14 +314,30 @@ class Records:
 
     def without_a_record(self, job: str) -> list[dict]:
         """The handouts of the last 24 hours that were given up and whose meeting has no record by
-        now, the oldest first. Nobody was told of these meetings by themselves. `first` and `last`
-        are those by which everybody is told of the meeting, and of one that is not there any more
-        those of its words."""
+        now, the oldest first. Nobody was told of these meetings by themselves."""
+        return self._none(job, "how = 'given_up' AND last > ?", self._store.clock() - RECENT)
+
+    def too_late(self, job: str) -> list[dict]:
+        """The handouts that go on and whose meeting is too old by now to be handed out again. It
+        has no record, as after a day on which the agent had no account. They are those of the last
+        fourteen days, for which a daily pass still writes one, and the oldest comes first.
+
+        A meeting is too old by the end of its sound (`due`), which can lie long after its last
+        word and a little after the end that is kept of it."""
+        now = self._store.clock()
+        return self._none(job, "how IS NULL AND last > ? AND EXISTS (SELECT 1 FROM meetings WHERE "
+                          "meetings.job = handouts.job AND meetings.id = handouts.meeting "
+                          'AND meetings."end" <= ?)',
+                          now - PASS_SECONDS, now - RECENT - TRY_SECONDS)
+
+    def _none(self, job: str, which: str, *values: float) -> list[dict]:
+        """The handouts of a job for which this holds, whose meeting has no record by now and that
+        nobody is at work on. `first` and `last` are those by which everybody is told of the
+        meeting, and of one that is not there any more those of its words."""
         rows = self._store._all(
-            "SELECT * FROM handouts WHERE job = ? AND how = 'given_up' AND last > ? AND NOT EXISTS "
+            f"SELECT * FROM handouts WHERE job = ? AND {which} AND NOT EXISTS "
             "(SELECT 1 FROM notes WHERE notes.job = handouts.job AND notes.kind = 'meeting' "
-            "AND notes.meeting = handouts.meeting) ORDER BY last",
-            (job, self._store.clock() - RECENT))
+            "AND notes.meeting = handouts.meeting) ORDER BY last", (job, *values))
         there = {meeting["id"]: meeting for meeting in self._store.meetings(job, open=True)}
         return [{**row, **(self._lasted(there[row["meeting"]]) if row["meeting"] in there else {})}
                 for row in rows if not self._at_work(row)]

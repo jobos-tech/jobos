@@ -73,6 +73,18 @@ back to the next who asks, which can be another process of Hermes."""
 OLDER_SECONDS = 3600
 """How long it waits where the server is from before this question. Somebody has to update it."""
 
+HELD_SECONDS = 3600
+"""How long no meeting is asked for after a run that Hermes did not begin (`not_begun`). The next
+one would not begin either until the person has done something. Where the agent's settings or
+accounts were changed since (`changed`), it is `AGAIN_SECONDS`."""
+
+BLOCKED = "blocked_config"
+"""What Hermes notes as the outcome of a run that it did not begin, because something is missing
+that the run needs. It asks no model then."""
+
+NO_ACCOUNT = "provider credential missing"
+"""What stands in the error of such a run where no account is signed in for the agent."""
+
 FRESH_SECONDS = 200
 """How old the sign of a scheduler can be. Hermes writes it once a minute, and `hermes cron status`
 takes one of this age for a scheduler that runs."""
@@ -167,10 +179,43 @@ def meeting_of(run: object, home: Path) -> str:
     that, and the empty text for every other run. `run` is what Hermes tells of the run in which it
     calls a tool. The job is found by its identifier, since a person can give another one its name,
     and the meeting is the one that the prompt names."""
-    job = next((job for job in made(home) if job.get("id") == getattr(run, "job_id", "")), {})
+    return _named_in(next((job for job in made(home)
+                           if job.get("id") == getattr(run, "job_id", "")), {}))
+
+
+def _named_in(job: dict) -> str:
+    """The meeting that the prompt of a job names, and the empty text where it names none."""
     asked = re.match(re.escape(ASKED).replace(r"\{id\}", r"(\S+)").partition(r"\{first\}")[0],
                      str(job.get("prompt")))
     return asked[1] if asked else ""
+
+
+def not_begun(found: list[dict]) -> dict:
+    """The one of these jobs that has run last, where Hermes did not begin that run, and an empty
+    one where it did."""
+    over = [job for job in found if job.get("last_run_at")]
+    last = max(over, key=lambda job: str(job["last_run_at"]), default={})
+    return last if last.get("last_status") == BLOCKED else {}
+
+
+def ran_at(job: dict) -> float:
+    """When a job has run last, as seconds since 1970, and 0 where Hermes's file does not say."""
+    try:
+        return datetime.fromisoformat(job["last_run_at"]).timestamp()
+    except (LookupError, TypeError, ValueError):
+        return 0.0
+
+
+def changed(home: Path, job: dict) -> bool:
+    """Whether the settings or the accounts of the agent with this home were written after the last
+    run of a job, so that its outcome does not tell how the next one ends. An agent with a name can
+    have its account from the one without."""
+    homes = [home, *([home.parent.parent] if home.parent.name == "profiles" else [])]
+    for file in (at / name for at in homes for name in ("config.yaml", ".env", "auth.json")):
+        with contextlib.suppress(OSError):
+            if file.stat().st_mtime > ran_at(job):
+                return True
+    return False
 
 
 def words_for(answer: dict, clock) -> tuple[str, str]:
@@ -258,6 +303,7 @@ class Looks:
     def __init__(self, ctx, settings: Callable[[], dict]):
         self.cron, self.settings = ctx.cron, settings
         self.is_clear = False       # whether no job waits any more since the records are off
+        self.given_back = None      # the last job whose meeting was given back unbegun
         self.warned: set[str] = set()       # the warnings that are not given again
 
     def once(self) -> float:
@@ -281,6 +327,8 @@ class Looks:
                 return EVERY_SECONDS
             doing = f"ask for {self.DUE}"
             server = tools.Server(read)
+            if self._held(server):
+                return EVERY_SECONDS
             answer = json.loads(server.to_job("records/next", {}))
             meeting = answer["meeting"]
             self.warned.clear()
@@ -300,6 +348,22 @@ class Looks:
                 return EVERY_SECONDS
         self._warn(_failed(doing, error))
         return EVERY_SECONDS
+
+    def _held(self, server: tools.Server) -> bool:
+        """Whether no meeting is asked for now, because Hermes did not begin the last run. That run
+        was no try, so its meeting is given back, once. Hermes's own file says when it was, so the
+        time goes on where Hermes is started anew, and for each of its processes. A job that waits
+        or is at work can still begin."""
+        found = made(HOME, self.SKILLS)
+        job = not_begun(found)
+        if not job or not all(one.get("last_run_at") for one in found):
+            return False
+        if self.given_back != job.get("id"):
+            if meeting := _named_in(job):
+                server.to_job("records/next", {"not_made": meeting})
+            self.given_back = job.get("id")
+        wait = AGAIN_SECONDS if changed(HOME, job) else HELD_SECONDS
+        return abs(time.time() - ran_at(job)) < wait
 
     def _made(self, server: tools.Server, answer: dict, to: str) -> bool:
         """Have Hermes make the job for a meeting that was handed out. Where it is not made, the

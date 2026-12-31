@@ -2,6 +2,7 @@
 server tell the page so."""
 
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -230,6 +231,82 @@ class Meetings(Case):
                     path.write_text(text, encoding="latin-1")
                 self.assertEqual(self.meetings(), {"stands": "unknown", "does": ""})
                 self.assertEqual(self.daily()["stands"], "comes")
+
+
+class NoAccount(Case):
+    """Hermes begins no run where no account is signed in, and notes that as the outcome of the last
+    one. So nothing comes, whatever is switched on."""
+
+    LACKS = {"last_status": "blocked_config",
+             "last_error": "[blocked_config] provider credential missing: No provider is set up."}
+    COMES = {"stands": "comes", "does": ""}
+
+    def setUp(self):
+        super().setUp()
+        self.sets(evening="'18:30'", records="true", deliver="local")
+        self.written(ago=3600)
+
+    def written(self, ago, name="config.yaml"):
+        """Have a file of the agent's settings be this old. It is made where it is not there."""
+        file = self.home / name
+        file.touch()
+        os.utime(file, (time.time() - ago,) * 2)
+
+    def ran(self, ago=60, owner="jobos", **outcome):
+        """A job of the plugin that ran so many seconds ago, with this outcome."""
+        at = datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat()
+        return {"id": f"j_{ago}", "name": "Meeting of 11:30 to 11:59", "owner_plugin": owner,
+                "last_run_at": at, **outcome}
+
+    def lacks(self):
+        """Whether both say that no account is signed in, and with which command."""
+        meetings, daily = self.meetings(), self.daily()
+        self.assertEqual(daily["stands"], meetings["stands"])
+        if meetings == self.COMES:
+            self.assertEqual(daily, {**self.COMES, "at": NEXT.timestamp()})
+            return None
+        self.assertEqual((meetings["stands"], daily), ("no_account", {**meetings, "at": None}))
+        return meetings["does"]
+
+    def test_the_last_run_did_not_begin_for_want_of_one(self):
+        self.has(self.passes(), self.ran(**self.LACKS))
+        self.assertEqual(self.lacks(), "jobos hermes sign-in")
+        self.agents(self.agent(profile="work"))
+        self.assertEqual(self.lacks(), "jobos hermes sign-in --profile work")
+
+    def test_the_daily_pass_tells_it_as_well(self):
+        self.has({**self.ran(owner=None, **self.LACKS), **self.passes()})
+        self.assertEqual(self.lacks(), "jobos hermes sign-in")
+
+    def test_the_last_run_of_the_plugin_is_the_one_that_tells(self):
+        for name, jobs in (
+                ("a later one began", [self.ran(120, **self.LACKS), self.ran(last_status="ok")]),
+                ("it was a job of the person", [self.ran(owner=None, **self.LACKS)]),
+                ("it lacked something else", [self.ran(
+                    last_status="blocked_config", last_error="[blocked_config] no platform")]),
+                ("it began and failed", [self.ran(last_status="error",
+                                                  last_error=self.LACKS["last_error"])]),
+                ("none has run", [{**self.ran(), "last_run_at": None}])):
+            with self.subTest(name):
+                self.has(self.passes(), *jobs)
+                self.assertIsNone(self.lacks())
+
+    def test_after_a_change_of_the_settings_or_the_accounts_nobody_knows_it(self):
+        self.has(self.passes(), self.ran(**self.LACKS))
+        for name in ("config.yaml", ".env", "auth.json"):
+            with self.subTest(name=name):
+                self.written(ago=10, name=name)
+                self.assertIsNone(self.lacks())
+                self.written(ago=3600, name=name)
+                self.assertIsNotNone(self.lacks())
+
+    def test_what_is_off_or_waits_for_a_gateway_is_said_first(self):
+        self.has(self.passes(), self.ran(**self.LACKS), runs=False)
+        self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("no_gateway",) * 2)
+        self.sets()
+        self.written(ago=3600)
+        self.has(self.ran(**self.LACKS))
+        self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("none",) * 2)
 
 
 class Answers(Served):
