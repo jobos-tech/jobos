@@ -2,9 +2,13 @@
 that does it.
 """
 
+import contextlib
+import io
 import re
 import shlex
+import sys
 import unittest
+from unittest import mock
 
 import jobos
 from jobos import cli
@@ -48,6 +52,15 @@ class BehindJobos(Words):
                 self.assertEqual(re.findall("`jobos ((?:client|server) [a-z]+)` [(]", named), whole)
                 self.assertIn(f"invalid choice: '{typed[0]}'", rest)
                 self.assertIn("setup", rest)
+
+    def test_the_words_of_the_shell_are_answered_like_those_of_a_caller(self):
+        """`jobos` itself hands `main` nothing. What was typed is in `sys.argv` then."""
+        for typed in (["status"], ["open"], ["statsu"], ["server", "search", "lamp"], ["server"]):
+            with self.subTest(typed=typed), mock.patch.object(sys, "argv", ["jobos", *typed]), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit) as ended:
+                    cli.main()
+                self.assertEqual((ended.exception.code, "", err.getvalue()), self.jobos(*typed))
 
     def test_each_word_of_the_two_is_found_and_said_with_what_it_does(self):
         """Made of the parsers, so it holds for a later command as well."""

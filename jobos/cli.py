@@ -90,7 +90,8 @@ class _Parser(argparse.ArgumentParser):
         return super().add_argument(*names, **more)
 
     def parse_known_args(self, args=None, namespace=None):
-        self.at_work = args, argparse.Namespace() if namespace is None else namespace
+        typed = sys.argv[1:] if args is None else args      # as argparse has it
+        self.at_work = typed, argparse.Namespace() if namespace is None else namespace
         try:
             taken, left = super().parse_known_args(*self.at_work)
             if left:
