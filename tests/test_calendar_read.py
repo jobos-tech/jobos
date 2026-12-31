@@ -7,6 +7,7 @@ import os
 import re
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import paths, ring
@@ -76,6 +77,17 @@ class Case(Log, calendar_case.Case):
             patch.start()
             self.addCleanup(patch.stop)
         self.upto = {}                  # to which second a film has pictures, by its name
+        self.slept, self.grows = [], None       # the waits, and the film that gets longer in them
+        patch = mock.patch.object(calendar_read, "time", SimpleNamespace(sleep=self.sleeps))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def sleeps(self, seconds):
+        """Stands in for the wait for a picture. The clock stands still in it, as if it were put
+        back."""
+        self.slept.append(seconds)
+        if self.grows:
+            self.upto[self.grows] += seconds
 
     def cut(self, path, offset, width, ffmpeg):
         self.assertIsNone(width)
@@ -200,6 +212,57 @@ class AtThisComputer(Case):
         self.assertEqual(self.given(), [("08:10:05", f"{name} 5")])
         self.assertEqual((self.week()["picture"], self.week()["client"]),
                          (self.began + 605, self.client.id))
+
+    def on_its_way(self, since: float, comes: bool = True) -> None:
+        """Have a calendar be in front since a second, on a computer whose newest picture on the
+        disk is sixteen seconds old, and have it read. One was in front this morning too."""
+        self.noted((0, CALENDAR), (60, MAIL), end=300)
+        self.film(0)
+        self.now = self.began + 700
+        self.writes(600, 700, (600, MAIL), (since, CALENDAR))
+        name = self.records(600, upto=84)
+        self.grows = name if comes else None
+        self.reader.capture("acme")
+
+    def test_a_picture_that_is_on_its_way_to_the_disk_is_waited_for(self):
+        """An older picture is not of the week that the person has in front now."""
+        self.on_its_way(640)
+        self.assertEqual(self.slept, [calendar_read.AGAIN] * 2)
+        self.assertEqual([moment for moment, _ in self.given()], ["08:11:27"])
+
+    def test_so_is_the_first_one_of_a_calendar_that_was_just_opened(self):
+        self.on_its_way(696)
+        self.assertEqual(self.slept, [calendar_read.AGAIN] * 6)
+        self.assertEqual([moment for moment, _ in self.given()], ["08:11:36"])
+
+    def test_one_that_does_not_come_is_not_waited_for_without_an_end(self):
+        self.on_its_way(640, comes=False)
+        self.assertEqual(sum(self.slept), calendar_read.ON_ITS_WAY)
+        self.assertEqual([moment for moment, _ in self.given()], ["08:00:58"])
+
+    def test_none_is_waited_for_that_is_not_on_its_way(self):
+        """The time of the calendar is over for long, or the picture is of another computer."""
+        self.now = self.began + 700
+        self.writes(600, 700, (600, CALENDAR), (679, MAIL))
+        self.records(600, upto=0)
+        self.assertIsNone(self.reader.capture("acme").week)
+        self.here.client = None
+        self.now = self.began + 305
+        self.noted((0, MAIL), (200, CALENDAR), end=300)
+        self.assertEqual(self.reader.capture("acme"), Read(None, calendar_read.NOT_HERE))
+        self.assertEqual(self.slept, [])
+
+    def test_by_itself_it_waits_for_none(self):
+        """The next look has it."""
+        self.store.job_settings.change("acme", {"read_calendar": True}, "command")
+        self.now = self.began + 700
+        self.writes(600, 700, (600, MAIL), (640, CALENDAR), (699, NOTES))
+        name = self.records(600, upto=84)
+        self.assertIsNone(self.reader.look("acme"))
+        self.now, self.upto[name] = self.began + 720, 104
+        self.reader.look("acme")
+        self.assertEqual(self.slept, [])
+        self.assertEqual([moment for moment, _ in self.given()], ["08:11:37"])
 
     def test_the_one_that_was_in_front_before_the_chat_with_the_bot(self):
         self.now = self.began + 700

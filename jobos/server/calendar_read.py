@@ -12,7 +12,7 @@ file of the log reach the records when their five minutes are over. Of the serve
 both are read where they are still being written, so a calendar that is in front now is read as it
 stands there now.
 
-Where the log knows of no calendar today, the screen of the server's own computer is read as it is.
+Where the log knows of no calendar today, the newest picture of the server's own computer is read.
 Some desktops have no such log, and a calendar can have a title that nobody thought of here. The
 agent says then whether there is one.
 
@@ -35,6 +35,7 @@ import logging
 import math
 import re
 import threading
+import time
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -53,6 +54,11 @@ into the file."""
 
 TRIES = 5
 """Of how many such times a picture is looked for. Their video can be deleted."""
+
+ON_ITS_WAY, AGAIN = 20.0, 2.0
+"""For how many seconds after such a time a picture of this computer can still be on its way to the
+disk, and after how many it is looked for again. On X11 ffmpeg writes a film in pieces, and the
+newest picture there is ten to sixteen seconds old."""
 
 A_DAY = 2
 """How many pictures of a day the agent of a job reads by itself at the most."""
@@ -178,7 +184,7 @@ class Reader:
         if hindered:
             return Read(None, hindered)
         by = clock.of(self._store, job)
-        picture = self._newest(job, by.day(by.date(self._store.clock()))[0])
+        picture = self._newest(job, by.day(by.date(self._store.clock()))[0], waits=True)
         if picture is None:
             own = self._calls.own(job)
             if own is None:
@@ -276,17 +282,26 @@ class Reader:
 
     # Which picture
 
-    def _newest(self, job: str, since: float, stood: float = 0.0) -> Picture | None:
+    def _newest(self, job: str, since: float, stood: float = 0.0,
+                waits: bool = False) -> Picture | None:
         """The newest picture on which a calendar was in front since this moment, for so many
-        seconds at the least."""
+        seconds at the least. With `waits` one of this computer that is still on its way to the disk
+        is waited for: an older one is not of the week that the person has in front now."""
         shown = [one for one in self._windows(job, since)
                  if one["until"] - one["start"] >= stood and is_calendar(one)]
         for one in sorted(shown, key=lambda one: one["until"], reverse=True)[:TRIES]:
-            for at in dict.fromkeys(max(math.ceil(one["start"]), math.floor(one["until"] - back))
-                                    for back in BACK):
-                jpeg = self._cut(job, one["client"], at)
-                if jpeg:
-                    return Picture(one["client"], at, jpeg)
+            left = one["until"] + ON_ITS_WAY - self._store.clock() \
+                if waits and one["client"] == self._calls.own(job) else 0.0
+            # Counted, because a clock that is put back would hold it up.
+            for again in range(1 + max(0, math.ceil(left / AGAIN))):
+                if again:
+                    time.sleep(AGAIN)
+                for at in dict.fromkeys(
+                        max(math.ceil(one["start"]), math.floor(one["until"] - back))
+                        for back in BACK):
+                    jpeg = self._cut(job, one["client"], at)
+                    if jpeg:
+                        return Picture(one["client"], at, jpeg)
         return None
 
     def _windows(self, job: str, since: float) -> list[dict]:
