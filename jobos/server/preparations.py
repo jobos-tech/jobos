@@ -74,22 +74,22 @@ class Preparations:
     def of(self, job: str, title: str, start: float | None) -> dict | None:
         """The preparation for a meeting: its `note` with `text`, for when it was `made`, and its
         `corrections`. `start` is None for a meeting of which nobody has said when it begins, and
-        then it is the one that was made last.
+        then it is the one that was made last."""
+        return next((self._told(row) for row in self._rows(job) if row["start"] == start
+                     and compared(row["title"]) == compared(title)), None)
 
-        Where none is for this time, it is the one for a meeting of the same title that is still to
-        come and that the calendar does not have at its time any more: it was moved. Of two such
-        ones nobody can tell which."""
-        its = [row for row in self._rows(job) if compared(row["title"]) == compared(title)]
-        there = [row for row in its if row["start"] == start]
-        if not there and start is not None:
-            now = self._store.clock()
-            known = {(compared(one["title"]), one["start"])
-                     for one in self._store.calendar.coming(job, now)}
-            there = [row for row in its if (row["start"] or 0) > now
-                     and (compared(title), row["start"]) not in known]
-            if len(there) > 1:
-                return None
-        return self._told(there[0]) if there else None
+    def moved(self, db: sqlite3.Connection, job: str, title: str, start: float,
+              now: float) -> None:
+        """Have what was prepared for a meeting be for its new time, also in the name of its note.
+        In the transaction that takes a new reading of the week (`calendar_weeks`): once the older
+        time is over, nobody can tell a meeting that was moved from one that took place."""
+        held = self.of(job, title, start)
+        if held is None or self.of(job, title, now):
+            return
+        name = called(held["title"], now, clock.of(self._store, job))
+        self._store.notes.put(db, job, KIND, name, held["text"], held["note"])
+        db.execute("UPDATE preparations SET start = ? WHERE job = ? AND note = ?",
+                   (now, job, held["note"]))
 
     def every(self, job: str) -> list[dict]:
         """The preparations of a job as `of` gives one, the one that was made last first."""

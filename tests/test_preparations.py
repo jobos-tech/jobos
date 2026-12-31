@@ -97,8 +97,19 @@ class WhichMeeting(PreparedCase):
     def test_a_meeting_that_was_moved_takes_it_along(self):
         self.on("2026-12-29")
         held = self.keep()
+        self.kept.correct("acme", held["note"], FIXED)
         self.on("2027-01-01")
-        self.assertEqual(self.of(start=FRIDAY)["note"], held["note"])
+        self.assertIsNone(self.of())
+        self.assertEqual(self.notes(), ["Stand-up, 2027-01-01 09:00"])
+        self.now = TUESDAY + 3600           # the older time is over, and the meeting is not
+        found = self.of(start=FRIDAY)
+        self.assertEqual((found["note"], found["corrections"]), (held["note"], [FIXED]))
+        self.assertIn(FIXED, found["text"])
+
+    def test_one_that_is_made_again_after_that(self):
+        self.on("2026-12-29")
+        held = self.keep()
+        self.on("2027-01-01")
         self.now += 60
         moved = self.keep(start=FRIDAY, text="Anew.")
         self.assertEqual((moved["note"], moved["start"]), (held["note"], FRIDAY))
@@ -115,6 +126,54 @@ class WhichMeeting(PreparedCase):
         self.now = TUESDAY + 60
         self.on("2027-01-01")
         self.assertIsNone(self.of(start=FRIDAY))
+
+    def test_nor_has_it_that_of_one_that_was_called_off(self):
+        """The next one stood in the calendar before."""
+        self.on("2026-12-29", "2027-01-01")
+        held = self.keep()
+        self.on("2027-01-01")
+        self.assertIsNone(self.of(start=FRIDAY))
+        self.on("2026-12-29", "2027-01-01")         # the reading between had left it out
+        self.assertEqual(self.of(), held)
+
+    def test_where_two_came_nobody_can_tell_which(self):
+        self.on("2026-12-29")
+        held = self.keep()
+        self.on("2026-12-30", "2027-01-01")
+        self.assertEqual(self.of(), held)
+        self.assertIsNone(self.of(start=FRIDAY))
+
+    def test_an_hour_that_a_picture_does_not_show_tells_nothing(self):
+        """The meeting of nine can stand there still, and the other can have been there before."""
+        early, late = {**STAND_UP, "day": "2026-12-29"}, {**STAND_UP, "day": "2026-12-29",
+                                                          "begin": "17:00", "end": "17:15"}
+        five = at("2026-12-29T17:00")
+        for name, hours, others in (("the later one", ("07:00", "20:00"), ("12:00", "20:00")),
+                                    ("the older one", ("07:00", "14:00"), ("07:00", "20:00"))):
+            with self.subTest(name):
+                for meeting, (begins, ends) in ((early, hours), (late, others)):
+                    self.now += 1
+                    self.keeps(said(meeting, **{"from": begins, "to": ends}), picture=self.now)
+                    if meeting is early:
+                        held = self.keep()
+                self.assertEqual(self.of(), held)
+                self.assertIsNone(self.of(start=five))
+                self.on()
+
+    def test_one_that_has_its_own_at_the_new_time_keeps_that(self):
+        self.on("2026-12-29")
+        self.keep()
+        own = self.keep(start=FRIDAY, text="Of Friday.")
+        self.on("2027-01-01")
+        self.assertEqual(self.of(start=FRIDAY), own)
+        self.assertEqual(self.of()["start"], TUESDAY)
+
+    def test_a_reading_that_is_refused_moves_nothing(self):
+        self.on("2026-12-29")
+        held = self.keep()
+        with self.assertRaises(Refused):
+            self.keeps(said({**STAND_UP, "day": "2027-01-01"}), picture=self.now - 1)
+        self.assertEqual(self.of(), held)
 
     def test_of_two_that_can_have_been_moved_neither_is_taken(self):
         self.on("2026-12-29", "2026-12-30")

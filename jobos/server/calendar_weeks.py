@@ -47,9 +47,10 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 from operator import itemgetter
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 
 from jobos.server import clock, scrub
+from jobos.server.notes import compared
 from jobos.server.refused import Refused
 
 HOUR, DAY = 3600, 24 * 3600
@@ -279,6 +280,9 @@ class Weeks:
                           "AND picture > ?", (job, reading.week, reading.picture)).fetchone():
                 raise Refused(409, "older", "a later picture of that week was read already, so "
                                             "nothing of this one is kept")
+            for older in self._rows(job, reading.week, reading.week):
+                for title, start, now in _moved(older, reading):
+                    self._store.preparations.moved(db, job, title, start, now)
             db.execute(
                 "INSERT OR REPLACE INTO calendar_weeks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (job, reading.week, reading.client, reading.picture, reading.read_at, reading.zone,
@@ -304,10 +308,14 @@ class Weeks:
     def _readings(self, job: str, first: date, last: date) -> list[_Reading]:
         """The readings that can show something of the days from `first` to `last`. One is of the
         week of its last day, and by another clock its days can reach over a midnight."""
+        return self._rows(job, *(str(monday(day) + timedelta(days=apart))
+                                 for day, apart in ((first, -7), (last, 7))))
+
+    def _rows(self, job: str, first: str, last: str) -> list[_Reading]:
+        """The readings of the weeks from one Monday up to another."""
         rows = self._store._all(
             "SELECT * FROM calendar_weeks WHERE job = ? AND week BETWEEN ? AND ?",
-            (job, *(str(monday(day) + timedelta(days=apart))
-                    for day, apart in ((first, -7), (last, 7)))))
+            (job, first, last))
         return [_Reading(row["week"], row["client"], row["picture"], row["read_at"], row["zone"],
                          *(json.loads(row[key]) for key in ("days", "meetings", "all_day",
                                                             "left_out"))) for row in rows]
@@ -437,6 +445,30 @@ class Weeks:
             return sum(db.execute(f"DELETE FROM {table} WHERE picture < ?",
                                   (self._store.clock() - keep_days * DAY,)).rowcount
                        for table in ("calendar_weeks", "calendar_failures"))
+
+
+def _moved(older: _Reading, newer: _Reading) -> Iterator[tuple[str, float, float]]:
+    """The meetings that were moved between two readings of a week: the title of each, when it began
+    before and when it does now.
+
+    One was moved where of its title one meeting went and one came. Of two nobody can tell which.
+    What stands at an hour that the other picture does not show has neither gone nor come."""
+    went, came = (_only_on(one, other) for one, other in ((older, newer), (newer, older)))
+    for title in went.keys() & came.keys():
+        if len(went[title]) == len(came[title]) == 1:
+            yield title, went[title][0], came[title][0]
+
+
+def _only_on(one: _Reading, other: _Reading) -> dict[str, list[float]]:
+    """When the meetings begin, by their title, that one reading has and another one does not have
+    though it shows their hour."""
+    there = {(compared(meeting["title"]), meeting["start"]) for meeting in other.meetings}
+    found: dict[str, list[float]] = {}
+    for meeting in one.meetings:
+        title, start = compared(meeting["title"]), meeting["start"]
+        if (title, start) not in there and other.seen(start, start + 1):
+            found.setdefault(title, []).append(start)
+    return found
 
 
 def _showing(by: clock.Clock, readings: Iterable[_Reading], day: date) -> _Reading | None:

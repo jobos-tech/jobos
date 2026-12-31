@@ -86,11 +86,11 @@ class WhichMeeting(Case):
     def test_one_that_is_not_in_the_calendar_is_found_again(self):
         """The text of a preparation goes from the chat with the next press under it."""
         self.keeps()
-        [first, *_] = self.store.calendar.coming("acme", self.now)
-        self.agent.prepare("acme", first["title"], first["start"], "", "full")
         for title in ("Call with Lee", *(f"{number} {'b' * 40}" for number in range(8))):
             self.now += 1
             self.agent.prepare("acme", title, None, "", "full")
+        [first, *_] = self.store.calendar.coming("acme", self.now)
+        self.agent.prepare("acme", first["title"], first["start"], "", "full")
         shown = self.opens()
         self.assertEqual(shown.rows[3:-2], [["Thu 19:00 New Year at the lake"]] + [
             [f"{number} {'b' * 38} ..., prepared"] for number in range(7, -1, -1)])
@@ -297,6 +297,20 @@ class WhatIsShown(Case):
         self.press(READER, SIZES[2])
         self.assertEqual(self.agent.asked[1], ("acme", "Stand-up", at("2026-12-28T09:00"),
                                                "The count", "catch-up"))
+        self.assertEqual(len(self.store.preparations.every("acme")), 1)
+
+    def test_making_it_again_for_a_meeting_that_was_moved(self):
+        """Also once its older time is over."""
+        self.opens(READER, "09:00 Stand-up", "Skip", SIZES[1])
+        self.keeps(said({**STAND_UP, "begin": "10:00", "end": "10:15"}), "2026-12-28T08:49")
+        self.now = at("2026-12-28T09:30")
+        self.opens(READER, "10:00 Stand-up, prepared")
+        self.assertEqual(self.last(READER).text.split("\n")[0], "Stand-up, 2026-12-28 10:00")
+        self.press(READER, "Make it again")
+        self.press(READER, "Skip")
+        self.press(READER, SIZES[1])
+        self.assertEqual([asked[2] for asked in self.agent.asked],
+                         [at("2026-12-28T09:00"), at("2026-12-28T10:00")])
         self.assertEqual(len(self.store.preparations.every("acme")), 1)
 
     def test_stopping_it(self):

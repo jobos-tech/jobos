@@ -129,7 +129,8 @@ jobos server note list acme --kind preparation
 ```
 
 What you correct in it stands at its end, and stays when you have it made again. A meeting that was
-moved to another time takes it along once the week was read again.
+moved to another time of the same week takes it along once that week was read again, unless a second
+one of the same title was moved as well. For a meeting that went to another week it is made anew.
 
 ## Where all of this goes
 
