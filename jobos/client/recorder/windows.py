@@ -684,6 +684,8 @@ class Capture(shared.Capture):
     def report(self, segments):
         # Of screens that cannot be read together `error` says what is recorded.
         told = {} if self.refused else screens.told(self.there, screens.chosen(self.cfg))
+        if self.users.headset():
+            told = dict(told, headset=True)
         return dict(super().report(segments), grabber=self.way(), **told)
 
 
@@ -919,6 +921,17 @@ class GUID(ctypes.Structure):
         ctypes.memmove(byref(self), uuid.UUID(text).bytes_le, 16)
 
 
+class PropertyKey(ctypes.Structure):
+    _fields_ = [("kind", GUID), ("number", c_uint32)]
+
+
+class PropVariant(ctypes.Structure):
+    """PROPVARIANT, of which only the kinds are read here that point at something."""
+
+    _fields_ = [("kind", c_ushort), ("reserved", c_ushort * 3), ("at", c_void_p),
+                ("rest", c_void_p)]
+
+
 class WaveFormat(ctypes.Structure):
     """WAVEFORMATEX, which has no gaps between its fields."""
 
@@ -953,6 +966,12 @@ QUIET_SECONDS = 0.1
 
 clock = time.perf_counter
 """The clock by which Windows says when it heard a packet: its performance counter."""
+
+FOUND_BY = "a45c254e-df1c-4efd-8020-67d146a850e0", 24       # PKEY_Device_EnumeratorName
+CONTAINER = "8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2       # PKEY_Device_ContainerId
+NO_CONTAINER = bytes(16)
+THE_COMPUTER = "00000000-0000-0000-ffff-ffffffffffff"       # the container of its own parts
+VT_LPWSTR, VT_CLSID = 31, 72
 
 
 def call(obj, index, *args, types=()):
@@ -1010,9 +1029,10 @@ class Side(shared.Samples):
             return ""
         self.since += 1
         rests = name == self.refused and self.since < REFUSED_FOR
-        if name in (self.id, but) or rests:
+        closed = name == but or self.keeps_closed(device, name)
+        if name == self.id or closed or rests:
             release(device)
-            if name == but:
+            if closed:
                 self.leave()
             return name
         self.leave()
@@ -1044,6 +1064,10 @@ class Side(shared.Samples):
                 print(self.said, file=sys.stderr, flush=True)
             self.refused, self.since = name, 0
         return name
+
+    def keeps_closed(self, device, name):
+        """Whether the default device is not to be open now."""
+        return False
 
     def read(self):
         """Take what the device has delivered. Where that does not go on from what was read before,
@@ -1087,6 +1111,90 @@ class Side(shared.Samples):
         for obj in reversed(self.held):
             release(obj)
         self.held, self.id = [], ""
+
+
+class Microphone(Side):
+    """The near side of the sound: the default microphone for calls. One that comes over Bluetooth
+    is open only while another program listens (`calls.Headset`), and this side is silent
+    otherwise. `asked` is whether somebody looks which programs do (`tell_users`).
+
+    Of the microphones this one is recorded alone. Two in one room would both hear the person, each
+    at a moment of its own."""
+
+    def __init__(self, enumerator, asked):
+        super().__init__(enumerator, RECORD, COMMUNICATIONS)
+        # The programs that listen by the last look, and when that was. The thread that looks sets
+        # them. Before its first look nobody is known to listen.
+        self.others = (set() if asked else None), running()
+        self.headset, self.wireless = calls.Headset(), ("", False)
+        self.for_calls = False      # whether the present one is open for calls alone
+
+    def follow(self):
+        name = super().follow()
+        self.for_calls = bool(name) and self.for_calls
+        return name
+
+    def keeps_closed(self, device, name):
+        if name != self.wireless[0]:
+            self.wireless = name, over_bluetooth(device)
+        (others, at), now = self.others, running()
+        if now - at >= calls.FRESH_SECONDS:
+            others = None       # nobody can tell who listens
+        self.for_calls = self.wireless[1] and others is not None
+        return self.wireless[1] and not self.headset.open(others, now)
+
+
+def over_bluetooth(device) -> bool:
+    """Whether a sound device comes over Bluetooth. What found the device is then BTHENUM, BTHHFENUM
+    or another name with this beginning.
+
+    On a laptop whose own sound chip speaks with the headphones, as with Intel's Smart Sound, the
+    driver of that chip has found their microphone. It is in one container with them then."""
+    found_by = property_of(device, FOUND_BY)
+    return (isinstance(found_by, str) and found_by.upper().startswith("BTH")
+            or property_of(device, CONTAINER) in bluetooth_containers())
+
+
+def property_of(device, key):
+    """A property of a sound device: a text, or a GUID as its 16 bytes. None where Windows does not
+    say it."""
+    store, found = c_void_p(), PropVariant()
+    try:
+        # IMMDevice::OpenPropertyStore, to read, then IPropertyStore::GetValue.
+        call(device, 4, 0, byref(store), types=(c_uint32, POINTER(c_void_p)))
+        call(store, 5, byref(PropertyKey(GUID(key[0]), key[1])), byref(found),
+             types=(POINTER(PropertyKey), POINTER(PropVariant)))
+        if found.kind == VT_LPWSTR:
+            return ctypes.wstring_at(found.at)
+        return ctypes.string_at(found.at, 16) if found.kind == VT_CLSID else None
+    except OSError:
+        return None
+    finally:
+        dll("ole32").PropVariantClear(byref(found))
+        release(store)
+
+
+def bluetooth_containers() -> set[bytes]:
+    """The containers of the Bluetooth devices that this computer knows. By its container Windows
+    keeps together what is one device for a person."""
+    manager, found = dll("cfgmgr32"), set()
+    key = PropertyKey(GUID(CONTAINER[0]), CONTAINER[1])
+    for bus in ("BTHENUM", "BTHLE"):
+        size = c_uint32()
+        # 1 is CM_GETIDLIST_FILTER_ENUMERATOR here, and CM_LOCATE_DEVNODE_PHANTOM below.
+        if manager.CM_Get_Device_ID_List_SizeW(byref(size), bus, 1):
+            continue        # it has never found a device
+        names = ctypes.create_unicode_buffer(size.value)
+        if manager.CM_Get_Device_ID_ListW(bus, names, size, 1):
+            continue
+        for name in filter(None, names[:].split("\0")):
+            node, kind, size = c_uint32(), c_uint32(), c_uint32(16)
+            container = ctypes.create_string_buffer(16)
+            if not (manager.CM_Locate_DevNodeW(byref(node), name, 1)
+                    or manager.CM_Get_DevNode_PropertyW(node, byref(key), byref(kind), container,
+                                                        byref(size), 0)):
+                found.add(container.raw)
+    return found - {NO_CONTAINER, bytes(GUID(THE_COMPUTER))}
 
 
 class Outputs:
@@ -1151,16 +1259,14 @@ def feed_sound(out) -> int:
     dll("ole32").CoInitializeEx(None, 0)        # COINIT_MULTITHREADED
     enumerator = device_enumerator()
     users, over, codes = calls.Handed.of_feeder(os.environ), threading.Event(), []
+    near = Microphone(enumerator, asked=bool(users))
     threading.Thread(target=see_the_end, args=(pause, codes, over), daemon=True).start()
     if users:
         # A look that goes on at the end of the feeder ends with its process.
-        threading.Thread(target=tell_users, args=(users, over), daemon=True).start()
+        threading.Thread(target=tell_users, args=(users, over, near), daemon=True).start()
     try:
-        # Of the microphones the one for calls is recorded alone. Two in one room would both hear
-        # the person, each at a moment of its own.
-        shared.interleave([Outputs(enumerator), Side(enumerator, RECORD, COMMUNICATIONS)], out,
-                          follow_every=FOLLOW_SECONDS, running=running,
-                          ended=lambda: bool(codes))
+        shared.interleave([Outputs(enumerator), near], out, follow_every=FOLLOW_SECONDS,
+                          running=running, ended=lambda: bool(codes))
     finally:
         over.set()
     return codes[0] if codes else 0
@@ -1189,9 +1295,10 @@ def see_the_end(pause, codes, over) -> None:
             return
 
 
-def tell_users(users, over) -> None:
-    """Tell the recorder who else uses the sound, by one look after the other until the event `over`
-    is set. The next look begins `calls.LOOK_SECONDS` after the end of the last one.
+def tell_users(users, over, near) -> None:
+    """Tell the recorder and the microphone `near` who else uses the sound, by one look after the
+    other until the event `over` is set. The next look begins `calls.LOOK_SECONDS` after the end of
+    the last one.
 
     This has a thread of its own beside the loop that reads the devices. Windows can take a while
     for its answer, and writing it down waits for the disk and for whoever has the file open
@@ -1207,7 +1314,9 @@ def tell_users(users, over) -> None:
         while True:
             try:
                 enumerator = enumerator or device_enumerator()
-                users.write(*calls_windows.users(enumerator))
+                listening, playing = calls_windows.users(enumerator)
+                near.others = listening, running()
+                users.write(listening, playing, near.for_calls)
             except Exception as error:
                 before, said = said, f"{type(error).__name__}: {error}"
                 if said != before:

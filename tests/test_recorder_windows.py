@@ -992,16 +992,26 @@ def samples(*values):
     return array.array("h", values).tobytes()
 
 
+FOUND_BY = uuid.UUID("a45c254e-df1c-4efd-8020-67d146a850e0").bytes_le + struct.pack("<I", 24)
+CONTAINER = uuid.UUID("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c").bytes_le + struct.pack("<I", 2)
+
+
 class Devices:
     """Stands in for the sound devices of a computer, and for the library that finds them:
     one default device per direction, or none, and another one for calls where `for_calls` has
-    it."""
+    it. `found_by` has what found a device, by its name, and `container` the container it is in:
+    each None where Windows does not say, the code of an error, or a number, as its kind and
+    itself. `bluetooth` has the containers of the devices that Windows knows by Bluetooth, by what
+    found them and by their names."""
 
     def __init__(self):
         self.default = {W.RENDER: "speakers", W.RECORD: "microphone"}
         self.for_calls = {}
         self.packets = {"speakers": [], "microphone": [], "headset": []}
         self.refusing, self.failing, self.no_enumerator = set(), set(), False
+        self.starting = lambda name: None       # what happens while a device starts
+        self.found_by, self.container, self.asked, self.cleared = {}, {}, [], 0
+        self.bluetooth, self.stores, self.no_store = {}, [], False
         self.created, self.opened, self.objects, self.freed = [], [], [], []
         self.threads = []       # the calls that begin and end COM, each with its thread
         self.enumerator = Com({4: ((c_int, c_int, POINTER(c_void_p)), self.default_device)})
@@ -1021,6 +1031,12 @@ class Devices:
         def initialize(mode, flags, duration, period, layout, session):
             self.opened.append((name, role, mode, flags, duration, ctypes.string_at(layout, 18)))
             return FAILED if name in self.refusing else 0
+
+        def start():
+            self.starting(name)
+            if [one[0] for one in self.opened].count(name) == 1:
+                waiting.clear()     # nothing is there from before it was opened
+            return 0
 
         def size(out):
             out[0] = len(waiting[0][0]) // 2 if waiting else 0
@@ -1042,11 +1058,33 @@ class Devices:
                             c_void_p), take)})
         client = Com({3: ((c_int, c_uint32, c_int64, c_int64, c_void_p, c_void_p), initialize),
                       14: ((c_void_p, POINTER(c_void_p)), lambda iid, out: capture.into(out)),
-                      10: ((), lambda: 0)})
+                      10: ((), start)})
+
+        def property_of(key, value):
+            key = ctypes.string_at(key, 20)
+            self.asked.append((name, key))
+            said = {FOUND_BY: self.found_by.get(name, "HDAUDIO"),
+                    CONTAINER: self.container.get(name)}[key]
+            if isinstance(said, int):
+                return said
+            value = ctypes.cast(value, POINTER(W.PropVariant)).contents
+            if isinstance(said, tuple):
+                value.kind, value.at = said
+            elif said is not None:
+                text = isinstance(said, str)
+                held[:] = [ctypes.create_unicode_buffer(said) if text
+                           else ctypes.create_string_buffer(said, 16)]
+                value.kind, value.at = 31 if text else 72, ctypes.addressof(held[0])
+            return 0
+
+        store = Com({5: ((c_void_p, c_void_p), property_of)})
         device = Com({5: ((POINTER(c_void_p),), identity),
+                      4: ((c_uint32, POINTER(c_void_p)),
+                          lambda way, out: FAILED if self.no_store else store.into(out)),
                       3: ((c_void_p, c_uint32, c_void_p, POINTER(c_void_p)),
                           lambda iid, context, parameters, out: client.into(out))})
         self.objects.append((text, device, client, capture))
+        self.stores.append(store)
         return device.into(out)
 
     def given_up(self, number):
@@ -1072,6 +1110,35 @@ class Devices:
     def CoTaskMemFree(self, memory):
         self.freed.append(memory.value)
 
+    def PropVariantClear(self, value):
+        self.cleared += 1
+        return 0
+
+    # The library that knows every device, and those too that are not connected at the moment.
+
+    def CM_Get_Device_ID_List_SizeW(self, size, bus, by_bus):
+        if by_bus != 1 or bus not in self.bluetooth:
+            return FAILED
+        size._obj.value = len("\0".join([*self.bluetooth[bus], "", ""]))
+        return 0
+
+    def CM_Get_Device_ID_ListW(self, bus, names, size, by_bus):
+        names[:] = "\0".join([*self.bluetooth[bus], "", ""])
+        return 0
+
+    def CM_Locate_DevNodeW(self, node, name, also_away):
+        every = [*self.bluetooth.get("BTHENUM", ()), *self.bluetooth.get("BTHLE", ())]
+        node._obj.value = every.index(name)
+        return 0 if also_away == 1 else FAILED
+
+    def CM_Get_DevNode_PropertyW(self, node, key, kind, value, size, flags):
+        container = [*self.bluetooth.get("BTHENUM", {}).values(),
+                     *self.bluetooth.get("BTHLE", {}).values()][node.value]
+        if bytes(key._obj) != CONTAINER or size._obj.value != 16 or container is None:
+            return FAILED
+        value.raw = container
+        return 0
+
 
 class Sound(unittest.TestCase):
     """The reader of WASAPI against devices that the test makes. No real device is opened."""
@@ -1083,6 +1150,7 @@ class Sound(unittest.TestCase):
                 self.enterContext(mock.patch.object(ctypes, name, stand_in, create=True))
         self.devices, self.locked = Devices(), False
         self.enterContext(mock.patch.object(W, "dll", lambda name: self.devices))
+        self.enterContext(mock.patch.object(W, "running", time.monotonic))
         self.enterContext(mock.patch.object(W, "session_state", lambda: (True, self.locked)))
         enumerator = c_void_p(self.devices.enumerator.address)
         self.far = W.Side(enumerator, W.RENDER, W.CONSOLE)
@@ -1298,6 +1366,7 @@ class Sound(unittest.TestCase):
         # What another device plays or hears until then is lost, and that is to be a second at most.
         self.assertLessEqual(interleave.call_args.kwargs["follow_every"], 0.5)
         self.assertIs(to, out)
+        self.assertIsInstance(near, W.Microphone)
         self.assertEqual([(side.flow, side.role) for side in (far.plays, far.calls, near)],
                          [(W.RENDER, W.CONSOLE), (W.RENDER, W.COMMUNICATIONS),
                           (W.RECORD, W.COMMUNICATIONS)])
@@ -1363,9 +1432,124 @@ class Sound(unittest.TestCase):
             W.feed_sound(io.BytesIO())
 
 
+class AHeadset(unittest.TestCase):
+    """A microphone that comes over Bluetooth is open only while another program listens
+    (`calls.Headset`), because headphones play music like a telephone while it is open."""
+
+    def setUp(self):
+        Sound.setUp(self)
+        self.devices.found_by["microphone"] = "BTHHFENUM"
+        self.t = 100.0
+        self.enterContext(mock.patch.object(W, "running", lambda: self.t))
+        self.near = self.microphone()
+
+    def microphone(self, asked=True):
+        return W.Microphone(c_void_p(self.devices.enumerator.address), asked)
+
+    def after(self, seconds, *listening):
+        """Whether the microphone is open so many seconds later, where the last look finds these
+        programs then. Without any the last one found nobody, and with None none was made."""
+        self.t += seconds
+        if listening != (None,):
+            self.near.others = set(listening), self.t
+        self.near.follow()
+        return bool(self.near.held)
+
+    def wireless(self):
+        """Whether the default microphone comes over Bluetooth."""
+        device, _ = self.near.default()
+        self.addCleanup(W.release, device)
+        return W.over_bluetooth(device)
+
+    def test_a_device_that_bluetooth_has_found_comes_over_bluetooth(self):
+        for found_by, wireless in (("BTHHFENUM", True), ("BTHENUM", True), ("bthledevice", True),
+                                   ("HDAUDIO", False), ("USB", False), ("", False), (None, False),
+                                   ((19, 5), False), (FAILED, False)):
+            with self.subTest(found_by=found_by):
+                self.devices.found_by["microphone"] = found_by
+                self.assertIs(self.wireless(), wireless)
+        for given_back in (self.devices.cleared,
+                           sum(store.released for store in self.devices.stores)):
+            self.assertEqual(given_back, len(self.devices.asked), "all that Windows hands out")
+        self.devices.no_store = True
+        self.assertFalse(self.wireless())
+
+    def test_so_does_one_that_belongs_to_a_bluetooth_device(self):
+        """Where the computer's own sound chip speaks with the headphones, the driver of that chip
+        has found their microphone. The container says that it is a part of them."""
+        headphones, buds, camera = (bytes([number] * 16) for number in (1, 2, 3))
+        computer = uuid.UUID("00000000-0000-0000-ffff-ffffffffffff").bytes_le
+        self.devices.found_by["microphone"] = "INTELAUDIO"
+        self.devices.container["microphone"] = headphones
+        self.assertFalse(self.wireless(), "this computer knows no Bluetooth device")
+        self.devices.bluetooth = {
+            "BTHENUM": {"BTHENUM\\DEV_1": None, "BTHENUM\\DEV_2": headphones,
+                        "BTHENUM\\RADIO": computer, "BTHENUM\\NONE": bytes(16)},
+            "BTHLE": {"BTHLE\\DEV_3": buds}}
+        for container, wireless in ((headphones, True), (buds, True), (camera, False),
+                                    (computer, False), (bytes(16), False), (None, False),
+                                    (FAILED, False)):
+            with self.subTest(container=container):
+                self.devices.container["microphone"] = container
+                self.assertIs(self.wireless(), wireless)
+
+    def test_it_is_open_while_another_program_listens_and_for_ten_seconds_more(self):
+        self.assertEqual([self.after(0), self.after(3600)], [False, False])
+        self.assertEqual([self.after(2, "teams"), self.after(60, "teams")], [True, True])
+        self.assertEqual([self.after(9.5), self.after(0.5)], [True, False])
+        self.assertEqual(self.near.id, "")
+        self.assertEqual([self.after(2, "zoom"), self.after(2, "zoom")], [True, True])
+        self.assertEqual(len(self.devices.opened), 2)
+        self.assertEqual(len(self.devices.asked), 1, "Windows is asked once for each device")
+
+    def test_what_it_has_delivered_is_read_before_it_is_closed(self):
+        self.after(0, "teams")
+        self.devices.packets["microphone"].append((samples(5, 6), 0))
+        self.assertFalse(self.after(10))
+        self.assertEqual(list(self.near.take(9)), [5, 6])
+
+    def test_it_is_open_where_nobody_can_tell_who_listens(self):
+        """No look was made for twenty seconds, or nobody looks at all. Before the first look it is
+        closed, or the headphones would change over at the beginning of each recording."""
+        self.assertEqual([self.after(0, None), self.after(19.5, None), self.after(0.5, None)],
+                         [False, False, True])
+        self.assertFalse(self.near.for_calls)
+        self.near = self.microphone(asked=False)
+        self.assertTrue(self.after(0, None))
+
+    def test_any_other_microphone_is_open_all_the_time(self):
+        for found_by in ("HDAUDIO", "USB", None, FAILED):
+            with self.subTest(found_by=found_by):
+                self.devices.found_by["microphone"] = found_by
+                self.near = self.microphone()
+                self.assertEqual([self.after(0), self.after(3600)], [True, True])
+                self.assertFalse(self.near.for_calls)
+
+    def test_it_says_that_it_is_open_for_calls_alone_whether_it_is_open_or_not(self):
+        self.after(0)
+        self.assertTrue(self.near.for_calls)
+        self.after(0, "teams")
+        self.assertTrue(self.near.for_calls)
+        for default in ("headset", None):       # another one with a cable, and none
+            with self.subTest(default=default):
+                self.devices.default[W.RECORD] = "microphone"
+                self.after(0)
+                self.assertTrue(self.near.for_calls)
+                self.devices.default[W.RECORD] = default
+                self.after(0)
+                self.assertFalse(self.near.for_calls)
+
+    def test_only_the_microphone_is_closed(self):
+        """What the headphones play is read all the time: that changes nothing in them."""
+        self.devices.found_by["speakers"] = "BTHENUM"
+        self.both.follow()
+        self.assertEqual(len(self.both.plays.held), 3)
+
+
 RECORDER = r"""
 import signal, subprocess, sys, time
 from jobos.client.recorder import windows
+
 
 class Writer:
     proc = feeder = None

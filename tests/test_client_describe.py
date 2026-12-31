@@ -84,6 +84,21 @@ class Lines(unittest.TestCase):
         self.assertEqual(describe.lines(status(), NOW),
                          ["The recorder is recording the screen and the sound."])
 
+    def test_a_microphone_that_is_open_for_calls_alone_is_said_to_be_so(self):
+        """Behind the sentence that speaks of the sound, and of a recorder that records alone."""
+        found = status()
+        found["capture"]["headset"] = True
+        self.assertEqual(describe.lines(found, NOW, left_out=["Something is left out."]), [
+            "The recorder is recording the screen and the sound.",
+            "The microphone of your Bluetooth headphones is open during calls alone, so that music "
+            "stays as it is.", "Something is left out."])
+        found["capture"]["gate"] = "locked"
+        self.assertNotIn("headphones", self.said(found))
+        for other in (False, None, "yes"):
+            found = status()
+            found["capture"]["headset"] = other
+            self.assertNotIn("headphones", self.said(found), other)
+
     def wrote(self, size, **more):
         """The status of a recorder whose writers run, and which tells what the newest files
         of the picture hold."""

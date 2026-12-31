@@ -212,6 +212,19 @@ class WhatTheFeederHandsOn(unittest.TestCase):
         feeder.write(["a", "b"], [])
         self.assertEqual(self.t, shared.read(self.recorder.path)["at"], "the clock was set back")
 
+    def test_it_tells_whether_the_microphone_is_open_for_calls_alone(self):
+        self.assertFalse(self.recorder.headset(), "nothing was written yet")
+        feeder = self.feeder()
+        for headset in (False, True, False, True):
+            feeder.write({"chrome"}, set(), headset)
+            self.assertIs(self.recorder.headset(), headset, "a change is written at once")
+        self.t += 20
+        self.assertFalse(self.recorder.headset(), "that is old")
+        feeder.write({"chrome"}, set())
+        self.assertFalse(self.recorder.headset())
+        shared.save(self.recorder.path, {"at": self.t, "listening": [], "playing": []})
+        self.assertFalse(self.recorder.headset(), "by a feeder that does not know of it")
+
     def test_the_recorder_makes_nothing_and_the_feeder_the_directory_where_it_can(self):
         """What stands in the way there ends neither of them."""
         self.assertEqual([], list(self.state.iterdir()))
@@ -267,6 +280,7 @@ class Told(unittest.TestCase):
         self.recorder, self.env = calls.Handed.of_recorder(
             self.enterContext(tempfile.TemporaryDirectory())), {}
         self.recorder.give(self.env)
+        self.near = mock.Mock(others=None, for_calls=False)
 
 
 class TheLooks(Told):
@@ -281,13 +295,26 @@ class TheLooks(Told):
             return len(known) == len(found)
 
         with mock.patch.object(calls_windows, "users", side_effect=found) as self.asked:
-            W.tell_users(calls.Handed.of_feeder(self.env), mock.Mock(wait=wait))
+            W.tell_users(calls.Handed.of_feeder(self.env), mock.Mock(wait=wait), self.near)
         return known, rested
 
     def test_a_look_reaches_the_module_and_one_that_fails_leaves_the_last(self):
         with contextlib.redirect_stderr(io.StringIO()):
             known, rested = self.looks((set(), {"vlc"}), OSError(5, "refused"), (set(), set()))
         self.assertEqual((known, rested), ([1, 1, 0], [2, 2, 2]))
+
+    def test_a_look_reaches_the_microphone_before_it_is_written(self):
+        """The disk can take a while, and a call goes on meanwhile."""
+        self.near.for_calls = True
+        with mock.patch.object(W, "running", lambda: 7.0), \
+                mock.patch.object(shared, "save", side_effect=lambda path, what: (
+                    self.assertEqual(self.near.others, ({"teams"}, 7.0)),
+                    self.assertTrue(what["headset"]))) as save:
+            self.looks(({"teams"}, set()))
+        save.assert_called_once()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.looks(OSError(5, "refused"))
+        self.assertEqual(self.near.others, ({"teams"}, 7.0), "one that fails leaves the last")
 
     def test_a_look_that_fails_ends_nothing_and_is_in_the_log_once(self):
         said = io.StringIO()
@@ -321,6 +348,7 @@ class TheFeeder(Told):
         # thread that makes it.
         self.lasts, self.looked, self.ends, self.looker = 0.0, 0, None, None
         self.over = False       # whether a look that goes on is to be over at once
+        self.looks, self.listens = 2, lambda: {"teams"}     # how many to wait for, and who listens
         interleave, self.loop = shared.interleave, threading.current_thread()
         for module, name, stand_in in (
                 (W, "running", self.now), (W, "clock", self.now), (calls, "LOOK_SECONDS", 0),
@@ -359,14 +387,14 @@ class TheFeeder(Told):
                 self.passes(self.lasts)
             self.changed.wait_for(lambda: self.over or self.now() >= self.ends, 60)
             self.looked += 1
-            if self.looked > 3:
+            if self.looked > self.looks + 1:
                 raise SystemExit        # of a thread that should have ended before
-            return {"teams"}, {f"player {number}" for number in range(self.looked)}
+            return self.listens(), {f"player {number}" for number in range(self.looked)}
 
     def write(self, data):
         """The other end of the feeder's pipe. It is gone in the middle of the third look."""
         with self.changed:
-            if (self.looked == 2 and self.now() < self.ends or self.looked > 2
+            if (self.looked == self.looks and self.now() < self.ends or self.looked > self.looks
                     or self.hundredths >= self.longest):
                 raise BrokenPipeError
         self.written.extend(array.array("h", data))
@@ -424,6 +452,26 @@ class TheFeeder(Told):
                     self.assertEqual({at - value for at, value in enumerate(said, 1) if value}, {0})
                     self.assertAlmostEqual(said.count(0) / 100, lost, delta=0.05)
 
+    def test_the_microphone_of_bluetooth_headphones_is_open_for_a_call(self):
+        """From 10 to 20 seconds another program listens. The own voice is there from the look that
+        finds it, which takes a second here, and for ten seconds more. The headphones take 1.5
+        seconds to change over. The far side goes on meanwhile, and each side is in its place."""
+        self.devices.found_by["microphone"] = "BTHHFENUM"
+        self.devices.starting = lambda name: name == "microphone" and self.passes(1.5)
+        self.lasts, self.looks, self.longest = 1.0, 60, 4_500
+        self.listens = lambda: {"teams"} if 10 <= self.now() < 20 else set()
+        far, near = self.feeds(self.env)
+        self.last_look()
+        self.assertEqual(len(far), len(near))
+        heard = [0, *far[::480]]
+        self.assertEqual(heard, list(range(len(heard))))
+        spoken = [(at, -value) for at, value in enumerate(near[::480], 1) if value]
+        self.assertLessEqual(max(abs(at - value) for at, value in spoken), 10)
+        self.assertTrue(1150 < spoken[0][0] < 1400, spoken[0])
+        self.assertTrue(3000 < spoken[-1][0] < 3250, spoken[-1])
+        self.assertEqual(len(spoken), spoken[-1][0] - spoken[0][0] + 1, "without a gap")
+        self.assertTrue(self.recorder.headset())
+
     def test_without_a_recorder_the_feeder_does_not_look(self):
         self.longest = 300
         far, _ = self.feeds({})
@@ -441,6 +489,14 @@ class TheModule(stands.WithCapture):
         calls.Handed.of_feeder(env).write({"chrome"}, set())
         listening, playing = self.capture.sound_users()
         self.assertEqual((1, 0), (len(listening), len(playing)))
+
+    def test_the_report_says_that_the_microphone_is_open_for_calls_alone(self):
+        env = {}
+        self.capture.set_environment(env)
+        self.assertNotIn("headset", self.capture.report([]))
+        for headset in (True, False):
+            calls.Handed.of_feeder(env).write({"chrome"}, set(), headset)
+            self.assertEqual(self.capture.report([]).get("headset"), headset or None)
 
 
 if __name__ == "__main__":

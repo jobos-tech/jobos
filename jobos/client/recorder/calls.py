@@ -204,7 +204,7 @@ FRESH_SECONDS = 20
 
 class Handed:
     """What a feeder finds, on its way to the recorder: the file `front/sound.json` in the state
-    directory, with who listens and who plays.
+    directory, with who listens, who plays, and whether the microphone is open for calls alone.
 
     A program stands there as a digest that is made with a key. The recorder thinks the key up when
     it starts and gives it to its feeders in their environment, so a program is the same in each of
@@ -215,8 +215,8 @@ class Handed:
 
     def __init__(self, path: Path | str, key: str) -> None:
         self.path, self.key = Path(path), key
-        self.written: list[list[str]] = []      # what the file has, as this feeder wrote it
-        self.at = -math.inf                     # and when
+        self.written: tuple = ()        # what the file has, as this feeder wrote it
+        self.at = -math.inf             # and when
 
     @classmethod
     def of_recorder(cls, state_dir: Path | str) -> Handed:
@@ -231,14 +231,19 @@ class Handed:
         """Put into the environment of a feeder what `of_feeder` reads there."""
         env[self.FILE], env[self.KEY] = str(self.path), self.key
 
-    def write(self, listening: Collection[str], playing: Collection[str]) -> None:
-        """What a look of the feeder has found, by names or paths of programs."""
-        found = [sorted(map(self._digest, programs)) for programs in (listening, playing)]
+    def write(self, listening: Collection[str], playing: Collection[str],
+              headset: bool = False) -> None:
+        """What a look of the feeder has found, by names or paths of programs. `headset` is whether
+        the microphone comes over Bluetooth and the feeder has it open for calls alone
+        (`Headset`)."""
+        found = (*(sorted(map(self._digest, programs)) for programs in (listening, playing)),
+                 headset)
         now = time.time()
         if found == self.written and 0 <= now - self.at < KEEP_SECONDS:
             return
         try:
-            shared.save(self.path, {"at": now, "listening": found[0], "playing": found[1]})
+            shared.save(self.path, {"at": now, "listening": found[0], "playing": found[1],
+                                    "headset": headset})
         except OSError:
             return      # as on Windows while the recorder reads it. The next look writes it
         self.written, self.at = found, now
@@ -249,10 +254,23 @@ class Handed:
     def read(self) -> tuple[set[str], set[str]] | None:
         """The programs that listen and those that play, by the last look of a feeder. None where
         none was made lately."""
-        left = shared.read(self.path)
         try:
-            if abs(time.time() - left["at"]) < FRESH_SECONDS:
-                return set(left["listening"]), set(left["playing"])
+            left = self._left()
+            return set(left["listening"]), set(left["playing"])
         except (LookupError, TypeError):
-            pass
-        return None
+            return None
+
+    def headset(self) -> bool:
+        """Whether the microphone is open for calls alone, by the last look of a feeder."""
+        try:
+            return self._left().get("headset") is True
+        except (LookupError, TypeError):
+            return False
+
+    def _left(self) -> dict:
+        """What the file has. Raises LookupError or TypeError where it is not there, says nothing of
+        the present or is damaged."""
+        left = shared.read(self.path)
+        if not abs(time.time() - left["at"]) < FRESH_SECONDS:
+            raise LookupError
+        return left

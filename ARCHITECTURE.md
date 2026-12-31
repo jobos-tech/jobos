@@ -596,6 +596,22 @@ nowhere. What is said of a call is two times, `since` and `ended`, in the record
 there in the client's reports and deliveries. The server goes by them when it says that [the record
 of a meeting is due](#when-a-meetings-record-is-due).
 
+**A microphone that comes over Bluetooth is open only while another program listens** to one,
+whichever that is (`calls.Headset`). Most headphones over Bluetooth play music well or have a
+microphone. Windows 11, macOS and Ubuntu 26.04 change them over to the sound of a telephone as soon
+as any program opens it, and a recorder that held it open all day would spoil everything they play.
+The microphone is closed ten seconds after the last look that found a listener, because a program
+can let go of its own while its person is muted. Where nobody can tell who listens it is open, as
+any other microphone is. While it is closed the near side is silent, and the far side goes on. The
+report of the capture module has `headset` while this rule is in force, and the status says it.
+
+On Windows the feeder of the sound decides it. Such a microphone was found by a bus whose name
+begins with `BTH` (`PKEY_Device_EnumeratorName`), or it is in one container with a Bluetooth device
+(`PKEY_Device_ContainerId`). The second is needed on laptops whose own sound chip speaks with the
+headphones, as with Intel's Smart Sound: there the driver of that chip has found the microphone.
+Where Windows says neither, it is a microphone like any other. The module for Linux goes by a mark
+of WirePlumber (below). On macOS the microphone is open all the time so far.
+
 ### Store and forward
 
 The uploader sends each segment of its pairing once the recorder has closed it, verifies that the

@@ -353,6 +353,10 @@ def _not_taken_up(change: str) -> str:
             "seconds.")
 
 
+HEADSET = ("The microphone of your Bluetooth headphones is open during calls alone, so that music "
+           "stays as it is.")
+"""Said while the capture module reports `headset` (`jobos.client.recorder.calls.Headset`)."""
+
 RING_AWAY = "The recorder runs and records nothing, because its ring is not found."
 
 
@@ -512,7 +516,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
             said = ["The recorder has started, and no picture of the screen has been written "
                     "yet."]
         else:
-            said = ["The recorder is recording the screen and the sound.", *left_out]
+            said = ["The recorder is recording the screen and the sound.",
+                    *([HEADSET] if capture.get("headset") is True else []), *left_out]
     elif gate == "consent_needed" and capture.get("portal") == "asks":
         said = [ASKS]
     elif gate == "consent_needed":
