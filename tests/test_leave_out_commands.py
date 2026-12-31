@@ -20,7 +20,7 @@ from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, private_mac
 from jobos.client import run as client_run
 from jobos.client.leave_out import Listed
-from jobos.client.recorder import front, front_gnome, front_windows, linux, shared
+from jobos.client.recorder import front, front_gnome, front_windows, linux, needs, shared
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import care_client_support as support
@@ -778,6 +778,11 @@ class TheWindows(Computer):
 
 class TheStatus(Computer):
     RECORDS = "The recorder is recording the screen and the sound."
+
+    def setUp(self):
+        super().setUp()
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
 
     def status(self, gate="recording", **capture):
         files.write_json(self.root / "status.json", dict(

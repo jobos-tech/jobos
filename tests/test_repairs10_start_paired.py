@@ -141,7 +141,7 @@ class WhoseRecorderRuns(Paired):
                 self.assertEqual(self.again(**options), (0, [PAIRED, NOTHING], ""))
         # The system is asked for an entry that the person has switched off. None is there.
         self.assertEqual((self.starts.roles, self.starts.asked, self.checked),
-                         ([], ["client"] * 4, []))
+                         ([], ["client"] * 4, ["linux"] * 4))
 
 
 class ThatIsToRecordForAnotherServer(Paired):
@@ -151,7 +151,7 @@ class ThatIsToRecordForAnotherServer(Paired):
                 self.recorder(state=state)
                 self.assertEqual(self.again(join="http://192.0.2.20:8760 AAAA-AAAA-AAAA"),
                                  (0, [PAIRED, LEAVE], ""))
-        self.assertEqual((self.starts.roles, self.checked), ([], []))
+        self.assertEqual((self.starts.roles, self.checked), ([], ["linux"] * 2))
 
 
 class ThatIsToRecordForAnotherJob(Paired):
@@ -168,7 +168,9 @@ class ThatIsToRecordForAnotherJob(Paired):
                     self.recorder(state=state)
                     self.assertEqual(self.again(job="Globex", **options),
                                      (0, [PAIRED, LEAVE_JOB], ""))
-        self.assertEqual((self.starts.roles, self.starts.asked, self.checked), ([], [], []))
+                    self.assertEqual(self.checked, ["linux"])
+                    self.checked.clear()
+        self.assertEqual((self.starts.roles, self.starts.asked), ([], []))
 
     def test_a_name_that_gives_another_short_name_is_that_of_another_job(self):
         for name in ("acme-ltd", "Acme Ltd 2", "Acm"):

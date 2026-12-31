@@ -7,7 +7,8 @@ from unittest import mock
 
 import tests
 from jobos import programs
-from jobos.client.recorder import front_x11, linux, macos, macos_build, needs
+from jobos.client.recorder import (front_x11, gnome_extension, linux, macos, macos_build,
+                                   modules, needs)
 
 ENCODERS = """Encoders:
  V..... = Video
@@ -61,6 +62,8 @@ class Computer(unittest.TestCase):
                 mock.patch.object(needs.autostart, "login_path", self.login_path),
                 mock.patch.object(needs.subprocess, "run", self.answer),
                 mock.patch.object(linux, "local_session", lambda: self.session),
+                # No desktop is asked, neither that of this computer nor one that it cannot have.
+                mock.patch.object(gnome_extension, "on_wayland", lambda: ""),
                 mock.patch.object(front_x11, "there", lambda: self.libxcb),
                 mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings),
                 mock.patch.object(programs, "HOMEBREW", tests.HOMEBREW),
@@ -174,6 +177,49 @@ class OnLinux(Computer):
         self.assertIn("gstreamer1.0-pipewire", found["GStreamer's pipewiresrc"].detail)
         self.assertIn("python3-dbus python3-gi",
                       found["a Python with the D-Bus and GLib bindings"].detail)
+
+    def test_on_gnome_the_encoder_is_for_when_the_extension_does_not_run(self):
+        """While GNOME runs it the recorder reads the pictures as they are, and ffmpeg encodes
+        them. Everywhere else on Wayland they come out of GStreamer encoded."""
+        self.session, self.cfg["capture"] = ("2", "wayland", False), "auto"
+        self.elements.discard("x264enc")
+        for state in ("runs", "missing", "waits", "off", "all off", "fails", ""):
+            with self.subTest(state), \
+                    mock.patch.object(gnome_extension, "on_wayland", lambda: state):
+                found = self.check()
+                need, count = found["GStreamer's x264enc"], f"1 of {len(found)} missing. "
+                self.assertEqual((need.found, need.spare), (False, state == "runs"))
+                self.assertEqual(needs.verdict(self.cfg, list(found.values())), (
+                    f"{count}The recorder records without it now.", False) if state == "runs" else (
+                    f"{count}The recorder starts all the same, and records once they are there.",
+                    True))
+                self.assertEqual(need.line().partition(". Debian")[0], (
+                    "missing  GStreamer's x264enc: JobOS records without it while GNOME runs "
+                    "JobOS's extension. Once GNOME does not, it encodes the pictures, and no "
+                    "picture is recorded without it") if state == "runs" else (
+                    "missing  GStreamer's x264enc: it encodes the pictures"))
+
+    def test_beside_something_that_it_needs_now_the_encoder_changes_nothing(self):
+        self.session, self.cfg["capture"] = ("2", "wayland", False), "auto"
+        self.elements -= {"x264enc", "pipewiresrc"}
+        with mock.patch.object(gnome_extension, "on_wayland", lambda: "runs"):
+            found = list(self.check().values())
+        self.assertEqual(needs.verdict(self.cfg, found), (
+            f"2 of {len(found)} missing. The recorder starts all the same, and records once they "
+            "are there.", True))
+
+    def test_the_status_looks_for_the_programs_alone_and_starts_none(self):
+        """It is asked for often, and answers at once."""
+        there, self.elements, self.libxcb = self.programs, set(), False
+        for kind, own in (("x11", ["xdpyinfo"]), ("wayland", ["gst-launch-1.0"]), ("", [])):
+            self.session = ("2", kind, False)
+            with self.subTest(kind), mock.patch.object(
+                    needs.subprocess, "run", side_effect=AssertionError("a program was started")):
+                self.programs = there
+                self.assertEqual(needs.programs_gone(self.cfg, "linux"), [])
+                self.programs = set()
+                self.assertEqual(needs.programs_gone(self.cfg, "linux"),
+                                 ["ffmpeg", "pactl", "loginctl", *own])
 
     def test_what_gives_no_answer_about_the_elements_is_given_time_once(self):
         """The first run of `gst-inspect-1.0` on a computer reads every plugin of GStreamer. Where
@@ -313,6 +359,12 @@ class OnAMac(Computer):
         self.assertEqual(found["macOS 15 or later"].detail, "27.2.1")
         self.assertEqual(found["the helper application"].detail, str(self.program))
 
+    def test_the_status_names_ffmpeg_and_the_application_where_they_are_gone(self):
+        self.assertEqual(needs.programs_gone(self.cfg, "darwin"), [])
+        self.program.unlink()
+        self.programs.discard("ffmpeg")
+        self.assertEqual(needs.programs_gone(self.cfg, "darwin"), ["ffmpeg", needs.HELPER])
+
     def test_the_application_is_found_in_the_macs_directory_and_where_the_settings_name_it(self):
         self.program.unlink()
         of_the_mac = self.of_the_mac / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
@@ -367,6 +419,18 @@ class OnAMac(Computer):
 
 
 class OnWindows(Computer):
+    def test_the_status_names_ffmpeg_alone(self):
+        self.assertEqual(needs.programs_gone(self.cfg, "win32"), [])
+        self.programs.clear()
+        self.assertEqual(needs.programs_gone(self.cfg, "win32"), ["ffmpeg"])
+
+    def test_of_the_module_of_a_package_the_status_knows_no_program(self):
+        self.programs.clear()
+        self.cfg["capture"] = "example"
+        with mock.patch.object(modules, "needs", side_effect=AssertionError("it was loaded")):
+            for system in ("linux", "darwin", "win32"):
+                self.assertEqual(needs.programs_gone(self.cfg, system), ["ffmpeg"], system)
+
     def test_both_ways_to_the_screen_are_asked_for(self):
         found = self.check("win32")
         self.assertEqual(self.missing("win32"), [])

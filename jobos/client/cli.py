@@ -875,6 +875,8 @@ def _status(args: argparse.Namespace) -> int:
     off = "" if to_start else _switched_off()
     if off:
         print(off)
+    if known is not None and (gone := _programs_gone(runs)):
+        print(gone)
     named = pairing.ring_dir(dirs)
     if runs and not found["recorder"].get("ring_away") and named.is_absolute():
         # One that waits says by itself which ring it waits for.
@@ -1184,6 +1186,26 @@ def _stop(args: argparse.Namespace) -> int:
         return 1
     print("The recorder has ended.")
     return 0
+
+
+def _programs_gone(runs: bool) -> str:
+    """Which of the programs that the recorder starts are missing, as a sentence for the status, and
+    what that means for a recorder that `runs`. What it has started before goes on where the file of
+    the program is gone, so nothing else tells of it. Empty where none is missing, and where the
+    recorder's settings cannot be read."""
+    from jobos import connect
+    from jobos.client.recorder import needs, supervisor
+
+    try:
+        gone = needs.programs_gone(supervisor.load_config(supervisor.settings_path()), _system())
+    except (OSError, ValueError):
+        return ""
+    if not gone:
+        return ""
+    are, them = ("is", "it") if len(gone) == 1 else ("are", "them")
+    goes_on = "It can go on with what runs already, and not after its next start. " if runs else ""
+    return (f"The recorder needs {connect._in_a_row(gone, 'and')}, which {are} missing here. "
+            f"{goes_on}`jobos client check` says how to get {them}.")
 
 
 def _check(args: argparse.Namespace) -> int:

@@ -24,6 +24,7 @@ from jobos.client import cli as client_cli
 from jobos.client import deletions, icon, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Api
+from jobos.client.recorder import needs
 from jobos.setup import Terminal
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the beginning of a period
@@ -186,6 +187,8 @@ class Computer(unittest.TestCase):
         self.enterContext(mock.patch.object(
             Api, "_send", lambda api, *request: self.server.send(api, *request)))
         self.enterContext(mock.patch.dict(icon._FACES, clear=True))
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
 
     # The ring
 

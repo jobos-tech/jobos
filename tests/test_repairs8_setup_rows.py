@@ -156,7 +156,7 @@ class Rows(unittest.TestCase):
                 lacks.append((f"missing  ffmpeg: {needs.no_ffmpeg('ffmpeg', 'linux')}",
                               "sudo apt install ffmpeg"))
         with mock.patch.object(needs, "_has_manager", return_value=False):
-            bindings = needs._program("no such program", "it asks the desktop", "one two", None)
+            bindings = needs._brought("no such program", "it asks the desktop", "one two")
         lacks.append((bindings.line(), "sudo apt install one two"))
         for self.columns in range(30, 121):
             for text, command in lacks:

@@ -650,6 +650,19 @@ def lacks_extension(dirs: paths.Dirs) -> bool:
         and gnome_extension.state() == "missing"
 
 
+def extension_is_off(dirs: paths.Dirs) -> bool:
+    """Whether GNOME would run JobOS's extension after a command that `sentences` names: it is not
+    installed, or switched off. Raises what `how` does."""
+    from jobos.client.recorder import gnome_extension
+
+    if SYSTEM != "linux" or not _built_in(_settings(dirs)):
+        return False
+    try:
+        return gnome_extension.state() in ("missing", "off", "all off")
+    except OSError:         # GNOME's settings cannot be read
+        return False
+
+
 def told(dirs: paths.Dirs, now: float) -> dict[str, str] | None:
     """What holds on a Mac for each browser that JobOS has to ask which of its windows are private,
     by its name: `ALLOWED`, `REFUSED`, `OPEN` or `UNASKED`. It is as the recorder has found it at

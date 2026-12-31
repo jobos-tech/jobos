@@ -78,7 +78,7 @@ class TheSetup(stand_ins.Computer):
                 self.starts.refuses["icon"] = kept
                 code, out, err = self.first_run(yes=True)
                 self.assertEqual((code, err), (0, ""))
-                self.assertTrue(out.endswith(f"\n{kept}\n"), out)
+                self.assertIn(f"\n{kept}\n", out)
 
     def test_a_person_who_starts_the_recorder_by_hand_gets_none(self):
         """It comes and goes with what starts the recorder at login."""

@@ -253,6 +253,7 @@ class Computer(unittest.TestCase):
                 mock.patch.object(told, "now", lambda _dirs: told.Now([], [], [])),
                 # And of the extension of GNOME in `tests/test_gnome_extension.py`.
                 mock.patch.object(leave_out, "lacks_extension", lambda _dirs: False),
+                mock.patch.object(leave_out, "extension_is_off", lambda _dirs: False),
                 # And what is asked on a Mac for the private windows of some browsers in
                 # `tests/test_private_mac.py`.
                 mock.patch.object(private_mac, "at_the_setup", lambda *_: None),
@@ -1116,7 +1117,7 @@ class OnOneComputer(Computer):
                                          "`jobos client status`"])
                 self.assertEqual(self.person.questions, [])
         self.assertEqual(self.starts.roles, [])
-        self.assertEqual(self.checked, [])
+        self.assertEqual(self.checked, ["linux"] * 3, "to name what is missing")
         self.assertEqual(pairing.load(self.dirs), made)
         self.assertEqual(files_here(), before)
 

@@ -20,7 +20,7 @@ from jobos import about, files, paths, setup
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.client import run as client_run
-from jobos.client.recorder import macos
+from jobos.client.recorder import macos, needs
 from jobos.client.recorder import supervisor as S
 from tests import care_client_support as support
 from tests import test_client_describe as described
@@ -267,6 +267,11 @@ class TheCommand(Computer):
 
 
 class TheStatus(Computer):
+    def setUp(self):
+        super().setUp()
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
+
     def recorder(self, gate):
         files.write_json(self.root / "status.json", dict(
             described.status(gate, written=self.clock.now), jobos=about.version()))

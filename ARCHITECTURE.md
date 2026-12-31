@@ -381,9 +381,11 @@ starting the recorder, the setup goes on and does not wait for it. A person who 
 another terminal instead reads the refusal there, and the setup waits for the server until its five
 minutes are over. On a computer that is paired already the setup looks whether the recorder runs.
 Where it does not, the setup looks at what the recorder needs, starts it and waits until it records,
-and does nothing else of a first run. With `--join`, and with `--job` and another job than that of
+and takes no other step of a first run. With `--join`, and with `--job` and another job than that of
 the pairing, it starts nothing, because the screen would be recorded for the wrong one, and says
-that `jobos client leave` ends the pairing first.
+that `jobos client leave` ends the pairing first. At its end it names what is missing, with the
+words of the commands that bring it: what the recorder needs, also beside one that runs, and on the
+server's computer what reads the words and an agent for the job. It asks nothing about them.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that
@@ -1537,20 +1539,23 @@ small text took more than a third more room.
 
 What each of these needs to be installed is listed, found or missing, by `jobos client check`. On
 Linux it looks where the recorder looks that starts at login, on the `PATH` of the service manager.
-Where that manager does not answer, it looks on the `PATH` of the terminal. With the module of a
-package in the settings the command looks for `ffmpeg` and asks that module for the rest, and it
-says so where the module does not tell. Below the list the command and the setup say the same
-sentence, which is made in one place (`needs.verdict`). What it says of the recorder's start is what
-the recorder decides when it starts: it refuses to start without ffmpeg, with a capture module that
-cannot be used, and with `none` where the display or a source of the sound is not named. A program
-is started by the path at which it was found. On Windows a name that is not on the `PATH` is also
-looked for in the directory in which winget links what it installs, because a program that was
-started before the installation may lack that directory on its `PATH`. Where winget makes no link,
-it puts the package's own directory on the `PATH`, and writes that path wrongly where the name of
-the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package
-of ffmpeg as well, and the newest version there is taken. On a Mac such a name is looked for where
-Homebrew links its programs, because the terminal in which Homebrew was installed does not have that
-directory on its `PATH`, and a command that is given over SSH can lack it.
+Where that manager does not answer, it looks on the `PATH` of the terminal. One thing is marked as
+what the recorder records without (`Need.spare`): GStreamer's `x264enc` for as long as GNOME runs
+the extension, because ffmpeg encodes the pictures then. The status looks for the programs alone
+(`needs.programs_gone`), because it is asked for often and the whole list starts several of them.
+With the module of a package in the settings the command looks for `ffmpeg` and asks that module for
+the rest, and it says so where the module does not tell. Below the list the command and the setup
+say the same sentence, which is made in one place (`needs.verdict`). What it says of the recorder's
+start is what the recorder decides when it starts: it refuses to start without ffmpeg, with a
+capture module that cannot be used, and with `none` where the display or a source of the sound is
+not named. A program is started by the path at which it was found. On Windows a name that is not on
+the `PATH` is also looked for in the directory in which winget links what it installs, because a
+program that was started before the installation may lack that directory on its `PATH`. Where winget
+makes no link, it puts the package's own directory on the `PATH`, and writes that path wrongly where
+the name of the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in
+winget's package of ffmpeg as well, and the newest version there is taken. On a Mac such a name is
+looked for where Homebrew links its programs, because the terminal in which Homebrew was installed
+does not have that directory on its `PATH`, and a command that is given over SSH can lack it.
 
 Where the computer has the package manager for which JobOS knows the names, `apt`, `winget` or
 Homebrew, both then name one line that installs all that is missing (`needs.one_line`), and what is

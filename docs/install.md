@@ -54,13 +54,16 @@ recorder finds them that starts at login, and your terminal can find more. An ff
 agent has brought for itself counts on no system: it is on the `PATH` of the agent's shell alone,
 and its path changes with its version. Where your terminal finds an ffmpeg that does not count, the
 line names it and says why. A sentence below the list says whether the recorder starts without what
-is missing. Without ffmpeg it does not. On Wayland the check looks for the parts of GStreamer with
-the program `gst-inspect-1.0`. Where that is missing, one line that is marked `unknown` says that
-they could not be checked, and counts as nothing missing, because the recorder itself does not use
-the program: install it to have them checked. The same line comes where the program has not answered
-after two minutes, as can happen the first time that it runs on a slow computer: check again later.
-The Python that the check names there is the one with which the recorder asks the desktop for the
-screen.
+is missing. Without ffmpeg it does not. `jobos client status` names a program that is gone as well.
+While GNOME runs [JobOS's extension](leave-out.md#gnome-with-wayland), ffmpeg encodes the pictures,
+and the check says that JobOS records without GStreamer's x264 encoder. Keep that one: without it no
+picture is recorded once GNOME does not run the extension. On Wayland the check looks for the parts
+of GStreamer with the program `gst-inspect-1.0`. Where that is missing, one line that is marked
+`unknown` says that they could not be checked, and counts as nothing missing, because the recorder
+itself does not use the program: install it to have them checked. The same line comes where the
+program has not answered after two minutes, as can happen the first time that it runs on a slow
+computer: check again later. The Python that the check names there is the one with which the
+recorder asks the desktop for the screen.
 
 On Linux [JobOS's icon](icon.md#on-a-linux-desktop) needs the GLib bindings for the system's Python
 too, on Debian and Ubuntu the package `python3-gi`. For X11 the check does not list them, because

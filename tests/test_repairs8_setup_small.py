@@ -24,6 +24,7 @@ from jobos import about, cli, files, paths, ring, setup
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing, uploader
 from jobos.client import run as client_run
+from jobos.client.recorder import needs
 from jobos.server import running
 from tests import test_client_describe as described
 from tests import test_setup as stand_ins
@@ -312,6 +313,8 @@ class ThisComputer(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.enterContext(mock.patch.dict(os.environ, {"JOBOS_HOME": tmp.name}))
         self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
         self.dirs = paths.prepare(paths.dirs())
         self.ring = pairing.ring_dir(self.dirs)
         self.ring.mkdir(parents=True)

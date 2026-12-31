@@ -186,6 +186,14 @@ asks. With `--yes`, or where nobody can answer, it stays off, and the setup name
 switches it on. With `--join`, and with `--job` and the name of another job, nothing is started, and
 the setup says that `jobos client leave` ends that pairing first.
 
+On such a computer the setup also names what is missing, each with the command that brings it, and
+asks nothing about it. What the recorder needs is looked for while it runs as well: one that runs
+goes on with a program that was removed, and fails at its next start. Where the server is this
+computer, the setup looks for what reads the words on your screens and in calls, and for an AI agent
+that has the recordings. On GNOME it names the command for [JobOS's
+extension](leave-out.md#gnome-with-wayland). That there is nothing to set up it says only where
+nothing of this is missing.
+
 A settings file that is refused ([What is recorded, and where it
 goes](privacy.md#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
 what is wrong with the file. A refused `recorder.json` ends it before anything is started. A

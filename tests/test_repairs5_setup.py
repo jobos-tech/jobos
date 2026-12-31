@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 import jobos
-from jobos import setup
+from jobos import hermes, setup, words
 from jobos.client import pairing
 from tests import test_setup as stand_ins
 
@@ -218,6 +218,11 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
         self.serve()
         self.recorder()
         self.assertEqual(self.first_run(job="Acme Ltd", yes=True, wait=False)[0], 0)
+        # It has what reads the words, and an agent. What is said where they are missing is in
+        # `tests/test_setup_again.py`.
+        self.enterContext(mock.patch.object(words, "stands", lambda *_: []))
+        self.enterContext(mock.patch.object(hermes, "known_agents", lambda _dirs: [
+            {"home": "/home/ada/.hermes", "profile": None, "job": "acme-ltd"}]))
 
     def test_a_join_is_told_what_ends_the_pairing_first(self):
         code, out, err = self.first_run(join="http://192.0.2.10:8760 AAAA-AAAA-AAAA")

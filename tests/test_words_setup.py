@@ -210,11 +210,11 @@ class WithoutAQuestion(Case):
                                  f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"])
         self.assertNotIn("What you may need afterward:", out)
 
-    def test_without_the_option_a_second_setup_says_nothing_of_them(self):
+    def test_without_the_option_a_second_setup_names_their_command_and_fetches_nothing(self):
         self.first_run(job="Acme Ltd", yes=True, wait=False)
         code, out, err = self.first_run()
         self.assertEqual((code, err, self.asked()), (0, "", []))
-        self.assertNotIn("words", out)
+        self.assertEqual(out.count("`jobos words install` brings both. "), 1)
 
 
 class GoesWrong(Case):

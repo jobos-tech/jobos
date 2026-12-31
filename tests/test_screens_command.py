@@ -13,7 +13,7 @@ from unittest import mock
 from jobos import about, cli, files, setup
 from jobos.client import cli as client_cli
 from jobos.client import leave_out_cli, screens_cli
-from jobos.client.recorder import AlreadyRunning, linux, modules, screens, shared
+from jobos.client.recorder import AlreadyRunning, linux, modules, needs, screens, shared
 from jobos.client.recorder import supervisor as S
 from tests import care_client_support as support
 from tests import test_client_describe as described
@@ -142,6 +142,8 @@ class TheStatus(Computer):
         super().setUp()
         self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
         self.enterContext(mock.patch.object(leave_out_cli, "in_the_status", return_value=[]))
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
         self.told = screens.told(self.there, "all")
 
     def status(self, gate="recording"):

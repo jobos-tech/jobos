@@ -3,7 +3,7 @@
 One command takes a person from an installed JobOS to a computer that records: it says what
 JobOS does here, asks where the recordings go, pairs this computer, starts the recorder and,
 where the recordings stay on this computer, shows the first one as a picture of the screen. On a
-computer that is paired already it starts the recorder where none runs, and does nothing else.
+computer that is paired already it starts the recorder where none runs, and names what is missing.
 
 The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
 everything it talks to: the terminal, what starts a role at login, the clock and the system's
@@ -522,8 +522,8 @@ class Setup:
                 return 2
 
         paths.prepare(self.dirs)
-        self.explain()
         known = pairing.load(self.dirs)
+        self.explain(known is None)
         if known is not None:
             status = self.paired(known)
             if self.wants_words:
@@ -551,10 +551,14 @@ class Setup:
 
     # The steps
 
-    def explain(self) -> None:
+    def explain(self, first: bool = True) -> None:
         """Step 1: what JobOS does on this computer, and how to stop it. An update says of the
-        windows and the screens only what was not said here (`told`)."""
+        windows and the screens only what was not said here (`told`). `first` says that this
+        computer is not paired yet, so that every step follows."""
         found = told.now(self.dirs)
+        if found.left_out and leave_out.lacks_extension(self.dirs):
+            # A recorder that runs notes the windows for some seconds more once the extension went.
+            found = found._replace(windows=[])
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
                           "sound, while somebody is logged in and the screen is not locked. In a "
                           "call, that includes what the other people say.")
@@ -565,22 +569,30 @@ class Setup:
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
                           "`jobos client autostart off` keeps the recorder from starting at "
                           "login.")
-        left_out = self.what_is_left_out(found.left_out)
+        left_out = self.what_is_left_out(found.left_out, first)
         self.terminal.say()
         told.remember(self.dirs, (*found.windows, *found.screens, *left_out))
 
-    def what_is_left_out(self, left_out: list[told.Thing]) -> list[told.Thing]:
+    def what_is_left_out(self, left_out: list[told.Thing],
+                         first: bool = True) -> list[told.Thing]:
         """Whether password managers are left out here, by what there is to say of that. Returns
         what the person was told. Nothing is said where the recorder's settings cannot be read, for
         which the setup stops before it records.
 
         On a GNOME without the extension that the setup offers next it says so in its own words.
         With the extension comes the log of the windows as well, so the person hears of it before
-        they are asked."""
+        they are asked. On a computer that is set up already nothing is offered: there it names the
+        command, in the words of the status."""
         if not left_out or not leave_out.lacks_extension(self.dirs):
             for thing in left_out:
                 self.terminal.say(thing.text)
             return left_out
+        if not first:
+            from jobos.client.recorder import front, gnome_extension
+
+            now = told.Thing(gnome_extension.SENTENCES["missing"], front.NO_WINDOWS)
+            self.terminal.say(now.text)
+            return [now]
         log = told.of_the_log(self.dirs)
         self.terminal.say(" ".join([
             "Password managers are recorded here like everything else, because GNOME tells no "
@@ -601,7 +613,11 @@ class Setup:
         Whoever named a server with --join, or another job with --job, wants this computer to
         record for that one. They are told how to end this pairing first, and no recorder is
         started for a pairing that they want to leave: it would record the screen of the one job
-        for the other."""
+        for the other.
+
+        At its end it names what is missing on this computer, and says that there is
+        nothing to set up only where that is nothing."""
+        self.known, self.slug = known, known.job["slug"]
         self.terminal.say("This computer is already paired: what it records is for "
                           f"{client_cli._job(known)} and goes to {known.server}.")
         another = ("server" if self.join is not None else
@@ -615,6 +631,7 @@ class Setup:
             self.record()
             self.recording()
             self.icon()
+            self.missing_beside()
             return 0 if self.recorder_runs() else 1
         more = ""
         if not another and self.autostart and self.starter.installed("client") \
@@ -631,11 +648,71 @@ class Setup:
                 # The person has switched it off, and a setup that asks nobody leaves it so.
                 self.terminal.say(f"{off} `jobos client autostart on` switches it on, or says "
                                   "where you do that.")
+        lacks = self.missing_needs()
+        if lacks is None:
+            return 1
+        lacks = self.missing_beside() or lacks or leave_out.extension_is_off(self.dirs)
         other = another and (", and `jobos client leave` ends this pairing first where this "
                              f"computer is to record for another {another}")
-        self.terminal.say(f"There is nothing{more} to set up. `jobos client status` says what "
-                          f"the recorder is doing{other}.")
+        nothing = "" if lacks else f"There is nothing{more} to set up. "
+        self.terminal.say(f"{nothing}`jobos client status` says what the recorder is doing{other}.")
         return 0
+
+    def missing_needs(self) -> bool | None:
+        """Name what the recorder needs and lacks on a computer that is set up, as `jobos client
+        check` names it, with the line that installs it. Nobody is asked. A recorder that runs goes
+        on with a program whose file is gone, and is not started anew here. Returns whether anything
+        is missing, None where the recorder's settings cannot be read."""
+        from jobos.client.recorder import needs, supervisor
+
+        settings = supervisor.settings_path()
+        try:
+            cfg = supervisor.load_config(settings)
+        except (OSError, ValueError) as error:
+            print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
+            return None
+        found = needs.check(cfg, self.system)
+        gone = [need for need in found if not need.found]
+        if not gone:
+            return False
+        for need in gone:
+            self.terminal.say(need.line())
+        self.terminal.say(needs.verdict(cfg, found)[0])
+        if line := needs.one_line(found, self.system):
+            for row in (needs.above(found, line, self.system), "", f"    {line}"):
+                self.terminal.say(row)
+        return True
+
+    def missing_beside(self) -> bool:
+        """Name what is missing beside the recorder on a computer that is set up, each with its
+        command: what reads the words, unless this setup installs that, and an AI agent that has
+        the recordings of the job. Both belong on the server's computer, and nothing is said of them
+        on another one. Nobody is asked. Returns whether anything is missing."""
+        if not run.reaches_only_this_computer(self.known.server):
+            return False
+        settings = run.settings(self.dirs)
+        found = words.stands(settings, self.dirs)
+        lacks = [stand for stand in found if stand.ours and not stand.there]
+        if self.wants_words:
+            lacks = []
+        for stand in lacks:
+            self.terminal.say(stand.says)
+        if lacks:
+            kinds = tuple(stand.kind for stand in lacks)
+            self.terminal.say(words.way(words.plan(settings, kinds, found)))
+        if any(job == self.slug for job in (
+                *(agent["job"] for agent in hermes.known_agents(self.dirs)),
+                *(entry.job for entry in connect.entries(self.dirs)))):
+            return bool(lacks)
+        self.terminal.say(f"No AI agent looks into the recordings of {client_cli._job(self.known)} "
+                          "yet.")
+        here = [_HERMES] if hermes.program() else []
+        here += [agent.word for agent in connect.able()]
+        if here:
+            self.agents_for_later(here)
+        else:
+            self.agents_to_get()
+        return True
 
     def where(self) -> tuple[str, str] | None:
         """Step 3: where the recordings go. Returns the address and the pairing code of a

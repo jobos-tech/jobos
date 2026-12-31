@@ -24,6 +24,7 @@ Intel processor. Whoever runs this there is told so and is given no line.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import re
@@ -31,7 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, NamedTuple
 
 from jobos import autostart, paths, programs
@@ -51,6 +52,9 @@ class Need:
     has the package manager that knows them, or is given it by the same line."""
     waits: bool = False
     """Whether it can be brought only once Homebrew is there."""
+    spare: bool = False
+    """Whether the recorder records without it as this computer is now. `detail` says when it is
+    needed."""
 
     def line(self) -> str:
         """The line about it, as `jobos client check` and `jobos setup` show it."""
@@ -135,6 +139,27 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
                          "JobOS records on Linux, macOS and Windows")]
 
 
+def programs_gone(cfg: dict, system: str = sys.platform) -> list[str]:
+    """What is missing of the programs that the recorder with the settings `cfg` starts, by their
+    names. This is for the status, which is asked for often: only the files are looked for, and no
+    program is started for what it can do, as `check` does."""
+    path = autostart.login_path() if system == "linux" else None
+    gone = [] if programs.find(cfg["ffmpeg"], system, path) else ["ffmpeg"]
+    if of_a_package(cfg):
+        return gone
+    if system == "linux":
+        from jobos.client.recorder import linux
+
+        kind = linux.local_session()[1]
+        gone += [name for name, (_use, _package, of) in _PROGRAMS.items()
+                 if of in (None, kind) and not programs.find(name, "linux", path)]
+    if system == "darwin":
+        from jobos.client.recorder import macos
+
+        gone += [] if os.path.exists(macos.app_program(cfg)) else [HELPER]
+    return gone
+
+
 def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     """What follows for the recorder from the needs that `check` found with the settings `cfg`:
     the sentence for the person, and whether anything is missing. `jobos client check` and
@@ -161,6 +186,10 @@ def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     elif not missing:
         return ("This computer has what the recorder needs." if all(need.checked for need in found)
                 else "Nothing that JobOS can check is missing."), False
+    elif all(need.spare for need in missing):
+        them = "it" if len(missing) == 1 else "them"
+        return (f"{len(missing)} of {len(found)} missing. The recorder records without {them} now.",
+                False)
     elif of_a_package(cfg):
         # Whether the module of a package can be made without them is not known here.
         then = "records once they are there"
@@ -417,9 +446,20 @@ def _can(ffmpeg: str | None, what: str, wanted: dict[str, str]) -> list[Need]:
             for name, use in wanted.items()]
 
 
-def _program(name: str, use: str, package: str, path: str | None) -> Need:
-    """The need for a program of Linux, which is looked for on `path`, or on the `PATH` of this
+_PROGRAMS = {
+    "pactl": ("it tells which sound devices are in use", "pulseaudio-utils", None),
+    "loginctl": ("it tells who is logged in at the screen", "systemd", None),
+    "xdpyinfo": ("it tells whether the display answers", "x11-utils", "x11"),
+    "gst-launch-1.0": ("it reads the screen that the desktop shares", "gstreamer1.0-tools",
+                       "wayland")}
+"""The programs of Linux that the recorder starts beside ffmpeg, each with what it does, its package
+and the kind of login that needs it, None for every one."""
+
+
+def _program(name: str, path: str | None) -> Need:
+    """The need for one of `_PROGRAMS`, which is looked for on `path`, or on the `PATH` of this
     terminal where that is None."""
+    use, package, _kind = _PROGRAMS[name]
     found = programs.find(name, "linux", path)
     if found:
         return Need(name, True, found)
@@ -428,11 +468,13 @@ def _program(name: str, use: str, package: str, path: str | None) -> Need:
                     else use, package)
 
 
+_ENCODER = "x264enc"
+
 _ELEMENTS = {
     "pipewiresrc": ("gstreamer1.0-pipewire", "it takes the pictures from the desktop"),
     "videorate": ("gstreamer1.0-plugins-base", "it keeps the pictures at the rate of a recording"),
     "videoconvert": ("gstreamer1.0-plugins-base", "it converts the colors of the pictures"),
-    "x264enc": ("gstreamer1.0-plugins-ugly", "it encodes the pictures"),
+    _ENCODER: ("gstreamer1.0-plugins-ugly", "it encodes the pictures"),
     "h264parse": ("gstreamer1.0-plugins-bad", "it prepares the encoded pictures for the file")}
 """The parts of GStreamer that the recorder uses on Wayland, each with its package and with what it
 does, in the order in which the pictures go through them."""
@@ -441,6 +483,27 @@ INSPECT_SECONDS = 120
 """How long `gst-inspect-1.0` may take for an answer. Its first run on a computer reads every plugin
 of GStreamer, which took two seconds for 273 of them on a fast computer and takes longer from a slow
 disk. A later run reads what the first one has kept."""
+
+
+_WITHOUT_THE_ENCODER = (
+    "JobOS records without it while GNOME runs JobOS's extension. Once GNOME does not, it encodes "
+    "the pictures, and no picture is recorded without it")
+"""What is said of `_ENCODER` where GNOME runs the extension. There the recorder reads the pictures
+as they are and has ffmpeg encode them (`gnome.pipeline`), and nowhere else on Wayland."""
+
+
+def _element(name: str, there: set[str]) -> Need:
+    """The need for one of `_ELEMENTS`, of which GStreamer has those that are `there`."""
+    from jobos.client.recorder import gnome_extension
+
+    what, (package, use) = f"GStreamer's {name}", _ELEMENTS[name]
+    if name in there:
+        return Need(what, True)
+    if name == _ENCODER:
+        with contextlib.suppress(OSError):      # GNOME's settings cannot be read
+            if gnome_extension.on_wayland() == "runs":
+                return replace(_brought(what, _WITHOUT_THE_ENCODER, package), spare=True)
+    return _brought(what, use, package)
 
 
 def _elements(inspect: str) -> set[str] | None:
@@ -466,28 +529,21 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
                                      "libopus": "to encode the sound"})
     needs += _can(ffmpeg, "devices", {"pulse": "to read the sound"})
     path = autostart.login_path()
-    needs.append(_program("pactl", "it tells which sound devices are in use",
-                          "pulseaudio-utils", path))
-    needs.append(_program("loginctl", "it tells who is logged in at the screen", "systemd", path))
+    needs += [_program("pactl", path), _program("loginctl", path)]
     if not needs[-1].found:
         return needs
     _session, kind, _locked = linux.local_session()
     if kind == "x11":
         needs += _can(ffmpeg, "devices", {"x11grab": "to read the screen"})
-        needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils",
-                              path))
+        needs.append(_program("xdpyinfo", path))
         needs.append(Need("libxcb", True) if front_x11.there() else _brought(
             "libxcb", "it asks the display for its size and its windows", "libxcb1"))
     elif kind == "wayland":
-        needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
-                              "gstreamer1.0-tools", path))
+        needs.append(_program("gst-launch-1.0", path))
         inspect = shutil.which("gst-inspect-1.0")
         there = _elements(inspect) if inspect else None
         if there is not None:
-            for element, (package, use) in _ELEMENTS.items():
-                what = f"GStreamer's {element}"
-                needs.append(Need(what, True) if element in there else
-                             _brought(what, use, package))
+            needs += [_element(name, there) for name in _ELEMENTS]
         else:
             # Nothing is known about the elements then. Their packages may all be installed, so
             # none of them is said to be missing. Nor is the program, because the recorder never
