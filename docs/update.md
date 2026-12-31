@@ -122,7 +122,8 @@ update --finish`, which starts again what the update had ended.
 
 uv can also lose its receipt of a JobOS that runs on, and upgrades nothing without one. `jobos
 update` then says so and names the install line, which installs JobOS anew. While JobOS runs on
-Windows, that line first names what to end.
+Windows, that line first names what to end. What you had put beside JobOS has to be installed again
+then, and nothing can name it for you, because only the receipt said what it was.
 
 ## The install line
 
