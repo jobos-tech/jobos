@@ -133,15 +133,18 @@ class Writer:
         self.encoder, arguments = self.capture.video_arguments()
         return [self.cfg["ffmpeg"], *arguments, target]
 
-    def stop(self, why=""):
-        self.reasons += [why] if why else []
-        ended = self.proc, self.feeder
-        self.proc = self.feeder = None
+    def stop(self, why="", others=()):
+        ended = []
+        for writer in (self, *others):
+            writer.reasons += [why] if why else []
+            ended += writer.proc, writer.feeder
+            writer.proc = writer.feeder = None
         self.end(*ended)
 
     @staticmethod
-    def end(proc, feeder):
-        for process, number in ((proc, signal.SIGINT), (feeder, signal.SIGTERM)):
+    def end(*programs):
+        """End these in the same time: an encoder and its feeder, and those of the other writer."""
+        for process, number in zip(programs, (signal.SIGINT, signal.SIGTERM) * 2):
             if process is not None and process.poll() is None:
                 process.send_signal(number)
                 process.returncode = -number
@@ -679,25 +682,26 @@ class Recording(Desktop):
         self.session("5", Active="no", State="online")
         self.assertEqual(self.tick()["gate"], "locked")
 
-    def test_where_the_film_has_ended_by_itself_the_sound_ends_first(self):
-        """An encoder can take a while to close its film. In a pause the film still runs."""
-        def order(enter):
-            """In which order the pass after `enter` ends the writers."""
+    def test_both_writers_end_in_the_same_time(self):
+        """An encoder can take a while to close its film, and the sound does not go on meanwhile."""
+        def ended(enter):
+            """Which writers the pass after `enter` ends in one go."""
             ended = []
             enter()
             with mock.patch.object(Writer, "end",
-                                   staticmethod(lambda proc, _feeder: ended.append(proc))):
+                                   staticmethod(lambda *programs: ended.append(programs))):
                 both = {id(self.video.proc): "video", id(self.audio.proc): "audio"}
                 self.tick()
-            return [both[id(proc)] for proc in ended if id(proc) in both]
+            return [[both[id(one)] for one in programs if id(one) in both]
+                    for programs in ended if any(programs)]
         self.tick()
-        self.assertEqual(order(self.capture.pause.touch), ["video", "audio"])
+        self.assertEqual(ended(self.capture.pause.touch), [["video", "audio"]])
         self.capture.pause.unlink()
         self.tick()
-        self.assertEqual(order(lambda: self.session("5", LockedHint="yes")), ["audio", "video"])
+        self.assertEqual(ended(lambda: self.session("5", LockedHint="yes")), [["video", "audio"]])
         self.share()
-        self.assertEqual(order(lambda: self.capture.holder.say(closed=True, why="dark")),
-                         ["audio", "video"])
+        self.assertEqual(ended(lambda: self.capture.holder.say(closed=True, why="dark")),
+                         [["video", "audio"]])
 
     def test_the_end_of_such_a_lock_is_seen_in_a_pause_as_well(self):
         """The recorder would make one pass after the other otherwise."""

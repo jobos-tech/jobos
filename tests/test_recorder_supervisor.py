@@ -1797,14 +1797,14 @@ class Stopping(unittest.TestCase):
             None if ends_after is None or self.clock.passed < ends_after else code)
         return child
 
-    def stop(self, encoder, feeder, windows=False):
+    def stop(self, *programs, windows=False):
         """`_stop_pair` on the test's clock, which every clock of the system follows. Returns the
         tenths of a second that it took."""
         began = self.clock.passed
         clocks = types.SimpleNamespace(**{**vars(time), "sleep": self.clock.sleep, **dict.fromkeys(
             ("time", "monotonic", "perf_counter"), self.clock.now)})
         with mock.patch.object(S, "WINDOWS", windows), mock.patch.object(S, "time", clocks):
-            S.Writer._stop_pair(encoder, feeder)
+            S.Writer._stop_pair(*programs)
         return self.clock.passed - began
 
     @unittest.skipUnless(os.name == "posix", "needs signals that a process can answer")
@@ -1849,8 +1849,32 @@ class Stopping(unittest.TestCase):
                     with self.subTest(windows=windows, asleep=asleep, ends=ends):
                         self.clock = Tenths({3: asleep})
                         encoder, feeder = self.process(ends), self.process(1)
-                        self.assertEqual(self.stop(encoder, feeder, windows), ends)
+                        self.assertEqual(self.stop(encoder, feeder, windows=windows), ends)
                         encoder.kill.assert_not_called()
+
+    def test_the_programs_of_both_writers_end_in_the_same_time(self):
+        """The sound does not go on while a busy disk holds up the end of the film."""
+        encoders = [(0, "film", signal.SIGINT), (0, "sound", signal.SIGINT)]
+        feeders = [(0, "screen", signal.SIGTERM), (0, "ear", signal.SIGTERM)]
+        for windows, wanted in ((False, encoders + feeders), (True, feeders)):
+            with self.subTest(windows=windows):
+                self.clock, told, all_four = Tenths(), [], {}
+                for name, ends_after in (("film", 30), ("screen", 1), ("sound", 2), ("ear", 1)):
+                    one = all_four[name] = self.process(ends_after)
+                    one.stdout.closed = False
+                    one.send_signal.side_effect = lambda number, name=name: told.append(
+                        (self.clock.passed, name, number))
+                self.assertEqual(self.stop(*all_four.values(), windows=windows), 30)
+                self.assertEqual(told, wanted, "each is told once, before one is waited for")
+                for name in ("screen", "ear"):
+                    all_four[name].stdout.close.assert_called_once_with()
+
+    def test_they_have_the_five_seconds_together(self):
+        film, sound = self.process(), self.process()
+        self.assertEqual(self.stop(film, None, sound, None), 50)
+        for one in (film, sound):
+            one.kill.assert_called_once_with()
+            one.wait.assert_called_once_with(timeout=3)
 
     def test_it_has_no_more_than_those_however_often_the_computer_sleeps(self):
         for suspended in ({}, {0: 7}, {49: 60}, {0: 600, 20: 600, 49: 600}):

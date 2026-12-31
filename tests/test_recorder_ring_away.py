@@ -51,7 +51,8 @@ class OnAVolume(shared.Case):
         self.settings(root=self.named, status_path=self.named / "status.json",
                       log_path=self.named / "recorder.log")
         pairing.paired_flag(self.dirs).touch()
-        self.started, self.stopped = [], []
+        # `at_once` has a list for each time that writers were ended in one go.
+        self.started, self.stopped, self.at_once = [], [], []
 
     def settings(self, **named):
         self.file.write_text(json.dumps(
@@ -82,10 +83,12 @@ class OnAVolume(shared.Case):
             writer.proc.poll.return_value = None
             writer.started_at = writer.segment_started_at = writer.last_growth_at = S.now()
 
-        def stops(writer):
-            if writer.proc:
-                self.stopped.append(writer.name)
-            writer.proc = writer.feeder = None
+        def stops(writer, others=()):
+            running = [one.name for one in (writer, *others) if one.proc]
+            self.stopped += running
+            self.at_once.append(running)
+            for one in (writer, *others):
+                one.proc = one.feeder = None
 
         before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
@@ -225,7 +228,7 @@ class ARecorderThatWaits(OnAVolume):
                 writer.proc = mock.Mock()
                 writer.proc.poll.return_value = 1
 
-        self.passes(made, goes, lambda: self.assertEqual(self.stopped, ["video", "audio"]))
+        self.passes(made, goes, lambda: self.assertEqual(self.at_once, [["video", "audio"]]))
 
     @MOVED_AWAY
     def test_one_that_goes_in_the_middle_of_a_pass_is_not_made_anew_by_its_end(self):

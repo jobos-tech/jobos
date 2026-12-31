@@ -167,7 +167,10 @@ module that has an `__init__` of its own calls it first.
 | `self.error` | a sentence about something that is wrong and does not keep the source from being recorded, which `jobos client status` says as well; an empty text where nothing is |
 
 `stop` also takes a text, as in `self.video.stop("another camera")`. The recorder's log gives it at
-the next start of the writer as the reason why the programs before had ended.
+the next start of the writer as the reason why the programs before had ended. A `signal` that ends
+both writers does it with `self.video.stop(others=[self.audio])`, which ends them in the same time.
+One after the other, the sound would go on for as long as ffmpeg takes to close the film, which can
+be seconds on a busy disk.
 
 `die_with_parent` is for [programs of the module's own](#programs-of-the-modules-own).
 

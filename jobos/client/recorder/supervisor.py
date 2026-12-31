@@ -1180,29 +1180,40 @@ class Writer:
         self.last_seen_bytes = self.output_bytes()
         self.restarts += 1
 
-    def stop(self, why: str = "") -> None:
-        """End this writer's processes so that its file is closed properly. `why` is the reason
-        that the log names at the next start, unless there is an earlier one (`ended`)."""
-        self._end_what_runs()
-        self.proc = self.feeder = None
-        self.ended = self.ended or why
+    def stop(self, why: str = "", others: Iterable["Writer"] = ()) -> None:
+        """End this writer's processes so that its file is closed properly, and those of `others`
+        in the same time. `why` is the reason that the log names at the next start, unless there is
+        an earlier one (`ended`).
 
-    def _end_what_runs(self) -> None:
-        """End what still runs of the programs of this writer and of those of its next file."""
-        ahead, self.ahead = self.ahead, None
-        self._stop_pair(self.proc, self.feeder, *(ahead or ()))
+        Whoever ends both writers does it in one call. An encoder can take seconds to close its
+        film, on a slow computer or a busy disk, and what the other one recorded meanwhile would
+        come after a pause or a lock."""
+        others = tuple(others)
+        self._end_what_runs(others)
+        for writer in (self, *others):
+            writer.proc = writer.feeder = None
+            writer.ended = writer.ended or why
+
+    def _end_what_runs(self, others: Iterable["Writer"] = ()) -> None:
+        """End what still runs of the programs of this writer and of those of its next file, and
+        in the same time the same of `others`."""
+        programs = []
+        for writer in (self, *others):
+            ahead, writer.ahead = writer.ahead, None
+            programs += writer.proc, writer.feeder, *(ahead or ())
+        self._stop_pair(*programs)
 
     @staticmethod
-    def _stop_pair(proc, feeder, *ahead) -> None:
-        """End an encoder and its feeder so that the file is closed properly, and in the same time
-        those of the next file where they are given as well.
+    def _stop_pair(*programs) -> None:
+        """End an encoder and its feeder so that the file is closed properly. More such pairs can
+        follow, as those of the next file and of the other writer, and end in the same time.
 
-        The encoder is interrupted, which makes ffmpeg write the file's trailer, and the
-        feeder is terminated; what still runs after five seconds is killed. A killed process
-        is gone a moment later and not at once, so its end is waited for, for three seconds
-        at most: the caller goes on as if nothing wrote the file any more. Windows has no
-        signal that ffmpeg would take so: there only the feeder is ended, and the encoder
-        writes the trailer when its input ends with it.
+        Each encoder is interrupted, which makes ffmpeg write the file's trailer, and each
+        feeder is terminated, before one of them is waited for. What still runs after five seconds
+        is killed. A killed process is gone a moment later and not at once, so its end is waited
+        for, for three seconds at most: the caller goes on as if nothing wrote the file any more.
+        Windows has no signal that ffmpeg would take so: there only the feeder is ended, and the
+        encoder writes the trailer when its input ends with it.
 
         The five seconds are counted in waits and read from no clock. A computer can go to
         sleep while an encoder ends, for one because its screen locks right before, which ends
@@ -1211,7 +1222,7 @@ class Writer:
         Whether another clock goes on as well differs from system to system. A wait in which
         the computer slept counts as one wait on each.
         """
-        encoders, feeders = (proc, *ahead[:1]), (feeder, *ahead[1:])
+        encoders, feeders = programs[::2], programs[1::2]
         for process in feeders if WINDOWS else (*encoders, *feeders):
             if process is None or process.poll() is not None:
                 continue
@@ -1232,8 +1243,9 @@ class Writer:
                     process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-        if feeder is not None and feeder.stdout is not None and not feeder.stdout.closed:
-            feeder.stdout.close()       # it was kept for the next encoder (`start`)
+        for feeder in feeders:
+            if feeder is not None and feeder.stdout is not None and not feeder.stdout.closed:
+                feeder.stdout.close()       # it was kept for the next encoder (`start`)
 
     def roll_due(self, listing: Listing | None = None) -> bool:
         """Whether this writer is to begin a file with new programs: `renew` or `cut` asks for it,
@@ -1751,8 +1763,7 @@ class Ring:
             return
         waits = place != self.cfg["root"]
         if waits:
-            for writer in self.writers:
-                writer.stop()
+            self.stop_writers()
             _make_private(place)
         lock = claim(place)
         with contextlib.suppress(OSError):      # the disk that it was on is gone
@@ -2117,9 +2128,13 @@ class Ring:
         self.overruled = against if answer else ""
         if not against:
             return answer
-        for writer in self.writers:
-            writer.stop()
+        self.stop_writers()
         return ""
+
+    def stop_writers(self) -> None:
+        """End both writers, in the same time (`Writer.stop`)."""
+        first, *others = self.writers
+        first.stop(others=others)
 
     def stopped_since(self) -> bool:
         """Whether the person has paused recording since `allowed` has looked at the pause. The
@@ -2346,8 +2361,7 @@ class Ring:
                 self.ask(status)
                 self.rest(PASS_SECONDS if sig else self.cfg["signal_poll_seconds"])
         finally:
-            for writer in self.writers:
-                writer.stop()
+            self.stop_writers()
             if self.seen_written():
                 self.write_out()        # the end of each file
                 self.seen_written()

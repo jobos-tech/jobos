@@ -345,12 +345,12 @@ class OnMacOS(TheStop, unittest.TestCase):
         for code, whose in ((macos.STOPPED, ""), (0, DELETION)):
             with self.subTest(code):
                 self.recorder.tick()
-                writer = self.recorder.audio
-                feeder, stop = writer.feeder, writer.stop
+                writer = self.recorder.video        # whose `stop` ends both
+                feeder, stop = self.recorder.audio.feeder, writer.stop
 
-                def stops():
+                def stops(**both):
                     feeder.code = code
-                    stop()
+                    stop(**both)
 
                 self.assertTrue(pairing.pause_for(self.dirs, DELETION))
                 with mock.patch.object(writer, "stop", stops):

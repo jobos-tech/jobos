@@ -985,9 +985,10 @@ class Writer:
     def start(self):
         self.proc, self.feeder = object(), object()
 
-    def stop(self):
-        self.stopped += 1
-        self.proc = self.feeder = None
+    def stop(self, others=()):
+        for writer in (self, *others):
+            writer.stopped += 1
+            writer.proc = writer.feeder = None
 
 
 class Simple(shared.Capture):
@@ -1050,19 +1051,19 @@ class Gate(WithCapture):
                 leave()
                 self.assertEqual((self.look(), self.capture.gate), ("640x480", "recording"))
 
-    def test_behind_a_lock_the_sound_ends_first(self):
-        """The film has ended by itself by then, and its encoder can take a while to close it. In a
-        pause the film still runs."""
-        lock, order = lambda: setattr(self.capture, "locked", True), []
-        for gate, enter, leave, wanted in (
-                ("paused", self.paused.touch, self.paused.unlink, ["video", "audio"]),
-                ("locked", lock, lambda: None, ["audio", "video"])):
+    def test_they_end_both_in_the_same_time(self):
+        """An encoder can take a while to close its film, and the sound does not go on meanwhile."""
+        ended = []
+        for gate, enter, leave in (
+                ("paused", self.paused.touch, self.paused.unlink),
+                ("locked", lambda: setattr(self.capture, "locked", True), lambda: None)):
             self.look()
             enter()
-            order.clear()
-            with mock.patch.object(Writer, "stop", lambda writer: order.append(writer.name)):
+            ended.clear()
+            with mock.patch.object(Writer, "stop", lambda writer, others=(): ended.append(
+                    [one.name for one in (writer, *others)])):
                 self.look()
-            self.assertEqual((self.capture.gate, order), (gate, wanted))
+            self.assertEqual((self.capture.gate, ended), (gate, [["video", "audio"]]))
             leave()
 
     def test_nobody_at_the_screen_is_no_session(self):

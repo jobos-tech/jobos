@@ -1309,14 +1309,7 @@ class Capture:
                     self.env = {}
 
         if self.gate != "recording":
-            # A writer with one dead half no longer counts as alive; its other half is stopped
-            # here too. Behind a lock the film has ended by itself, and its encoder can take a while
-            # to close it. The sound does not wait for that.
-            writers = self.video, self.audio
-            for writer in (reversed(writers) if self.gate in ("locked", "share_ended")
-                           else writers):
-                if writer.proc or writer.feeder:
-                    writer.stop()
+            shared.stop_writers(self.video, self.audio)
             return ""
         self._follow_devices()
         if not self.wayland and self.video.feeder and self.given != screens.chosen(self.cfg):

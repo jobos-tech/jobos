@@ -170,6 +170,15 @@ def sees_an_interrupt(ffmpeg: str) -> tuple[str, ...]:
     return () if version and version < (56, 70) else ("-stats_period", "0.1")
 
 
+def stop_writers(*writers) -> None:
+    """End these writers of the recorder, in the same time: an encoder can take a while to close its
+    film, and the sound does not wait for that. One that is idle is left alone."""
+    # Not "is it alive": a writer whose one process has ended still has the other.
+    running = [writer for writer in writers if writer.proc or writer.feeder]
+    if running:
+        running[0].stop(others=running[1:])
+
+
 def read(path: Path | str) -> dict:
     """The JSON object in the file; empty when the file is missing, unreadable or holds
     anything else."""
@@ -394,13 +403,7 @@ class Capture:
             self.gate = self.ready()
         if self.gate == "recording":
             return self.screen()
-        # Behind a lock no picture is written any more (`feed_screen`), and an encoder can take a
-        # while to close its film. The sound does not wait for that.
-        writers = self.video, self.audio
-        for writer in reversed(writers) if self.gate == "locked" else writers:
-            # Not "is it alive": a writer whose one process has ended still has the other.
-            if writer.proc or writer.feeder:
-                writer.stop()
+        stop_writers(self.video, self.audio)
         return ""
 
     def report(self, segments) -> dict:

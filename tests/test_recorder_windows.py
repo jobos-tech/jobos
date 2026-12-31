@@ -61,9 +61,10 @@ class Writer:
     def start(self):
         self.proc, self.feeder, self.started_at = Process(), Process(), time.time()
 
-    def stop(self, why=""):
-        self.reasons += [why] if why else []
-        self.proc = self.feeder = None
+    def stop(self, why="", others=()):
+        for writer in (self, *others):
+            writer.reasons += [why] if why else []
+            writer.proc = writer.feeder = None
 
 
 class System:

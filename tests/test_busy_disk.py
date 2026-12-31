@@ -12,6 +12,7 @@ import errno
 import io
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
@@ -274,6 +275,48 @@ class TheEnd(recordings.Recording):
         with mock.patch.object(self.made.capture, "write_status", fails), \
                 self.assertRaisesRegex(RuntimeError, "the module's own fault"):
             self.record(lambda: None)
+
+
+@unittest.skipIf(os.name == "nt", "encoders are not told to end there, they end with their input")
+class BothWriters(recordings.Recording):
+    """A busy disk can hold up the end of a film for seconds. What a microphone hears meanwhile was
+    said after the person's word, and is not recorded."""
+
+    def told(self, *enter):
+        """What each encoder has been told when the recorder first waits for one after `enter`."""
+        found = []
+
+        def looks():
+            found.extend(list(one.signals) for one in self.encoders)
+            for one in self.encoders:
+                one.finish()
+
+        self.record(*enter, looks)
+        self.assertEqual([one.signals for one in self.encoders], [[signal.SIGINT]] * 2,
+                         "ffmpeg can leave out the end of a file at a second interrupt")
+        return found
+
+    def test_a_pause_ends_them_in_the_same_time(self):
+        self.assertEqual(self.told(lambda: pause(self.cfg["pause_path"])), [[signal.SIGINT]] * 2)
+
+    def test_so_does_the_end_of_the_recorder(self):
+        def is_told():
+            self.made.stop_flag = True
+
+        self.assertEqual(self.told(is_told), [[signal.SIGINT]] * 2)
+
+    def test_after_a_pause_neither_counts_as_one_that_ended_by_itself(self):
+        """The log would say so, and the next start could be put off for it."""
+        flag = Path(self.cfg["pause_path"])
+
+        def end():
+            for one in self.encoders:
+                one.finish()
+
+        with mock.patch.object(S.Writer, "over") as over:
+            self.record(lambda: pause(flag), end, flag.unlink, lambda: None)
+        over.assert_not_called()
+        self.assertEqual(len(self.encoders), 4)
 
 
 class ForWhomTheStatusIs(shared.Case):

@@ -51,9 +51,10 @@ class Writer:
         self.name, self.proc, self.feeder, self.started_at = name, None, None, 0.0
         self.encoder = None
 
-    def stop(self, why=""):
-        self.proc = self.feeder = None
-        self.ended = why
+    def stop(self, why="", others=()):
+        for writer in (self, *others):
+            writer.proc = writer.feeder = None
+            writer.ended = why
 
 
 class Until(io.BytesIO):
