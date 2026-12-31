@@ -27,6 +27,7 @@ import time
 import traceback
 from typing import Callable, NamedTuple
 
+from jobos.server import changes
 from jobos.server.bot.feature import (MENU, Bold, Button, Exact, Feature, Person, Screen, reaches,
                                       written)
 from jobos.server.bot.telegram import Telegram, TelegramError
@@ -245,10 +246,15 @@ class Outbox:
                                (job, kind))
         return bool(row[0]) if row else KINDS[kind].on
 
-    def turn(self, job: str, kind: str, on: bool) -> None:
-        """Turn the switch of a kind. What waits of one that is switched off is not sent."""
+    def turn(self, job: str, kind: str, on: bool, way: str = "command") -> None:
+        """Turn the switch of a kind. What waits of one that is switched off is not sent. `way` is
+        that of the line in the record of changes."""
         with self._store.transaction() as db:
+            if on == self.is_on(job, kind):
+                return
             db.execute("INSERT OR REPLACE INTO bot_switches VALUES (?, ?, ?)", (job, kind, on))
+            changes.made(db, self._store.clock(), way, "bot_tells" if on else "bot_tells_not", job,
+                         KINDS[kind].words)
             for number, in [] if on else db.execute(
                     "SELECT number FROM bot_messages WHERE job = ? AND kind = ? AND done_at IS "
                     "NULL", (job, kind)).fetchall():

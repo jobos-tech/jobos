@@ -23,7 +23,7 @@ import time
 from typing import Callable, NamedTuple
 
 from jobos import paths
-from jobos.server.bot import computers, menu, people
+from jobos.server.bot import computers, menu, people, settings
 from jobos.server.bot.desk import KINDS, PAUSES, PEOPLE, Desk, Line, attempted, raised
 from jobos.server.bot.feature import MENU, ROLES, Feature, Person, Press, Screen, named
 from jobos.server.bot.telegram import WAIT, Telegram, TelegramError
@@ -84,7 +84,7 @@ class Bots:
         self._address = address
         self._lock = threading.RLock()
         self._running: dict[str, _Running] = {}
-        self.add(menu.Home(), computers.Ping())
+        self.add(menu.Home(), computers.Ping(), settings.Settings())
 
     def add(self, *features: Feature) -> None:
         """Take in parts of the bot, in the order of their buttons in the home menu."""

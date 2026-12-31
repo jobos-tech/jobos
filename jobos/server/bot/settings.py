@@ -1,0 +1,57 @@
+"""The switches of a bot: one for each kind of message that a part of this server tells, and those
+that the parts have themselves. They hold for everybody on the bot, and admins turn them."""
+
+from __future__ import annotations
+
+from jobos.server.bot.desk import KINDS
+from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen
+
+
+class Settings(Feature):
+    """A button for each switch. Its data has what the press makes of it, and not that it is to be
+    turned: a press that comes late, or after somebody else's, does what the button said."""
+
+    name = "settings"
+    label = "Settings"
+    least = "admin"
+
+    def pressed(self, press: Press) -> Screen | str | None:
+        whose, _, rest = press.data.partition(":")
+        key, _, on = rest.rpartition(":")
+        why = self._turned(press, whose, key, on == "on") if on in ("on", "off") else None
+        screen = self._screen(press.job)
+        if not why:
+            return screen
+        press.desk.show(press.who, screen, on=press.on, least=self.least)
+        return why
+
+    def _turned(self, press: Press, whose: str, key: str, on: bool) -> str | None:
+        """Turn a switch, and return what the part that has it says of that. One that is not there
+        any more, as on a message from before an update, turns nothing."""
+        if whose == self.name:
+            if key in self._kinds():
+                self.bots.store.outbox.turn(press.job, key, on, "bot")
+            return None
+        feature = self.bots.features.get(whose)
+        if feature is None or key not in {one for one, _, _ in feature.settings(press.job)}:
+            return None
+        desk = self.bots.desk(press.job, whose)
+        return feature.turned(press._replace(desk=desk, data=""), key, on) if desk else None
+
+    def _kinds(self) -> list[str]:
+        """The kinds of message that something here tells."""
+        told = {kind for feature in self.bots.features.values() for kind in feature.tells}
+        return [kind for kind in KINDS if kind in told]
+
+    def _screen(self, job: str) -> Screen:
+        outbox = self.bots.store.outbox
+        switches = [(self.name, kind, KINDS[kind].words, outbox.is_on(job, kind))
+                    for kind in self._kinds()]
+        switches += [(name, *switch) for name, feature in self.bots.features.items()
+                     for switch in feature.settings(job)]
+        rows = [(Button(f"{words}: {'on' if on else 'off'}",
+                        f"{whose}:{key}:{'off' if on else 'on'}"),)
+                for whose, key, words, on in switches]
+        said = ("A press turns one on or off, for everybody on this bot." if rows else
+                "This bot has nothing to switch.")
+        return Screen((Bold("Settings"), f"\n{said}"), (*rows, (MENU,)))
