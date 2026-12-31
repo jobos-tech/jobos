@@ -31,8 +31,7 @@ class AWeek(Case):
             "  Wednesday  2026-12-30  14:00                      Review of the count",
             "  Thursday   2026-12-31  19:00 to 2027-01-01 01:30  New Year at the lake",
             "  Friday     2027-01-01  all day                    Office closed",
-            "  Saturday   2027-01-02  nothing",
-            "                         not read                   a block whose title is too small "
+            "  Saturday   2027-01-02  not read                   a block whose title is too small "
             "to read",
             "  Sunday     2027-01-03  nothing",
             "The picture showed 07:00 to 20:00 of each day. What begins at another hour is not in "

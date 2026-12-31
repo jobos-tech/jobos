@@ -94,9 +94,9 @@ def _table(days: list[dict], by: clock.Clock) -> list[str]:
     for day in days:
         on = [("all day", tasks_cli._line(one["title"])) for one in day["all_day"]]
         on += [(times(one, by), tasks_cli._line(one["title"])) for one in day["meetings"]]
+        on += [("not read", tasks_cli._line(what)) for what in day["left_out"]]
         if not on:
             on = [("nothing" if day["picture"] else "not on the picture", "")]
-        on += [("not read", tasks_cli._line(what)) for what in day["left_out"]]
         name = calendar_weeks.weekday(day["day"])
         rows += [(*(("", "") if number else (name, day["day"])), *entry)
                  for number, entry in enumerate(on)]
