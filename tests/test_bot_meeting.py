@@ -256,8 +256,10 @@ class Suggested(Meets):
         self.assertIn("Nothing new was heard", self.asks.asked[-1].text)
 
     def test_a_sentence_that_was_heard_later_is_not_lost(self):
+        """A computer that is behind hears the newest first."""
+        self.say((100, "them", "And who does it?"))
         self.write(OWNER, "Suggest reply")
-        self.say((8, "me", "One moment."))
+        self.say((20, "me", "One moment."))
         self.write(OWNER, "Suggest reply")
         self.assertEqual(self.lines(), ["14:53 me: One moment."])
 

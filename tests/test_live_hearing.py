@@ -166,6 +166,13 @@ class WhichPieceIsHeard(unittest.TestCase):
         self.assertEqual([self.next(9) for _ in range(4)],
                          [("far", 0, 1), ("near", 1.5, 2.5), ("far", 3, 4), None])
 
+    def test_one_to_which_nothing_can_be_added_does_not_wait(self):
+        self.waiting.add(piece(0, 1))
+        self.waiting.add(piece(1.2, 1.4, "near"))
+        self.assertIsNone(self.next(1.9))
+        self.waiting.add(piece(1.6, 2.4))
+        self.assertEqual([self.next(2.9), self.next(2.9)], [("far", 0, 1), None])
+
     def test_that_holds_for_what_was_heard_already(self):
         self.waiting.add(piece(1.5, 2.5, "near"))
         self.assertEqual(self.next(2.6, hurry=True), ("near", 1.5, 2.5))
@@ -173,21 +180,37 @@ class WhichPieceIsHeard(unittest.TestCase):
         self.waiting.add(piece(3, 4))
         self.assertEqual(self.next(9), ("far", 0, 1))
 
-    def test_a_computer_that_falls_behind_hears_more_at_once(self):
-        """Thirty seconds of talk in one window cost half of what they cost in three."""
+    def test_a_computer_that_falls_behind_hears_the_newest_first(self):
+        """And more at once: thirty seconds of talk in one window cost half of what they cost in
+        three."""
         for start in range(0, 40, 4):
             self.waiting.add(piece(start, start + 3.5))
-        self.assertEqual(self.next(40), ("far", 0, 27.5))
-        self.assertEqual(self.next(40), ("far", 28, 35.5), "it has caught up")
+        self.assertEqual(self.next(40), ("far", 12, 39.5))
+        self.assertEqual(self.next(40), ("far", 0, 7.5), "it has caught up")
+
+    def test_what_was_said_before_and_after_that_is_not_joined(self):
+        """Joined, it would be one sentence around what was heard already."""
+        for start in range(0, 40, 4):
+            self.waiting.add(piece(start, start + 3.5))
+        self.next(40)
+        self.waiting.add(piece(40, 43.5))
+        self.assertEqual([self.next(50) for _ in range(4)],
+                         [("far", 0, 7.5), ("far", 8, 11.5), ("far", 40, 43.5), None])
+
+    def test_each_side_has_its_turn_there(self):
+        for start in range(0, 40, 4):
+            self.waiting.add(piece(start, start + 3.5))
+        self.waiting.add(piece(31.7, 31.9, "near"))
+        self.assertEqual([self.next(40) for _ in range(4)],
+                         [("far", 32, 39.5), ("near", 31.7, 31.9), ("far", 4, 31.5),
+                          ("far", 0, 3.5)])
 
     def test_what_is_too_far_behind_is_given_up(self):
         """Whoever asks what is being said now has nothing of what was said two minutes ago."""
         for start in range(0, 200, 5):
             self.waiting.add(piece(start, start + 4.5))
-        found = self.next(200)
-        self.assertGreaterEqual(found[1], 110)
-        [(first, last)] = self.waiting.passed_over()
-        self.assertEqual((first, last), (T0, T0 + found[1] - 0.5))
+        self.assertEqual(self.next(200)[2], 199.5)
+        self.assertEqual(self.waiting.passed_over(), [(T0, T0 + 109.5)])
         self.assertEqual(self.waiting.passed_over(), [])
 
     def test_the_sound_between_two_pieces_is_silence_and_short(self):
@@ -468,8 +491,8 @@ class TheProcess(unittest.TestCase):
         (self.ring / ring.segment_name("a", T0)).write_bytes(data)
 
     def hear(self, ear):
-        thread = threading.Thread(target=live_hearing.Hearing(self.task, ear, self.say).run,
-                                  args=(self.stop,))
+        self.hearing = live_hearing.Hearing(self.task, ear, self.say)
+        thread = threading.Thread(target=self.hearing.run, args=(self.stop,))
         thread.start()
 
         def end():
@@ -509,6 +532,38 @@ class TheProcess(unittest.TestCase):
         (self.work / live_hearing.NOW).write_text(str(T0 + 9.95))
         self.waits_for(lambda said: {"now": T0 + 9.95} in said)
         self.assertEqual(len(ear.heard), 1, "there was nothing more to hear")
+
+    def test_whoever_asks_does_not_wait_for_what_is_old(self):
+        """A question comes while a minute of talk waits, as at the end of the loading."""
+        self.recorder(beeps(*((at, at + 3.4) for at in range(0, 60, 4))), seconds=62)
+        ear = Words()
+        load = ear.load
+        ear.load = lambda: (load(), self.asked_before(T0 + 60.0))
+        self.hear(ear)
+        self.waits_for(lambda said: any(one.get("upto", 0) > T0 + 59 for one in said))
+        texts = [one["start"] - T0 for one in self.said if "text" in one]
+        self.assertGreater(texts[0], 30)
+        self.assertLess(texts[-1], 30)
+        before = self.said[:self.said.index({"now": T0 + 60.0})]
+        self.assertEqual([one["start"] - T0 for one in before if "text" in one], texts[:1])
+
+    def test_and_waits_for_both_sides(self):
+        self.recorder(beeps((1, 5)), beeps((6, 9)), 12)
+        ear = Words()
+        load = ear.load
+        ear.load = lambda: (load(), self.asked_before(T0 + 9.9))
+        self.hear(ear)
+        self.waits_for(lambda said: {"now": T0 + 9.9} in said)
+        before = self.said[:self.said.index({"now": T0 + 9.9})]
+        self.assertEqual([one["side"] for one in before if "text" in one], ["them", "me"])
+
+    def asked_before(self, moment):
+        """While the model is loaded the sound is read, and somebody asks. The decoder holds the
+        last moments back until more comes, so the file has two seconds more than `moment`."""
+        until = time.monotonic() + 60
+        while min(self.hearing._read.values()) < moment and time.monotonic() < until:
+            time.sleep(0.05)
+        (self.work / live_hearing.NOW).write_text(str(moment))
 
     def test_sound_that_does_not_come_keeps_nobody_waiting(self):
         self.recorder(beeps((1, 3)), seconds=4)

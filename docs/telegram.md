@@ -234,7 +234,9 @@ last name.
 
 In a trial on Debian 13 with GNOME the recognizer wrote 19 of 20 names as they were said, and the
 bot sent them after 3 to 15 seconds, 7 in the middle. That was in a virtual machine with four
-processor threads at 1.5 GHz, with voices made by a computer. At 0.6 GHz, and with another machine
+processor threads at 1.5 GHz, with voices made by a computer. A slower computer, or one that is
+busy, takes longer.
+ At 0.6 GHz, and with another machine
 at work beside it, a name came up to 100 seconds late, and some did not come at all.
 
 **Transcript** shows what was said last, sixty lines at the most, and up to when that goes. Without
@@ -247,7 +249,8 @@ computer reports once a minute, and by that you are told that a call began or en
 They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) do, and on Linux the
 program `pactl`. A call is heard only while "Somebody said your name" is on in Settings, which it is
 at first, or while a meeting chat is open. In the trial that took half of one processor core. It has
-the lowest priority, and ends where the memory runs short. Transcript says why no words come, such as that the computer is too slow to hear
+the lowest priority, and ends where the memory runs short. Where the computer falls behind, it hears
+the newest first. Transcript says why no words come, such as that the computer is too slow to hear
 everything at once. Where the server's setting `during_calls` is `false`, nothing is made into words
 in a call, so nobody is told of a name.
 

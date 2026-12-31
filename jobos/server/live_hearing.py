@@ -8,7 +8,8 @@ writing, and gives the words of a sentence some seconds after it was said:
    has ffmpeg decode the two sides, `far` and `near`.
 2. A `Cutter` for each side cuts its sound where the person pauses.
 3. `Waiting` puts short pieces that follow each other together. The recognizer takes about as long
-   for one word as for ten seconds of talk.
+   for one word as for ten seconds of talk. Where the computer falls behind, the newest is heard
+   first: a name or a reply is of use for a minute, and the recordings bring the rest.
 4. An `Ear` holds the recognizer, with its model loaded once, and hears one piece after the other.
 
 What it has to say goes line by line, as JSON, to its standard output, which the server reads:
@@ -25,7 +26,7 @@ an engine hears it that takes a file, and is removed then.
 
 Somebody who asks for a reply wants the words that were spoken just now. The server then writes the
 moment into the file `now` in the working directory. What is being said is cut there and heard
-without a wait, and the answer says that everything up to the moment was heard.
+without a wait, and the answer says that the last `BEHIND` seconds before the moment were heard.
 """
 
 from __future__ import annotations
@@ -91,8 +92,9 @@ ENOUGH, WAIT = 6.0, 3.0
 follows."""
 
 BEHIND, LONG = 20.0, 28.0
-"""Where more than `BEHIND` seconds of one side wait, up to `LONG` seconds are heard together. That
-is as much as the model takes at once, and costs half of what it costs in short pieces."""
+"""Where more than `BEHIND` seconds of one side wait, the newest pieces are heard first, up to
+`LONG` seconds together. That is as much as the model takes at once, and costs half of what it costs
+in short pieces."""
 
 LATEST = 90.0
 """What was said longer ago than so many seconds is not heard any more."""
@@ -235,22 +237,31 @@ class Waiting:
         """When the first of them began, None where none waits."""
         return min((pieces[0].start for pieces in self._pieces.values() if pieces), default=None)
 
+    def newest(self) -> float | None:
+        """When the last of them ended, None where none waits."""
+        return max((pieces[-1].end for pieces in self._pieces.values() if pieces), default=None)
+
     def next(self, now: dict[str, float], hurry: bool = False) -> Piece | None:
         """The piece to hear now, joined of several where they fit into one window. None where the
         last one waits for what follows it, which it does not in a `hurry`. `now` has for each side
         up to when its sound was read."""
-        due = []
         for side, pieces in self._pieces.items():
             self._give_up(pieces, now[side])
+        behind = any(sum(piece.seconds for piece in pieces) > BEHIND
+                     for pieces in self._pieces.values())
+        due = []
+        for side, pieces in self._pieces.items():
             if pieces:
-                count, seconds = self._together(pieces)
-                if (hurry or count < len(pieces) or seconds >= ENOUGH
-                        or now[side] - pieces[count - 1].end >= WAIT):
-                    due.append((pieces[0].start, side, count))
+                first, end, seconds = self._together(pieces, behind)
+                if (hurry or end - first < len(pieces) or seconds >= ENOUGH
+                        or now[side] - pieces[end - 1].end >= WAIT):
+                    due.append((-pieces[end - 1].end if behind else pieces[first].start,
+                                side, first, end))
         if not due:
             return None
-        _start, side, count = min(due)
-        joined, self._pieces[side] = self._pieces[side][:count], self._pieces[side][count:]
+        _when, side, first, end = min(due)
+        joined = self._pieces[side][first:end]
+        del self._pieces[side][first:end]
         return _joined(joined)
 
     def passed_over(self) -> list[tuple[float, float]]:
@@ -258,18 +269,28 @@ class Waiting:
         passed, self._passed = self._passed, []
         return passed
 
-    def _together(self, pieces: list[Piece]) -> tuple[int, float]:
-        """How many of these pieces, from the first on, are heard as one, and how long that is."""
-        waits = sum(piece.seconds for piece in pieces)
-        most = LONG if waits > BEHIND else engines.FasterWhisper.BRIEF
-        [other] = set(transcribe.SIDES) - {pieces[0].side}
-        count, seconds = 1, pieces[0].seconds
-        for last, piece in zip(pieces, pieces[1:]):
-            longer = seconds + min(BETWEEN, max(0.0, piece.start - last.end)) + piece.seconds
-            if longer > most or any(last.end < at < piece.start for at in self._began[other]):
+    def _together(self, pieces: list[Piece], behind: bool) -> tuple[int, int, float]:
+        """Which of these pieces are heard as one, from the place of the first to that behind the
+        last, and how long that is. They are the oldest, and the newest where it is `behind`."""
+        most = LONG if behind else engines.FasterWhisper.BRIEF
+        first, end = (len(pieces) - 1, len(pieces)) if behind else (0, 1)
+        seconds = pieces[first].seconds
+        while first > 0 if behind else end < len(pieces):
+            last, piece = pieces[first - 1:first + 1] if behind else pieces[end - 1:end + 1]
+            longer = (seconds + min(BETWEEN, max(0.0, piece.start - last.end))
+                      + (last if behind else piece).seconds)
+            if longer > most or not self._are_one(last, piece):
                 break
-            count, seconds = count + 1, longer
-        return count, seconds
+            first, end, seconds = first - behind, end + (not behind), longer
+        return first, end, seconds
+
+    def _are_one(self, last: Piece, piece: Piece) -> bool:
+        """Whether two pieces of a side, one after the other, can be heard as one. They cannot where
+        the other side began to speak in between. Where they are further apart than a piece waits
+        for the next, what was said in between can have been heard already."""
+        [other] = set(transcribe.SIDES) - {last.side}
+        return (piece.start - last.end < WAIT
+                and not any(last.end < at < piece.start for at in self._began[other]))
 
     def _give_up(self, pieces: list[Piece], now: float) -> None:
         late = [piece for piece in pieces if piece.end < now - LATEST]
@@ -525,13 +546,13 @@ class Hearing:
                 if hurry and not cut:
                     self._cut_now()
                     cut = True
-                if self._hear(hurry):
-                    continue
-                if hurry:
+                heard = self._hear(hurry)
+                if hurry and not self._waits_since(asked - BEHIND):
                     self._say({"now": asked})
                     asked = None
-                self._tell_how_far()
-                stop.wait(LOOK)
+                if not heard:
+                    self._tell_how_far()
+                    stop.wait(LOOK)
         finally:
             over.set()
             thread.join()
@@ -569,6 +590,12 @@ class Hearing:
         for turn in self._ear.hears(piece):
             self._say(turn)
         return True
+
+    def _waits_since(self, moment: float) -> bool:
+        """Whether anything waits that was said after this moment."""
+        with self._lock:
+            newest = self._waiting.newest()
+        return newest is not None and newest > moment
 
     def _tell_how_far(self) -> None:
         """Say up to when everything was heard, where that is a second later than before."""

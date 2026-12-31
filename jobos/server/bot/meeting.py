@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Callable, NamedTuple
 
 from jobos.hermes_plugin import marks
-from jobos.server import asking, clock, live
+from jobos.server import asking, clock, live, live_hearing
 from jobos.server.bot import live as calls
 from jobos.server.bot import times
 from jobos.server.bot.desk import Desk
@@ -42,9 +42,10 @@ BRIEF, TRANSCRIPT, END = "Brief", "Transcript", "End"
 NEWEST, LETTERS = 150, 60_000
 """How many lines of the call a question has at the most, and how many characters."""
 
-OVERLAP = 30.0
-"""The two sides are heard one after the other, so a sentence from up to so many seconds before the
-last one that the agent has can come later than that."""
+OVERLAP = live_hearing.LATEST
+"""The two sides are heard one after the other, and a computer that is behind hears the newest
+first. So a sentence from up to so many seconds before the last one that the agent has can come
+later than that."""
 
 SECONDS = 90.0
 """For how many seconds the agent is at an answer at the most. The talk has gone on then."""
