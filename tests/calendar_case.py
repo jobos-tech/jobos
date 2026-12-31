@@ -1,6 +1,7 @@
 """What the tests of the calendar share (`jobos.server.calendar_weeks`): a job with a computer, and
 the week over the turn of a year as an agent says it from a picture of the screen."""
 
+import contextlib
 import copy
 import re
 from datetime import date, datetime, timedelta
@@ -20,7 +21,9 @@ CLOSED = {"title": "Office closed", "day": "2027-01-01", "all_day": True}
 BLURRED = {"what": "a block whose title is too small to read", "day": "2027-01-02"}
 
 LINES = [{"hour": "07:00", "y": 100.0}, {"hour": "20:00", "y": 880.0}]
-"""Where two hours of the grid lie on every picture here: a minute takes one of a thousand."""
+COLUMNS = [{"day": DAYS[0], "x": 60.0}, {"day": DAYS[-1], "x": 840.0}]
+"""Where two hours and two days of the grid lie on every picture here: a minute takes one of a
+thousand, and a day 130."""
 
 
 def placed(meeting: dict) -> dict:
@@ -29,10 +32,13 @@ def placed(meeting: dict) -> dict:
     begin = re.fullmatch("([0-9]+):([0-9]+)", str(meeting.get("begin")))
     if begin is None:
         return meeting
+    with contextlib.suppress(TypeError, ValueError):        # a day that is none has no column
+        days = (date.fromisoformat(meeting["day"]) - MONDAY).days
+        meeting = {"left": 60.0 + 130 * days, **meeting}
     return {"top": 100.0 + int(begin[1]) * 60 + int(begin[2]) - 7 * 60, **meeting}
 
 
-WEEK = {"days": DAYS, "from": "07:00", "to": "20:00", "lines": LINES,
+WEEK = {"days": DAYS, "from": "07:00", "to": "20:00", "lines": LINES, "columns": COLUMNS,
         "meetings": [*map(placed, (STAND_UP, COUNT, REVIEW, PARTY, CLOSED))], "left_out": [BLURRED]}
 """A picture of a whole week, with a meeting of every kind: one with an end, one without, one over
 midnight and one for a whole day."""
@@ -60,7 +66,8 @@ def shifted(week: dict, days: int) -> dict:
             key: later(value) if key in ("day", "end_day") else value for key, value in one.items()}
 
     return {**week, "days": [later(day) for day in week["days"]],
-            **{key: [moved(one) for one in week[key]] for key in ("meetings", "left_out")}}
+            **{key: [moved(one) for one in week[key]]
+               for key in ("columns", "meetings", "left_out") if key in week}}
 
 
 class Case(care_records_case.Case):

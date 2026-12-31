@@ -20,7 +20,7 @@ from .tools import No, Server, _client, _local, _moment, _several, answering, da
 OLDER = ("This JobOS server does not know calendars yet. `jobos update` on its computer brings it "
          "up to date.")
 
-SAYS = ("days", "from", "to", "zone", "lines", "meetings", "left_out", "unreadable")
+SAYS = ("days", "from", "to", "zone", "lines", "columns", "meetings", "left_out", "unreadable")
 """What an agent says of a picture, by the names that the server takes."""
 
 TIME = "%H:%M"

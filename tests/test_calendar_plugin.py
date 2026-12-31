@@ -166,7 +166,7 @@ class WhatAModelReads(unittest.TestCase):
         takes = {*schemas.KEEP_WEEK["parameters"]["properties"]}
         self.assertEqual(takes, {*weeks.SAYS, "moment", "computer"})
         entry = schemas.KEEP_WEEK["parameters"]["properties"]["meetings"]["items"]["properties"]
-        self.assertEqual({*entry}, {*STAND_UP, *PARTY, *CLOSED, "top"})
+        self.assertEqual({*entry}, {*STAND_UP, *PARTY, *CLOSED, "top", "left"})
         self.assertIn("fewer than four days", schemas.KEEP_WEEK["description"])
         self.assertEqual(calendar_weeks.LEAST_DAYS, 4)
 

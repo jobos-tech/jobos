@@ -398,25 +398,31 @@ class WhatIsRefused(Case):
 
 
 class WhereItLies(Case):
-    """The place of a block on the picture is held against its time."""
+    """The place of a block on the picture is held against its day and its time."""
 
     LINES = [{"hour": "08:00", "y": 354.0}, {"hour": "18:00", "y": 909.0}]     # 55.5 for an hour
+    COLUMNS = [{"day": "2026-12-28", "x": 60.0}, {"day": "2027-01-03", "x": 840.0}]     # 130 each
 
     def of(self, *blocks: tuple[str, float | None], **more) -> dict:
-        """A reading of meetings on Saturday, each given with its begin and its place."""
+        """A reading of meetings on Saturday, each given with its begin and its height."""
         return said(*({"title": f"Match {number}", "day": "2027-01-02", "begin": begin, "top": top}
                       for number, (begin, top) in enumerate(blocks, 1)), **{"lines": self.LINES,
                                                                             **more})
+
+    def on(self, day: str, left: float | None, **more) -> dict:
+        """A reading of a meeting at eight on this day, whose block lies so far to the right."""
+        return said({"title": "Match", "day": day, "begin": "08:00", "top": 354.0, "left": left},
+                    **{"lines": self.LINES, "columns": self.COLUMNS, **more})
 
     def test_a_time_that_was_counted_on_from_the_block_above(self):
         """Each lasts fifty minutes, and a model took them for an hour each."""
         self.keeps(self.of(("11:00", 520.5), ("11:50", 566.8), ("12:40", 613.0), ("13:30", 659.3)))
         self.assertEqual(len(self.titles()["2027-01-02"]), 4)
         self.refused(
-            "\"Match 3\" on 2027-01-02 is said to begin at 13:00, and its block lies at 12:40; "
-            "\"Match 4\" on 2027-01-02 is said to begin at 14:00, and its block lies at 13:30. "
-            "Look at each block",
-            self.of(("11:00", 520.5), ("11:55", 566.8), ("13:00", 613.0), ("14:00", 659.3)))
+            "\"Match 3\" is said to begin on 2027-01-02 at 13:00, and its block lies on 2027-01-02 "
+            "at 12:40; \"Match 4\" is said to begin on 2027-01-02 at 14:00, and its block lies on "
+            "2027-01-02 at 13:30. Look at each block",
+            self.of(("11:00", 520.5), ("11:50", 566.8), ("13:00", 613.0), ("14:00", 659.3)))
         self.assertEqual(self.week()["picture"], self.now - 60)
         self.assertEqual([one["start"] for one in self.week()["days"][5]["meetings"]], [
             at(f"2027-01-02T{begin}") for begin in ("11:00", "11:50", "12:40", "13:30")])
@@ -428,66 +434,116 @@ class WhereItLies(Case):
         for minutes, fits in ((232.6, "11:50"), (233.6, "11:50"), (233.8, "11:55"),
                               (238.8, "12:00"), (240.0, "12:00"), (243.6, "12:00")):
             with self.subTest(minutes=minutes):
-                self.refused(f"is said to begin at 10:00, and its block lies at {fits}. Look",
+                self.refused(f"at 10:00, and its block lies on 2027-01-02 at {fits}. Look",
                              self.of(("10:00", 354 + minutes * a_minute)))
 
-    def test_how_far_the_two_may_lie_apart(self):
+    def test_how_far_the_height_and_the_time_may_lie_apart(self):
+        """A block lies up to three minutes below its line, and no time five minutes off passes."""
         a_minute = 55.5 / 60
-        for minutes in (-3.9, 0, 3, 7.9):
+        for minutes in (-1.2, 0, 3, 3.9):
             self.keeps(self.of(("08:00", 354 + minutes * a_minute)))
-        for minutes in (-60, -4.1, 8.1, 15):
-            self.refused("\"Match 1\" on 2027-01-02 is said to begin at 08:00, and its block lies "
-                         "at ", self.of(("08:00", 354 + minutes * a_minute)))
+        for minutes in (-60, -5, -2, -1.4, 4.1, 5, 15):
+            self.refused("\"Match 1\" is said to begin on 2027-01-02 at 08:00, and its block lies "
+                         "on 2027-01-02 at ", self.of(("08:00", 354 + minutes * a_minute)))
+
+    def test_a_meeting_in_the_next_column(self):
+        self.keeps(self.on("2026-12-29", 192.0))
+        self.refused("\"Match\" is said to begin on 2026-12-30 at 08:00, and its block lies on "
+                     "2026-12-29 at 08:00. Look", self.on("2026-12-30", 192.0))
+        self.refused("begin on 2026-12-30 at 09:00, and its block lies on 2026-12-29 at 08:00.",
+                     {**self.on("2026-12-30", 192.0), "meetings": [
+                         {**self.on("2026-12-30", 192.0)["meetings"][0], "begin": "09:00"}]})
+
+    def test_where_in_its_column_a_block_can_begin(self):
+        """A little before it, and anywhere within it where others lie beside it."""
+        for left in (178.0, 190.0, 255.0, 306.0):
+            self.keeps(self.on("2026-12-29", left))
+        for left, day in ((176.0, "2026-12-28"), (308.0, "2026-12-30")):
+            self.refused(f"its block lies on {day} at 08:00", self.on("2026-12-29", left))
+
+    def test_a_block_that_the_upper_edge_of_the_grid_can_have_cut_off(self):
+        """It is said to begin with the first hour of the picture and lies a little lower. Nobody
+        can see when it begins, so no time is named that an agent could take over."""
+        cut = {"from": "09:00", "lines": self.LINES}
+        self.refused(
+            "\"Match 1\" is said to begin on 2027-01-02 at 09:00, and its block lies on "
+            "2027-01-02, but lower: leave it out if the upper edge of the grid cuts it off. Look",
+            self.of(("09:00", 354.0 + 68 * 55.5 / 60), **cut))
+        self.refused("lies on 2027-01-02 at 08:30. Look",
+                     self.of(("09:00", 354.0 + 30 * 55.5 / 60), **cut))
+        self.refused("lies on 2027-01-02 at 09:10. Look",
+                     self.of(("09:05", 354.0 + 70 * 55.5 / 60), **cut))
+        self.refused("lies on 2026-12-29 at 08:00. Look",
+                     self.on("2026-12-30", 192.0, **{"from": "08:00"}))
 
     def test_the_unit_and_the_order_of_the_lines_are_free(self):
         for factor in (0.001, 1, 7.5):
             lines = [{**one, "y": one["y"] * factor} for one in reversed(self.LINES)]
-            self.keeps(self.of(("12:00", 576 * factor), lines=lines))
-            self.refused("said to begin at 12:15, and its block lies at 12:00",
-                         self.of(("12:15", 576 * factor), lines=lines))
+            columns = [{**one, "x": one["x"] * factor} for one in reversed(self.COLUMNS)]
+            its = {"title": "Match", "day": "2026-12-29", "top": 576 * factor, "left": 190 * factor}
+            self.keeps(said({**its, "begin": "12:00"}, lines=lines, columns=columns))
+            self.refused("at 12:15, and its block lies on 2026-12-29 at 12:00",
+                         said({**its, "begin": "12:15"}, lines=lines, columns=columns))
 
     def test_no_more_are_named_than_can_be_looked_at(self):
         there = [("09:00", 354.0)] * 5
-        for more, says in ((0, " lies at 08:00. Look"), (2, " lies at 08:00; and 2 more. Look")):
+        for more, says in ((0, " at 08:00. Look"), (2, " at 08:00; and 2 more. Look")):
             refusal = str(self.refused(says, self.of(*there, *there[:more])))
             self.assertEqual(refusal.count("is said to begin"), 5)
 
-    def test_a_place_outside_of_the_day(self):
-        self.refused("its block lies at 00:00", self.of(("08:00", -900.0)))
-        self.refused("its block lies at 24:00", self.of(("08:00", 1900.0)))
+    def test_a_place_outside_of_the_picture(self):
+        self.refused("lies on 2027-01-02 at 00:00", self.of(("08:00", -900.0)))
+        self.refused("lies on 2027-01-02 at 24:00", self.of(("08:00", 1900.0)))
+        self.refused("lies on 2026-12-20 at 08:00", self.on("2026-12-28", -900.0))
 
     def test_what_the_lines_have_to_be(self):
         ten = {"hour": "10:00", "y": 465}
         for lines in ([ten], [ten, ten], [ten, {"hour": "11:00", "y": 465}],
                       [ten, {"hour": "11:00", "y": 400}], [ten, {"hour": "11:00"}],
+                      [{"hour": "09:00"}, ten], [ten, {"hour": "10:00", "y": 520}],
                       [ten, {"hour": "11:00", "y": "520"}], [ten, {"hour": "11:00", "y": True}],
                       [ten, {"hour": "11:00", "y": math.nan}], [ten, "11:00"],
-                      [*self.LINES, ten]):
+                      [*self.LINES, ten], None, "08:00", ten):
             with self.subTest(lines=lines):
-                self.refused("lines has two lines of the grid",
+                self.refused("lines has two lines of the grid, each with its hour and its y. The "
+                             "later one lies further down and has the larger y",
                              self.of(("10:00", 465), lines=lines))
-        for none in (None, "08:00", {"hour": "10:00", "y": 465}):
-            self.refused("lines has two lines of the grid", self.of(("10:00", 465), lines=none))
         self.refused("hour in lines is a time", self.of(("10:00", 465), lines=[ten, {"y": 500}]))
         self.keeps(self.of(("10:00", 465), lines=[ten, {"hour": "24:00", "y": 1242}]))
 
+    def test_what_the_columns_have_to_be(self):
+        first, last = self.COLUMNS
+        for columns in ([first], [first, first], [first, {**last, "x": 60.0}], None,
+                        [first, {**last, "x": 10.0}], [first, last, last]):
+            with self.subTest(columns=columns):
+                self.refused("columns has two lines of the grid, each with its day and its x. The "
+                             "later one lies further to the right and has the larger x",
+                             self.on("2026-12-28", 60.0, columns=columns))
+        self.refused("day in columns is a day such as",
+                     self.on("2026-12-28", 60.0, columns=[first, {"day": "Sunday", "x": 840.0}]))
+
     def test_every_meeting_with_a_time_has_its_place(self):
-        for top in (None, "465", True, math.inf, math.nan, 10 ** 400, -(10 ** 7)):
-            self.refused("\"Match 2\": top is a number", self.of(("10:00", 465), ("10:00", top)))
+        for none in (None, "465", True, math.inf, math.nan, 10 ** 400, -(10 ** 7)):
+            self.refused("\"Match 2\": top and left are numbers",
+                         self.of(("10:00", 465), ("10:00", none)))
+            self.refused("\"Match\": top and left are numbers", self.on("2026-12-28", none))
 
     def test_two_lines_that_lie_almost_at_the_same_place(self):
         """The place that follows from them is farther away than a number can say."""
         lines = [{"hour": "08:00", "y": 0.0}, {"hour": "18:00", "y": 5e-324}]
-        self.refused("its block lies at 24:00", self.of(("08:00", 10 ** 6), lines=lines))
-        self.refused("its block lies at 00:00", self.of(("08:00", -(10 ** 6)), lines=lines))
+        self.refused("at 24:00", self.of(("08:00", 10 ** 6), lines=lines))
+        self.refused("at 00:00", self.of(("08:00", -(10 ** 6)), lines=lines))
+        columns = [{"day": "2026-12-28", "x": 0.0}, {"day": "2027-01-03", "x": 5e-324}]
+        for left, day in ((10 ** 6, "9999-12-31"), (-(10 ** 6), "0001-01-01")):
+            self.refused(f"lies on {day} at", self.on("2026-12-28", left, columns=columns))
 
     def test_where_there_is_no_grid_there_is_no_place(self):
         """An entry for a whole day has none, and neither has a list."""
-        self.keeps(said(CLOSED, lines=None))
-        self.keeps(said(lines=None))
+        self.keeps(said(CLOSED, lines=None, columns=None))
+        self.keeps(said(lines=None, columns=None))
         whole = {"from": "00:00", "to": "24:00"}
-        self.keeps(self.of(("10:00", None), lines=None, **whole))
-        self.refused("lies at 08:00", self.of(("10:00", 354.0), **whole))
+        self.keeps(self.of(("10:00", None), lines=None, columns=None, **whole))
+        self.refused("at 08:00. Look", self.of(("10:00", 354.0), **whole))
         self.refused("lines has two lines of the grid",
                      self.of(("10:00", None), lines=None, **{**whole, "to": "23:59"}))
 

@@ -15,8 +15,8 @@ Sunday can be in two readings, and then the later picture counts.
 read and has nothing in it, one that could not be read, with the reason, and one that nobody has
 read. The last try that failed is kept beside what was read before, which it leaves as it is.
 
-**A time is held against the place of its block** (`_placed`). Many calendars write no time into a
-meeting, and then its height on the grid alone tells it.
+**A day and a time are held against the place of the block** (`_placed`). Many calendars write no
+time into a meeting, and then its height on the grid alone tells it.
 
 **What the picture did not show is said, and not guessed.** A week view shows some hours of a day,
 and nothing on it hints at a meeting at another hour, so each day says which hours of it were seen.
@@ -41,11 +41,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Iterable
+from operator import itemgetter
+from typing import Any, Callable, Iterable
 
 from jobos.server import clock, scrub
 from jobos.server.refused import Refused
@@ -69,14 +71,14 @@ COMING_DAYS = 7
 OPEN_SECONDS = HOUR
 """For how long a meeting whose end is not known counts as one that goes on."""
 
-ABOVE, BELOW = 4, 8
+ABOVE, BELOW = 1.3, 4
 """How many minutes above its time on the grid a meeting can lie on a picture, and how many below
-it. A calendar draws a block on its line or some minutes below it, and a model sees where that is to
-within about two. So a time that is ten minutes off does not pass."""
+it. A calendar draws a block on its line or up to three minutes below it, and a model sees where
+that is to within about one. So a time that is five minutes off does not pass."""
 
-LIFTED = 1.3
-"""How many minutes above a mark of five minutes a block can be seen and still begins at that mark.
-It is drawn at the mark or below it, so most of the room is on the other side."""
+INSET = 0.1
+"""How far to the left of its column a block can lie, as a part of the width of the column. Of
+several beside each other the others lie further to the right within it."""
 
 FARTHEST = 1_000_000
 """The largest number that is a place on a picture, in whichever unit."""
@@ -202,10 +204,11 @@ class Weeks:
         - `meetings`: each with a `title`, a `day` and a `begin`, and with an `end` where the
           picture shows it. `end_day` is the day of the end where that is another one. An entry for
           whole days has `all_day` in the place of the times, and `end_day` for the last of several;
-        - `lines`: two lines of the grid, each with its `hour` and its `y`, and with them the `top`
-          of each meeting that has a time: where its block begins, in the unit of `y`. They are
-          held against the times and not kept (`_placed`). A list from 00:00 to 24:00 has no grid,
-          and needs neither;
+        - `lines`: two lines of the grid, each with its `hour` and its `y`, and `columns`: those at
+          which two days begin, each with its `day` and its `x`. With them each meeting that has a
+          time has its `top` and its `left`: where its block begins, in the units of `y` and `x`.
+          They are held against the times and the days and not kept (`_placed`). A list from 00:00
+          to 24:00 has no grid, and needs none of them;
         - `left_out`: what the picture shows and nobody could read, each a sentence, or `what` with
           the `day` on which it stands. It can be missing;
         - `zone`: the clock of these times, only where the picture names one.
@@ -228,7 +231,7 @@ class Weeks:
         entries = [_Entry(number, one, clean, days, (begins, ends))
                    for number, one in enumerate(_listed(said.get("meetings"), "meetings"), 1)]
         if said.get("lines") is not None or (begins, ends) != (0, DAY // 60):
-            _placed(said.get("lines"), [one for one in entries if not one.all_day])
+            _placed(said, [one for one in entries if not one.all_day], begins)
         for entry in entries:
             if entry.all_day:
                 all_day.append(entry.whole())
@@ -621,7 +624,7 @@ class _Entry:
             if given.get("begin") is not None or given.get("end") is not None:
                 raise _bad(f"{name} is said to last all day, and has a time")
             return
-        self.top = given.get("top")
+        self.top, self.left = given.get("top"), given.get("left")
         self.begin = _minutes(given.get("begin"), f"{name}: begin")
         if not hours[0] <= self.begin < hours[1]:
             raise _bad(f"{name} begins at {_shown(self.begin)}, and the picture shows the hours "
@@ -647,35 +650,56 @@ class _Entry:
         return found[0] if len(found) == 1 else None
 
 
-def _placed(lines: Any, entries: list[_Entry]) -> None:
-    """Refuse a reading in which a meeting does not lie where its time is on the grid.
+def _placed(said: dict, entries: list[_Entry], begins: int) -> None:
+    """Refuse a reading in which a meeting does not lie where its day and its time are on the grid.
+    `begins` is the first time of a day that the picture shows.
 
-    A model that sees very well where a block lies can still take its time for a rounder one, or
-    count on from the block above it. So it says both, each for itself."""
+    A model that sees very well where a block lies can still take its time for a rounder one, count
+    on from the block above it, or be off by a column. So it says both, each for itself."""
     if not entries:
         return
-    given = [(_minutes(one.get("hour"), "hour in lines", True), _place(one.get("y")))
-             for one in (lines if isinstance(lines, list) else []) if isinstance(one, dict)]
-    (first, above), (last, below) = sorted(given) if len(given) == 2 else ((0, None), (0, None))
-    if above is None or below is None or first == last or above >= below:
-        raise _bad("lines has two lines of the grid at two hours, each with its hour and its y. "
-                   "The later one lies further down and has the larger y")
+    minute = _scale(said.get("lines"), "lines", "hour", "y", "further down",
+                    lambda hour: _minutes(hour, "hour in lines", True))
+    column = _scale(said.get("columns"), "columns", "day", "x", "further to the right",
+                    lambda day: _day(day, "day in columns").toordinal())
     away = []
     for one in entries:
-        top = _place(one.top)
-        if top is None:
-            raise _bad(f"\"{one.title}\": top is a number. It says where the block begins, in the "
-                       "unit of y in lines")
-        lies = min(max(first + (top - above) * (last - first) / (below - above), 0), DAY // 60)
-        if not -ABOVE <= lies - one.begin <= BELOW:
+        top, left = _place(one.top), _place(one.left)
+        if top is None or left is None:
+            raise _bad(f"\"{one.title}\": top and left are numbers. They say where the block "
+                       "begins, in the units of y in lines and of x in columns")
+        lies = min(max(minute(top), 0), DAY // 60)
+        in_time = -ABOVE <= lies - one.begin <= BELOW
+        day = date.fromordinal(math.floor(min(max(column(left) + INSET, 1),
+                                              date.max.toordinal())))
+        if not in_time or day != one.day:
             # A model rounds what stands here to the nearest five minutes, so they are named.
-            fits = int((lies + LIFTED) // 5) * 5
-            away.append(f"\"{one.title}\" on {one.day} is said to begin at {_shown(one.begin)}, "
-                        f"and its block lies at {_shown(fits)}")
+            fits = one.begin if in_time else int((lies + ABOVE) // 5) * 5
+            height = f" at {_shown(fits)}"
+            if one.begin == begins < fits:
+                # A grid that is scrolled can cut it off there, and then nobody sees its begin.
+                height = ", but lower: leave it out if the upper edge of the grid cuts it off"
+            away.append(f"\"{one.title}\" is said to begin on {one.day} at {_shown(one.begin)}, "
+                        f"and its block lies on {day}{height}")
     if away:
         more = f"; and {len(away) - NAMED} more" if len(away) > NAMED else ""
-        raise _bad(f"{'; '.join(away[:NAMED])}{more}. Look at each block and at its time again. "
-                   "Leave out what you cannot settle, and say so in left_out")
+        raise _bad(f"{'; '.join(away[:NAMED])}{more}. Look at each block again: in which column it "
+                   "lies, and at which height. Leave out what you cannot settle, and say so in "
+                   "left_out")
+
+
+def _scale(given: Any, name: str, what: str, at: str, larger: str,
+           read: Callable[[Any], int]) -> Callable[[float], float]:
+    """What gives for a place on the picture the minute or the day that lies there, by two lines of
+    the grid of which both are known."""
+    two = [(read(one.get(what)), _place(one.get(at)))
+           for one in (given if isinstance(given, list) else []) if isinstance(one, dict)]
+    (first, begins), (last, ends) = sorted(two, key=itemgetter(0)) if len(two) == 2 else \
+        ((0, None), (0, None))
+    if begins is None or ends is None or first == last or begins >= ends:
+        raise _bad(f"{name} has two lines of the grid, each with its {what} and its {at}. The "
+                   f"later one lies {larger} and has the larger {at}")
+    return lambda place: first + (place - begins) * (last - first) / (ends - begins)
 
 
 def _once(meetings: list[dict], all_day: list[dict], by: clock.Clock) -> None:
