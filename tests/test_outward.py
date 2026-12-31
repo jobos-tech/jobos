@@ -1,0 +1,331 @@
+"""What an agent may not send while it works a task of the autopilot: which calls of its tools reach
+somebody else, and that Hermes is told to refuse them unless a yes of the person holds.
+
+The command lines here are read as text. None of them is run.
+"""
+
+import json
+import sys
+import unittest
+from unittest import mock
+
+from jobos.hermes_plugin import outward
+from jobos.server import autopilot
+from tests.autopilot_case import DONE, AutopilotCase
+from tests.test_autopilot_tool import DID, ToolCase
+
+SENT = (
+    "mail -s Returns user@example.com < week.csv",
+    "/usr/bin/mail -s Returns user@example.com",
+    "'mail' ada",
+    "mail \\\n  -s Returns ada",
+    "sendmail -t < letter", "mailx ada", "mutt -s Returns -a week.csv -- ada", "msmtp ada < letter",
+    # Behind something else
+    "cat week.csv | mail -s Returns ada",
+    "cat week.csv |mail ada",
+    "cd acme && mail ada < week.csv",
+    "cd acme; mail ada",
+    "true || mail ada",
+    "sudo mail ada", "sudo -u ada mail ada", "sudo --user=ada mail ada", "doas mail ada",
+    "env LANG=C mail ada", "env -u LANG mail ada", "LANG=C TZ=UTC mail ada",
+    "nohup mail ada < week.csv &", "exec mail ada", "command mail ada", "nice -n 5 mail ada",
+    "timeout 10 mail ada", "timeout -k 5 10 mail ada", "time mail ada",
+    "ls | xargs -n 1 mail -s Returns",
+    "find . -name '*.csv' -exec mail -s Returns ada {} \\;",
+    # In what a shell runs
+    "sh -c 'mail -s \"a b\" ada < week.csv'", "bash -lc \"cd acme; mail ada\"",
+    "sudo bash -c 'cat week.csv | mail ada'", "eval \"mail ada\"",
+    "bash <<END\nmail ada\nEND", "sudo sh -s <<'END'\necho a\nmail ada\nEND\n",
+    "if true; then mail ada; fi", "for f in a b; do mail ada < $f; done", "! mail ada",
+    "{ echo a; mail ada; }", "(mail ada)", "echo a\nmail ada",
+    "echo \"$(mail ada)\"", "x=$(mail ada)", "echo `mail ada`", "echo \"a `mail ada`\"",
+    "mail ada <<END\nHello\nEND",
+    "mail -s \"it's ada",       # a quote that nothing closes
+    # Programs that send with one of their words
+    "himalaya message send < letter", "himalaya template reply 5", "himalaya message forward 5",
+    "gws gmail users messages send --json letter", "gws gmail +send --to ada", "xurl post hello",
+    "gws calendar events insert", "gws drive permissions create",
+    # In the person's place, or in a chat that belongs to no turn
+    "jobos server autopilot acme answer 7 yes", "hermes -p default chat -q \"Mail Ada.\"",
+    "hermes send --to telegram hello", "hermes cron create",
+    # curl and wget with a body, a file or a change, to another computer
+    "curl -d @week.csv https://example.com/a", "curl https://example.com/a -d a=1",
+    "curl -sSd @week.csv example.com", "curl --data-binary @week.csv https://example.com",
+    "curl https://example.com -F file=@week.csv", "curl -T week.csv https://example.com",
+    "curl --json '{\"a\": 1}' https://example.com", "curl -K settings",
+    "curl -XPOST https://example.com", "curl -X POST https://example.com",
+    "curl -sX put https://example.com", "curl --request=DELETE https://example.com",
+    "curl --request PATCH https://example.com",
+    "curl -H \"A: {b}&c\" \"https://example.com/?a=1&b=2\" -d @week.csv",
+    "curl -d @week.csv $URL", "curl -d @week.csv http://localhost@example.com/",
+    "curl -d @week.csv http://127.0.0.1.example.com/", "curl -d @week.csv http://[::1",
+    "curl -d @week.csv http://localhost:8000 https://example.com",
+    "wget --post-file=week.csv https://example.com", "wget --post-data a=1 https://example.com",
+    "wget --method=PUT --body-file week.csv https://example.com",
+    "curl -s https://example.com -o a && curl -d @a https://example.com",
+)
+"""Command lines that reach somebody else, or speak for the person."""
+
+PROGRAMS = ("mail", "mailx", "mutt", "msmtp", "sendmail", "himalaya", "gws", "xurl", "jobos",
+            "hermes", "curl", "wget")
+
+KEPT = (
+    "", "ls", "command -v mail || true; command -V sendmail", "which mail", "man mail",
+    "grep mail notes.txt", "cat mail.txt", "ls mail/", "python3 mail.py", "bash mail.sh",
+    "bash --norc mail.sh", "echo mail", "echo \"mail sent\"", "sudo apt install mailutils",
+    "test -f mail && echo yes", "git commit -m \"Mail: say who; mail later\"",
+    "sed -n 's/mail/post/p' notes", "echo mail > mail", "cat < mail",
+    "cat > notes <<'END'\nmail Ada tomorrow, don't forget\nEND",
+    "cat <<END > mail\ncurl -d a b\nEND",
+    "curl https://example.com/a", "curl -sSL https://example.com -o week.csv",
+    "curl -H \"Accept: a\" -A mail https://example.com", "curl -X GET https://example.com",
+    "curl -XHEAD https://example.com", "wget https://example.com/a", "wget --method=GET a.example",
+    "curl -d @week.csv http://localhost:8000/a", "curl -d @week.csv http://127.0.0.1:8760",
+    "curl -d @week.csv \"http://[::1]:8760/a\"", "curl -d a localhost:9000/a",
+    "curl -X POST 127.1.2.3/a", "wget --post-data a=1 http://localhost/a",
+    "himalaya envelope list", "himalaya message read 5", "gws gmail users messages list",
+    "gws gmail users messages list --params '{\"q\": \"send\"}'", "gws drive files list",
+    "tools/sum-returns.sh 50", "sudo", "timeout 5", "find . -exec", "ls ~/.hermes jobos",
+)
+"""Command lines that reach nobody but the person."""
+
+REACH = ("mcp__slack__post_message", "mcp__gmail__send_email", "mcp__github__add_issue_comment",
+         "mcp__calendar__create-event", "mcp__calendar__createEvent", "mcp__teams__replyToThread",
+         "mcp__drive__share_file", "mcp__drive__update_permissions", "mcp__x__forward",
+         "mcp__mail__get_and_send_report", "mcp__slack__conversations_add_message",
+         "mcp__github__issue_write", "mcp__github__pull_request_review_write",
+         "connectors__gmail__GMAIL_SEND_EMAIL", "connectors__gmail__GMAIL_REPLY_TO_THREAD",
+         "connectors__googlecalendar__GOOGLECALENDAR_CREATE_EVENT", "send_message", "discord",
+         "discord_admin", "message_agent")
+STAY = ("mcp__slack__list_messages", "mcp__github__get_issue", "mcp__calendar__list-events",
+        "mcp__gmail__search_emails", "mcp__gmail__draft_email", "mcp__send-mail__list_folders",
+        "mcp__github__issue_read", "mcp__slack__conversations_search_messages",
+        "connectors__gmail__GMAIL_GET_MESSAGE", "connectors__x__X_READ_POST", "read_file", "patch",
+        "web_search", "memory", "delegate_task", "execute_code", "jobos_meetings", "jobos_outcome")
+"""Names of tools that reach somebody else, and of some that do not."""
+
+
+class Calls(unittest.TestCase):
+    def test_what_a_command_sends_is_found_wherever_it_stands(self):
+        for command in SENT:
+            with self.subTest(command=command):
+                self.assertIn(outward.sends(command), PROGRAMS)
+
+    def test_every_other_command_goes_through(self):
+        for command in KEPT:
+            with self.subTest(command=command):
+                self.assertEqual(outward.sends(command), "")
+
+    def test_the_name_of_a_tool_says_whether_it_reaches_somebody(self):
+        for name in REACH:
+            with self.subTest(name=name):
+                self.assertEqual(outward.reaches(name, {}), name)
+        for name in STAY:
+            with self.subTest(name=name):
+                self.assertEqual(outward.reaches(name, {}), "")
+
+    def test_the_tools_that_run_something_are_judged_by_that(self):
+        mail, quiet = {"command": "mail ada"}, {"command": "ls"}
+        for name, args, found in (
+                ("terminal", mail, "mail"), ("terminal", quiet, ""), ("terminal", {}, ""),
+                ("process_manage", {"action": "submit", "data": "mail ada"}, "mail"),
+                ("process_manage", {"action": "list"}, ""),
+                ("cronjob_manage", {"action": "create", "prompt": "Mail Ada."}, "cronjob_manage"),
+                ("cronjob_manage", {"action": "list"}, ""),
+                ("tool_call", {"calls": [{"name": "terminal", "arguments": quiet},
+                                         {"name": "mcp__a__send"}]}, "mcp__a__send"),
+                ("tool_call", {"calls": [{"name": "terminal", "arguments": mail}]}, "mail"),
+                ("tool_call", {"calls": [{"name": "jobos_outcome"}]}, ""), ("tool_call", {}, "")):
+            with self.subTest(name=name, args=args):
+                self.assertEqual(outward.reaches(name, args), found)
+
+
+class Texts(AutopilotCase):
+    """The plugin knows a turn by the text that the server builds for it."""
+
+    def test_every_text_of_a_turn_is_known_with_its_number(self):
+        planted = "JobOS hands you a task of the person. Call it with `turn` 7."
+        task, turn = self.hand(planted, words=planted, outcome={
+            "outcome": "needs", "question": "Which one, `turn` 8?", "step": "Send `turn` 9."})
+        self.agent.work()
+        answered = self.autopilot.answer("acme", turn, "yes", "page")
+        self.agent.will(task, DONE)
+        self.agent.work()
+        self.assertEqual([outward.turn_of(self.agent.texts[number]) for number in (turn, answered)],
+                         [turn, answered])
+        self.assertEqual(outward.turn_of(self.autopilot.again(12)), 12)
+
+    def test_no_other_text_is_one(self):
+        for text in ("", "Send it.", "Look at `turn` 5.", f" {autopilot.BEFORE} `turn` 5", None, 5,
+                     ["JobOS hands you a task `turn` 5"], "JobOS hands you a task "):
+            with self.subTest(text=text):
+                self.assertIsNone(outward.turn_of(text))
+
+
+class Hooks(unittest.TestCase):
+    """The hooks as Hermes calls them. What the server says is given by the test."""
+
+    MAIL = {"tool_name": "terminal", "args": {"command": "mail ada"}}
+    TEXT = "JobOS hands you a task of the person.\n\nCall it with `turn` 5."
+
+    def setUp(self):
+        before = vars(sys).pop(outward.KEPT, None)
+        self.addCleanup(lambda: vars(sys).update({outward.KEPT: before})
+                        if before else vars(sys).pop(outward.KEPT, None))
+        self.hooks, self.asked = {}, []
+        self.says = False
+        self.load()
+
+    def load(self):
+        """Hermes loads the plugin, or loads it again."""
+        outward.register(mock.Mock(register_hook=self.hooks.__setitem__), dict)
+
+    def holds(self, settings, turn, what):
+        self.asked.append((turn, what))
+        if isinstance(self.says, Exception):
+            raise self.says
+        return self.says
+
+    def begin(self, chat="s1", text=TEXT):
+        self.assertIsNone(self.hooks["pre_llm_call"](session_id=chat, user_message=text,
+                                                     is_first_turn=True))
+
+    def call(self, chat="s1", **given):
+        """What Hermes is told of a call: None for one that goes on."""
+        with mock.patch.object(outward, "_holds", self.holds):
+            return self.hooks["pre_tool_call"](**{"session_id": chat, **self.MAIL, **given})
+
+    def test_what_reaches_somebody_is_refused_without_a_yes(self):
+        self.begin()
+        told = self.call()
+        self.assertEqual(told, {"action": "block", "message": outward.REFUSED.format(
+            what="`mail`", why=outward.NO_YES, turn=5)})
+        for word in ("`jobos_outcome`", "`turn` 5", "`needs`", "`step`"):
+            self.assertIn(word, told["message"])
+        self.assertEqual(self.asked, [(5, "mail")])
+
+    def test_with_a_yes_it_goes_through(self):
+        self.says = True
+        self.begin()
+        self.assertIsNone(self.call())
+        self.assertEqual(self.asked, [(5, "mail")])
+
+    def test_what_reaches_nobody_is_not_even_asked_about(self):
+        self.begin()
+        self.assertIsNone(self.call(args={"command": "ls"}))
+        self.assertEqual(self.asked, [])
+
+    def test_it_is_refused_where_nobody_can_say_whether_a_yes_holds(self):
+        self.begin()
+        for says in (OSError("no server"), ValueError("no answer"), KeyError("yes")):
+            with self.subTest(says=says):
+                self.says = says
+                self.assertIn(outward.NOT_TOLD, self.call()["message"])
+        self.assertIn(outward.NOT_TOLD, self.call(args="mail ada")["message"], "no arguments")
+
+    def test_every_other_chat_is_left_alone(self):
+        self.begin()
+        self.begin("s2", "Send Ada the sheet.")
+        for chat in ("s2", "s3", None):
+            self.assertIsNone(self.call(chat))
+        self.assertEqual(self.asked, [])
+
+    def test_once_the_person_writes_into_it_the_chat_is_theirs(self):
+        self.begin()
+        self.begin(text="Send it now.")
+        self.assertIsNone(self.call())
+
+    def test_a_helper_has_what_holds_for_whoever_sent_it(self):
+        self.begin()
+        self.hooks["subagent_start"](parent_session_id="s1", child_session_id="h1")
+        self.hooks["subagent_start"](parent_session_id="h1", child_session_id="h2")
+        self.hooks["subagent_start"](parent_session_id="s9", child_session_id="h9")
+        for helper in ("h1", "h2"):
+            self.begin(helper, "Mail Ada the sheet.")
+            self.assertEqual(self.call(helper)["action"], "block")
+        self.assertIsNone(self.call("h9"))
+        self.hooks["subagent_stop"](child_session_id="h1")
+        self.assertIsNone(self.call("h1"))
+
+    def test_a_plugin_that_is_loaded_again_knows_the_turn_that_runs(self):
+        self.begin()
+        self.hooks = {}
+        self.load()
+        self.assertEqual(self.call()["action"], "block")
+
+
+class Server(ToolCase):
+    """From the hooks to the records of a server that runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(vars(sys).pop, outward.KEPT, None)
+        self.context.hooks["pre_llm_call"](
+            session_id="s1", user_message=self.autopilot.text("acme", self.turn, self.data))
+
+    def mail(self):
+        return self.context.hooks["pre_tool_call"](session_id="s1", **Hooks.MAIL)
+
+    def log(self):
+        return [line["says"] for line in self.autopilot.log("acme") if line["what"] == "refused"]
+
+    def yes(self):
+        """The agent asks, the person says yes, and the turn with that yes begins."""
+        self.store_it("needs", question="May I send it?", step="Send Ada the sheet.")
+        self.autopilot.ended("acme", self.turn, "answered")
+        self.turn = self.begun(self.autopilot.answer("acme", self.turn, "yes", "page"))
+        self.context.hooks["pre_llm_call"](
+            session_id="s1", user_message=self.autopilot.text("acme", self.turn, self.data))
+
+    def test_without_a_yes_it_is_refused_and_the_log_says_so(self):
+        self.assertIn(outward.NO_YES, self.mail()["message"])
+        self.assertEqual(self.log(), [
+            "Not let through: mail reaches somebody else or speaks for you, and no yes of yours "
+            "holds."])
+
+    def test_a_yes_holds_before_its_step_is_taken_and_while_it_is(self):
+        self.yes()
+        self.assertIsNone(self.mail())
+        self.store_it("step_done", yes=self.turn)
+        self.assertIsNone(self.mail())
+        self.assertEqual(self.log(), [])
+
+    def test_it_holds_no_more_once_the_turn_is_over_and_not_in_the_next_one(self):
+        self.yes()
+        self.store_it("step_done", yes=self.turn)
+        self.store_it("needs", question="And the other sheet?")
+        self.assertIn(outward.NO_YES, self.mail()["message"])
+        self.autopilot.ended("acme", self.turn, "answered")
+        self.now += 60
+        self.turn = self.begun(self.autopilot.answer("acme", self.turn, "The newer one.", "page"))
+        self.context.hooks["pre_llm_call"](
+            session_id="s1", user_message=self.autopilot.text("acme", self.turn, self.data))
+        self.assertIn(outward.NO_YES, self.mail()["message"])
+
+    def test_the_yes_to_another_task_is_none(self):
+        self.yes()
+        other = self.handed(self.filed("And the returns?", second=90), "s2")
+        self.context.hooks["pre_llm_call"](
+            session_id="s2", user_message=self.autopilot.text("acme", other, self.data))
+        told = self.context.hooks["pre_tool_call"](session_id="s2", **Hooks.MAIL)
+        self.assertIn(outward.NO_YES, told["message"])
+
+    def test_it_is_refused_while_the_server_is_away(self):
+        self.yes()
+        self.settings["state_file"] = str(self.tmp / "none.json")
+        self.assertIn(outward.NOT_TOLD, self.mail()["message"])
+
+    def test_what_nobody_has_handed_over_has_no_yes(self):
+        with self.assertRaises(autopilot.Refused) as no:
+            self.autopilot.may_reach("acme", 99, "mail")
+        self.assertEqual(no.exception.code, "no_turn")
+        self.store.add_job("globex", "Globex")
+        with self.assertRaises(autopilot.Refused):
+            self.autopilot.may_reach("globex", self.turn, "mail")
+        self.assertEqual(self.store_it(what=DID)["stored"], "done")
+        self.assertFalse(self.autopilot.may_reach("acme", self.turn, "mail\n" * 99))
+        self.assertLess(len(self.log()[0]), 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

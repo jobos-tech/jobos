@@ -3,7 +3,8 @@ its notes and its statements, the section of the system prompt that tells the ag
 it works for, the daily pass in which the agent makes the records of the job's meetings and
 days, the threads that have it write the record of a meeting soon after its end and the reply to a
 colleague soon after the question, the tool that stores what came of a task which the person has
-handed to the agent, and the count of what the agent asks of a model.
+handed to the agent, what the agent may not send while it works one, and the count of what the agent
+asks of a model.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -19,8 +20,8 @@ from __future__ import annotations
 import json
 import logging
 
-from . import (evening, following, memory, outcomes, readers, replies, schemas, section, statements,
-               tasks, tools, usage, weeks, words, work)
+from . import (evening, following, memory, outcomes, outward, readers, replies, schemas, section,
+               statements, tasks, tools, usage, weeks, words, work)
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +55,8 @@ AGENT = "Hermes"
 
 def register(ctx) -> None:
     """Register the tools, the section of the system prompt, the daily pass, the records of
-    meetings and the replies that come by themselves, and the hooks that count the agent's requests
-    to a model.
+    meetings and the replies that come by themselves, the hooks that keep an agent from sending
+    something for a task without the person's yes, and those that count its requests to a model.
     Hermes calls this when it loads the plugin, and goes on without a plugin that is not back in
     time. So nothing here waits for Hermes: what has to ask it something does so later (see
     `evening` and `following`)."""
@@ -145,7 +146,13 @@ def register(ctx) -> None:
     following.arrange(ctx, settings)
     following.arrange(ctx, settings, replies.Replies)
 
-    # Last, and guarded by itself: a Hermes that takes no hook has all of the above.
+    # Last, and each guarded by itself: a Hermes that takes no hook has all of the above.
+    try:
+        outward.register(ctx, settings)
+    except Exception as error:
+        log.warning("JobOS cannot refuse what this agent sends for a task without your yes: Hermes "
+                    "did not take the hooks of the plugin (%s). The text of each task still says "
+                    "it.", type(error).__name__)
     try:
         usage.register(ctx, settings)
     except Exception as error:

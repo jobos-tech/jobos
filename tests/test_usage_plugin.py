@@ -29,7 +29,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, hermes_plugin
-from jobos.hermes_plugin import evening, replies, usage
+from jobos.hermes_plugin import evening, outward, replies, usage
 from tests.test_hermes_plugin_evening import SKILLS, Context, load, settled
 
 LOG = "jobos.hermes_plugin.usage"
@@ -1353,6 +1353,8 @@ class Registering(Disk):
         def register_hook(self, name, callback):
             if self.before is None:     # what was registered before the first hook
                 self.before = (len(self.tools), list(self.sections), list(self.skills))
+            if callback.__module__ == outward.__name__:     # which has tests of its own
+                return
             if name in self.refused:
                 raise ValueError(REFUSED)
             self.hooks[name] = callback
@@ -1418,7 +1420,7 @@ class Registering(Disk):
                 self.assertEqual(usage.kept().helpers, {})
         self.assertEqual(sorted(usage.HOOKS), sorted(HOOKS))
 
-    def test_a_hermes_without_hooks_has_the_tools_and_the_daily_pass_and_one_warning(self):
+    def test_a_hermes_without_hooks_has_the_tools_and_the_daily_pass_and_two_warnings(self):
         class Without(self.Taking):
             register_hook = property(lambda self: getattr(self, "there is no such thing"))
 
@@ -1426,7 +1428,11 @@ class Registering(Disk):
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
             load(context)
         self.assertTheRest(context)
-        [record] = logged.records
+        [refuses, record] = logged.records
+        self.assertEqual(refuses.getMessage(),
+                         "JobOS cannot refuse what this agent sends for a task without your yes: "
+                         "Hermes did not take the hooks of the plugin (AttributeError). The text "
+                         "of each task still says it.")
         self.assertEqual(record.getMessage(),
                          CANNOT + ": Hermes did not take the hooks of the plugin "
                          "(AttributeError). Its tools work all the same.")

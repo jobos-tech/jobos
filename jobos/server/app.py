@@ -163,6 +163,7 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/autopilot/answer
                                               answer what it asked in a turn
     POST /v1/owner/jobs/<job>/autopilot/stop  take the task of a turn from it
+    POST /v1/owner/jobs/<job>/autopilot/reach whether a yes holds for what reaches somebody
     POST /v1/owner/jobs/<job>/autopilot/outcome
                                               store what came of a task that was handed to the
                                               job's agent (`jobos.server.autopilot`)

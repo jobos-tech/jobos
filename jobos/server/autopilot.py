@@ -158,6 +158,7 @@ LOG = {
     "answered": "Answered: {why}.",
     "yes": "Has your yes: {why}.",
     "step": "Takes a step: {why}.",
+    "refused": "Not let through: {why}.",
     "stopped": "Stopped: {why}.",
     "late": "Over its time: {why}.",
     "failed": "Could not be asked: {why}.",
@@ -868,6 +869,23 @@ class Autopilot:
                      f"turn {number}", turn=row["id"], db=db)
             db.execute("UPDATE autopilot_turns SET used_at = ? WHERE id = ?", (now, number))
         return {"stored": "step_done", "turn": row["id"]}
+
+    def may_reach(self, job: str, turn: int | str, what: str) -> bool:
+        """Whether a yes of the person holds in a turn, for the plugin in the agent, which is about
+        to let the tool or the program `what` reach somebody else. One holds that no step has used,
+        and one that was used in this turn, for the step that is being taken. Nobody compares the
+        step with what is sent. What is refused leaves a line in the log."""
+        row, now = self._turn(job, turn), self.store.clock()
+        with self.store.transaction() as db:
+            holds = row["state"] in ("running", "unknown") and (
+                bool(self._yeses(db, row["task"])) or db.execute(
+                    "SELECT 1 FROM autopilot_turns WHERE task = ? AND used_at >= ?",
+                    (row["task"], row["began"])).fetchone() is not None)
+            if not holds:
+                self.say(job, now, "refused", row["task"], f"{_one_line(what)[:100]} reaches "
+                         "somebody else or speaks for you, and no yes of yours holds",
+                         turn=row["id"], db=db)
+        return holds
 
     @staticmethod
     def _under_way(row, chat: str = "") -> None:

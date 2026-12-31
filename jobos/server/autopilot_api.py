@@ -6,6 +6,9 @@ records and every rule of them.
                                                  adds as `words`
     POST /v1/owner/jobs/<job>/autopilot/answer   answer the question of a `turn` with `words`
     POST /v1/owner/jobs/<job>/autopilot/stop     take the task of a `turn` from the agent
+    POST /v1/owner/jobs/<job>/autopilot/reach    whether a yes of the person holds in a `turn`, for
+                                                 the plugin that is about to let `what` reach
+                                                 somebody else -> `yes`
     POST /v1/owner/jobs/<job>/autopilot/outcome  store what came of a turn, as the agent says it
                                                  with its tool: the number of the `turn`, the
                                                  `chat` from which it comes, and what
@@ -23,9 +26,10 @@ import re
 from jobos.server.refused import Refused
 from jobos.server.tasks_api import _body
 
-_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/autopilot(?:/(work|answer|stop|outcome))?")
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/autopilot(?:/(work|answer|stop|reach|outcome))?")
 
-_KEYS = {"work": ("task", "words"), "answer": ("turn", "words"), "stop": ("turn",)}
+_KEYS = {"work": ("task", "words"), "answer": ("turn", "words"), "stop": ("turn",),
+         "reach": ("turn", "what")}
 """What the body of each change may have."""
 
 
@@ -47,6 +51,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             raise Refused(400, "bad_request", "`chat` is the identifier of a chat.")
         return 200, pilot.outcome(job, turn, body, handler.service.archive.root, chat)
     body = _body(handler, _KEYS[what])
+    if what == "reach":
+        return 200, {"yes": pilot.may_reach(job, body.get("turn"), str(body.get("what") or ""))}
     if what == "work":
         if type(body.get("task")) is not int:
             raise Refused(400, "bad_request", "`task` is the number of a task.")

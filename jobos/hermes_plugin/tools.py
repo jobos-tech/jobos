@@ -430,10 +430,10 @@ class Server:
         return self._ask("GET", path + ("?" + asked if given else ""), seconds=seconds,
                          handed_on=handed_on)
 
-    def post(self, path: str, said: dict) -> bytes:
+    def post(self, path: str, said: dict, seconds: float = TIMEOUT) -> bytes:
         """The body of the server's answer to `said`, which is sent as JSON. A server
         answers 201 for what it made and 200 for what it changed."""
-        return self._ask("POST", path, json.dumps(said).encode("utf-8"))
+        return self._ask("POST", path, json.dumps(said).encode("utf-8"), seconds=seconds)
 
     def _ask(self, method: str, target: str, body: bytes | None = None,
              seconds: float = TIMEOUT, handed_on: bool = True) -> bytes:
@@ -482,8 +482,8 @@ class Server:
         return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", seconds, handed_on,
                         **query)
 
-    def to_job(self, what: str, said: dict) -> bytes:
-        return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said)
+    def to_job(self, what: str, said: dict, seconds: float = TIMEOUT) -> bytes:
+        return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said, seconds)
 
     def _no_job(self, **more) -> Failed:
         """What every tool says of a job the server does not have, with where the person sets
