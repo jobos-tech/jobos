@@ -164,8 +164,8 @@ class Waking:
                     and fault != (rests or {}).get("why", ""):
                 self._pilot.rest(job, fault or None)
         taking.take()
-        while any(map(self._start, self._pilot.jobs())):
-            pass        # the jobs take turns, by how long they have waited
+        while any(map(self._start, taking.order())):
+            pass        # one after the other, whatever job it is of
 
     # A turn
 

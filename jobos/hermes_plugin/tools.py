@@ -182,6 +182,7 @@ class Server:
     def __init__(self, settings: dict):
         self.job = self._job(settings)
         self.mcp = bool(settings.get("mcp"))
+        self.daily = settings.get("writer") == "pass"       # whether the daily pass is asking
         self.agent = str(settings.get("agent") or "")[:NAME_CHARACTERS]
         state_file = str(settings.get("state_file") or "").strip()
         if state_file:
@@ -1194,8 +1195,11 @@ def meetings(server: Server, clock: Clock, args: dict) -> dict:
     first, last, start, end = _days(args, clock)
     names = {client.get("id"): client.get("name") for client in server.clients()}
     found = json.loads(server.about_job("meetings", start=start, end=end, open=1))
-    # Whether the daily pass reads meetings for statements, which an older server does not say.
+    # Whether the daily pass reads meetings for statements, which an older server does not say, and
+    # for the pass alone whether it then says of a promise if an agent could do it.
     reading = {"reading": found["reading"]} if "reading" in found else {}
+    if server.daily and found.get("rates") is True:
+        reading["rates"] = True
     listed = [_meeting(meeting, names, clock) for meeting in found["meetings"]]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
             **reading, "meetings": listed}

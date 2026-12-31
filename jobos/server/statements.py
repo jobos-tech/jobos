@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 from jobos import ring
-from jobos.server import changes, promises
+from jobos.server import changes, promises, taking
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError, compared, is_day
 from jobos.server.refused import Refused
@@ -652,12 +652,15 @@ def _said(given: dict) -> dict:
     return said
 
 
-def _checked(given: Any, source: str) -> dict:
+def _checked(given: Any, source: str, rates: bool = False) -> dict:
     """A statement of a request from this kind of source, held to every rule that needs no look at
-    the source."""
+    the source. With `rates` it may also have what `taking.SAID` names, for which nothing is
+    refused, and has that as `rated`."""
     if not isinstance(given, dict):
         raise _bad("a statement is an object with kind and text")
-    given = _taken(given, "a statement", _STATEMENT)
+    rated = {key: given[key] for key in taking.SAID if key in given} if rates else {}
+    given = _taken({key: value for key, value in given.items() if key not in rated},
+                   "a statement", _STATEMENT) | {"rated": rated}
     for key in ("kind", "text"):
         if key not in given:
             raise _bad(f"a statement needs {key}")
@@ -850,8 +853,9 @@ class Statements:
         `body` has the `writer`, one of `WRITERS`; `meeting`, `document` or `day`; for the first two
         the `wording` that was read; the `statements`; and `whole` where the whole meeting was read
         for statements and these are all of them. Each has its `kind`, `text` and `quote`, and
-        `whose` where it names somebody. `at` and `side` say which place of a meeting is meant where
-        the same words were said more than once, and `day` from which day on a statement of a
+        `whose` where it names somebody. One of the daily pass can also have what the autopilot is
+        told of a promise (`taking.SAID`). `at` and `side` say which place of a meeting is meant
+        where the same words were said more than once, and `day` from which day on a statement of a
         document holds. With `person` it is the person who writes, which only a command can say: the
         body names no writer then, and what is written is accepted. `root` is the server's data
         directory, and `when` the clock of the job.
@@ -873,7 +877,7 @@ class Statements:
         drafts: list[dict | Refused] = []
         for given in asked.statements:
             try:
-                given = _checked(given, asked.source)
+                given = _checked(given, asked.source, rates=asked.writer == "pass")
                 drafts.append({**given, **source.find(given)})
             except Refused as refused:
                 drafts.append(refused)
@@ -898,7 +902,9 @@ class Statements:
 
     def _put(self, db: sqlite3.Connection, row: dict) -> dict:
         """Write a statement where it is not there already, and answer with the one that is. The
-        person accepts an unread one by writing it."""
+        person accepts an unread one by writing it. What was `rated` of a new one goes with the line
+        that it has on the list, if it is a promise of the person."""
+        rated = row.pop("rated")
         off = OFF_SECONDS if row["source"] == "meeting" else 0
         there = db.execute(_SAME, {**row, "off": off}).fetchone()
         if there is None:
@@ -907,6 +913,8 @@ class Statements:
                        f"VALUES ({', '.join('?' * len(_COLUMNS))})",
                        [row[column] for column in _COLUMNS])
             promises.follow(self._store.tasks, db, row["job"], row["id"], row["recorded"])
+            for line in promises.lines_of(db, row["job"], [row["id"]]) if rated else ():
+                self._store.taking.judged(db, row["job"], line, rated, row["recorded"])
         elif row["accepted"] and there["accepted"] is None and there["withdrawn"] is None:
             self._change(db, there, row["recorded"], "command", "accepted",
                          accepted=row["accepted"])

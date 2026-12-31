@@ -48,6 +48,8 @@ const CHANGED = {
   task_chat: "set what counts in the chat of the task {}",
   draft_wrong: "called the reply to the task {} wrong",
   task_handed: "handed the task {} to the agent",
+  task_ranked: "set the priority or the size of the task {}",
+  task_first: "put the task {} before the others for the agent",
   turn_answered: "answered the question of turn {}",
   turn_stopped: "took the task {} from the agent",
   task_moved: "moved the task {}",

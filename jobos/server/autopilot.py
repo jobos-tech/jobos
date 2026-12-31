@@ -164,6 +164,8 @@ LOG = {
     "series": "Repeats: {why}.",
     "left_over": "Left over: {why}.",
     "left": "Left to you: {why}.",
+    "set": "Set by you: {why}.",
+    "first": "Put first: {why}.",
     "given": "Given to a chat: {why}.",
     "held": "Held back: {why}.",
     "again": "Asked once more: {why}.",

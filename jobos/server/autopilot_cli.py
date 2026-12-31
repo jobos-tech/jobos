@@ -69,6 +69,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
             ("answer", "TURN", "your answer; the one word yes to a question about a step is your "
              "yes to that step", "answer the question of a turn", _answer),
             ("stop", "TURN", "", "take the task of a turn from your agent", _stop),
+            ("first", "TASK", "", "put a task before all others that wait", _before),
             ("open", "TASK", "", "open a task again that your agent has done", _open)):
         act = words.add_parser(word, help=about)
         act.add_argument("number", metavar=number)
@@ -78,6 +79,13 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         act.set_defaults(run=guarded(_refused(does)))
     workstreams_cli.add_words(words, guarded, _pilot)
     later_cli.add_words(words, guarded, _pilot)
+    ranks = words.add_parser(
+        "set", help="set how urgent and how large a task is, which gives it its place among those "
+                    "that wait. What a look says of it changes nothing then")
+    ranks.add_argument("number", metavar="TASK")
+    ranks.add_argument("--priority", choices=taking.URGENCIES)
+    ranks.add_argument("--size", choices=taking.SIZES)
+    ranks.set_defaults(run=guarded(_refused(_rank)))
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:
@@ -196,6 +204,21 @@ def _stop(args: argparse.Namespace) -> int:
     return 0
 
 
+def _before(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        turn = pilot.store.taking.first(args.job, args.number, "command")
+        task = pilot.last_task(args.job, turn)
+    _say(f"Task {task} goes before the others, as turn {turn}.")
+    return 0
+
+
+def _rank(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        holds = pilot.store.taking.rank(args.job, args.number, "command", args.priority, args.size)
+    _say(f"Set for task {args.number}: priority {holds['urgency']}, size {holds['size']}.")
+    return 0
+
+
 def _open(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         tasks = pilot.store.tasks
@@ -243,17 +266,21 @@ def _stands(args: argparse.Namespace) -> int:
         "--done` closes it."] * (False in asks)
     for heading, turns, does in (
             ("It needs you:", told["needs"], ways),
-            ("Your agent has:", told["working"],
+            ("Your agent has:", [turn for turn in told["working"] if turn["state"] != "waits"],
              [f"{command} stop TURN` takes a task from your agent."]),
+            ("What waits, in the order in which it begins:", told["waits"],
+             [f"{command} first TASK` puts one before the others, and {command} set TASK "
+              "--priority PRIORITY --size SIZE` says how urgent and how large it is."]),
             ("What came of the last ones:", told["came"],
              [f"{command} open TASK` opens a task again."])):
         if turns:
             _say()
             _say(heading)
-            for turn in turns:
-                _say(f"  Turn {turn['turn']}, task {turn['task']}{_of(turn)}: "
-                     f"{_first(turn['asks'])}")
-                say_turn(turn, by)
+            for place, turn in enumerate(turns, 1):
+                number = f"Turn {turn['turn']}, task" if turn["turn"] else "Task"
+                _say(f"  {f'{place}. ' if turns is told['waits'] else ''}{number} "
+                     f"{turn['task']}{_of(turn)}: {_first(turn['asks'])}")
+                (_say_place if turns is told["waits"] else say_turn)(turn, by)
             for line in does:
                 _say(f"  {line}")
     if told["needs"] or told["working"] or told["came"]:
@@ -265,6 +292,14 @@ def _of(turn: dict) -> str:
     """Who asked for the task of a turn, and where. A chat of two has the name of the other one."""
     who, where = _line(turn["from"]), _line(turn["where"])
     return f"{f' of {who}' if who else ''}{f' in {where}' if where not in ('', who) else ''}"
+
+
+def _say_place(one: dict, by: clock.Clock) -> None:
+    """Print since when a task waits and what gives it its place, under the line that names it."""
+    _say(f"    {_line(_timed(one['says'], one['at'], by))}")
+    _say(f"    Priority {one['urgency']}, size {one['size']}"
+         f"{', by ' + one['by'] if one['by'] else ''}{', as you set it' if one['own'] else ''}."
+         f"{' You put it first.' if one['first'] else ''}")
 
 
 def say_turn(turn: dict, by: clock.Clock) -> None:

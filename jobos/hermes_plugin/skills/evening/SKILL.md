@@ -73,7 +73,16 @@ tools and nothing else. Do its steps in this order.
    write each such thing once. Where nothing of the kind was said, give an empty list, so
    that the meeting counts as read. Quote the transcript word for word, also where a word
    was misheard, and put it right in the text. Where one is refused, give it once more with
-   the words as they stand there, and then leave it.
+   the words as they stand there, and then leave it. Where `jobos_meetings` said that
+   `rates` is true as well, the person lets an agent work what they promised. So give each
+   statement that has `me` as its `whose` four more keys, which the tool takes although its
+   description does not name them. `agent`: `yes` if an agent with a terminal, the files of
+   this job and a browser could do it without the person, and else `no`. Say `no` where it
+   takes a decision of the person, a talk or something that only they can reach, and where
+   you are not sure. `agent_why`: the reason, in one sentence of 200 characters at the most.
+   `urgency`: `urgent` where something is down or somebody cannot work, `high` where somebody
+   is held up or it is due today, `low` where nobody waits for it, and else `normal`. `size`:
+   `small` for some minutes of an agent's work, `large` for hours, and else `medium`.
 
 7. **Then look at what JobOS set aside.** Ask `jobos_tasks` with `list` set to `answered`.
    Where it gives none, go on. Where it answers that the pass is set to work without the

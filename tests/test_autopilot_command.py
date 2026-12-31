@@ -259,9 +259,14 @@ Your agent has:
     You said with it:
         Two copies.
     Its chat in Hermes: {self.turn(runs)["title"]}
-  Turn {later}, task {waits} of Ben Sample: Can you lay them out?
-    It waits since {since}.
   `jobos server autopilot acme stop TURN` takes a task from your agent.
+
+What waits, in the order in which it begins:
+  1. Turn {later}, task {waits} of Ben Sample: Can you lay them out?
+    It waits since {since}.
+    Priority normal, size medium.
+  `jobos server autopilot acme first TASK` puts one before the others, and `jobos server \
+autopilot acme set TASK --priority PRIORITY --size SIZE` says how urgent and how large it is.
 
 What came of the last ones:
   Turn {over}, task {did} of Ben Sample: {WORK}
@@ -276,6 +281,49 @@ What came of the last ones:
   `jobos server autopilot acme open TASK` opens a task again.
 Times are acme's clock, UTC.
 """)
+
+    def test_what_waits_stands_in_its_order_with_what_gives_it_its_place(self):
+        self.store.taking.set("acme", "by-itself")
+        self.clock.now += 60
+        due, low = self.task("Can you count the \x1b[31mshelves?"), self.hand("Print them.")[0]
+        with self.store.transaction() as db:
+            self.store.taking.filed(db, "acme", due, lambda: True)
+            db.execute("UPDATE tasks SET state = 'yours', to_do = 'Count them.', deadline = "
+                       "'2026-12-28' WHERE id = ?", (due,))
+            self.store.taking.judged(db, "acme", due, {"agent": "yes", "urgency": "high"},
+                                     self.clock.now)
+        self.assertIn(f"""
+What waits, in the order in which it begins:
+  1. Task {due} of Ben Sample: Can you count the \\x1b[31mshelves?
+    It waits since 2026-12-24 13:47, and your agent takes it by itself.
+    Priority high, size medium, by 2026-12-28.
+  2. Turn 1, task {low} of Ben Sample: Print them.
+    It waits since 2026-12-24 13:47.
+    Priority normal, size medium.
+""", self.says("acme"))
+        self.assertEqual(self.says("acme", "set", low, "--priority", "low", "--size", "large"),
+                         f"Set for task {low}: priority low, size large.\n")
+        self.assertEqual(self.says("acme", "first", low),
+                         f"Task {low} goes before the others, as turn 1.\n")
+        waits = self.says("acme").partition("What waits, ")[2]
+        self.assertIn(f"  1. Turn 1, task {low} of Ben Sample: Print them.\n"
+                      "    It waits since 2026-12-24 13:47.\n"
+                      "    Priority low, size large, as you set it. You put it first.\n", waits)
+        self.assertIn(f"  2. Task {due} of", waits)
+        self.assertEqual([one["task"] for one in json.loads(self.says("acme", "--json"))["waits"]],
+                         [low, due])
+
+    def test_what_is_set_of_a_task_is_one_word_or_two(self):
+        task, _ = self.hand()
+        self.assertEqual(self.says("acme", "set", task, "--size", "small"),
+                         f"Set for task {task}: priority normal, size small.\n")
+        self.assertIn("Say one of these or both.", self.fails("acme", "set", task))
+        self.assertIn("invalid choice: 'huge'",
+                      self.fails("acme", "set", task, "--size", "huge", status=2))
+        self.assertIn("no task of that number", self.fails("acme", "set", 99, "--size", "small"))
+        self.assertIn("The autopilot of globex is off", self.fails("globex", "first", 1))
+        self.assertEqual([(line["way"], line["what"]) for line in
+                          self.store.changes.listed("acme", 1)], [("command", "task_ranked")])
 
     def test_what_came_back_without_an_outcome_says_what_can_be_done(self):
         task, turn = self.hand(outcome=None)

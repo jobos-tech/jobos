@@ -766,8 +766,9 @@ class Service:
             return answer
         found = meetings.listed(self.store, job, _number(query, "start"),
                                 _number(query, "end"), self.settings, open)
+        rates = {"rates": True} if self.store.autopilot.is_on(job) else {}
         return {"meetings": self._marked(job, found),
-                "reading": self.store.job_settings.all(job)["read_meetings"]}
+                "reading": self.store.job_settings.all(job)["read_meetings"], **rates}
 
     def _marked(self, job: str, found: list[dict]) -> list[dict]:
         return self.store.statements.marked(job, self.store.notes.marked(job, found))

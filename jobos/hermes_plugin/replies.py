@@ -56,12 +56,15 @@ and prints it, and makes no job of one that reads like an attack, so with such a
 stop the look at his own message."""
 
 RATES = ("The person lets an agent work what colleagues ask of them. So say with each call of "
-         "`jobos_settle` two more things about the task, which the tool takes although its "
+         "`jobos_settle` four more things about the task, which the tool takes although its "
          "description does not name them. `agent`: `yes` if an agent with a terminal, the files of "
          "this job and a browser could do without the person what is to be done, or find out what "
          "is missing, and else `no`. Say `no` where it takes a decision of the person, a talk or "
          "something that only they can reach, and where you are not sure. `agent_why`: the reason, "
-         "in one sentence of 200 characters at the most.")
+         "in one sentence of 200 characters at the most. `urgency`: `urgent` where something is "
+         "down or somebody cannot work, `high` where somebody is held up or it is due today, `low` "
+         "where nobody waits for it, and else `normal`. `size`: `small` for some minutes of an "
+         "agent's work, `large` for hours, and else `medium`.")
 """What a run is asked beside `ASKED` while the autopilot of the job is on (`rates` in the server's
 answer). It stands here and in no description of a tool: whoever has no autopilot pays nothing for
 it, and their looks have the text that they had."""

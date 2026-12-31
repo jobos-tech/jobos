@@ -3,6 +3,7 @@ agent, what is left to the person, and how many turns that begins. The looks are
 agent is played by `tests.autopilot_case.Agent`."""
 
 import unittest
+from unittest import mock
 
 from jobos.server import drafts, forgetting, taking
 from jobos.server.autopilot import AT_ONCE, NotYet
@@ -10,7 +11,7 @@ from jobos.server.refused import Refused
 from tests import promises_case
 from tests.autopilot_case import DONE, HOUR, INSTRUCTIONS, WORK
 from tests.looks_case import DAY, NOTHING, Served
-from tests.promises_case import CREW
+from tests.promises_case import CREW, T0
 from tests.replies_case import REPLY
 from tests.taking_case import TO_DO, WHY, TakingCase
 from tests.waking_case import WakingCase
@@ -33,7 +34,8 @@ class Ways(TakingCase):
         task = self.looked()
         self.assertEqual((self.runs(), self.state(task)), ([task], "working"))
         self.assertEqual(self.log_of(task)[0],
-                         "Handed over: a look says that an agent can do it.")
+                         "Handed over: an agent can do it without you (priority normal, size "
+                         "medium).")
         self.assertEqual(self.lines()[-1], ("program", "task_handed", str(task)))
         self.ends(task)
         self.assertEqual(self.state(task), "closed")
@@ -99,7 +101,7 @@ class Ways(TakingCase):
         self.assertEqual([self.taking.told(job)["takes"] for job in ("acme", "globex")],
                          ["by-itself", "handed-over"])
         self.assertEqual({key: value for key, value in self.taking.told("acme").items()
-                          if key != "takes"}, self.autopilot.told("acme"))
+                          if key not in ("takes", "waits")}, self.autopilot.told("acme"))
 
     def test_a_change_is_on_record_and_in_the_log(self):
         self.taking.set("acme", "by-itself")        # which it is already
@@ -130,8 +132,9 @@ class WhatIsWork(TakingCase):
     def test_the_log_says_what_there_is_to_do(self):
         task = self.looked(outcome="missing")
         self.runs()
-        self.assertEqual(self.log_of(task)[0], "Handed over: a look says that an agent can find "
-                                               "out what is missing.")
+        self.assertEqual(self.log_of(task)[0],
+                         "Handed over: an agent can find out what is missing without you (priority "
+                         "normal, size medium).")
 
     def test_a_look_has_to_say_that_an_agent_can_do_it(self):
         for word, is_work in (("yes", True), (" Yes ", True), (True, True), ("no", False),
@@ -145,9 +148,9 @@ class WhatIsWork(TakingCase):
 
     def test_what_is_left_to_the_person_says_why(self):
         for said, why in (
-                ({"agent": "no"}, "a look says that it takes you"),
-                ({"agent": None}, "the look did not say whether an agent can do it"),
-                ({"agent": "maybe"}, "the look did not say whether an agent can do it"),
+                ({"agent": "no"}, "an agent cannot do it without you"),
+                ({"agent": None}, "nobody has said whether an agent can do it"),
+                ({"agent": "maybe"}, "nobody has said whether an agent can do it"),
                 ({"about": {"kind": ""}}, "nothing tells that its message is for you")):
             with self.subTest(why=why):
                 about = said.pop("about", None)
@@ -354,8 +357,9 @@ class Places(TakingCase):
         for _ in range(AT_ONCE - 1):
             self.hand()
         self.runs()
-        task, own = self.looked(), self.task()
-        self.autopilot.hand_over("acme", own, None, "page")
+        own, _ = self.hand()
+        self.later(HOUR / 2)                    # what waits longer goes first
+        task = self.looked()
         self.assertEqual((self.runs(), self.state(task)), ([own], "yours"))
 
     def test_the_places_are_those_of_all_jobs(self):
@@ -376,9 +380,10 @@ class Places(TakingCase):
         self.assertEqual(self.runs(), [task])
 
     def test_where_more_wait_than_there_are_places_none_is_taken(self):
-        tasks = [self.looked() for _ in range(3)]
         for _ in range(AT_ONCE + 1):
             self.autopilot.hand_over("acme", self.task(), None, "page")
+        self.later(HOUR / 2)
+        tasks = [self.looked() for _ in range(3)]
         self.taking.take()
         self.assertEqual([self.state(task) for task in tasks], ["yours"] * 3)
 
@@ -433,6 +438,21 @@ class ByTheServer(TakingCase, WakingCase):
         self.waking.look()
         self.waits(0)
         self.assertEqual((self.state(task), self.autopilot.rests("acme")), ("working", None))
+
+    def test_the_next_free_place_is_for_the_most_urgent_of_all_jobs(self):
+        self.has("acme", "globex")
+        self.autopilot.set("globex", on=True, instructions=INSTRUCTIONS, folder=str(self.folder))
+        self.does({"waits": True})
+        turns = [("acme", self.hand()[1]) for _ in range(AT_ONCE)]
+        self.later(1)
+        urgent = self.task(job="globex")
+        turns.append(("globex", self.autopilot.hand_over("globex", urgent, None, "page")))
+        self.taking.rank("globex", urgent, "page", urgency="urgent")
+        with mock.patch.object(self.waking, "_unfit", return_value=None):
+            self.waking.look()
+            self.until(lambda: len(self.calls()) == AT_ONCE, "three of them")
+        self.assertEqual([self.turn(turn, job)["state"] for job, turn in turns],
+                         ["running"] * (AT_ONCE - 1) + ["waits", "running"])
 
     def test_a_job_with_nothing_due_is_not_said_to_have_no_agent(self):
         self.looked(agent="no")
@@ -616,17 +636,42 @@ class WhatTheyWrite(TakingCase):
 class Promises(promises_case.Case):
     """A promise is the person's from the start, and no look is taken at it."""
 
-    def test_one_goes_the_same_way_once_somebody_has_said_that_an_agent_can_do_it(self):
+    def setUp(self):
+        super().setUp()
+        self.taking = self.store.taking
+        now, self.now = self.now, T0 - 60       # the meeting begins a minute after the change
         self.store.autopilot.set("acme", on=True, instructions=INSTRUCTIONS, folder=str(self.tmp))
-        self.store.taking.set("acme", "by-itself")
-        self.now += 1
-        task = self.promise(CREW)
-        self.assertEqual(self.store.taking.take(), [])
+        self.taking.set("acme", "by-itself")
+        self.now = now
+
+    def judged(self, task, agent="yes"):
         with self.store.transaction() as db:
-            db.execute("UPDATE tasks SET to_do = ? WHERE id = ?", (TO_DO, task))
-            self.store.taking.judged(db, "acme", task, {"agent": True, "why": WHY}, self.now)
-        self.assertEqual(len(self.store.taking.take()), 1)
+            self.taking.judged(db, "acme", task, {"agent": agent, "agent_why": WHY}, self.now)
+
+    def test_one_goes_the_same_way_once_somebody_has_said_that_an_agent_can_do_it(self):
+        task = self.promise(CREW)
+        self.assertEqual(self.taking.take(), [])
+        self.judged(task)
+        self.assertEqual(len(self.taking.take()), 1)
         self.assertEqual(self.store.tasks.task("acme", task)["state"], "working")
+        self.assertIn("Handed over: an agent can do it without you (priority normal, size medium).",
+                      [line["says"] for line in self.store.autopilot.log("acme")])
+
+    def test_one_from_before_the_change_is_left_to_them_whenever_it_is_found(self):
+        """The daily pass reads the meetings of two weeks."""
+        self.taking.set("acme", "handed-over")
+        self.taking.set("acme", "by-itself")
+        self.now += 60
+        self.judged(self.promise(CREW))
+        self.assertEqual(self.taking.take(), [])
+        self.assertEqual(self.store.autopilot.log("acme")[0]["says"], "Left to you: it is from "
+                         "before the autopilot took tasks by itself.")
+
+    def test_one_that_no_meeting_dates_counts_from_when_it_was_written_down(self):
+        self.now += 60
+        task = self.of_document(self.note("I'll send Ada the crew list.", "The plan", "document"))
+        self.judged(task)
+        self.assertEqual(len(self.taking.take()), 1)
 
 
 class Forgotten(TakingCase):
@@ -658,7 +703,7 @@ class Forgotten(TakingCase):
             for number in range(len(tasks))[::last]:
                 with self.store.transaction() as db:
                     self.taking.judged(db, "acme", tasks[number], {
-                        "agent": False, "why": f"{left}{number:02}{right}".ljust(
+                        "agent": "no", "agent_why": f"{left}{number:02}{right}".ljust(
                             self.LENGTHS[last * number], "x")}, self.clock.now)
         found = []
         for number in (7 * at % len(tasks) for at in range(len(tasks))):
@@ -693,7 +738,7 @@ class SaidByALook(TakingCase, Served):
                 self.taking.set("acme", way)
                 with_it, without = self.looked(), self.looked(agent=None, agent_why=None)
                 self.tasks.mine("acme", with_it, "page")
-                self.assertEqual((self.taking.of(with_it), self.taking.of(without)), (None, None))
+                self.assertEqual(self.store._all("SELECT * FROM autopilot_tasks"), [])
                 for task in (with_it, without):
                     self.assertEqual(self.tasks.task("acme", task)["to_do"], TO_DO)
 
@@ -711,19 +756,17 @@ class SaidByALook(TakingCase, Served):
             with self.subTest(given=given):
                 self.assertEqual(self.taking.of(self.looked(agent_why=given))["reason"], kept)
 
-    def test_a_reason_with_a_key_in_it_is_refused_with_the_result(self):
-        task = self.asks(WORK, chat=self.chat())
-        look = self.next()
-        self.given(look)
-        self.refused(400, "secret", self.stores, look, task, outcome="to_do", to_do=TO_DO,
-                     agent="yes", agent_why="The password is hunter2-Example-9f3!")
+    def test_a_reason_with_a_password_in_it_is_left_out_and_the_result_is_kept(self):
+        task = self.looked(agent_why="The password is hunter2-Example-9f3!")
+        self.assertEqual((self.taking.of(task)["reason"], self.taking.of(task)["agent"]), ("", 1))
+        self.assertEqual(self.tasks.task("acme", task)["to_do"], TO_DO)
 
 
 class TheTask(TakingCase):
     def test_the_same_reason_is_given_for_the_same_task(self):
         """Every word of the rule has a reason, and the rule gives no other word."""
-        self.assertLessEqual({"old", "yours", "no_chat", "unsure", "person", "unsaid", "made",
-                              "worked"}, set(taking.REASONS))
+        self.assertEqual(set(taking.REASONS), {"old", "yours", "no_chat", "unsure", "person",
+                                               "unsaid", "made", "worked"})
 
     def test_what_comes_back_done_is_closed(self):
         task = self.looked()

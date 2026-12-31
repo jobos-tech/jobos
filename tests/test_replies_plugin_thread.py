@@ -121,7 +121,7 @@ class OneLook(Asking):
         for made in (without, with_it):
             del made["prompt"], made["schedule"]
         self.assertEqual(with_it, without)
-        for word in taking.SAID:
+        for word in (*taking.SAID, *taking.URGENCIES, *taking.SIZES):
             self.assertIn(f"`{word}`", replies.RATES)
 
     def test_nothing_but_a_yes_of_the_server_asks_for_more(self):
