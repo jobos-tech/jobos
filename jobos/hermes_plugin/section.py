@@ -18,19 +18,19 @@ the last what an answer to one is, `REPLIES`. `jobos mcp` gives the same text to
 no plugin, without the last two. A chat in which the person asks on the server's page is told how
 that page shows an answer, what holds where two meetings differ, and what the person alone can do,
 `PAGE`. One of the bot in Telegram is told the same of a phone, `BOT`, and where its reader may not
-see the tasks of the job, that too, `READERS`.
+see the tasks of the job, that too, `READERS`. One that is asked to which workstream a task belongs
+is told nothing, `SORTING`.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import threading
 from pathlib import Path
 from typing import Callable
 
-from . import evening, replies, tasks
+from . import evening, replies, tasks, usage
 from .tools import Failed, Server, job_of
 
 SECONDS = 2.0
@@ -107,6 +107,11 @@ IN_BOT, FOR_READERS = "ask-bot", "ask-read"
 """The same for a chat whose questions come from the bot in Telegram, and for such a one whose
 answers somebody reads who may not see the tasks of the job (`readers`)."""
 
+SORTING = "sort"
+"""The name of the directory beside these in which a chat works that is asked to which workstream a
+task belongs (`jobos.server.sorting`). The question has all that the answer needs, and the chat no
+tool of which the section tells. So it has no section, and `usage` counts its requests apart."""
+
 NEWEST = ("Ask `jobos_said` for the matter by one name, such as \"pilot\". Where two places "
           "differ, the newest is the answer, and you name the older one too.")
 BY_HAND = ("Only the person can delete, pause or leave an application out: say so, and name the "
@@ -165,6 +170,9 @@ def content(read: Callable[[], dict]) -> Callable[..., str]:
     def rendered(session=None) -> str:
         try:
             settings = read()
+            if _works_in(session, settings, SORTING):
+                usage.asked_for(session.get("session_id"), usage.SORTING)
+                return ""
             return text(settings, place_of(settings, session))
         except Exception:       # a chat begins whatever happens here
             return ""
@@ -185,11 +193,15 @@ def place_of(settings: dict, session) -> str:
     for a chat that the server did not begin. The server's process is not the one that this runs in,
     so nothing else of it reaches here. A Hermes that does not say where a chat works gives the page
     an answer without links."""
-    for place in PLACES:
-        with contextlib.suppress(OSError, LookupError, TypeError, ValueError):
-            if os.path.samefile(session["cwd"], asked_in(settings, place)):
-                return place
-    return ""
+    return next((place for place in PLACES if _works_in(session, settings, place)), "")
+
+
+def _works_in(session, settings: dict, place: str) -> bool:
+    """Whether a chat works in the directory `asked_in` of that name."""
+    try:
+        return os.path.samefile(session["cwd"], asked_in(settings, place))
+    except (OSError, LookupError, TypeError, ValueError):
+        return False
 
 
 def text(settings: dict, place: str = "") -> str:

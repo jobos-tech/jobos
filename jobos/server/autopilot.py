@@ -880,6 +880,14 @@ class Autopilot:
                 db.execute("UPDATE tasks SET note = ? WHERE id = ?", (said["reason"], task))
                 kept.put(db, task, "yours", now)
 
+    def not_begun(self, db, turn: sqlite3.Row, reason: str, now: float) -> None:
+        """Give the task of a turn that waits back to the person, because an agent said before it
+        began that this is their own, for this `reason`."""
+        said = {"see": [], "left": [], "reason": reason,
+                **dict.fromkeys(("what", "question", "hangs", "step"), "")}
+        self._came(db, turn, "not_mine", said, now, False)
+        db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn["id"]))
+
     def _step(self, job: str, row, number: int, now: float) -> dict:
         """Take that the agent is about to take the step to which the person said yes in turn
         `number`. That yes is used from now on."""

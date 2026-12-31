@@ -115,6 +115,8 @@ class WithoutAServer(Halves, Command):
         agent.call("subagent_start", **sent(CHAT, "helper-1"))
         agent.call("post_api_request", **answered(session_id="helper-1"))
         agent.call("subagent_stop", **back(CHAT, "helper-1"))
+        plugin.asked_for("asked-1", plugin.SORTING)
+        agent.call("post_api_request", **answered(session_id="asked-1"))
         for keyword in ("session_id", "aux_task", "provider", "model", "usage"):
             for other in OTHER:
                 agent.call("post_auxiliary_call", **(beside() | {keyword: other}))

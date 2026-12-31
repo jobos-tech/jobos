@@ -59,9 +59,9 @@ LAST = 5
 SAID = 200
 """How many characters of the message of such a task are told, and of a reply that was drafted."""
 
-IN, NEW, ALONE = "in", "new", "alone"
+IN, NEW, ALONE, OWN = "in", "new", "alone", "own"
 """What can be said of a task: that it is in a workstream that is there, that it begins a new one,
-or that it has a chat of its own."""
+that it has a chat of its own, or that it is the person's own and no work for an agent."""
 
 YOU, PAST, AGENT, NOBODY = "you", "past", "agent", "nobody"
 """Who has given a task its place. `nobody` stands for an agent that was asked and did not say."""
@@ -124,9 +124,9 @@ _CAME = {**autopilot.HOW, "needs": "the person was asked something",
 
 
 class Choice(NamedTuple):
-    """Where a task belongs, as the agent says it: the `kind`, one of `IN`, `NEW` and `ALONE`, the
-    `number` of a workstream that is there, the `title` of a new one with the sentence on what it
-    `covers`, and the `reason`."""
+    """Where a task belongs, as the agent says it: the `kind`, one of `IN`, `NEW`, `ALONE` and
+    `OWN`, the `number` of a workstream that is there, the `title` of a new one with the sentence on
+    what it `covers`, and the `reason`."""
 
     kind: str
     number: int | None = None
@@ -229,6 +229,12 @@ class Workstreams:
 
     # What the agent says
 
+    def jobs(self) -> list[str]:
+        """The jobs of which a turn waits without a chat, the one that has waited longest first."""
+        return [row["job"] for row in self.store._all(
+            "SELECT job FROM autopilot_turns WHERE state = 'waits' AND chat IS NULL GROUP BY job "
+            "ORDER BY MIN(asked_at), MIN(id)")]
+
     def asks(self, job: str) -> list[sqlite3.Row]:
         """The turns of a job for which the agent has to say where their tasks belong, in the order
         in which they were handed over. None while the autopilot is off."""
@@ -236,18 +242,29 @@ class Workstreams:
         return [turn for turn in (pilot.waiting(job) if pilot.is_on(job) else ())
                 if turn["chat"] is None and self._place(turn["task"]) is None]
 
-    def placed(self, job: str, task: int, choice: Choice, who: str = AGENT) -> bool:
+    def placed(self, job: str, task: int, choice: Choice, who: str = AGENT,
+               since: int | None = None) -> bool:
         """Take what the agent said of a task, or with `NOBODY` that it did not say. -> whether that
-        gave the task its place: it does not where the person has done so meanwhile.
+        gave the task its place. It does not where the person has done so meanwhile, where they have
+        taken the task from the agent, and where something was deleted since the agent was given it:
+        `since` is what `forgetting.newest` gave before that. A task that is the person's own goes
+        back to them with the reason, and has no place.
 
         A new title that is there already is that workstream, and one that was finished is opened
         again. Where more would be open than `OPEN` with that, the task has a chat of its own.
         Raises `Refused` for a workstream that this job has not, and for words that are none or too
         long."""
+        from jobos.server import forgetting      # which takes out what this module has in words
+
         reason = _worded("The reason", choice.reason, REASON)
         with self.store.transaction() as db:
             now, stream = self.store.clock(), None
-            if self._place(task) is not None:
+            waits = [turn for turn in self.store.autopilot.waiting(job) if turn["task"] == task]
+            if not waits or self._place(task) is not None \
+                    or since is not None and forgetting.newest(db, job) != since:
+                return False
+            if choice.kind == OWN:
+                self.store.autopilot.not_begun(db, waits[0], reason, now)
                 return False
             try:
                 why = "your agent gave it a chat of its own" if who == AGENT else \
@@ -378,6 +395,20 @@ class Workstreams:
                 *_came(turn, by)]
 
     # What is shown
+
+    def moves(self, job: str, most: int) -> list[sqlite3.Row]:
+        """The last places that the person gave to tasks, the newest first: the `task`, the
+        `workstream` with its `title`, or None for a chat of its own, and in `was` and `was_title`
+        the workstream into which the agent had put it before, or None."""
+        return self.store._all(
+            "SELECT m.task, m.workstream, w.title, b.workstream AS was, o.title AS was_title "
+            "FROM workstream_moves m LEFT JOIN workstreams w ON w.id = m.workstream "
+            "LEFT JOIN workstream_moves b ON b.id = (SELECT MAX(id) FROM workstream_moves "
+            "WHERE task = m.task AND id < m.id AND who = ?2) "
+            "LEFT JOIN workstreams o ON o.id = b.workstream AND o.title != '' "
+            "WHERE m.job = ?1 AND m.who = ?3 AND m.gone_at IS NULL "
+            "AND (m.workstream IS NULL OR w.title != '') ORDER BY m.id DESC LIMIT ?4",
+            (job, AGENT, YOU, most))
 
     def place(self, job: str, task: int) -> dict | None:
         """Where a task of a job is, or None where nobody has said it: the number of the

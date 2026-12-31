@@ -103,6 +103,12 @@
   fill: var(--line);
 }
 
+.fill.sorting {
+  fill: var(--muted);
+  fill-opacity: 0.7;
+  stroke: none;
+}
+
 .fill.autopilot {
   fill: var(--ink);
   fill-opacity: 0.2;

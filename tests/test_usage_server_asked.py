@@ -139,7 +139,7 @@ class Answering(Records):
         self.assertEqual(answer["bars"], [{"from": D0, "to": D1, "what": {}},
                                           {"from": D1, "to": D2, "what": {}}])
         self.assertEqual(list(usage.WHAT),
-                         ["chats", "daily_pass", "replies", "scheduled", "autopilot"])
+                         ["chats", "daily_pass", "replies", "scheduled", "sorting", "autopilot"])
 
     def test_the_replies_are_told_once_there_was_a_request_for_them(self):
         """Whoever has not switched them on is not shown what they could take. A request from before

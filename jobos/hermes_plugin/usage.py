@@ -81,8 +81,14 @@ call the same count. Hermes's `prompt_tokens` is not among the names of `new`: i
 input, with the cached and the written part."""
 
 CHATS, PASS, REPLIES, SCHEDULED = "chats", "daily_pass", "replies", "scheduled"
+SORTING = "sorting"
 """What a request was for: a chat of the person, with the helpers that it sends off; the daily
-pass; a look at what a colleague asked, for a reply; another scheduled run."""
+pass; a look at what a colleague asked, for a reply; another scheduled run; the question to which
+workstream a task belongs."""
+
+NOTED = 100
+"""How many chats are kept in mind at the most that were begun for a purpose of their own
+(`asked_for`). Such a chat makes its requests within minutes."""
 
 ANSWERED, FAILED, LATE = "answered", "error", "time"
 STATUS = {401: "sign_in", 403: "sign_in", 402: "limit", 429: "limit", 404: "model",
@@ -245,8 +251,8 @@ class Kept:
     copy of this module: it reads and writes these fields and calls nothing of this class.
 
     `helpers` has, for the session of each helper that is at work, the chat and the purpose
-    that its requests count to. `owed` has the bytes that still belong to a file of a
-    directory, by the two of them.
+    that its requests count to, and the same for a chat of `asked_for`. `owed` has the bytes
+    that still belong to a file of a directory, by the two of them.
     """
 
     def __init__(self) -> None:
@@ -263,6 +269,18 @@ def kept() -> Kept:
     every later one, from every load of the module."""
     found = getattr(sys, KEPT, None)
     return found if found is not None else vars(sys).setdefault(KEPT, Kept())
+
+
+def asked_for(chat: object, word: str) -> None:
+    """Count the requests of a chat under this word. Hermes tells a hook nothing by which such a
+    chat is known, so whoever knows it says so when it begins. The last `NOTED` chats of a word are
+    kept in mind, beside the helpers."""
+    held, chat = kept(), text(chat, CHAT)
+    if chat:
+        with held.lock:
+            held.helpers[chat] = (chat, word)
+            for old in [one for one, (_, its) in held.helpers.items() if its == word][:-NOTED]:
+                del held.helpers[old]
 
 
 def hand(directory: str, made: dict | None) -> None:

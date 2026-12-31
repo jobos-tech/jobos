@@ -49,7 +49,7 @@ SIZES = {
     "computers.css": 1_000,
     "search.css": 5_000,
     "search.js": 39_000,
-    "usage.css": 5_000,
+    "usage.css": 6_000,
     "usage.js": 30_000,
     "variables.css": 3_000,
     "variables.js": 33_000,

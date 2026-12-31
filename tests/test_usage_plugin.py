@@ -1159,6 +1159,20 @@ class Hooks(Disk):
         hermes.call("subagent_start", **sent("two words", "helper-1"))
         self.assertEqual(usage.kept().helpers, {"helper-1": ("", "chats")})
 
+    def test_a_chat_with_a_purpose_of_its_own_counts_under_that(self):
+        hermes = Hermes(self)
+        hermes.call("subagent_start", **sent("chat-1", "helper-1"))
+        for number in range(usage.NOTED + 1):
+            usage.asked_for(f"asked-{number}", usage.SORTING)
+        for other in ("", "two words", None, 7, Raises()):
+            usage.asked_for(other, usage.SORTING)
+        for chat in ("asked-0", "asked-1", "helper-1", "chat-1"):
+            hermes.call("post_api_request", **answered(session_id=chat, provider=chat))
+        self.assertEqual({line["provider"]: (line["chat"], line["what"]) for line in self.lines()},
+                         {"asked-0": ("asked-0", "chats"), "asked-1": ("asked-1", "sorting"),
+                          "helper-1": ("chat-1", "chats"), "chat-1": ("chat-1", "chats")})
+        self.assertEqual(len(usage.kept().helpers), usage.NOTED + 1)
+
     def test_a_later_load_of_the_plugin_finds_the_helpers_that_are_at_work(self):
         first = Hermes(self)
         first.call("subagent_start", **sent("chat-1", "helper-1"))

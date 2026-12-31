@@ -145,6 +145,8 @@ WHAT = {
                 "What colleagues asked you, looked at one chat at a time, and the replies to it."),
     "scheduled": ("Other scheduled jobs",
                   "What runs in Hermes at a time that somebody set, beside the daily pass."),
+    "sorting": ("The workstreams",
+                "To which of your workstreams a task belongs that your agent is to work."),
     "autopilot": ("The autopilot",
                   "What you handed to your agent, worked in chats of its own, task by task."),
 }
@@ -153,7 +155,7 @@ have another word, which a later plugin wrote: it is kept, and shown as it is. N
 one: the plugin knows a chat and not what it is for, and the server knows the chats in which it had
 a task worked (`jobos.server.autopilot`)."""
 
-SWITCHED_ON = ("replies", "autopilot")
+SWITCHED_ON = ("replies", "sorting", "autopilot")
 """Of these words the ones that are told only of a job that has had such a request. The person has
 to switch on what asks, and is not shown before that what it could take."""
 

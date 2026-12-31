@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, hermes_plugin
-from jobos.hermes_plugin import section
+from jobos.hermes_plugin import section, usage
 from jobos.hermes_plugin.tools import Failed
 
 
@@ -83,6 +83,16 @@ class OfThePage(unittest.TestCase):
 
     def test_the_agents_of_other_programs_are_told_nothing_of_it(self):
         self.assertNotIn(section.PAGE, section.text(self.settings | {"mcp": True}))
+
+    def test_the_question_on_workstreams_is_told_nothing_and_is_counted_apart(self):
+        """The chat has no tool of which the section tells."""
+        place = self.state / "sort"
+        place.mkdir()
+        with mock.patch.object(usage, "asked_for") as noted:
+            self.assertEqual(self.told({"session_id": "s-1", "cwd": str(place)}), "")
+            self.assertNotEqual(self.told({"session_id": "s-2", "cwd": str(self.place)}), "")
+            self.assertNotEqual(self.told({"session_id": "s-3", "cwd": str(self.state)}), "")
+        noted.assert_called_once_with("s-1", "sorting")
 
 
 if __name__ == "__main__":

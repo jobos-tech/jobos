@@ -179,6 +179,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
         # Where an agent works that answers a question of the page or of the bot, for each kind of
         # chat (`hermes_plugin.section.PLACES`). JobOS puts nothing into it.
         _filled("ask(?:-bot|-read)?", Class.WORKING),
+        # The same for one that says to which workstream a task belongs.
+        _filled("sort", Class.WORKING),
         # A picture that is handed to an agent with a question, until the answer is there.
         _directory("asked", Class.WORKING,
                    Row(r"[a-z0-9_]{8}\.(?:jpg|png|webp)", Class.WORKING)),

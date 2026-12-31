@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import jobos
 from jobos import about, files, newer, paths
 from jobos.server import (asking, battery, calendar_read, deletion, downloads, engines, live,
-                          meetings, memory, page, passes, play, present, reads, retention,
+                          meetings, memory, page, passes, play, present, reads, retention, sorting,
                           text_pass, transcribe, unattended, usage, waking)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
@@ -468,6 +468,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         configured.get("downloads_gb", downloads.LIMIT_GB))
     service.asking = asking.Asking(store, dirs)
     service.calendar = calendar_read.Reader(service, calls, dirs)
+    store.workstreams.serve(store.autopilot)
     # The bots of the jobs in Telegram, for which a part of the server is taken in here.
     service.bots = bots.Bots(store, dirs)
     service.bots.add(computers.Status(service.present, service.archive),
@@ -506,6 +507,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     talking = bots.start(service.bots, stop)
     hearing = live.start(calls, stop)
     working = waking.start(service.waking, stop)
+    placing = sorting.start(sorting.Sorting(store, service.asking, dirs), stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -529,7 +531,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
         for other in (unfinished, reading, counting, noting, answering, looking, talking, hearing,
-                      working):
+                      working, placing):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.reads.look()      # what agents were given since that thread was told to end
