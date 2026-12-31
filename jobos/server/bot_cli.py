@@ -120,7 +120,7 @@ def _connect(args: argparse.Namespace) -> int:
             there.welcome(bots, owner)
         finally:
             bots.end()
-        replies = told_elsewhere(store, there.job)
+        replies = told_elsewhere(store, dirs, there.job)
         model = live.Listener(store, dirs, run.settings(dirs)).model(there.job)
     finally:
         store.close()

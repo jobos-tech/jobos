@@ -96,7 +96,7 @@ class Requests(Asked):
     def test_a_refusal_says_what_to_do(self):
         answer = self.refused((409, "hindered"), "POST", "/v1/owner/jobs/globex/questions",
                               {"question": "tell a"}, token=self.key)
-        self.assertEqual(answer["does"], "jobos hermes install globex")
+        self.assertEqual(answer["does"], "jobos hermes install globex --profile globex")
 
     def test_a_job_that_is_not_there_and_another_way_of_asking_are_refused(self):
         self.refused((404, "no_job"), "GET", "/v1/owner/jobs/initech/questions")

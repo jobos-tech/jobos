@@ -610,9 +610,19 @@ class Hindered(Case):
         self.assertIsNone(self.asking.told("acme")["hindered"])
 
     def test_no_agent_has_the_job(self):
+        files.write_json(self.dirs.config / "agents.json", [])
         told = self.hindered("globex")
         self.assertEqual(told["does"], "jobos hermes install globex")
-        self.assertIn("No agent has this job yet", told["says"])
+        self.assertIn("No agent has this job yet. This gives it to your", told["says"])
+
+    def test_the_agent_without_a_name_is_left_at_the_job_that_it_has(self):
+        """Whoever copies the line takes the agent from no other job. That one is not named: the
+        bot says the same to people who may know of this job alone."""
+        told = self.hindered("globex")
+        self.assertEqual(told, {
+            "says": "No agent has this job yet, and your Hermes agent works for another one. With "
+                    "hermes profile create globex you make one for this job, and this gives it the "
+                    "job:", "does": "jobos hermes install globex --profile globex"})
 
     def test_only_an_agent_that_is_no_hermes_has_it(self):
         entries = [connect.Entry(agent, job, "/x", {}) for agent, job in (

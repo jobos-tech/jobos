@@ -354,8 +354,9 @@ class Asked(Asks):
         other = self.seen["other"]
         self.assertEqual((other["label"], other["asked"], other["text"], other["off"]),
                          ("Ask about globex", [], "", True))
-        self.assertEqual(other["hindered"], [asking.SAYS["no_agent"][0],
-                                             "jobos hermes install globex"])
+        self.assertEqual(other["hindered"], [
+            asking.SAYS["second_job"][0].replace("JOB", "globex"),
+            "jobos hermes install globex --profile globex"], "the agent works for acme")
         self.assertEqual(other["first"], [])
 
     def test_the_form_of_a_moment_is_the_one_that_the_agent_is_told_of(self):

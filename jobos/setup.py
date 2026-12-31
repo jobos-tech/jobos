@@ -1511,8 +1511,8 @@ class Setup:
         # What gives Hermes the job asks whether it writes the records, or names this itself.
         if _HERMES not in self.readers:
             self.terminal.say("To have a Hermes agent also write the record of each meeting and of "
-                              f"each day: jobos hermes install {self.slug} --records on --evening "
-                              f"{hermes.EVENING}")
+                              f"each day: {hermes.gives(self.dirs, self.slug)[-1]} --records on "
+                              f"--evening {hermes.EVENING}")
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
@@ -1599,8 +1599,7 @@ class Setup:
         """Name what gives an agent the recordings once one is there: Hermes, or one of those that
         `jobos connect` can serve on this system."""
         self.terminal.say(f"Once Hermes Agent is installed on this computer ({hermes.GUIDE}), this "
-                          "gives its agent the recordings of the job: "
-                          f"jobos hermes install {self.slug}")
+                          f"gives its agent the recordings of the job: {self.gives_hermes()}")
         others = connect._in_a_row([agent.name for agent in connect.AGENTS.values()
                                     if agent.file()], "or")
         self.terminal.say(f"This does it for {others}: jobos connect {self.slug}")
@@ -1630,11 +1629,15 @@ class Setup:
             return hermes._install(argparse.Namespace(job=self.slug, profile=None)) == 0
         return connect.give(self.terminal, self.slug, connect.AGENTS[word]) == 0
 
+    def gives_hermes(self) -> str:
+        """What gives a Hermes agent the job. An agent works for one job, so for a second job on
+        this computer that is an agent of its own, which another command makes first."""
+        return hermes.in_a_row(hermes.gives(self.dirs, self.slug))
+
     def agents_for_later(self, left: list[str]) -> None:
         """Name the commands that give these agents the recordings later."""
         if _HERMES in left:
-            self.terminal.say("To give a Hermes agent the recordings later: "
-                              f"jobos hermes install {self.slug}")
+            self.terminal.say(f"To give a Hermes agent the recordings later: {self.gives_hermes()}")
         others = [word for word in left if word != _HERMES]
         if others:
             names = connect._in_a_row([_agent_name(word) for word in others], "or")

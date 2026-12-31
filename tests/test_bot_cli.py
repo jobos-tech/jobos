@@ -97,6 +97,14 @@ class Connect(Case):
                 self.assertEqual("--replies" in said, says is not None)
                 self.printed("disconnect", "acme", "--yes")
 
+    def test_the_command_for_that_names_the_agent_that_has_the_job(self):
+        """Without a name it would be for the agent that `hermes` uses then, with another job."""
+        self.agent_has_it("acme-agent")
+        self.store.looks.next("acme", True, self.now)
+        self.there.writes(OWNER, "/start", *NAMES[OWNER])
+        self.assertIn("With jobos hermes install acme --profile acme-agent --replies bot it does.",
+                      self.printed("connect", "acme", typed=f"{TOKEN}\n\n"))
+
     def test_what_the_server_fetches_for_the_calls_is_said_with_its_size(self):
         """Where this computer is recorded for the job, and the model is not here."""
         self.patched(live_model, "missing", lambda settings: self.missing)

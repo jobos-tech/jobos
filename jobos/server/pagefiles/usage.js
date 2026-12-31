@@ -16,7 +16,7 @@
    These are tokens and no money. No provider tells JobOS what a request takes from a plan, so
    nothing here says it. */
 
-import { byId, copier, drawn, empty, joined, lines, make, ordered, put, quoted,
+import { byId, commanded, drawn, empty, joined, lines, make, ordered, put, quoted,
          sentence } from "./common.js";
 import { barDay, dayOf, hour, hours, longDay, minute, moved, nearDay, span,
          startOf } from "./clock.js";
@@ -414,6 +414,7 @@ function told(found, shown) {
   /* No other agent than a Hermes agent leaves anything to count. */
   const has = Boolean(found.agent) && found.agent.has === "hermes";
   parts.begin.hidden = !nothing || has;
+  commanded(parts.begin, parts.begin.hidden ? null : uncounted(found.agent), page.aloud);
   put(parts.unasked, nothing && has ? "Nothing was asked of a model through the agent of " +
     page.job().slug + " yet. JobOS counts what it asks, from the next start of Hermes after it " +
     "was given the job." : "");
@@ -605,20 +606,14 @@ function stepped(event, index) {
   }
 }
 
-/* What stands there before the first request of a job that no Hermes agent has. */
-function uncounted() {
-  const holder = make("div", "begin");
+/* What stands there before the first request of a job that no Hermes agent has: the command that
+   gives it to one, and before that the one that makes an agent for it, where it needs its own. */
+function uncounted(agent) {
   const job = page.job().slug;
-  const command = make("code", "", "jobos hermes install " + job);
-  const button = make("button", "button", "Copy the command");
-  const denied = make("p", "trouble");
-  button.type = "button";
-  denied.setAttribute("role", "alert");
-  copier(button, command, denied, page.aloud);
-  holder.append(make("p", "", "Nothing has been counted for " + job + " yet. JobOS counts " +
-    "what the job's agent asks of a model in Hermes, from the next start of Hermes after:"),
-    joined(make("p", "command"), [command, button]), denied);
-  return holder;
+  const its = agent || { daily: { does: "jobos hermes install " + job } };
+  return { says: "Nothing has been counted for " + job + " yet. JobOS counts what the job's " +
+    "agent asks of a model in Hermes, from the next start of Hermes after:" +
+    (its.makes ? " " + its.makes + ", and then" : ""), does: its.daily.does };
 }
 
 /* A list of parts of the agent, with the item that each word has in it. */
@@ -671,7 +666,7 @@ function madeUsed(entry) {
 function made() {
   const section = byId("view-usage");
   parts = { sums: make("p", "sums"), shown: make("div"), none: make("div", "none"),
-            still: make("p", "still"), begin: uncounted(), unasked: make("p", "still"),
+            still: make("p", "still"), begin: make("div", "begin"), unasked: make("p", "still"),
             untold: make("div"),
             waits: make("p", "hint waits"), used: madeUses("uses used"), idle: madeUses("uses") };
   parts.periods = PERIODS.map(function (one) {

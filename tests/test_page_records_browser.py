@@ -421,6 +421,7 @@ TURNS_ON = "jobos hermes install acme --records on"
 GIVES = "jobos hermes install acme"
 STARTS = "hermes -p default gateway install"
 SIGNS_IN = "jobos hermes sign-in"
+MAKES, ITS_OWN = "hermes profile create acme", "jobos hermes install acme --profile acme"
 AWAY = {"stands": "no_account", "does": SIGNS_IN, "at": None}
 YET = "This meeting has no record yet. Your agent writes one "
 NO_ACCOUNT = ("This meeting has no record yet, because no account is signed in for your agent. "
@@ -441,6 +442,7 @@ class Unwritten(Kept):
 
     CASES = {
         "nobody": stands("none", GIVES, has=None), "other": stands("none", GIVES, has="other"),
+        "second": {**stands("none", ITS_OWN, has=None), "makes": MAKES},
         "off": stands("none", TURNS_ON), "comes": stands(), "waits": stands("no_gateway", STARTS),
         "away": stands("no_account", SIGNS_IN), "away, pass": stands("none", TURNS_ON, AWAY),
         "unknown": stands("unknown"), "daily": stands("none", TURNS_ON, PASS),
@@ -545,6 +547,9 @@ class Unwritten(Kept):
         expected = {
             "nobody": ("This meeting has no record. An agent writes it, and none has this job. "
                        "This gives the job to your Hermes agent: ", GIVES),
+            "second": ("This meeting has no record. An agent writes it, and none has this job. "
+                       f"Your Hermes agent works for another job. With {MAKES} you make one for "
+                       "this job, and this gives it the job: ", MAKES, ITS_OWN),
             "other": (YET + asked, None),
             "off": (YET + asked + turns_on, TURNS_ON),
             "comes": (YET + spoke + asked, None),
@@ -558,10 +563,10 @@ class Unwritten(Kept):
             "in time": (YET + f"in its daily pass, next on {last}, or {asked}", None),
             "late": (YET + asked, None)}
         self.assertEqual(set(expected), set(self.CASES))
-        for name, (text, command) in expected.items():
+        for name, (text, *commands) in expected.items():
             with self.subTest(case=name):
-                self.assertEqual(self.seen[name],
-                                 [[text + (command or ""), [command] if command else []]])
+                commands = [command for command in commands if command]
+                self.assertEqual(self.seen[name], [[text + "".join(commands[-1:]), commands]])
 
     def test_nothing_is_claimed_where_the_server_does_not_say_how_the_agent_stands(self):
         self.assertEqual(self.seen["silent"], [])

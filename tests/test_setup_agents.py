@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, hermes, hermes_records, setup, talk, words
+from jobos import cli, connect, files, hermes, hermes_records, setup, talk, words
 from jobos.client.recorder import macos_build, needs
 from jobos.server import run
 from jobos.server.store import Store
@@ -192,10 +192,8 @@ class TheAgentsThatAreHere(Case):
         self.assertFalse((root / "calls.txt").exists())
 
 
-class TheRecords(Case):
-    """Whether Hermes writes the records by itself, which the command asks that gives it the job."""
-
-    LATER = f"\n{RECORDS_LATER}"
+class WithHermes(Case):
+    """Hermes is on this computer, and what gives it a job asks the person at the keyboard too."""
 
     def setUp(self):
         super().setUp()
@@ -203,6 +201,50 @@ class TheRecords(Case):
         patch = mock.patch.object(hermes_records, "somebody_there", lambda: self.person)
         patch.start()
         self.addCleanup(patch.stop)
+
+
+class ASecondJob(WithHermes):
+    """Hermes works for the job Globex already, and an agent works for one job."""
+
+    GIVES = ("`hermes profile create acme-ltd`, and then `jobos hermes install acme-ltd --profile "
+             "acme-ltd`")
+
+    def setUp(self):
+        super().setUp()
+        self.add_jobs(("globex", "Globex"))
+        files.write_json(hermes.agents_file(self.dirs),
+                         [{"home": str(self.root), "profile": None, "job": "globex"}])
+
+    def works_for(self):
+        return [agent["job"] for agent in hermes.known_agents(self.dirs)]
+
+    def test_after_a_no_every_line_names_an_agent_of_its_own_for_the_new_job(self):
+        out, err = self.setup("Yes.", None)
+        self.assertEqual((err, self.works_for()), ("", ["globex"]))
+        self.assertEqual([question.splitlines()[-1] for question in self.asked], [
+            "Hermes Agent is on this computer. Let it look into the recordings of Acme Ltd? "
+            f"{PROVIDER}", "Shall this agent change to Acme Ltd?"])
+        self.assertInOrder(out, [
+            "\nNothing was changed. This gives Acme Ltd an agent of its own:\n",
+            f"\nTo give a Hermes agent the recordings later: {self.GIVES}\n",
+            "To have a Hermes agent also write the record of each meeting and of each day: jobos "
+            "hermes install acme-ltd --profile acme-ltd --records on --evening 18:30\n",
+            "\nThis computer records for Acme Ltd, "])
+        self.assertNotRegex(out, "hermes install acme-ltd(?! --profile)")
+        self.assertNotIn("you can ask", out, "no agent has the recordings")
+
+    def test_after_a_yes_the_agent_has_the_new_job_alone(self):
+        out, err = self.setup("Yes.", "Yes.", None)
+        self.assertEqual((err, self.works_for()), ("", ["acme-ltd"]))
+        self.assertEqual(self.asked[2].splitlines()[-1], "Shall it write them?")
+        self.assertIn("you can ask", out)
+        self.assertNotIn("profile create", out[out.index("Shall it write them?"):])
+
+
+class TheRecords(WithHermes):
+    """Whether Hermes writes the records by itself, which the command asks that gives it the job."""
+
+    LATER = f"\n{RECORDS_LATER}"
 
     def gives_it_the_job(self, *answers):
         """The step of a computer whose server has the job, with a yes for Hermes first."""

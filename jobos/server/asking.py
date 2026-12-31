@@ -159,6 +159,9 @@ def _no_gateway(windows: bool) -> str:
 
 SAYS = {
     "no_agent": ("No agent has this job yet. This gives it to your Hermes agent:", INSTALL),
+    "second_job": ("No agent has this job yet, and your Hermes agent works for another one. With "
+                    "hermes profile create JOB you make one for this job, and this gives it the "
+                    "job:", INSTALL),
     "gone": ("Hermes is not on this computer any more. Install Hermes Agent again, and then give "
              "it this job:", INSTALL),
     "no_tools": ("Your agent has none of JobOS's tools any more. This gives them to it:", INSTALL),
@@ -192,7 +195,7 @@ SAYS = {
                     RESTART),
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
-sentence, and the command that stands behind it."""
+sentence, in which `JOB` stands for the short name of the job, and the command behind it."""
 
 GOES_ON = (" Hermes could not be interrupted, so it may be at work on this for a while longer, "
            "which takes from your plan.")
@@ -526,7 +529,7 @@ class Asking:
         """Why no question of this job can be asked, as far as that is seen without Hermes: a
         sentence (`says`) and the command that changes it (`does`). None where one can. `reads` is
         for a part whose questions are asked with it (`ask`), which a gateway has to run for."""
-        from jobos import accounts, connect
+        from jobos import accounts, connect, hermes
         agent = self._agent(job)
         if agent is None:
             names = [connect.AGENTS[one.agent].name for one in connect.entries(self._dirs)
@@ -537,7 +540,9 @@ class Asking:
                                 f"{'have' if names[1:] else 'has'} this job, and from here JobOS "
                                 "can ask a Hermes agent alone. Ask your question there.",
                         "does": ""}
-            return self._says("no_agent", job)
+            # Two commands give the job an agent of its own, and leave the other one where it is.
+            two = len(hermes.gives(self._dirs, job)) > 1
+            return self._says("second_job" if two else "no_agent", job)
         if not Path(agent["home"]).is_dir() or accounts.hermes_command() is None:
             return self._says("gone", job)
         return self._says("no_gateway", job) if reads and not self._withholds(agent) else None
@@ -548,18 +553,19 @@ class Asking:
         from jobos import hermes
         says, command = SAYS.get(why, ("", None))
         agent = self._agent(job) if command else None
-        profile = _profile(agent)
-        return {"says": says + more, "does": {
+        return {"says": says.replace("JOB", job) + more, "does": {
             None: "",
-            INSTALL: f"jobos hermes install {job}{profile}",
-            SIGN_IN: f"jobos hermes sign-in{profile}",
+            INSTALL: self.install(job) if command else "",
+            SIGN_IN: f"jobos hermes sign-in{_profile(agent)}",
             TERMINAL: hermes.by_hand(hermes._name(agent), "chat") if agent else "hermes chat",
             RESTART: hermes.by_hand("default", "gateway restart"),
         }[command]}
 
     def install(self, job: str) -> str:
-        """The command that gives the job to the agent that has it, or to the one without a name."""
-        return f"jobos hermes install {job}{_profile(self._agent(job))}"
+        """The command that gives the job to the agent that has it, or to one that has no other
+        (`jobos.hermes.gives`)."""
+        from jobos import hermes
+        return hermes.gives(self._dirs, job)[-1]
 
     def _outcome(self, job: str, one: _Question) -> dict:
         """What `_says` gives for a question as it stands."""

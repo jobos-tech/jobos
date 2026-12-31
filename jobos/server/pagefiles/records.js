@@ -7,6 +7,7 @@
    changes a record here, and nothing is kept of one: where the server has it no more, because it
    was removed or a deletion took it along, it is gone from the page with the next answer. */
 
+import { gives } from "./agent.js";
 import { blocks } from "./answer.js";
 import { byId, empty, make, pressed, put, quoted, sentence } from "./common.js";
 import { dayOf, daysBetween, minute, when } from "./clock.js";
@@ -170,8 +171,8 @@ export function room(page, holder, linked, headed = false, missing = null) {
 function unwritten(agent, meeting) {
   const { stands, does } = agent.meetings;
   if (!agent.has) {
-    return ["This meeting has no record. An agent writes it, and none has this job. This gives " +
-      "the job to your Hermes agent: ", make("code", "", does)];
+    return ["This meeting has no record. An agent writes it, and none has this job. "].concat(
+      gives(agent, does, "This gives the job to your Hermes agent: "));
   }
   const away = [agent.meetings, agent.daily].find(function (its) {
     return its.stands === "no_account";

@@ -20,6 +20,7 @@ NEXT = datetime(2026, 3, 14, 18, 30, tzinfo=timezone.utc).timestamp()
 SETS = "jobos hermes install acme --evening 18:30"
 GATEWAY = "hermes -p default gateway install"
 SIGN_IN = "jobos hermes sign-in"
+MAKES, ITS_OWN = "hermes profile create acme", "jobos hermes install acme --profile acme"
 OFF = "the naming of each day's work is off under Settings"
 
 
@@ -36,7 +37,9 @@ AGENTS = {
     "restart": stands("restart", "hermes -p default gateway restart"),
     "other": stands("none", "jobos hermes install acme", has="other"),
     "no_account": stands("no_account", SIGN_IN, meetings="no_account"),
-    "nobody": stands("none", "jobos hermes install acme", has=None)}
+    "nobody": stands("none", "jobos hermes install acme", has=None),
+    "second": {**stands("none", ITS_OWN, has=None), "makes": MAKES},
+    "second, other": {**stands("none", ITS_OWN, has="other"), "makes": MAKES}}
 
 WHY = {"none": "none is set. This sets one: ",
        "paused": "it is paused in Hermes. This has it go on: ",
@@ -140,6 +143,18 @@ class Stands(Answered):
             [self.work(f" would by itself, but {WHY['nobody']}", does, "An agent does")],
             self.memory(f" is to read this job's meetings for statements, but {WHY['nobody']}",
                         does)))
+
+    def test_a_hermes_agent_of_another_job_is_left_there_and_two_commands_make_one(self):
+        for name, begins, agent in (("second", "no agent has this job", "An agent does"),
+                                    ("second, other", "only a Hermes agent has one",
+                                     "Your agent does")):
+            why = (f"but {begins}. Your Hermes agent works for another job. With {MAKES} you make "
+                   f"one for this job, and this gives it the job: {ITS_OWN}")
+            with self.subTest(name):
+                self.assertEqual(self.says(name), (
+                    [(self.work(f" would by itself, {why}", agent=agent)[0], MAKES)],
+                    (self.memory(f" is to read this job's meetings for statements, {why}")[0],
+                     MAKES)))
 
     def test_without_an_account_the_agent_does_nothing_when_it_is_asked_either(self):
         """The last run says so, also where it was that of a meeting and no pass is set."""

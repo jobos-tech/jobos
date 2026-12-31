@@ -25,6 +25,7 @@ import secrets
 import threading
 from typing import NamedTuple
 
+from jobos import paths
 from jobos.server import clock, looks, promises, rests, telling
 from jobos.server.bot import autopilot, times
 from jobos.server.bot.feature import (COPIED, MENU, Bold, Button, Exact, Feature, Press, Screen,
@@ -75,19 +76,21 @@ reply any more, and a colleague still waits for it after an hour."""
 
 _TOLD_BY = {
     "agent": "Your agent sends the replies to the place that you have named for them, and this bot "
-             "does not tell of them. With jobos hermes install {job} --replies bot it does.",
+             "does not tell of them. With {gives} --replies bot it does.",
     "here": "The computer that reads your chats says when a reply is ready, and this bot does not. "
-            "With jobos hermes install {job} --replies bot it does.",
+            "With {gives} --replies bot it does.",
 }
 
 
-def told_elsewhere(store, job: str) -> str:
+def told_elsewhere(store, dirs: paths.Dirs, job: str) -> str:
     """That the person is told of a ready reply by something else than the bot of the job, and
-    which command has the bot do it. Empty where the bot does it (`Looks.told_by`), and where no
-    agent has asked for work, so that there are no such replies."""
+    which command has the bot do it, for the agent that has the job. Empty where the bot does it
+    (`Looks.told_by`), and where no agent has asked for work, so that there are no such replies."""
+    from jobos import hermes        # which imports the server's modules
+
     if store.looks.today(job, store.clock())["asked_at"] is None:
         return ""
-    return _TOLD_BY.get(store.looks.told_by(job), "").format(job=job)
+    return _TOLD_BY.get(store.looks.told_by(job), "").format(gives=hermes.gives(dirs, job)[-1])
 
 
 class Tasks(Feature):
@@ -122,7 +125,7 @@ class Tasks(Feature):
         return self._list(press.job, "aside" if what == "aside" else "open", number)
 
     def beside(self, job: str) -> tuple[str, tuple[Button, ...]]:
-        return told_elsewhere(self.bots.store, job), ()
+        return told_elsewhere(self.bots.store, self.bots.dirs, job), ()
 
     # The message about what is ready
 

@@ -62,7 +62,7 @@ SIZES = {
     "front.js": 29_000,
     "telegram.css": 2_000,
     "telegram.js": 20_000,
-    "agent.js": 4_000,
+    "agent.js": 5_000,
     "answer.js": 5_000,
     "ask.css": 3_000,
     "ask.js": 13_000,
@@ -410,22 +410,21 @@ class Files(unittest.TestCase):
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
-                          "button, command, denied, page.aloud",
                           "button, source, denied, page.aloud"])
         # The texts: the statements for a chat as the server put them into one text, what stood on
         # the screens in a stretch of time as the server tells it, the reply to a message, which the
         # person can have changed, the commands that dismiss a task and open it again, made of the
         # job and the task's
-        # number, the one that starts a program with the variables of the job, the one after which
-        # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
-        # computer they have the identifier of its pairing, which the server made, and nothing that
-        # it said of itself. The first five of that view stand in sentences and have no button. The
-        # last ones are the hours of several days, as a table and as lines for a report. The first
-        # one is a command that changes the autopilot of the job, which the server made, or the one
-        # that lists its log. The third one is a command of the server's under a question to the
-        # agent, or under a search for one: it has the job, the name of the agent, and the
-        # identifier that Hermes gave the chat, and no word of an answer. The one before the last
-        # connects a bot to the job, on a page that only reads.
+        # number, the one that starts a program with the variables of the job, and those of the view
+        # of the computers. Of a computer they have the identifier of its pairing, which the server
+        # made, and nothing that it said of itself. The first five of that view stand in sentences
+        # and have no button. The last ones are the hours of several days, as a table and as lines
+        # for a report. The first one is a command that changes the autopilot of the job, which the
+        # server made, or the one that lists its log. The third one is a command of the server's
+        # under a question to the agent, under a search for one, or where nothing that the agent
+        # asked was counted yet: it has the job, the name of the agent, and the identifier that
+        # Hermes gave the chat, and no word of an answer. The one before the last connects a bot to
+        # the job, on a page that only reads.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[5:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
@@ -438,8 +437,7 @@ class Files(unittest.TestCase):
                          ['"dismiss " + named', '"task " + named + " --mine"'])
         self.assertIn('put(parts.command, "jobos server env run " + page.job().slug + ',
                       self.script)
-        self.assertIn('const command = make("code", "", "jobos hermes install " + job);',
-                      read("usage.js"))
+        self.assertIn("does: its.daily.does };\n", read("usage.js"))
         for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
                       "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
             with self.subTest(other=other):

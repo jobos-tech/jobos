@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 from unittest import mock
 
-from jobos import files, paths
+from jobos import files, hermes, paths
 from jobos.server import run
 from jobos.server.bot import desk, people
 from jobos.server.bot.bots import Bots, Reception
@@ -93,6 +93,11 @@ class BotCase(unittest.TestCase):
             if role != "owner":
                 self.store.people.wrote(job, number, *NAMES[number])
                 self.store.people.give(job, "owner", number, role)
+
+    def agent_has_it(self, name: str | None) -> None:
+        """Have JobOS's list name a Hermes agent of this name as the one that has the job."""
+        files.write_json(hermes.agents_file(self.dirs), [
+            {"home": str(self.home / "agent"), "profile": name, "job": self.job}])
 
     @property
     def line(self) -> desk.Line:

@@ -78,9 +78,11 @@ def _usage(args: argparse.Namespace) -> int:
         print(json.dumps(answer, indent=2))
         return 0
     if answer["since"] is None:
+        from jobos import hermes        # which imports the server's modules
+
         nothing = (f"Nothing has been counted for {job} yet. JobOS counts what the job's agent "
                    "asks of a model in Hermes, from the next start of Hermes after: "
-                   f"jobos hermes install {job}")
+                   + hermes.in_a_row(hermes.gives(dirs, job)))
         if agent_state.told(dirs, job)["has"] == agent_state.HERMES:
             nothing = (f"Nothing was asked of a model through the agent of {job} yet. JobOS counts "
                        "what it asks, from the next start of Hermes after it was given the job.")

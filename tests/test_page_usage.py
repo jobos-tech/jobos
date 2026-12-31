@@ -545,13 +545,20 @@ class Nothing(InUsage):
     seen.dropped = await press("30 days");
     await beside("another agent has the job");
     seen.another = await press("7 days");
+    await beside("the Hermes agent has another job");
+    seen.second = await press("30 days");
     await beside("a Hermes agent has the job");
-    seen.has = await press("30 days");
+    seen.has = await press("7 days");
     seen.lately = await led("job=acme&view=usage");
     seen.month = await press("30 days");
     """
 
     COMMAND = "jobos hermes install globex"
+    AGENTS = {"another agent has the job": {"has": "other", "daily": {"does": COMMAND}},
+              "the Hermes agent has another job": {
+                  "has": None, "makes": "hermes profile create globex",
+                  "daily": {"does": f"{COMMAND} --profile globex"}},
+              "a Hermes agent has the job": {"has": "hermes"}}
 
     @classmethod
     def records(cls):
@@ -560,9 +567,8 @@ class Nothing(InUsage):
 
     @classmethod
     def beside(cls, what):
-        if "agent" in what:
-            has = "hermes" if "Hermes" in what else "other"
-            cls.service.agent = lambda job: {"has": has}
+        if what in cls.AGENTS:
+            cls.service.agent = lambda job: cls.AGENTS[what]
         else:
             cls.counted("dropped", 3, at("2026-03-05 12:00"))
 
@@ -575,6 +581,12 @@ class Nothing(InUsage):
             "asks, from the next start of Hermes after it was given the job.", told])
         self.assertEqual(self.seen["another"]["none"], self.seen["dropped"]["none"])
         self.assertIn(self.COMMAND, " ".join(self.seen["another"]["none"]))
+
+    def test_the_agent_of_another_job_is_left_there_as_the_command_says_it(self):
+        self.assertEqual(self.seen["second"]["none"], [
+            "Nothing has been counted for globex yet. JobOS counts what the job's agent asks of a "
+            "model in Hermes, from the next start of Hermes after: hermes profile create globex, "
+            "and then", f"{self.COMMAND} --profile globex", self.seen["dropped"]["none"][-1]])
 
     def test_nothing_counted_and_nothing_in_the_period_are_told_apart(self):
         never, lately = self.seen["never"], self.seen["lately"]

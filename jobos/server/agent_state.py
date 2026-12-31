@@ -56,15 +56,20 @@ _WORDS = {"true": True, "yes": True, "on": True, "false": False, "no": False, "o
 
 def told(dirs: paths.Dirs, job: str) -> dict:
     """How the agent of a job stands: `has`, which one has it (`HERMES`, `OTHER` or None), and
-    `meetings` and `daily`, each with `stands` and `does`, the second with `at` as well."""
+    `meetings` and `daily`, each with `stands` and `does`, the second with `at` as well.
+
+    Where no Hermes agent has the job, `does` gives it to one. With `makes` that is an agent of its
+    own, which this command makes first: the one that `hermes` uses when none is named works for
+    another job then, and is left there."""
     from jobos import accounts, connect, hermes     # which import the server's modules
 
     agent = next((one for one in reversed(hermes.known_agents(dirs)) if one["job"] == job), None)
     profile = agent["profile"] if agent else None
-    install = f"jobos hermes install {job}" + (f" --profile {profile}" if profile else "")
+    *makes, install = hermes.gives(dirs, job)
     if agent is None or not Path(agent["home"]).is_dir():
         another = any(one.job == job for one in connect.entries(dirs))
-        return {"has": OTHER if another else None, "meetings": {"stands": NONE, "does": install},
+        return {"has": OTHER if another else None, **({"makes": makes[0]} if makes else {}),
+                "meetings": {"stands": NONE, "does": install},
                 "daily": {"stands": NONE, "does": install, "at": None}}
     home = Path(agent["home"])
     settings, listed = _settings(home), following.jobs(home)

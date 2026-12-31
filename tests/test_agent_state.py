@@ -104,10 +104,19 @@ class Agents(Case):
                   "daily": {"stands": "none", "does": "jobos hermes install acme", "at": None}}
         self.agents()
         self.assertEqual(self.stands(), nobody)
-        self.agents(self.agent(job="globex"))
-        self.assertEqual(self.stands(), nobody)
         self.agents(self.agent(home="gone"))
         self.assertEqual(self.stands(), nobody, "its home is not there any more")
+
+    def test_an_agent_of_another_job_is_left_there_and_this_job_gets_one_of_its_own(self):
+        gives = "jobos hermes install globex --profile globex"
+        its_own = {"has": None, "makes": "hermes profile create globex",
+                   "meetings": {"stands": "none", "does": gives},
+                   "daily": {"stands": "none", "does": gives, "at": None}}
+        self.assertEqual(self.stands("globex"), its_own)
+        files.write_json(connect.entries_file(self.dirs), [
+            {"agent": "codex", "job": "globex", "file": str(self.top / "f"), "made": {}}])
+        self.assertEqual(self.stands("globex"), its_own | {"has": "other"})
+        self.assertNotIn("makes", self.stands("acme"))
 
     def test_another_agent_than_hermes_has_the_job_and_comes_by_itself_with_nothing(self):
         self.agents()

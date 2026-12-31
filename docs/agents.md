@@ -124,10 +124,27 @@ agent has the tools, and a warning in Hermes's log says that the daily pass coul
 An agent is set to one job, and no tool takes a job as an argument: an agent that works for one
 job has no tool that reaches another job's recordings. That keeps jobs apart by arrangement,
 not by a security boundary, since agents under one account can read the same files;
-[ARCHITECTURE.md](../ARCHITECTURE.md#hermes) says what real separation takes. To change the job, run
-the command again. `hermes plugins config jobos` changes it as well, and a gateway that is running
-has it at the latest when it is started again. Where the server's computer has Hermes Agent, `jobos
-setup` offers the same as the command for the default agent.
+[ARCHITECTURE.md](../ARCHITECTURE.md#hermes) says what real separation takes. Where the server's
+computer has Hermes Agent, `jobos setup` offers the same as the command for the default agent.
+
+A second job gets an agent of its own, here for a job with the short name `globex`:
+
+```
+hermes profile create globex
+jobos hermes install globex --profile globex
+```
+
+The first command makes an agent with that name, and the second one gives it the job. The agent of
+the first job stays as it is. Where the default agent works for another job, the page, the bot and
+`jobos setup` name these commands and not the one for the default agent.
+
+To have an agent change its job, run `jobos hermes install` for it with the other job. In a terminal
+the command says for which job the agent works, and that no agent has that job once it changes, and
+asks whether to go on. Enter is a no: nothing is changed then, and the two commands above are named
+for the new job. Without a terminal the agent changes at once, and the last lines say which job has
+no agent any more, with the two commands for that one. Nothing is asked or said where another agent
+has the old job as well. `hermes plugins config jobos` changes the job too, without a word about the
+old one, and a gateway that is running has it at the latest when it is started again.
 
 When Hermes switches a plugin on, it gives the plugin's tools to every platform for which it keeps a
 list of toolsets. If you took JobOS's tools from a platform, with `hermes tools disable jobos
@@ -275,9 +292,9 @@ Where the default agent is signed out, the agents that used its sign-in are sign
 Claude's own program stays signed in, because Claude Code uses the same sign-in. JobOS starts the
 programs of Hermes and of Claude for all of this, and keeps no password, no code and no sign-in.
 
-An agent that you make with `hermes profile create` begins with the provider, the model and the keys
-of the agent that `hermes` uses then, as a rule the default one. `jobos hermes sign-in --profile
-NAME` asks before it replaces that provider.
+An agent that you make with `hermes profile create`, as for a second job, begins with the provider,
+the model and the keys of the agent that `hermes` uses then, as a rule the default one. `jobos
+hermes sign-in --profile NAME` asks before it replaces that provider.
 
 Tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan. Each
 sign-in was approved in a browser on another computer. For ChatGPT and Grok the command ran without

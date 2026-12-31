@@ -14,6 +14,17 @@ const BUT = {
   restart: "Hermes's gateway has not taken it over. This starts it anew: "
 };
 
+/* What stands behind the sentence that no Hermes agent has the job, as its parts: the command
+   `does`, which gives it to one. That is the person's own, as `yours` says. An agent works for one
+   job, so where theirs works for another one, the command that `makes` one for this job comes
+   first. */
+export function gives(agent, does, yours) {
+  const command = make("code", "", does);
+  return agent.makes ? ["Your Hermes agent works for another job. With ",
+    make("code", "", agent.makes), " you make one for this job, and this gives it the job: ",
+    command] : [yours, command];
+}
+
 /* A sentence that begins with `pass`, words that end with the daily pass, as its parts. It goes on
    with what the pass `does` where it comes, and with what it `would` do where it does not. An
    answer that has nothing of the agent claims no more than the switch does. */
@@ -22,10 +33,13 @@ export function daily(agent, pass, does, would) {
   if (its.stands === "comes") {
     return [pass + (its.at ? ", next on " + when(its.at) + "," : "") + " " + does + "."];
   }
-  const but = agent.has === "hermes" ? BUT[its.stands]
-    : agent.has ? "only a Hermes agent has one. This gives the job to yours: "
-      : "no agent has this job. This gives it to your Hermes agent: ";
-  return [pass + " " + would + ", but " + but, make("code", "", its.does)];
+  const but = pass + " " + would + ", but ";
+  if (agent.has === "hermes") {
+    return [but + BUT[its.stands], make("code", "", its.does)];
+  }
+  return [but + (agent.has ? "only a Hermes agent has one. " : "no agent has this job. ")].concat(
+    gives(agent, its.does, agent.has ? "This gives the job to yours: "
+      : "This gives it to your Hermes agent: "));
 }
 
 /* When the record of today comes, as the parts of a line for a view that shows today and has no

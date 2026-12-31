@@ -148,6 +148,14 @@ class OnePlace(Told):
             "\n\nYour agent sends the replies to the place that you have named for them, and this "
             "bot does not tell of them. With jobos hermes install acme --replies bot it does."))
 
+    def test_the_command_for_that_names_the_agent_that_has_the_job(self):
+        self.agent_has_it("acme-agent")
+        self.looked(12)
+        self.store.looks.next("acme", True, self.now)
+        self.write(OWNER, "/settings")
+        self.assertTrue(self.last(OWNER).text.endswith(
+            " With jobos hermes install acme --profile acme-agent --replies bot it does."))
+
     def test_nothing_goes_through_telegram_where_the_person_chose_their_computer(self):
         """With `--replies here` no messenger gets a word of a chat (`docs/privacy.md`). An agent
         with an older plugin asks in the same way and does not say which it is."""

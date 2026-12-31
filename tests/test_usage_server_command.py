@@ -222,7 +222,10 @@ class WhatItPrints(Command):
         self.assertEqual(self.command("globex"), (0, (
             "Nothing was asked of a model through the agent of globex yet. JobOS counts what it "
             "asks, from the next start of Hermes after it was given the job.\n"), ""))
-        self.assertTrue(self.printed("acme").startswith("Nothing has been counted for acme yet."))
+        self.assertEqual(self.printed("acme"), (
+            "Nothing has been counted for acme yet. JobOS counts what the job's agent asks of a "
+            "model in Hermes, from the next start of Hermes after: `hermes profile create acme`, "
+            "and then `jobos hermes install acme --profile acme`\n"), "that agent works for globex")
         with mock.patch.object(agent_state, "told", return_value={"has": agent_state.OTHER}):
             self.assertIn("jobos hermes install globex", self.printed("globex"),
                           "no other agent leaves a line for its requests")

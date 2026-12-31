@@ -220,6 +220,30 @@ def by_hand(profile: str | None, words: str) -> str:
     return f"hermes {f'-p {profile} ' if profile else ''}{words}"
 
 
+def its_own(job: str) -> list[str]:
+    """The two commands that give a job an agent of its own, which has the job's short name."""
+    return [by_hand(None, f"profile create {job}"), f"jobos hermes install {job} --profile {job}"]
+
+
+def gives(dirs: paths.Dirs, job: str) -> list[str]:
+    """The commands that give a job to a Hermes agent, one after the other: to the one that has it,
+    or else to the one that `hermes` uses when none is named. An agent works for one job. So where
+    that one works for another job, it is left there and this job gets one of its own."""
+    known = known_agents(dirs)
+    has = next((agent for agent in reversed(known) if agent["job"] == job), None)
+    if has is None and any(agent["profile"] in (None, "default") and Path(agent["home"]).is_dir()
+                           for agent in known):
+        return its_own(job)
+    named = f" --profile {has['profile']}" if has and has["profile"] else ""
+    return [f"jobos hermes install {job}{named}"]
+
+
+def in_a_row(commands: list[str]) -> str:
+    """These commands behind a colon. Two stand between backticks, so that a terminal breaks neither
+    of them where a row ends (`jobos.rows`). One alone is known there for a command."""
+    return ", and then ".join(f"`{one}`" for one in commands) if commands[1:] else commands[0]
+
+
 LAUNCHED = Path("~/Library/LaunchAgents/ai.hermes.gateway.plist")
 """What Hermes writes on macOS where it installs its gateway, for macOS to start it at login."""
 
@@ -900,7 +924,51 @@ def _remove_files(target: Path) -> tuple[bool, list[Path]]:
 def _no_home(home: Path, profile: str | None) -> str:
     who = f"the agent {profile}" if profile else "an agent"
     return (f"Hermes names {home} as the home of {who}, and there is no such directory. `hermes "
-            "profile list` shows the agents there are.")
+            "profile list` shows the agents there are")
+
+
+def _loses_it(dirs: paths.Dirs, agent: dict, had: dict, jobs: list[dict]) -> dict | None:
+    """The one of `jobs` for which this agent works until now and that no agent has once it works
+    for the job of `agent`. None where there is none.
+
+    The settings that the plugin `had` count for more than JobOS's list, because Hermes's own
+    command changes the job there too. The list still knows the job from before where an install
+    ended in the middle, with the new one in the settings."""
+    from jobos import connect       # which imports the server's modules
+
+    listed = [one["job"] for one in known_agents(dirs) if _same(one["home"], agent["home"])]
+    before = next((job for job in (hermes_plugin.usage.job(had.get("job")), *listed)
+                   if job and job != agent["job"]), None)
+    kept = {one["job"] for one in _others(dirs, agent["home"]) if Path(one["home"]).is_dir()}
+    kept |= {entry.job for entry in connect.entries(dirs)}
+    return next((job for job in jobs if job["slug"] == before and before not in kept), None)
+
+
+def _named(job: dict) -> str:
+    return job["name"] or job["slug"]
+
+
+def _changes(terminal, home: Path, lost: dict, job: dict) -> bool:
+    """Ask whether the agent goes over from the job `lost` to `job`, with "No" as what Enter takes.
+    After a No, name the commands that give the new job an agent of its own."""
+    old, new = _named(lost), _named(job)
+    try:
+        if terminal.choose(
+                f"The Hermes agent at {home} works for {old}, and an agent works for one job. If "
+                f"it changes to {new}, no agent has {old} any more: nobody answers questions about "
+                "it then, and nobody writes its records. After a No two lines say how "
+                f"{new} gets an agent of its own.\nShall this agent change to {new}?",
+                ["Yes.", "No."], 1) == 0:
+            return True
+    except EOFError:
+        terminal.say()      # the line in which nothing was typed
+    terminal.say(f"Nothing was changed. {_gets_its_own(job)}")
+    return False
+
+
+def _gets_its_own(job: dict) -> str:
+    """How a job gets an agent of its own: a sentence, and under it a line for each command."""
+    return "\n  ".join([f"This gives {_named(job)} an agent of its own:", *its_own(job["slug"])])
 
 
 def _status(args: argparse.Namespace) -> int:
@@ -932,7 +1000,7 @@ def _remove(args: argparse.Namespace) -> int:
         agent = next((each for each in known if _same(each["home"], home)), None)
     if agent is None:
         if not shut({"home": home}) and not home.is_dir():
-            print(f"jobos: {_no_home(home, profile)}", file=sys.stderr)
+            print(f"jobos: {_no_home(home, profile)}.", file=sys.stderr)
             return 1
         print(f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "
               "installed before there was a list is not on it.")
@@ -1014,7 +1082,8 @@ def _install(args: argparse.Namespace) -> int:
     try:
         store = Store(run.store_path(dirs))     # records that cannot be opened are refused
         try:
-            job = store.job(which_job.meant(args.job, store.jobs()))
+            jobs = store.jobs()
+            job = store.job(which_job.meant(args.job, jobs))
             looks = store.job_settings.all(job["slug"])["looks"]
             is_read = bool(store.tasks.reader(job["slug"]))
             bot = store.outbox.reaches(job["slug"], "replies", "admin")
@@ -1056,7 +1125,9 @@ def _install(args: argparse.Namespace) -> int:
     try:
         home = hermes.home()
         if not home.is_dir():
-            print(f"jobos: {_no_home(home, args.profile)}", file=sys.stderr)
+            makes = (f", and `{by_hand(None, f'profile create {args.profile}')}` makes this one"
+                     if args.profile else "")
+            print(f"jobos: {_no_home(home, args.profile)}{makes}.", file=sys.stderr)
             return 1
         agent = {"home": str(home), "profile": args.profile or None, "job": job["slug"]}
         # Before anything is changed, so that whoever ends the command at its question, or named a
@@ -1070,6 +1141,9 @@ def _install(args: argparse.Namespace) -> int:
         drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read,
                                         bot)
         terminal = hermes_records.somebody_there()
+        lost = _loses_it(dirs, agent, meetings.had, jobs)
+        if lost and terminal and not _changes(terminal, home, lost, job):
+            return 1
         if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)
             return 2
@@ -1164,4 +1238,7 @@ def _install(args: argparse.Namespace) -> int:
         print(line)
     if not meetings.unsigned:       # which the question has said, with the same command
         accounts.hint(hermes, args.profile)
+    if lost and not terminal:       # at a terminal the person has agreed to it
+        print(f"This agent worked for {_named(lost)} until now, and no agent has that job any "
+              f"more. {_gets_its_own(lost)}")
     return 0

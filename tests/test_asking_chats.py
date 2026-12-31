@@ -110,7 +110,8 @@ class Chats(Held):
     def test_the_agent_of_another_job_is_not_asked(self):
         came = self.asking.ask("globex", ONE, "tell a")
         self.assertEqual((came.state, came.answer), ("hindered", ""))
-        self.assertTrue(came.sentence.endswith("agent: jobos hermes install globex"), came)
+        self.assertTrue(came.sentence.endswith(
+            "this gives it the job: jobos hermes install globex --profile globex"), came)
         self.assertEqual(self.calls(), [])
 
     def test_a_failure_has_its_sentence_and_its_command(self):
@@ -359,7 +360,7 @@ class Readers(Held):
             self.assertEqual(told["does"], "hermes -p default gateway restart")
             self.assertIsNone(self.asking.hindered("acme"), "the others can be asked")
         self.assertEqual(self.asking.hindered("globex", reads=True)["does"],
-                         "jobos hermes install globex")
+                         "jobos hermes install globex --profile globex")
         self.assertEqual(self.calls(), [])
 
     def test_the_mark_of_another_agent_says_nothing(self):
