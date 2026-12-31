@@ -693,6 +693,8 @@ class OnlyLooked(Overseen):
     seen.needs = entries("Needs you");
     seen.waits = entries("Waits");
     seen.fields = view.querySelectorAll("input, select").length;
+    const lines_ = Array.from(part("The log").querySelectorAll(".entry"));
+    seen.log = [texts(lines_), lines_[0].querySelectorAll("b").length];
     one("#job").value = "globex";
     one("#job").dispatchEvent(new Event("change"));
     await sleep(500);
@@ -710,6 +712,8 @@ class OnlyLooked(Overseen):
         cls.store.taking.set("acme", "by-itself")
         cls.clock.now += 60
         cls.high = cls.due(urgency="high", by="2026-03-20")
+        cls.clock.now += 60
+        cls.left = cls.due(agent="no", agent_why="Somebody has\nto <b>carry</b> it.")
         cls.store.autopilot.set("globex", on=True, instructions=INSTRUCTIONS,
                                 folder=str(cls.store.path.parent))
         for job in ("acme", "globex"):      # the clock is no reason to begin the view anew
@@ -721,6 +725,16 @@ class OnlyLooked(Overseen):
 
     def test_once_the_page_is_signed_out_nothing_of_it_is_left(self):
         self.assertEqual(self.seen["ended"], 0)
+
+    def test_behind_a_line_of_the_log_stands_what_the_look_said(self):
+        (left, takes, *_), markup = self.seen["log"]
+        self.assertEqual(left.partition(" ")[2], (
+            f"Task {self.left} Left to you: an agent cannot do it without you. Your agent says "
+            "why: \"Somebody has to <b>carry</b> it.\""))
+        self.assertEqual(takes.partition(" ")[2], "What it takes: by itself what is work for your "
+                                                  "agent, from now on, as you set it with a "
+                                                  "command.")
+        self.assertEqual(markup, 0)
 
     def test_it_says_everything_and_has_no_control(self):
         [asks], [waits] = self.seen["needs"], self.seen["waits"]

@@ -219,10 +219,11 @@ class Autopilot(Feature):
 
     def _log(self, job: str) -> Screen:
         store = self.bots.store
-        by, now = clock.of(store, job), store.clock()
+        by, now, log = clock.of(store, job), store.clock(), store.autopilot.log(job, LINES)
+        looks = rests._cleaned([line["agent_says"] for line in log], rests.secrets(store, job))
         lines = [f"\n{telling._when(line['at'], by, now)}  "
                  f"{'Task {}: '.format(line['task']) if line['task'] else ''}{line['says']}"
-                 for line in store.autopilot.log(job, LINES)]
+                 f"{telling_work.beside(words, telling.FIRST)}" for line, words in zip(log, looks)]
         return Screen((Bold("The log"), *lines, f"\n\njobos server autopilot {job} log has every "
                        "line of the last ninety days."), (BACK,))
 

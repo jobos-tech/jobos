@@ -80,6 +80,10 @@ HOUR = 3600.0
 """After how many seconds a task rises a step that could have been given out. Waits that began
 within the same hour count as equally long, or the size of a task would never count."""
 
+LOOKED = "an agent can"
+"""With what each reason in the log begins that rests on what a look, or the daily pass, says of a
+task: whether an agent can do it. Why they said so is shown beside such a line."""
+
 REASONS = {
     "old": "it is from before the autopilot took tasks by itself",
     "made": "an agent has made it",
@@ -88,7 +92,7 @@ REASONS = {
     "no_chat": "you want nothing of its chat",
     "unsure": "nothing tells that its message is for you",
     "unsaid": "nobody has said whether an agent can do it",
-    "person": "an agent cannot do it without you",
+    "person": f"{LOOKED}not do it without you",
 }
 """Why a task with something to do is left to the person, by the words of the rule and in their
 order."""
@@ -601,5 +605,5 @@ def _ranked(urgency: str, size: str, by: str | None = None) -> str:
 def _why(one: Waits, now: float) -> str:
     """Why a task is taken, and what gave it its place, in the words of the log."""
     does = "do it" if promises.is_one(one.task) or one.task["to_do"] else "find out what is missing"
-    return (f"an agent can {does} without you "
+    return (f"{LOOKED} {does} without you "
             f"({_ranked(one.urgency(now), _size(one.task), one.task['deadline'])})")

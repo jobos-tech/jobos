@@ -206,6 +206,19 @@ class TheList(PilotCase):
             "jobos server autopilot acme log has every line of the last ninety days."))
         self.assertEqual(shown.rows, [["Autopilot", "Menu"]])
 
+    def test_it_has_what_a_look_said_without_what_is_secret_in_it(self):
+        """The beginning of it, so that fifteen lines are no message too long. The person made a
+        secret variable of the word after the look."""
+        self.taking.set("acme", "by-itself")
+        task = self.due(agent="no", agent_why=f"The shop asks for {PASSWORD}, and Sam alone can "
+                                              "stand at its counter and say that to them.")
+        self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page", 0, PASSWORD)
+        self.opens()
+        self.press(OWNER, "The log")
+        self.assertIn(f"  Task {task}: Left to you: an agent cannot do it without you. Your agent "
+                      "says why: \"The shop asks for [variable left out], and Sam alone can stand "
+                      "at its counter...\"\n", self.last(OWNER).text)
+
 
 class ACard(PilotCase):
     def test_a_question_is_answered_with_the_next_message(self):

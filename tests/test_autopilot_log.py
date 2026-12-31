@@ -5,8 +5,10 @@ import json
 import unittest
 from unittest import mock
 
+from jobos.server import drafts, forgetting
 from jobos.server.autopilot import LOG, LOG_DAYS
 from tests.autopilot_case import DONE, HOUR
+from tests.taking_case import WHY, TakingCase, due
 from tests.test_autopilot_command import CommandCase
 from tests.waking_case import WakingCase
 
@@ -79,6 +81,67 @@ Times are acme's clock, UTC.
             ("given", self.first, self.turn_,
              f"Given to a chat: turn {self.turn_} works it in chat 1."),
             ("handed_over", self.first, self.turn_, "Handed over: you asked for it.")])
+
+
+class WhatALookSaid(TakingCase):
+    """The words of a look stand beside the lines of the log that rest on it, and nowhere in the
+    log itself."""
+
+    HEAVY = "Somebody has to carry it."
+
+    def beside(self, task):
+        """What stands beside each line about a task, the oldest first."""
+        return [(line["what"], line["agent_says"]) for line in
+                reversed(self.autopilot.log("acme", 1000)) if line["task"] == task]
+
+    def test_they_stand_where_it_decided_whether_an_agent_can_do_it(self):
+        takes, asks = self.looked(), self.looked(outcome="missing", agent_why="A file says it.")
+        left = self.looked(agent="no", agent_why=self.HEAVY)
+        self.assertEqual(self.runs(), [takes, asks])
+        self.ends(takes)
+        self.assertEqual(self.beside(takes), [("handed_over", WHY), ("given", ""),
+                                              ("came_back", "")])
+        self.assertEqual(self.beside(asks)[0], ("handed_over", "A file says it."))
+        self.assertEqual(self.beside(left), [("left", self.HEAVY)])
+
+    def test_they_do_not_stand_where_something_else_decided_it(self):
+        """The person's word, and a rule that comes before the one about the look."""
+        handed = self.looked(agent="no", agent_why=self.HEAVY)
+        self.autopilot.hand_over("acme", handed, None, "page")
+        old = self.asks(chat=self.chat())
+        self.taking.set("acme", "handed-over")
+        self.taking.set("acme", "by-itself")
+        self.look(old)
+        self.assertEqual(self.beside(handed), [("left", self.HEAVY), ("handed_over", "")])
+        self.assertEqual([(line["says"], line["agent_says"])
+                          for line in self.autopilot.log("acme", 1, old)],
+                         [("Left to you: it is from before the autopilot took tasks by itself.",
+                           "")])
+
+    def test_an_older_line_has_not_the_words_of_a_later_look(self):
+        task = self.looked(agent="no", agent_why=self.HEAVY)
+        self.later(HOUR)
+        drafts.ask(self.store, "acme", task, None, self.clock.now, "page")
+        self.look(task, agent="no", agent_why="It takes a talk.")
+        self.assertEqual(self.beside(task), [("left", ""), ("left", "It takes a talk.")])
+
+    def test_they_go_with_the_words_of_the_task(self):
+        task = self.looked(agent="no", agent_why=self.HEAVY)
+        forgetting.forget_words(self.store, "acme", task, self.clock.now, "page")
+        self.assertEqual(self.beside(task), [("left", "")])
+
+
+class BesideALine(CommandCase):
+    def test_the_command_shows_them_in_quotation_marks_on_one_line(self):
+        self.store.taking.set("acme", "by-itself")
+        self.clock.now += 60
+        task = due(self.store, self.task(), agent="no", agent_why='Ada says:\n"Only Sam."')
+        self.assertIn(f"  task {task}  Left to you: an agent cannot do it without you. Your agent "
+                      "says why: \"Ada says: 'Only Sam.'\"\n", self.says("acme", "log"))
+        [line] = json.loads(self.says("acme", "log", "--json", "--task", task))
+        self.assertEqual((line["says"], line["agent_says"]),
+                         ("Left to you: an agent cannot do it without you.",
+                          'Ada says: "Only Sam."'))
 
 
 class Kept(WakingCase):

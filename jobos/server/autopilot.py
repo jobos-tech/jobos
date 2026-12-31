@@ -573,12 +573,21 @@ class Autopilot:
             since: float = 0.0) -> list[dict]:
         """The newest lines of the log of a job, the newest first, each with the sentence that
         `says` it: those about one `task`, where it is given, and those from `since` on. With
-        `most` as -1 it is all of them."""
+        `most` as -1 it is all of them.
+
+        `agent_says` is what a look said that such a line rests on, or empty. Those are words of an
+        agent, made of what others wrote. They are kept with the task and go with its words, so a
+        line from before its last look has none."""
+        from jobos.server import taking     # which rests on this module
+
         return [{**dict(row), "says": LOG.get(row["what"], "{why}.").format(why=row["why"])}
                 for row in self.store._all(
-                    "SELECT id, at, what, task, turn, why FROM autopilot_log WHERE job = ?1 "
-                    "AND (?2 IS NULL OR task = ?2) AND at >= ?3 ORDER BY id DESC LIMIT ?4",
-                    (job, task, since, most))]
+                    "SELECT l.id, l.at, l.what, l.task, l.turn, l.why, "
+                    "COALESCE(a.reason, '') AS agent_says FROM autopilot_log l "
+                    "LEFT JOIN autopilot_tasks a ON a.task = l.task AND a.said_at <= l.at "
+                    "AND l.why LIKE ?5 || '%' WHERE l.job = ?1 AND (?2 IS NULL OR l.task = ?2) "
+                    "AND l.at >= ?3 ORDER BY l.id DESC LIMIT ?4",
+                    (job, task, since, most, taking.LOOKED))]
 
     def forget_log(self, now: float | None = None) -> None:
         """Remove the lines of the log that are older than `LOG_DAYS` days, of every job."""

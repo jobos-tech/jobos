@@ -21,7 +21,7 @@ import re
 
 from jobos import paths
 from jobos.server import (autopilot, autopilot_view, clock, later_cli, notes_cli, run, taking,
-                          workstreams_cli)
+                          telling_work, workstreams_cli)
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
@@ -286,7 +286,8 @@ def _log(args: argparse.Namespace) -> int:
     tasks = [f"task {line['task']}" if line["task"] else "" for line in lines]
     wide = max(map(len, tasks))
     for line, task in zip(lines, tasks):
-        _say(f"{_when(line['at'], by)}  {task:{wide}}  {_line(line['says'])}")
+        _say(f"{_when(line['at'], by)}  {task:{wide}}  {_line(line['says'])}"
+             f"{telling_work.beside(line['agent_says'])}")
     _say_whose(by)
     return 0
 

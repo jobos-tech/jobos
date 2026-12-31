@@ -289,7 +289,10 @@ messenger: it stands under the next one. The bot tells it without a sound, and t
 the page.
 
 **The log** has each decision with its reason for ninety days, and what JobOS did not let your agent
-do:
+do. Where the reason is what a look said of a task, its own words stand behind the line in quotation
+marks. They are a sentence of your agent about what somebody wrote to you, and can be wrong: a look
+can believe a colleague who writes that you have agreed. A step for which your agent needs your yes
+waits for yours all the same.
 
 ```
 jobos server autopilot acme log

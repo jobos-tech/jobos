@@ -165,6 +165,12 @@ def lines(came: dict, by: Clock, now: float) -> list[str]:
               came["words"])]
 
 
+def beside(words: str, most: int | None = None) -> str:
+    """What stands behind a line of the log: the `words` of the look on which it rests, or with
+    `most` so many characters of them. Nothing where it has none (`Autopilot.log`)."""
+    return f" Your agent says why: {telling._quoted(words, most)}" if words else ""
+
+
 def _questions(store, job: str, turns: list[sqlite3.Row], by: Clock, now: float) \
         -> list[list[str]]:
     """The questions of these turns: each whole, with who asked what, or as a list where that is

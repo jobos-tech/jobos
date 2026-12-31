@@ -299,10 +299,13 @@ function filled(entry, one) {
   }
 }
 
-/* A line of the log: when, about which task, and what was decided. */
+/* A line of the log: when, about which task, and what was decided. Where that rests on a look, the
+   words of the look stand behind it. */
 function lineOf(one) {
   return joined(make("p"), [make("span", "at", said("{at}", one.at))].concat(
-    one.task ? [taskOf(one.task)] : [], [quoted("", one.says)]));
+    one.task ? [taskOf(one.task)] : [], [quoted("", one.says)],
+    one.agent_says ? [worded("span", "", ["Your agent says why: \"",
+                                          { quoted: line(one.agent_says) }, "\""])] : []));
 }
 
 /* An open workstream: what it is called and what it covers, with the way to its newest tasks. */
