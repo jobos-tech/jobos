@@ -278,6 +278,9 @@ _WITH_ITS_CHAT = ("u.*, COALESCE(c.session, '') AS session, COALESCE(c.title, ''
                   "LEFT JOIN autopilot_chats c ON c.id = u.chat")
 """The columns of a turn, and those of its chat that go with them."""
 
+ITS = "(SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)"
+"""A task and what is part of it."""
+
 _NEEDS = "u.settled_at IS NULL AND (u.state = 'over' OR u.lost_at IS NOT NULL)"
 """Whether the person has something to do about a turn `u`: it asks them something, or it came back
 without being done."""

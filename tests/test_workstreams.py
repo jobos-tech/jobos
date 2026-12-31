@@ -5,7 +5,7 @@ import json
 import random
 import unittest
 
-from jobos.server import autopilot, changes, clock, forgetting, telling, workstreams
+from jobos.server import additions, autopilot, changes, clock, forgetting, telling, workstreams
 from jobos.server.autopilot import QUOTE, own_chat
 from jobos.server.workstreams import Choice
 from tests.autopilot_case import DONE, HOUR, WORK
@@ -329,6 +329,29 @@ class Texts(WorkstreamsCase):
         self.assertEqual(self.chat(answer), self.chat(turn))
         self.assertNotIn(workstreams.EARLIER, self.agent.texts[answer])
         self.assertNotIn(workstreams.OTHERS, self.agent.texts[answer])
+
+    def test_whoever_asks_once_more_is_told_of_what_they_asked_for(self):
+        """A look says that a message asks for the same as a task that has its reply. The message
+        leads then, and the task is a part of it: nothing that somebody else asked for."""
+        first, before = self.given(REPORT, "Can you make the list?",
+                                   outcome={"outcome": "draft", "reply": {"text": "I made it."}})
+        self.agent.work()
+        for chat_is_gone in (False, True):
+            with self.subTest(chat_is_gone=chat_is_gone):
+                again, turn = self.given(self.there(1), "Did you get to the list?", outcome=NEEDS)
+                with self.store.transaction() as db:
+                    self.tasks.join(db, again, [first], self.clock.now)
+                if chat_is_gone:
+                    self.gone(self.chat(before))
+                self.agent.work()
+                text = self.agent.texts[turn]
+                self.assertIn(additions.NEW.format(tasks=again), text)
+                for words in (workstreams.EARLIER, workstreams.OTHERS, workstreams.REPLIES):
+                    self.assertNotIn(words, text)
+                self.assertEqual(workstreams.UNTIL_NOW in text, chat_is_gone)
+                self.assertEqual("The reply that was drafted: I made it." in text, chat_is_gone)
+                self.assertEqual(additions.ASKED in text, chat_is_gone, "it asked in the last one")
+                first = again
 
     def test_a_reply_is_to_tell_nobody_of_a_task_that_they_did_not_ask_for(self):
         """The chat of a matter knows what was asked in several chats, also where all of it is

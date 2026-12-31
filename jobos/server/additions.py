@@ -176,20 +176,25 @@ class Additions:
                                "WHERE a.turn = ? AND t.part_of = ? ORDER BY t.message",
                                (turn["id"], turn["task"]))
 
-    def _before(self, turn: sqlite3.Row) -> sqlite3.Row | None:
-        """The last turn of the same task before this one that has begun."""
-        return self.store._one("SELECT * FROM autopilot_turns WHERE task = ? AND id < ? "
-                               "AND began IS NOT NULL ORDER BY id DESC LIMIT 1",
+    def _before(self, turn: sqlite3.Row) -> list[sqlite3.Row]:
+        """The turns before this one that have begun, at the same task or at what is a part of it
+        by now, the oldest first."""
+        return self.store._all(f"SELECT * FROM autopilot_turns WHERE task IN {autopilot.ITS} "
+                               "AND id < ?2 AND began IS NOT NULL ORDER BY id",
                                (turn["task"], turn["id"]))
 
     def beside(self, turn: sqlite3.Row) -> list[str]:
-        """What the text of a turn says of the messages that it brings, where the agent was at the
-        task before."""
-        brought, before = self._brought(turn), self._before(turn)
-        if not brought or before is None:
+        """What the text of a turn says of the messages that are new since the agent was at the
+        task, where it was: those that the turn brings, and the message that leads the task where
+        the agent was at a part of it alone. A look has said of that one that it asks for the same
+        once more."""
+        before = self._before(turn)
+        if not before or not (new := [
+                number for number in (turn["task"], *(one["id"] for one in self._brought(turn)))
+                if number not in {one["task"] for one in before}]):
             return []
-        return [NEW.format(tasks=", ".join(str(one["id"]) for one in brought)),
-                *([ASKED] if before["how"] == "needs" else [])]
+        return [NEW.format(tasks=", ".join(map(str, new))),
+                *([ASKED] if before[-1]["how"] == "needs" else [])]
 
     def told(self, turn: sqlite3.Row) -> tuple[str, float, list[dict]] | None:
         """What the person is shown of the messages that a turn brings, until something came of it:
@@ -199,7 +204,7 @@ class Additions:
         brought = self._brought(turn)
         if not brought or turn["how"] in autopilot._OUTCOMES:
             return None
-        last, before = brought[-1], self._before(turn)
+        last, before = brought[-1], next(reversed(self._before(turn)), None)
         who = autopilot._one_line(last["author"]) or "Somebody"
         stands = {"running": "Your agent looks at it now.",
                   "waits": f"It waits: {turn['held']}." if turn["held"] else

@@ -403,15 +403,16 @@ class Workstreams:
 
     def beside(self, job: str, turn: sqlite3.Row, by: clock.Clock) -> list[str]:
         """What the text of a turn has beside its task. In the first text of a chat it is the matter
-        of that chat, and in every later one that the chat had other tasks, where it had. Then come
-        the other tasks of the matter, each in a line (`_others`), and that a reply tells nobody of
-        them. Where the task itself was worked in another chat since this one had it, it is what
-        came of it there. All of that are words of others and of agents, and stand behind the mark
-        of a quotation."""
+        of that chat, and in every later one that the chat had other tasks, where it had. What is a
+        part of the task by now is none of these. Then come the other tasks of the matter, each in a
+        line (`_others`), and that a reply tells nobody of them. Where the task itself was worked in
+        another chat since this one had it, it is what came of it there. All of that are words of
+        others and of agents, and stand behind the mark of a quotation."""
         ask, begins = self.store._all, not turn["session"]
         parts = [EARLIER] if not begins and ask(
-            "SELECT 1 FROM autopilot_turns WHERE chat = ? AND task != ? AND id < ? "
-            "AND began IS NOT NULL LIMIT 1", (turn["chat"], turn["task"], turn["id"])) else []
+            f"SELECT 1 FROM autopilot_turns WHERE chat = ?2 AND task NOT IN {autopilot.ITS} "
+            "AND id < ?3 AND began IS NOT NULL LIMIT 1",
+            (turn["task"], turn["chat"], turn["id"])) else []
         parts += self.store.additions.beside(turn) + self.store.series.beside(turn)
         for stream in ask("SELECT * FROM workstreams WHERE chat = ?", (turn["chat"],)):
             if begins and stream["title"]:
@@ -421,14 +422,15 @@ class Workstreams:
             parts += self._others(job, stream, turn["task"], begins, by)
         if EARLIER in parts or OTHERS in parts:
             parts += [REPLIES]
-        own = ask("SELECT * FROM autopilot_turns WHERE task = ?1 AND state = 'over' AND id < ?2 "
-                  "AND began IS NOT NULL AND gone_at IS NULL AND (?3 OR id > COALESCE((SELECT "
-                  "MAX(id) FROM autopilot_turns WHERE task = ?1 AND chat = ?4 AND id < ?2), 0)) "
+        own = ask(f"SELECT * FROM autopilot_turns WHERE task IN {autopilot.ITS} "
+                  "AND state = 'over' AND id < ?2 AND began IS NOT NULL AND gone_at IS NULL "
+                  "AND (?3 OR id > COALESCE((SELECT MAX(id) FROM autopilot_turns "
+                  f"WHERE task IN {autopilot.ITS} AND chat = ?4 AND id < ?2), 0)) "
                   "ORDER BY id DESC LIMIT ?5",
                   (turn["task"], turn["id"], begins, turn["chat"], LAST))[::-1]
         if own:
-            drafts = ask("SELECT text FROM drafts WHERE task = ? AND gone_at IS NULL "
-                         "ORDER BY id DESC LIMIT 1", (turn["task"],))
+            drafts = ask(f"SELECT text FROM drafts WHERE task IN {autopilot.ITS} "
+                         "AND gone_at IS NULL ORDER BY id DESC LIMIT 1", (turn["task"],))
             parts += [UNTIL_NOW, autopilot.quotation([
                 *(line for one in own for line in _came(one, by)),
                 *(f"The reply that was drafted: {autopilot._one_line(draft['text'])}"
@@ -573,12 +575,11 @@ class Workstreams:
         the task. The title of a workstream and its sentence go with the last task that was ever put
         there, because nothing says from which of them they were made. It is finished then, and
         nothing belongs to it any more. The names that its chats have in the records go as well."""
-        of = "(SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)"
         db.execute("UPDATE workstream_moves SET reason = '', gone_at = ?2 WHERE gone_at IS NULL "
-                   f"AND task IN {of}", (task, at))
+                   f"AND task IN {autopilot.ITS}", (task, at))
         for stream in db.execute(
                 "SELECT * FROM workstreams w WHERE title != '' AND id IN (SELECT workstream "
-                f"FROM workstream_moves WHERE task IN {of}) AND NOT EXISTS (SELECT 1 "
+                f"FROM workstream_moves WHERE task IN {autopilot.ITS}) AND NOT EXISTS (SELECT 1 "
                 "FROM workstream_moves WHERE workstream = w.id AND gone_at IS NULL)",
                 (task,)).fetchall():
             db.execute("UPDATE workstreams SET title = '', covers = '', "
