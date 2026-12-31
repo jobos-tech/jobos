@@ -481,7 +481,8 @@ server back, at most five minutes later. `jobos server autostart on` starts it w
 wait, and a server that fails later is then started again after ten seconds as at first. This was
 tried on Debian 13, whose systemd is 257, and with no older one. The longer wait needs systemd 254
 or later; an older systemd goes on starting the server every ten seconds, as macOS does. On Windows
-the entry starts it at login and at no other time.
+the entry starts it at login and at no other time. Windows holds such entries back while it starts:
+on a slow laptop they ran a minute and a half after the login, and the recording began after two.
 
 On Linux a recorder that refuses its settings is not started again: it would refuse them every ten
 seconds. It ends with status 78 and stays ended until the next login, or until `jobos client
