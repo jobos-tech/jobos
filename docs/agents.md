@@ -361,11 +361,13 @@ about a message or a reply.
 
 ### What the agent knows and remembers
 
-The server keeps notes for a job, texts of five kinds
+The server keeps notes for a job, texts of six kinds
 ([Notes](notes.md#notes-what-is-known-about-a-job)). The brief says what the job is about, and you write
 it with `jobos server brief acme FILE`. A document is a text that you add with `jobos server note
 add acme --kind document FILE`. The record of a meeting, the record of a day and a fact are what
-the agent writes with `jobos_remember`.
+the agent writes with `jobos_remember`. What it prepares for a meeting that is to come is a note as
+well, which the server writes once it has looked up what the agent quotes ([Preparing a
+meeting](calendar.md#preparing-a-meeting)).
 
 Every chat of the job's agent starts with the job's name, with the description and your names where
 you have set them ([What you set for a job](job.md#what-you-set-for-a-job)), and with the brief. The
@@ -1325,6 +1327,8 @@ what the answer was:
   has no name.
 - **The times of the recordings** and **the times of the meetings** say when there were any, and not
   what was on the screen or was said.
+- **The calendar** is the week that an agent had read off a picture of it, with the moment of that
+  picture ([The week on your calendar](calendar.md)).
 - **Notes of the job** are its records, its facts and its documents, and **the memory of the job**
   is its statements ([What was decided and promised](memory.md)).
 - **A search** has the days that it looked through, also where it found nothing. The words that were

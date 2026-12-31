@@ -21,6 +21,7 @@ A note has a kind, a title and a text of up to 30,000 characters:
 | `day` | the record of one day, written by the agent | one for each day |
 | `fact` | something that holds for the job: who is who, how something is done | any number |
 | `document` | a text you add | any number |
+| `preparation` | what the agent drafted for a meeting to come, with the places that it quotes | one for each meeting that was [prepared](calendar.md#preparing-a-meeting) |
 
 ```
 jobos server brief acme brief.txt
@@ -75,8 +76,8 @@ jobos server note remove acme n_a4ef12e2a694
 ```
 
 print a note under its title and its kind, and remove one. A note that is removed or replaced is
-gone: no earlier text is kept. Nothing forgets a note by its age either, and nothing limits how
-many a job has: every list and every search reads all of them.
+gone: no earlier text is kept. Nothing limits how many a job has: every list and every search reads
+all of them. No note goes by its age but a `preparation`, which goes a week after its meeting.
 
 Notes are in the server's records, the file `server.db` under `data`. A transcript can be made
 again from the recording it came from. A note cannot: nothing makes it again from the

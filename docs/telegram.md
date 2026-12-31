@@ -4,10 +4,10 @@
 
 With a bot of your own in Telegram you see on your phone whether your computer records, and the bot
 tells you when nothing is recorded. You can ask what you did since yesterday, look at the replies
-that your agent has drafted, and take back the last minutes. In a call it tells you that somebody
-said your name, and your agent writes what you can say. Others can use the bot too: a colleague who
-reads along, or somebody who only looks after the computer and is shown nothing of what was
-recorded.
+that your agent has drafted, and take back the last minutes. It tells you that a meeting is about to
+begin, and your agent prepares you for it. In a call it tells you that somebody said your name, and
+your agent writes what you can say. Others can use the bot too: a colleague who reads along, or
+somebody who only looks after the computer and is shown nothing of what was recorded.
 
 You need Telegram, and a JobOS server that reaches the internet. Each job has a bot of its own.
 JobOS does everything else without one.
@@ -17,6 +17,7 @@ JobOS does everything else without one.
 - [The menu](#the-menu)
 - [What was recorded](#what-was-recorded)
 - [Tasks and replies](#tasks-and-replies)
+- [The calendar and your meetings](#the-calendar-and-your-meetings)
 - [Leaving out a stretch](#leaving-out-a-stretch)
 - [When nothing is recorded](#when-nothing-is-recorded)
 - [In a call](#in-a-call)
@@ -91,6 +92,9 @@ Recording since 08:02
 - **Autopilot** shows what your agent asks, what it is at and what waits for it, where the job has
   the autopilot switched on ([The autopilot](autopilot.md#what-you-see-of-it)). Only the owner and
   the admins see it.
+- **Calendar** shows the meetings of today and of a week, and has your agent read them off the
+  screen. **Prepare a meeting** has it write what you can say in one ([The calendar and your
+  meetings](#the-calendar-and-your-meetings)).
 - **Leave out a stretch** deletes what was recorded in it ([Leaving out a
   stretch](#leaving-out-a-stretch)).
 - **Ping** says whether the server and each computer answer, and nothing else.
@@ -154,6 +158,69 @@ install acme --replies bot` ([Replies that come by
 themselves](agents.md#replies-that-come-by-themselves)), and with `--replies on` where you have
 named no messenger. It tells of none where your agent sends them to a messenger or you chose
 `--replies here`. Settings says so then, with the command that has the bot tell of them.
+
+## The calendar and your meetings
+
+The calendar stands on your screen, and your agent reads it from there. How it gets a week, how well
+it reads one, and what JobOS does not know of your meetings stand on a page of their own ([The week
+on your calendar](calendar.md)). Everybody on the bot has both buttons but those who are there for
+maintenance only.
+
+**Calendar** shows today:
+
+```
+Today, Tuesday, 17 March
+09:00 to 09:15  Stand-up
+10:25 to 11:00  Weekly planning
+
+As it stood on the screen at 08:30.
+It showed 07:00 to 19:00. What stands at another hour is not known.
+```
+
+**Week** shows the whole week, with the one before and the one after it. **Capture the week on
+screen** has your agent read the calendar anew. The first time, the bot offers the owner and the
+admins to have that done by itself from then on.
+
+The bot tells you ten minutes and one minute before a meeting, and when it begins:
+
+```
+In ten minutes:
+10:25 to 11:00  Weekly planning
+```
+
+**Prepare a meeting** has a button for each of the next eight meetings, and **Another meeting** for
+one that is not in the calendar, whose title you write. The bot asks what it is about, which you can
+skip, and then how much you want:
+
+| Size | To say, and open | You may be asked | Your agent has | Fits |
+|---|---|---|---|---|
+| Essentials | up to 3 each | up to 2 questions | 2 minutes | 2 to 5 minutes before |
+| Catch-up | up to 4 each | up to 3 questions | 4 minutes | 5 to 10 minutes before |
+| Standard | up to 5 each | up to 4 questions | 9 minutes | 10 to 30 minutes before |
+| Full | up to 7 each | up to 6 questions | 15 minutes | 30 minutes before and more |
+
+The size that fits the time which is left is marked. What your agent wrote comes as a new message,
+with the place and the words on which each entry rests:
+
+```
+Weekly planning, 2026-03-17 10:25
+Your agent wrote this at 10:15. The quotes stand in the record, and what it made
+of them nobody has checked.
+
+Say
+- The north shelves are counted by Friday, as Ada said.
+  (note "The count": "the north shelves are counted by Friday")
+```
+
+- **Join now** asks no agent. It shows at once the notes and the statements that have a word of the
+  title, those with the most of its words first.
+- **Make it again** begins anew with what it is about.
+- **Correct it** is for the owner and the admins. What you write stands under the text from then on,
+  and your agent is told it when it prepares this meeting again.
+- **Stop** ends the work of your agent, and nothing is kept of it.
+
+Half an hour before a meeting for which nothing is prepared, the bot asks once whether your agent is
+to do it.
 
 ## Leaving out a stretch
 
@@ -294,6 +361,8 @@ beside the message field, and all that you write goes to your agent:
   (half a minute at the most, and the agent is told when). The key is not there where your agents
   get no pictures ([Keeping the pictures from your
   agents](agents.md#keeping-the-pictures-from-your-agents)).
+- **Brief** shows what was prepared for this meeting ([The calendar and your
+  meetings](#the-calendar-and-your-meetings)). Your agent gets it with your first question.
 - **Transcript** shows what was said last.
 - **End** closes the chat.
 
@@ -325,7 +394,7 @@ minutes later. There you write what was asked.
 |---|---|
 | Owner | One person: whoever said "that is me" when the bot was connected. Sees everything, turns the switches, says yes to a step of the autopilot, and says who may use the bot and as what. |
 | Admin | The same, but for other admins, whom an admin neither makes nor takes off, and for that yes. |
-| Subscriber | Sees everything that the bot shows of the record and asks the agent about it. Sees no task and no reply, and changes nothing. |
+| Subscriber | Sees everything that the bot shows of the record and asks the agent about it, also to read the calendar and to prepare a meeting. Sees no task and no reply, and changes nothing else. |
 | Maintenance only | Hears when nothing is recorded, and sees with Ping whether the computers answer. Is shown nothing of what was recorded. |
 
 To let somebody in, have them open the address of the bot and press Start. They get no answer. The
@@ -362,10 +431,10 @@ has none.
 
 A message comes once. One that could not be sent waits for the network, and is dropped when it would
 come too late to be of use: a message about a computer that records nothing or about a question of
-your agent after a day, that a meeting began after five minutes, that it is over after half an hour,
-and that somebody said your name after one minute. When the server ends while it is at something
-that you have just pressed, the bot says afterward that it does not know how far that came, and does
-not do it again.
+your agent after a day, that a meeting is about to begin after a minute, the offer to prepare one
+and that one began after five minutes, that it is over after half an hour, and that somebody said
+your name after one minute. When the server ends while it is at something that you have just
+pressed, the bot says afterward that it does not know how far that came, and does not do it again.
 
 ## The settings of the job
 

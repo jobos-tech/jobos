@@ -33,7 +33,7 @@ it](work.md#having-your-agent-name-it)).
 
 `--read-calendar on` has the job's agent read the week of your calendar off a picture of the screen
 by itself, twice a day at the most, when the calendar was in front for ten seconds. It is off until
-you turn it on.
+you turn it on ([The week on your calendar](calendar.md#having-a-week-read)).
 
 `--agent-pictures off` keeps the pictures of the screens from the job's agents and leaves them the
 words that stood there. It is on until you turn it off ([Keeping the pictures from your

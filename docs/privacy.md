@@ -227,9 +227,11 @@ minutes after its end, without anybody asking for it ([The record of each
 meeting](agents.md#the-record-of-each-meeting)). With the replies switched on, what somebody asks
 you in a work chat goes there a few minutes later, with what was said around it and what the agent
 finds for a reply, without anybody asking for that either ([Replies that come by
-themselves](agents.md#replies-that-come-by-themselves)). With `--deliver TARGET` the day's record
-and a message about each meeting also go through the service that you named, as every message of
-your agent does there, and with `--replies TARGET` so does a message about each reply and, where the
+themselves](agents.md#replies-that-come-by-themselves)). With `--read-calendar on` a picture of the
+screen on which your calendar stands goes there by itself, twice a day at the most ([The week on
+your calendar](calendar.md#having-a-week-read)). With `--deliver TARGET` the day's record and a
+message about each meeting also go through the service that you named, as every message of your
+agent does there, and with `--replies TARGET` so does a message about each reply and, where the
 autopilot is on, about what your agent asks.
 
 `jobos server reads acme` lists what the agents of a job were given and when, and so does the view
@@ -580,7 +582,13 @@ transcript of a meeting, nobody can tell in which recording a word was heard, an
 with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
 enough of a meeting is left, it has a new transcript with the words of the recordings that are left,
 and none of these is heard again. The log of the windows of that time goes as well, with its titles
-and the times in which nobody touched the computer, for some minutes more on each side.
+and the times in which nobody touched the computer, for some minutes more on each side. So does the
+week of your calendar that an agent read off a picture of that time.
+
+What an agent prepared for a meeting ([Preparing a meeting](calendar.md#preparing-a-meeting)) goes
+where it was made after the deleted time began or up to five minutes before, because it can hold
+words of that time. The command names these meetings before it asks, and `--keep-notes` keeps what
+was prepared for them.
 
 Where the time of a day has names, as pieces of work with their hours, the pieces lose the minutes
 that these recordings hold. A sentence about the work goes with any of the minutes that it tells of.
@@ -677,13 +685,14 @@ jobos client delete --day 2026-03-14
 This deletes what the computer recorded, on the computer and on its server, with the words of the
 screens and the transcripts, the records and the statements of the meetings, and the hours of that
 time in the pieces of work. It shows and asks in the same way. The log of the windows of that time
-is deleted with them, for some minutes more on each side, as the recordings are. The replies that
-rest on something of it lose their words on the server, and the answer has their number. A video
-file that the server had built of one of these recordings goes too, and the answer has the number of
-those as well. The file that is being written goes as well: recording pauses for some seconds until
-the recorder has closed it, and then goes on. A pause of your own stays. Recordings that were set
-aside because the computer was paired anew go too, and the question names their job where it is
-known.
+is deleted with them, for some minutes more on each side, as the recordings are. What was read of
+your calendar at that time goes on the server, and so does what was prepared for a meeting since
+then. The replies that rest on something of it lose their words on the server, and the answer has
+their number. A video file that the server had built of one of these recordings goes too, and the
+answer has the number of those as well. The file that is being written goes as well: recording
+pauses for some seconds until the recorder has closed it, and then goes on. A pause of your own
+stays. Recordings that were set aside because the computer was paired anew go too, and the question
+names their job where it is known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold some
 of it, because each of those is deleted as a whole. A recording that holds nothing of the time you
@@ -903,11 +912,12 @@ Nothing, until you connect a bot of your own to a job ([A bot in Telegram](teleg
 on everything that the bot shows and everything that is written to it goes through Telegram, and
 Telegram can read it: the name of the job, the names of its computers and whether they record, who
 is on the bot and as what, what your agent answers there about the record, what colleagues asked you
-with the replies that were drafted, and whatever else the bot shows in answer to a button. Where a
-job has the [autopilot](autopilot.md) switched on, these are also the tasks that your agent works
-and what it says of them. All of it goes to the people whom the owner and the admins of the bot let
-in, each by their role, and to nobody else. The tasks, the replies and the autopilot go to the owner
-and the admins alone. Telegram also learns the network address of your server.
+with the replies that were drafted, the meetings of your calendar with what was prepared for them,
+and whatever else the bot shows in answer to a button. Where a job has the
+[autopilot](autopilot.md) switched on, these are also the tasks that your agent works and what it
+says of them. All of it goes to the people whom the owner and the admins of the bot let in, each by
+their role, and to nobody else. The tasks, the replies and the autopilot go to the owner and the
+admins alone. Telegram also learns the network address of your server.
 
 JobOS sends what somebody asked for by a button, and the kinds of message that are switched on under
 Settings in the bot. A deletion in JobOS takes the words out of the messages that wait to be sent,

@@ -14,6 +14,8 @@ first hour is like. The guide has everything else, a page for each topic:
 - [Tasks](tasks.md): the messages in your work chats that await your answer
 - [The autopilot](autopilot.md): having your agent do what a colleague asked, off until you switch
   it on
+- [The week on your calendar](calendar.md): read off the screen, for being told of a meeting and for
+  going into it prepared
 - [Notes: what is known about a job](notes.md): what you and the job's agent write down
 - [What was decided and promised](memory.md): single sentences, each with the words it rests on
 - [What you set for a job](job.md): its time zone, your names there, and its passwords and keys
