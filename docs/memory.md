@@ -7,6 +7,13 @@ is still open. After it you can look through the sentences that the server keeps
 the words on which one rests, accept or correct what an agent wrote, and write your own. You can
 also have the job's agent read each new meeting for them.
 
+- [Looking through them](#looking-through-them)
+- [Writing one down yourself](#writing-one-down-yourself)
+- [Accepting and correcting](#accepting-and-correcting)
+- [Taking some into a chat](#taking-some-into-a-chat)
+- [Where they are kept](#where-they-are-kept)
+- [What the job's agent writes and finds](#what-the-jobs-agent-writes-and-finds)
+
 The server keeps single sentences about a job: what was decided, what somebody promised, what is
 still open. Each of them is a statement, and has a kind:
 
@@ -28,6 +35,8 @@ The server looks for these words in the transcript or in the document before it 
 down, and refuses one whose words do not stand there. So you can read for each what was really said.
 Whether the sentence follows from the words, only a person can tell. That is why a statement that an
 agent wrote is unread until you accept it.
+
+## Looking through them
 
 ```
 jobos server statement list acme --days 7
@@ -86,6 +95,8 @@ Written by the daily pass on 2026-03-14 at 18:32. Corrected on 2026-03-15 at 08:
 Send Ada the crew list by Friday.
 ```
 
+## Writing one down yourself
+
 You can write statements down yourself:
 
 ```
@@ -107,6 +118,8 @@ A statement is written down once. Where the same one is there already, the comma
 If an agent had written it, it is accepted now, because you say it as well. If you had withdrawn it,
 it stays withdrawn, and the command says how it is brought back.
 
+## Accepting and correcting
+
 ```
 jobos server statement accept acme s_c2a7704e18bd
 jobos server statement accept acme --meeting 20260314T1015-9f3a
@@ -127,6 +140,8 @@ name, and accepts it with that. The quote stays, and what the statement said bef
 `withdraw` takes a statement out of the lists and keeps it, and `restore` brings it back. `remove`
 is for what should never have been written down: the statement is gone, with what it said before,
 and the command does not ask first.
+
+## Taking some into a chat
 
 ```
 jobos server statement chat acme s_90ffd1c27b5e s_17e05ac9f362
@@ -150,6 +165,8 @@ From the memory of the job acme, as of 2026-03-15 08:20:
 
 Nothing is sent: you paste the text where you want it. An unread statement is taken along only with
 `--unread`, and the text marks it.
+
+## Where they are kept
 
 None of these commands needs a running server, and `list`, `search` and `show` take `--json`. The
 server's page shows the statements in its [view Memory](page.md#memory). Like the notes they are in

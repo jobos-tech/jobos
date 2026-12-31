@@ -2,9 +2,9 @@
 
 [All pages of the guide](README.md)
 
-This page is for whoever has to say what his recorded time went to, in a time sheet or to himself,
-and for whoever wants to go on where he stopped. After it you can list the hours of a day and of a
-week, give time a name and put one right, and tell what is counted from what is not.
+This page is for whoever has to say what their recorded time went to, in a time sheet or to
+themselves, and for whoever wants to go on where they stopped. After it you can list the hours of a
+day and of a week, give time a name and put one right, and tell what is counted from what is not.
 
 - [Giving time a name](#giving-time-a-name)
 - [Having your agent name it](#having-your-agent-name-it)
@@ -270,11 +270,10 @@ command lists them with their numbers.
   words on the screen can show that something moved. Where they are not read, all of the recorded
   time counts but that in which nobody touched the computer. The list names the stretches in which
   no other window came for ten minutes or more: nobody can say whether something happened there.
-  Without a recognizer ([The words on the
-  screens](screen-words.md#the-words-on-the-screens)) that is so for every day, and the day is cut
-  by the meetings and the titles of the windows. Where JobOS cannot see the windows, as on Linux
-  with Wayland without [GNOME's extension](leave-out.md#gnome-with-wayland), there are the
-  recordings and the meetings alone then, and no stretch has a title but the meetings.
+  Without a recognizer ([What reads the words](setup.md#what-reads-the-words)) that is so for every
+  day, and the day is cut by the meetings and the titles of the windows. Where JobOS cannot see the
+  windows, as on Linux with Wayland without [GNOME's extension](leave-out.md#gnome-with-wayland),
+  there are the recordings and the meetings alone then, and no stretch has a title but the meetings.
 
 A length says how long something stood on your screen. It says nothing about how well or how hard
 you worked.
