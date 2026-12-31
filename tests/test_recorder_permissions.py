@@ -368,6 +368,23 @@ class AtADock(wayland.Holding):
         self.world.at(10, self.world.close_share)
         self.assertEqual(self.hold()[1], (11, {"closed": True, "why": "displays"}))
 
+    def test_a_share_ends_once_where_the_look_at_the_screens_and_gnome_both_end_it(self):
+        """The look finds a permission for the screens that are there now and ends the share, and
+        GNOME's word that it has ended comes right behind it. So it is where GNOME's shell has stood
+        still for a moment: it answers the look when it ends the share. The reason is still looked
+        for a second after the end. Without one the person would have stopped the recording."""
+        for before, here in ([LAPTOP, DESK], [LAPTOP]), ([LAPTOP], [DESK, LAPTOP]):
+            for later in 0.001, 0.5, 0.999:
+                with self.subTest(here=here, later=later):
+                    self.setUp()
+                    self.allow(LAPTOP)
+                    self.allow(LAPTOP, DESK)
+                    self.world.here = before
+                    self.world.at(9, setattr, self.world, "here", here)
+                    self.world.at(9, self.world.change_displays)
+                    self.world.at(10 + later, self.world.close_share)
+                    self.assertEqual(self.hold()[1:], [(11, {"closed": True, "why": "displays"})])
+
     def test_a_screen_that_goes_leaves_the_permission_for_the_other_one(self):
         alone = self.allow(LAPTOP)
         self.allow(LAPTOP, DESK)

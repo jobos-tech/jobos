@@ -1716,8 +1716,11 @@ class Portal:
 
         def closed(*_):
             nonlocal outcome, ended
-            if outcome == "stop":
-                return      # in the pass of the loop in which that was told, which is its last
+            # `compare` and the desktop can both end it, one right behind the other. The second
+            # one would bring the answers of `told` to two before `look_again` has run. "stop" is
+            # here in the pass of the loop in which that was told, which is its last.
+            if outcome in ("closed", "stop"):
+                return
             outcome, ended = "closed", time.monotonic()
             # A feeder that comes now waits for its connection until this program ends. There is
             # no stream left to connect it to.
