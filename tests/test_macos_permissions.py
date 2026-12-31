@@ -33,6 +33,7 @@ import sys
 import tempfile
 import time
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -1230,7 +1231,10 @@ class OnADesktopThatIsNoMac(unittest.TestCase):
                 mock.patch.object(module, name, side_effect=KeyboardInterrupt):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                    a_failure(self):
+                    warnings.catch_warnings(), a_failure(self):
+                # Python can clear away a program that another test left running just now, and it
+                # writes its warning of that to the same place.
+                warnings.simplefilter("ignore", ResourceWarning)
                 code = cli.main(["client", "allow"])
             self.assertEqual((code, err.getvalue()), (
                 1, "jobos: nobody waits for your answer any more. `jobos client allow` asks "
