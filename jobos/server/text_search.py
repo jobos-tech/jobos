@@ -20,6 +20,11 @@ What they rest on:
   recording that has one of the words nowhere, that is not read or was given up, at a time that was
   deleted, and where no recording begins within `ring.LATE_SECONDS` after one that ended. A picture
   that still waits for its reading ends nothing (`_places`).
+- Of a place its last picture is shown and no other. So it also ends at an earlier picture of
+  *another window* that has a line with one of the words which the last one lacks: nobody would
+  learn of that line. A line that stands in both, such as the button of a panel, holds nothing
+  together and parts nothing, and one that grows while somebody types it stays in one window. The
+  log says which window a picture shows (`front.window_of`), so without one nothing ends there.
 - Asked for an *application*, the search takes a picture that was taken while another one was in
   front for one that lacks the words, and one of its own for the times in which it was in front
   (`front.of_picture`). A place ends where it was left. All that is told by the log of the windows
@@ -78,6 +83,12 @@ LATEST = 32_503_680_000
 
 OWN = "own"
 """What `next` has or begins with once the places of JobOS's own page have their turn."""
+
+_MARKS = re.compile(r"[\W_]+")
+"""What does not count where two titles or two lines are held against each other. An editor marks
+its title as long as the text is not saved, and one line of a screen is not read with the same
+blanks and marks in every picture. Digits count: two files can differ in a number alone, and so can
+two lines."""
 
 _NEXT = re.compile(rf"{OWN}|(?:{OWN},)?c_[0-9a-f]+:[0-9]{{1,15}}(?:,c_[0-9a-f]+:[0-9]{{1,15}})*")
 
@@ -147,7 +158,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
                 *(_places(store.screen_text, client.id, words, first,
                           min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
                           _always if app is None else _while(store.front, client.id, app),
-                          _own(store.front, client.id, of_the_page))
+                          _in_front(store.front, client.id), of_the_page)
                   for client in paired if clients is None or client.id in clients),
                 key=lambda place: (-place["to"], place["client"])):
             if place["own"] is own:
@@ -584,20 +595,15 @@ def _while(log: front.Front, client: str, app: str) -> Times:
     return times
 
 
-def _own(log: front.Front, client: str,
-         of_the_page: Callable[[dict], bool]) -> Callable[[dict, dict], bool]:
-    """A function that says of a recording of a pairing and one of its pictures whether JobOS's own
-    page was in front when the picture was taken (`front.window_of`)."""
+def _in_front(log: front.Front, client: str) -> Callable[[dict, dict], dict | None]:
+    """A function that says of a recording of a pairing and one of its pictures which window was in
+    front when the picture was taken (`front.window_of`)."""
     @functools.lru_cache(maxsize=2)     # as in `_while`
     def windows(start: float, end: float) -> list[dict]:
-        there = log.between([client], start - ring.LATE_SECONDS, end + ring.LATE_SECONDS)
-        return there if any(map(of_the_page, there)) else []
+        return log.between([client], start - ring.LATE_SECONDS, end + ring.LATE_SECONDS)
 
-    def own(recording: dict, picture: dict) -> bool:
-        window = front.window_of(picture, windows(recording["start"], recording["end"]))
-        return window is not None and of_the_page(window)
-
-    return own
+    return lambda recording, picture: front.window_of(
+        picture, windows(recording["start"], recording["end"]))
 
 
 def _always(_: dict, picture: dict) -> list[tuple[float, float, dict]]:
@@ -606,25 +612,37 @@ def _always(_: dict, picture: dict) -> list[tuple[float, float, dict]]:
 
 
 def _places(texts: Texts, client: str, words: list[str], first: float, until: float,
-            gone: list[tuple[int, int]], times: Times = _always,
-            own: Callable[[dict, dict], bool] = lambda _, __: False) -> Iterator[dict]:
+            gone: list[tuple[int, int]], times: Times,
+            in_front: Callable[[dict, dict], dict | None],
+            of_the_page: Callable[[dict], bool]) -> Iterator[dict]:
     """The places of a pairing between `first` and `until`, the newest first. Each has `picture`,
     its last one, and the `size` of that, beside `client`, `from` and `to`. A picture counts for its
-    `times`, and one that has none is one that lacks the words. All pictures of a place show JobOS's
-    own page, or none does, and `own` says which."""
+    `times`, and one that has none is one that lacks the words. `in_front` gives the window that a
+    picture shows. All pictures of a place show JobOS's own page (`of_the_page`), or none does, and
+    `own` says which. Its `window` and its `lines` with one of the words are those of the last one,
+    so what ends a place is the same for a search that goes on from an earlier answer."""
     place = None
     rows = _rows(texts, client, words, first, until)
-    for recording, picture in _backward(_opened(texts, client, rows, gone), until):
+    for recording, picture in _backward(_opened(texts, client, rows, gone)):
         if picture["to"] <= first:
             break
         if picture["state"] == "waiting":
             continue
         # One whose reading failed has no line, and so it lacks every word.
         shown = screen_text.searched("\n".join(line["text"] for line in picture["lines"]))
+        # What a picture shows is told by all the time for which it stands, also beyond `until`.
         there = times(recording, picture) if all(word in shown for word in words) else []
-        page = bool(there) and own(recording, picture)
-        if place is not None and not (there and recording["run"] == place["run"]
-                                      and page == place["own"]):
+        there = [(begins, min(ends, until), turn) for begins, ends, turn in there if begins < until]
+        window = in_front(recording, picture) if there else None
+        page = window is not None and of_the_page(window)
+        its = window and (window["name"],
+                          _MARKS.sub("", screen_text.searched(window["title"] or "")))
+        lines = {_MARKS.sub("", line) for line in shown.split("\n")
+                 if any(word in line for word in words)} if there else set()
+        if place is not None and not (
+                there and recording["run"] == place["run"] and page == place["own"]
+                and (None in (its, place["window"]) or its == place["window"]
+                     or lines <= place["lines"])):
             yield place
             place = None
         for begins, ends, turn in reversed(there):
@@ -636,7 +654,8 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
                 place = None
             if place is None:
                 place = {"client": client, "to": ends, "picture": picture,
-                         "size": recording["size"], "run": recording["run"], "own": page}
+                         "size": recording["size"], "run": recording["run"], "own": page,
+                         "window": its, "lines": lines}
             place["from"], place["turn"] = max(first, begins), turn
     if place is not None:
         yield place
@@ -689,19 +708,18 @@ def _follows(older: dict, newer: dict, gone: list[tuple[int, int]]) -> bool:
 
 # The pictures in the order of time
 
-def _backward(recordings: Iterable[dict],
-              until: float = math.inf) -> Iterator[tuple[dict, dict]]:
-    """The pictures of these recordings from the last one back that begins before `until`, each with
-    its recording. The recordings come by when they began, the newest first, and are taken one by
-    one, as the next picture needs them.
+def _backward(recordings: Iterable[dict]) -> Iterator[tuple[dict, dict]]:
+    """The pictures of these recordings from the last one back, each with its recording. The
+    recordings come by when they began, the newest first, and are taken one by one, as the next
+    picture needs them.
 
     A recording counts up to where the next one of its pairing begins, so the seconds that both hold
     are the later one's alone. That is so for each pairing by itself, because two can have recorded
     at the same time. The pictures go by where their stretches begin, then by when they were taken,
-    then by the name of the recording. A stretch that reaches into the next one, or beyond `until`,
-    ends there.
+    then by the name of the recording. A stretch that reaches into the next one ends there.
     """
     held: list[tuple[dict, dict]] = []
+    until = math.inf                # where the picture after this one begins
     newer: dict[str, float] = {}    # for each pairing when its recording after this one began
     for recording in itertools.chain(recordings, [None]):
         # No picture of this recording begins later than this, and none of an older one.

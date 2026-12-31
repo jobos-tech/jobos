@@ -98,7 +98,7 @@ class BehindAllOthers(Case, Pages):
         windows = []
         for number in range(12):
             at = number * 20
-            self.shown(T0 + number * P, (0, f"one {number}"), (100, "-"), (200, f"one {number}"),
+            self.shown(T0 + number * P, (0, "one"), (100, "-"), (200, "one"),
                        ended=T0 + (number + 1) * P)
             windows += [(number * P, SEARCH if number % 3 == 2 else MAIL),
                         (number * P + 150, SEARCH if number % 4 else SHEET)]

@@ -271,9 +271,10 @@ jobos server transcript acme 20260314T1245-4998
 All the words have to have stood on one screen at the same time, in any order. A word is also found
 inside of a longer one: `ledger_07` finds `intake_ledger_07.csv`. Upper and lower case do not
 count, and an accent does: `CAFÉ` finds `café`, and `cafe` does not. A place lasts for as long as
-all the words stand there, whatever window has them, so a line that was typed over ten minutes is
-one place. It is given with its time, its computer, the title of the window that stood there last,
-and up to three lines of that screen that hold one of the words.
+all the words stand there, so a line that was typed over ten minutes is one place. Where another
+window comes to the front and does not show every line with your words that the one before it
+showed, each of the two is a place. A place is given with its time, its computer, the title of the
+window that stood there last, and up to three lines of that screen that hold one of the words.
 
 The server's page is recorded like every window, and the words that you look for on it stand in its
 field. So the places at which a browser showed this page come behind all others, with the word
