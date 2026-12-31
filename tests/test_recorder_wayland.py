@@ -188,6 +188,9 @@ class World:
     def get_unique_name(self):
         return ":1.23"
 
+    def name_has_owner(self, _service):
+        return True
+
     def get_object(self, _service, path, introspect=True):
         return path
 

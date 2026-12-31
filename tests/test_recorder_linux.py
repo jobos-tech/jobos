@@ -1315,6 +1315,23 @@ class PortalSession(Desktop):
         self.assertEqual([call.args[0] for call in self.glib.timeout_add.call_args_list], [1000])
         self.assertEqual([path.name for path in self.token.parent.iterdir()], ["portal-token"])
 
+    def test_a_portal_that_is_gone_is_not_called_for_the_share_that_it_had_open(self):
+        """A logout stops the portal. A call would start it anew, where no desktop is."""
+        self.bus.name_has_owner.side_effect = lambda name: name != linux.BUS
+        for end, last in (("closed", [{"closed": True, "why": ""}]), (signal.SIGTERM, [])):
+            with self.subTest(end):
+                self.bus.get_object.reset_mock()
+                self.assertEqual(self.hold(*self.opening("new"), end),
+                                 [{"consent": "granted"}, *last])
+                self.assertEqual(self.bus.get_object.call_args_list, [])
+                self.assertEqual(self.dbus.Interface.return_value.Close.call_count, 0)
+
+    def test_nor_for_a_dialog_that_went_with_it(self):
+        self.bus.name_has_owner.return_value = False
+        self.assertEqual(self.hold(*self.opening("unused")[:2], "timeout"),
+                         [{"consent": "needed"}])
+        self.assertEqual(self.dbus.Interface.return_value.Close.call_count, 0)
+
     def test_a_share_opened_again_does_not_wait_for_a_person(self):
         said = self.hold(*self.opening("first"), signal.SIGHUP,
                          *self.opening("second"), signal.SIGTERM, interactive=True)
@@ -1866,6 +1883,9 @@ class SessionBus:
 
     def get_object(self, name, path, introspect=True):
         return self
+
+    def name_has_owner(self, name):
+        return True
 
     def add_signal_receiver(self, receiver, **match):
         self.receivers.append(receiver)

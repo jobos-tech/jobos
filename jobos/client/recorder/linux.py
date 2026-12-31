@@ -1440,9 +1440,13 @@ class Portal:
             raise KeyboardInterrupt
 
     def _close(self, path, interface) -> None:
-        target = self.bus.get_object(BUS, path, introspect=False)
+        """Close a request or a session. Where the portal is gone, so is what it had open, and a call
+        would start it anew. That would be so after a logout, which stops it: there it finds no
+        desktop, and the next login has to do without it for a while."""
         try:
-            self.dbus.Interface(target, interface).Close(timeout=2)
+            if self.bus.name_has_owner(BUS):
+                target = self.bus.get_object(BUS, path, introspect=False)
+                self.dbus.Interface(target, interface).Close(timeout=2)
         except self.dbus.DBusException:
             pass    # A request that was canceled may have closed its session already.
 
