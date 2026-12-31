@@ -232,6 +232,15 @@ class AskedOfADay(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.skill)
 
+    def test_a_meeting_in_which_nothing_was_made_out_is_not_named(self):
+        """Three silent test pages stood in the record of a day as a meeting of ten minutes."""
+        self.assertIn("Leave out one in which nothing was made out, also in the message.",
+                      self.skill)
+
+    def test_stretches_that_follow_each_other_closely_are_told_as_one(self):
+        self.assertIn("The last line says when work was recorded, to the minute. Stretches with "
+                      "less than five minutes between them are one.", self.skill)
+
     def test_it_is_about_the_day_and_not_about_jobos_or_the_record(self):
         for words in ("without the pages and the setup of JobOS unless they were the work",
                       "leave out an empty heading",

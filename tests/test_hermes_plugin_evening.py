@@ -725,7 +725,7 @@ class Skill(unittest.TestCase):
             "`to` is left out.",
             "Where it answers that the words of the screens are not read, or that the pass is set "
             "to work without the screens, write the record without them and leave that out of your "
-            "message: it is a setting of the server or of the person and no fault of this pass.",
+            "message.",
             "Write the day's record with `jobos_remember`, kind `day`.",
             "`## Worked on`: what the screens showed, in two or three lines")]
         self.assertEqual(order, sorted(order))

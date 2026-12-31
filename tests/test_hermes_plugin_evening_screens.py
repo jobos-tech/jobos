@@ -509,13 +509,13 @@ class TheJob(unittest.TestCase):
 
     def test_the_skill_says_what_to_do_where_the_tool_refuses(self):
         """One text for both cases. The refusal is an error of a tool, and the message of a pass
-        tells those in the tool's own words, so the skill has to say that this one stays out."""
+        names what is lost by one, so the skill has to say that this one stays out."""
         said = " ".join(SKILL.read_text(encoding="utf-8").split())
         asks = said.index("ask `jobos_activity`: `from` is that date")
         self.assertIn(
             "Where it answers that the words of the screens are not read, or that the pass is set "
             "to work without the screens, write the record without them and leave that out of your "
-            "message: it is a setting of the server or of the person and no fault of this pass.",
+            "message.",
             said[asks:].partition(" Write the day's record with ")[0])
         self.assertIn("or it answers that the pass is set to work without the screens, go on with "
                       "step 5 and leave that out of your message:", said)
