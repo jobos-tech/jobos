@@ -347,7 +347,7 @@ def _commands(text: str, cmd: bool = False) -> list[Command]:
 
     escape, quotes = ("^", '"') if cmd else ("\\", "'\"")
     text = _BODY.sub(body, (_PARTS_OF_CMD if cmd else _PARTS).sub(part, text))
-    text = _UNQUOTED.sub(lambda path: path[0].replace("\\", "/"), text)
+    text = _UNQUOTED.sub(_with_slashes, text)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r;"[:3 + cmd], True, ""
     lexer.escape, lexer.quotes = escape, quotes
@@ -385,6 +385,13 @@ def _commands(text: str, cmd: bool = False) -> list[Command]:
                     words.reads = before.writes()
                 commands.append(words)
     return commands
+
+
+def _with_slashes(path: re.Match) -> str:
+    """A path of Windows with separators that every shell leaves alone. In bash each backslash of a
+    path without quotes has to be written twice, and whoever does not think of that writes one."""
+    doubled = all(len(run) % 2 == 0 for run in re.findall(r"\\+", path[0]))
+    return path[0].replace("\\\\" if doubled else "\\", "/")
 
 
 def _name(word: str) -> str:

