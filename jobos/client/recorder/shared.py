@@ -370,7 +370,10 @@ class Capture:
             self.gate = self.ready()
         if self.gate == "recording":
             return self.screen()
-        for writer in (self.video, self.audio):
+        # Behind a lock no picture is written any more (`feed_screen`), and an encoder can take a
+        # while to close its film. The sound does not wait for that.
+        writers = self.video, self.audio
+        for writer in reversed(writers) if self.gate == "locked" else writers:
             # Not "is it alive": a writer whose one process has ended still has the other.
             if writer.proc or writer.feeder:
                 writer.stop()
@@ -1075,7 +1078,8 @@ def film_ends(env: Mapping[str, str]) -> float | None:
 
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
                 clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None,
-                steady=False, running=time.monotonic, wall=time.time, until=None):
+                steady=False, running=time.monotonic, wall=time.time, until=None,
+                locked=lambda: False):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
     `command` can also be a function that starts the program, or several, and returns what stands
@@ -1122,6 +1126,10 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     `until` is the moment of `wall` at which the film is over at the latest (`film_ends`). The
     feeder ends then, also where the recorder has no turn to end it. The time up to that is counted
     by `clock`, because somebody can set the other one meanwhile.
+
+    `locked` says whether the screen is locked at this moment. It is asked before each picture is
+    written, and the loop ends with `LOCKED` where it is. The picture in hand can show the lock
+    screen then, and the page of a day opens at the last one of the film.
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
@@ -1214,6 +1222,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                     good = clock()
                     ask_at = good + FIRST_SECONDS
             if due is not None:
+                if locked():
+                    return LOCKED
                 try:
                     out.write(due)
                     out.flush()

@@ -29,6 +29,7 @@ while True:
 with mock.patch.object(W, "own_job"), \\
         mock.patch.object(W, "display_mode", return_value=(1920, 1080, 0)), \\
         mock.patch.object(W, "running", time.monotonic), \\
+        mock.patch.object(W, "session_state", return_value=(True, False)), \\
         mock.patch.object(W, "grab_command", return_value=[sys.executable, "-c", PICTURES]), \\
         mock.patch.object(front_windows, "look", return_value=[]):
     sys.exit(W.main(["screen", sys.argv[1], "ffmpeg", "1920", "1080", "0", "15", "ddagrab"]))

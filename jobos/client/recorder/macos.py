@@ -746,7 +746,7 @@ def main(argv):
 
     return feed_screen([app, "screen", str(width), str(height), str(fps), *argv[5:]],
                        width * height * 3 // 2, out, same_screen=same_screen,
-                       final=(STOPPED, REFUSED), clock=clock)
+                       final=(STOPPED, REFUSED), clock=clock, locked=lambda: session_state()[1])
 
 
 if __name__ == "__main__":

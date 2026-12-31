@@ -217,6 +217,58 @@ def troubles(draw, last, gone):
             "startup": draw.uniform(0.1, 1.2), "changes": draw.random() < 0.4, "ends": ends}
 
 
+class BehindALock(unittest.TestCase):
+    """The screen is locked in the sixth second. The page of a day opens at the last picture, so
+    that has to be one of what the person had in front of them."""
+
+    LOCKED = 5.0
+
+    def feed(self, desk, **options):
+        """Run the feeder on `desk`, and hold it to what is asked before each picture."""
+        def locked():
+            desk.events.append(("asked", desk.now))
+            return desk.now >= self.LOCKED
+        code = desk.feed(locked=locked, **options)
+        for number, (event, at) in enumerate(desk.events):
+            if event == "write":
+                self.assertIn(("asked", at), desk.events[:number])
+                self.assertLess(at, self.LOCKED)
+        self.assertEqual(code, shared.LOCKED)
+        self.assertGreaterEqual(desk.now, self.LOCKED)
+        return desk
+
+    def test_the_film_ends_with_a_picture_from_before_it(self):
+        for judged in (True, False):
+            with self.subTest(judged=judged):
+                desk = self.feed(Desk(), judged=judged)
+                self.assertLess(desk.now, self.LOCKED + 0.2)
+                self.assertGreater(desk.pictures()[-1].taken, self.LOCKED - 0.4)
+
+    def test_a_picture_from_before_it_that_arrives_late_is_not_written_any_more(self):
+        """What it shows cannot be told: the lock screen can be in it as well."""
+        desk = self.feed(Desk(late=lambda taken: 0.6))
+        self.assertLess(desk.now, self.LOCKED + 0.2)
+
+    def test_the_picture_of_a_screen_at_rest_is_not_written_again(self):
+        desk = self.feed(Desk(changes=True), still=["still"])
+        self.assertEqual(len({one.taken for one in desk.written}), 1)
+        self.assertLessEqual(desk.now, self.LOCKED + shared.REPEAT_SECONDS)
+
+    def test_neither_is_a_plain_one(self):
+        desk = self.feed(Desk((3.0, 9.0)))
+        self.assertTrue(desk.grays())
+        self.assertLessEqual(desk.now, self.LOCKED + shared.REPEAT_SECONDS)
+
+    def test_a_program_that_loses_the_screen_with_the_lock_is_not_waited_for(self):
+        """As ffmpeg does on Windows, where another desktop is in front with the lock."""
+        desk = self.feed(Desk(ends=(self.LOCKED,)))
+        self.assertLessEqual(desk.now, self.LOCKED + 2 * shared.REPEAT_SECONDS)
+
+    def test_a_feeder_that_begins_behind_the_lock_writes_nothing(self):
+        with mock.patch.object(self, "LOCKED", 0.0, create=True):
+            self.assertEqual(self.feed(Desk()).written, [])
+
+
 class Film(unittest.TestCase):
     def shows_nothing(self, desk):
         self.assertEqual([one.taken for one in desk.written if one.shows], [])

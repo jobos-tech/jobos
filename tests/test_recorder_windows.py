@@ -692,6 +692,9 @@ class Feeders(unittest.TestCase):
             _, _, told, _, _ = self.run_main(
                 "screen", "front", "ffmpeg.exe", "1081", "1921", "1", "15", "ddagrab")
         self.assertEqual(told.call_args.kwargs["until"], 1009)
+        for locked in (False, True):
+            with mock.patch.object(W, "session_state", return_value=(True, locked)):
+                self.assertIs(screen.call_args.kwargs["locked"](), locked)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):
@@ -831,6 +834,8 @@ class ScreenFeeder(unittest.TestCase):
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
         self.enterContext(mock.patch.object(W, "running", time.monotonic))
+        self.locked = False
+        self.enterContext(mock.patch.object(W, "session_state", lambda: (True, self.locked)))
 
     def feed(self, grabbing, pipe, still=None, way="ddagrab", first=False):
         """Run the screen feeder for one way of reading the screen until it ends, with the
@@ -856,6 +861,12 @@ class ScreenFeeder(unittest.TestCase):
         self.assertEqual((set(pipe.pictures[:first]) - {picture(5)}, pipe.pictures[first:]),
                          (set(), [picture(7)] * 3))
         self.assertEqual(self.said.getvalue(), "")
+
+    def test_no_picture_of_a_locked_screen_is_written(self):
+        self.locked = True
+        pipe = Pipe(picture(7), count=3)
+        self.assertEqual(self.feed(DELIVERS, pipe, AS_IT_IS), shared.LOCKED)
+        self.assertEqual(pipe.pictures, [])
 
     def test_a_grabbing_program_that_ends_after_its_pictures_is_started_again(self):
         """Another desktop is in front for a while, or the graphics driver restarted."""

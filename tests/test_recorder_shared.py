@@ -1050,6 +1050,21 @@ class Gate(WithCapture):
                 leave()
                 self.assertEqual((self.look(), self.capture.gate), ("640x480", "recording"))
 
+    def test_behind_a_lock_the_sound_ends_first(self):
+        """The film has ended by itself by then, and its encoder can take a while to close it. In a
+        pause the film still runs."""
+        lock, order = lambda: setattr(self.capture, "locked", True), []
+        for gate, enter, leave, wanted in (
+                ("paused", self.paused.touch, self.paused.unlink, ["video", "audio"]),
+                ("locked", lock, lambda: None, ["audio", "video"])):
+            self.look()
+            enter()
+            order.clear()
+            with mock.patch.object(Writer, "stop", lambda writer: order.append(writer.name)):
+                self.look()
+            self.assertEqual((self.capture.gate, order), (gate, wanted))
+            leave()
+
     def test_nobody_at_the_screen_is_no_session(self):
         self.look()
         self.capture.at_screen = False

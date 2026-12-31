@@ -1247,7 +1247,8 @@ def main(argv=None) -> int:
         try:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
                                strict=first, judge=judge, plain=front.plain(width, height),
-                               running=running, until=shared.film_ends(os.environ))
+                               running=running, until=shared.film_ends(os.environ),
+                               locked=lambda: session_state()[1])
         finally:
             judge.close()
             pipe.close()

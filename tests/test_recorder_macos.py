@@ -522,6 +522,7 @@ class Feeders(unittest.TestCase):
         application still writes reaches it, and the next file begins beside it."""
         of_the_screen = ("import sys\nfrom jobos.client.recorder import macos\n"
                          "macos.main_screen = lambda: (1, 64, 48, 1.0)\n"
+                         "macos.session_state = lambda: (True, False)\n"
                          "sys.exit(macos.main(sys.argv[1:]))")
         for kind, data in (("sound", self.sound()[:20]), ("screen", bytes(self.SIZE))):
             with self.subTest(kind):
@@ -596,7 +597,7 @@ class Feeders(unittest.TestCase):
             self.assertEqual(said.read(), b"")
         self.assertEqual(code, 0)
 
-    def feed(self, script, display=(1, 64, 48, 1.0), pictures=50):
+    def feed(self, script, display=(1, 64, 48, 1.0), pictures=50, locked=False):
         """Run the screen feeder until it ends or its reader goes away after so many pictures:
         its exit code, the pictures and the bytes it wrote, and what it said.
 
@@ -609,6 +610,7 @@ class Feeders(unittest.TestCase):
         seconds = iter(range(1, 10 ** 6))
         with mock.patch.object(macos.signal, "signal"), \
                 mock.patch.object(macos, "main_screen", lambda: display), \
+                mock.patch.object(macos, "session_state", lambda: (True, locked)), \
                 mock.patch.object(macos, "clock", lambda: float(next(seconds))), \
                 mock.patch.object(shared, "REPEAT_SECONDS", 0.01), \
                 mock.patch.object(shared, "LOST_SECONDS", 500.0), \
@@ -625,6 +627,10 @@ class Feeders(unittest.TestCase):
         self.assertGreaterEqual(pictures, 1)
         self.assertEqual(size, pictures * self.SIZE)
         self.assertIn("Stopped in the menu bar", said)
+
+    def test_no_picture_of_a_locked_screen_is_written(self):
+        code, _, size, _ = self.feed('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n', locked=True)
+        self.assertEqual((code, size), (shared.LOCKED, 0))
 
     def test_the_screen_feeder_goes_on_only_while_the_screen_keeps_its_size(self):
         script = '#!/bin/sh\ncat "$0.data"\nexec sleep 30\n'

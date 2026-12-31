@@ -388,6 +388,7 @@ class TheFeeder(unittest.TestCase):
                     mock.patch.object(macos, "displays", lambda: there), \
                     mock.patch.object(macos, "main_screen", lambda: (1, 96, 48, 1.0)), \
                     mock.patch.object(macos, "clock", lambda: float(next(seconds))), \
+                    mock.patch.object(macos, "session_state", lambda: (True, False)), \
                     mock.patch.object(shared, "REPEAT_SECONDS", 0.01), \
                     mock.patch.object(shared, "LOST_SECONDS", 500.0), \
                     mock.patch.object(macos.sys, "stdout", types.SimpleNamespace(buffer=out)):
