@@ -86,6 +86,8 @@ PUBLISHES = {"git": "push send-email", "npm": "publish", "docker": "push", "twin
              "choco": "push", "dotnet": "push", "nuget": "push", "shortcuts": "run"}
 """Programs that publish with one of these words, git that mails a change among them, and the one
 that runs a shortcut of the person on a Mac, which can do anything."""
+OF_GIT = "Cc --config-env --git-dir --namespace --work-tree"
+"""The options of git that take the next word, in the form of `STARTS`."""
 
 COPIES = frozenset("copy copy-item cp cpi mi move move-item mv robocopy xcopy".split())
 """Programs that copy or move files, those of cmd and of PowerShell among them."""
@@ -151,10 +153,17 @@ STARTED_WITH = ("credential", "environment", "redirectstandarderror", "redirects
 start a program that is named behind them, in cmd and in PowerShell, with the parameters that stand
 before that program or its words, and those that take a word of their own."""
 
-STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
-          "command": "", "call": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
-          "stdbuf": "ioe", "xargs": "InPLdEsa",
-          "caffeinate": "tw", "wsl": "du --cd --distribution --shell-type --user"}
+STARTS = {
+    "sudo": "ughpCrtTUDR --chdir --chroot --close-from --command-timeout --group --host "
+            "--other-user --prompt --role --type --user",
+    "doas": "uC", "env": "uCaP --argv0 --chdir --unset", "nohup": "", "setsid": "", "exec": "a",
+    "command": "", "call": "", "nice": "n --adjustment", "ionice": "cnp --class --classdata",
+    "timeout": "ks --kill-after --signal", "time": "fo --format --output",
+    "stdbuf": "ioe --error --input --output",
+    "xargs": "InPLdEsaJR --arg-file --delimiter --max-args --max-chars --max-procs "
+             "--process-slot-var",
+    "runuser": "ugGsw --group --shell --supp-group --user --whitelist-environment",
+    "caffeinate": "tw", "wsl": "du --cd --distribution --shell-type --user"}
 """Programs that start the one that is named behind them, each with those of its options that take
 the next word: their letters, and then the long ones."""
 
@@ -403,6 +412,10 @@ def _sender(words: list[str], own: Callable[[], int],
         if _PYTHON.match(name):
             words = _module(words)
             continue
+        if name in ("runuser", "su"):
+            found = sends(_for_su(words), own)
+            if found or not any(word.startswith(("-u", "--user")) for word in words):
+                return found        # and otherwise runuser starts the program behind its options
         if name in STARTS:
             if name == "command" and words[:1] in (["-v"], ["-V"]):     # which asks where one is
                 return ""
@@ -437,12 +450,20 @@ def _sender(words: list[str], own: Callable[[], int],
 
 
 def _script(words: list[str]) -> str:
-    """What a shell is given to run with `-c`, or nothing for one that runs a file."""
-    for at, word in enumerate(words):
-        if not word.startswith("-"):
-            return ""
-        if not word.startswith("--") and "c" in word:
-            return " ".join(words[at + 1:at + 2])
+    """What a shell is given to run with `-c`, or nothing for one that runs a file. It stands behind
+    all options: `bash -euo pipefail -c TEXT`, and `bash -c -e TEXT`."""
+    behind = _behind("oO --init-file --rcfile", words)
+    options = words[:len(words) - len(behind)]
+    runs = any(word[:1] == "-" != word[1:2] and "c" in word for word in options)
+    return behind[0] if runs and behind else ""
+
+
+def _for_su(words: list[str]) -> str:
+    """What `su` or `runuser` has the shell of another user run, or nothing. The option for it can
+    also stand behind the name of that user."""
+    for at, word in enumerate(words, 1):
+        if found := re.match(r"(?:--(?:session-)?command(?:=|$)|-[A-Za-z]*?c)", word):
+            return word[found.end():] or "".join(words[at:at + 1])
     return ""
 
 
@@ -557,7 +578,7 @@ def _publishes(name: str, words: list[str]) -> bool:
     on this computer. Any other one also does with the option `--push`: `docker buildx build`."""
     named = PUBLISHES[name].split()
     if name == "git":
-        return "".join(_behind("Cc", words)[:1]) in named
+        return "".join(_behind(OF_GIT, words)[:1]) in named
     return any(word in named or word.partition("=")[0] == "--push" for word in words)
 
 
