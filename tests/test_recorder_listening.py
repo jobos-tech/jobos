@@ -716,6 +716,25 @@ class WhatTheRecorderDoes(recorders.Case):
         self.one_pass(sig="")
         self.assertEqual(rests(), 20, "nothing is recorded")
 
+    def test_a_module_is_asked_for_a_change_only_while_the_passes_ask_it(self):
+        """While the recorder waits for its ring they do not, and nothing would take note of the
+        change. One pass would follow the other without a rest, until the ring is there."""
+        waits = []
+
+        def rests():
+            """How many quarters of a second the recorder waits."""
+            waits.clear()
+            with mock.patch.object(S, "time", SimpleNamespace(sleep=waits.append)):
+                self.made.rest(S.PASS_SECONDS)
+            return len(waits)
+
+        self.one_pass()
+        self.assertEqual(rests(), 20, "a module need not know of any")
+        self.made.capture.changed = lambda: len(waits) >= 3
+        self.assertEqual(rests(), 3)
+        with mock.patch.object(self.made, "away", return_value=True):
+            self.assertEqual(rests(), 20)
+
     def test_the_status_says_since_when_the_far_side_is_quiet_while_the_sound_is_recorded(self):
         self.made.listening.report = lambda t: {"quiet_since": T0 + 50}
         self.assertEqual(self.one_pass()["audio"]["quiet_since"], T0 + 50)
