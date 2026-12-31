@@ -555,26 +555,15 @@ def lasted(store: Store, meeting: dict, start: int, end: int) -> tuple[int | Non
     it goes from `start` to `end`. Either is None where nobody knows it.
 
     A computer knows its calls to the second. So a meeting goes from the beginning of its first call
-    to the end of its last, whatever was said in the room or played beside them. Its calls are those
-    in the periods that had sound. One shorter than `CALL_SECONDS` counts as little as it does for
-    the search. And together they have to reach over half of these periods or more: who listens to a
-    talk in a browser holds no microphone, so that is no call, and an hour of it would be told as
-    the three minutes of a call in the middle.
+    to the end of its last, whatever was said in the room or played beside them (`_calls`).
 
     Without such calls the first word and the last one say it. So they do at the end at which a call
     went on beyond the recordings of the meeting, because some programs hold the microphone all day.
     Which word is the last one is not known while the meeting may still be going on."""
     from jobos.server import transcribe     # which imports this module
 
-    pad = PAD_PERIODS * PERIOD
-    first, last = meeting["start"] + pad, meeting["end"] - pad
-    calls = [call for call in store.calls.of(meeting["client"], first)
-             if call[0] < last and call[1] - call[0] >= CALL_SECONDS]
-    since, over = -math.inf, math.inf
-    if calls:
-        reach = (min(calls[-1][1], last) - 1) // PERIOD - max(calls[0][0], first) // PERIOD + 1
-        if 2 * reach * PERIOD >= last - first:
-            since, over = calls[0][0], calls[-1][1]
+    calls = _calls(store, meeting)
+    since, over = (calls[0][0], calls[-1][1]) if calls else (-math.inf, math.inf)
     word, silent = transcribe.talk(store, store.path.parent, meeting)
     begins = since if since >= start else None if word is None else math.floor(word)
     ends = over if over <= end else None if silent is None or meeting["open"] else \
@@ -583,6 +572,40 @@ def lasted(store: Store, meeting: dict, start: int, end: int) -> tuple[int | Non
     if (start if begins is None else begins) >= (end if ends is None else ends):
         return None, None
     return begins, ends
+
+
+def _calls(store: Store, meeting: dict) -> list[tuple[int, int]]:
+    """From when to when each call went on by which the time of a meeting of the records is told, in
+    their order, and none where its words tell it.
+
+    They are those in the periods that had sound. One shorter than `CALL_SECONDS` counts as little
+    as it does for the search. And together they have to reach over half of these periods or more:
+    who listens to a talk in a browser holds no microphone, so that is no call, and an hour of it
+    would be told as the three minutes of a call in the middle."""
+    pad = PAD_PERIODS * PERIOD
+    first, last = meeting["start"] + pad, meeting["end"] - pad
+    calls = [call for call in store.calls.of(meeting["client"], first)
+             if call[0] < last and call[1] - call[0] >= CALL_SECONDS]
+    if calls:
+        reach = (min(calls[-1][1], last) - 1) // PERIOD - max(calls[0][0], first) // PERIOD + 1
+        if 2 * reach * PERIOD >= last - first:
+            return calls
+    return []
+
+
+def hung_up(store: Store, meeting: dict) -> int | None:
+    """When the last call of a meeting ended whose mark says that it may still be going on, in
+    seconds since 1970. A computer tells the end of a call within seconds. The mark stays for ten
+    minutes and more, because another call can follow that becomes a part of the meeting.
+
+    None for a meeting that is over, while the computer is in a call or nobody knows whether it is,
+    and where no call says when the meeting was."""
+    # However old its report is: that a call ended stays true.
+    if not meeting["open"] or timeline.last_call(store.client(meeting["client"]).status,
+                                                 None) is None:
+        return None
+    calls = _calls(store, meeting)
+    return calls[-1][1] if calls else None
 
 
 def nearest(moment: float) -> int:

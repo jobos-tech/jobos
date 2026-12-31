@@ -363,7 +363,8 @@ def shown(store: Store, root: Path | str, job: str, identifier: str,
     there is of it (`meetings.shown`). With `open` the turns are those that are there.
 
     `missing` has the stretches between them whose sound has no words, each with its `start`, its
-    `end`, whether it `waits` to be made into words, and the `reason`.
+    `end`, whether it `waits` to be made into words, and the `reason`. With `open`, a meeting that
+    may still be going on also has `hung_up` where its last call has ended (`meetings.hung_up`).
 
     With the wording `named` the turns and the stretches are those of the words that it stands for.
     `meeting` is as it is now all the same, and `read` has what is to be said of these words in the
@@ -374,7 +375,8 @@ def shown(store: Store, root: Path | str, job: str, identifier: str,
         meeting = store.meeting(job, identifier)
         document = published(store, root, meeting, open, lacks, named) or {}
         given = meetings.given(store, meeting, lacks, open)
-    answer = {"meeting": given,
+        ended = meetings.hung_up(store, meeting) if open else None
+    answer = {"meeting": {**given, **({} if ended is None else {"hung_up": ended})},
               "engine": document.get("engine"), "model": document.get("model"),
               "language": document.get("language"), "made_at": document.get("made_at"),
               "turns": document.get("turns") or [], "missing": document.get("missing") or []}

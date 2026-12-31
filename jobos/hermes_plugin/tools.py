@@ -1359,13 +1359,23 @@ def without_words(missing: list[dict], clock: Clock) -> str:
             f"words, {when}. Say so in what you write of it.")
 
 
-def _until(meeting: dict, clock: Clock) -> str:
+def _until(meeting: dict, missing: list[dict], clock: Clock) -> str:
     """The sentence of the commands and of the page on a meeting of which more words can come.
-    Whether it still goes on nobody knows."""
+    Whether it still goes on nobody knows. Only where its computer has told that the last call of it
+    ended (`hung_up`), the agent is told that: it would write into a record that the call goes on.
+    `missing` has the stretches without words."""
     words = f"These are its words up to {clock.written(minute(meeting['said_until']), '%H:%M')}"
-    if meeting.get("so_far"):
+    waits = f"{words}, and more of its sound waits to be made into words."
+    if not meeting.get("so_far"):
+        return waits
+    ended = meeting.get("hung_up")
+    if ended is None:
         return f"This meeting may still be going on. {words}."
-    return f"{words}, and more of its sound waits to be made into words."
+    told = f"The last call of this meeting ended at {clock.written(minute(ended), '%H:%M')}"
+    whole = meeting["said_until"] >= ended and not any(
+        hole["waits"] and hole["start"] < ended for hole in missing)
+    return ((f"{told}, and no more words of it are to come." if whole else f"{told}. {waits}")
+            + " If another call follows soon, it becomes a part of this meeting.")
 
 
 def _same_words(read: Reading, meeting: dict) -> bool:
@@ -1421,7 +1431,7 @@ def transcript(settings: dict, args: dict) -> dict:
         note = "Nothing was said in this meeting that the recognizer made out."
     # Both in the note of every part, because a run can begin with a later one.
     if so_far:
-        note = f"{_until(meeting, clock)} {note}"
+        note = f"{_until(meeting, missing, clock)} {note}"
     lost = [hole for hole in missing if hole["reason"] != BEING_MADE]
     if lost:
         note += " " + without_words(lost, clock)

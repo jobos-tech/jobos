@@ -416,7 +416,14 @@ REMEMBER = {
             },
             "text": {
                 "type": "string",
-                "description": "The note itself, at most 30,000 characters.",
+                "description": (
+                    "The note itself, at most 30,000 characters. That of a meeting begins with "
+                    "one to three sentences on what it was about and what came of it. Then come "
+                    "these headings, each left out where it would be empty: `## To do`, a line "
+                    "for each task with who first, as in \"- You: send Martin the sketch by "
+                    "Friday.\", where You is `me` of the transcript; `## Decided`; `## Open`; "
+                    "and `## What was said`, the rest by topic. It speaks of the meeting and "
+                    "never of the transcript or of itself."),
             },
             "meeting": {
                 "type": "string",

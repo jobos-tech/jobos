@@ -20,6 +20,9 @@ PART = ("Part {} of {}. `me` is the person at the recorded computer, `them` the 
         "meeting.")
 GOES_ON = "This meeting may still be going on. These are its words up to {}."
 MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+ENDED = "The last call of this meeting ended at {}"
+WHOLE = ", and no more words of it are to come."
+ANOTHER = " If another call follows soon, it becomes a part of this meeting."
 MADE = "this stretch is being made into words"
 NOT_YET = ("The transcript of this meeting is not made yet. The JobOS server makes it; ask again "
            "in a few minutes.")
@@ -206,6 +209,117 @@ class InTheWords(SoFar):
         told, answer = self.listed(), self.call()
         self.assertEqual((told["transcript"], told["reason"]), ("unavailable", self.lacks))
         self.assertTrue(answer["note"].startswith(GOES_ON.format("10:55")), answer)
+
+
+class TheCallHasEnded(SoFar):
+    """The mark of a meeting that may still be going on stays for some minutes after a call. A run
+    that writes the record then is not to take the call for one that goes on."""
+
+    def reports(self, since, ended, client=None):
+        """The computer tells of its last call, in seconds after 10:30."""
+        self.service.status(client or self.client, {"call": {
+            "since": BEGAN + since, "ended": ended and BEGAN + ended}})
+
+    def remark(self, **args):
+        """What the note says before it counts the parts."""
+        answer = self.call(**args)
+        self.assertTrue(answer["so_far"])
+        return answer["note"].partition(" Part ")[0]
+
+    def test_it_is_said_to_have_ended_and_what_would_still_change_the_meeting(self):
+        self.heard_up_to(5)
+        self.reports(20, 23 * 60)
+        self.assertEqual(self.remark(), ENDED.format("10:53") + WHOLE + ANOTHER)
+
+    def test_every_part_says_so(self):
+        self.heard_up_to(6, turns=lambda number: [turn(at, at + 5, "a sentence of the meeting")
+                                                  for at in range(0, 300, 10)])
+        self.reports(20, 23 * 60)
+        with mock.patch.object(tools, "PART_CHARACTERS", 4000):
+            for part in (1, 2):
+                self.assertEqual(self.remark(part=part), ENDED.format("10:53") + WHOLE + ANOTHER)
+
+    def test_words_that_are_still_to_come_of_it_are_told(self):
+        """Up to its end, or of a recording before that."""
+        self.heard_up_to(4)
+        self.reports(20, 23 * 60)
+        self.assertEqual(self.remark(),
+                         f"{ENDED.format('10:53')}. {MORE.format('10:50')}{ANOTHER}")
+        self.say(5)
+        self.assertEqual(self.remark(),
+                         f"{ENDED.format('10:53')}. {MORE.format('11:00')}{ANOTHER}")
+        self.say(4)
+        self.assertEqual(self.remark(), ENDED.format("10:53") + WHOLE + ANOTHER)
+
+    def test_a_recording_behind_it_that_waits_has_no_word_of_it(self):
+        self.heard_up_to(4)
+        self.say(5)
+        self.reports(20, 19 * 60)
+        self.assertEqual(self.remark(), ENDED.format("10:49") + WHOLE + ANOTHER)
+
+    def test_none_is_to_come_of_a_recording_that_failed_for_good(self):
+        self.heard_up_to(5)
+        self.fails(2, CUT, CUT)
+        self.reports(20, 23 * 60)
+        self.assertEqual(self.remark(), ENDED.format("10:53") + WHOLE + ANOTHER)
+        self.assertIn("5 minutes of this meeting could not be made into words", self.call()["note"])
+
+    def test_the_server_tells_it_beside_the_mark_and_to_nobody_without_it(self):
+        def told(**query):
+            answer = self.service.meetings("acme", query, self.meeting()["id"])
+            return answer["meeting"].get("so_far"), answer["meeting"].get("hung_up")
+
+        self.heard_up_to(6)
+        self.reports(20, 23 * 60)
+        self.assertEqual((told(open=["1"]), told()), ((True, BEGAN + 23 * 60), (None, None)))
+        self.goes(open=False, periods=6)
+        self.assertEqual(told(open=["1"]), (False, None))
+
+    def test_the_computer_can_be_off_since(self):
+        self.heard_up_to(5)
+        self.reports(20, 23 * 60)
+        with mock.patch.object(self.store, "clock", lambda: self.now + 3600):
+            self.assertEqual(self.remark(), ENDED.format("10:53") + WHOLE + ANOTHER)
+
+    def test_of_a_call_that_goes_on_the_words_are_as_before(self):
+        """So they are where another one has begun, and where nobody knows of one that ended."""
+        self.heard_up_to(5)
+        goes_on = GOES_ON.format("10:55")
+        self.assertEqual(self.remark(), goes_on)
+        self.reports(20, None)
+        self.assertEqual(self.remark(), goes_on)
+        with mock.patch.object(self.store, "clock", lambda: self.now + 3600):
+            self.assertEqual(self.remark(), goes_on, "the computer is off, and did not say it")
+        self.reports(20, 23 * 60)
+        self.reports(24 * 60, None)
+        self.assertEqual(self.remark(), goes_on)
+
+    def test_a_ring_that_nobody_answered_was_no_call_of_the_meeting(self):
+        self.heard_up_to(5)
+        self.reports(20 * 60, 20 * 60 + 40)
+        self.assertEqual(self.remark(), GOES_ON.format("10:55"))
+
+    def test_nothing_is_said_of_it_once_the_meeting_is_over(self):
+        self.goes(open=False, periods=6)
+        self.heard_up_to(6)
+        self.reports(20, 23 * 60)
+        answer = self.call()
+        self.assertEqual(answer["note"], PART.format(1, 1))
+        self.assertNotIn("so_far", answer)
+
+    def test_an_older_server_does_not_tell_it(self):
+        about, told = tools.Server.about_job, []
+
+        def older(server, what, *more, **query):
+            answer = json.loads(about(server, what, *more, **query))
+            told.append(answer.get("meeting", {}).pop("hung_up", None))
+            return json.dumps(answer).encode()
+
+        self.heard_up_to(5)
+        self.reports(20, 23 * 60)
+        with mock.patch.object(tools.Server, "about_job", older):
+            self.assertEqual(self.remark(), GOES_ON.format("10:55"))
+        self.assertIn(BEGAN + 23 * 60, told)
 
 
 class InParts(SoFar):

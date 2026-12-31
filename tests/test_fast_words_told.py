@@ -177,8 +177,8 @@ class TheDailyPass(unittest.TestCase):
         said = " ".join(SKILL.read_text(encoding="utf-8").split())
         step = said.split(" 2. **", 1)[1].split(" 3. **", 1)[0]
         order = [step.index(words) for words in (
-            "The text says what was discussed",
-            "Where a line of the transcript says that a stretch could not be made into words, the "
+            "The text begins with one to three sentences",
+            "where a line of the transcript says that a stretch could not be made into words, the "
             "record names that stretch with its times.",
             "Where the transcript says that nothing was said")]
         self.assertEqual(order, sorted(order))
