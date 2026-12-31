@@ -334,11 +334,13 @@ class WhatTheModelReads(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, said)
 
-    def test_its_arguments_are_those_of_jobos_search(self):
-        """Two of them say what they are about, and the others are the same."""
+    def test_its_arguments_are_those_of_jobos_search_without_the_application(self):
+        """What was said is not kept by the application in front, so an answer would be about all of
+        them. Two of the others say what they are about, and the rest are the same."""
         asked, search = schemas.SAID["parameters"], schemas.SEARCH["parameters"]
         self.assertEqual((list(asked["properties"]), asked["required"]),
-                         (list(search["properties"]), search["required"]))
+                         ([name for name in search["properties"] if name != "application"],
+                          search["required"]))
         self.assertEqual({name for name, value in asked["properties"].items()
                           if value != search["properties"][name]}, {"from", "to"})
         self.assertNotIn("screen", str(asked))

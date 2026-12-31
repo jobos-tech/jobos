@@ -270,7 +270,9 @@ SAID = {
     ),
     "parameters": {
         "type": "object",
-        "properties": SEARCH["parameters"]["properties"] | {
+        # What was said is not kept by the application that was in front.
+        "properties": {name: argument for name, argument
+                       in SEARCH["parameters"]["properties"].items() if name != "application"} | {
             "from": {
                 "type": "string",
                 "description": ("Only what was said from this moment on, by the clock that the "
