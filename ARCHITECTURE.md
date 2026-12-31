@@ -2801,10 +2801,10 @@ never come back. The child asks once a second instead whether the other end is s
 
 The segments of meetings that are marked as open, and of those whose mark went within the last hour,
 come first, in the order in which they arrived. Every fourth is one of the others for as long as one
-waits, so that neither kind waits forever: those that failed once, and then those of the newest
-meeting, in the order of time. When a segment of the first kind arrives, a child on one of the
-others is ended and its segment waits again. That happens to a segment once, and not to one whose
-turn it is as the fourth.
+waits, so that neither kind waits forever: those that failed once, then the last one that a meeting
+with words lacks, and then those of the newest meeting, in the order of time. When a segment of the
+first kind arrives, a child on one of the others is ended and its segment waits again. That happens
+to a segment once, and not to one whose turn it is as the fourth.
 
 The server sets `OMP_NUM_THREADS` for every child. The library of the built-in engine follows it on
 Linux; on macOS and on Windows nobody has looked. The value is four, or the number of processors
@@ -2839,8 +2839,9 @@ place is a stretch of talk of one meeting: the turns that have one of the words,
 long as the next one begins at most sixty seconds after those before it ended. Every word has to be
 in one of them. The answer has the pairing of a place, its meeting, its times and up to three of its
 turns: those that bring a word which none before them had, and then the earliest of the others. The
-newest places come first. `next` names the last place that was given, so a transcript that arrives
-between two questions has none of the others left out or given twice.
+newest places come first. `next` names the last place that was given, so words that arrive between
+two questions have none of the others left out. A place comes a second time only where a recording
+that lies before it is heard in between and makes it the end of a longer one.
 
 The search reads the transcripts that the server would show, from the newest meeting back, and ends
 when the answer is full. The lock of the records is held for the list of the meetings and for the
@@ -2848,9 +2849,10 @@ words of one meeting at a time, and not while a file is read. Before the answer 
 are asked for the meetings once more. Where they no longer have the meeting of a place as it was,
 because a person had it deleted, the search begins anew. So nothing of that meeting is in the
 answer, also where its words had been read. `missing` says how many meetings there are in what was
-asked for, how many of them have no transcript to give, and what speech recognition lacks. That a
-transcript is damaged is known when its file is read, so one that the answer did not need is not
-counted.
+asked for, how many of them have no whole transcript (`without`), how many of these have words so
+far, which are searched (`in_part`), how many others may still be going on (`open`), and what speech
+recognition lacks. That a transcript is damaged is known when its file is read, so one that the
+answer did not need is not counted.
 
 There is no index of what was said, so a word that nobody said has to go through every transcript.
 The search looks at the raw text of the words first, as the records have them
