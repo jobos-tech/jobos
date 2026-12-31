@@ -1136,7 +1136,7 @@ class Store:
     def sound(self, client: str, since: int, until: int | None = None) -> list[dict]:
         """What was measured of the client's sound segments that begin at or after `since`, and
         before `until` where that is given, oldest first."""
-        query = ("SELECT name, start, sha256, far, near, seconds, loud FROM sound "
+        query = ("SELECT name, start, sha256, far, near, seconds, loud, measured_at FROM sound "
                  "WHERE client = ? AND start >= ?")
         values: list[Any] = [client, since]
         if until is not None:

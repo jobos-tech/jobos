@@ -582,12 +582,14 @@ With the recordings go the words that were read on their screens, the transcript
 that were heard in them, the records that an agent wrote of those meetings and the
 [statements](memory.md) with words from them. Where an earlier JobOS made the
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
-with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
-enough of a meeting is left, it has a new transcript with the words of the recordings that are left,
-and none of these is heard again. The log of the windows of that time goes as well, with its titles
-and the times in which nobody touched the computer, for some minutes more on each side. So does the
-week of your calendar that an agent read off a picture of that time, and that you had a call in the
-time of these recordings.
+with later words of that meeting go too. A record also goes where JobOS cannot tell any more whether
+it holds words of that time, because the recordings of its meeting have changed since it was
+written. The command names such a record by itself. `--keep-notes` keeps the records and the
+statements. Where enough of a meeting is left, it has a new transcript with the words of the
+recordings that are left, and none of these is heard again. The log of the windows of that time goes
+as well, with its titles and the times in which nobody touched the computer, for some minutes more
+on each side. So does the week of your calendar that an agent read off a picture of that time, and
+that you had a call in the time of these recordings.
 
 What an agent prepared for a meeting ([Preparing a meeting](calendar.md#preparing-a-meeting)) goes
 where it was made after the deleted time began or up to five minutes before, because it can hold
@@ -847,10 +849,6 @@ A deletion does not reach everything. These can stay:
   of a meeting whose words were deleted since, or made anew, and an agent's chat writes none of a
   transcript that it has not read since Hermes was started. Nobody can tell what an agent puts into
   a fact or into the record of a day.
-- **An older record of a meeting, in a rare case:** where the meeting has got another beginning or
-  another end since the record was written, and its sound was delivered anew as well, nothing shows
-  that the record is of the deleted stretch. `jobos server note list acme` lists every record, and
-  `jobos server note remove` removes one.
 - **What the disk still holds.** JobOS removes files as any program does and does not overwrite the
   disk, so a snapshot or a backup of the disk keeps them. `jobos server delete` names copies of the
   server's records that lie beside them, which hold the words of the meetings and of the screens

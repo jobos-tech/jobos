@@ -791,9 +791,13 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
                            for meeting in plan["meetings"]])
         if args.keep_notes:
             lines.append("What was written about these meetings is kept.")
-    if plan["notes"]:
+    if sure := [note for note in plan["notes"] if not note.get("unsure")]:
         lines.append("These records of the meetings are deleted:")
-        lines += _columns([(note["id"], note["title"]) for note in plan["notes"]])
+        lines += _columns([(note["id"], note["title"]) for note in sure])
+    if unsure := [note for note in plan["notes"] if note.get("unsure")]:
+        lines.append("JobOS cannot tell any more whether these records of meetings hold words of "
+                     "that time, so they are deleted:")
+        lines += _columns([(note["id"], note["title"]) for note in unsure])
     lines += _being_written(answer, by, sure=True)
     if plan["statements"]:
         lines.append("These statements from the meetings are deleted:")
@@ -926,9 +930,13 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     if answer["meetings"]:
         said.append("1 meeting loses the words of that time" if answer["meetings"] == 1 else
                     f"{answer['meetings']} meetings lose the words of that time")
-    if answer["notes"]:
-        said.append(f"{_counted(answer['notes'], 'record')} "
-                    f"{'is' if answer['notes'] == 1 else 'are'} deleted")
+    unsure = [note["id"] for note in answer["plan"].get("notes", ()) if note.get("unsure")]
+    if records := answer["notes"] - len(unsure):
+        said.append(f"{_counted(records, 'record')} {'is' if records == 1 else 'are'} deleted")
+    if unsure:
+        is_deleted, holds = ("is", "it holds") if len(unsure) == 1 else ("are", "they hold")
+        said.append(f"{_counted(len(unsure), 'record')} {is_deleted} deleted because JobOS cannot "
+                    f"tell any more whether {holds} words of that time: {engines._and(unsure)}")
     if answer["statements"]:
         said.append(f"{_counted(answer['statements'], 'statement')} "
                     f"{'is' if answer['statements'] == 1 else 'are'} deleted")

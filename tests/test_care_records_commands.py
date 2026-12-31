@@ -191,6 +191,34 @@ class ThePlan(CommandCase):
                 self.assertEqual(keyboard.asked, 1)
                 self.assertEqual(self.everything(), before)
 
+    def test_a_record_is_named_by_itself_where_nothing_tells_whether_it_is_of_that_time(self):
+        """All that it was written from came again with other bytes, in which nobody talks."""
+        for start in range(T0 + 12 * P, T0 + 15 * P, P):
+            name = self.deliver(self.client, start, start + P - 1, ring.AUDIO, size=101)
+            self.store.note_sound(self.client.id, "acme", name, start,
+                                  self.store.segment(self.client.id, name)["sha256"],
+                                  {"far": 60_000, "near": 60_000, "seconds": float(P)})
+        self.watch.once()
+        self.assertEqual([one["id"] for one in self.store.meetings("acme")], [self.longer["id"]])
+        shown = self.deletes(*self.words, keyboard=Keyboard("n"))[1]
+        self.assertIn("\nJobOS cannot tell any more whether these records of meetings hold words "
+                      f"of that time, so they are deleted:\n  {self.note['id']}  The plan\n", shown)
+        self.assertNotIn("These records of the meetings are deleted:", shown)
+        said = self.deletes(*self.words, keyboard=Keyboard("y"))[1]
+        self.assertIn("; 1 record is deleted because JobOS cannot tell any more whether it holds "
+                      f"words of that time: {self.note['id']}. ", said)
+        self.assertNotIn("1 record is deleted;", said)
+        self.assertEqual([one["id"] for one in self.store.notes.listed("acme")[0]],
+                         [self.saturday["id"]])
+
+    def test_several_records_are_counted_by_what_is_known_of_them(self):
+        answer = self.plan(*self.asked)
+        known, *others = ({"id": f"n_{number}", "title": "The plan"} for number in range(3))
+        answer["plan"]["notes"] = [known, *({**one, "unsure": True} for one in others)]
+        self.assertIn("; 1 record is deleted; 2 records are deleted because JobOS cannot tell any "
+                      "more whether they hold words of that time: n_1 and n_2.",
+                      server_cli._deleted({**answer, "notes": 3}, clock.of(self.store, "acme")))
+
     def test_the_end_of_the_input_and_ctrl_c_are_no_yes(self):
         def interrupted():
             raise KeyboardInterrupt

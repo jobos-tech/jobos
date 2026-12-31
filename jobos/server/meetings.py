@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import subprocess
 import threading
 import time
@@ -124,6 +125,9 @@ LONG = 90 * 60
 Sizes cannot tell where the first ended, so it is kept whole. Where one meeting and where
 two that touched were known, the deepest dip between neighboring periods was as deep in the
 one as between the two."""
+
+LONGEST = 24 * 3600
+"""No meeting lasts for more seconds than this."""
 
 WINDOW = 7 * 24 * 3600
 """How far back a pass judges again when a client has something new, and how much earlier
@@ -468,6 +472,33 @@ def made_of(sound: str, rows: list[dict]) -> list[dict] | None:
         if digest.hexdigest() == sound:
             return rows[:count]
     return None
+
+
+def at_most(rows: list[dict], at: int, before: float) -> tuple[int, int]:
+    """From when to when a meeting can have gone in which the moment `at` was, by any judgment of
+    what silence holds. `rows` are the measurements of its client for `LONGEST` to both sides.
+
+    More periods without sound in a row than a call may have end every meeting (`runs`). One counts
+    for that when no more was heard in it than `SILENCE` explains, or silence by these rows where
+    that holds less, and when all of it was measured `before` then. Another recording can have been
+    there otherwise, and so it can where there is none now. If no meeting can have been at that
+    moment by the recordings that are left, nothing is known of it but how long one lasts."""
+    level = min(SILENCE, floor(rows))
+    held: dict[int, list[float]] = {}
+    for row in rows:
+        known = row["far"] is not None and not row["loud"] and row["measured_at"] < before
+        total = held.setdefault(row["start"] // PERIOD, [0, 0.0])
+        total[0] += row["far"] if known else math.inf
+        total[1] += row["seconds"] or 0
+    silent = {period for period, (far, seconds) in held.items()
+              if far * PERIOD <= level * FACTOR * min(seconds, PERIOD)}
+    around = at - LONGEST, at + LONGEST
+    for first, last in runs([period for period in range(around[0] // PERIOD, around[1] // PERIOD)
+                             if period not in silent], [around]):
+        since, until = (first - PAD_PERIODS) * PERIOD, (last + 1 + PAD_PERIODS) * PERIOD
+        if since <= at < until:
+            return since, until
+    return around
 
 
 def so_far(store: Store, meeting: dict) -> dict:

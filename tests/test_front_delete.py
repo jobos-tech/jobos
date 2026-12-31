@@ -342,6 +342,20 @@ class WhichApplication(Case):
         self.assertNotIn("\x1b", out)
 
 
+class SeveralStretches(unittest.TestCase):
+    def test_a_record_that_surely_goes_with_one_of_them_is_in_no_doubt(self):
+        sure = {"id": "n_1", "title": "The plan", "meeting": "20260314T1015-4998"}
+        unsure = {**sure, "unsure": True}
+        for first, then in ((sure, unsure), (unsure, sure)):
+            with self.subTest(first=first):
+                whole = front_delete._as_one([{"removed": None, "replies": 0, "plan": {
+                    "notes": [note], "copies": [], "read": {},
+                    "replies": {"of": [], "tasks": [], "unnamed": 0, "unnamed_tasks": 0},
+                    "work": {"pieces": [], "minutes": 0, "sentences": []}}}
+                    for note in (first, then)])
+                self.assertEqual(whole["plan"]["notes"], [sure])
+
+
 class Together(Case):
     """Which times are one deletion."""
 

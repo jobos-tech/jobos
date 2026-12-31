@@ -296,7 +296,7 @@ class Upgraded(unittest.TestCase):
             self.addCleanup(records.close)
             self.assertEqual(records.sound("c_1", 0), [
                 {"name": "a", "start": 5, "sha256": "y", "far": 6, "near": 7, "seconds": 8,
-                 "loud": None}])
+                 "loud": None, "measured_at": 9}])
             records.calls.note("c_1", {"since": 5, "ended": 90})
             self.assertEqual(records.calls.of("c_1", 0), [(5, 90)])
             records.close()

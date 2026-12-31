@@ -2325,9 +2325,13 @@ The meetings whose sound held a removed recording lose their transcripts and, un
 them, the records that were written of them, and are looked for again in the sound that is left. One
 that is still found has a transcript at once, put together from the words that are left. A
 record names the sound that it was written from, so one that was written while its meeting had
-another beginning or end is found as well. In one case it is not: where the meeting began before the
-stretch by what the record says and the sound that it was written from was replaced since, nothing
-shows that it reached into the stretch, and the record stays.
+another beginning or end is found as well, and one that was written from none of the removed
+recordings stays. Where one of its recordings was replaced since or is gone, or another came between
+them, nothing says any more from which ones it was written. Then it goes if its meeting can have
+held a removed one, and the plan and the answer name it by itself. A meeting can have held all that
+no silence parts from its first minute. Such a silence is longer than the pause that a call may
+have, by any judgment of what silence holds and by recordings that were there when the record was
+written.
 
 What is left of such a meeting is not handed out to have its record written ([When a meeting's
 record is due](#when-a-meetings-record-is-due)): the person deleted a part of it, and is not sent

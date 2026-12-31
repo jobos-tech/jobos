@@ -296,7 +296,8 @@ def _times(one: _There, by: clock.Clock) -> list[tuple[str, str]]:
 def _as_one(answers: list[dict]) -> dict:
     """What the server says of each stretch, as what it would say of all of them. Of a meeting that
     loses the words of more than one of them no answer knows what becomes. A reply can rest on
-    several of them, and on the record of a day that is in the plan of each: it counts once."""
+    several of them, and on the record of a day that is in the plan of each: it counts once. What is
+    certain of a record for one of them is not in doubt because of another."""
     removed = [answer["removed"] for answer in answers if answer["removed"] is not None]
     found: dict[str, dict] = {kind: {} for kind in ("clients", "meetings", "notes", "day_notes",
                                                     "statements", "downloads", "preparations")}
@@ -314,7 +315,7 @@ def _as_one(answers: list[dict]) -> dict:
                 which = one["number" if kind == "downloads" else "id"]
                 if kind == "meetings" and which in known:
                     one = {**one, "becomes": "either"}
-                if kind != "day_notes" or which not in known or not one.get("near"):
+                if which not in known or not (one.get("near") or one.get("unsure")):
                     known[which] = one
     return {"removed": {"from": min(one["from"] for one in removed),
                         "to": max(one["to"] for one in removed)} if removed else None,

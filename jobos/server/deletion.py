@@ -219,8 +219,6 @@ KEPT = {
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to
 have a deletion remove what it holds."""
 
-_DAY = 24 * 3600
-
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 
 _PICTURE = re.compile(r"[A-Za-z0-9_-]+-([0-9]+)\.jpg")
@@ -453,7 +451,8 @@ class _Plan:
     looked for again (`meetings.Pass.judge`)."""
 
     notes: list[dict]
-    """The records of those meetings that go."""
+    """The records of those meetings that go, each with whether it is `unsure` that it was written
+    from one of these recordings (`Deletions._was_heard`)."""
 
     day_notes: list[dict]
     """The records of the days that the stretch lies in, and of those around it that can hold some
@@ -547,7 +546,8 @@ class _Plan:
                 "meetings": [{**{key: meeting["told"][key] for key in ("id", "client", "start",
                                                                       "end")},
                               "becomes": meeting["becomes"]} for meeting in self.told],
-                "notes": [{key: note[key] for key in ("id", "title", "meeting")}
+                "notes": [{**{key: note[key] for key in ("id", "title", "meeting")},
+                           **({"unsure": True} if note["unsure"] else {})}
                           for note in self.notes],
                 "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
                                **({"near": True} if note["near"] else {})}
@@ -778,16 +778,18 @@ class Deletions:
         notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
         sounds = {meeting["id"]: meeting["sound"] for meeting in every}
         within, beside = self._days(job, first, last, [meeting["start"] for meeting in noted])
-        for note in db.execute("SELECT id, title, meeting, input, day FROM notes WHERE job = ? "
-                               "AND kind IN ('meeting', 'day') ORDER BY day, meeting", (job,)):
+        for note in db.execute("SELECT id, title, meeting, input, day, changed FROM notes "
+                               "WHERE job = ? AND kind IN ('meeting', 'day') "
+                               "ORDER BY day, meeting", (job,)):
             if note["day"] is not None:
                 near = note["day"] in beside
                 if near or any(begins <= note["day"] <= ends for begins, ends in within):
                     days.append({**dict(note), "goes": note["id"] in day_notes, "near": near})
-            elif not keep_notes and (note["meeting"] in theirs or (
-                    sounds.get(note["meeting"]) != note["input"]
-                    and self._was_heard(note, sound, noted))):
-                notes.append(dict(note))
+            elif not keep_notes:
+                goes = note["meeting"] in theirs or (
+                    sounds.get(note["meeting"]) != note["input"] and self._was_heard(note, sound))
+                if goes is not False:
+                    notes.append({**dict(note), "unsure": goes is None})
         stated = statements.gone_with(
             db, job, rows, [*found, *(one for one in every if one["id"] not in theirs)])
         if keep_notes:
@@ -845,35 +847,35 @@ class Deletions:
                       max(ends for _, ends in within) + timedelta(days=1)}
         return {(str(begins), str(ends)) for begins, ends in within}, {str(day) for day in around}
 
-    def _was_heard(self, note: sqlite3.Row, gone: dict[str, list[dict]],
-                   noted: list[dict]) -> bool:
+    def _was_heard(self, note: sqlite3.Row, gone: dict[str, list[dict]]) -> bool | None:
         """Whether the record of a meeting was written from sound that goes, where the meeting is
-        no longer the one that it was written of. Sound that came late, or another judgment of
-        what silence holds, gives a meeting another beginning or another end, and makes one of two
-        or two of one. `gone` is the recordings of the sound that go, by their pairing, and `noted`
-        the meetings that held one of them.
+        no longer the one that it was written of, and None where nothing tells it: the record goes
+        as well then. Sound that came late, or another judgment of what silence holds, gives a
+        meeting another beginning or another end, and makes one of two or two of one. `gone` is the
+        recordings of the sound that go, by their pairing.
 
-        The identifier that the record names says when the meeting began at first, also of one whose
-        beginning has moved since (`Store.set_meetings`). The record goes where that was in what is
-        removed or in one of those meetings, and where it was before, if its `input` shows that the
-        meeting reached so far. Where the sound was replaced since, nothing shows that, and the
-        record stays.
+        The `input` of the record tells from which recordings it was written. They are looked for
+        on both sides of the minute that the identifier of the meeting names: the meeting began
+        then when it was found for the first time, and can have begun earlier or later by the time
+        of the record (`Store.set_meetings`). The input tells nothing where one of them was
+        replaced since or is gone, or another came between them. Then the record goes with
+        everything that its meeting can have held (`meetings.at_most`).
         """
         began, whose = self.store.meeting_began(note["meeting"])
+        unsure = False
         for client, rows in gone.items():
-            if not client.startswith(whose):
+            if not client.startswith(whose) or not (
+                    rows[0]["start"] < began + meetings.LONGEST
+                    and began - meetings.LONGEST < rows[-1]["start"]):
                 continue
-            first, last = rows[0]["start"], rows[-1]["start"]
-            if first <= began <= last or any(
-                    meeting["client"] == client and meeting["start"] <= began < meeting["end"]
-                    for meeting in noted):
-                return True
-            if first - _DAY < began < first:        # no meeting lasts for longer
-                sound = meetings.made_of(note["input"], [
-                    row for row in self.store.sound(client, began) if row["start"] < began + _DAY])
-                if sound and sound[-1]["start"] >= first:
-                    return True
-        return False
+            there = self.store.sound(client, began - meetings.LONGEST, began + meetings.LONGEST)
+            for first in range(len(there)):
+                if heard := meetings.made_of(note["input"], there[first:]):
+                    return not {row["name"] for row in heard}.isdisjoint(
+                        row["name"] for row in rows)
+            since, until = meetings.at_most(there, began, note["changed"])
+            unsure = unsure or any(since <= row["start"] < until for row in rows)
+        return None if unsure else False
 
     def _write_down(self, db: sqlite3.Connection, plan: _Plan, job: str, first: int, last: int,
                     clients: list[str] | None, keep_notes: bool, asked_by: Client | None,

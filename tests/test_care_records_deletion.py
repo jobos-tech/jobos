@@ -463,8 +463,12 @@ class OlderRecords(Case):
         self.client = self.paired()
 
     def record(self, meeting: dict) -> dict:
-        return self.written("meeting", "What was said", meeting=meeting["id"],
+        """The record is written a while after the recordings came, and before anything changes."""
+        self.now += 60
+        note = self.written("meeting", "What was said", meeting=meeting["id"],
                             input=meeting["sound"])
+        self.now += 60
+        return note
 
     def longer(self, *loud: int) -> tuple[dict, dict]:
         """The meeting of the periods 5 to 7 once was longer, because these periods counted as
@@ -523,6 +527,14 @@ class OlderRecords(Case):
             with self.subTest(period=period):
                 start = T0 + period * P
                 self.assertEqual(self.goes(note, start, start + 10), goes)
+
+    def test_one_whose_sound_was_replaced_since_goes_with_all_that_its_meeting_can_have_held(self):
+        """Nothing says any more how far the meeting went."""
+        self.day(self.client, T0, "qqqqLLLLqqqqqqqqLLLLqqqq")
+        self.watch.once()
+        note = self.record(self.store.meetings("acme")[0])
+        self.silent(self.client)
+        self.assertTrue(self.goes(note, T0 + 6 * P, T0 + 6 * P + 10))
 
     def test_one_of_a_meeting_that_began_earlier_then_goes_by_the_sound_of_then(self):
         now, note = self.longer(4)
