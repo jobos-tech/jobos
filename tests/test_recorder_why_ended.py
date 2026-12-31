@@ -75,6 +75,16 @@ class ByItself(StartsCase):
         self.assertEqual(self.said(), "video: started (start 3)", "nobody has said why")
 
 
+    def test_a_module_that_knows_why_its_feeder_has_ended(self):
+        """As the one for Windows does of a lock. The next one starts in the same pass."""
+        self.made.capture.feeder_exit = lambda code, name: self.audio.stop(f"{name}: for {code}")
+        self.audio.tick(True)
+        self.audio.feeder.poll.return_value = 9
+        self.audio.tick(True)
+        self.assertEqual(self.said("audio"),
+                         "audio: started (start 2). Start 1 had ended: audio: for 9")
+
+
 class NotAllowed(StartsCase):
     """The word for the gate is the one in the status."""
 

@@ -222,6 +222,13 @@ class Sound(unittest.TestCase):
         shared.interleave([Device(1), Device(2)], out, clock, clock.sleep)
         self.assertLess(len(out.getvalue()), 3 * shared.RATE * 4)
 
+    def test_it_ends_when_the_screen_is_locked(self):
+        clock, out = Clock(), Reader(20 * shared.RATE * 4)
+        shared.interleave([Device(1), Device(2)], out, clock, clock.sleep,
+                          locked=lambda: clock.now > 2)
+        self.assertLess(clock.now, 2.05)
+        self.assertLessEqual(len(out.getvalue()), 2 * shared.RATE * 4)
+
     def goes_through(self, held_up=0.0, slept=0.0, *, keeps="last", ends=20.0, began=0.0, sets=0,
                      stuck=()):
         """The files that ffmpeg makes of a stream in which that passes once, after two seconds:

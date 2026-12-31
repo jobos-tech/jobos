@@ -207,6 +207,14 @@ class Recording(WithCapture):
         self.assertEqual(self.video.encoder, "h264_amf")
         self.assertIn("-c:v h264_amf -rc cqp -qp_i 28 -qp_p 28", " ".join(self.video.arguments))
 
+    def test_a_sound_that_ended_at_the_lock_has_not_failed(self):
+        """The log names the lock where the next one starts, as after a pass that has seen it."""
+        self.tick()
+        self.capture.feeder_exit(1, "audio")
+        self.assertEqual(self.audio.reasons, [])
+        self.capture.feeder_exit(shared.LOCKED, "audio")
+        self.assertEqual(self.audio.reasons, ["recording was not allowed (locked)"])
+
     def test_an_encoder_that_fails_at_once_three_times_gives_way_to_the_processors(self):
         for _ in range(3):
             self.tick()
@@ -1028,8 +1036,9 @@ class Sound(unittest.TestCase):
             for name, stand_in in (("WINFUNCTYPE", ctypes.CFUNCTYPE), ("HRESULT", Result),
                                    ("WinError", lambda code: OSError(code, "the call failed"))):
                 self.enterContext(mock.patch.object(ctypes, name, stand_in, create=True))
-        self.devices = Devices()
+        self.devices, self.locked = Devices(), False
         self.enterContext(mock.patch.object(W, "dll", lambda name: self.devices))
+        self.enterContext(mock.patch.object(W, "session_state", lambda: (True, self.locked)))
         enumerator = c_void_p(self.devices.enumerator.address)
         self.far = W.Side(enumerator, W.RENDER, W.CONSOLE)
         self.near = W.Side(enumerator, W.RECORD, W.COMMUNICATIONS)
@@ -1113,6 +1122,28 @@ class Sound(unittest.TestCase):
         self.assertEqual(self.devices.created, [(kind, 1, interface)])
         near.follow()
         self.assertEqual(self.devices.opened[0][:2], ("microphone", W.COMMUNICATIONS))
+
+    def test_it_ends_by_itself_once_the_screen_is_locked(self):
+        """The recorder can hang meanwhile, as where a busy computer opens a file for it."""
+        written = []
+
+        def write(data):
+            written.append(data)
+            self.locked = len(written) >= 3
+            if len(written) == 60:
+                raise BrokenPipeError       # of a feeder that goes on
+        with mock.patch.object(W, "LOCK_SECONDS", 0.01), \
+                mock.patch.object(W, "running", time.monotonic):
+            self.assertEqual(W.feed_sound(mock.Mock(write=write)), shared.LOCKED)
+        self.assertLess(len(written), 60)
+
+    def test_behind_a_lock_it_opens_no_device(self):
+        """A pass of the recorder that has asked for the lock before it came starts one."""
+        self.locked = True
+        out = mock.Mock(write=mock.Mock(side_effect=BrokenPipeError))
+        with mock.patch.object(W, "running", time.monotonic):
+            self.assertEqual(W.feed_sound(out), shared.LOCKED)
+        self.assertEqual((self.devices.opened, out.write.mock_calls), ([], []))
 
     def test_without_the_list_of_devices_the_sound_feeder_fails(self):
         self.devices.no_enumerator = True

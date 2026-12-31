@@ -62,8 +62,8 @@ from typing import NamedTuple, Sequence
 
 from jobos.client import recorder
 from jobos.client.recorder import calls, screens, shared
-from jobos.client.recorder.shared import (CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, Part, Together,
-                                          feed_screen)
+from jobos.client.recorder.shared import (CANNOT_GRAB, LOCKED, NO_PICTURE, QUALITY, RATE, Part,
+                                          Together, feed_screen)
 
 WINDOWS = sys.platform == "win32"
 
@@ -78,6 +78,9 @@ and each session has names of its own, so every person who is logged in can have
 
 BELOW_NORMAL = 0x00004000
 """BELOW_NORMAL_PRIORITY_CLASS."""
+
+LOCK_SECONDS = 0.5
+"""How often the feeder of the sound asks whether the screen is locked (`see_the_lock`)."""
 
 TURNS = {0: "", 1: ",transpose=clock", 2: ",hflip,vflip", 3: ",transpose=cclock"}
 """The filter that sets a picture of `ddagrab` upright, by the quarter turns of the screen.
@@ -609,7 +612,8 @@ class Capture(shared.Capture):
         return self.users.read()
 
     def feeder_exit(self, code, writer="video"):
-        """The video writer ended by itself, and its feeder with `code`.
+        """A writer ended by itself, and its feeder with `code`. That of the sound ends so once the
+        screen is locked (`feed_sound`), which is no failure. The rest is about the video writer.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
         the other way, and so do two in a row that got no picture (`TWICE_SECONDS`). Of the main
@@ -624,6 +628,8 @@ class Capture(shared.Capture):
         to have done so `HANGS_SECONDS` later.
         """
         if writer != "video":
+            if code == LOCKED:
+                self.audio.stop("recording was not allowed (locked)")
             return
         if code in (NO_PICTURE, CANNOT_GRAB) and self.asked:
             # It could not have a picture. What a first feeder was to find out, the next one is to.
@@ -1034,11 +1040,19 @@ def device_enumerator():
 
 
 def feed_sound(out) -> int:
-    """Write both sides of the sound to `out` until the reader is gone or the computer has
-    slept, and tell the recorder meanwhile who else uses the sound (`tell_users`)."""
+    """Write both sides of the sound to `out` until the reader is gone, the computer has slept or
+    the screen is locked, and tell the recorder meanwhile who else uses the sound (`tell_users`).
+    Returns the exit code, `LOCKED` for a lock.
+
+    The recorder ends the sound at a lock as well, but it can hang then. While other programs take
+    every processor, Windows took up to 23 seconds to open a file that had just been written, and
+    what is said in front of the locked computer is not to be in the sound."""
+    if session_state()[1]:
+        return LOCKED       # started by a pass that had asked before the lock came
     dll("ole32").CoInitializeEx(None, 0)        # COINIT_MULTITHREADED
     enumerator = device_enumerator()
-    users, over = calls.Handed.of_feeder(os.environ), threading.Event()
+    users, over, locked = calls.Handed.of_feeder(os.environ), threading.Event(), threading.Event()
+    threading.Thread(target=see_the_lock, args=(locked, over), daemon=True).start()
     if users:
         # A look that goes on at the end of the feeder ends with its process.
         threading.Thread(target=tell_users, args=(users, over), daemon=True).start()
@@ -1046,10 +1060,22 @@ def feed_sound(out) -> int:
         # Windows plays a call on the default device and records it from the default device for
         # communications.
         shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                           Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running)
+                           Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running,
+                          locked=locked.is_set)
     finally:
         over.set()
-    return 0
+    return LOCKED if locked.is_set() else 0
+
+
+def see_the_lock(locked, over) -> None:
+    """Set `locked` once the screen is, unless `over` is set before. A thread of the sound's feeder
+    does it, because the loop that reads the devices waits for nothing (`shared.interleave`), and
+    the answer comes from another process of Windows. It opens no file, for the reason that
+    `feed_sound` gives."""
+    while not over.wait(LOCK_SECONDS):
+        if session_state()[1]:
+            locked.set()
+            return
 
 
 def tell_users(users, over) -> None:

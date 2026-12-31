@@ -322,7 +322,8 @@ class TheFeeder(Told):
         self.over = False       # whether a look that goes on is to be over at once
         interleave, self.loop = shared.interleave, threading.current_thread()
         for module, name, stand_in in (
-                (W, "running", self.now), (calls, "LOOK_SECONDS", 0),
+                (W, "running", self.now), (W, "session_state", lambda: (True, False)),
+                (calls, "LOOK_SECONDS", 0),
                 (calls_windows, "users", self.users),
                 (W.shared, "interleave", lambda sides, out, **more: interleave(
                     sides, out, self.now, self.passes, wall=self.now, **more))):
