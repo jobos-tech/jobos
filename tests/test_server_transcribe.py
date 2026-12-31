@@ -727,6 +727,32 @@ class Makes(MakerCase):
         self.assertIsNone(self.maker.child)
         self.assertIsNone(self.document(identifier))
 
+    def test_the_time_in_which_the_computer_slept_does_not_count_for_the_limit(self):
+        """On Windows the seconds of `time.monotonic` go on meanwhile. What a child was at work
+        counts in full, and nothing that was before it does."""
+        identifier = self.meeting(periods=1)
+        self.mode("hangs")
+        now = [1e6]
+        stands = mock.Mock(wraps=time, monotonic=lambda: now[0])
+        with mock.patch.object(transcribe, "time", stands), mock.patch.multiple(
+                transcribe, TIMEOUT_FLOOR=100, TIMEOUT_PER_SECOND=0):
+            self.maker.tend()
+            for tries, nights in ((1, 0), (2, 3)):
+                self.called()
+                for _ in range(nights):
+                    now[0] += 14 * 3600
+                    self.maker.tend()
+                    self.assertEqual(self.state_of(identifier), "running")
+                looks = 0
+                while (self.row() or {}).get("tries", 0) < tries and looks < 100:
+                    now[0] += meetings.TICK
+                    self.maker.tend()
+                    looks += 1
+                # The first look at which it has been at work for more than 100 seconds.
+                left = 100 - nights * transcribe.LOOK_SECONDS
+                self.assertEqual(looks, left // meetings.TICK + 1)
+        self.assertEqual(self.state_of(identifier), "failed")
+
     def test_a_child_that_dies_without_a_word_fails_its_meeting(self):
         identifier = self.meeting(periods=1)
         self.mode("hangs")

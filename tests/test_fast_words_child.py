@@ -415,10 +415,10 @@ class OfAMeetingThatIsOver(Hearing):
             with self.subTest(period=period):
                 self.assertEqual(self.begun()[-1], period)
                 child = self.children[-1]
-                self.maker.started -= seconds - 30
+                self.maker._worked += seconds - 30
                 self.maker.tend()
                 self.assertIs(self.children[-1], child)
-                self.maker.started -= 31
+                self.maker._worked += 31
                 self.maker.tend()
                 self.assertEqual(child.returncode, -9)
                 self.assertEqual(self.row(period)["reason"], "The transcription took longer than "

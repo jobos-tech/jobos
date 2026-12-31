@@ -155,7 +155,12 @@ class TheLog(unittest.TestCase):
         again = [("WARNING", self.about(identifier) + AGAIN),
                  ("INFO", self.about(identifier) + "begun")]
         self.maker.tend()
-        self.now += transcribe.allowed(P) + 1
+        looks = int(transcribe.allowed(P) / transcribe.LOOK_SECONDS)
+        with self.assertNoLogs("jobos.server", level="DEBUG"):
+            for _ in range(looks):
+                self.now += transcribe.LOOK_SECONDS
+                self.maker.tend()
+        self.now += transcribe.LOOK_SECONDS
         self.assertEqual(self.lines(self.maker.tend), again)
         self.assertIn("took longer than", self.store.heard.row(
             self.laptop.id, ring.segment_name("a", T0))["reason"])

@@ -75,6 +75,11 @@ TIMEOUT_PER_SECOND = 6
 six seconds for every second of its sound. A recognizer on a slow processor runs both sides in
 about twice their length; many times that is not slowness."""
 
+LOOK_SECONDS = 10.0
+"""How much one look at the child counts for at the most against that time. The maker looks every
+other second. On Windows the seconds of `time.monotonic` go on while the computer sleeps, and a
+child in whose work a night lay has done nothing wrong."""
+
 OLD_ONES = 4
 """Every so many files is one of the meetings that ended long ago, or one that failed once, for as
 long as one of these waits. The others are of meetings that go on or have just ended."""
@@ -673,7 +678,9 @@ class Maker:
         self.child: subprocess.Popen | None = None
         # The segment that it hears, as `hearing.Heard.due` gave it.
         self.file: dict | None = None
-        self.started = 0.0
+        # When it was started and when it was looked at last, and the seconds of its work by the
+        # looks.
+        self.started = self._looked = self._worked = 0.0
         # How many segments of meetings that go on were begun since another one was, and whether
         # the child that runs may be ended for such a one.
         self._new_ones = 0
@@ -885,7 +892,8 @@ class Maker:
 
     def _start(self, file: dict, count: int) -> None:
         """Start a child on `file`, whose recognizer is given `count` threads."""
-        self.file, self.started = file, time.monotonic()
+        self.file, self.started, self._worked = file, time.monotonic(), 0.0
+        self._looked = self.started
         work = self._work(file["client"], file["name"])
         # With `-P` it takes no module out of the directory in which the server was started.
         command = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
@@ -922,6 +930,8 @@ class Maker:
     def _look_after(self) -> bool:
         """See to the child that runs. Returns whether it is gone."""
         file, child = self.file, self.child
+        before, self._looked = self._looked, time.monotonic()
+        self._worked += min(self._looked - before, LOOK_SECONDS)
         if not self.store.heard.is_wanted(file):
             self._stop()
             self._say(GIVEN_UP)
@@ -938,7 +948,7 @@ class Maker:
                 self._clear()
                 return True
             limit = allowed(file["seconds"] or ring.PERIOD)
-            if time.monotonic() - self.started <= limit:
+            if self._worked <= limit:
                 return False
             self._stop()
             self._failed(f"The transcription took longer than {int(limit // 60)} minutes and "
