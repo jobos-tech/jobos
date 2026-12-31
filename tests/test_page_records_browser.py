@@ -432,6 +432,7 @@ def flat(lines):
                    for line in lines)
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Shortened(Kept):
     """What stands there of a long record with headings before the person asks for all of it."""
 
