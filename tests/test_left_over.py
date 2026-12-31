@@ -190,6 +190,18 @@ class Again(LeftCase):
         self.clock.now = NOW + 8 * DAY
         self.assertEqual((self.agent.begin(), self.state(left)), ([], "yours"))
 
+    def test_a_line_without_words_takes_no_time_from_the_others_and_gives_them_none(self):
+        """A model fills in a list with an empty line, and that line can have a time too."""
+        look = self.again(7)
+        for blank in ("", " ", None, "\u2067\u2069", {"what": " ", "at": look["at"]}):
+            with self.subTest(blank=blank):
+                _, left = self.leaves(blank, look, LINE, choice=self.there(1) if self.streams()
+                                      else REPORT)
+                self.assertEqual([(self.tasks.task("acme", one)["text"], self.state(one))
+                                  for one in left], [(look["what"], "working"), (LINE, "yours")])
+                self.assertEqual([one["at"] for one in self.store.later.told("acme")
+                                  if one["task"] == left[0]], [moment(2027, 1, 7, 9)])
+
 
 class Repeated(LeftCase):
     """Somebody asks about a task again, and what the agent says then names what was left over

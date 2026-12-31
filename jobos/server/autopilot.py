@@ -1638,7 +1638,7 @@ def _form(body: Any, by: clock.Clock, now: float) -> dict:
 def _timed(lines: Any, by: clock.Clock, now: float) -> tuple[Any, list]:
     """The lines of `left` without what has no words, and beside each the time that it has or
     None."""
-    from jobos.server import later
+    from jobos.server import drafts, later
 
     if not isinstance(lines, list):
         return lines, []        # `_listed` refuses it
@@ -1650,8 +1650,9 @@ def _timed(lines: Any, by: clock.Clock, now: float) -> tuple[Any, list]:
             raise _bad("A line of `left` is a text, or an object that has `what` is left over and "
                        "`at` which time you look at it again")
         at = line.get("at") or None     # a model fills in every key that a tool has
-        if line["what"]:
-            found.append((line["what"], None if at is None else later.read(by, at, now, True)))
+        what = drafts._line({"left": line["what"]}, "left", "Each of `left`")
+        if what:        # as `_listed` does, so that each time stays with its line
+            found.append((what, None if at is None else later.read(by, at, now, True)))
     return [what for what, _ in found], [at for _, at in found]
 
 
