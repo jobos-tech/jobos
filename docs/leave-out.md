@@ -218,7 +218,8 @@ what you need. Ordinary windows of the same browser are recorded as ever.
   is gray then until Chrome, Brave, Opera or Firefox has said it, for ten seconds at the most. After
   that, and on other systems after the first second, the window is recorded until it has said that
   it is private. Not so with Safari, Chrome, Edge and Brave on a Mac: their window is missing from
-  the picture then, until the browser has answered.
+  the picture then, until the browser has answered. Where a window is closed before it has said
+  anything, the picture stands still for a moment longer, until it can show nothing of it.
 - **What leaves the private window is recorded,** such as a file that you save from it and open, a
   text that you copy into another window, or a video that it shows in a small window of its own.
   Chrome on Windows does not say of that small window that it belongs to a private one.
@@ -361,6 +362,9 @@ a window nothing turns gray. The recording shows what is behind it, or a black p
 shows the windows in small it writes the title of each beside its picture, which can be the name of
 a file with passwords. So the picture is gray then for such a password manager too.
 
+JobOS looks at the windows ten times a second. So a window that a program opens and closes again
+within a tenth of a second, faster than a person could, can be in a picture.
+
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.
 
@@ -396,6 +400,9 @@ These are recorded as well:
 - **The end of a window that fades out slowly.** JobOS waits for half a second. The slowest fading
   of the desktops that were tried took 0.4 seconds. If you have set a slower one, the last of it can
   be in the picture.
+- **A window that is gone at once.** JobOS looks at the windows ten times a second. So one that a
+  program opens and closes again within a tenth of a second, faster than a person could, can be in a
+  picture.
 - **What shines through another window.** A window that is wholly behind others makes nothing gray.
   If you have your desktop draw windows see-through, as Xfce does with `Opacity of inactive windows`
   in the settings of its compositor, it can be read through them, and JobOS does not know of that
@@ -437,7 +444,9 @@ see-through where it stands, such as a terminal whose settings you change, up to
 recording can show what shines through.
 
 What GNOME itself shows of the application is recorded: its name and its icon in the dash and with
-Alt+Tab, the menu under its icon in the top bar, and its notifications.
+Alt+Tab, the menu under its icon in the top bar, and its notifications. JobOS looks at the windows
+ten times a second. So a window that a program opens and closes again within a tenth of a second,
+faster than a person could, can be in a picture.
 
 From that login on JobOS also notes [which window is in front](#what-is-noted-of-the-windows), and
 records each screen that you choose in GNOME's dialog ([What is recorded](privacy.md)).

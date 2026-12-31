@@ -58,6 +58,16 @@ class TheDocument(commands.Computer):
         listed = leave_out.in_force(leave_out.current(self.dirs))
         self.assertEqual(front.caught_by(page, listed), ["examplebank.com"])
 
+    def test_it_says_how_often_the_windows_are_looked_at_where_a_look_can_miss_one(self):
+        """A person reads the part on their own system alone, so each of the three has it."""
+        self.assertEqual(front.LOOK_SECONDS, 0.1)
+        for system in ("What the recording of a Windows computer shows",
+                       "What the recording of Linux with X11 shows", "GNOME with Wayland"):
+            [part] = re.findall(rf"\n## {system}\n(.*?)\n## ", DOCUMENT, re.DOTALL)
+            with self.subTest(system):
+                self.assertIn("JobOS looks at the windows ten times a second. So ",
+                              " ".join(part.split()))
+
     def test_what_it_says_of_an_older_helper_application_names_the_command(self):
         [command] = re.findall("`(.*?)`", front.OLDER)
         self.assertIn(f"`{command}` builds it anew", DOCUMENT)

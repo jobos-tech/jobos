@@ -1341,9 +1341,9 @@ from there (`front.TITLE_SECONDS`, in the helper `Judge.titleSeconds`). On the w
 of a site Chrome and Edge put the address of that page into the title at once, and show the old page
 until the new one is there. Firefox does the same with its own name in the title. Where the title of
 the new one came 1.5 seconds later, the film of an X display had the old page for 0.6 to 0.8 seconds
-before this rule. A page that takes longer than the two seconds is not covered by it. The looks on
-Windows, X11 and GNOME do not say which window is which, so there the rule holds for every window in
-sight of that application, and on a Mac for the window with that number.
+before this rule. A page that takes longer than the two seconds is not covered by it. On Windows,
+X11 and GNOME the rule holds for every window in sight of that application, and on a Mac for the
+window with that number.
 
 Words and titles are compared in one form, in which small and capital letters and the characters
 that Unicode counts as equal are the same (`front.comparable`). The words get it when the list is

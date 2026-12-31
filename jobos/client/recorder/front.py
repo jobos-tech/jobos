@@ -502,9 +502,8 @@ class Judge:
     def after_the_words(self, windows: list[Window], out: list[Window],
                         listed: dict) -> list[Window]:
         """Those of `windows` that are left out although no words of the list are in their title any
-        more, beside those in `out`. A look does not say which window is which. So it is every one
-        in sight of an application that had one left out for its title in the last
-        `TITLE_SECONDS`."""
+        more, beside those in `out`. It is every one in sight of an application that had one left
+        out for its title in the last `TITLE_SECONDS`, and not that window alone."""
         if not listed["titles"]:
             return []
         now = self.clock()
