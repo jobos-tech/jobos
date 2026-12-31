@@ -420,6 +420,25 @@ file came meanwhile, the feeder of the picture ends, because its film is over. T
 goes on and writes no silence: ffmpeg would put all of it at the beginning of the new file and move
 everything behind it. A feeder that stood still for more than a minute ends in any case.
 
+### A computer that loses its power
+
+What is recorded is written to the disk every five seconds, and each file once more before it is
+sent. A loss of power takes what came after that, and what the encoder still held back. x264 holds
+back up to 13 pictures, and of a screen that stands still it gets one a second.
+
+This was measured in virtual machines that recorded with x264. Each was started again from its disk
+as a loss of power at some moment would have left it. On Debian 13 with Xfce, at 62 moments, the
+sound ended up to 7 seconds before the loss. The film ended up to 8 seconds before it where
+something moved on the screen all the time, up to 17 with a running clock, and up to 21 where the
+screen stood still. On Windows 11, at 9 moments and with a running clock, the sound ended up to 4
+seconds before the loss and the film up to 6. Nothing that the server had confirmed was lost, and
+after the next login JobOS recorded again by itself.
+
+These figures are no promise. A slow disk that another program keeps busy can take much longer to
+have the recording. On one that takes 10 MB a second no more of the film reached it from the moment
+at which the other program began to write until the end of the measurement, a minute and a half
+later. Wayland, macOS and the encoder of a graphics chip were not tried.
+
 ### A stream that several programs read
 
 The recorder ends a feeder by SIGTERM and kills what still runs after five seconds. Where the source

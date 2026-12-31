@@ -20,6 +20,7 @@ from jobos import files, ring
 from jobos.client.recorder import supervisor
 from jobos.client.uploader import Uploader
 from tests import test_segment_end as recordings
+from tests.test_fast_told_documents import section
 
 
 class Disk:
@@ -402,6 +403,13 @@ class OnceTheServerHasItFromAMac(OnceTheServerHasIt):
         with mock.patch.object(files.fcntl, "fcntl", refused):
             self.assertEqual(self.sends(), [(name, self.film) for name in self.names])
         self.assertEqual(self.disk.written, self.names)
+
+
+class TheGuide(unittest.TestCase):
+    def test_it_says_how_often_a_recording_is_written_out(self):
+        self.assertEqual(supervisor.WRITE_OUT_SECONDS, 5)
+        self.assertIn("What is recorded is written to the disk every five seconds",
+                      section("docs/capture.md", "### A computer that loses its power"))
 
 
 if __name__ == "__main__":
