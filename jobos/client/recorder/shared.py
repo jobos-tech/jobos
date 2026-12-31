@@ -515,9 +515,11 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     are due is filled up with silence: it has no device, or its device delivers nothing while
     nothing plays.
 
-    `follow` is called every `follow_every` seconds. Nothing else is done in this loop: the devices
-    keep the sound for a second at least until it is read, so whatever the loop waits for can cost
-    sound on both sides.
+    `follow` is called again `follow_every` seconds after it has ended. It can take a moment to open
+    a device, so it comes before the time of a round is taken: what the other device delivers
+    meanwhile is due in that round. Nothing else is done in this loop: the devices keep the sound
+    for a second at least until it is read, so whatever the loop waits for can cost sound on both
+    sides.
 
     **After a longer hold-up a device may have lost some of the sound.** Where a side does not know
     which (`Samples.dated`), it is silent for the whole time. ffmpeg counts the samples, so what
@@ -536,6 +538,10 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     start = follow_at = rounds.last[0]
     sent, begun = 0, False
     while True:
+        if clock() >= follow_at:
+            for side in sides:
+                side.follow()
+            follow_at = clock() + follow_every
         sleep(0.04)
         now, passed, over = rounds.next()
         # The time since the last round and whether a boundary was passed in it belong together.
@@ -543,10 +549,6 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
         if over or ended():
             return
         late = passed > HELD_UP_SECONDS
-        if now >= follow_at:
-            follow_at = now + follow_every
-            for side in sides:
-                side.follow()
         for side in sides:
             side.read()
             if late and not side.dated:

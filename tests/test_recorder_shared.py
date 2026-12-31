@@ -242,13 +242,14 @@ class Sound(unittest.TestCase):
         self.assertLessEqual(len(out.getvalue()), 2 * shared.RATE * 4)
 
     def goes_through(self, held_up=0.0, slept=0.0, *, keeps="last", ends=20.0, began=0.0, sets=0,
-                     stuck=(), rooms=(None, None)):
+                     stuck=(), opens=0.0, rooms=(None, None)):
         """The files that ffmpeg makes of a stream in which that passes once, after two seconds:
         for each the moment at which it was begun, and what it holds. ffmpeg cuts them by the wall
         clock, which said `began` at the beginning and is set forward by `sets` seconds with that.
         At each moment of `stuck` it has no turn itself for the seconds beside it, and takes what is
         written then only afterward. It is gone when the stream has been written for `ends`
-        seconds. `rooms` are the two of `Telling`."""
+        seconds. After the first second the loop waits for `opens` seconds each time that it follows
+        the devices. `rooms` are the two of `Telling`."""
         clock, files, stuck = TwoClocks(), [], list(stuck)
         due = [None]
 
@@ -274,6 +275,7 @@ class Sound(unittest.TestCase):
                 pass
         clock.step = step
         far, near = (Telling(clock, keeps, room) for room in rooms)
+        far.follow = lambda: clock.passes(opens if clock.now > 1 else 0, 0)
         shared.interleave([far, near], Cut(), clock, clock.sleep, running=clock.running, wall=wall)
         self.ended = clock.now
         return [(moment, array.array("h", bytes(data))[::2]) for moment, data in files]
@@ -395,6 +397,22 @@ class Sound(unittest.TestCase):
         self.mix(far, near, 10)
         self.assertIn(far.followed, (5, 6))
         self.assertEqual(far.followed, near.followed)
+
+    def test_a_system_can_have_the_devices_followed_more_often(self):
+        clock, side = Clock(), Device(1)
+        shared.interleave([side, side], Reader(10 * shared.RATE * 4), clock, clock.sleep,
+                          follow_every=0.5)
+        self.assertIn(side.followed, range(2 * 18, 2 * 22))
+
+    def test_a_device_that_takes_most_of_a_second_to_be_opened_costs_no_sound(self):
+        """What the devices deliver meanwhile is there when the loop goes on."""
+        [(moment, samples)] = self.goes_through(opens=0.9, ends=40.0)
+        self.assertLessEqual(self.holds_its_place(moment, samples), 0.1)
+
+    def test_a_device_that_takes_longer_does_not_silence_the_sound_for_good(self):
+        """It is asked for again two seconds after its answer, however long that one took."""
+        [(moment, samples)] = self.goes_through(opens=2.5, ends=40.0)
+        self.assertLess(self.holds_its_place(moment, samples), 40 * 0.6)
 
 
 @unittest.skipUnless(FFMPEG, "needs ffmpeg")

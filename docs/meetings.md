@@ -64,6 +64,9 @@ recording in which the words were said: from the second at which it began, and f
 sound they are. Near the end of a recording it can be a few seconds off, because the sound can be
 that much longer or shorter than the five minutes. In the next recording it is right again.
 
+On Windows JobOS asks twice a second whether another device was chosen, as Windows does when a
+headset is plugged in during a call.
+
 `jobos server search acme found stock --said` finds in which meeting something was said
 ([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once
 that is over. Where there is no other one than a meeting that is still listed with `so far`, the

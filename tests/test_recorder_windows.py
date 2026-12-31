@@ -1150,6 +1150,16 @@ class Sound(unittest.TestCase):
         self.far.read()
         self.assertEqual(list(self.far.take(9)), [9])
 
+    def test_what_a_device_has_delivered_is_read_before_it_is_left(self):
+        for goes_to in ("headset", None):
+            with self.subTest(goes_to=goes_to):
+                self.devices.default[W.RENDER] = "speakers"
+                self.far.follow()
+                self.devices.packets["speakers"].append((samples(7, 8), 0))
+                self.devices.default[W.RENDER] = goes_to
+                self.far.follow()
+                self.assertEqual(list(self.far.take(9)), [7, 8])
+
     def test_a_device_that_went_away_is_silence_until_there_is_one_again(self):
         self.near.follow()
         self.devices.default[W.RECORD] = None
@@ -1178,8 +1188,45 @@ class Sound(unittest.TestCase):
         self.assertTrue(said.getvalue().startswith("sound device speakers: "), said.getvalue())
         self.assertEqual((self.far.held, self.devices.given_up(0)), ([], [1, 1, 0]))
         self.devices.refusing.clear()
-        self.far.follow()
+        self.asked_for_two_seconds()
         self.assertEqual((len(self.far.held), len(self.devices.opened)), (3, 2))
+
+    def asked_for_two_seconds(self):
+        for _ in range(round(2 / W.FOLLOW_SECONDS)):
+            self.far.follow()
+
+    def test_a_device_that_was_refused_is_opened_no_more_often_than_every_two_seconds(self):
+        """The loop of the sound waits while a device is opened, and a refusal can take a while."""
+        self.devices.refusing.add("speakers")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.far.follow()
+            for _ in range(3):
+                self.asked_for_two_seconds()
+        self.assertEqual(len(self.devices.opened), 1 + 3)
+        self.devices.default[W.RENDER] = "headset"
+        self.far.follow()
+        self.assertEqual((self.devices.opened[-1][0], len(self.far.held)), ("headset", 3))
+        self.devices.refusing.clear()
+        self.devices.default[W.RENDER] = "speakers"
+        self.far.follow()
+        self.assertEqual((self.devices.opened[-1][0], len(self.far.held)), ("speakers", 3),
+                         "the refusal was before another device")
+
+    def test_the_log_has_the_same_fault_of_a_device_once(self):
+        self.devices.refusing.add("speakers")
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            for _ in range(3):
+                self.asked_for_two_seconds()
+            self.devices.refusing.clear()
+            self.asked_for_two_seconds()
+            self.assertEqual((said.getvalue().count("\n"), len(self.far.held)), (1, 3))
+            self.devices.default[W.RENDER] = None
+            self.far.follow()
+            self.devices.default[W.RENDER] = "speakers"
+            self.devices.refusing.add("speakers")
+            self.far.follow()
+        self.assertEqual(said.getvalue().count("\n"), 2, "it was opened in between")
 
     def test_the_far_side_is_what_plays_and_the_near_side_the_microphone_for_calls(self):
         out = io.BytesIO()
@@ -1187,6 +1234,8 @@ class Sound(unittest.TestCase):
             self.assertEqual(W.feed_sound(out), 0)
         (far, near), to = interleave.call_args.args
         self.assertIs(interleave.call_args.kwargs["running"], W.running)
+        # What another device plays or hears until then is lost, and that is to be a second at most.
+        self.assertLessEqual(interleave.call_args.kwargs["follow_every"], 0.5)
         self.assertIs(to, out)
         self.assertEqual([(side.flow, side.role) for side in (far, near)],
                          [(W.RENDER, W.CONSOLE), (W.RECORD, W.COMMUNICATIONS)])

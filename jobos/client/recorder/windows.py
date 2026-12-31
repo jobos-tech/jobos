@@ -934,6 +934,13 @@ CAPTURE_CLIENT = "c8adbd64-e71e-48a0-a4de-185c395cd317"     # IAudioCaptureClien
 RENDER, RECORD = 0, 1                   # EDataFlow: eRender, eCapture
 CONSOLE, COMMUNICATIONS = 0, 2          # ERole: eConsole, eCommunications
 
+FOLLOW_SECONDS = 0.5
+"""How often the sound feeder asks for the default devices. What another one plays or hears is lost
+until then."""
+
+REFUSED_FOR = 4
+"""At which question after its refusal a device is opened again, so every two seconds."""
+
 BUFFER_SECONDS = 5
 """For how long Windows is asked to keep the sound of a device until the feeder reads it. Where all
 processors are at work, a program can wait for a turn for seconds, and so it can while another
@@ -975,6 +982,8 @@ class Side(shared.Samples):
         # The open device, its audio client and its capture client, in this order; and the
         # device's id.
         self.held, self.id = [], ""
+        # The device that could not be opened last, the questions since then, and what was said.
+        self.refused, self.since, self.said = "", 0, ""
         self.until = clock()        # the moment until which this side is read
 
     def default(self):
@@ -993,12 +1002,14 @@ class Side(shared.Samples):
         try:
             device, name = self.default()
         except OSError:
-            self.close()        # there is no such device now
+            self.leave()        # there is no such device now
             return
-        if self.held and name == self.id:
+        self.since += 1
+        rests = name == self.refused and self.since < REFUSED_FOR
+        if name == self.id or rests:
             release(device)
             return
-        self.close()
+        self.leave()
         self.held = [device]
         try:
             client, capture = c_void_p(), c_void_p()
@@ -1019,10 +1030,13 @@ class Side(shared.Samples):
                  types=(POINTER(GUID), POINTER(c_void_p)))
             self.held.append(capture)
             call(client, 10)
-            self.id = name
+            self.id, self.refused, self.said = name, "", ""
         except OSError as error:
-            print(f"sound device {name}: {error}", file=sys.stderr, flush=True)
             self.close()
+            before, self.said = self.said, f"sound device {name}: {error}"
+            if self.said != before:
+                print(self.said, file=sys.stderr, flush=True)
+            self.refused, self.since = name, 0
 
     def read(self):
         """Take what the device has delivered. Where that does not go on from what was read before,
@@ -1056,6 +1070,11 @@ class Side(shared.Samples):
         except OSError:
             self.close()        # the device has gone; `follow` finds the next one
         self.until = now
+
+    def leave(self):
+        """Close the device, and keep what it has delivered until now."""
+        self.read()
+        self.close()
 
     def close(self):
         for obj in reversed(self.held):
@@ -1096,7 +1115,8 @@ def feed_sound(out) -> int:
         # Windows plays a call on the default device and records it from the default device for
         # communications.
         shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                           Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running,
+                           Side(enumerator, RECORD, COMMUNICATIONS)], out,
+                          follow_every=FOLLOW_SECONDS, running=running,
                           ended=lambda: bool(codes))
     finally:
         over.set()
