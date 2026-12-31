@@ -138,10 +138,11 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     paired = [client for client in store.clients() if client.job == job]
     stands, gone = timeline.computers(paired), deleted(store, job)
     of_the_page = front.of_the_page(one["name"] for one in store.jobs())
-    met: set[bool] = set()
+    aside: list[dict] = []
 
     def places(own: bool, begun: dict[str, float]) -> Iterator[dict]:
-        """Those that show JobOS's own page, or the others, from where each pairing has `begun`."""
+        """Those that show JobOS's own page, or the others, from where each pairing has `begun`. As
+        many of the other kind as an answer can need are put `aside` on the way."""
         for place in heapq.merge(
                 *(_places(store.screen_text, client.id, words, first,
                           min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
@@ -149,18 +150,20 @@ def search(store: Store, job: str, question: str, start: float | None = None,
                           _own(store.front, client.id, of_the_page))
                   for client in paired if clients is None or client.id in clients),
                 key=lambda place: (-place["to"], place["client"])):
-            met.add(place["own"])
             if place["own"] is own:
                 yield place
+            elif len(aside) <= limit:
+                aside.append(place)
 
     # Whether there is a further one is told by the one after the last that is given.
     found = [] if behind else list(itertools.islice(places(False, begun), limit + 1))
     if len(found) <= limit and not behind:
-        # All others are given. Where the first answer has met none of the page's own on its way
-        # through all of them, there is none.
-        behind, begun = after is not None or True in met, {}
+        # All others are given. A search from the newest on has met the page's own on its way
+        # through all of them. One that goes on from an earlier answer has not met the newest.
+        behind, begun = True, {}
     if behind:
-        found += itertools.islice(places(True, begun), limit + 1 - len(found))
+        found += itertools.islice(aside if after is None else places(True, begun),
+                                  limit + 1 - len(found))
     given = found[:limit]
     begun.update((place["client"], place["from"]) for place in given if place["own"] is behind)
     onward = [OWN] if behind else []

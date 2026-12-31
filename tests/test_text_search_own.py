@@ -114,21 +114,38 @@ class BehindAllOthers(Case, Pages):
                 self.assertEqual([place for page in pages for place in page], whole["places"])
                 self.assertEqual({len(page) for page in pages[:-1]} - {limit}, set())
 
+    def test_a_word_that_stood_on_the_page_alone_is_found_there(self):
+        """As one that nothing was found for: only the field of the search has it."""
+        self.shown(T0, (0, "one"), (60, "-"), (120, "one"), (180, "-"), (240, "one"),
+                   ended=T0 + 300)
+        self.noted((0, SEARCH), end=300)
+        whole = self.search("one")
+        self.assertEqual(self.kinds(whole), [(240, True), (120, True), (0, True)])
+        self.assertEqual(whole["next"], None)
+        for limit in (1, 2, 3):
+            with self.subTest(limit=limit):
+                self.assertEqual([place for page in self.pages("one", limit) for place in page],
+                                 whole["places"])
+
     def test_a_search_within_an_application_has_it_behind_the_others_too(self):
         self.shown(T0, (0, "one"), (60, "one"), (120, "one"), ended=T0 + 180)
         self.noted((0, WEB), (59, SEARCH), (119, MAIL), end=180)
         self.assertEqual(self.found("one", app="firefox"), [(0, 60), (60, 119)])
 
-    def test_the_records_are_gone_through_again_only_where_it_was_met(self):
-        """Twice where the first answer has room behind all others, and once in every other case."""
+    def test_a_search_from_the_newest_on_goes_through_the_records_once(self):
+        """What it meets of the page on its way it keeps for behind the others. One that goes on
+        from an earlier answer began behind the newest of them, so it goes again where it has given
+        all others."""
         self.shown(T0, (0, "one"), (60, "-"), (120, "one"), (180, "-"), (240, "one"),
                    ended=T0 + 300)
-        for window, limit, times in ((MAIL, 20, 1), (SEARCH, 20, 2), (SEARCH, 1, 1)):
+        for window in (MAIL, SEARCH):
             self.noted((0, SHEET), (239, window), end=300)
-            with self.subTest(window=window[1], limit=limit), mock.patch.object(
-                    self.texts, "window", wraps=self.texts.window) as window:
-                self.search("one", limit=limit)
-                self.assertEqual(window.call_count, times)
+            goes_on = self.search("one", limit=1)["next"]
+            for limit, after, times in ((20, None, 1), (1, None, 1), (20, goes_on, 2)):
+                with self.subTest(window=window[1], limit=limit, after=after), mock.patch.object(
+                        self.texts, "window", wraps=self.texts.window) as gone_through:
+                    self.search("one", limit=limit, after=after)
+                    self.assertEqual(gone_through.call_count, times)
 
     def test_the_word_that_goes_on_is_one_of_an_answer(self):
         for after in ("own,", "own:1", "c_0:1,own", "own,own", "OWN", ",c_0:1"):
