@@ -124,8 +124,7 @@ def _repeat(args: argparse.Namespace) -> int:
             _say(f"Number {one['id']} was ended, and does not repeat any more.")
             return 0
         one = series.add(args.job, " ".join(args.words), **given, way="command") \
-            if number is None else series.change(args.job, number, "command", text=args.text,
-                                                 **given)
+            if number is None else series.change(args.job, number, "command", args.text, **given)
         now = pilot.store.clock()
     _say(f"Number {one['id']} repeats {one['says']}: {_asked(one['text'])}")
     _say(_ahead(one, by, now))
