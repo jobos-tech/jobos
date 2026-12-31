@@ -611,8 +611,9 @@ job's day is nearly over: by the clock of a job that is eight hours ahead, a pas
 2:30 of the next day.
 
 The record of the day begins with what the day went to and what matters next. Then come what is to
-do, a line for each meeting, what is open and what was worked on, and in the last line when work was
-recorded. What was worked on the agent takes from the words that stood on the day's screens, where
+do, a line for each meeting in which something was made out, what is open and what was worked on,
+and in the last line when work was recorded. Stretches with less than five minutes between them are
+one there. What was worked on the agent takes from the words that stood on the day's screens, where
 the server reads them ([The words on the screens](screen-words.md#the-words-on-the-screens)). It
 asks for them as one text of at most 12,000 characters, or of about twice that on a day on which the
 clock is put forward or back. With the pass switched on, that text goes to the agent's AI provider
@@ -705,14 +706,14 @@ jobos hermes install acme --evening 18:30 --deliver telegram
 ```
 
 has a message sent to you when the pass is done. It begins as the day's record does: with what the
-day went to, what is to do and a line for each meeting. Behind them comes the list of the day's work
-where the pass gives names, and the last line says where the whole record is. [The record of each
-meeting](#the-record-of-each-meeting) goes to the same target, unless you have turned those records
-off. That section says how a target is written and what the command looks for. In a terminal nothing
-tells you that a message for `inbox` is there; `hermes sessions list --source cron` lists it.
-`hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became of each
-message. A day that holds nothing to record brings none. Without a delivery the answer of a run is
-written to a file under `cron/output` in the agent's home.
+day went to, what is to do and a line for each meeting in which something was made out. Behind them
+comes the list of the day's work where the pass gives names, and the last line says where the whole
+record is. [The record of each meeting](#the-record-of-each-meeting) goes to the same target, unless
+you have turned those records off. That section says how a target is written and what the command
+looks for. In a terminal nothing tells you that a message for `inbox` is there; `hermes sessions
+list --source cron` lists it. `hermes cron runs ID`, with the job's identifier from `hermes cron
+list`, shows what became of each message. A day that holds nothing to record brings none. Without a
+delivery the answer of a run is written to a file under `cron/output` in the agent's home.
 
 The title of a web page or a mail can hold words at which Hermes does something, such as `MEDIA:`
 with a path, at which it attaches that file of your computer. In the list of the day's work, and in
