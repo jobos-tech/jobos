@@ -1093,6 +1093,20 @@ class Passes(passes.Passes):
         self.feeder_says("Both of these.")
         self.assertEqual(self.capture.report([])["screens"]["says"], "Both of these.")
 
+    def test_it_is_said_from_the_moment_on_at_which_a_screen_came_that_is_not_allowed(self):
+        self.there = True
+        self.tick()
+        self.capture.holder.say(consent="granted", streams=1, screens=1)
+        self.assertNotIn("screens", self.tick())
+        self.capture.holder.say(screens=2)
+        found = self.tick()
+        self.assertEqual((found["gate"], found["screens"]["recorded"]), ("recording", 1))
+        self.assertIn("One of your 2 screens is recorded.", found["screens"]["says"])
+        self.capture.holder.say(screens=1)
+        found = self.tick()
+        self.assertEqual((found["gate"], found.get("screens")), ("recording", None))
+        self.assertEqual(self.capture.holder.signals, [])
+
     def test_the_recorder_tells_what_the_feeder_has_noted_of_several_screens(self):
         said = {"screens": {"recorded": 2, "says": "Both."}}
         files.write_json(Path(self.capture.front, linux.SCREENS), said)

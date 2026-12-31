@@ -667,6 +667,7 @@ class Capture:
         self.waits_since = 0.0  # monotonic time at which it began to wait
         self.failures = 0       # how many openings from the saved token came to nothing in a row
         self.again_at = 0.0     # monotonic time from which the next one is tried
+        self.shown = 0          # how many screens the share has, 0 where nobody has counted them
         self.partly = {}        # what there is to say where not every screen was allowed
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input that the sound writer hears
@@ -1024,6 +1025,8 @@ class Capture:
                 if answer.get("closed"):
                     self._outside_close(answer.get("why", ""))
                     return
+                if "screens" in answer:
+                    self._compare_screens(answer["screens"])
             if self.holder.poll() is not None:
                 # GNOME starts its session bus anew at a logout, and that ends the holder before
                 # logind knows that the login is over. The next holder would have the portal
@@ -1067,10 +1070,8 @@ class Capture:
             self.open_failed = False
             # What failed before is over, also where a person has opened the share in the meantime.
             self.failures, self.again_at = 0, 0.0
-            shown, there = answer.get("streams", 0), answer.get("screens", 0)
-            self.partly = {"screens": {"recorded": shown, "says": PARTLY.format(
-                "One" if shown == 1 else shown, there, "is" if shown == 1 else "are")}} \
-                if shown < there else {}
+            self.shown, there = answer.get("streams", 0), answer.get("screens", 0)
+            self._compare_screens(there)
             if there:
                 # What the feeder before has said of several screens need not hold for this share.
                 with contextlib.suppress(OSError):
@@ -1078,6 +1079,13 @@ class Capture:
         else:
             self.close()
             self._open_later()
+
+    def _compare_screens(self, there: int) -> None:
+        """Note what there is to say where the share has fewer screens than there are now."""
+        shown = self.shown
+        self.partly = {"screens": {"recorded": shown, "says": PARTLY.format(
+            "One" if shown == 1 else shown, there, "is" if shown == 1 else "are")}} \
+            if shown < there else {}
 
     def _has_the_token(self) -> bool:
         """Whether the desktop has been given the saved token and has not answered yet. The holder
@@ -2126,9 +2134,19 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             if portal.let_go():
                 return
             print(json.dumps(answer), flush=True)
-            outcome = portal.serve(
-                server, streams,
-                lambda names: kept.several and kept.token(names) not in ("", token))
+
+            def more(names, answer=answer, token=token) -> bool:
+                """Whether another saved permission fits the screens with these `names` better.
+                Where none does, the share goes on, and the supervisor is told their number if it
+                was told one before and that has changed."""
+                if kept.several and kept.token(names) not in ("", token):
+                    return True
+                if answer.get("screens", len(names)) != len(names):
+                    answer["screens"] = len(names)
+                    print(json.dumps({"screens": len(names)}), flush=True)
+                return False
+
+            outcome = portal.serve(server, streams, more)
             if outcome == "closed":
                 print(json.dumps({"closed": True, "why": portal.why}), flush=True)
             if outcome != "reopen":

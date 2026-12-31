@@ -292,6 +292,15 @@ class AtADock(wayland.Holding):
                                        (12, {"closed": True, "why": "displays"})])
         self.assertEqual(self.hold(), [(0.03, self.granted(2, 2))])
 
+    def test_a_screen_that_was_not_allowed_is_told_when_it_comes_and_when_it_goes(self):
+        """The share goes on with the other one, and the recorder can say that one is missing."""
+        self.allow(LAPTOP)
+        self.world.at(10, self.world.change, LAPTOP, DESK)
+        self.world.at(15, self.world.change_displays)       # as when one gets another size
+        self.world.at(20, self.world.change, LAPTOP)
+        self.assertEqual(self.hold(), [(0.03, self.granted(1, 1)), (11, {"screens": 2}),
+                                       (21, {"screens": 1})])
+
     def test_a_desktop_that_takes_long_to_tell_its_screens_was_not_stopped_by_the_person(self):
         """As on a busy computer. An end without a reason counts as the person's stop."""
         self.allow(LAPTOP)
@@ -307,7 +316,7 @@ class AtADock(wayland.Holding):
         self.world.at(10, setattr, self.world, "here", here)
         self.world.at(10, self.world.change_displays)
         self.world.at(ends, self.world.close_share)
-        [_, (seconds, said)] = self.hold(until=100)
+        *_, (seconds, said) = self.hold(until=100)
         self.assertEqual((seconds, said["closed"]), (ends + 1, True))
         return said["why"]
 
@@ -351,12 +360,13 @@ class AtADock(wayland.Holding):
         self.allow(LAPTOP)
         self.world.here = [LAPTOP]
         self.world.at(10, self.world.change, LAPTOP, DESK)
-        self.assertEqual(self.hold(), [(0.03, self.granted(1, 1))])
+        self.assertEqual(self.hold(), [(0.03, self.granted(1, 1)), (11, {"screens": 2})])
         self.assertEqual(self.hold(), [(0.03, self.granted(1, 2))])
         # Nor while the share is open that the person has just allowed.
         self.world.here, self.world.chooses = [LAPTOP], (LAPTOP,)
         self.world.at(10, self.world.change, LAPTOP, DESK)
-        self.assertEqual(self.hold(interactive=True), [(0.03, self.granted(1, 1))])
+        self.assertEqual(self.hold(interactive=True),
+                         [(0.03, self.granted(1, 1)), (11, {"screens": 2})])
 
     def test_a_share_that_gnome_ends_soon_after_a_change_has_that_for_its_reason(self):
         """The look for a larger set comes in between, and the reason is not known by then. An end
