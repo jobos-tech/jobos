@@ -993,7 +993,7 @@ def _pause(args: argparse.Namespace) -> int:
 
 
 def _resume(args: argparse.Namespace) -> int:
-    files.remove(pairing.paused_flag(paths.dirs()))
+    pairing.resume(pairing.paused_flag(paths.prepare(paths.dirs())))
     print("Recording is allowed again.")
     return 0
 

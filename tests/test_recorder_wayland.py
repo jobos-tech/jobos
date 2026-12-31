@@ -303,19 +303,24 @@ class Portal:
 
 class Said(io.TextIOBase):
     """What a holder writes to its standard output, with the second of each line. At which seconds
-    it said that the desktop is given the saved token is in `given` alone."""
+    it said that the desktop is given the saved token is in `given` alone, and in `ended` alone at
+    which second the share ended of which it tells."""
 
     def __init__(self, world):
         self.world, self.text, self.lines, self.given = world, "", [], []
+        self.ended = []
 
     def write(self, text):
         self.text += text
         while "\n" in self.text:
             line, self.text = self.text.split("\n", 1)
-            if json.loads(line) == stand_ins.GIVEN:
+            answer = json.loads(line)
+            if answer == stand_ins.GIVEN:
                 self.given.append(self.world.seconds)
-            else:
-                self.lines.append((self.world.seconds, json.loads(line)))
+                continue
+            if "closed" in answer:
+                self.ended.append(answer.pop("at"))
+            self.lines.append((self.world.seconds, answer))
         return len(text)
 
 
@@ -335,8 +340,10 @@ class Holding(unittest.TestCase):
         """The holder until it ends by itself: what it wrote, as `[(seconds, answer), ...]`. By
         then it listens to nothing any more but an interrupt."""
         said = Said(self.world)
-        self.said, self.given = said.lines, said.given
-        with mock.patch.object(time, "monotonic", lambda: self.world.now), redirect_stdout(said):
+        self.said, self.given, self.ended = said.lines, said.given, said.ended
+        with mock.patch.object(time, "monotonic", lambda: self.world.now), \
+                mock.patch.object(time, "time", lambda: self.world.seconds), \
+                redirect_stdout(said):
             linux.hold(linux.Portal(self.world, self.world), self.server, self.token,
                        interactive)
         self.assertEqual(self.world.receivers, {})
@@ -364,6 +371,15 @@ class WhyAShareEnded(Holding):
         is up, and their arrangement is what it was."""
         self.world.says = {DISPLAY_CONFIG: 0, GNOME: False, FREEDESKTOP: False, KDE: False}
         self.assertEqual(self.why(), "")
+
+    def test_it_says_when_the_share_ended_and_not_when_it_knew_why(self):
+        """The person can have resumed the recording meanwhile."""
+        for says, seconds in (({}, 11.0), ({GNOME: MUTE}, 12.0)):
+            with self.subTest(seconds):
+                self.setUp()
+                self.world.says = says
+                self.why(seconds)
+                self.assertEqual(self.ended, [10.0])
 
     def test_each_witness_of_a_dark_screen_is_enough_at_the_end_or_a_second_later(self):
         for service in QUESTIONS:
@@ -551,6 +567,7 @@ class BehindALock(Holding):
                 self.setUp()
                 self.world.at(10, self.world.emit, *word)
                 self.assertEqual(self.hold(), [(0.03, self.GRANTED), (10, self.LOCKED)])
+                self.assertEqual(self.ended, [10])
                 self.assertEqual((self.world.seconds, self.world.closed), (10, ["/session"]))
                 self.assertEqual(self.world.asked, [], "the reason is known")
 

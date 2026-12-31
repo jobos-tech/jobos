@@ -1410,6 +1410,9 @@ class PortalSession(Desktop):
         with redirect_stdout(said):
             result = holder()
         said = [json.loads(line) for line in said.getvalue().splitlines()]
+        for line in said:
+            if "closed" in line:
+                self.assertIsInstance(line.pop("at"), float, "when the share ended")
         return result, [line for line in said if line != GIVEN]
 
     def hold(self, *events, interactive=False):

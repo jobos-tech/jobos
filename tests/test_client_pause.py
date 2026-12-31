@@ -9,6 +9,7 @@ what macOS and a Wayland desktop would answer.
 """
 
 import os
+import signal
 import tempfile
 import time
 import types
@@ -20,7 +21,7 @@ from jobos import about, files, paths, setup
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.client import run as client_run
-from jobos.client.recorder import macos, needs
+from jobos.client.recorder import linux, macos, needs
 from jobos.client.recorder import supervisor as S
 from tests import care_client_support as support
 from tests import test_client_describe as described
@@ -265,6 +266,20 @@ class TheCommand(Computer):
         self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
         self.assertFalse(self.flag.exists())
 
+    def test_resume_notes_its_moment_also_where_nothing_is_paused(self):
+        """For a stop at the desktop's sign that is no pause yet (`ResumedBehindAStop`)."""
+        note = pairing.resumed_note(self.flag)
+        for seconds in (0, 60):
+            self.clock.now = NOW + seconds
+            self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+            self.assertEqual(float(note.read_text("utf-8")), NOW + seconds)
+
+    def test_a_disk_that_takes_no_note_keeps_nobody_from_resuming(self):
+        self.command("pause")
+        with mock.patch.object(files, "write_atomic", side_effect=OSError(28, "No space left")):
+            self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+        self.assertFalse(self.flag.exists())
+
 
 class TheStatus(Computer):
     def setUp(self):
@@ -500,6 +515,110 @@ class OnWayland(on_wayland.Passes):
         self.capture.closed_at = time.monotonic() - 1
         self.assertEqual(self.tick()["gate"], "paused")
         self.assertEqual(pairing.whose(flag), "")
+
+
+class ResumedBehindAStop(on_wayland.Passes):
+    """A stop at the desktop's sign becomes a pause some seconds after it, once no lock and no
+    logout explains the end of the share. A person can have typed `jobos client resume` by then."""
+
+    def setUp(self):
+        super().setUp()
+        self.flag = self.capture.pause
+        self.dirs = paths.Dirs(*[self.flag.parent] * 3)
+        self.assertEqual(self.flag, pairing.paused_flag(self.dirs))
+        self.recording()
+
+    def stop(self, seconds_ago=0.0, says_when=True):
+        """The person ends the share, and the holder says so to whoever asks it next. An older one
+        does not say when that was."""
+        self.capture.holder.say(closed=True, why="",
+                                **({"at": time.time() - seconds_ago} if says_when else {}))
+
+    def judged(self):
+        """The gate in the pass that finds whose doing the end of the share was."""
+        self.assertTrue(self.capture.closed_at)
+        self.capture.closed_at = time.monotonic() - 1
+        return self.tick()["gate"]
+
+    def assertRecordsAgain(self, gate):
+        self.assertEqual((gate, self.flag.exists(), len(self.holders)), ("opening", False, 2))
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["gate"], "recording")
+
+    def assertPauses(self, gate):
+        self.assertEqual((gate, pairing.whose(self.flag), len(self.holders)), ("paused", "", 1))
+
+    def test_a_resume_before_the_recorder_has_heard_of_the_stop_is_the_last_word(self):
+        self.stop(seconds_ago=4)
+        pairing.resume(self.flag)
+        self.assertEqual(self.tick()["gate"], "share_ended")
+        # Not even for a moment: a busy disk can take seconds for a pause.
+        with mock.patch.object(pairing, "pause", side_effect=AssertionError("it was paused")):
+            self.assertRecordsAgain(self.judged())
+
+    def test_nor_does_it_matter_that_the_share_was_just_being_opened_again(self):
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
+        self.stop(seconds_ago=4)
+        pairing.resume(self.flag)
+        self.assertEqual(self.tick()["gate"], "share_ended")
+        self.assertRecordsAgain(self.judged())
+
+    def test_so_is_one_that_comes_while_it_is_not_decided_whose_doing_it_was(self):
+        for says_when in (True, False):
+            with self.subTest(says_when=says_when):
+                self.stop(1, says_when)
+                self.assertEqual(self.tick()["gate"], "share_ended")
+                pairing.resume(self.flag)
+                self.assertRecordsAgain(self.judged())
+                self.holders.pop(0)
+
+    def test_a_resume_that_came_before_the_stop_changes_nothing(self):
+        for says_when in (True, False):
+            with self.subTest(says_when=says_when):
+                pairing.resume(self.flag)
+                self.stop(0, says_when)
+                self.assertEqual(self.tick()["gate"], "share_ended")
+                self.assertPauses(self.judged())
+                pairing.resume(self.flag)
+                self.assertRecordsAgain(self.tick()["gate"])
+                self.holders.pop(0)
+
+    def test_the_moment_of_the_stop_is_known_also_where_the_pause_of_a_deletion_ends_the_holder(
+            self):
+        self.stop(seconds_ago=4)
+        pairing.resume(self.flag)
+        self.assertTrue(pairing.pause_for(self.dirs, DELETION))
+        self.assertEqual(self.tick()["gate"], "paused")
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertRecordsAgain(self.judged())
+
+    def test_a_note_that_tells_no_moment_or_one_that_is_still_to_come_ends_no_pause(self):
+        """The clock can have been set back since the resume."""
+        note = pairing.resumed_note(self.flag)
+        for number, said in enumerate(("", "yesterday", "nan", "inf", str(time.time() + 3600))):
+            with self.subTest(said):
+                note.write_text(said, "utf-8")
+                self.stop()
+                self.tick()
+                self.assertPauses(self.judged())
+                files.remove(self.flag)
+                self.assertRecordsAgain(self.tick()["gate"])
+                self.holders.pop(0)
+
+    def test_a_resume_in_the_moment_in_which_the_recorder_pauses_ends_that_pause(self):
+        pause = pairing.pause
+
+        def late(flag):
+            pairing.resume(flag)        # it finds no flag to remove yet
+            pause(flag)
+
+        self.stop(seconds_ago=4)
+        self.tick()
+        with mock.patch.object(pairing, "pause", late):
+            self.assertRecordsAgain(self.judged())
 
 
 class Leaving(leave.Leaving):

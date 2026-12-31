@@ -109,7 +109,7 @@ class Menu:
             until = self.clock() + int(of) if of else None
             self._do("JobOS is not paused", pairing.pause, flag, until)
         elif what == "resume":
-            self._do("JobOS is still paused", files.remove, flag)
+            self._do("JobOS is still paused", pairing.resume, flag)
         elif what == "leave-out":
             self._do(f"JobOS still records {name}", leave_out.add, self.dirs, of, name)
         elif what == "record":

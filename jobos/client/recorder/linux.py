@@ -664,10 +664,11 @@ class Capture:
         self.known = ""         # the id of the session that was found last
         self.unanswered = 0.0   # monotonic time since when logind gives no answer about it
         # Set when the desktop itself ended the share: the monotonic time from which logind is
-        # asked whether a lock or a logout explains it (`_closed_by_whom`), and what the holder
-        # found to explain it.
+        # asked whether a lock or a logout explains it (`_closed_by_whom`), what the holder found
+        # to explain it, and when it ended, in seconds since 1970.
         self.closed_at = 0.0
         self.why = ""
+        self.ended = 0.0
         self.waiting = ""       # what the holder waits for: "dark" is a dark screen to come back,
         #                         "answer" that of a desktop which has been given the saved token,
         #                         "screens" are those of a saved permission
@@ -1060,7 +1061,7 @@ class Capture:
                 except ValueError:
                     answer = {}
                 if answer.get("closed"):
-                    self._outside_close(answer.get("why", ""))
+                    self._outside_close(answer.get("why", ""), answer.get("at"))
                     return
                 if "screens" in answer:
                     self._compare_screens(answer["screens"])
@@ -1092,7 +1093,7 @@ class Capture:
         if answer.get("closed"):
             # The desktop ended the session in the moment the holder was told to open a new
             # one. Nothing was answered; the share has ended as one that was open does.
-            self._outside_close(answer.get("why", ""))
+            self._outside_close(answer.get("why", ""), answer.get("at"))
             return
         if "error" in answer:
             self._failed(answer["error"], self.asking)
@@ -1136,22 +1137,25 @@ class Capture:
         return bool(self.asking) or (self.waiting == "answer" and
                                      time.monotonic() - self.waits_since >= ASKS_SECONDS)
 
-    def _outside_close(self, why: str) -> None:
+    def _outside_close(self, why: str, at: float | None = None) -> None:
         """The desktop ended the share, and `why` is what the holder found to explain it:
         "dark", "displays" or "". It is "exited" where the holder has ended without a word. GNOME
         ends a share when the screen goes dark or locks and when its size changes, and every
         desktop does at a logout; only the person's own stop, at the system's sharing indicator, is
         a pause. Which of these it was is decided a few seconds later, once logind shows a lock or
-        the end of the session."""
+        the end of the session.
+
+        `at` is when the share ended, in seconds since 1970. A holder that was started before it
+        could say so says nothing, and the moment at which it was heard stands for it."""
         self.close()
-        self.why = why
+        self.why, self.ended = why, at or time.time()
         # What the screens explain needs no such look, and the share is opened again in this pass.
         if why != "displays":
             self.closed_at = time.monotonic() + 3
 
     def _closed_by_whom(self) -> None:
         """Pause the recording where the person ended the share: where nothing else explains
-        that it ended."""
+        that it ended, and they have not resumed since."""
         if not self.closed_at or time.monotonic() < self.closed_at:
             return
         try:
@@ -1162,7 +1166,7 @@ class Capture:
         # Somebody who stops a share has just used the pointer, so a session that logind calls
         # idle was not stopped by its person.
         if (sid, kind) == self.session and not (locked or idle or self.why):
-            pairing.pause(self.pause)
+            pairing.stopped(self.pause, self.ended)
 
     def _wayland(self, wanted: bool, request: str) -> None:
         """Bring the holder in line with whether a share is `wanted`, and serve `request`."""
@@ -1181,7 +1185,7 @@ class Capture:
             # then. On a locked screen it was the lock, which can be over by the time at which
             # `_closed_by_whom` looks.
             if ended and self.gate == "paused" and not self.locked:
-                self._outside_close(ended[0].get("why", ""))
+                self._outside_close(ended[0].get("why", ""), ended[0].get("at"))
         if self.waiting in ("dark", "screens") and request:
             # Somebody asks for the dialog and is at the screen, so it is not waited for.
             self.close()
@@ -1644,6 +1648,7 @@ class Portal:
         self.keeps = None       # the source by which SIGTERM waits for an answer (`_keep`)
         self.stopping = False   # whether SIGTERM has come meanwhile
         self.why = ""           # what explains that the desktop ended the last session
+        self.ended = None       # and when it did, in seconds since 1970
         self.running = None     # the main loop that runs, or ran last
         self.interrupted = False
         # For as long as this program lives. When such a source is removed, GLib puts the
@@ -1918,7 +1923,7 @@ class Portal:
 
         Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
         after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
-        is noticed.
+        is noticed. The moment of the end is left in `ended`, in seconds since 1970.
 
         After "closed", `why` is "dark" if the screen was dark, "displays" if the arrangement of
         the screens changed, and "" if the desktop says nothing that explains the end. It says
@@ -1981,7 +1986,7 @@ class Portal:
             # here in the pass of the loop in which that was told, which is its last.
             if outcome in ("closed", "stop"):
                 return
-            outcome, ended = "closed", time.monotonic()
+            outcome, ended, self.ended = "closed", time.monotonic(), time.time()
             # A feeder that comes now waits for its connection until this program ends. There is
             # no stream left to connect it to.
             glib.source_remove(sources.pop(0))
@@ -1991,7 +1996,7 @@ class Portal:
         def locks(locked=True):
             nonlocal outcome
             if locked and outcome in (None, "reopen"):
-                outcome = "closed"
+                outcome, self.ended = "closed", time.time()
                 dark.append(True)
                 loop.quit()
 
@@ -2243,7 +2248,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
             outcome = portal.serve(server, streams, more)
             if outcome == "closed":
-                print(json.dumps({"closed": True, "why": portal.why}), flush=True)
+                print(json.dumps({"closed": True, "why": portal.why, "at": portal.ended}),
+                      flush=True)
             if outcome != "reopen":
                 return
             # The person granted this share once; its replacement must not ask again.

@@ -169,6 +169,45 @@ def pause(flag: Path, until: float | None = None) -> None:
         files.patiently(files.write_out, flag, True)
 
 
+def resume(flag: Path) -> None:
+    """End the pause for the person, whosever it is. `flag` is `paused_flag`.
+
+    The moment is noted first. The recorder can be about to pause, because the person has just
+    stopped it at a sign of the desktop (`stopped`), and then there is no flag to remove yet. A disk
+    that takes no note keeps nobody from resuming."""
+    with contextlib.suppress(OSError):
+        files.write_atomic(resumed_note(flag), str(time.time()), lasting=False)
+    files.remove(flag)
+
+
+def resumed_note(flag: Path) -> Path:
+    """The file that says when the person has resumed last, in seconds since 1970."""
+    return flag.with_name("resumed")
+
+
+def _resumed_since(flag: Path, at: float) -> bool:
+    """Whether the person has resumed after the moment `at`. A moment that is still to come was
+    noted before the clock was set back, and does not tell."""
+    try:
+        return at < float(files.read_text(resumed_note(flag), errors="replace")) <= time.time()
+    except (OSError, ValueError):
+        return False
+
+
+def stopped(flag: Path, at: float) -> None:
+    """Pause recording for a person who has stopped it at a sign of the desktop, at the moment `at`
+    in seconds since 1970. Some seconds pass until the recorder knows that it was the person and no
+    lock. Where they have resumed in that time, that is their last word, and nothing is paused.
+
+    The note is read once more behind the pause. A resume that came in between has written it before
+    it looked for the flag, so one of the two always sees the other."""
+    if _resumed_since(flag, at):
+        return
+    pause(flag)
+    if _resumed_since(flag, at):
+        files.remove(flag)
+
+
 def pause_for(dirs: paths.Dirs, whose: str) -> bool:
     """Pause recording for a work of JobOS, whose name `whose` the flag then holds. False where
     it is paused already, and then that pause is left as it is. Whoever does the work ends its

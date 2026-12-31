@@ -91,6 +91,7 @@ class AtOnce(Case):
         pairing.pause(self.flag, NOW + 300)
         self.click("Resume now")
         self.assertFalse(self.flag.exists())
+        self.assertTrue(pairing.resumed_note(self.flag).exists(), "as the command notes it")
         self.assertEqual(self.menu.shown().state, "recording")
 
     def test_the_application_in_front_is_left_out_and_recorded_again(self):
