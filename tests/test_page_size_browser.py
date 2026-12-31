@@ -7,7 +7,8 @@ width and is high. How high the page's script takes it to be is said by the step
 script asks that at one place alone, and the style sheets have one arrangement for all of these
 heights. No Chrome has a window of 360 pixels, so the page is made as wide as that in a larger one.
 
-What the type of the computer makes wider or narrower is measured, so the tests hold with any.
+What the type of the computer makes wider, narrower or higher is measured, so the tests hold with
+any.
 
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
@@ -54,18 +55,28 @@ LAID = """
            }));
       });
     }
+    /* Boxes of the words of an element, each as high as its line. The box of a type can be higher
+       than that, as the one of Noto Sans is where lines are close together, and nothing is drawn
+       in the rest of it. */
+    function lined(one, boxes) {
+      const high = parseFloat(getComputedStyle(one).lineHeight) || Infinity;
+      return Array.from(boxes).map(function (box) {
+        const more = Math.max(0, (box.height - high) / 2);
+        return [box.left, box.top + more, box.right, box.bottom - more];
+      });
+    }
     /* Whether all the words of an element are seen: none lies outside of what cuts them. */
     function whole(one) {
       const words = document.createRange();
       words.selectNodeContents(one);
-      const lines = Array.from(words.getClientRects());
+      const boxes = lined(one, words.getClientRects());
       for (let holder = one; holder; holder = holder.parentElement) {
         if (getComputedStyle(holder).overflowX !== "visible" &&
             holder !== document.documentElement) {
           const [left, top, right, bottom] = lies(holder);
-          if (holder.scrollWidth > holder.clientWidth + 1 || lines.some(function (line) {
-            return line.left < left - 1 || line.right > right + 1 || line.top < top - 1 ||
-              line.bottom > bottom + 1;
+          if (holder.scrollWidth > holder.clientWidth + 1 || boxes.some(function (box) {
+            return box[0] < left - 1 || box[1] < top - 1 || box[2] > right + 1 ||
+              box[3] > bottom + 1;
           })) {
             return false;
           }
@@ -75,9 +86,8 @@ LAID = """
     }
     /* Where an element is seen, line by line: without what lies outside of what cuts it. */
     function lines(one) {
-      let boxes = Array.from(one.getClientRects()).map(function (box) {
-        return [box.left, box.top, box.right, box.bottom];
-      });
+      let boxes = getComputedStyle(one).display === "inline" ? lined(one, one.getClientRects())
+        : [lies(one)];
       let holder = one;
       while ((holder = holder.parentElement) !== document.body) {
         if (getComputedStyle(holder).overflowX !== "visible") {
