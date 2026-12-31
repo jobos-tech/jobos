@@ -131,9 +131,10 @@ _CAME = {**autopilot.HOW, "needs": "the person was asked something",
 
 _STANDS = {"new": "Nobody has looked at it yet.", "working": "An agent is at work on it.",
            "ready": "A reply waits for the person.", "yours": "The person has it.",
+           "done": "It is done, and a reply waits for the person.",
            "waiting": "The person waits for somebody.", "aside": "It needs nothing more.",
            "closed": "It needs nothing more."}
-"""How a task stands, for the turn of another one."""
+"""How a task stands, for the turn of another one, by its state or as `done` with a reply."""
 
 
 class Choice(NamedTuple):
@@ -475,9 +476,11 @@ class Workstreams:
                      + (f" Look in: {rests._cut(see, LINE)}" if see else "") \
                      + (f" {_STANDS['closed']}" if one["how"] != "done"
                         and one["stands"] in ("aside", "closed") else "")
+        elif one["how"] == "needs" and one["settled_at"] is None:
+            stands = "The person was asked something."
         else:
-            stands = "The person was asked something." if one["how"] == "needs" \
-                and one["settled_at"] is None else _STANDS[one["stands"]]
+            stands = _STANDS["done" if (one["how"], one["stands"]) == ("done", "ready") else
+                             one["stands"]]
         return f"{named} {stands}"
 
     # What is shown

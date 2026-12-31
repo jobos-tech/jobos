@@ -357,15 +357,16 @@ class Texts(WorkstreamsCase):
     def test_it_names_the_other_tasks_of_the_matter_that_are_open(self):
         """Each in one line, with how it stands, the newest at the end."""
         self.given(MOVE, "Which boxes?", outcome=NEEDS)
+        reply = {"reply": {"text": "On Monday."}}
         tasks = [self.given(self.there(2) if number else REPORT, outcome=outcome)[0]
                  for number, outcome in enumerate((
-                     DONE, NEEDS, {"outcome": "draft", "reply": {"text": "On Monday."}}, NEEDS,
-                     NEEDS))]
+                     DONE, NEEDS, {"outcome": "draft", **reply}, NEEDS, {**DONE, **reply}, NEEDS))]
         for task in tasks:
             self.noted(task, f"count number {task}")
         self.agent.work()
         self.tasks.mine("acme", tasks[3], "page")
-        self.tasks.close("acme", tasks[4], "dismissed")
+        self.tasks.close("acme", tasks[1], "done")
+        self.tasks.close("acme", tasks[5], "dismissed")
         self.clock.now += 60
         _, turn = self.given(self.there(2))
         waits, _ = self.given(self.there(2))
@@ -373,9 +374,10 @@ class Texts(WorkstreamsCase):
         self.store.later.hand_over("acme", later, None, "2026-12-28 09:00", "page")
         self.agent.begin()
         self.assertEqual(self.others(turn), [
-            f"Task {tasks[1]}: count number {tasks[1]}. The person was asked something.",
             f"Task {tasks[2]}: count number {tasks[2]}. A reply waits for the person.",
             f"Task {tasks[3]}: count number {tasks[3]}. The person has it.",
+            f"Task {tasks[4]}: count number {tasks[4]}. It is done, and a reply waits for the "
+            "person.",
             f"Task {waits}, {self.asked_by(waits)}. It waits for its turn.",
             f"Task {later}, {self.asked_by(later)}. It is worked on Monday 2026-12-28 09:00."])
         self.assertNotIn(workstreams.ELSEWHERE, self.agent.texts[turn])
