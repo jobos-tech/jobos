@@ -30,12 +30,14 @@ from tests.test_server_tasks import Clock
 
 UNLOADED = ("This view could not be loaded. Load the page again, and if that does not help, start "
             "the server again: jobos server run")
-USED = ("This address was used already, or is older than two minutes. Run jobos server page again "
-        "and use the address that it prints.")
-SIGN_IN = ("This page shows what a JobOS server has recorded. To open it, run jobos server page on "
-           "this computer and use the address that it prints.")
+ICON = "hoose \"Open the page of today\" in the menu of JobOS's icon, if there is one, or run "
+USED = ("This address was used already, or is older than two minutes. C" + ICON + "jobos server "
+        "page again and use the address that it prints.")
+SIGN_IN = ("This page shows what a JobOS server has recorded. To open it on this computer, c" +
+           ICON + "jobos server page and use the address that it prints.")
 SIGNED_OUT = ("This browser is no longer signed in. A sign-in lasts twelve hours and ends when the "
-              "server starts again. Run jobos server page and use the address that it prints.")
+              "server starts again. C" + ICON + "jobos server page and use the address that it "
+              "prints.")
 
 LINES = """
 (function () {

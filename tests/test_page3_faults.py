@@ -23,8 +23,9 @@ THROWS = 'setTimeout(function () { throw new TypeError("no such moment"); }, 0);
 WAITS = 'await until("a bar too many", function () { return all(".bar").length > 1; });'
 
 NOT_RECORDED = "Nothing was recorded at this moment."
-USED = ("This address was used already, or is older than two minutes. Run jobos server page "
-        "again and use the address that it prints.")
+USED = ("This address was used already, or is older than two minutes. Choose \"Open the page of "
+        "today\" in the menu of JobOS's icon, if there is one, or run jobos server page again and "
+        "use the address that it prints.")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

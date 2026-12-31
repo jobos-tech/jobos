@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -419,6 +420,17 @@ class TheServer(Case):
                 self.assertEqual(self.texts()[-1], "Delete the last minutes")
         (self.dirs.state / "server.json").unlink()
         self.assertEqual(self.texts()[-1], "Delete the last minutes")
+
+    def test_the_page_names_this_item_to_a_browser_that_is_not_signed_in(self):
+        """By the words that it has here, and before the command, for somebody who uses no
+        terminal."""
+        script = Path(icon_menu.__file__).parents[1] / "server" / "pagefiles" / "common.js"
+        whole_lines = re.sub(r'" \+\n +"', "", script.read_text(encoding="utf-8"))
+        for name in ("signin", "used", "unauthorized"):
+            with self.subTest(sentence=name):
+                says = json.loads(re.search(rf"^  {name}: (.*),$", whole_lines, re.MULTILINE)[1])
+                self.assertRegex(says, f'"{self.texts()[-1]}" in the menu of JobOS\'s icon, '
+                                       "if there is one, or run jobos server page ")
 
     def test_another_computer_is_named_with_the_command_that_opens_its_page(self):
         (self.dirs.state / "server.json").unlink()

@@ -16,13 +16,15 @@ let resting = false;
 /* The sentences of the page. Those that go by a word of the server are what `sentence` says of a
    refusal with that word. */
 export const SAYS = {
-  signin: "This page shows what a JobOS server has recorded. To open it, run " +
-    "jobos server page on this computer and use the address that it prints.",
-  used: "This address was used already, or is older than two minutes. Run " +
-    "jobos server page again and use the address that it prints.",
-  unauthorized: "This browser is no longer signed in. A sign-in lasts twelve hours and " +
-    "ends when the server starts again. Run jobos server page and use the address " +
-    "that it prints.",
+  signin: "This page shows what a JobOS server has recorded. To open it on this computer, " +
+    "choose \"Open the page of today\" in the menu of JobOS's icon, if there is one, or run " +
+    "jobos server page and use the address that it prints.",
+  used: "This address was used already, or is older than two minutes. Choose \"Open the page " +
+    "of today\" in the menu of JobOS's icon, if there is one, or run jobos server page again " +
+    "and use the address that it prints.",
+  unauthorized: "This browser is no longer signed in. A sign-in lasts twelve hours and ends " +
+    "when the server starts again. Choose \"Open the page of today\" in the menu of JobOS's " +
+    "icon, if there is one, or run jobos server page and use the address that it prints.",
   unloaded: "This view could not be loaded. Load the page again, and if that does not help, " +
     "start the server again: jobos server run",
   unreachable: "The JobOS server does not answer. Start it with jobos server run, " +

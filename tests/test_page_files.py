@@ -542,18 +542,19 @@ class Files(unittest.TestCase):
 
     def test_every_error_is_a_sentence_that_says_what_to_do(self):
         """A command at the end of one stands after a colon and has no period behind it, so that
-        a person can copy it."""
+        a person can copy it. A quotation mark within a sentence is behind a backslash."""
         (block,) = re.findall(r"const SAYS = \{(.*?)\n\};", self.script, re.DOTALL)
+        text = r'"((?:[^"\\]|\\.)*)"'
         says = {}
-        for name, text in re.findall(r'(\w+): ((?:"[^"]*"(?:\s*\+\s*)?)+)', block):
-            says[name] = "".join(re.findall(r'"([^"]*)"', text))
+        for found in re.finditer(rf"(\w+): (?:{text}(?:\s*\+\s*)?)+", block):
+            says[found[1]] = "".join(re.findall(text, found[0]))
         for name in ("signin", "used", "unauthorized"):
             self.assertIn("jobos server page", says[name], name)
         self.assertIn("jobos server run", says["unreachable"])
         self.assertIn("Nothing was recorded", says["nothing"])
-        for name, text in says.items():
+        for name, sentence in says.items():
             with self.subTest(sentence=name):
-                self.assertRegex(text, r"^[A-Z].*(\.|: jobos [a-z ]+)$")
+                self.assertRegex(sentence, r"^[A-Z].*(\.|: jobos [a-z ]+)$")
 
     def test_the_page_has_no_sentence_of_its_own_for_a_recording_that_is_not_kept(self):
         """It was deleted for its age or at a person's word. The error is the same for both, and
