@@ -561,6 +561,13 @@ def _is_called(app: str, name: str) -> bool:
     return bool(app) and name.lower() in (app.lower(), app.lower().removesuffix(".exe"))
 
 
+CONSOLES = {"cmd.exe": ("Command Prompt", "cmd.exe"),
+            "powershell.exe": ("Windows PowerShell", r"WindowsPowerShell\v1.0\powershell.exe")}
+"""The console programs that every Windows has: the name of each in the English Start menu, and its
+file in the directory of the system, by which that menu has it. Windows 11 opens them in the
+Terminal, and then the window is the Terminal's (`terminals`)."""
+
+
 def terminals(app: str) -> list[Listed]:
     """The programs that show this one in their windows, where it is a console program on Windows
     without a window of its own (`front_windows.terminals`). The list goes by the program of a
@@ -578,13 +585,15 @@ def terminals(app: str) -> list[Listed]:
 
 def _installed() -> Iterator[Listed]:
     """What is installed on this computer, once for each name that it has there. Windows has no list
-    that leads from the name of an application to its program, so there it is the Explorer alone."""
+    that leads from the name of an application to its program, so there it is what every Windows
+    has: the Explorer and `CONSOLES`."""
     if SYSTEM == "mac":
         yield from _bundles()
     elif SYSTEM == "linux":
         yield from _desktop_files()
     else:
         yield from _explorer()
+        yield from _consoles()
 
 
 def _applications() -> list[Path]:
@@ -619,6 +628,17 @@ def _explorer() -> Iterator[Listed]:
                  front_windows.in_the_menu(front_windows.EXPLORER)):
         if name:
             yield Listed("explorer.exe", name)
+
+
+def _consoles() -> Iterator[Listed]:
+    """`CONSOLES` by what the Start menu calls them, in English and in the language of Windows. A
+    window of theirs has the name that their file says, which is another one."""
+    from jobos.client.recorder import front_windows
+
+    for app, (name, file) in CONSOLES.items():
+        for called in (name, front_windows.in_the_menu(front_windows.SYSTEM_FILES + file)):
+            if called:
+                yield Listed(app, called)
 
 
 def _desktop_places() -> list[Path]:

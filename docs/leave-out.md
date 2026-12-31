@@ -524,8 +524,15 @@ On Windows the File Explorer is found by that name and by the one that it has in
 your Windows. The Control Panel is the same program and is left out with it.
 
 Windows 11 opens the Command Prompt, PowerShell and other console programs in the Terminal, and the
-window is the Terminal's. On the list such a program would have no effect. So `add` does not put it
-there, and names the line that leaves out the Terminal, with everything that runs in it.
+window is the Terminal's. On the list such a program would have no effect there. So `add` does not
+put it on the list, and names the line that leaves out the Terminal, with everything that runs in
+it. While the Command Prompt or Windows PowerShell is not open, `add` cannot tell in which window it
+opens, and answers the same, with the line that puts it on the list all the same.
+
+A console program can also have a window of its own: the console window in which Windows opened it
+before the Terminal, or one that a script opens. While there is such a window, `add` puts the
+program on the list. Its own windows are left out then, and what it shows in the Terminal is
+recorded, which the answer says too.
 
 [The menu of JobOS's icon](icon.md#the-menu) leaves out the application in front with one click, and
 takes one that you have added off the list again.

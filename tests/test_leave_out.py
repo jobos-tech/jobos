@@ -757,7 +757,8 @@ class Finding(Case):
         self.on("windows")
         menu, said = "Explorador de archivos", "Explorador de Windows"
         self.enterContext(mock.patch.multiple(
-            front_windows, in_the_menu={"Microsoft.Windows.Explorer": menu}.__getitem__,
+            front_windows,
+            in_the_menu=lambda identity: {"Microsoft.Windows.Explorer": menu}.get(identity, ""),
             description=lambda path: said if re.fullmatch(r".+\W+explorer\.exe", path) else ""))
         for windows in (self.windows(("explorer.exe", menu)), []):
             for typed, name in ((menu, menu), (said, said), ("file explorer", "File Explorer"),
@@ -770,6 +771,30 @@ class Finding(Case):
                     front_windows, in_the_menu=lambda _: "", description=lambda _: gives):
                 self.assertEqual(leave_out.find("explorer", []), [Listed("explorer.exe", name)])
                 self.assertEqual(leave_out.find(menu, []), [], "a menu without it")
+
+    def test_the_console_programs_of_windows_are_known_by_the_start_menu(self):
+        """In English and in the language of Windows. Their windows are called what their files say,
+        which nobody types, and some of them are not open."""
+        self.on("windows")
+        menu = {r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe": "Eingabeaufforderung"}
+        self.enterContext(mock.patch.multiple(
+            front_windows, in_the_menu=lambda identity: menu.get(identity, ""),
+            description=lambda _: ""))
+        there = self.windows(("cmd.exe", "Windows Command Processor"))
+        for typed, windows, app, name in (
+                ("command prompt", [], "cmd.exe", "Command Prompt"),
+                ("command prompt", there, "cmd.exe", "Command Prompt"),
+                ("Command", [], "cmd.exe", "Command Prompt"),
+                ("eingabeaufforderung", there, "cmd.exe", "Eingabeaufforderung"),
+                ("cmd", [], "cmd.exe", "Eingabeaufforderung"),
+                ("cmd", there, "cmd.exe", "Windows Command Processor"),
+                ("PowerShell", there, "powershell.exe", "Windows PowerShell"),
+                ("windows powershell", [], "powershell.exe", "Windows PowerShell")):
+            with self.subTest(typed, open=bool(windows)):
+                self.assertEqual(leave_out.find(typed, windows), [Listed(app, name)])
+        self.on("linux")
+        with mock.patch.object(leave_out, "_desktop_files", return_value=[]):
+            self.assertEqual(leave_out.find("Command Prompt", []), [])
 
     def test_two_applications_with_one_name_are_both_found(self):
         self.assertEqual(

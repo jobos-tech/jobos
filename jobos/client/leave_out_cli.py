@@ -56,6 +56,9 @@ BY_TITLE = ("A window with words of this list in its title is left out for as lo
             "only that something was left out.")
 """What stands beside the list where words are on it."""
 
+TERMINAL = "windowsterminal.exe"
+"""What Windows calls the Terminal, in small letters."""
+
 ALWAYS_THERE = {"com.apple.dock", "com.apple.windowmanager", "window server"}
 """Parts of macOS that have a window at every moment, in small letters: the Dock, the picture of the
 desktop and the menu bar. Nobody means them with a name that JobOS does not find."""
@@ -229,7 +232,7 @@ def _at_this_moment(now: dict) -> list[str]:
 def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if args.title:
         return _add_words(args, dirs)
-    name, (how, said) = " ".join(args.name), leave_out.asked(dirs)
+    name, (how, said), windows = " ".join(args.name), leave_out.asked(dirs), []
     if args.identifier:
         one = leave_out.Listed(args.identifier, name)
     else:
@@ -238,7 +241,7 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
             there = leave_out.look(dirs)
         except OSError as error:
             why = f" JobOS cannot look at the windows: {error}."
-        windows = [] if there is None else there[0]
+        windows = there[0] if there else []
         found = leave_out.find(name, windows)
         if not found or not found[0].app:
             return _refused(*_not_found(name, found, windows, looked=there is not None, why=why))
@@ -248,6 +251,9 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
                 f"{front.named([other.app for other in found])}. Say which one you mean: `jobos "
                 f"client leave-out add {name} --id IDENTIFIER`.")
         [one] = found
+        if one.app.lower() in leave_out.CONSOLES and not any(
+                other.app.lower() == one.app.lower() for other in windows):
+            return _refused(*_not_open(one, windows))
     who = f"{one.name} ({one.app})"
     if shown_by := leave_out.terminals(one.app):
         those = front.named([f"{other.name} ({other.app})" for other in shown_by])
@@ -256,8 +262,8 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
             f"window of its own: {those} shows it.",
             *(f"`jobos client leave-out add {other.name}` leaves out {other.name}, with everything "
               "that runs in it." for other in shown_by))
-    was = leave_out.current(dirs)
-    there_already = one.app.lower() in leave_out.in_force(was)["apps"]
+    was = leave_out.in_force(leave_out.current(dirs))["apps"]
+    there_already = one.app.lower() in was
     leave_out.add(dirs, one.app, one.name)
     if not how:
         _print(f"{who} is on the list{' already' if there_already else ''}.", *said)
@@ -267,9 +273,29 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print(f"{who} is left out from now on.",
                *(["The Control Panel is the same program and is left out with it."]
                  if one.app.lower() == "explorer.exe" else []),
+               *(["This counts for a window of its own. What it shows in the Terminal is recorded: "
+                  f"`jobos client leave-out add {_terminal(windows)}` leaves out the Terminal, "
+                  "with everything that runs in it."]
+                 if one.app.lower() in leave_out.CONSOLES and TERMINAL not in was else []),
                "What was recorded of it before stays. `jobos client delete` deletes a stretch of "
                "time.")
     return 0
+
+
+def _not_open(one: leave_out.Listed, windows: list[front.Window]) -> list[str]:
+    """Why a console program of which no window is known now is not put on the list
+    (`leave_out.CONSOLES`), and what helps. Nothing tells in which window it opens."""
+    return [f"{one.name} ({one.app}) is not put on the list, because Windows 11 opens it in the "
+            "Terminal, and there it would have no effect.",
+            f"`jobos client leave-out add {_terminal(windows)}` leaves out the Terminal, with "
+            "everything that runs in it.",
+            "If it has a window of its own on this computer, `jobos client leave-out add "
+            f"{one.name} --id {one.app}` puts it on the list."]
+
+
+def _terminal(windows: list[front.Window]) -> str:
+    """What `add` knows the Terminal of Windows by: the name of its window, where it has one now."""
+    return next((one.name for one in windows if one.app.lower() == TERMINAL), "Terminal")
 
 
 def _add_words(args: argparse.Namespace, dirs: paths.Dirs) -> int:

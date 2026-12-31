@@ -101,6 +101,10 @@ EXPLORER = "Microsoft.Windows.Explorer"
 """By which identifier the Start menu has the Explorer. It is no package, and its file says another
 name than the menu."""
 
+SYSTEM_FILES = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\"
+"""With what the identifier begins by which the Start menu has a program from the directory of the
+system (FOLDERID_System). The path of its file from there follows."""
+
 MENU_SECONDS = 5.0
 """How long a command waits at the most for what the Start menu calls the programs (`named`)."""
 

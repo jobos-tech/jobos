@@ -405,6 +405,60 @@ class Adding(Computer):
         self.assertIn("Terminal (WindowsTerminal.exe) is left out from now on.",
                       self.says("add", "Terminal"))
 
+    def with_the_menu(self):
+        """What every Windows has can be found by the names of the Start menu."""
+        self.enterContext(mock.patch.object(leave_out, "_installed", leave_out._consoles))
+        self.enterContext(mock.patch.object(front_windows, "in_the_menu", lambda _: ""))
+
+    def test_by_the_name_of_the_start_menu_it_is_the_same_program(self):
+        """Its window has another name, which its file says."""
+        self.with_the_menu()
+        self.windows = [window("cmd.exe", "Windows Command Processor", (0, 0, 0, 0))]
+        self.terminals = {"cmd.exe": [("WindowsTerminal.exe", "Terminal")]}
+        self.assertIn("jobos: Command Prompt (cmd.exe) is not put on the list, because it would "
+                      "have no effect there. It has no window of its own: Terminal "
+                      "(WindowsTerminal.exe) shows it.",
+                      " ".join(self.refuses("add", "Command", "Prompt").split()))
+
+    def test_a_console_program_that_is_not_open_is_not_added_and_the_terminal_is_named(self):
+        """It is on every Windows, and nothing tells in which window it opens."""
+        self.with_the_menu()
+        chat = window("chat.exe", "My Chat")
+        for windows, terminal in (
+                ([chat], "Terminal"), (None, "Terminal"), (OSError("no answer"), "Terminal"),
+                ([chat, window("WindowsTerminal.exe", "Windows Terminal")], "Windows Terminal")):
+            self.windows = windows
+            for typed, name, app in (("Command Prompt", "Command Prompt", "cmd.exe"),
+                                     ("cmd", "Command Prompt", "cmd.exe"),
+                                     ("PowerShell", "Windows PowerShell", "powershell.exe")):
+                with self.subTest(typed, windows=windows):
+                    self.assertEqual(" ".join(self.refuses("add", *typed.split()).split()), (
+                        f"jobos: {name} ({app}) is not put on the list, because Windows 11 opens "
+                        "it in the Terminal, and there it would have no effect. `jobos client "
+                        f"leave-out add {terminal}` leaves out the Terminal, with everything that "
+                        "runs in it. If it has a window of its own on this computer, `jobos client "
+                        f"leave-out add {name} --id {app}` puts it on the list."))
+        self.assertFalse(self.file.exists())
+        self.assertIn("Command Prompt (cmd.exe) is left out from now on.",
+                      self.says("add", "Command", "Prompt", "--id", "cmd.exe"))
+
+    def test_a_console_program_in_a_window_of_its_own_is_added_and_the_terminal_is_named(self):
+        """That window is left out, and the ones that it has in the Terminal are recorded."""
+        self.windows = [window("powershell.exe", "Windows PowerShell"),
+                        window("WindowsTerminal.exe", "Windows Terminal")]
+        terminal = ("This counts for a window of its own. What it shows in the Terminal is "
+                    "recorded: `jobos client leave-out add Windows Terminal` leaves out the "
+                    "Terminal, with everything that runs in it. ")
+        for on_the_list in (False, True):
+            self.assertEqual(" ".join(self.says("add", "PowerShell").split()), (
+                "Windows PowerShell (powershell.exe) is left out from now on. "
+                f"{'' if on_the_list else terminal}What was recorded of it before stays. `jobos "
+                "client delete` deletes a stretch of time."))
+            self.assertEqual(self.listed()["added"][-1], "Windows PowerShell")
+            self.says("remove", "PowerShell")
+            leave_out.add(self.dirs, "WindowsTerminal.exe", "Windows Terminal")
+        self.assertNotIn("in the Terminal", self.says("add", "My", "Chat", "--id", "chat.exe"))
+
     def test_where_windows_does_not_say_who_shows_a_program_it_is_added(self):
         self.terminals = OSError("Access is denied.")
         self.assertIn("is left out from now on", self.says("add", "Chat", "--id", "chat.exe"))
