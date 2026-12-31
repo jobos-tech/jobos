@@ -18,7 +18,7 @@ import json
 import os
 
 from jobos import paths
-from jobos.server import clock, notes_cli, run, workstreams_cli
+from jobos.server import clock, later_cli, notes_cli, run, workstreams_cli
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
@@ -61,6 +61,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                              nargs="*" if does is _work else "+")
         act.set_defaults(run=guarded(_refused(does)))
     workstreams_cli.add_words(words, guarded, _pilot)
+    later_cli.add_words(words, guarded, _pilot)
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:
@@ -136,6 +137,8 @@ def _goes_on(at_work: int, waits: int) -> str:
 
 
 def _work(args: argparse.Namespace) -> int:
+    if later_cli.work(args) is not None:
+        return 0
     with _pilot(args.job) as pilot:
         turn = pilot.hand_over(args.job, args.number, " ".join(args.words), "command")
         task = pilot.store.tasks.task(args.job, pilot.last_task(args.job, turn))

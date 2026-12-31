@@ -312,8 +312,10 @@ class Workstreams:
 
     def chat_of(self, pilot: autopilot.Autopilot, db: sqlite3.Connection, job: str,
                 task: int) -> sqlite3.Row | NotYet:
-        """The chat of the workstream of a task, or its own. `NotYet` as long as nobody has said
-        where the task belongs."""
+        """The chat of the workstream of a task, or its own. `NotYet` until the time of the task has
+        come, and as long as nobody has said where it belongs."""
+        if later := self.store.later.not_yet(job, task):
+            return later
         place, now = self._place(task), self.store.clock()
         if place is None:
             return NotYet(ASKED)

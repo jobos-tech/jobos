@@ -1053,7 +1053,14 @@ OUTCOME = {
                 "properties": {name: _SETTLES[name]
                                for name in ("text", "choices", "rests_on", "waits_for")},
             },
-            "left": {"type": "array", "items": {"type": "string"}},
+            "left": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"what": {"type": "string"}, "at": {"type": "string"}},
+                    "required": ["what"],
+                },
+            },
             "question": {"type": "string"},
             "hangs": {"type": "string"},
             "step": {"type": "string"},

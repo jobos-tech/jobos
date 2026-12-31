@@ -192,8 +192,8 @@ class Rename(Case):
         self.assertEqual(self.store.changes.listed("acme"), made)
 
 
-class Requests(Case):
-    """The addresses of the workstreams, as the page asks them."""
+class Listening(Case):
+    """A listener for the jobs, and the way to ask it."""
 
     def setUp(self):
         super().setUp()
@@ -219,6 +219,10 @@ class Requests(Case):
             return response.status, json.loads(response.read())
         finally:
             connection.close()
+
+
+class Requests(Listening):
+    """The addresses of the workstreams, as the page asks them."""
 
     def call(self, method, address="", body=None, **more):
         return self.send(method, f"acme/autopilot/workstreams{address}", body, **more)

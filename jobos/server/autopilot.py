@@ -86,7 +86,8 @@ MOST = {"what": 600, "see": 300, "left": 200, "question": 300, "hangs": 200, "st
 """How many characters each text of an outcome may have. A reply has the limits of a draft."""
 
 SEVERAL = {"see": 5, "left": 3}
-"""How many entries a list of an outcome may have."""
+"""How many entries a list of an outcome may have. One of `left` can be an object, with `what` is
+left over and `at` which time it is to be looked at again."""
 
 TITLE = 100
 """How many characters the name of a chat has at the most in Hermes."""
@@ -151,6 +152,8 @@ LOG = {
     "on": "Switched on: {why}.",
     "off": "Switched off: {why}.",
     "handed_over": "Handed over: {why}.",
+    "put_off": "Put off: {why}.",
+    "goes_on": "Goes on: {why}.",
     "given": "Given to a chat: {why}.",
     "held": "Held back: {why}.",
     "again": "Asked once more: {why}.",
@@ -320,8 +323,9 @@ ENDS = "\n".join((
     "- `done`: you did it. Say in `what` what you did and what did not work, for somebody who was "
     f"not there, in {MOST['what']} characters at the most; in `see` where the person can look at "
     "it, up to five whole paths or addresses; in `reply` a reply to whoever asked, where they want "
-    "to hear of it; and in `left` what is left over for a later time, up to three lines of "
-    f"{MOST['left']} characters.",
+    "to hear of it; and in `left` what is left over, up to three things, each as `what` in "
+    f"{MOST['left']} characters at the most. Where you are to look at one again by yourself, `at` "
+    "has the time, with its offset or its time zone behind it: `2027-01-07 09:00 Europe/Berlin`.",
     "- `needs`: you cannot go on without the person. Ask one `question` that they can answer in a "
     f"line without this chat, in {MOST['question']} characters at the most, and say in `hangs` "
     f"what depends on the answer, in {MOST['hangs']}. Where you ask for a yes to a step that "
@@ -506,17 +510,18 @@ class Autopilot:
     # What the person does
 
     def hand_over(self, job: str, task: int | str, words: str | None, way: str,
-                  why: str = "you asked for it") -> int:
+                  why: str = "you asked for it", db: sqlite3.Connection | None = None) -> int:
         """Have the job's agent work a task. `words` is what the person says with it, and `way` the
         way by which that came, as the record of changes names it. `why` is the reason that the log
-        gives. -> the number of the turn.
+        gives. With `db` it is part of the transaction that has this connection. -> the number of
+        the turn.
 
         A task that is part of another one is worked as that one. A turn of whose outcome nobody
         knew for `LONGEST` is over with this. Refused are 409 `off`; 404 `no_task`; 409 `closed`,
         for a task that is done or settled; and 409 `at_work`, where a turn of the task waits, runs,
         can be at work still, or has asked something."""
         words = _typed(words, "What you add", WORDS)
-        with self.store.transaction() as db:
+        with self.store.transaction() if db is None else contextlib.nullcontext(db) as db:
             self._held_on(job)
             now, row = self.store.clock(), self._task(job, task)
             if row["state"] == "closed":
@@ -811,7 +816,7 @@ class Autopilot:
         now = self.store.clock() if now is None else now
         row, by = self._turn(job, turn), clock.of(self.store, job)
         self._under_way(row, chat)
-        said = _form(body)
+        said = _form(body, by, now)
         known = rests.secrets(self.store, job)
         if any(rests.holds_a_secret(text, known) for text in said["texts"]):
             raise Refused(400, "secret", "The outcome holds what looks like a password or a key.")
@@ -1365,12 +1370,13 @@ def _yes(one: sqlite3.Row, turn: int, by) -> str:
 
 # The form of an outcome.
 
-def _form(body: Any) -> dict:
+def _form(body: Any, by: clock.Clock, now: float) -> dict:
     """What an agent stores of a turn, held to every rule that needs no look at the records: each of
     `what`, `question`, `hangs`, `step` and `reason`, or empty; `see`, `left` and `rests_on` as
-    lists; the `reply` as `drafts.settle` takes it, or None; the number of a `yes`, or None; and
-    `texts`, every text of it."""
-    from jobos.server import drafts
+    lists; `times`, for each line of `left` the time that the agent gave to it, or None; the `reply`
+    as `drafts.settle` takes it, or None; the number of a `yes`, or None; and `texts`, every text of
+    it. `by` is the clock of the job."""
+    from jobos.server import drafts, later      # which rest on the records
 
     if not isinstance(body, dict):
         raise _bad("An outcome is an object")
@@ -1386,8 +1392,11 @@ def _form(body: Any) -> dict:
     for name in said:
         text = drafts._text(given, name) if name == "what" else drafts._line(given, name)
         said[name] = _measured(name, text or "")
+    given["left"], said["times"] = _timed(given.get("left", []), by, now)
     for name, most in SEVERAL.items():
         said[name] = [_measured(name, one) for one in _listed(given, name, most)]
+    said["left"] = [line if at is None else f"{line} ({later.said(at, by.job)})"
+                    for line, at in zip(said["left"], said["times"])]
     needs, says = _HAS_TO.get(kind, (None, ""))
     if needs and not said[needs]:
         raise _bad(f"{says}, and this has none")
@@ -1404,6 +1413,26 @@ def _form(body: Any) -> dict:
     texts = [said[name] for name in ("what", "question", "hangs", "step", "reason")]
     said["texts"] = [text for text in (*texts, *said["see"], *said["left"], *replies) if text]
     return said
+
+
+def _timed(lines: Any, by: clock.Clock, now: float) -> tuple[Any, list]:
+    """The lines of `left` without what has no words, and beside each the time that it has or
+    None."""
+    from jobos.server import later
+
+    if not isinstance(lines, list):
+        return lines, []        # `_listed` refuses it
+    found = []
+    for line in lines:
+        if not isinstance(line, dict):
+            line = {"what": line}
+        elif set(line) - {"what", "at"} or not line.get("what"):
+            raise _bad("A line of `left` is a text, or an object that has `what` is left over and "
+                       "`at` which time you look at it again")
+        at = line.get("at") or None     # a model fills in every key that a tool has
+        if line["what"]:
+            found.append((line["what"], None if at is None else later.read(by, at, now, True)))
+    return [what for what, _ in found], [at for _, at in found]
 
 
 def _measured(name: str, text: str) -> str:

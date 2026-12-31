@@ -51,6 +51,8 @@ const CHANGED = {
   turn_answered: "answered the question of turn {}",
   turn_stopped: "took the task {} from the agent",
   task_moved: "moved the task {}",
+  task_put_off: "put the task {} off to another time",
+  task_now: "had the task {} not wait for its time",
   workstream_opened: "opened workstream {}",
   workstream_finished: "finished workstream {}",
   workstream_reopened: "opened workstream {} again",
