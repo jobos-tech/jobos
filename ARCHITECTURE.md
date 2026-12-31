@@ -2420,6 +2420,17 @@ no silence parts from its first minute and that had begun when the record was wr
 is longer than the pause that a call may have, by any judgment of what silence holds and by
 recordings that were there at that time.
 
+A record stays where it can hold nothing of what goes (`Deletions._outlives`). The period behind a
+talk belongs to its meeting and is often quiet, so whoever took back a private call some minutes
+later would lose the record of the talk with it. Each recording that the meeting loses has to have
+been made into words, and nobody may have spoken in it. The words that the record names as those
+that it was written from have to be in the recordings that stay, because one of the others can have
+been heard anew since. And no call of the meeting may go, because the record can have a part for
+each, also for one in which nothing was made out. A recording that waits to be heard or has failed
+takes the record along, and so does a meeting that has another beginning or falls apart. The record
+that stays gets the `input` of what is left. So a later deletion beside the meeting does not take it
+for one of other sound.
+
 What is left of such a meeting is not handed out to have its record written ([When a meeting's
 record is due](#when-a-meetings-record-is-due)): the person deleted a part of it, and is not sent
 the rest for that. The transaction that takes the rows out ends its handout, and a meeting that
@@ -2427,7 +2438,9 @@ nobody was told of counts as told up to that moment. Only much that is said afte
 bring a message, once the meeting is over. The record that an agent is writing at that moment is
 refused when it comes, because its words are gone. Its message can arrive all the same: the program
 that sends it asks nobody. So the plan and the answer have the time of such a record in
-`being_written`, and `jobos server delete` and `jobos client delete` say it.
+`being_written`, and `jobos server delete` and `jobos client delete` say it. Both name the records
+that go by the time of their meeting as well: the plan has it with each, and the answer to a
+recorded computer in `records_of`.
 
 A statement ([Statements](#statements)) goes where a removed recording of the sound of its pairing
 may hold a moment of its quote. Three seconds more count on either side of the quote, because the
@@ -2674,11 +2687,14 @@ moves keeps its identifier, which then names a minute in which it no longer begi
 A meeting that is marked as open may still be going on. It is given only to those who ask with
 `open=1`, because a program that does not know of such meetings would take what there is of one for
 the whole. With `open=1` every meeting has `so_far`, which is true for one that is marked, and
-`said_until`, the moment up to which its words are there. Without it the list leaves that one out,
-and the answer for it alone gives no turns and says that its transcript waits. The `end` that is
-given for it is where the sound of it that is there ends. The search in what was said finds its
-words without being asked for such meetings, and its answer says up to when they are searched
-(`open_until`, below).
+`said_until`, the moment up to which its words are there. One that is marked has `call_ended`, which
+is true, where its computer has told the end of its last call and every word up to that is there.
+The answer for one meeting has `hung_up`, the moment of that end, and `calls`, the time of each,
+where the meeting is two calls or more. Without `open=1` the list leaves a marked one out, and the
+answer for it alone gives no turns and says that its transcript waits. The `end` that is given for
+it is where the sound of it that is there ends. The search in what was said finds its words without
+being asked for such meetings, and its answer says up to when they are searched (`open_until`,
+below).
 
 `start` and `end` are the time of a meeting's recordings, and nobody is told these as the time of
 the meeting. `began` and `ended` are (`meetings.lasted`): from the beginning of its first call to
@@ -3661,9 +3677,9 @@ in. A note of a meeting that is no longer found stays, with the identifier it ha
 and removed, and not written again.
 
 Nothing here can be made again from the recordings, and the pass that deletes old video never
-touches a note. A deletion of a stretch removes the records of the meetings in it, unless the owner
-keeps them, and the record of a day where the owner asks for that. The records file is the only
-copy.
+touches a note. A deletion of a stretch removes the records of the meetings in it that can hold
+something of what goes, unless the owner keeps them, and the record of a day where the owner asks
+for that. The records file is the only copy.
 
 ### When a meeting's record is due
 

@@ -471,12 +471,14 @@ jobos hermes install acme --deliver telegram
 
 With this the agent writes the record of each meeting a few minutes after the meeting's end, and
 Hermes sends you a message about it: what the meeting was about, what was decided, what you are to
-do, what others are to do and what stayed open, in a few short lines. The record itself is kept with
-the job's other notes on the JobOS server, and the server's page shows it over the [transcript of
-the meeting](page.md#the-picture-the-sound-and-the-transcript), as it shows the record of a day
-under [Work](page.md#work). The message goes to the place that you name and to no other. The day's
-record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do the
-[replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
+do, what others are to do and what stayed open, in a few short lines. The record itself begins with
+what the meeting was about and what came of it. Then come the tasks with who is to do each, what was
+decided, what stayed open and the rest, and a meeting that was several calls has such a part for
+each. It is kept with the job's other notes on the JobOS server, and the server's page shows it over
+the [transcript of the meeting](page.md#the-picture-the-sound-and-the-transcript), as it shows the
+record of a day under [Work](page.md#work). The message goes to the place that you name and to no
+other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do
+the [replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
 
 Nothing of this happens until you have said so. At a terminal, `jobos hermes install acme` asks you
 once whether the agent writes the records by itself: that of each meeting, and that of each day at
@@ -528,11 +530,12 @@ Where your computer sees that a call is over, the message comes after that ([Whi
 and when it is over](meetings.md#while-a-call-goes-on-and-when-it-is-over)). Where it does not,
 JobOS cannot always tell the end of a meeting from a pause, and the message can come while the
 meeting goes on. It then says "so far" and up to when it goes. When you call again soon after, or
-the others say much more, another message comes. It has the meeting from its beginning and says up
-to when the one before it went. What is said after the last message is written into the record by
-the next daily pass. Some meetings bring no message, and their record is left to the daily pass as
-well: one in which you hardly said a word, because JobOS cannot tell it from a video, and one that
-ended more than 24 hours before the agent could ask for it.
+the others say much more, another message comes. It begins with what was said since the one before
+it, and says in a line that the rest stands or what of it has changed. The record has the whole
+meeting. What is said after the last message is written into the record by the next daily pass. Some
+meetings bring no message, and their record is left to the daily pass as well: one in which you
+hardly said a word, because JobOS cannot tell it from a video, and one that ended more than 24 hours
+before the agent could ask for it.
 
 The target is written as `hermes cron create --deliver` takes it: a platform's home channel such as
 `telegram`, one chat such as `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web
@@ -585,15 +588,16 @@ that has just begun. Where the job has another time zone than the pass, choose a
 job's day is nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at
 2:30 of the next day.
 
-The record of the day says when work was recorded, what was worked on, which meetings there were and
-what is open. What was worked on the agent takes from the words that stood on the day's screens,
-where the server reads them ([The words on the screens](screen-words.md#the-words-on-the-screens)). It asks for
-them as one text of at most 12,000 characters, or of about twice that on a day on which the clock is
-put forward or back. With the pass switched on, that text goes to the agent's AI provider every day
-without anybody asking for it, unless the pass is set to work without the screens. `skip_jobs` and
-`skip_computers` in `server.json` keep a job or a computer out of the reading. Where the words are
-not read, the record is written without them, and the pass does not mention it in its message. The
-transcripts that the pass reads go to the provider in either case.
+The record of the day begins with what the day went to and what matters next. Then come what is to
+do, a line for each meeting, what is open and what was worked on, and in the last line when work was
+recorded. What was worked on the agent takes from the words that stood on the day's screens, where
+the server reads them ([The words on the screens](screen-words.md#the-words-on-the-screens)). It
+asks for them as one text of at most 12,000 characters, or of about twice that on a day on which the
+clock is put forward or back. With the pass switched on, that text goes to the agent's AI provider
+every day without anybody asking for it, unless the pass is set to work without the screens.
+`skip_jobs` and `skip_computers` in `server.json` keep a job or a computer out of the reading. Where
+the words are not read, the record is written without them, and the pass does not mention it in its
+message. The transcripts that the pass reads go to the provider in either case.
 
 ```
 jobos server job set acme --read-meetings on
@@ -678,14 +682,15 @@ and Windows. On a Mac `hermes gateway start` starts it, and JobOS names that one
 jobos hermes install acme --evening 18:30 --deliver telegram
 ```
 
-has the day's record sent to you when the pass is done: a message in a few lines, with the day's
-meetings, what came of each and what is open, and before them the list of the day's work where the
-pass gives names. [The record of each meeting](#the-record-of-each-meeting) goes to the same target,
-unless you have turned those records off. That section says how a target is written and what the
-command looks for. In a terminal nothing tells you that a message for `inbox` is there; `hermes
-sessions list --source cron` lists it. `hermes cron runs ID`, with the job's identifier from `hermes
-cron list`, shows what became of each message. A day that holds nothing to record brings none.
-Without a delivery the answer of a run is written to a file under `cron/output` in the agent's home.
+has a message sent to you when the pass is done. It begins as the day's record does: with what the
+day went to, what is to do and a line for each meeting. Behind them comes the list of the day's work
+where the pass gives names, and the last line says where the whole record is. [The record of each
+meeting](#the-record-of-each-meeting) goes to the same target, unless you have turned those records
+off. That section says how a target is written and what the command looks for. In a terminal nothing
+tells you that a message for `inbox` is there; `hermes sessions list --source cron` lists it.
+`hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became of each
+message. A day that holds nothing to record brings none. Without a delivery the answer of a run is
+written to a file under `cron/output` in the agent's home.
 
 The title of a web page or a mail can hold words at which Hermes does something, such as `MEDIA:`
 with a path, at which it attaches that file of your computer. In the list of the day's work, and in
