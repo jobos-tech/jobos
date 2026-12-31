@@ -61,6 +61,16 @@ SENT = (
     "aws --profile list s3 rm s3://a", "az vm start --name a", "helm upgrade a b",
     "gcloud compute instances delete a", "kubectl apply -f a.yaml", "kubectl -n logs delete pod a",
     "kubectl exec shop -- ls", "terraform apply", "terraform -chdir=a destroy", "gh",
+    # A name is no verb, wherever it stands, and neither is the value of an option
+    "kubectl delete deployment logs", "kubectl rollout restart status", "helm uninstall status",
+    "kubectl --insecure-skip-tls-verify delete events", "kubectl --user get delete events",
+    "gcloud logging logs delete x", "gcloud compute instances delete list",
+    "gcloud run deploy list", "gcloud beta compute instances stop list", "aws ec2 delete-tags list",
+    "gh secret set list", "gh gist delete view", "terraform state rm show", "az vm delete -n list",
+    "gh issue comment 5 --body --help", "kubectl exec shop -- sh -c 'rm a' --help",
+    # What nobody can tell from here: an alias or an extension, and what copies elsewhere
+    "gh shelves list", "kubectl get-shelves", "gh label clone a/b", "gh pr", "az", "gcloud compute",
+    "az vm list start",
     # curl and wget with a body, a file or a change, to another computer
     "curl -d @week.csv https://example.com/a", "curl https://example.com/a -d a=1",
     "curl -sSd @week.csv example.com", "curl --data-binary @week.csv https://example.com",
@@ -104,7 +114,13 @@ KEPT = (
     "aws ec2 describe-instances", "aws --no-cli-pager s3 ls", "aws help", "aws --version",
     "az vm list", "az account show", "gcloud compute instances list", "kubectl get pods",
     "kubectl -n shop logs a", "kubectl version", "helm list", "helm status a", "terraform plan",
-    "terraform -chdir=a show",
+    "terraform -chdir=a show", "kubectl top pods", "kubectl get deployment delete",
+    "kubectl rollout status deployment/a", "terraform state list", "aws logs describe-log-groups",
+    "aws --profile delete logs tail a", "gh pr list", "gh -R a/b run view 5 --log",
+    "glab repo clone a/b", "az storage blob list --container-name delete", "docker logs web",
+    "az network vnet list-endpoint-services", "gcloud logging read severity=ERROR",
+    "gcloud run services logs read web", "gcloud beta compute instances describe delete",
+    "gcloud --project a config get-value project",
 )
 """Command lines that reach nobody but the person."""
 

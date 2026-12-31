@@ -328,7 +328,7 @@ another computer:
   whose name says that it sends, posts, replies, shares or the like;
 - in the terminal the programs for mail, `curl` and `wget` with something to send to another
   computer, `ssh`, `git push` and what else publishes, and the commands of code hosts and clouds,
-  such as `gh` and `kubectl`, unless they only read;
+  such as `gh` and `kubectl`, unless JobOS can tell that they only read;
 - the commands `hermes` and `jobos`, with which the agent could write elsewhere or answer in your
   place.
 

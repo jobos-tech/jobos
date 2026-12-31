@@ -78,11 +78,32 @@ BY_WORD = frozenset(("gws", "himalaya"))
 PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload"}
 """Programs that publish with one of their words."""
 
-ELSEWHERE = frozenset("aws az gcloud gh glab helm kubectl terraform".split())
-READING = frozenset("checks clone describe diff download get help list log logs ls plan search "
-                    "show status version view".split())
-"""Programs that act on a code host, a cloud or a cluster, unless one of their first words is one
-that only reads."""
+_CODE_HOST = (
+    "help|search|status|version|(?:gist|repo) clone|(?:alias|auth|cache|ci|config|extension|gist|"
+    "issue|label|mr|org|pipeline|pr|project|release|repo|run|secret|snippet|variable|workflow) "
+    "(?:checks|diff|download|list|ls|search|status|view)")
+_NAMED = "(?:describe|get|list)-[a-z0-9-]+"
+READING = {name: re.compile(f"(?:{words})(?: |$)") for name, words in {
+    "aws": f"help|[a-z0-9-]+ (?:get|help|list|ls|tail|{_NAMED})",
+    "az": f"(?:[a-z0-9-]+ )*(?:download|help|list|show|version|{_NAMED})$",
+    "gcloud": "help|info|version|(?:(?:alpha|beta) )?[a-z0-9-]+ (?:[a-z0-9-]*s )*"
+              f"(?:describe|get|list|ls|read|{_NAMED})",
+    "gh": _CODE_HOST, "glab": _CODE_HOST,
+    "helm": "get|help|history|list|ls|search|show|status|version",
+    "kubectl": "api-resources|cluster-info|config view|describe|diff|events|explain|get|help|logs|"
+               "rollout (?:history|status)|top|version",
+    "terraform": "help|output|plan|show|version|(?:state|workspace) (?:list|show)"}.items()}
+"""Programs that act on a code host, a cloud or a cluster, each with how its words begin where it
+only reads. The verb of `aws` stands behind a service, that of `gh` and `glab` behind one of their
+own groups, and that of `az` is the last word before the options. Before the verb of `gcloud` stand
+a product and groups, whose names are plurals: with any other word there it is not known where the
+verb is."""
+
+VALUED = frozenset("-n --namespace --context --kubeconfig -R --repo --profile --region --output "
+                   "--project --account".split())
+ALONE = frozenset("--no-cli-pager --debug --quiet".split())
+"""Options of these programs that can stand before the verb: those that take the next word, and
+those that take none."""
 
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
           "command": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
@@ -210,7 +231,7 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
         said = " ".join(filter(_PLAIN.match, words))
         gone = (name in SENDERS or name in BY_WORD and _says_so(said)
                 or name in PUBLISHES and _publishes(name, words)
-                or name in ELSEWHERE and not _only_reads(name, words)
+                or name in READING and not _only_reads(name, words)
                 or name == "rsync" and any(map(_names_a_host, words))
                 or name in ("curl", "wget") and _uploads(name, words) and _elsewhere(words, own))
         return name if gone else ""
@@ -255,19 +276,20 @@ def _publishes(name: str, words: list[str]) -> bool:
 
 
 def _only_reads(name: str, words: list[str]) -> bool:
-    """Whether a call of a program of `ELSEWHERE` only reads. That is said by one of its first three
-    words, up to an option behind them. An option before them is taken to have a value, which can be
-    any word: `kubectl -n logs delete`. The first word of `aws` is a service, and one is `logs`."""
+    """Whether a call of a program of `READING` only reads. Its verb says that, at the place where
+    it stands. Any other word can be a name: `kubectl delete deployment logs`. What cannot be told
+    does not count as reading. So it is with an option before the verb that nobody here knows, whose
+    value could be taken for the verb, and with `--help` behind another option, whose value it can
+    be."""
     if words[-1:] in (["--help"], ["--version"]):
-        return True
+        return not any(word.startswith("-") for word in words[:-1])
     at = 0
     while at < len(words) and words[at].startswith("-"):
-        at += 1 if "=" in words[at] else 2
-    first = list(itertools.takewhile(lambda word: not word.startswith("-"), words[at:at + 3]))
-    if name == "aws":
-        first = first[1:] or first
-    return any(word in READING or word.startswith(("describe-", "get-", "list-"))
-               for word in first)
+        if words[at] not in VALUED | ALONE and "=" not in words[at]:
+            return False
+        at += 2 if words[at] in VALUED else 1
+    first = itertools.takewhile(lambda word: not word.startswith("-"), words[at:])
+    return READING[name].match(" ".join(first)) is not None
 
 
 def _names_a_host(word: str) -> bool:
