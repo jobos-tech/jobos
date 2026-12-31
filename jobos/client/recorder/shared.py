@@ -140,6 +140,12 @@ by a process that has no console opens a console window of its own; CREATE_NO_WI
 from doing so."""
 
 
+def say(*what: object) -> None:
+    """Add a row to the recorder's log from a feeder, whose standard error that is. It begins with
+    the UTC time, as each row of the supervisor does (`supervisor.log`)."""
+    print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), *what, file=sys.stderr, flush=True)
+
+
 def read(path: Path | str) -> dict:
     """The JSON object in the file; empty when the file is missing, unreadable or holds
     anything else."""
@@ -889,8 +895,7 @@ class Together:
             if one.grabber.ended and not one.has_news():
                 if one.failing is None:
                     one.failing, one.tries = now, 0
-                    print("a screen is out of reach:", one.grabber.why(), file=sys.stderr,
-                          flush=True)
+                    say("a screen is out of reach:", one.grabber.why())
                 if not one.again_at:
                     one.again_at = now + REPEAT_SECONDS * min(2.0, 2.0 ** (one.tries - 1))
             elif one.failing is not None and (one.taken or now - one.started >= RUNS_SECONDS):
@@ -1137,7 +1142,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             if passed > SLEPT_SECONDS:
                 good += passed      # nobody could look for a picture meanwhile
             if several and grabber.over is not None:
-                print("the screen is out of reach:", grabber.why(), file=sys.stderr, flush=True)
+                say("the screen is out of reach:", grabber.why())
                 return grabber.over
             if count != seen:
                 # The grabber delivers, so `still` has nothing left to do.
@@ -1145,18 +1150,16 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 taken, grabbed = started, grabbed or not several or grabber.delivered
             elif grabber.ended:
                 if final and grabber.process.wait() in final:
-                    print(grabber.why(), file=sys.stderr, flush=True)
+                    say(grabber.why())
                     return grabber.process.returncode
                 if strict and not grabbed and now - began <= UNABLE_SECONDS:
-                    print("the screen is out of reach:", grabber.why(), file=sys.stderr,
-                          flush=True)
+                    say("the screen is out of reach:", grabber.why())
                     return CANNOT_GRAB
                 # Another desktop is in front for a while, or the graphics driver restarted.
                 if now - good > LOST_SECONDS:
                     return 0 if picture or grabbed else NO_PICTURE
                 if not restarts:
-                    print("the screen is out of reach:", grabber.why(), file=sys.stderr,
-                          flush=True)
+                    say("the screen is out of reach:", grabber.why())
                 grabber.close()
                 sleep(REPEAT_SECONDS * min(2.0, 2.0 ** (restarts - 1)))
                 restarts += 1

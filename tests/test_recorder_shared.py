@@ -10,6 +10,7 @@ import contextlib
 import io
 import itertools
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -24,12 +25,20 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.client.recorder import shared
+from jobos.client.recorder import shared, supervisor
 
 FFMPEG = shutil.which("ffmpeg")
 
 SIZE = 64 * 48 * 3 // 2
 """The bytes of one picture in these tests: 64 by 48 pixels as NV12."""
+
+
+def rows(said):
+    """What a feeder has added to the recorder's log, a row each without the time at its beginning.
+    None stands for a row that has no time."""
+    found = [re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (.*)", row)
+             for row in said.getvalue().splitlines()]
+    return [row and row[1] for row in found]
 
 
 class Clock:
@@ -735,7 +744,7 @@ class Screen(unittest.TestCase):
         with mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
             self.assertEqual(self.feed(SAYS_WHY, SIZE, out, final=(5, 6)), 5)
         self.assertEqual((made.call_count, out.getvalue()), (1, b""))
-        self.assertEqual(self.said.getvalue(), "stopped by the person\n")
+        self.assertEqual(rows(self.said), ["stopped by the person"])
 
     def test_no_picture_at_all_is_its_own_exit_code(self):
         with mock.patch.object(shared, "LOST_SECONDS", 0.3), \
@@ -758,8 +767,7 @@ class Screen(unittest.TestCase):
         self.assertGreater(made.call_count, 2)
         self.assertGreater(clock.now, shared.LOST_SECONDS)
         # What the program said is passed on once, at its first end.
-        self.assertEqual(self.said.getvalue(),
-                         "the screen is out of reach: no device for this screen\n")
+        self.assertEqual(rows(self.said), ["the screen is out of reach: no device for this screen"])
 
     def test_a_strict_feeder_ends_at_once_when_its_grabber_cannot_begin(self):
         clock, out = Clock(), io.BytesIO()
@@ -770,8 +778,7 @@ class Screen(unittest.TestCase):
         self.assertNotIn(shared.CANNOT_GRAB, (0, 1, 2, shared.NO_PICTURE))
         # At once: the program was not started again, and nothing was waited for.
         self.assertEqual((made.call_count, clock.now, out.getvalue()), (1, 0.0, b""))
-        self.assertEqual(self.said.getvalue(),
-                         "the screen is out of reach: no device for this screen\n")
+        self.assertEqual(rows(self.said), ["the screen is out of reach: no device for this screen"])
 
     def test_a_strict_feeder_gives_a_silent_grabber_the_same_time(self):
         clock = Looks()
@@ -787,7 +794,7 @@ class Screen(unittest.TestCase):
             code = self.feed(loses, SIZE, out, strict=True, clock=clock, sleep=clock.sleep)
         # Half a second after the feeder's start, which is the wait before the second start.
         self.assertEqual((code, made.call_count, clock.now), (0, 2, 0.5))
-        self.assertEqual(self.said.getvalue(), "the screen is out of reach: lost the screen\n")
+        self.assertEqual(rows(self.said), ["the screen is out of reach: lost the screen"])
 
     def test_a_picture_of_the_screen_as_it_is_does_not_stand_for_one_of_the_grabber(self):
         """A grabber that takes longer to fail than the first look at the screen as it is:
@@ -952,6 +959,19 @@ class Screen(unittest.TestCase):
         for held_up, slept in ((0, 8), (0, 3600), (8, 8), (61, 0)):
             with self.subTest(held_up=held_up, slept=slept):
                 self.assertEqual(self.written(held_up, slept), 3)
+
+
+class TheLog(unittest.TestCase):
+    def test_a_row_of_a_feeder_has_the_time_as_one_of_the_supervisor_has_it(self):
+        """What a feeder prints goes into the recorder's log as it is."""
+        by_a_feeder, by_the_supervisor = io.StringIO(), io.StringIO()
+        with mock.patch.object(time, "gmtime", lambda: (2026, 3, 14, 10, 15, 0, 5, 73, 0)), \
+                contextlib.redirect_stderr(by_a_feeder):
+            shared.say("the screen is out of reach:", "no device")
+            supervisor.log(by_the_supervisor, "the screen is out of reach: no device")
+        self.assertEqual(by_a_feeder.getvalue(),
+                         "2026-03-14T10:15:00Z the screen is out of reach: no device\n")
+        self.assertEqual(by_a_feeder.getvalue(), by_the_supervisor.getvalue())
 
 
 class Writer:

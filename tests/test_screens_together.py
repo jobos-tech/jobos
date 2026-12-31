@@ -15,6 +15,7 @@ from unittest import mock
 
 from jobos.client.recorder import front, shared, windows
 from jobos.client.recorder.shared import Part, Together
+from tests.test_recorder_shared import rows
 
 BLACK, WHOLE = 16, (8, 4)
 LEFT, RIGHT = Part(["left"], (0, 0, 4, 4)), Part(["right"], (4, 0, 4, 2))
@@ -301,7 +302,7 @@ class Ending(Case):
         self.now += 99
         self.newest()
         self.assertEqual((self.both.over, len(Program.made)), (None, 3))
-        self.assertEqual(self.said.getvalue(), "a screen is out of reach: right has no device\n")
+        self.assertEqual(rows(self.said), ["a screen is out of reach: right has no device"])
 
     def fails(self, seconds, running=()):
         """Let the second screen's program end a tenth of a second after each start, for so many
@@ -467,6 +468,7 @@ class Fed(Case):
             left.writes(picture(50)), right.writes(picture(200, RIGHT)), right.ends()
         with mock.patch.object(shared, "UNABLE_SECONDS", 0.0):
             self.assertEqual(self.feed(Pictures(10 ** 6), write), shared.CANNOT_GRAB)
+        self.assertEqual(rows(self.said)[-1], "the screen is out of reach: right has no device")
 
     def test_no_picture_is_written_once_the_screens_stand_elsewhere(self):
         """The judge would look for its windows at the places of before, and see none of a screen

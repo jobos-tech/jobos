@@ -31,6 +31,7 @@ from unittest import mock
 from jobos.client import recorder
 from jobos.client.recorder import front, front_windows, shared
 from jobos.client.recorder import windows as W
+from tests.test_recorder_shared import rows
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 ENCODES = W.Capture.encodes
@@ -843,7 +844,7 @@ class ScreenFeeder(unittest.TestCase):
         with mock.patch.object(shared, "LOST_SECONDS", 3600.0):
             self.assertEqual(self.feed(loses, pipe, AS_IT_IS), 0)
         self.assertEqual(pipe.pictures[-1], picture(2))
-        self.assertEqual(self.said.getvalue(), "the screen is out of reach: lost the screen\n")
+        self.assertEqual(rows(self.said), ["the screen is out of reach: lost the screen"])
 
     def test_a_grabbing_program_that_cannot_begin_ends_the_feeder_with_a_status_of_its_own(self):
         """As ffmpeg does where the computer has no Desktop Duplication. The first feeder
@@ -863,8 +864,8 @@ class ScreenFeeder(unittest.TestCase):
                     mock.patch.object(shared, "UNABLE_SECONDS", 3600.0):
                 self.assertEqual(self.feed(NO_DEVICE, Pipe(), still, way, first=True),
                                  W.CANNOT_GRAB)
-                self.assertEqual(self.said.getvalue(),
-                                 "the screen is out of reach: no device for this screen\n")
+                self.assertEqual(rows(self.said),
+                                 ["the screen is out of reach: no device for this screen"])
 
     def test_a_feeder_that_is_not_the_first_starts_such_a_program_again(self):
         """Until the time is over that a screen may stay out of reach. How long a real program takes
@@ -882,8 +883,7 @@ class ScreenFeeder(unittest.TestCase):
             code = self.feed(grabbing(NO_DEVICE_BODY, starts), Pipe(), FAILS)
         self.assertEqual(code, W.NO_PICTURE)
         self.assertEqual(starts.stat().st_size, 2)
-        self.assertEqual(self.said.getvalue(),
-                         "the screen is out of reach: no device for this screen\n")
+        self.assertEqual(rows(self.said), ["the screen is out of reach: no device for this screen"])
 
     def test_a_screen_that_is_still_from_the_start_begins_with_the_picture_from_gdi(self):
         pipe = Pipe(picture(5), count=3)
