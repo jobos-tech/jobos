@@ -107,13 +107,24 @@ def told(dirs: paths.Dirs, job: str) -> dict:
 def hinders(agent: dict) -> str:
     """What hinders the daily pass of an agent, as `told` gives it, with the command that changes
     that. It is a sentence that follows one on what the pass is to do, and empty where it comes."""
+    from jobos import hermes        # which imports the server's modules
+
     its = agent["daily"]
     if its["stands"] == COMES:
         return ""
-    but = _BUT[its["stands"]] if agent["has"] == HERMES else (
-        "only a Hermes agent has one. This gives the job to yours: " if agent["has"] else
-        "no agent has this job. This gives it to your Hermes agent: ")
-    return f"The daily pass is to do that, but {but}{its['does']}"
+    does = its["does"]
+    if agent["has"] == HERMES:
+        but = _BUT[its["stands"]]
+    else:
+        but = "only a Hermes agent has one. " if agent["has"] else "no agent has this job. "
+        if makes := agent.get("makes"):
+            but += ("Your Hermes agent works for another job. This gives this job an agent of its "
+                    "own: ")
+            does = hermes.in_a_row([makes, does])
+        else:
+            but += "This gives the job to yours: " if agent["has"] else \
+                "This gives it to your Hermes agent: "
+    return f"The daily pass is to do that, but {but}{does}"
 
 
 def beside(handler, job: str) -> dict:

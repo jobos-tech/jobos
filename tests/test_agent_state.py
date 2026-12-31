@@ -345,8 +345,9 @@ class Hindered(unittest.TestCase):
 
     STANDS = ("none", "paused", "no_gateway", "no_account", "restart")
 
-    def said(self, stands, has="hermes"):
-        return agent_state.hinders({"has": has, "daily": {"stands": stands, "does": "do this"}})
+    def said(self, stands, has="hermes", **more):
+        return agent_state.hinders(
+            {"has": has, "daily": {"stands": stands, "does": "do this"}, **more})
 
     def test_the_words_are_those_of_the_page(self):
         page = (Path(agent_state.__file__).parent / "pagefiles" / "agent.js").read_text("utf-8")
@@ -356,13 +357,23 @@ class Hindered(unittest.TestCase):
                 said = self.said(stands, has)
                 self.assertTrue(said.startswith("The daily pass is to do that, but "), said)
                 self.assertTrue(said.endswith(": do this"), said)
-                self.assertIn(said[34:-7], page)
+                # The page has the two sentences of a job without a Hermes agent apart.
+                for words in (said[34:-7],) if has == "hermes" else said[34:-7].split(". "):
+                    self.assertIn(words, page)
         self.assertEqual(len({self.said(one) for one in self.STANDS}), 5)
         self.assertIn("but only a Hermes agent has one. ", self.said("none", "other"))
         self.assertIn("but no agent has this job. ", self.said("none", None))
 
     def test_one_that_comes_is_nothing_to_say(self):
         self.assertEqual(self.said("comes"), "")
+
+    def test_where_the_agent_works_for_another_job_both_commands_are_named(self):
+        """The first one makes the agent that the second one gives the job to."""
+        for has, but in ((None, "no agent has this job"), ("other", "only a Hermes agent has one")):
+            with self.subTest(has=has):
+                self.assertEqual(self.said("none", has, makes="make one"), (
+                    f"The daily pass is to do that, but {but}. Your Hermes agent works for another "
+                    "job. This gives this job an agent of its own: `make one`, and then `do this`"))
 
 
 class Answers(Served):
