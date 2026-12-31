@@ -141,8 +141,9 @@ async function read(own) {
   }
   page.say("");
   if (text !== shown) {
-    shown = text;
     told(found);
+    /* Only now: what did not come about is tried again with the next answer. */
+    shown = text;
   }
 }
 
@@ -405,8 +406,9 @@ function offers(entry, can) {
   if (entry.rank) {
     entry.rank.block.hidden = !has("rank");
   }
+  /* A newer server can say more than this page knows. */
   const buttons = can.filter(function (word) {
-    return word !== "answer" && word !== "rank";
+    return word === "reply" || BUTTONS[word];
   }).map(function (word) {
     entry.made[word] = entry.made[word] || controlOf(entry, word);
     return entry.made[word];

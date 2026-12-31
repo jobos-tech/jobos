@@ -821,5 +821,64 @@ class OfAServerWithMore(Overseen):
         self.assertEqual((has, wide), (window, []))
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OfANewerServer(Overseen):
+    """A page that stayed open while its server was brought up to date, and is given what its
+    scripts were not made for."""
+
+    STEPS = VIEW + """
+    let newer = null;       // what the newer server does to an answer for this view
+    const gives = window.fetch;
+    window.fetch = async function (address, more) {
+      const answer = await gives.call(window, address, more);
+      if (!newer || address.indexOf("/autopilot/view") < 0) {
+        return answer;
+      }
+      const found = await answer.json();
+      newer(found);
+      return new Response(JSON.stringify(found));
+    };
+    function waiting() {
+      return entries("Waits").map(function (one) { return [one.head, one.buttons]; });
+    }
+    newer = function (found) {
+      found.needs[0].can.push("lend");
+      found.waits[0].can.unshift("lend");
+    };
+    await go();
+    seen.known = [heads(), entries("Needs you").map(function (one) { return one.buttons; }),
+                  waiting()];
+
+    /* What cannot be shown at all comes in the answer to something that was pressed. */
+    newer = function (found) { delete found.waits[0].can; };
+    await press_("Waits", <low>, "First");
+    delete seen.fault;      // the browser's word about it
+    seen.half = waiting();
+    await minute();
+    seen.whole = waiting();
+    """
+
+    @classmethod
+    def filed(cls):
+        super().filed()
+        cls.worked(STEP, cls.task)
+        cls.store.taking.set("acme", "by-itself")
+        cls.clock.now += 60
+        cls.high, cls.low = cls.due(urgency="high"), cls.due(urgency="low")
+
+    def test_a_word_that_it_does_not_know_has_no_button_and_costs_no_other(self):
+        self.assertEqual(self.seen["known"], [
+            ["Needs you", "Waits", "The log"], [["Answer", "Yes, to this step", "No"]],
+            [[f"Task {task} Dee Sample", ["First", "Not for the agent"]]
+             for task in (self.high, self.low)]])
+
+    def test_a_list_that_did_not_come_about_comes_with_the_next_answer(self):
+        """That one is the same as the one before it, and nothing else would bring the order in
+        which the tasks begin now."""
+        first, last = (f"Task {task} Dee Sample" for task in (self.high, self.low))
+        self.assertEqual([[head for head, _ in self.seen[when]] for when in ("half", "whole")],
+                         [[first, last], [last, first]])
+
+
 if __name__ == "__main__":
     unittest.main()
