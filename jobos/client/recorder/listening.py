@@ -73,9 +73,9 @@ STALE_SECONDS = 10
 """Where the newest second in the file is further from the clock than this, nothing is known of the
 present."""
 
-ENDED_SECONDS = 10
-"""A side that got nothing in the last so many seconds of a file, while the other one did, has lost
-its input."""
+ENDED_SECONDS = 5
+"""A side that got nothing in more than the last so many seconds of a file, while the other one did,
+has lost its input."""
 
 NEW_ENCODER = "new encoder"
 """The close of a file for the sake of its encoder (`Listening._due`)."""
@@ -256,7 +256,7 @@ class Listening:
         self.closed_at = 0                  # when a file was last closed early
         self.helped = True                  # whether silence has cost little since the new encoder
         self.again = False                  # whether the second close of that quiet is to come
-        self.ended = ""                     # the file before this one, where it was one-sided
+        self.ended = ""                     # this file, where one side of it has ended
         self.call_ended: float | None = None    # when the last call ended, as the recorder says it
 
     def hear(self, paths: Iterable[str]) -> None:
@@ -279,6 +279,7 @@ class Listening:
                 took, least, most = self.taken.get(second, (0, size, size))
                 self.taken[second] = took + size, min(least, size), max(most, size)
                 self.end = max(self.end, second)
+        self.ended = self.file.name if self.file and self.file.one_sided() else ""
         if not self.keeps:
             self.close()
         kept = self.end - QUIET_SECONDS - TALK_WITHIN_SECONDS
@@ -304,7 +305,6 @@ class Listening:
                 self.taken[second] = 0, 0, 0
         if (close := self._due(file.start)) != NEW_ENCODER:
             self._note(close, file.start)
-        self.ended = self.file.name if self.file and self.file.one_sided() else ""
         self.close()
         self.file = file
 

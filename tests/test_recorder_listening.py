@@ -434,25 +434,40 @@ class WhichFileStaysOpen(Ring):
 
 
 class WhenASideHasLostItsInput(Ring):
-    def test_it_is_known_when_the_next_file_begins(self):
+    def test_it_is_known_once_it_is_five_seconds_behind_the_other(self):
         """ffmpeg writes on without it, from file to file."""
-        for far, near, seconds, known in ((SILENCE, None, 11, True), (None, SILENCE, 11, True),
-                                          (SILENCE, None, 10, False),
-                                          (SILENCE, SILENCE, 300, False)):
+        for far, near, seconds, known in ((SILENCE, None, 6, True), (None, SILENCE, 6, True),
+                                          (SILENCE, None, 5, False), (None, SILENCE, 5, False),
+                                          (SILENCE, SILENCE, 100, False)):
             with self.subTest(far=far, near=near, seconds=seconds):
                 self.setUp()
-                self.play(300 - seconds)
+                self.play(100)
+                self.look()
                 self.assertEqual(self.listening.ended, "")
-                file = os.path.basename(self.file)
                 self.play(seconds, far=far, near=near)
-                self.assertEqual(self.listening.ended, file if known else "")
-                self.play(300)
-                self.assertEqual(self.listening.ended, "")
+                self.look()
+                self.assertEqual(self.listening.ended,
+                                 os.path.basename(self.file) if known else "")
+                self.t += 1
+                self.begin()
+                self.play(100)
+                self.assertEqual(self.listening.ended, "", "the next file has both")
 
-    def test_a_side_that_got_nothing_from_the_beginning_is_one(self):
-        file = os.path.basename(self.file)
-        self.play(300, near=None)
-        self.assertEqual(self.listening.ended, file)
+    def test_it_is_known_in_the_next_file_where_the_present_one_is_too_short_for_it(self):
+        self.play(297)
+        self.play(3, near=None)
+        self.assertEqual(self.listening.ended, "")
+        self.play(5, near=None)
+        self.assertEqual(self.listening.ended, "")
+        self.play(5, near=None)
+        self.assertEqual(self.listening.ended, os.path.basename(self.file))
+
+    def test_a_side_that_begins_later_has_lost_nothing(self):
+        """A microphone can take two seconds to give its first sound."""
+        self.play(3, near=None)
+        self.play(97)
+        self.look()
+        self.assertEqual(self.listening.ended, "")
 
     def test_a_file_that_cannot_be_followed_says_nothing_of_its_sides(self):
         self.play(200, near=None)
@@ -584,7 +599,8 @@ class WhatTheRecorderDoes(recorders.Case):
 
     def setUp(self):
         super().setUp()
-        self.launcher()
+        children = self.launcher()
+        self.launched = lambda: [child.args[0] for child in children].count("ffmpeg")
         self.made = self.capturing_ring()
         self.made.capture.lasting = ("audio",)
         self.t = T0 + 100.0
@@ -841,23 +857,88 @@ class WhatTheRecorderDoes(recorders.Case):
         self.assertEqual(self.one_pass()["audio"]["quiet_since"], T0 + 50)
         self.assertNotIn("quiet_since", self.one_pass(sig="")["audio"])
 
-    def test_a_side_that_has_ended_is_read_anew_with_the_next_file(self):
-        """The ffmpeg of a writer that lasts would write on without it for days. The one that
-        begins the next file reads both sides anew where the writer does not last, and where new
-        programs were started meanwhile."""
+    def loses_a_side(self, start, begins=True):
+        """The writer of the sound, whose near side has got nothing for six seconds in the file of
+        this second. With `begins` a new ffmpeg has both sides and begins its file."""
         audio = self.made.writers[1]
         self.one_pass()
-        self.begins(100)
-        self.one_pass()
-        for ended, anew in ((40, False), (100, True), (100, False)):
-            with self.subTest(ended=ended, anew=anew):
-                encoder, feeder = audio.proc, audio.feeder
-                self.t += 60
-                self.made.listening.ended = ring.segment_name("a", T0 + ended)
-                self.one_pass()
-                self.assertEqual((audio.proc is not encoder, audio.feeder is not feeder),
-                                 (anew, anew))
-                self.assertEqual(self.made.listening.ended, "")
+        name = Path(self.root, ring.segment_name("a", T0 + start))
+        name.write_bytes(head() + b"".join(cluster(n, TALK, TALK if n < 20 else None)
+                                           for n in range(26)))
+        audio.await_file = lambda: self.begins(int(self.t) - T0) if begins else None
+        self.t = T0 + start + 26.0
+        return audio
+
+    def anew(self, audio, passes, seconds=5):
+        """At which of so many passes the writer has another ffmpeg than before, by the seconds from
+        now on."""
+        found, now, encoder = [], self.t, audio.proc
+        for _ in range(passes):
+            self.one_pass()
+            if audio.proc is not encoder:
+                found.append(self.t - now)
+                encoder = audio.proc
+            self.t += seconds
+        return found
+
+    def test_a_side_that_has_ended_is_read_anew(self):
+        """The ffmpeg of a writer that lasts would write on without it for days. The present one
+        ends once the next one has its file, and the log says it once."""
+        audio = self.loses_a_side(100)
+        before = audio.proc
+        self.assertEqual(self.anew(audio, 6), [0])
+        self.assertIsNotNone(before.poll())
+        self.assertIsNone(audio.proc.poll())
+        self.assertEqual(self.log_text().count(
+            "audio: one side has ended and the other goes on; a new ffmpeg takes over once it has "
+            "both"), 1)
+        self.assertNotIn("a new file with new programs", self.log_text())
+
+    def test_new_programs_that_were_started_meanwhile_have_both_sides_already(self):
+        """Their file can take a while to come, and until then the newest one is that of the ones
+        before, also where a writer has new programs for each file."""
+        for lasting in (("audio",), ()):
+            with self.subTest(lasting=lasting):
+                self.made.capture.lasting = lasting
+                self.t = T0 + 100.0
+                audio = self.loses_a_side(100, begins=False)
+                audio.renew = True      # another device
+                self.assertEqual(self.anew(audio, 4), [0])
+                self.assertFalse(audio.tries)
+                self.doCleanups()
+                self.setUp()
+
+    def test_a_writer_that_has_ended_is_started_and_nothing_is_tried(self):
+        self.made.capture.lasting = ()
+        audio = self.loses_a_side(100, begins=False)
+        audio.proc.poll.return_value = 0
+        started = self.launched()
+        self.assertEqual(self.anew(audio, 1), [0])
+        self.assertEqual((self.launched() - started, audio.tries), (1, False))
+
+    def test_the_present_one_goes_on_where_the_next_one_gets_nothing_of_a_side(self):
+        """ffmpeg begins no file before it has something of each side. A source can be there and
+        give nothing, and the other side would be in no file until it does. Another one is tried
+        once in a minute, and takes over when the source is back."""
+        audio = self.loses_a_side(100, begins=False)
+        encoder, started = audio.proc, self.launched()
+        self.assertEqual(self.anew(audio, 13), [])
+        self.assertIsNone(encoder.poll())
+        self.assertEqual(self.launched() - started, 2, "at once and a minute later")
+        self.assertEqual([one.poll() is None for one, _name in audio.encoders], [True])
+        self.assertEqual(self.log_text().count("one side has ended"), 1)
+        audio.await_file = lambda: self.begins(int(self.t) - T0)
+        self.t += 55
+        self.assertEqual(self.anew(audio, 1), [0])
+        self.assertIsNotNone(encoder.poll())
+
+    def test_it_is_not_tried_right_before_a_change_of_files(self):
+        """Two that cut their files themselves could begin one in the same second there."""
+        audio = self.loses_a_side(263)
+        self.assertEqual(self.t - T0, 289)
+        self.assertEqual(self.anew(audio, 2), [])
+        self.begins(300)
+        self.assertEqual(self.anew(audio, 1), [])
 
     def test_a_pause_and_a_lock_close_the_files_as_before(self):
         self.one_pass()

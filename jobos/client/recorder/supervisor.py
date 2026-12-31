@@ -905,6 +905,10 @@ FIRST_LOOK_SECONDS = 3
 """For how long the sound waits after a sleep until the feeder of the screen has looked for a lock
 (`Ring.await_the_first_look`). A second is enough as a rule."""
 
+TRIES_SECONDS = 60
+"""How long no other ffmpeg is tried for a side of the sound that has ended in the present one
+(`Ring.listen`), where the last one that was tried has begun no file or has lost a side as well."""
+
 LOOK_OUT_SECONDS = 0.5
 """How old an answer may be before a pass asks again whether the screen has been locked."""
 
@@ -1012,6 +1016,9 @@ class Writer:
         # fallen silent (`Ring.listen`) and where somebody waits for the film
         # (`Ring.close_on_request`), and a feeder that can go on does.
         self.cut = False
+        # The same where one side of the sound has ended in the present programs (`Ring.listen`).
+        # They go on where the new ones begin no file (`_next_file`).
+        self.tries = False
         # The programs of the next file while they have no picture for it and the present file goes
         # on, until when it does (`_next_file`), and what `started_at` and `segment_started_at`
         # are for them.
@@ -1371,7 +1378,7 @@ class Writer:
         made."""
         if not self.alive():
             return False
-        if self.renew or self.cut:
+        if self.renew or self.cut or self.tries:
             return True
         if self.cut_by_ffmpeg():
             return self.name == "audio" and self.cut_missed(listing)
@@ -1561,9 +1568,10 @@ class Writer:
         """
         self._give_up_the_next()
         proc, feeder = self.proc, self.feeder
+        tries, self.tries = self.tries and not self.renew, False
         self._account_segment(proc)
         self.encoder_failures = 0       # this one ran until now
-        if self.cut_by_ffmpeg() and not self.cut:
+        if self.cut_by_ffmpeg() and not self.cut and not tries:
             log(self.logfh, f"{self.name}: a new file with new programs, because "
                             + ("they are asked for" if self.renew else
                                "ffmpeg has not begun one for this period"))
@@ -1599,6 +1607,13 @@ class Writer:
                     self.goes_on_until = until
                     log(self.logfh, f"{self.name}: the next file has no picture yet; this one goes "
                                     f"on for up to {round(until - now())} s")
+                return
+            if tries and not self.begun():
+                # ffmpeg begins no file before it has something of each side. Where the source of
+                # one gives nothing, the present programs still have the other side.
+                self._end(self.proc, self.feeder)
+                self.proc, self.feeder = proc, feeder
+                self.started_at, self.segment_started_at = since
                 return
             self._end(proc, feeder)
         self._heard_of_its_end(feeder)
@@ -1864,6 +1879,8 @@ class Ring:
         self.listening = Listening(cfg["segment_seconds"], keeps=True)
         self.calls = Calls()
         self.looked_at = 0.0                # when the module was last asked who uses the sound
+        self.tried = "", 0.0                # the last file that had lost a side of the sound, and
+        #                                     when another ffmpeg was tried for it (`listen`)
         self.sound: str | None = None       # the last file of the sound that was begun
         # The request to close the film that waits: its word, the film that is to be closed once
         # that has a picture, and since when it has one (`close_on_request`).
@@ -2358,10 +2375,15 @@ class Ring:
         self.listening.call_ended = self.calls.ended
         self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
         ended, self.listening.ended = self.listening.ended, ""
-        if ended and sound.alive() and sound.encoders[-1][1] <= ended:
-            # The ffmpeg that wrote this file goes on without one side, whose input has ended. A
-            # writer that does not last reads both sides anew with each file, so this one does now.
-            sound.renew = True
+        name, tried_at = self.tried
+        if (ended and sound.alive() and sound.encoders[-1][1] <= ended
+                and sound.may_overlap(listing) and not 0 <= now() - tried_at < TRIES_SECONDS):
+            # The ffmpeg that writes this file goes on without one side, whose input has ended, as
+            # where the sound server has let go of one of its two streams.
+            if ended != name:
+                log(self.logfh, "audio: one side has ended and the other goes on; a new ffmpeg "
+                                "takes over once it has both")
+            self.tried, sound.tries = (ended, now()), True
         if sound.alive() and (close := self.listening.close_now(now())):
             why = "the call is over" if close == CALL_OVER else "the far side is quiet"
             log(self.logfh, f"audio: a new file, because {why}")
