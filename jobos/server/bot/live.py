@@ -80,14 +80,14 @@ class Heard(NamedTuple):
 
 class Mention:
     """A name that somebody said, and the message that each person has about it. Its words are the
-    listener's, so what is deleted there is not shown here either."""
+    listener's, and none of them is kept here. So what goes there is shown here no more."""
 
     def __init__(self, call: Call, name: str, turn: dict, until: float):
         self.call, self.name = call, name
         self.start, self.end = turn["start"], turn["end"]
         self.until = until                      # when it is too late to tell somebody
         self.lock = threading.Lock()            # held while its messages change
-        self.screen: Screen | None = None       # as they were shown last
+        self.shown: int | None = None           # a number for the words that were shown last
         self.messages: dict[int, int] = {}      # the number of each, by the person
 
 
@@ -196,9 +196,9 @@ class Calls(live.Follower, Feature):
         and what follows changes it."""
         with mention.lock:
             screen = self._mentioned(mention)
-            if screen is None or screen == mention.screen:
+            if screen is None or hash(screen) == mention.shown:
                 return
-            mention.screen = screen
+            mention.shown = hash(screen)
             for person in line.people():
                 if self._is_quiet(person.number, mention):
                     continue

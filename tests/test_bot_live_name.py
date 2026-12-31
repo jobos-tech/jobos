@@ -321,6 +321,19 @@ class NothingStaysAndNothingComesLate(Said):
         self.assertIn("Quokka", self.last(OWNER).text)
         self.assertNotIn("Quokka", "\n".join(self.store._connection.iterdump()))
 
+    def test_nor_does_the_bot_keep_a_word_of_it(self):
+        """The words are the listener's alone, and go with what the person deletes, some hours
+        after the call or with the next one."""
+        self.says("The last point is the numbat.", 26)
+        self.says("What do you think, Quokka Maria?", 30)
+        self.says("About the echidna.", 34)
+        for word in ("numbat", "Quokka", "echidna"):
+            self.assertIn(word, self.last(OWNER).text)
+            self.assertNotIn(word, repr([vars(one) for one in self.calls._mentions.values()]))
+        self.says("I am back.", 38 + live_bot.AFTER, side="me")
+        self.calls._show(self.line, self.calls._mentions[self.job])
+        self.assertEqual(len(self.there.of("editMessageText")), 3, "nothing has changed since")
+
     def test_show_gives_up_at_its_moment(self):
         desk = self.bots.desk(self.job, "live")
         screen = live_bot.Screen(("late",))
