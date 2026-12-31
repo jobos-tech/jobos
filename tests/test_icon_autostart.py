@@ -127,6 +127,7 @@ class OnAMac(Account):
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ExitTimeOut": 60,
+            "ProcessType": "Interactive",
             "StandardOutPath": log,
             "StandardErrorPath": log,
             "EnvironmentVariables": {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin"},

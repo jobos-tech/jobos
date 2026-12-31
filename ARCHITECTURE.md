@@ -351,6 +351,14 @@ the account's `PATH` after a login, and the shell's where `on` starts it. Where 
 ffmpeg because the shell does, `on` changes nothing, says so and ends with status 1. That holds for
 the server too, which cuts its pictures with ffmpeg.
 
+The agents of the client and of the icon name the type `Interactive`, which gives them the turns of
+an application. launchd holds an agent that names none back like a daemon: by `ps` every program of
+the recorder then has the priority 20, where one that is started in a terminal has 31. On a Mac with
+six processors and twelve programs that took all of them, such a recorder had 13 new pictures in 40
+seconds, and 38.6 seconds of a tone were missing. As `Interactive` it lost nothing of the tone in a
+minute and had 598 new pictures. The agent of the server names no type, because its heavy work, the
+transcripts and the reading of the screens, is to give way.
+
 A Hermes agent brings an ffmpeg of its own and puts it on the `PATH` of its shell alone, under a
 path that has the version in it. JobOS is often installed from that shell. What it took from there
 would be missing at the next login, or on the day on which the agent has another version. So

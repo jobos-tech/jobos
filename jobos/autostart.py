@@ -963,7 +963,12 @@ class _Launchd:
 
     def definition(self) -> bytes:
         """The agent's file: the role is started when the agent is loaded and again after a
-        failure, has a minute to end, and writes to a log in the state directory."""
+        failure, has a minute to end, and writes to a log in the state directory.
+
+        What records and the icon are interactive, which gives them the turns of an application.
+        An agent that names no type is held back by launchd, and beside programs that take every
+        processor it records neither the screen nor the sound. The server names none, because its
+        heavy work is to give way."""
         log = str(paths.dirs().state / f"{self.role}.log")
         ffmpeg = self.ffmpeg()
         return plistlib.dumps({
@@ -976,7 +981,7 @@ class _Launchd:
             "StandardErrorPath": log,
             "EnvironmentVariables": {"PATH": ":".join(
                 ([ffmpeg] if ffmpeg else []) + [SYSTEM_PATH])},
-        })
+        } | ({} if self.role == "server" else {"ProcessType": "Interactive"}))
 
     def ffmpeg(self) -> str:
         """The directory of ffmpeg for the agent's `PATH`, because launchd's own lacks the

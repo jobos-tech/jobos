@@ -899,6 +899,14 @@ class Launchd(Fixture):
         self.assertIn("for the screen (choose Open System Settings", said)
         self.assertIn("once more when the first recording starts", said)
 
+    def test_what_records_and_the_icon_have_the_turns_of_an_application(self):
+        """Without a type launchd holds a program back, and beside others that take every processor
+        a recorder that is held back records nothing."""
+        for role, wanted in (("client", "Interactive"), ("icon", "Interactive"), ("server", None)):
+            with self.subTest(role):
+                agent = plistlib.loads(autostart._Launchd(role).definition())
+                self.assertEqual(agent.get("ProcessType"), wanted)
+
     def test_without_a_setting_the_recorder_is_started_through_the_application_that_is_found(
             self):
         (paths.dirs().config / "recorder.json").unlink()
