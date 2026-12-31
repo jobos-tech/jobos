@@ -5421,12 +5421,13 @@ as text, and the section is empty.
 Of the table's rows, three exist: the tools, one piece of recurring work, and the message with which
 that work ends. The tools are `jobos_computers`, `jobos_timeline`, `jobos_activity`, `jobos_search`,
 `jobos_screen`, `jobos_meetings`, `jobos_said`, `jobos_transcript`, `jobos_recall`,
-`jobos_remember`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and
-`jobos_settle`. Those that write are `jobos_remember`, `jobos_add_statements`, `jobos_name_work` and
-`jobos_settle`: through the owner API the first writes notes of the job, the second new statements,
-the third what the time of a day went to and the fourth what comes of a message that asks something
-of the person, and none of them anything else. The others read what the server has and change
-nothing there.
+`jobos_remember`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks`,
+`jobos_settle`, `jobos_calendar` and `jobos_keep_week`. Those that write are `jobos_remember`,
+`jobos_add_statements`, `jobos_name_work`, `jobos_settle` and `jobos_keep_week`: through the owner
+API the first writes notes of the job, the second new statements, the third what the time of a day
+went to, the fourth what comes of a message that asks something of the person and the fifth the week
+of the person's calendar, and none of them anything else. The others read what the server has and
+change nothing there.
 What a tool returns becomes part of the agent's conversation, and so it goes to the model provider
 that the profile uses, as everything does that an agent reads.
 
@@ -5836,9 +5837,10 @@ reply that comes by itself](#a-reply-that-comes-by-itself)) and knows it by the 
 which is `jobos-reply-` and a number, and by the file in which Hermes keeps the jobs: the job has to
 be one that this plugin made, with the skill `jobos:reply` and no other. In a look `jobos_tasks`
 gives what the look is about, whatever its model asks for, and `jobos_settle` sends its number with
-each result. `jobos_remember`, `jobos_add_statements` and `jobos_name_work` refuse in every run of
-that name, whoever made its job. What a look reads was written by others, and a message can ask a
-model for anything. So this is held around the tools, and not by a sentence of the skill.
+each result. `jobos_remember`, `jobos_add_statements`, `jobos_name_work` and `jobos_keep_week`
+refuse in every run of that name, whoever made its job. What a look reads was written by others, and
+a message can ask a model for anything. So this is held around the tools, and not by a sentence of
+the skill.
 
 A look that stores `missing` for a task before any other tool has answered it is told to look that
 up first, and the server is not sent the result. A model has stored the question itself so, and
