@@ -459,8 +459,9 @@ class Workstreams:
 
     def _line(self, job: str, one: sqlite3.Row, begins: bool, by: clock.Clock) -> str:
         """Another task in one line: its number, what it is, how it stands, and where a chat
-        `begins` what came of it. What it is are the words of an agent that looked at it, and for a
-        task that nobody wrote in a chat its own. Where there are none it is who asked, and when."""
+        `begins` what came of it, which is nothing where it was `joined` to another one and parted
+        again. What it is are the words of an agent that looked at it, and for a task that nobody
+        wrote in a chat its own. Where there are none it is who asked, and when."""
         from jobos.server import chores, rests, tasks, telling      # which rest on the records
 
         def short(text: str) -> str:
@@ -475,7 +476,7 @@ class Workstreams:
             later = self.store.later.not_yet(job, task["id"])
             stands = f"It is worked on {by.written(later.until, autopilot._TIME)}." if later else \
                 "It waits for its turn."
-        elif begins and one["state"] == "over":
+        elif begins and one["state"] == "over" and one["how"] != "joined":
             came, words = _CAME[one["how"]], one["what"] or one["question"] or one["reason"]
             see = ", ".join(json.loads(one["see"]))
             stands = f"{came[0].upper()}{came[1:]}{f': {short(words)}' if words else '.'}" \

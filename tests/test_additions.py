@@ -200,6 +200,29 @@ class Brought(AddsCase):
         self.assertNotIn("wrote again", self.told(one.turn))
         self.assertEqual(self.bring(), [], "it is the person's to hand over")
 
+    def test_a_new_chat_is_told_how_one_stands_that_was_parted_again(self):
+        """Its turn never began. So nothing came of it, and it goes on with no other task."""
+        first, _ = self.given(REPORT)
+        self.agent.work()
+        second, _ = self.adds(first)
+        self.store.additions.look()
+        self.tasks.same("acme", second, None, "page")
+        self.agent.work()
+        self.assertEqual((self.state(second), self.place(second)), ("new", (1, "agent")))
+        for closed, says in ((False, ["Nobody has looked at it yet."]), (True, [])):
+            with self.subTest(closed=closed):
+                if closed:
+                    self.tasks.close("acme", second, "dismissed")
+                with self.store.transaction() as db:
+                    db.execute("UPDATE autopilot_chats SET session = '' WHERE session != ''")
+                self.clock.now += 60
+                _, turn = self.given(self.there(1))
+                self.agent.work()
+                text = self.agent.texts[turn]
+                self.assertIn(f"\n> Task {first}", text)
+                self.assertEqual([line.partition(". ")[2] for line in text.split("\n")
+                                  if line.startswith(f"> Task {second}")], says)
+
     def test_a_task_that_the_person_took_meanwhile_stays_theirs(self):
         """What adds to it is worked by itself, in the chat that knows the matter."""
         first, _ = self.given(REPORT)
