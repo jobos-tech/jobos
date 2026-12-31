@@ -25,10 +25,11 @@ OFF = ("JobOS's icon is gone and does not come back at login. Nobody tells you n
 STANDS = "The icon runs, and starts at login.\n"
 ASKS = ("macOS asks whether JobOS may give notifications. The question stands at the top right of "
         "the screen, maybe between others, with the title \"JobOS\" Notifications. Put the mouse "
-        "on it, choose Options, and then Allow. A question that nobody has answered counts as a "
-        "no once the icon ends.\n")
+        "on it, choose Options, and then Allow. A click anywhere else on it counts as a no, and so "
+        "does a question that nobody has answered once the icon ends.\n")
 ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
-             "notifications: choose Allow.\n")
+             "notifications. Put the mouse on that question, choose Options, and then Allow. A "
+             "click anywhere else on it counts as a no, and macOS does not ask again.\n")
 SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
               "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
               "Allow notifications.\n")

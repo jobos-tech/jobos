@@ -21,8 +21,8 @@ REFUSED = ("macOS shows no notifications of JobOS, so its icon alone says when n
            "Allow notifications.")
 ASKED = ("macOS asks whether JobOS may give notifications. The question stands at the top right of "
          "the screen, maybe between others, with the title \"JobOS\" Notifications. Put the mouse "
-         "on it, choose Options, and then Allow. A question that nobody has answered counts as a "
-         "no once the icon ends.")
+         "on it, choose Options, and then Allow. A click anywhere else on it counts as a no, and "
+         "so does a question that nobody has answered once the icon ends.")
 
 
 class OfTheIcon(support.Computer):

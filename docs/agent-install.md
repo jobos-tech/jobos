@@ -115,7 +115,7 @@ is chosen already, and a click on it undoes that. Of several they choose those t
 [for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
 for the answer: let it run for ten minutes. After a no, or no answer, run `jobos client allow` once
 the person wants to be asked again. On macOS it does not wait without a terminal, and says what to
-answer. Once JobOS records, macOS also asks at the top right to allow notifications.
+answer. Then macOS asks for notifications at the top right: the mouse on it, Options, then Allow.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. If it names a line with `winget`, the person runs it, because Windows asks for

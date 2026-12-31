@@ -100,18 +100,21 @@ NOTIFICATIONS = {
     "unasked": "",
     "asked": ("macOS asks whether JobOS may give notifications. The question stands at the top "
               "right of the screen, maybe between others, with the title \"JobOS\" Notifications. "
-              "Put the mouse on it, choose Options, and then Allow. A question that nobody has "
-              "answered counts as a no once the icon ends."),
+              "Put the mouse on it, choose Options, and then Allow. A click anywhere else on it "
+              "counts as a no, and so does a question that nobody has answered once the icon "
+              "ends."),
     "refused": ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
                 "recorded. To change that, open System Settings, Notifications, JobOS, and switch "
                 "on Allow notifications."),
 }
 """What the person has to know in each state that the face of a Mac tells. macOS asks once for each
-application. The question is a banner that shows its two answers only under the mouse. It stays for
-as long as the application runs, and macOS never asks again after that."""
+application. The question is a banner that shows its two answers only under the mouse. A click on
+the banner itself puts it away, and macOS takes that for a no. Otherwise it stays for as long as the
+application runs, and macOS never asks again after that."""
 
 ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
-             "notifications: choose Allow.")
+             "notifications. Put the mouse on that question, choose Options, and then Allow. A "
+             "click anywhere else on it counts as a no, and macOS does not ask again.")
 """What `on` says of a question that macOS has not asked yet."""
 
 NONE_HERE = "JobOS has no icon on this system yet."

@@ -228,14 +228,14 @@ things stand all the same. Where GNOME has no place for the icon, look into the 
 Once JobOS has recorded for a minute or two, macOS asks whether it may give notifications. The
 question stands at the top right of the screen with the title "JobOS" Notifications, maybe between
 others, and shows its answers only under the mouse. Put the mouse on it, choose Options, and then
-Allow.
+Allow. A click anywhere else on it counts as a no.
 
-Answer it soon. A question that is still open when the icon ends counts as a no, and macOS does not
-ask again. The icon ends when you log out, and comes back with the next login. It also ends for a
-moment when you choose Quit & Reopen after you have allowed JobOS to record the screen, and macOS
-can say then that JobOS is not open anymore. Choose Later there, because JobOS needs no new start.
-You can change a no at any time: open System Settings, Notifications, JobOS, and switch on Allow
-notifications. `jobos client status` says when macOS does not show them.
+Answer it soon. A question that is still open when the icon ends counts as a no too, and after a no
+macOS does not ask again. The icon ends when you log out, and comes back with the next login. It
+also ends for a moment when you choose Quit & Reopen after you have allowed JobOS to record the
+screen, and macOS can say then that JobOS is not open anymore. Choose Later there, because JobOS
+needs no new start. You can change a no at any time: open System Settings, Notifications, JobOS, and
+switch on Allow notifications. `jobos client status` says when macOS does not show them.
 
 ## When a reply is ready
 

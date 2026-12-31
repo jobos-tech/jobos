@@ -94,7 +94,8 @@ class WhatItAsks(unittest.TestCase):
         asked, refused_ = icon.NOTIFICATIONS["asked"], icon.NOTIFICATIONS["refused"]
         for words, said in (("at the top right of the screen", asked),
                             ("with the title \"JobOS\" Notifications", asked),
-                            ("Put the mouse on it, choose Options, and then Allow.", asked),
+                            ("Put the mouse on it, choose Options, and then Allow. A click "
+                             "anywhere else on it counts as a no", asked),
                             ("open System Settings, Notifications, JobOS, and switch on Allow "
                              "notifications.", refused_)):
             with self.subTest(words):
