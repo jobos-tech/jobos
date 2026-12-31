@@ -724,12 +724,15 @@ class FasterWhisper:
     sentences had -0.94, and the highest of 24 pieces of noise, tones and clicks -1.93. To some of
     these the model gave a small probability that nobody speaks, and a sentence."""
 
-    REST = 0.8
-    """Within how many seconds of the end of what the model hears a piece begins that can be written
-    over nothing. Where the model has ended with a whole sentence, the package gives it what is left
-    behind the last word in a window of its own. That is seldom more than the `ENDS` of the last
-    stretch and the breath that the voice detection took for speech. The model takes it for silence
-    (`SILENT`) and can write "Thank you" over it all the same."""
+    REST, UNLIKELY = 1.0, 0.1
+    """Where the model has ended with a sentence, the package can give it what is left of the sound
+    in a window of its own. That is the end of the last word and a breath, and the model can write
+    "Thank you" over it. So a piece that begins within `REST` seconds of the end is left out where
+    the model takes the window for silence (`SILENT`) and finds the first word of the piece less
+    likely than `UNLIKELY`. That it takes it for silence is not enough: it does so as well with the
+    last words of a sentence that the end of a recording cuts. Of 37 pieces that began in the last
+    second and a half of a recording, the six that nobody had said had 0.03 at the most for their
+    first word, and the others 0.28 at the least."""
 
     def __init__(self, settings: dict):
         self.model = str(settings.get("model") or MODEL)
@@ -830,7 +833,9 @@ class FasterWhisper:
         if stretches:
             end = stretches[-1].heard + stretches[-1].end - stretches[-1].start
             pieces = [piece for piece in pieces if end - piece.start >= self.REST
-                      or getattr(piece, "no_speech_prob", 0.0) <= self.SILENT]
+                      or getattr(piece, "no_speech_prob", 0.0) <= self.SILENT
+                      or not getattr(piece, "words", None)
+                      or piece.words[0].probability >= self.UNLIKELY]
         return pieces, stretches
 
     def brief(self, sound: bytes, language: str | None = None,

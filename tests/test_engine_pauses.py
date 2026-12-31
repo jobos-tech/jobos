@@ -175,23 +175,31 @@ class Pauses(unittest.TestCase):
                     {"start": 13.4, "end": 14.0, "text": " We can"}])
 
     def test_what_the_model_writes_over_the_rest_behind_the_last_word_is_nothing(self):
-        """Where the model has ended with a whole sentence, the package gives it what is left of the
-        sound in a window of its own: some tenths of a second behind the last word. The model takes
-        that for silence and writes "Thank you" over it all the same. The sound that it hears here
-        is 4.4 seconds long."""
+        """The package can give the model what is left behind the last sentence in a window of its
+        own: the end of the last word and a breath. The model takes that for silence, can write
+        "Thank you" over it, and finds the first word of that next to impossible itself. Where the
+        end of a recording cuts a sentence, its last words can be in such a window as well. The
+        sound that the model hears here is 4.4 seconds long."""
         self.speech[:] = [(1, 3), (13, 14.8)]
-        for start, silent, kept in ((3.7, 0.7, False), (3.61, 0.61, False), (3.7, 0.6, True),
-                                    (3.59, 0.97, True)):
-            with self.subTest(start=start, silent=silent):
-                rest = Piece(start, start + 0.1, " Thank you.", timed(
-                    (start, start, "Thank"), (start, start + 0.1, "you.")))
+        for start, silent, likely, kept in (
+                (3.5, 0.7, 0.05, False), (3.41, 0.61, 0.09, False), (3.39, 0.97, 0.01, True),
+                (3.5, 0.6, 0.01, True), (4.0, 0.97, 0.1, True)):
+            with self.subTest(start=start, silent=silent, likely=likely):
+                first, second = timed((start, start, "Thank"), (start, start + 0.1, "you."))
+                first.probability, second.probability = likely, 1.0 - likely
+                rest = Piece(start, start + 0.1, " Thank you.", [first, second])
                 rest.no_speech_prob = silent
                 said = Piece(3.0, 3.5, " Goodbye.", timed((3.0, 3.5, "Goodbye.")))
-                said.no_speech_prob = 0.9
                 self.assertEqual([one["text"] for one in self.said(said, rest)],
                                  [" Goodbye."] + [" Thank you."] * kept)
-                self.assertEqual(self.engine.brief(bytes(2 * 12 * RATE)),
-                                 "Goodbye." + " Thank you." * kept)
+
+    def test_in_a_call_that_goes_on_nobody_knows_how_likely_the_last_words_are(self):
+        """The recognizer is asked for no times of words there, and gives no probabilities. So
+        nothing is dropped."""
+        self.speech[:] = [(1, 3), (13, 14.8)]
+        self.hears[:] = [Piece(3.0, 3.5, " Goodbye."), Piece(3.5, 3.6, " Thank you.")]
+        self.hears[1].no_speech_prob = 0.97
+        self.assertEqual(self.engine.brief(bytes(2 * 12 * RATE)), "Goodbye. Thank you.")
 
     def test_a_piece_without_the_times_of_its_words_is_put_back_by_its_own(self):
         self.speech[:] = [(1, 3), (13, 16)]
