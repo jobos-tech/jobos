@@ -309,7 +309,10 @@ have no transcript, and of how many some words are still to come. Where nothing 
 words read like a question, because they are three or more or end with a question mark, a line under
 the lists leads on: the button Ask your agent puts them into the field of [Ask](#ask) and sends
 nothing, and where no agent can be asked, the line names [Work](#work), which shows what was done on
-a day, and the command that gives the job to an agent.
+a day, and the command that gives the job to an agent. The line does not wait for recordings that are
+still to be read. While there are any, the page says that no screen that was read so far showed your
+words, and looks for them again once a minute where more has been read: a place that is found then
+comes into the list by itself, and the line goes.
 
 You can search all that was recorded, one day, or the stretch of time that a link to this view
 names. For a day and for a stretch the line What stood on the screens then opens the text that

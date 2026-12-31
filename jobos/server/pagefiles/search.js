@@ -37,16 +37,19 @@ const THEN = "What stood on the screens then";
 const ANSWERS = "Search finds words, not answers.";
 
 /* The two lists. Each has its head, the words of the sentence on the number of its places, for none
-   and for some, and what asks for them. `place` makes a place, and `far` the sentences on what was
-   not searched. The answer that has the places says that as well, or `measure` asks for it. The
+   and for some, and what asks for them. `yet` is there for none, where a question was asked and
+   recordings wait to be read. `place` makes a place, and `far` the sentences on what was not
+   searched. The answer that has the places says that as well, or `measure` asks for it. The other
    sentences are those of the command `jobos server search` (`jobos.server.text_cli`). `apart` says
    why a list is not searched while an application is chosen. */
 const SCREENS = {
-  head: "On the screens", none: "No screen showed ", some: " stood on the screen",
+  head: "On the screens", none: "No screen showed ",
+  yet: "No screen that was read so far showed ", some: " stood on the screen",
   ask: askScreens, measure: askFar, place: onScreen, far: howFar, apart: null
 };
 const MEETINGS = {
-  head: "Said in meetings", none: "No transcript has ", some: " came up in meetings",
+  head: "Said in meetings", none: "No transcript has ", yet: "No transcript has ",
+  some: " came up in meetings",
   ask: askMeetings, measure: null, place: inMeeting, far: unheard,
   apart: "An application is about the screens. With “Any application” the meetings are searched " +
     "as well."
@@ -159,8 +162,8 @@ export function leave(over) {
   }
 }
 
-/* The computers of the job have come, and with them their names. A question that waits for the
-   reading is looked for again with every such answer. */
+/* The computers of the job have come, and with them their names. While recordings wait, a question
+   that was looked for in vain is looked for again with every such answer. */
 function heard(found) {
   people = found.clients.filter(function (one) {
     return one.job === page.job().slug;
@@ -566,7 +569,7 @@ async function look(list, which) {
   }
   const turn = ++list.turn;
   const older = which === "older";
-  const asked = Object.assign({ words: sought() }, bounds(), inOne());
+  const asked = wordsAsked();
   if (older) {
     asked.next = list.next;
   }
@@ -592,10 +595,8 @@ async function look(list, which) {
     return;
   }
   list.waits = null;
-  list.next = answer.next;
   list.far = answer.missing || list.far;
-  list.noted = answer.reading ? answer.reading.computers : [];
-  added(list, answer.places);
+  taken(list, answer);
   if (!older && list.kind.measure) {
     await measured(list, turn);
   }
@@ -608,13 +609,31 @@ function resumed(list) {
     : list.waits ? look(list, list.waits) : null;
 }
 
-/* Ask how far the server has read the screens. Without a beginning it would answer for the last
-   days alone, and a search without a stretch is about everything. */
+/* What a list is asked for its places with. */
+function wordsAsked() {
+  return Object.assign({ words: sought() }, bounds(), inOne());
+}
+
+/* Take over an answer with places, and what it says of the computers where an application is
+   chosen. */
+function taken(list, answer) {
+  list.next = answer.next;
+  list.noted = answer.reading ? answer.reading.computers : [];
+  added(list, answer.places);
+}
+
+/* How far the server has read the screens. Without a beginning it would answer for the last days
+   alone, and a search without a stretch is about everything. */
+async function reach(list) {
+  return content(await list.kind.measure(Object.assign({ start: 0 }, bounds())));
+}
+
+/* Ask for that, and say it under a list. */
 async function measured(list, turn) {
   let far;
   list.waits = "far";
   try {
-    far = await content(await list.kind.measure(Object.assign({ start: 0 }, bounds())));
+    far = await reach(list);
   } catch (found) {
     far = sentence(found);
   }
@@ -658,28 +677,56 @@ function inVain() {
    Where something keeps it from reading, it says that as well, and nothing is waited for. */
 function unread() {
   const far = parts.lists[0].far;
-  return Boolean(far.reading) && !far.reading.sentence && far.computers.some(function (one) {
+  return Boolean(far && far.reading) && !far.reading.sentence && far.computers.some(function (one) {
     return one.waiting;
   });
 }
 
-/* Look whether the recordings that waited are read by now, and then for the words once more, since
-   they can stand there. */
+/* Look how far the screens are read by now, and where that is not as far as before, look for the
+   words once more, because they can stand in what was read since. On a slow computer some
+   recordings wait on every day, so this does not wait for the last of them. All that stands there
+   stays until the answer has come, and the line under the lists as long as no place but this page
+   itself is found: somebody can be reading it or be on its button. */
 async function again(list) {
   const turn = list.turn;
-  await measured(list, turn);
-  if (turn === list.turn && !unread()) {
+  let far;
+  let answer = null;
+  try {
+    far = await reach(list);
+    if (JSON.stringify(far) !== JSON.stringify(list.far)) {
+      answer = await content(await list.kind.ask(wordsAsked()));
+    }
+  } catch (found) {
+    /* The next minute asks for both again. */
+  }
+  if (!answer || turn !== list.turn) {
+    return;
+  }
+  const keyboard = document.activeElement;
+  const other = JSON.stringify(answer.places) !== JSON.stringify(list.found.map(function (one) {
+    return one.place;
+  }));
+  if (other) {
     unpictured();
     fresh(list);
-    await look(list, "newest");
+  }
+  list.far = far;
+  taken(list, other ? answer : Object.assign({}, answer, { places: [] }));
+  if (!inVain()) {
+    empty(parts.further);
+  }
+  if (!keyboard.isConnected) {
+    page.focus(list.found.length ? list.found[0].link : parts.field);
   }
 }
 
 /* Where a question was looked for in vain, the line under the lists leads on: to the agent that has
-   the job, or else to what was done on a day. The server is asked for the agent only then, and
-   again when the view comes back, because one can have come or gone meanwhile. */
+   the job, or else to what was done on a day. It does not wait for recordings that are still to be
+   read: the agent has more than the words of the screens, and the day is there in any case. The
+   server is asked for the agent only then, and again when the view comes back, because one can have
+   come or gone meanwhile. */
 async function leads() {
-  if (!isQuestion() || !inVain() || unread()) {
+  if (!isQuestion() || !inVain()) {
     return;
   }
   const mine = question;
@@ -691,7 +738,8 @@ async function leads() {
       /* The day is there all the same. */
     }
   }
-  if (mine === question) {
+  /* By now another question can stand there, or a place that was found since (`again`). */
+  if (mine === question && inVain()) {
     parts.further.replaceChildren(...(hindered ? toTheDay(hindered) : toTheAgent()));
   }
 }
@@ -964,13 +1012,19 @@ function named() {
 
 /* The sentences */
 
-/* How often the words were found, as far as the server was asked. */
+/* How often the words were found, as far as the server was asked. That a question was found nowhere
+   is said once it is known whether recordings wait, or the sentence would be another one a moment
+   later. */
 function counted(list) {
   const number = list.found.length;
   const together = question.length > 1 ? " together" : "";
   const there = (app ? [" with “", { quoted: app }, "” in front"] : []).concat(thatTime());
+  if (!number && isQuestion() && !list.far) {
+    return ["Looking."];
+  }
   if (!number) {
-    return [list.kind.none, ...named(), together, ...there, "."];
+    return [isQuestion() && unread() ? list.kind.yet : list.kind.none, ...named(), together,
+      ...there, "."];
   }
   /* The places that show this page stand behind the others, however new they are. */
   const own = list.found.filter(function (one) { return one.place.own; }).length;

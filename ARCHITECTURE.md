@@ -5028,6 +5028,24 @@ that is searched: `since`, `until`, and `of` for the pairings. One day is such a
 clock of the job. How far the screens are read is a request of its own, `text`, for which the places
 do not wait.
 
+Where neither list has a place and the words read like a question, because they are three or more or
+end with a question mark, a line under the lists leads to the job's agent, or to the view of the
+work. Only then the view asks for the agent, with the request of the view Ask, `questions`: so the
+line has its button exactly where that view takes a question. The button hands the words to it as an
+argument (`open` in `page.js`), so they are in no address there either, and the person sends them.
+A place that shows this page itself counts as none, because a question that was typed here before
+stands in its field.
+
+The line does not wait until every recording is read. A slow computer has some that wait on every
+day, and the agent has more than the words of the screens: the windows of a day, the transcripts,
+the records and the pictures. While recordings wait of which no picture is read, the sentence of the
+first list says that no screen that was read so far showed the words. It comes once `text` has
+answered, so that it is not another one a moment later. With the question of the minute the view
+asks `text` again then, and where the answer has changed, it searches the screens again. A place
+that has come goes into the list, the line goes, and the keyboard's place goes from it to the place.
+Nothing else is written anew in that minute, because somebody can be reading the line or be on its
+button.
+
 What is found is the server's to say. The view marks the words in the lines that it is given by the
 rule of `notes.compared`, without the case of the letters, and with an accent as a part of its
 letter, whichever way a program wrote it. A line in which it finds nothing to mark is shown all the

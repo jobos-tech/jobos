@@ -16,7 +16,7 @@ from jobos import accounts, files, paths
 from jobos.server import asking
 from jobos.server.front import Stretch
 from tests.clock_case import NOBODYS_ZONE
-from tests.test_page2_bars import DAY
+from tests.test_page2_bars import DAY, clock
 from tests.test_page_ask_browser import Played
 from tests.test_page_browser import chrome
 from tests.test_page_search_browser import WAITS, Searched, met
@@ -394,15 +394,23 @@ class Late(Leads):
     seen.late = {};
     for (const name of ["search", "said", "text", "questions"]) {
       const comes = held(name);
-      const before = (await tried(QUESTION)).line;
+      const before = await tried(QUESTION);
       await comes();
-      seen.late[name] = [before, line()];
+      seen.late[name] = [before.line, line()];
+      seen.counts = Object.assign({ [name]: before.counts[0] }, seen.counts);
     }
-    let comes = held("questions");
-    await tried(QUESTION);
-    await tried("a budget here");
-    await comes();
-    seen.overtaken = line();
+    const reads = held("text");
+    seen.word = (await tried("nowhere")).counts[0];
+    await reads();
+    let comes;
+    seen.overtaken = {};
+    for (const text of ["a budget here", "nowhere"]) {
+      comes = held("questions");
+      await tried(QUESTION);
+      await tried(text);
+      await comes();
+      seen.overtaken[text] = line();
+    }
     seen.back = {};
     for (const name of ["text", "questions"]) {
       comes = held(name);
@@ -424,8 +432,14 @@ class Late(Leads):
             with self.subTest(request=name):
                 self.assertEqual(stood, [None, AGENT])
 
+    def test_a_question_is_not_answered_before_it_is_known_how_far_the_screens_are_read(self):
+        nowhere = "No screen showed “what”, “did”, “I”, “do” and “yesterday” together."
+        self.assertEqual(self.seen["counts"], {"search": "Looking.", "text": "Looking.",
+                                               "said": nowhere, "questions": nowhere})
+        self.assertEqual(self.seen["word"], "No screen showed “nowhere”.", "other words are")
+
     def test_an_answer_that_another_question_has_overtaken_writes_nothing(self):
-        self.assertIsNone(self.seen["overtaken"])
+        self.assertEqual(self.seen["overtaken"], {"a budget here": None, "nowhere": None})
 
     def test_what_was_waited_for_is_asked_for_again_when_the_view_is_chosen_again(self):
         self.assertEqual(self.seen["back"], {"text": AGENT, "questions": AGENT})
@@ -438,124 +452,248 @@ class Late(Leads):
         self.assertEqual(self.seen["unknown"], WORK)
 
 
-@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
-class Unread(Leads):
-    """The last recording waits to be read, and the view stays in sight."""
+class Reading(Leads):
+    """Recordings wait of which no picture is read, as they do on a slow computer on every day, and
+    the view stays in sight while the server reads on. The question was typed into this page before,
+    so it is a place itself."""
 
-    BUDGET = 500_000
+    BUDGET = 900_000
 
-    STEPS = """
-    /* What the server is asked for in the next minute, and the line that stands there then. */
+    BEGIN = Leads.BEGIN + """
+    /* The parts of the view into which something was put or out of which something was taken. */
+    const changed = new Set();
+    new MutationObserver(function (all) {
+      all.forEach(function (one) {
+        const part = one.target.closest(".further, .count, .places, .read");
+        changed.add(part ? part.className : one.target.className);
+      });
+    }).observe(byId("view-search"), { childList: true, subtree: true });
+    /* What the server is asked for in the next minute, what stands there after it, what of it has
+       changed, and whether the keyboard's place is where it was. */
     async function minute() {
-      asked.splice(0);
+      const place = document.activeElement;
+      requests.splice(0);
+      changed.clear();
       await sleep(61000);
-      return { line: line(), places: stands().count,
-               asked: asked.map(function (one) { return one[0]; }).filter(function (name) {
-                 return name !== "tasks" && name !== "clients";
-               }) };
+      const found = stands();
+      return { line: line(), count: found.count, places: found.places.length, read: found.read,
+               changed: Array.from(changed).sort(), placed: placed(),
+               watched: watching[0].seen.size,
+               stays: place.isConnected && document.activeElement === place,
+               asked: found.requests.map(function (one) {
+                 return one.split("?")[0].split("/").pop();
+               }).filter(function (name) { return name !== "tasks" && name !== "clients"; }) };
     }
-    async function happens(what) {
+    async function happens(what, at) {
       const answer = await real.call(window, "/v1/owner/happens", {
         method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" },
-        body: JSON.stringify({ what: what })
+        body: JSON.stringify({ what: what, at: at })
       });
       if (!answer.ok) {
         throw new Error(what + " did not happen: " + await answer.text());
       }
     }
-    seen.others = {};
-    for (const text of ["nowhere", "a budget here"]) {
-      await tried(text);
-      seen.others[text] = (await minute()).asked;
-    }
-    seen.waits = await tried(QUESTION);
-    seen.still = await minute();
-    await happens("reads_in_part");
-    seen.comes = await minute();
-    seen.stays = await minute();
-    await happens("records_on");
-    seen.anew = await tried("who wrote the plan");
-    await happens("reads_the_plan");
-    seen.found = await minute();
-    await happens("records_more");
-    await tried(QUESTION);
-    const comes = held("text");
-    await sleep(61000);
-    await happens("reads_more");
-    field().value = "a budget here";
-    enter();
-    await comes();
-    await sleep(1000);
-    seen.overtaken = stands();
     """
 
     @classmethod
     def words(cls):
-        """The question was typed into this page before, so it is a place itself."""
-        at = DAY + 8 * HOUR
-        cls.read("laptop", "08:00", (0, ["Search", QUESTION]))
-        cls.store.front.take(cls.who["laptop"], [Stretch(at, at + 300, [
-            (at, "firefox", "Firefox", "JobOS: Acme Ltd, Search")])])
+        cls.itself("08:00")
         for minute in range(5, 55, 5):
             cls.read("laptop", f"08:{minute:02}", (0, ["Notes", "a budget stands here"]))
 
     @classmethod
     def commanded(cls, handler, method, path, query):
         if path == "/v1/owner/happens":
-            getattr(cls, handler._json()["what"])()
+            asked = handler._json()
+            getattr(cls, asked["what"])(asked["at"])
             return 200, {}
         return super().commanded(handler, method, path, query)
 
     @classmethod
-    def reads_in_part(cls):
-        cls.read("laptop", "08:55", (0, ["Notes", "another one"]), (60, WAITS))
+    def comes(cls, at):
+        """Another recording of five minutes comes, and waits."""
+        hour, minute = map(int, at.split(":"))
+        cls.recorded("laptop", at, f"{hour:02}:{minute + 5:02}")
 
     @classmethod
-    def records_on(cls):
-        cls.recorded("laptop", "09:00", "09:05")
+    def itself(cls, at):
+        """A recording is read that shows the question in the field of this page."""
+        begins = DAY + clock(at)
+        cls.read("laptop", at, (0, ["Search", QUESTION]))
+        cls.store.front.take(cls.who["laptop"], [Stretch(begins, begins + 300, [
+            (begins, "firefox", "Firefox", "JobOS: Acme Ltd, Search")])])
 
     @classmethod
-    def reads_the_plan(cls):
-        cls.read("laptop", "09:00", (0, ["Notes", "who wrote the plan"]))
+    def in_part(cls, at):
+        cls.read("laptop", at, (0, ["Notes", "another one"]), (60, WAITS))
 
     @classmethod
-    def records_more(cls):
-        cls.recorded("laptop", "09:05", "09:10")
+    def other(cls, at):
+        cls.read("laptop", at, (0, ["Notes", "nothing of it"]))
 
     @classmethod
-    def reads_more(cls):
-        cls.read("laptop", "09:05", (0, ["Notes", "nothing new"]))
+    def plan(cls, at):
+        cls.read("laptop", at, (0, ["Notes", "who wrote the plan"]))
 
-    def test_the_line_waits_while_no_picture_of_a_recording_is_read(self):
-        for step in ("waits", "anew"):
+    @classmethod
+    def pilot(cls, at):
+        cls.read("laptop", at, (0, ["Notes", "where was the pilot"]))
+
+
+PLAN = "“who”, “wrote”, “the” and “plan” together."
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WhileSomeWait(Reading):
+    """The line and what stands above it, over the minutes in which nothing is found."""
+
+    STEPS = """
+    await happens("comes", "09:00");
+    seen.word = await tried("nowhere");
+    seen.words = await minute();
+    await tried("a budget here");
+    seen.there = await minute();
+    seen.first = await tried("who wrote the plan");
+    seen.read = stands().read;
+    one(".further button").focus();
+    seen.still = await minute();
+    await happens("in_part", "08:55");
+    seen.other = await minute();
+    instead.text = null;
+    seen.silent = await minute();
+    delete instead.text;
+    await happens("other", "09:00");
+    seen.all = await minute();
+    seen.after = await minute();
+    """
+
+    def test_the_line_comes_with_the_first_answers_though_recordings_wait(self):
+        first = self.seen["first"]
+        self.assertEqual(first["line"], AGENT)
+        self.assertEqual((sorted(first["asked"][:3]), first["asked"][3:]),
+                         (["said", "search", "text"], ["questions"]))
+
+    def test_nothing_says_that_the_answer_is_final_while_recordings_wait(self):
+        self.assertEqual(self.seen["first"]["counts"][0],
+                         f"No screen that was read so far showed {PLAN}")
+        self.assertIn("but for 2 recordings that wait.", self.seen["read"][0])
+        self.assertEqual(self.seen["other"]["count"], self.seen["first"]["counts"][0])
+        self.assertIn("but for 1 recording that waits and 1 that is read in part.",
+                      self.seen["other"]["read"][0])
+
+    def test_once_none_waits_the_answer_is(self):
+        self.assertEqual(self.seen["all"]["count"], f"No screen showed {PLAN}")
+        self.assertEqual((self.seen["after"]["asked"], self.seen["after"]["changed"]), ([], []),
+                         "and nobody looks again")
+
+    def test_the_page_looks_every_minute_and_searches_again_where_more_is_read(self):
+        self.assertEqual([self.seen[step]["asked"] for step in ("still", "other", "all")],
+                         [["text"], ["text", "search"], ["text", "search"]])
+
+    def test_the_line_and_the_keyboards_place_on_its_button_stay_over_these_minutes(self):
+        for step, changed in (("still", []), ("other", ["read"]), ("silent", []),
+                              ("all", ["count", "read"])):
             with self.subTest(step=step):
-                self.assertIsNone(self.seen[step]["line"])
-                self.assertNotIn("questions", self.seen[step]["asked"])
+                self.assertEqual((self.seen[step]["line"], self.seen[step]["stays"],
+                                  self.seen[step]["changed"]), (AGENT, True, changed))
 
-    def test_the_page_looks_every_minute_how_far_the_reading_is_and_no_further(self):
-        self.assertEqual((self.seen["still"]["asked"], self.seen["still"]["line"]),
-                         (["text"], None))
+    def test_other_words_and_an_answer_with_a_place_stay_as_they_are(self):
+        self.assertEqual((self.seen["word"]["counts"][0], self.seen["word"]["line"]),
+                         ("No screen showed “nowhere”.", None))
+        for step in ("words", "there"):
+            with self.subTest(step=step):
+                self.assertEqual((self.seen[step]["asked"], self.seen[step]["changed"]), ([], []))
 
-    def test_the_line_comes_by_itself_once_some_of_each_recording_is_read(self):
-        self.assertEqual(self.seen["comes"]["line"], AGENT)
-        self.assertEqual(self.seen["comes"]["asked"], ["text", "search", "text", "questions"],
-                         "the words can stand in what was read meanwhile")
-        self.assertEqual(self.seen["comes"]["places"].rpartition("”")[2],
-                         " stood on the screen together once.", "this page itself, and not twice")
-        self.assertEqual((self.seen["stays"]["line"], self.seen["stays"]["asked"]), (AGENT, []))
 
-    def test_where_the_words_were_read_meanwhile_the_place_comes_and_no_line(self):
-        self.assertEqual(self.seen["found"]["places"].rpartition("”")[2],
-                         " stood on the screen together once.")
-        self.assertIsNone(self.seen["found"]["line"])
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ReadMeanwhile(Reading):
+    """Places that come because their recordings are read while the answer stands there."""
 
-    def test_a_question_that_comes_meanwhile_is_not_looked_for_twice(self):
+    STEPS = """
+    await happens("comes", "09:00");
+    await tried("who wrote the plan");
+    one(".further button").focus();
+    instead.search = null;
+    await happens("plan", "09:00");
+    seen.fails = await minute();
+    delete instead.search;
+    seen.comes = await minute();
+    seen.after = await minute();
+
+    /* The one that comes is this page itself. */
+    await happens("comes", "09:05");
+    seen.itself = await tried(QUESTION);
+    one(".further button").focus();
+    await happens("itself", "09:05");
+    seen.twice = await minute();
+    await happens("comes", "09:10");
+    await tried(QUESTION);
+    every(".place")[1].focus();
+    await happens("itself", "09:10");
+    seen.longer = await minute();
+    instead.search = [200, JSON.stringify({ places: [], next: null })];
+    await happens("comes", "09:15");
+    seen.gone = await minute();
+    delete instead.search;
+
+    /* The answer about the agent comes after the place. */
+    await happens("comes", "09:20");
+    const agent = held("questions");
+    await tried("where was the pilot");
+    await happens("pilot", "09:20");
+    seen.pilot = await minute();
+    await agent();
+    seen.late = line();
+
+    /* Another question is asked while the words are looked for once more. */
+    await tried("who called from the north");
+    await happens("other", "09:15");
+    let release;
+    late.search = new Promise(function (resolve) { release = resolve; });
+    await sleep(61000);
+    late.search = null;
+    await tried("a budget here");
+    release();
+    seen.overtaken = await rested();
+    """
+
+    def test_the_place_comes_and_the_line_goes_though_another_recording_waits(self):
+        comes = self.seen["comes"]
+        self.assertEqual((comes["count"], comes["places"], comes["line"]),
+                         ("“who”, “wrote”, “the” and “plan” stood on the screen together once.", 1,
+                          None))
+        self.assertIn("but for 1 recording that waits.", comes["read"][0])
+        self.assertEqual((self.seen["after"]["asked"], self.seen["after"]["changed"]), ([], []))
+
+    def test_the_keyboards_place_goes_from_the_button_to_the_place(self):
+        self.assertEqual(self.seen["comes"]["placed"], 0)
+
+    def test_where_the_words_cannot_be_looked_for_all_stays_until_the_next_minute(self):
+        fails = self.seen["fails"]
+        self.assertEqual((fails["asked"], fails["changed"], fails["stays"], fails["line"]),
+                         (["text", "search"], [], True, AGENT))
+
+    def test_a_place_that_is_this_page_leaves_the_line_and_its_button_alone(self):
+        self.assertEqual((self.seen["itself"]["line"],
+                          self.seen["itself"]["counts"][0].rpartition("”")[2]),
+                         (AGENT, " stood on the screen together once."))
+        twice = self.seen["twice"]
+        self.assertEqual((twice["places"], twice["line"], twice["stays"]), (2, AGENT, True))
+        self.assertNotIn("further", twice["changed"])
+        self.assertEqual(twice["watched"], 2, "no picture is asked for a place that is gone")
+
+    def test_the_keyboards_place_is_not_lost_with_a_place_that_is_written_anew(self):
+        self.assertEqual((self.seen["longer"]["places"], self.seen["longer"]["placed"]), (2, 0),
+                         "the place of 9:05 goes on at 9:10")
+        self.assertEqual((self.seen["gone"]["places"], self.seen["gone"]["placed"]), (0, "field"))
+
+    def test_an_answer_about_the_agent_that_comes_after_a_place_writes_no_line(self):
+        self.assertEqual((self.seen["pilot"]["places"], self.seen["late"]), (1, None))
+
+    def test_another_question_keeps_its_own_places(self):
         overtaken = self.seen["overtaken"]
-        self.assertEqual((len(overtaken["places"]), overtaken["count"].rpartition("”")[2]),
-                         (1, " stood on the screen together once."))
-
-    def test_nothing_is_asked_again_for_other_words_and_where_there_is_a_place(self):
-        self.assertEqual(self.seen["others"], {"nowhere": [], "a budget here": []})
+        self.assertEqual((len(overtaken["places"]), overtaken["count"]),
+                         (1, "“a”, “budget” and “here” stood on the screen together once."))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -566,6 +704,9 @@ class NothingReads(Leads):
 
     STEPS = """
     seen.tried = await tried(QUESTION);
+    asked.splice(0);
+    await sleep(61000);
+    seen.asked = asked.map(function (one) { return one[0]; });
     instead.text = [500, JSON.stringify({ error: "server", message: "the disk is full" })];
     seen.refused = await tried(QUESTION);
     """
@@ -575,7 +716,12 @@ class NothingReads(Leads):
         """No recording is read."""
 
     def test_nothing_is_waited_for_that_does_not_come(self):
-        self.assertEqual(self.seen["tried"]["line"], AGENT)
+        tried = self.seen["tried"]
+        self.assertEqual(tried["line"], AGENT)
+        self.assertEqual(tried["counts"][0],
+                         "No screen showed “what”, “did”, “I”, “do” and “yesterday” together.")
+        self.assertNotIn("text", self.seen["asked"])
+        self.assertIn("tasks", self.seen["asked"], "a minute has passed")
 
     def test_a_server_that_cannot_say_how_far_it_is_holds_nothing_up(self):
         self.assertEqual(self.seen["refused"]["line"], AGENT)
@@ -623,11 +769,15 @@ class Telephone(Leads):
     }
     const long = "w".repeat(300) + "?";
     await tried(long);
+    seen.read = stands().read[0];
+    seen.above = [every(".found")[1], one(".further")].map(function (part) {
+      return part.getBoundingClientRect();
+    }).map(function (box) { return [box.top, box.bottom]; });
     const button = one(".further button");
     button.focus();
     seen.button = [document.activeElement === button, button.getBoundingClientRect().height,
       Boolean(field().compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)];
-    seen.search = wide(one(".further"));
+    seen.search = wide(byId("view-search"));
     await toTheAgent();
     await chosen("Search");
     await tried(QUESTION);
@@ -641,10 +791,21 @@ class Telephone(Leads):
     seen.command = [texts(one(".further"), "code").length, wide(one(".further"))];
     """
 
+    @classmethod
+    def words(cls):
+        """The last recording waits."""
+        for minute in range(0, 55, 5):
+            cls.read("laptop", f"08:{minute:02}", (0, ["Notes", "a budget stands here"]))
+
     def test_nothing_is_wider_than_the_window(self):
         self.assertEqual((self.seen["search"], self.seen["ask"], self.seen["command"]),
                          ([], [], [1, []]))
         self.assertEqual(self.seen["stood"], 1)
+
+    def test_the_line_stands_below_all_that_is_said_of_the_two_lists(self):
+        self.assertIn("but for 1 recording that waits.", self.seen["read"])
+        (_, ends), (begins, _) = self.seen["above"]
+        self.assertGreater(begins, ends)
 
     def test_the_keyboard_and_a_finger_reach_the_button(self):
         reached, height, behind = self.seen["button"]
