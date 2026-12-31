@@ -1153,6 +1153,26 @@ class Devices:
         return 0
 
 
+class Playing(list):
+    """The packets of a device that plays all the time. Each is 10 ms long, is there once it is over
+    by `clock`, and holds the number of its hundredth of a second, counted from one. Whoever asks
+    for them has no turn for `seconds` once, just before question `at`."""
+
+    def __init__(self, clock, seconds=0.0, at=0):
+        super().__init__()
+        self.clock, self.seconds, self.at = clock, seconds, at
+        self.began, self.heard = clock(), 0
+
+    def __bool__(self):
+        self.at -= 1
+        if not self.at:
+            self.clock.sleep(self.seconds)
+        while self.began + (self.heard + 1) / 100 <= self.clock():
+            self.append((samples(*[self.heard + 1] * 480), 0, self.began + self.heard / 100))
+            self.heard += 1
+        return len(self) > 0
+
+
 class Sound(unittest.TestCase):
     """The reader of WASAPI against devices that the test makes. No real device is opened."""
 
@@ -1240,6 +1260,46 @@ class Sound(unittest.TestCase):
                     self.far.read()
                 self.assertEqual(len(self.far.samples) / W.RATE, seconds)
                 self.assertEqual(self.far.samples.count(5), 480 * len(packets))
+
+    def test_a_hold_up_at_any_place_of_a_read_costs_no_sound(self):
+        """What the devices heard meanwhile is read then, and both sides stay in their place."""
+        class Clock:
+            now = 100.0
+
+            def __call__(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        class Until(io.BytesIO):
+            def write(self, data):
+                if clock() > 110:
+                    raise BrokenPipeError
+                return super().write(data)
+        for held_up in (0.3, 0.9, 4.5):
+            for at in (300, 302, 304):          # two rounds, after some two seconds
+                for name in ("speakers", "microphone", "headset"):
+                    clock, out = Clock(), Until()
+                    with self.subTest(held_up=held_up, at=at, name=name), \
+                            mock.patch.object(W, "clock", clock):
+                        # The headset is there for calls alone, and nothing else plays then.
+                        plays = "headset" if name == "headset" else "speakers"
+                        self.devices.for_calls = {W.RENDER: plays}
+                        self.devices.packets["speakers"] = []
+                        for each in (plays, "microphone"):
+                            self.devices.packets[each] = Playing(clock, held_up,
+                                                                 at if each == name else 0)
+                        self.devices.opened.clear()
+                        enumerator = c_void_p(self.devices.enumerator.address)
+                        W.shared.interleave(
+                            [W.Outputs(enumerator), W.Side(enumerator, W.RECORD, W.COMMUNICATIONS)],
+                            out, clock, clock.sleep, W.FOLLOW_SECONDS, clock, clock)
+                        both = array.array("h", out.getvalue())
+                        for side in (both[::2], both[1::2]):
+                            hundredths = list(side[::480])
+                            self.assertGreater(len(hundredths), 950)
+                            self.assertEqual(hundredths, list(range(1, len(hundredths) + 1)))
 
     def test_another_default_device_is_followed_and_the_old_one_given_up(self):
         self.far.follow()

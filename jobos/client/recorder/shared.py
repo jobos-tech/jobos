@@ -509,7 +509,7 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
     clock, until the reader is gone, the computer has slept or `ended()` says that it is to end.
 
-    A side has `read()`, which collects what its device has delivered, `take(n)`, which hands
+    A side has `read()`, which collects what its device has delivered, `take(n, more)`, which hands
     over at most n samples of that, and `follow()`, which moves to the system's default device
     when that has changed; `Samples` is the base for one. A side that has fewer samples than
     are due is filled up with silence: it has no device, or its device delivers nothing while
@@ -553,6 +553,9 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
             side.read()
             if late and not side.dated:
                 side.forget()
+        # The loop can have had no turn while it read. What the devices delivered since `now` is
+        # there as well then, and due in the next round.
+        more = int((clock() - now) * RATE)
         # The stream runs 100 ms behind the clock, so that samples a device delivers late
         # still find their place.
         due = int((now - start - 0.1) * RATE) - sent
@@ -561,7 +564,7 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
         block = array.array("h", bytes(4 * due))
         for channel, side in enumerate(sides):
             if side.dated or not late:
-                samples = side.take(due)
+                samples = side.take(due, more)
                 block[channel:2 * len(samples):2] = samples
         if late and (period != before or not begun):
             sent += due
@@ -591,17 +594,19 @@ class Samples:
     def __init__(self):
         self.samples = array.array("h")
 
-    def take(self, count):
+    def take(self, count, more=0):
         """At most `count` samples, oldest first.
 
         A device whose clock runs ahead of the computer's delivers more than the stream takes.
         Once more than half a second has piled up, all but the newest tenth of a second is
-        dropped: the stream skips once and does not fall further and further behind.
+        dropped: the stream skips once and does not fall further and further behind. The newest
+        `more` samples are not part of that. They have come since the moment up to which `count`
+        reaches.
         """
         samples = self.samples[:count]
         del self.samples[:count]
-        if len(self.samples) > RATE // 2:
-            del self.samples[:-(RATE // 10)]
+        if len(self.samples) > RATE // 2 + more:
+            del self.samples[:-(RATE // 10 + more)]
         return samples
 
     def forget(self):

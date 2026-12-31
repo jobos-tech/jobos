@@ -224,6 +224,16 @@ class Sound(unittest.TestCase):
         self.assertEqual(len(side.take(0)), 0)
         self.assertEqual((len(side.samples), side.samples[-1]), (shared.RATE // 10, 9))
 
+    def test_what_came_while_the_devices_were_read_is_no_backlog(self):
+        side = shared.Samples()
+        side.samples.extend([1] * (shared.RATE // 2 + 3) + [2] * 1000)
+        self.assertEqual(list(side.take(3, 1000)), [1, 1, 1])
+        self.assertEqual(len(side.samples), shared.RATE // 2 + 1000)
+        side.samples.append(2)
+        side.take(0, 1000)
+        self.assertEqual((len(side.samples), side.samples.count(2)),
+                         (shared.RATE // 10 + 1000, 1001))
+
     def test_it_ends_when_the_computer_slept(self):
         def sleep_through(clock):
             self.assertLess(clock.now, 4000, "the stream went on after the sleep")
@@ -242,14 +252,16 @@ class Sound(unittest.TestCase):
         self.assertLessEqual(len(out.getvalue()), 2 * shared.RATE * 4)
 
     def goes_through(self, held_up=0.0, slept=0.0, *, keeps="last", ends=20.0, began=0.0, sets=0,
-                     stuck=(), opens=0.0, rooms=(None, None)):
+                     stuck=(), opens=0.0, rooms=(None, None), reads=(0, 0), side=0):
         """The files that ffmpeg makes of a stream in which that passes once, after two seconds:
         for each the moment at which it was begun, and what it holds. ffmpeg cuts them by the wall
         clock, which said `began` at the beginning and is set forward by `sets` seconds with that.
         At each moment of `stuck` it has no turn itself for the seconds beside it, and takes what is
         written then only afterward. It is gone when the stream has been written for `ends`
         seconds. After the first second the loop waits for `opens` seconds each time that it follows
-        the devices. `rooms` are the two of `Telling`."""
+        the devices. `rooms` are the two of `Telling`. `reads` are the seconds for which the loop
+        has no turn once, after two seconds, just before it reads each of the two sides, of which
+        `side` is the one that is returned."""
         clock, files, stuck = TwoClocks(), [], list(stuck)
         due = [None]
 
@@ -276,9 +288,20 @@ class Sound(unittest.TestCase):
         clock.step = step
         far, near = (Telling(clock, keeps, room) for room in rooms)
         far.follow = lambda: clock.passes(opens if clock.now > 1 else 0, 0)
+
+        def held_up_before(read, seconds):
+            left = [seconds]
+
+            def reading():
+                if left and clock.now > 2:
+                    clock.passes(left.pop(), 0)
+                read()
+            return reading
+        for one, seconds in zip((far, near), reads):
+            one.read = held_up_before(one.read, seconds)
         shared.interleave([far, near], Cut(), clock, clock.sleep, running=clock.running, wall=wall)
         self.ended = clock.now
-        return [(moment, array.array("h", bytes(data))[::2]) for moment, data in files]
+        return [(moment, array.array("h", bytes(data))[side::2]) for moment, data in files]
 
     def holds_its_place(self, moment, samples, began=0.0, within=0.2, apart=0.05):
         """Hold that each sample of a file that was begun at that moment stands at the moment at
@@ -345,6 +368,17 @@ class Sound(unittest.TestCase):
                     self.assertAlmostEqual(len(samples) / shared.RATE, 39.9, delta=0.1)
                     self.assertAlmostEqual(
                         self.holds_its_place(moment, samples, apart=apart), silent, delta=0.11)
+
+    def test_a_hold_up_while_the_devices_are_read_costs_no_sound(self):
+        """There is more in a device then than is due in that round. The rest is due in the next."""
+        for room, held_up in ((None, 0.9), (5, 0.9), (5, 2.0), (5, 4.8)):
+            for reads in ((held_up, 0), (0, held_up)):
+                for side in (0, 1):
+                    with self.subTest(room=room, reads=reads, side=side):
+                        [(moment, samples)] = self.goes_through(rooms=(room, room), reads=reads,
+                                                                side=side)
+                        self.assertAlmostEqual(len(samples) / shared.RATE, 19.9, delta=0.1)
+                        self.assertEqual(self.holds_its_place(moment, samples), 0)
 
     def test_a_side_that_does_not_know_what_is_missing_is_silent_alone(self):
         for rooms, silent in (((5, None), 0), ((None, 5), 3)):

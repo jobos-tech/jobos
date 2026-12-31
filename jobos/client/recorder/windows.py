@@ -1079,7 +1079,9 @@ class Side(shared.Samples):
         now, capture = clock(), self.held[-1] if self.held else None
         try:
             while capture:
-                waiting = c_uint32()
+                # The moment is taken again for each packet. The loop can have no turn in the middle
+                # of this, and what the device hears meanwhile is read here too.
+                now, waiting = clock(), c_uint32()
                 # IAudioCaptureClient::GetNextPacketSize, GetBuffer and ReleaseBuffer.
                 call(capture, 5, byref(waiting), types=(POINTER(c_uint32),))
                 if not waiting.value:
@@ -1220,8 +1222,8 @@ class Outputs:
         self.plays.read()
         self.calls.read()
 
-    def take(self, count):
-        return mixed(self.plays.take(count), self.calls.take(count))
+    def take(self, count, more=0):
+        return mixed(self.plays.take(count, more), self.calls.take(count, more))
 
 
 def mixed(one, other):
