@@ -68,7 +68,8 @@ def _on_linux() -> int | None:
     # A laptop with two empties one after the other, and one can hold three times the other.
     sizes = [int(_said(one, "energy_full") or _said(one, "charge_full") or 1) for one in batteries]
     has = sum(int(_said(one, "capacity")) * size for one, size in zip(batteries, sizes))
-    return has // sum(sizes)
+    # A broken one can be said to hold nothing when it is full.
+    return has // sum(sizes) if any(sizes) else None
 
 
 def _said(supply: Path, file: str) -> str:

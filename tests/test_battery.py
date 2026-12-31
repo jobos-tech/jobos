@@ -1,6 +1,7 @@
 """How the server learns that its computer is at the end of its battery (`jobos.server.battery`):
 what each system answers, which of it counts, and how often it is asked."""
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -88,6 +89,18 @@ class OnLinux(unittest.TestCase):
             for name in ("BAT0", "BAT1"):
                 (self.supplies / name / file).unlink()
         self.assertEqual(self.left(), 47, "as large as each other, where nobody says it")
+
+    def test_a_battery_that_is_said_to_hold_nothing_when_it_is_full_counts_for_nothing(self):
+        """Alone it is an answer that nobody understands. Beside a good one that one counts."""
+        for file in ("energy_full", "charge_full"):
+            with self.subTest(file=file):
+                shutil.rmtree(self.supplies, ignore_errors=True)
+                self.battery("BAT0", capacity=90, **{file: 0})
+                self.assertIsNone(self.left())
+                self.battery("BAT1", capacity=22, **{file: 48_000_000})
+                self.assertEqual(self.left(), 22)
+                self.battery("BAT1", **{file: 0})
+                self.assertIsNone(self.left())
 
     def test_an_answer_that_nobody_understands_is_a_cable(self):
         for capacity in ("", "many", "2.5"):
