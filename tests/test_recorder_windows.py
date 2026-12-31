@@ -1223,6 +1223,24 @@ class Sound(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(heard(*packets), stands)
 
+    def test_a_packet_whose_moment_windows_does_not_know_follows_on_the_one_before_it(self):
+        """That moment can be 0. Counted from there, the silence before the next packet would be as
+        long as the computer has been on for, which is gigabytes after a day."""
+        self.far.follow()
+        for name, packets, seconds in (
+                ("the first one", [(0.0, 4), (101.0, 0)], 1.01),
+                ("between two", [(100.0, 0), (0.0, 4), (100.02, 0)], 0.03),
+                ("several of them", [(0.0, 4), (0.0, 4), (100.02, 0)], 0.03)):
+            with self.subTest(name), mock.patch.object(W, "clock", lambda: 100.0):
+                self.far.read()
+                self.far.samples = array.array("h")
+                self.devices.packets["speakers"] += [(samples(*[5] * 480), flag, at)
+                                                     for at, flag in packets]
+                with mock.patch.object(W, "clock", lambda: 102.0):
+                    self.far.read()
+                self.assertEqual(len(self.far.samples) / W.RATE, seconds)
+                self.assertEqual(self.far.samples.count(5), 480 * len(packets))
+
     def test_another_default_device_is_followed_and_the_old_one_given_up(self):
         self.far.follow()
         self.far.follow()       # still the same device: only the second look at it is given up

@@ -1089,9 +1089,10 @@ class Side(shared.Samples):
                 call(capture, 3, byref(data), byref(frames), byref(flags), None, byref(heard),
                      types=(POINTER(c_void_p), POINTER(c_uint32), POINTER(c_uint32), c_void_p,
                             POINTER(c_uint64)))
-                began = min(heard.value / 10_000_000, now)
-                # The flag AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR says that this moment is not sure.
-                if began - self.until > QUIET_SECONDS and not flags.value & 4:
+                # The flag AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR says that this moment is not sure. It
+                # can be 0 then, so such a packet follows on the one before it.
+                began = self.until if flags.value & 4 else min(heard.value / 10_000_000, now)
+                if began - self.until > QUIET_SECONDS:
                     quiet = round((began - self.until) * RATE)
                     self.samples.frombytes(bytes(2 * quiet))
                 size = frames.value * 2
