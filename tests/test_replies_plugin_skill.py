@@ -209,6 +209,12 @@ class TheStepOfThePass(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertTrue(step("evening", 3).startswith("What was said in a meeting"))
 
+    def test_a_list_that_goes_on_is_read_to_its_end_before_any_is_settled(self):
+        """What is settled leaves the list, so the number would pass over some that nobody read."""
+        self.assertIn("Where the list goes on, ask with `skip` to its end before you settle any, "
+                      "because what is settled leaves it.", step("evening", 7))
+        self.assertIn("skip", schemas.TASKS["parameters"]["properties"])
+
     def test_the_person_is_told_of_what_it_found(self):
         self.assertIn("Where step 7 found one that is still open or that the person promised, name "
                       "it with its number.", step("evening", 9))
@@ -217,6 +223,15 @@ class TheStepOfThePass(unittest.TestCase):
 class AsTheSkillSays(replies_plugin_case.Case):
     """A run that does what the skills say, beside the server, with nothing but what the tools gave
     it before."""
+
+    def test_what_is_settled_leaves_the_list_of_what_was_set_aside(self):
+        for number in range(4):
+            self.wrote(message(60 * (number + 1), "ok"), chat=f"19:{number}@thread.v2")
+        first, second, third, last = (one["task"] for one in self.tasks(list="answered")["tasks"])
+        self.settle(first, outcome="done")
+        self.settle(second, outcome="open")
+        self.settle(third, outcome="to_do", to_do="send the list")
+        self.assertEqual([one["task"] for one in self.tasks(list="answered")["tasks"]], [last])
 
     def test_a_reply_rests_on_what_each_of_the_tools_gives(self):
         self.held()

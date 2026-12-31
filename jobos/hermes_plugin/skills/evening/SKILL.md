@@ -87,6 +87,8 @@ tools and nothing else. Do its steps in this order.
 7. **Then look at what JobOS set aside.** Ask `jobos_tasks` with `list` set to `answered`.
    Where it gives none, go on. Where it answers that the pass is set to work without the
    screens, go on as well and leave that out of your message: it is a setting of the person.
+   Where the list goes on, ask with `skip` to its end before you settle any, because what is
+   settled leaves it.
    Each entry has what somebody wrote to the person and, where there is one, what the person
    wrote after it. Say with `jobos_settle` what it is, several in one call where it is the
    same: `done` where it was answered or asked nothing, `open` where it still waits for an
