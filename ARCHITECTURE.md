@@ -4293,7 +4293,7 @@ that somebody else wrote is taken for markup.
 |---|---|---|
 | Owner | making admins, handing the bot over | everybody else |
 | Admin | People, the switches | subscribers and maintenance |
-| Subscriber | whatever shows the record | nobody |
+| Subscriber | whatever shows the record, the meeting chat but for its corrections | nobody |
 | Maintenance only | Ping, and being told that nothing is recorded | nobody |
 
 `people.py` has the one list of them and the one rule of who may change whom (`may_change`). The
@@ -4323,6 +4323,53 @@ screen and a computer that is not heard from are none. The recorder and the uplo
 are one program, so a recorder that ended by itself sends no report, and only the server's own
 computer can be asked whether one runs (`present.Present.has_ended`). It is counted in looks, every
 fifteen seconds, so the time in which the server's computer slept does not count.
+
+**A call at the server's own computer is heard while it goes on** (`jobos/server/live.py`). The
+recorder writes the sound as it comes, so another program can read it about a second later (0.6 to
+1.5 seconds on Debian 13 with GNOME; not measured on Windows and macOS), and says in its status when
+a program is in a call. `Listener` looks at that every two seconds and tells its
+`Follower`, the part `bot/live.py`, that a call began, what is said, and that it is over. The words
+come from one process (`live_hearing.py`), which runs while a call goes on and somebody wants them:
+the switch for the person's name is on, or a meeting chat is open. It has the lowest priority, asks
+for its memory as the other passes do (`memory.Room`), and ends with the call, with the server, and
+where the memory runs short.
+
+It reads what was added to the open file, opens that anew for each read, because Windows removes no
+file that somebody has open, and has an ffmpeg for each side decode it. Each side is cut where who
+speaks pauses for 0.6 seconds, and after nine seconds at the quietest place of the last two and a
+half. The model gets a window of ten seconds even for a single word, so a piece under six seconds
+waits for up to three for what the same side says next. Where more than twenty seconds of one side
+wait, up to 28 are heard at once, and what is older than 90 is given up. Transcript says so once
+that is a minute in all. Whoever asks for a reply has what is being said
+cut and heard without a wait: the server writes the moment into the file `now` in the working
+directory of the process, and the answer says that all up to it was heard.
+
+Whisper hears 30 seconds at a time, whatever a piece has. `FasterWhisper.brief` gives it a window of
+ten, which took little more than a third of the processor time and left about as many words wrong,
+9.6 percent against 9.1 in forty recordings read aloud, with the model `base`. In a short window the
+model can go on without an end, so it may write no three words twice and no more than a person says
+in that time. That needs functions of the package `faster-whisper` which it does not document.
+Without them a piece is heard as a recording is. The names of the person go along as words to
+expect: of 120 sentences with a name the recognizer wrote about nine names of ten right, and half of
+them without.
+
+The words are in the server's memory alone. They go when the records have the words of that
+recording, when the time is deleted, and when the next call begins. The transcripts are made of
+whole recordings as ever, and these wait while the call is heard, for thirty minutes at the most
+(`transcribe.LIVE_SECONDS`), so that a computer does not make words of a call twice at once. That
+somebody said a name is shown and not told (`Desk.show`), because what is told waits in the records.
+
+**The meeting chat** (`bot/meeting.py`) asks the job's agent through `Asking.ask`, in one chat for
+each call, whoever asks. People can be among them who may not see the tasks, so each question is
+asked as one of theirs. It has what was said since the last one that was answered, up to 150 lines,
+the corrections, and what the answer is to be like, each time, because the agent can have begun a
+new chat. `marks.inert` goes over the whole of it. A picture of the screen is read out of the film
+that the recorder is writing (`live.look`), as the sound is. The way of [`present`](#the-last-minutes)
+has the recorder begin another film, which a screen at rest can hold up on Wayland. The parts of the
+answer are told apart by their names, and what names none is shown as for the person alone, so that
+a note is never taken for something to say. Who has the chat of which call open is a table
+(`bot_chats`) without a word of it, by which a server that is started anew goes on with it and takes
+the keys away at the end.
 
 **A bot has no owner before somebody says "that is me".** The command keeps the token in its memory
 until then. From the page it takes several requests, and the server has the bot in its memory

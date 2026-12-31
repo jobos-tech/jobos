@@ -95,6 +95,11 @@ call. A video that you watch is none. Two things can put the end in the wrong pl
 - Most programs hold the microphone while you are muted. One that lets go of it looks like the end
   of the call after two minutes, while the others talk on. The recording goes on all the same.
 
+With a [bot in Telegram](telegram.md#in-a-call) you have the words of a call within seconds on your
+phone, while it goes on at the computer of the server. They are heard with a smaller model and are
+not kept. The transcript is made of the recordings as described here, and these wait while the call
+is heard, until it is over or for half an hour.
+
 From then on the record of the meeting can be written. The server hands no meeting out for that
 while its call goes on. Only after ten minutes in which little or nothing was heard does it take the
 meeting for over all the same, because a voice channel in which you stay is one call all day. Where

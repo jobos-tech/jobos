@@ -4,7 +4,8 @@
 
 With a bot of your own in Telegram you see on your phone whether your computer records, and the bot
 tells you when nothing is recorded. You can ask what you did since yesterday, look at the replies
-that your agent has drafted, and take back the last minutes. Others can use it too: a colleague who
+that your agent has drafted, and take back the last minutes. In a call it tells you that somebody
+said your name, and your agent writes what you can say. Others can use the bot too: a colleague who
 reads along, or somebody who only looks after the computer and is shown nothing of what was
 recorded.
 
@@ -18,6 +19,8 @@ JobOS does everything else without one.
 - [Tasks and replies](#tasks-and-replies)
 - [Leaving out a stretch](#leaving-out-a-stretch)
 - [When nothing is recorded](#when-nothing-is-recorded)
+- [In a call](#in-a-call)
+- [The meeting chat](#the-meeting-chat)
 - [Who may use it](#who-may-use-it)
 - [Which messages come](#which-messages-come)
 - [The settings of the job](#the-settings-of-the-job)
@@ -88,6 +91,9 @@ Recording since 08:02
 - **Leave out a stretch** deletes what was recorded in it ([Leaving out a
   stretch](#leaving-out-a-stretch)).
 - **Ping** says whether the server and each computer answer, and nothing else.
+- **Transcript** shows what was said last in the call that goes on ([In a call](#in-a-call)).
+- **Meeting chat** has your agent write what you can say in it ([The meeting
+  chat](#the-meeting-chat)).
 - **People** shows who may use the bot ([Who may use it](#who-may-use-it)).
 - **Settings** has the switches of its messages ([Which messages come](#which-messages-come)).
 - **Who am I** says what your role is, and **Help** what the bot is.
@@ -187,6 +193,120 @@ you also when nobody is. And a recorder that ends by itself says nothing more to
 looks like a computer that sleeps. JobOS can tell the two apart only where the server is on that
 computer. There you are told, and on any other computer its icon tells whoever is at it.
 
+## In a call
+
+While a call goes on at a recorded computer, the bot tells everybody who may see the record that it
+began, and at its end how long it took:
+
+```
+A meeting began at 10:15.
+```
+
+```
+The meeting is over.
+It began at 10:15 and took 47 minutes.
+```
+
+A call has begun once a program holds the microphone and the others were heard for twelve seconds. A
+video that plays while a program listens to the microphone looks the same, and a call on a telephone
+beside the computer is not seen. How JobOS knows that a call is over stands in [Meetings and
+transcripts](meetings.md#meetings-and-transcripts).
+
+**Somebody said your name.** The bot sends the sentence, with the two before it:
+
+```
+Somebody said Maria: What do you think, Maria?
+
+Before it
+Them: The last point is the budget.
+You: I would wait.
+```
+
+What is said in the twenty seconds after it comes into the same message, without another sound.
+**Not meant** makes this name quiet for ten minutes of this call, for whoever pressed it. **Suggest
+reply** opens the [meeting chat](#the-meeting-chat) and asks for one.
+
+The names are those that you set for the job ([What you set for a
+job](job.md#what-you-set-for-a-job)), as whole words, whether written large or small. Of a longer
+name the first word counts too, so with "Maria Santos" both do. Only what the others say counts. A
+name that is also an everyday word comes too often. Set another one for the job then, such as your
+last name.
+
+In a trial on Debian 13 with GNOME the recognizer wrote 19 of 20 names as they were said, and the
+bot sent them after 3 to 15 seconds, 7 in the middle. That was in a virtual machine with four
+processor threads at 1.5 GHz, with voices made by a computer. At 0.6 GHz, and with another machine
+at work beside it, a name came up to 100 seconds late, and some did not come at all.
+
+**Transcript** shows what was said last, sixty lines at the most, and up to when that goes. Without
+a call it shows the end of the last meeting.
+
+The words within seconds are those of the computer on which the server runs. What is said at another
+one comes with its recordings, five to ten minutes later, so nobody is told of a name there. Such a
+computer reports once a minute, and by that you are told that a call began or ended there.
+
+They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) do, and on Linux the
+program `pactl`. A call is heard only while "Somebody said your name" is on in Settings, which it is
+at first, or while a meeting chat is open. In the trial that took half of one processor core. It has
+the lowest priority, and ends where the memory runs short. Transcript says why no words come, such as that the computer is too slow to hear
+everything at once. Where the server's setting `during_calls` is `false`, nothing is made into words
+in a call, so nobody is told of a name.
+
+These words are for the moment. They lie in the memory of the server and in no file. They go when
+the recording of that time was made into words, when you delete the time, when the next call begins,
+and three hours after the call at the latest. The transcript that stays is made of the whole
+recordings as before, as a rule with a larger model. While a call is heard at once its recordings
+wait for that, until the call is over or for half an hour.
+
+## The meeting chat
+
+**Meeting chat** in the menu, or under the message that a meeting began, opens a chat with your
+agent about the call that goes on. It needs a Hermes agent that has the job ([Giving a Hermes agent
+the recordings](agents.md#giving-a-hermes-agent-the-recordings)). While it is open there are keys
+beside the message field, and all that you write goes to your agent:
+
+- **Suggest reply** gives it what was said since the last question, and you see what you can say:
+
+  ```
+  Asked
+  Can it go out by Friday?
+
+  Say
+  Let me look that up and come back to you today.
+
+  For you
+  The records have no date for it. On Tuesday the cables were still missing.
+  ```
+
+  What stands under "For you" is for you alone. **Copy** copies what stands under "Say", where that
+  is no longer than the 256 characters that Telegram copies.
+- **Suggest reply, with my screen** sends the agent the screen as well, as it was some seconds ago.
+  The key is not there where your agents get no pictures ([Keeping the pictures from your
+  agents](agents.md#keeping-the-pictures-from-your-agents)).
+- **Transcript** shows what was said last.
+- **End** closes the chat.
+
+Anything else that you write is a question, and you can send a picture with it. A text with `!` in
+front is a correction, such as `!The date is the 14th.` Every later answer in this meeting goes by
+it. Corrections are for the owner and the admins.
+
+The agent is told to guess nothing. Where your records do not have the answer, "Say" gains you time
+and "For you" says what is missing. When no answer comes, the bot says so, and that nothing was
+guessed. Read what you are about to say all the same: the words of the call were heard as they came,
+and some of them are wrong.
+
+The bot says nothing in the call for you. Opening the chat starts no recording, and closing it ends
+none. It closes by itself ten minutes after the call, when the next one begins, and after four hours
+in which you wrote nothing.
+
+Everybody who may see the record can open it for themselves. The questions of one meeting go to one
+chat of the agent, whoever asks them, and the agent keeps the tasks and the replies of the job out
+of it. What was said in the call and the picture go to the provider of your agent's model, as all
+that it reads does, and [What your agents have read](agents.md#what-your-agents-have-read) lists
+them.
+
+Of a call at another computer than the server's no reply can be suggested, because its words come
+minutes later. There you write what was asked.
+
 ## Who may use it
 
 | Role | What it means |
@@ -229,7 +349,9 @@ bot. Each kind of message that this server can send has a switch. What the bot s
 has none.
 
 A message comes once. One that could not be sent waits for the network, and is dropped when it would
-come too late to be of use: a message about a computer that records nothing after a day. When the
+come too late to be of use: a message about a computer that records nothing after a day, that a
+meeting began after five minutes, that it is over after half an hour, and that somebody said your
+name after two minutes. When the
 server ends while it is at something that you have just pressed, the bot says afterward that it does
 not know how far that came, and does not do it again.
 
