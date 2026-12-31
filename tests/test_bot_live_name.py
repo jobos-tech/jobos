@@ -31,6 +31,33 @@ class Said(Case):
             del self.there.shown[number]
 
 
+class WithoutAName(Case):
+    """Neither the person's name nor another one is set, and the switch is on, as on the first
+    day."""
+
+    SAYS = ("JobOS does not know your name yet, so nobody can be told that it was said. Set it "
+            "under Settings of the job.")
+
+    def settings(self):
+        self.write(ADMIN, "/settings")
+        return self.last(ADMIN).text
+
+    def test_settings_say_so_until_one_is_set(self):
+        self.assertTrue(self.settings().endswith(f"\n\n{self.SAYS}"), self.settings())
+        for names, says in (({"person": "Maria"}, False), ({"person": None}, True),
+                            ({"others": ["Mia"]}, False), ({"others": None}, True)):
+            with self.subTest(names=names):
+                self.store.job_settings.change(self.job, names, "command")
+                self.assertIs(self.SAYS in self.settings(), says)
+
+    def test_nobody_is_told_so_who_does_not_want_that_message(self):
+        self.settings()
+        self.press(ADMIN, "Somebody said your name: on")
+        self.assertNotIn("your name yet", self.last(ADMIN).text)
+        self.press(ADMIN, "Somebody said your name: off")
+        self.assertIn(self.SAYS, self.last(ADMIN).text)
+
+
 class TheMessage(Said):
     def test_everybody_who_sees_the_record_gets_the_sentence(self):
         self.says("What do you think, Maria?", 30)

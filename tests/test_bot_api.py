@@ -318,6 +318,14 @@ class HowItStands(Case):
         self.assertEqual(self.stands()["model"], "The server fetches it.")
         self.assertEqual(self.done("disconnect")["model"], "")
 
+    def test_whether_there_is_a_name_to_listen_for(self):
+        self.connected()
+        self.assertIs(self.stands()["nameless"], False, "a bot without that part")
+        self.bots.add(live_bot.Calls(Listener(self.store)))
+        self.assertIs(self.stands()["nameless"], True)
+        self.store.job_settings.change("acme", {"person": "Maria Santos"}, "command")
+        self.assertIs(self.stands()["nameless"], False)
+
     def test_it_is_taken_away_with_its_people_and_its_token(self):
         self.connected()
         now = self.done("disconnect")

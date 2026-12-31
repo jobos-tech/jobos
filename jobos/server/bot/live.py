@@ -71,6 +71,10 @@ NOT_WANTED = ("What is said is heard at once only while \"Somebody said your nam
               "later.")
 
 
+NAMELESS = "JobOS does not know your name yet, so nobody can be told that it was said."
+"""What stands beside the switch of the names where there is none to listen for (`nameless`)."""
+
+
 class Heard(NamedTuple):
     """The last call of a computer by its report, and whether the others were heard in it."""
 
@@ -118,6 +122,10 @@ class Calls(live.Follower, Feature):
         """What the page says of the speech model for the calls of this job, where somebody wants
         their words and the model is not here yet. Empty otherwise."""
         return self._listener.model(job) if self.wants(job) is not None else ""
+
+    def beside(self, job: str) -> tuple[str, tuple[Button, ...]]:
+        return (f"{NAMELESS} Set it under Settings of the job."
+                if nameless(self.bots.store, job) else ""), ()
 
     def began(self, call: Call) -> None:
         desk = self.desk(call.job)
@@ -351,6 +359,12 @@ def names(store, job: str) -> list[str]:
     """What the person of a job is called, by its settings: the name, and then the others."""
     given = store.job_settings.all(job)
     return [name for name in (given["person"], *given["others"]) if name]
+
+
+def nameless(store, job: str) -> bool:
+    """Whether the bot of a job is to tell that somebody said the name of its person, and has none
+    to listen for."""
+    return store.outbox.is_on(job, NAME) and not names(store, job)
 
 
 def _said_as(given: list[str]) -> list[str]:

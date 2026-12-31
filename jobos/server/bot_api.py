@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from jobos.server.bot import connecting, members, menu, people
+from jobos.server.bot import connecting, live, members, menu, people
 from jobos.server.bot.feature import ROLES, TITLES
 from jobos.server.refused import Refused
 
@@ -68,8 +68,10 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
 def standing(bots, job: str) -> dict:
     """How the bot of a job stands, who is on it and who wrote to it. `model` is what there is to
-    say of the speech model for calls while it is not here, and empty otherwise. `connecting` is the
-    one that somebody is waited for in, until the moment `until`."""
+    say of the speech model for calls while it is not here, and empty otherwise. `nameless` is
+    whether it is to tell that somebody said the person's name and has none to listen for
+    (`live.nameless`). `connecting` is the one that somebody is waited for in, until the moment
+    `until`."""
     store, begun = bots.store, bots.begun.at(job)
     there, calls = store.people.bot(job), bots.features.get("live")
     return {
@@ -78,6 +80,7 @@ def standing(bots, job: str) -> dict:
             "connected_at": there.connected_at, "token": bool(people.token(bots.dirs, job)),
             "well_at": there.well_at, "failed_at": there.failed_at, "failure": there.failure},
         "model": calls.model(job) if calls else "",
+        "nameless": bool(calls) and live.nameless(store, job),
         "people": [{"number": one.number, "name": one.name, "at": one.at, "role": one.role,
                     "blocked": one.blocked} for one in store.people.all(job)],
         "wrote": [one._asdict() for one in store.people.strangers(job)],

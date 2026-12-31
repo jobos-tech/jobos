@@ -44,9 +44,9 @@ SIZE = [1920, 1080]
 WAITS, FAILED = "waits", "failed"
 
 LACKS = "No text recognition is installed. Install it with: example-installer <b>rapidocr</b>"
-UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose \"Open "
-               "the page of today\" in the menu of JobOS's icon, if there is one, or run jobos "
-               "server page and use the address that it prints.")
+UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose "
+               "\"Open the page of today\" in the menu of JobOS's icon, if there is one, or run "
+               "jobos server page and use the address that it prints.")
 
 
 def line(text, top=100, left=100, width=90, height=18):

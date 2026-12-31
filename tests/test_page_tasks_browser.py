@@ -59,9 +59,9 @@ UNREAD = ("Nothing is read for this job yet: no reader has delivered its chats. 
           "by.")
 NOTHING = "Nothing waits for you."
 REFUSED = "The browser did not let this page copy. The text is selected: copy it yourself."
-UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose \"Open "
-               "the page of today\" in the menu of JobOS's icon, if there is one, or run jobos "
-               "server page and use the address that it prints.")
+UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose "
+               "\"Open the page of today\" in the menu of JobOS's icon, if there is one, or run "
+               "jobos server page and use the address that it prints.")
 
 DRIVER = """
 (function () {

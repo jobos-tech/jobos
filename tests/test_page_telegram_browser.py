@@ -420,6 +420,8 @@ class OnlyReads(OfABot):
     STEPS = """
     await comes("the bot", "h2");
     seen.well = view();
+    seen.leads = Array.from(document.querySelectorAll("#view-telegram > p a")).filter(
+      function (one) { return one.textContent === "Settings"; })[0].getAttribute("href");
     await happens("fails");
     await sleep(61000);
     seen.fails = view();
@@ -448,6 +450,7 @@ class OnlyReads(OfABot):
         cls.now += 60
         cls.listener.fetches = ""
         cls.store.people.failed("acme", "Telegram cannot be reached: no network")
+        cls.store.job_settings.change("acme", {"person": "Maria Santos"}, "command")
 
     @classmethod
     def loses(cls):
@@ -464,6 +467,13 @@ class OnlyReads(OfABot):
         self.assertEqual(self.seen["well"]["says"][2], "The server fetches <it>.")
         self.assertEqual([says for says in self.seen["fails"]["says"]
                           if not says or "fetches" in says], [], "nor is there an empty line")
+
+    def test_a_bot_without_a_name_to_listen_for_says_where_to_set_it(self):
+        self.assertEqual(self.seen["well"]["says"][3:], [
+            "JobOS does not know your name yet, so nobody can be told that it was said. Set it "
+            "under Settings."])
+        self.assertEqual(self.seen["leads"], "#job=acme&view=settings")
+        self.assertNotIn("your name yet", " ".join(self.seen["fails"]["says"]), "one is set now")
 
     def test_a_bot_that_does_not_work_says_since_when_and_why(self):
         self.assertEqual(self.seen["fails"]["trouble"], [

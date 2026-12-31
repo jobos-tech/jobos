@@ -45,6 +45,9 @@ const NO_BOT = "This job has no bot in Telegram, and this sign-in only reads. On
 const NOBODY = "Nobody has said that it is them, so no bot was connected. Begin again with its " +
   "token.";
 const NO_ANSWER = "They have no role and got no answer. This list has the last seven days.";
+/* The same words as in the bot and in the command (`jobos.server.bot.live.NAMELESS`). */
+const NAMELESS = "JobOS does not know your name yet, so nobody can be told that it was said. " +
+  "Set it under ";
 const LEAVES = "The job has no bot then, and its token is deleted on the server's computer. What " +
   "the bot has sent stays in the chats.";
 
@@ -380,6 +383,10 @@ function has(section) {
   says.append(parts.link, parts.since);
   parts.works = section.appendChild(make("p"));
   parts.model = section.appendChild(make("p", "hint"));
+  const settings = make("a", "", "Settings");
+  settings.href = page.link("settings");
+  parts.nameless = section.appendChild(make("p", "hint", NAMELESS));
+  parts.nameless.append(settings, ".");
   const those = part(section, "People");
   parts.people = those.appendChild(make("ul", "people"));
   parts.invites = linked();
@@ -425,6 +432,7 @@ function stands(found) {
   put(parts.works, works(bot));
   parts.works.className = wrong ? "trouble" : "";
   put(parts.model, found.model);
+  parts.nameless.hidden = !found.nameless;
   leads(parts.invites, bot.link);
   parts.wrote.hidden = !found.wrote.length;
   listed(parts.people, found.people, found.roles);

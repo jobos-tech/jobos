@@ -183,6 +183,16 @@ class Status(Case):
         files.remove(people.token_file(self.dirs, "acme"))
         self.assertIn("its token is gone", self.printed("status", "acme"))
 
+    def test_that_there_is_no_name_to_listen_for(self):
+        says = ("JobOS does not know your name yet, so nobody can be told that it was said. Set it "
+                "with: jobos server job set acme --person \"YOUR NAME\"\n")
+        self.assertIn(f" jobos server run\n{says}On it:", self.printed("status", "acme"))
+        self.store.outbox.turn("acme", "name", False)
+        self.assertNotIn("your name", self.printed("status", "acme"))
+        self.store.outbox.turn("acme", "name", True)
+        self.store.job_settings.change("acme", {"others": ["Mia"]}, "command")
+        self.assertNotIn("your name", self.printed("status", "acme"))
+
     def test_for_a_program(self):
         found = json.loads(self.printed("status", "acme", "--json"))
         self.assertEqual((found["bot"], found["token"], found["server_runs"], found["people"]),

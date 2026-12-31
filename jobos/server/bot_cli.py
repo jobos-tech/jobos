@@ -23,6 +23,7 @@ import warnings
 from jobos import autostart, paths
 from jobos.server import clock, live, run, running, which_job
 from jobos.server.bot import connecting, menu, people
+from jobos.server.bot import live as live_bot
 from jobos.server.bot.bots import Bots
 from jobos.server.bot.connecting import Connecting
 from jobos.server.bot.feature import ROLES, TITLES, Person
@@ -187,6 +188,7 @@ def _status(args: argparse.Namespace) -> int:
         bot, by = store.people.bot(args.job), clock.of(store, args.job)
         listed = store.people.all(args.job)
         token = bool(people.token(dirs, args.job))
+        nameless = live_bot.nameless(store, args.job)
     finally:
         store.close()
     runs = running.runs(dirs)
@@ -202,6 +204,9 @@ def _status(args: argparse.Namespace) -> int:
         return 0
     print(f"@{bot.name} is the bot of {args.job} since {by.written(bot.connected_at, _MINUTE)}.")
     print(_works(bot, token, runs, by))
+    if nameless:
+        print(f"{live_bot.NAMELESS} Set it with: jobos server job set {args.job} --person "
+              "\"YOUR NAME\"")
     counts = [f"{number} {PEOPLE[role]}" for role in PEOPLE
               if (number := sum(person.role == role for person in listed))]
     print(f"On it: {', '.join(counts)}. Who they are: jobos server bot people {args.job}")
