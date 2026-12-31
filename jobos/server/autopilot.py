@@ -114,7 +114,7 @@ RESTS = {
     "no_tools": (HOUR, "your agent has none of JobOS's tools"),
     "other_job": (HOUR, "your agent looks into another job"),
     "old_gateway": (None, "Hermes's gateway has not loaded JobOS's present tools and is to be "
-                          "started anew (hermes gateway restart)"),
+                          "started anew ({restart})"),
     "no_sign_in": (HOUR, "your agent's model needs a sign-in"),
     "no_credit": (HOUR, "the plan or the credit of your agent's model is used up"),
     "busy": (HOUR / 6, "the service of your agent's model takes no more requests for the moment"),
@@ -124,8 +124,16 @@ would end like this one, and all that wait would come back to the person within 
 begins for these many seconds, or for None until somebody says that the agent is there again. An
 answer of the person or a task that they hand over ends that at once: they have put it right, or
 want to see. The turn that met it waits like the others and goes on in its chat. Where Hermes names
-the time at which a limit ends, that holds and not the seconds. Beside them stands the reason, as
-the log has it."""
+the time at which a limit ends, that holds and not the seconds. Beside them stands the reason, which
+`because` completes."""
+
+
+def because(why: str) -> str:
+    """The reason for which nothing begins, by its word in `RESTS`, as a part of a sentence."""
+    from jobos import hermes        # which imports the records, and these import this module
+
+    return RESTS[why][1].format(restart=hermes.by_hand("default", "gateway restart"))
+
 
 UNASKED = ("no_agent", "gone", "no_tools", "other_job", "old_gateway")
 """Those of them that are seen before Hermes is asked, so that nothing has begun in the chat."""
@@ -721,10 +729,9 @@ class Autopilot:
         if why is None:
             db.execute("DELETE FROM meta WHERE key = ?", (key,))
             return
-        seconds, reason = RESTS[why]
-        seconds = seconds if resets is None else resets
+        seconds = RESTS[why][0] if resets is None else resets
         if before is None or before["why"] != why:
-            self.say(job, now, "held", None, reason, db=db)
+            self.say(job, now, "held", None, because(why), db=db)
         elif seconds is None:
             return
         db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, json.dumps(
@@ -874,7 +881,7 @@ class Autopilot:
         self._spent(db, row)
         db.execute("UPDATE autopilot_turns SET used_cut = 1 WHERE task = ? AND used_in = ?",
                    (row["task"], row["id"]))
-        self.say(row["job"], now, "cut", row["task"], RESTS[fault][1], turn=row["id"], db=db)
+        self.say(row["job"], now, "cut", row["task"], because(fault), turn=row["id"], db=db)
         began = row["began"] if row["session"] and fault not in UNASKED else None
         db.execute("UPDATE autopilot_turns SET state = 'waits', began = NULL, "
                    "first_began = COALESCE(first_began, ?1), "
@@ -1174,7 +1181,7 @@ class Autopilot:
         kept, rests = self.settings(job), self.rests(job)
         rests = rests if self.resting(job, self.store.clock()) else None
         if rests:
-            rests["says"] = RESTS[rests["why"]][1]
+            rests["says"] = because(rests["why"])
         return {"on": kept["on"], "folder": kept["folder"], "offered": OFFERED, "rests": rests,
                 "needs": self._turns(job, f"{_NEEDS} ORDER BY u.id"),
                 "working": self._turns(job, "u.state != 'over' AND u.lost_at IS NULL "

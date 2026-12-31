@@ -4,6 +4,7 @@ like the others and goes on in its chat, and what the person said yes to counts 
 import json
 import unittest
 
+from jobos import hermes
 from jobos.hermes_plugin import outward
 from jobos.server import autopilot
 from jobos.server.autopilot import CUT_OFF, NO_YES, RESTS, YES_GONE
@@ -55,6 +56,16 @@ class Waiting(CutCase):
         self.assertEqual(began, 1_798_120_005.0)
         self.agent.end(again)
         self.assertEqual((self.turn(turn)["how"], self.state(task)), ("done", "closed"))
+
+    def test_the_reason_has_its_command_in_the_log_and_where_the_person_looks(self):
+        self.hand()
+        self.cut(self.begins(), "old_gateway")
+        reason = autopilot.because("old_gateway")
+        self.assertIn(f"({hermes.by_hand('default', 'gateway restart')})", reason)
+        self.assertEqual(self.autopilot.told("acme")["rests"]["says"], reason)
+        for line in self.autopilot.log("acme")[:2]:
+            with self.subTest(what=line["what"]):
+                self.assertIn(reason, line["says"])
 
     def test_it_is_cut_off_as_often_as_it_takes_and_counts_from_its_first_go(self):
         _, turn = self.hand()

@@ -105,7 +105,7 @@ def _held(store, job: str, by: Clock, now: float) -> tuple[dict, list[str]]:
         news["rests"] = rests["when"]
         again = "" if rests["until"] is None else \
             f" JobOS tries again {_at(rests['until'], by, now)}."
-        says.append(f"{autopilot.RESTS[rests['why']][1]}, so "
+        says.append(f"{autopilot.because(rests['why'])}, so "
                     f"{'one task waits' if waits == 1 else f'{waits} tasks wait'}.{again}")
     full, due = store.taking._full(job, now), len(store.taking._due(job))
     if full and due and list(full) != told.get("full"):

@@ -3,7 +3,7 @@ goes, when it goes, and what stands in it."""
 
 import unittest
 
-from jobos.server import telling, telling_work
+from jobos.server import autopilot, telling, telling_work
 from jobos.server.looks_api import _reported
 from jobos.server.refused import Refused
 from tests.autopilot_case import DONE, HOUR, INSTRUCTIONS, WORK
@@ -402,6 +402,12 @@ class HeldBack(ToldCase):
             "acme: the plan or the credit of your agent's model is used up, so 4 tasks wait. JobOS "
             "tries again at 14:46.")})
         self.assertIsNone(self.tell())
+
+    def test_the_command_of_a_reason_is_in_the_message(self):
+        self.waits()
+        self.rests("old_gateway")
+        self.assertEqual(self.text(),
+                         f"acme: {autopilot.because('old_gateway')}, so one task waits.")
 
     def test_it_is_told_again_only_after_a_turn_went_well(self):
         self.waits()
