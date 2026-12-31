@@ -275,13 +275,13 @@ class Proxy(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "cannot speak to the proxy"):
                 self.way(**named)
 
-    def test_the_certificate_is_checked(self):
-        strict = ssl.create_default_context()
-        strict.verify_flags |= ssl.VERIFY_X509_STRICT       # as Python 3.13 and later have it
-        with mock.patch.object(ssl, "create_default_context", return_value=strict):
-            checks = telegram.context()
-        self.assertEqual((checks.verify_mode, checks.check_hostname), (ssl.CERT_REQUIRED, True))
-        self.assertFalse(checks.verify_flags & ssl.VERIFY_X509_STRICT)
+    def test_the_certificate_is_checked_as_everywhere_in_jobos(self):
+        checks = ssl.create_default_context()
+        for named in ({}, {"https": "http://proxy.example:3128"}):
+            with (mock.patch("urllib.request.getproxies", return_value=named),
+                  mock.patch("urllib.request.proxy_bypass", return_value=False),
+                  mock.patch("jobos.network.context", return_value=checks)):
+                self.assertIs(Telegram(TOKEN)._connection()._context, checks)
 
 
 if __name__ == "__main__":

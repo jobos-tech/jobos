@@ -28,6 +28,8 @@ import time
 from typing import Any
 from urllib import parse, request
 
+from jobos import network
+
 ADDRESS = "https://api.telegram.org"
 
 WAIT = 50
@@ -68,15 +70,6 @@ class TelegramError(Exception):
 
         self.maybe = maybe
         """Whether the request may have done its work all the same."""
-
-
-def context() -> ssl.SSLContext:
-    """What the certificate of Telegram is checked with: Python's default, without the flag that
-    refuses the authorities of many companies since Python 3.13 (`ssl.VERIFY_X509_STRICT`)."""
-    made = ssl.create_default_context()
-    made.verify_flags &= ~ssl.VERIFY_X509_STRICT
-    made.set_alpn_protocols(["http/1.1"])
-    return made
 
 
 def _is_over(connection: socket.socket) -> bool:
@@ -233,14 +226,14 @@ class Telegram:
         named = request.getproxies()
         address = named.get("https") or named.get("all") or (named.get("socks") and "socks://")
         if not address or request.proxy_bypass(host):
-            return http.client.HTTPSConnection(host, port, context=context())
+            return http.client.HTTPSConnection(host, port, context=network.context())
         proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
         if proxy.scheme != "http" or not proxy.hostname:
             # Whoever set it can want that nobody outside learns the address of this network. So
             # there is no way around it.
             raise OSError(None, "Python cannot speak to the proxy that is set here")
         connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80,
-                                                 context=context())
+                                                 context=network.context())
         word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
         connection.set_tunnel(host, port, headers={} if word == ":" else {
             "Proxy-Authorization": f"Basic {base64.b64encode(word.encode()).decode()}"})
