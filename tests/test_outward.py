@@ -277,6 +277,17 @@ class Texts(AutopilotCase):
                 self.assertIsNone(outward.turn_of(text))
 
 
+BY_HERMES = (
+    "[IMPORTANT: Background process proc_1 completed normally (exit code 0).\nCommand: make]",
+    "[IMPORTANT: 2 background processes completed. Look at each of them.",
+    "[IMPORTANT: 2 background process results arrived while this session was busy.",
+    "[Background process proc_1 heartbeat #2: still running after 4 minutes",
+    "[IMPORTANT: Watch patterns disabled for process proc_1]",
+    "[IMPORTANT: Shell hook wake. The output of the hook follows.",
+    "[ASYNC DELEGATION COMPLETE: d_1]\nA background subagent has finished.")
+"""How a message begins that Hermes Agent 1.1.2 itself writes into a chat."""
+
+
 class Hooks(unittest.TestCase):
     """The hooks as Hermes calls them. What the server says is given by the test."""
 
@@ -309,6 +320,18 @@ class Hooks(unittest.TestCase):
         """What Hermes is told of a call: None for one that goes on."""
         with mock.patch.object(outward, "_holds", self.holds):
             return self.hooks["pre_tool_call"](**{"session_id": chat, **self.MAIL, **given})
+
+    def test_what_hermes_writes_there_by_itself_is_no_word_of_the_person(self):
+        """A program in the background has ended, and Hermes has the agent go on with that."""
+        for text in BY_HERMES:
+            with self.subTest(text=text):
+                self.begin()
+                self.begin(text=text)
+                self.assertEqual((self.call() or {}).get("action"), "block")
+        self.begin("s2", BY_HERMES[0])
+        self.assertIsNone(self.call("s2"), "a chat of the person's own")
+        self.begin(text='[IMPORTANT: The user has invoked the "week" skill, which says: ...')
+        self.assertIsNone(self.call(), "the person calls a skill by its name")
 
     def test_what_reaches_somebody_is_refused_without_a_yes(self):
         self.begin()
@@ -445,6 +468,8 @@ class Server(ToolCase):
         for word in ("stopped", "do nothing more", "end your answer now"):
             self.assertIn(word, outward.NOTHING_MORE.format(why=outward.STOPPED))
         self.assertIsNone(self.looks("s2"), "another chat")
+        self.context.hooks["pre_llm_call"](session_id="s1", user_message=BY_HERMES[0])
+        self.nothing_more(outward.STOPPED)
         self.context.hooks["pre_llm_call"](session_id="s1", user_message="Go on, please.")
         self.assertIsNone(self.looks(), "the person's own chat by now")
 

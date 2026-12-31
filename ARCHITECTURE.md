@@ -4515,7 +4515,8 @@ The same hook asks first of all whether the turn goes on (`Autopilot.why_over`),
 is over use no tool, whoever ended it. The turn lives in Hermes's gateway, where the end of the
 command does not reach it, and on Windows nothing interrupts it. A turn of which the server has lost
 sight goes on until the person is told that nobody knows what came of it. Where the server does not
-answer, all goes on as before.
+answer, all goes on as before. What Hermes itself writes into the chat, as at the end of a program
+that ran in the background, leaves it to its turn. Only a word of the person takes it out.
 
 A yes is said by the person and by no agent for them, and not in the person's own chats either,
 where the agent reads what colleagues wrote. So `jobos server autopilot` refuses each of its words

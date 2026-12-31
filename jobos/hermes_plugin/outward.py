@@ -35,6 +35,11 @@ BEGINS = ("JobOS hands you a task ", "JobOS brings you the person's answer ",
 
 _TURN = re.compile(r"`turn` (\d+)")
 
+_BY_HERMES = re.compile(r"\[(?:ASYNC DELEGATION|(?:IMPORTANT: )?(?:\d+ )?background process|"
+                        r"IMPORTANT: (?:Watch patterns|Shell hook wake))", re.IGNORECASE)
+"""How a message begins that Hermes Agent 1.1.2 itself writes into a chat, such as at the end of a
+program that ran in the background. The agent goes on with it, and no person has said a word."""
+
 KEPT = "_jobos_outward"
 """Where the chats stand in `sys`: Hermes loads a plugin again in a process that runs on, and the
 turn that is running then is still one."""
@@ -710,10 +715,10 @@ def register(ctx, settings) -> None:
     turns, helpers = kept["turns"], kept["helpers"]
 
     def begins(**given) -> None:
-        chat, turn = given.get("session_id"), turn_of(given.get("user_message"))
-        if turn:
+        chat, text = given.get("session_id"), given.get("user_message")
+        if turn := turn_of(text):
             turns[chat] = turn
-        else:
+        elif not _BY_HERMES.match(str(text)):
             turns.pop(chat, None)       # the person writes there, or another program of theirs
 
     def sent_off(**given) -> None:
