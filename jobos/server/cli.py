@@ -94,9 +94,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     which_job.may_be_left_out(frame)
     frame.add_argument("--at", metavar="WHEN",
                        help="the moment: 2026-03-14T10:17:30 in the job's time, or with an offset "
-                            "as in 2026-03-14T10:17+00:00, or seconds since 1970; with a fraction, "
-                            "as in 2026-03-14T10:17:30.204, the exact moment of a picture whose "
-                            "words were read (default: the start of the newest recording)")
+                            "as in 2026-03-14T10:17+00:00, or seconds since 1970; 10:17 alone is "
+                            "one of today; with a fraction, as in 2026-03-14T10:17:30.204, the "
+                            "exact moment of a picture whose words were read (default: the start "
+                            "of the newest recording)")
     frame.add_argument("--client", metavar="COMPUTER",
                        help="which computer, by its name or its identifier, when several "
                             "recorded at that moment")
@@ -380,7 +381,11 @@ def _frame(args: argparse.Namespace) -> int:
                 # whatever another of them recorded around the same time.
                 clients = [newest["client"]]
         else:
-            at = by.moment(args.at)
+            now = time.time()
+            typed = clock.on_day(args.at, by.date(now))     # a time without its day is of today
+            at = by.moment(typed)
+            if at > now and typed != args.at:
+                raise clock.to_come(by.date(now), {"--at": args.at})
         try:
             picture = timeline.frame(store, Archive(dirs.data), args.job, at, clients, args.width,
                                      str(run.command_settings(dirs).get("ffmpeg")
@@ -639,10 +644,16 @@ def _asked_stretch(args: argparse.Namespace, now: int, by: clock.Clock, *, cut: 
     if args.day is not None:
         first, last = by.day(_asked_day(args.day, now, by, sure))
         return first, min(last, now)        # of today, what was recorded so far
-    first = max(0, _second(args.begin, by, sure))
+    # A time without its day is one of today, and at the end one of the day of the beginning.
+    today = by.date(now)
+    begin = clock.on_day(args.begin, today)
+    first = max(0, _second(begin, by, sure))
+    if first >= now and begin != args.begin:
+        raise clock.to_come(today, {"--from": args.begin, "--to": args.end})
     if first >= now:
         raise ValueError(f"a stretch begins in the past, and {args.begin} is not")
-    last = now if args.end is None else _second(args.end, by, sure)
+    last = (now if args.end is None else
+            _second(clock.on_day(args.end, by.date(first)), by, sure))
     if cut:
         last = min(last, now)
     elif last > now:

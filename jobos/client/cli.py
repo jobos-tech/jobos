@@ -56,7 +56,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     stretch.add_argument("--last", metavar="DURATION",
                          help="the stretch from this long ago to now, such as 15m, 90s or 2h")
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
-                         help="the stretch from this moment on, such as 2026-03-14T10:17:30")
+                         help="the stretch from this moment on, such as 2026-03-14T10:17:30, or "
+                              "10:17 for one of today")
     stretch.add_argument("--day", help="a day such as 2026-03-14; of today, what was recorded "
                                        "so far")
     delete.add_argument("--to", dest="end", metavar="MOMENT",
@@ -379,9 +380,10 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
     """The stretch that the words of `jobos client delete` ask for, in seconds since 1970: its
     first moment, and the moment at which it ends, None for now. Raises `ValueError` for words
     that name none, or one that reaches past now."""
+    from jobos.server import clock
     from jobos.server.cli import _moment
 
-    begin = args.begin
+    begin, today = args.begin, date.fromtimestamp(now)
     if args.last is not None:
         return max(0, now - _duration(args.last)), None
     if args.day is not None:
@@ -389,7 +391,6 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
             day = date.fromisoformat(args.day)
         except ValueError:
             raise ValueError(f"not a day: {args.day} (try 2026-03-14)") from None
-        today = date.fromtimestamp(now)
         if day > today:
             raise ValueError(f"{day} is still to come")
         if day < today:
@@ -397,12 +398,15 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
                            for one in (day, day + timedelta(days=1)))
             return first, last
         begin = f"{day}T00:00:00"       # and what was recorded on it so far
-    first = max(0, _moment(begin))
+    # A time without its day is one of today, and at the end one of the day of the beginning.
+    first = max(0, _moment(clock.on_day(begin, today)))
+    if first >= now and clock.on_day(begin, today) != begin:
+        raise clock.to_come(today, {"--from": begin, "--to": args.end})
     if first >= now:
         raise ValueError(f"the stretch has to begin in the past, not at {begin}")
     if args.end is None:
         return first, None
-    last = _moment(args.end)
+    last = _moment(clock.on_day(args.end, date.fromtimestamp(first)))
     if last > now:
         raise ValueError(f"{args.end} is still to come. Without --to the stretch reaches to now")
     if last <= first:

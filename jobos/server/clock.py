@@ -47,6 +47,25 @@ _1970 = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}")
 
 
+_ALONE = re.compile("([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.,][0-9]+)?)?")
+
+
+def on_day(text: str, day: date) -> str:
+    """What somebody typed for a moment, with `day` in front of a time that stands alone, such as
+    14:00 or 9:30:15."""
+    return f"{day}T{'0' if text[1] == ':' else ''}{text}" if _ALONE.fullmatch(text) else text
+
+
+def to_come(today: date, given: dict[str, str | None]) -> ValueError:
+    """The refusal of a time that was typed without its day and is still to come today. `given` has
+    the options of the command that take a moment, the one of that time first, each with what was
+    typed: the sentence has them as they are typed for yesterday."""
+    line = [f"{option} {on_day(text, today - timedelta(days=1))}"
+            for option, text in given.items() if text is not None]
+    return ValueError(f"{[*given.values()][0]} is still to come today. For yesterday type "
+                      f"{' '.join(line)}")
+
+
 def named(name: str) -> str:
     """`name` if it has the form of a time zone's name. Raises `ValueError` with a sentence else.
 
