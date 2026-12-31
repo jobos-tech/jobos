@@ -72,11 +72,11 @@ ends with every open program.
 **When a screen comes, goes or gets another resolution,** the recorder begins a new file, and some
 seconds are missing before it. It goes on by itself, and nothing has to be pressed. In trials these
 were about seven seconds at the most on Windows 11 and about four on macOS 27.2. On Ubuntu 26.04 one
-to three seconds of the picture and up to one of the sound were missing, and on 24.04 some seconds.
-On GNOME with Wayland it goes on with the screens that you have allowed ([Several
-screens](#several-screens)). Where Windows gives no picture of all screens together, the recorder
-records the main one alone and tries all of them again after ten minutes. `jobos client status` says
-so meanwhile.
+to three seconds of the picture and up to one of the sound were missing. On 24.04 it was mostly two
+seconds of the picture, six at the most, and about one of the sound. On GNOME with Wayland it goes
+on with the screens that you have allowed ([Several screens](#several-screens)). Where Windows gives
+no picture of all screens together, the recorder records the main one alone and tries all of them
+again after ten minutes. `jobos client status` says so meanwhile.
 
 **While other programs take every processor,** as a long build can for minutes, no sound is missing,
 and on a Mac, on Debian with Xfce and on Ubuntu no picture either. On Windows 11 the picture stands
@@ -909,51 +909,21 @@ A deletion does not reach everything. These can stay:
   Windows, end the server and delete `server.log`, and `server.log.1` where there is one, in the
   `state` directory. On Linux those lines are in the system's journal.
 
-Both commands were tried on Debian 13 with GNOME 48 on Wayland, beside a recorder that recorded the
-real screen and sound, and with the server on the same computer. A computer took back its last six
-minutes, the recording that was being written included. It did not record for eleven seconds, and
-the desktop did not ask for the screen again. The owner deleted the last four minutes, and three
-minutes inside one recording, which took the whole recording. Where the command was killed while
-recording was paused for it, and where its terminal was closed, the recorder finished the deletion
-in a little over a minute. A deletion that was asked for while the server was ended was carried out
-once it ran again.
+**What was tried.** On Windows 11, macOS 27, Ubuntu 26.04 and Debian 13 with Xfce, beside a recorder
+that recorded the real screen and sound and with the server on the same computer: the last five
+minutes were deleted from [the icon's menu](icon.md#the-menu), and then the time in which one
+application had been in front. Every recording that held a moment of that time was gone from the
+disk, the timeline and the search, and no other one was. The computer recorded again within about
+half a minute. On Windows the owner also deleted a stretch of the day before, with the words of its
+screens and of a meeting.
 
-Other cases were tried there with something in the place of the real thing. With noise for a
-meeting, and programs for the recognizer and the agent, the meeting lost its transcript and its
-record, the agent could not write the record again, and another meeting, of which enough was left,
-got a new transcript. A longer copy that had been made of a recording, so that the computer
-delivered it a second time, was turned away. A file that was marked so that the system refused to
-delete it stood in for one that another program has open: the command said that something was left,
-and it went once the mark was gone.
+On Debian 13 with GNOME 48 the recorder finished a deletion whose command was killed, in a little
+over a minute, and one that was asked for while the server was ended was carried out once it ran
+again. Whoever ended the share of the screen at the desktop's sign some seconds before the command,
+there or on a Mac, found recording still off after it.
 
-Later changes of `jobos client delete` were tried there afterward, with a real recorder and a real
-share of the screen. In nineteen tries the share was ended at the desktop's sign and the command
-given up to five seconds later, and the stop was kept each time. A screen that was locked just
-before a deletion was not taken for a stop. The volume that was away was a file system in a file.
-Deletions were given while it was away, with a recorder that waited for it and with an empty
-directory in its place, and with a server that deletes at a computer's word, one that does not and
-one that was ended. What the volume held of the deleted time was gone within two minutes after the
-command, and none of it was ever at the server.
-
-The changes since then have not been tried on a desktop. On Debian 13 a made-up recording was sent
-to a real server in five small pieces, and the command was given after the second. Where the server
-refused the deletion, or had not carried it out yet, no further piece was sent. Where it had deleted
-the time by then, it turned the third away, and nothing of the recording was left there. For a
-program that the system does not end, only a stand-in was tried.
-
-On macOS 27.2, in a virtual machine and with the server on the same computer, `jobos client delete
---last 1m` was given seventeen times while the computer recorded. Each time it deleted the
-recording that was being written, and once an earlier one that was at the server. Nine times a
-click on Stop Sharing had reached the recorder, from five seconds before the command to nearly five
-seconds after it, and recording stayed paused. The other eight times it went on by itself. After
-the changes since then it was given six times more, with the same result: three clicks, from four
-seconds before the command to one second after it, were kept, and the other three times recording
-went on by itself. The other forms of the command have not been tried there.
-
-The words of the screens in a deleted stretch, recordings of an earlier day and a server with
-several computers have not been tried. On Windows 11 only the last five minutes have been deleted,
-from [the icon's menu](icon.md), and never while another program had a recording open. With Xfce, on
-Debian 13, both commands were tried before their last changes and not since.
+**Not tried:** a server with several computers, a recording that another program on Windows has
+open, and an encoder that the system does not end.
 
 ## What Telegram gets
 
