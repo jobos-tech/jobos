@@ -5519,8 +5519,9 @@ JobOS. The setup does the same after one question, in a thread, while it goes on
 is what the line for a person names (`engines.line_for`), with every package that uv holds beside
 JobOS already. Where uv did not install this JobOS, where its receipt or the source of JobOS cannot
 be read, and where JobOS runs on another Python than 3.13, the reason is said and the line is
-printed (`engines.hindrance`). Everywhere else JobOS names the command and not the line
-(`engines.told`).
+printed (`engines.hindrance`). Where uv has lost its receipt that line has `--force`, without which
+uv would remove JobOS and install nothing ([Install and upgrade](#install-and-upgrade)). Everywhere
+else JobOS names the command and not the line (`engines.told`).
 
 There are two steps, because uv links the packages into the environment one after the other and
 writes its receipt last. An install that is cut off in between leaves some of them there. They can

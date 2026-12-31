@@ -31,6 +31,9 @@ UV = f"uv tool install --python {engines.PYTHON} "
 TODAY = f"{UV}--with faster-whisper {SOURCE}"
 """The line for a JobOS that has nothing beside it."""
 
+FORCED = TODAY.replace(" --with ", " --force --with ", 1)
+"""And for a JobOS that lies where uv keeps it and has no receipt. uv would remove it otherwise."""
+
 LEFT_OUT = ("uv installs what that line names and nothing else: a package that was installed "
             "beside JobOS before needs a `--with` of its own in it.")
 """What follows the line where nobody can tell what is beside JobOS."""
@@ -98,8 +101,12 @@ class Line(unittest.TestCase):
 
 
 class WhatIsBesideJobOS(Line):
-    def test_without_a_receipt_the_line_is_as_it_was_and_says_what_it_leaves_out(self):
+    def test_without_a_receipt_the_line_says_what_it_leaves_out(self):
+        """It is forced only for a JobOS that lies where uv keeps it. Another one was not installed
+        with uv, and a `jobos` that uv finds then belongs to something else."""
         self.keep(None)
+        self.assertPrints(FORCED, LEFT_OUT)
+        self.install(self.tmp / "elsewhere")
         self.assertPrints(TODAY, LEFT_OUT)
 
     def test_with_nothing_or_the_recognizer_alone_the_line_is_as_it_was(self):
@@ -142,13 +149,13 @@ class WhatIsBesideJobOS(Line):
 
     def test_a_directory_in_the_place_of_the_receipt_is_as_none(self):
         (self.tool / "uv-receipt.toml").mkdir()
-        self.assertPrints(TODAY, LEFT_OUT)
+        self.assertPrints(FORCED, LEFT_OUT)
 
     def test_the_sentence_stands_between_the_line_and_what_is_to_be_done_before_it(self):
         self.keep(None)
         before = "Before you run that line, do something."
         with mock.patch.object(engines, "before_install", lambda: before):
-            self.assertPrints(TODAY, LEFT_OUT, before)
+            self.assertPrints(FORCED, LEFT_OUT, before)
             self.keep(receipt(JOBOS))
             self.assertBrings(TODAY)
 
@@ -157,7 +164,7 @@ class WhatIsBesideJobOS(Line):
         for held, said in ((receipt(JOBOS, '{ name = "jobos-pass-minutes" }'),
                             "No speech recognition is installed. `jobos words install` brings "
                             "it.\n"),
-                           (None, f"Install it with: {TODAY} {LEFT_OUT}\n")):
+                           (None, f"Install it with: {FORCED} {LEFT_OUT}\n")):
             self.keep(held)
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tool / "home")}), \

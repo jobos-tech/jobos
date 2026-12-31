@@ -469,6 +469,25 @@ class Stands(Case):
                 self.assertIn(printed, err)
                 self.assertEqual(self.asked(), [])
 
+    def test_the_line_is_forced_where_uv_has_lost_its_receipt_of_this_jobos(self):
+        """uv takes the command of such a JobOS for another program's. Without `--force` it says so
+        and removes the environment, and with that JobOS."""
+        (self.tool / "uv-receipt.toml").unlink()
+        both = "--with rapidocr==3.10.1 --with onnxruntime --with faster-whisper"
+        for tools, why, forced in (
+                (self.tool.parent, "uv has lost its receipt of this JobOS, and installs JobOS anew "
+                                   "for the packages.", "--force "),
+                (self.tmp, "This JobOS was not installed with uv, whose receipt is not in "
+                           f"{self.tool}.", "")):
+            line = f"uv tool install --python 3.13 {forced}{both} {SOURCE}"
+            with self.subTest(tools=tools), mock.patch.dict(os.environ,
+                                                            {"UV_TOOL_DIR": str(tools)}):
+                for words, printed in (((), 1), (("install",), 2)):
+                    done = self.run_command(*words)
+                    self.assertEqual((done[0], self.asked()), (1, []))
+                    self.assertIn(why, done[printed])
+                    self.assertIn(line, done[printed])
+
     def test_what_jobos_was_installed_from_has_to_be_known(self):
         with installed({"url": "ftp://example.com/jobos.tar.gz", "archive_info": {}}):
             code, out, err = self.run_command("install")

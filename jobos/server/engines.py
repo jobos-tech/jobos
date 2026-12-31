@@ -432,9 +432,18 @@ def uv_words(*packages: str, anew: str | None = None) -> list[str]:
 
 
 def _install(named: dict[str, list[str]], anew: str | None = None) -> list[str]:
-    """The words with which uv installs this JobOS with the packages `named` beside it."""
-    return ["tool", "install", "--python", PYTHON, *(["--reinstall-package", anew] if anew else []),
+    """The words with which uv installs this JobOS with the packages `named` beside it. Where uv
+    has lost its receipt it has to be forced. It takes the command `jobos` for another program's
+    then, and would remove JobOS and install nothing."""
+    return ["tool", "install", "--python", PYTHON, *(["--force"] if _lost() else []),
+            *(["--reinstall-package", anew] if anew else []),
             *(word for words in named.values() for word in words), _source()]
+
+
+def _lost() -> bool:
+    """Whether uv keeps this JobOS and has lost its receipt of it."""
+    environment = Path(sys.prefix)
+    return not (environment / "uv-receipt.toml").is_file() and about.in_uvs_place(environment)
 
 
 def hindrance() -> str | None:
@@ -448,6 +457,8 @@ def hindrance() -> str | None:
     if _importable("pip"):
         return ("This JobOS was not installed with uv: the Python that runs it has pip, which adds "
                 "a package to what is there.")
+    if _lost():
+        return "uv has lost its receipt of this JobOS, and installs JobOS anew for the packages."
     if not (Path(sys.prefix) / "uv-receipt.toml").is_file():
         return f"This JobOS was not installed with uv, whose receipt is not in {sys.prefix}."
     if _beside() is None:
