@@ -252,7 +252,7 @@ tried with a locked screen, over SSH, by an agent's tool that ends a command aft
 macOS's questions refused and left without an answer, and without Apple's command line tools. A
 deletion that waited for the server was carried out after an update that had ended and started both.
 Beside another JobOS of the same account it was tried on Debian 13 with Xfce, and nowhere else. An
-update beside a Hermes agent on Windows or macOS has not been tried.
+update beside a Hermes agent has not been tried on macOS.
 
 ## Which JobOS is installed, and which one runs
 

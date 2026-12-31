@@ -737,8 +737,9 @@ and the command refuses one that Hermes does not list. With `here` the computer 
 chats [tells you with a notification](icon.md#when-a-reply-is-ready) that a reply is ready.
 
 `jobos hermes install acme --replies off` ends it, and an install without `--replies` leaves it as
-it was. A gateway that runs goes by such a change within half a minute. When you switch the replies
-off, the jobs that have not begun are removed, and a look that has begun ends as it would.
+it was. A gateway that runs goes by such a change within half a minute. After an update of JobOS
+start it anew before that, because it goes on with the older plugin until then. When you switch the
+replies off, the jobs that have not begun are removed, and a look that has begun ends as it would.
 
 **Nothing goes to a colleague.** You send the reply yourself. What goes where:
 

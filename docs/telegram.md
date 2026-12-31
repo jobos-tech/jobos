@@ -271,10 +271,10 @@ attached, and when the recorder runs and writes no picture or no sound. You are 
 a locked screen, a computer that sleeps or is switched off, or a recorder that you stopped.
 
 That is the rule of [JobOS's icon](icon.md#when-nothing-is-recorded), as far as a server can know
-it, with two differences. The server does not know whether somebody is at the computer, so it tells
-you also when nobody is. And a recorder that ends by itself says nothing more to the server, which
-looks like a computer that sleeps. JobOS can tell the two apart only where the server is on that
-computer. There you are told, and on any other computer its icon tells whoever is at it.
+it, with two differences. The bot does not ask whether somebody is at the computer, so it tells you
+also when nobody is. And a recorder that ends by itself says nothing more to the server, which looks
+like a computer that sleeps. JobOS can tell the two apart only where the server is on that computer.
+There you are told, and on any other computer its icon tells whoever is at it.
 
 ## In a call
 
