@@ -5,6 +5,9 @@ other note of the job. What the page makes of them is in `tests/test_page_record
 import json
 import unittest
 
+from tests.test_fast_records_note import Recorded
+from tests.test_fast_records_words import TOKEN
+from tests.test_fast_words_transcript import turn
 from tests.test_server_notes_api import (DAY, LATER_INPUT, NOTES, T0, AddressCase, brief, day,
                                          document, fact)
 
@@ -139,6 +142,27 @@ class Record(AddressCase):
             self.assertEqual((status, "record" in answer), (401, False), json.dumps(answer))
         self.assertEqual(self.ask("GET", f"{RECORD}?day={DAY}")[1]["record"]["day"], DAY,
                          "the owner does")
+
+
+class WhileAMeetingMayGoOn(Recorded):
+    """A record that comes by itself is written from the words so far, minutes before its meeting
+    counts as over."""
+
+    def older(self):
+        status, answer = self.ask("GET", f"{RECORD}?meeting={self.meeting()['id']}", TOKEN)
+        self.assertEqual(status, 200, answer)
+        return answer["record"]["older"]
+
+    def test_it_is_older_once_more_was_said_and_not_because_the_meeting_may_go_on(self):
+        self.goes_on()
+        self.record(self.wording())
+        self.assertFalse(self.older(), "it has every word that is there")
+        self.say(2, turn(1, 2, "Yes."))
+        self.assertTrue(self.older())
+        self.record(self.wording(), 200)
+        self.assertFalse(self.older())
+        self.goes_on(0)
+        self.assertFalse(self.older(), "the end of a meeting adds no word")
 
 
 if __name__ == "__main__":
