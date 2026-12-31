@@ -81,8 +81,8 @@ there. What is recorded now shows within about ten minutes.
 
 ## What you can do with it
 
-- [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or save
-  a stretch as a video file.
+- [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, save a
+  stretch as a video, or read your agent's record.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
   find a word in all meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
@@ -91,8 +91,8 @@ there. What is recorded now shows within about ten minutes.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who.
 - [Keep what was decided and promised](docs/memory.md), with the words each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
-  can also write a record of each meeting and each day, or one that you use already. For Claude
-  Code, the Claude application, Codex, Cursor, VS Code and Gemini CLI one command does it.
+  can write records of meetings and days, or one that you use already. For Claude Code, the Claude
+  application, Codex, Cursor, VS Code and Gemini CLI one command does it.
 - [See who awaits your answer](docs/tasks.md) in the chats of Microsoft Teams on the web, and what
   you promised in meetings.
 - [Set what holds for a job](docs/job.md): its time zone, your names there, and the passwords and
