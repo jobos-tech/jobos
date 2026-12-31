@@ -14,7 +14,7 @@
 import { byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence,
          sure, troubled, typedIn, worded } from "./common.js";
 import { dayOf, nearDay, whose } from "./clock.js";
-import { said, turnOf } from "./turns.js";
+import { BESIDE, refusing, said, turnOf } from "./turns.js";
 
 /* The lists of the view in their order, each by the word that the server has for it, with what
    stands there while it is empty. One without such words is not there then. */
@@ -44,8 +44,6 @@ const PAUSE = 500;
 
 const GOES_ON = "Your agent goes on with it in the same chat.";
 const NEWS = "Something new has come. It is shown when you leave the field.";
-const BESIDE = "Your agent would not read what you typed with a yes. Choose Answer to send it, " +
-  "or empty the field.";
 const OLDER = "Older lines are kept for ninety days. This command lists them:";
 
 /* What the entry module gives this view (`init`). */
@@ -482,9 +480,7 @@ function answerOf(entry) {
         entry.denied.textContent = BESIDE;
         return null;
       }, entry.denied, function () { return waits(entry); }),
-      pressed("No", function () {
-        return says(field.value.trim() ? "No. " + field.value : "no");
-      })])));
+      pressed("No", function () { return says(refusing(field.value)); })])));
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     says(field.value);

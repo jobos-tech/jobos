@@ -5,6 +5,16 @@
 import { make, passage, worded } from "./common.js";
 import { dayOf, minute, nearDay } from "./clock.js";
 
+/* What the person reads who presses a yes to a step while words stand beside it: a yes is that word
+   alone, so the agent would take the step without them. */
+export const BESIDE = "Your agent would not read what you typed with a yes. Choose Answer to " +
+  "send it, or empty the field.";
+
+/* What a no sends. The words that the person typed beside it go along. */
+export function refusing(typed) {
+  return typed.trim() ? "No. " + typed : "no";
+}
+
 /* A sentence of the server with the time of `moment` in its place. A time of another day than
    today has that day before it. */
 export function said(says, moment) {

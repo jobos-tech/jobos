@@ -251,6 +251,45 @@ class OnThePage(Piloted):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WordsBesideAButton(Piloted):
+    """The person has typed into the field for the answer, and presses a button beside it."""
+
+    STEPS = SEES + """
+    await open(<task>);
+    const answer = item(<task>).querySelector("#answer-<task>");
+    type(answer, "To Eve <i>alone</i>.");
+    await press(button(<task>, "Yes, to this step"));
+    await press(button(<task>, "Yes, to this step"));
+    seen.yes = [turns(<task>).trouble, sent.splice(0), answer.value];
+    await press(button(<task>, "No"));
+    seen.no = [sent.splice(0), turns(<task>).words, turns(<task>).trouble];
+    await change();
+    await again();
+    await press(button(<task>, "No"));
+    seen.bare = sent.splice(0);
+    """
+
+    @classmethod
+    def filed(cls):
+        super().filed()
+        cls.store.autopilot.hand_over("acme", cls.task, None, "command")
+        cls.agent.begin()
+        cls.ends(STEP)
+        cls.changes = iter((lambda: (cls.agent.begin(), cls.ends(STEP)),))
+
+    def test_a_yes_is_not_sent_while_words_stand_there_that_the_agent_would_not_read(self):
+        self.assertEqual(self.seen["yes"], [
+            ["Your agent would not read what you typed with a yes. Choose Answer to send it, or "
+             "empty the field."], [], "To Eve <i>alone</i>."])
+
+    def test_a_no_takes_them_along(self):
+        self.assertEqual(self.seen["no"], [
+            [["autopilot/answer", {"turn": 1, "words": "No. To Eve <i>alone</i>."}]],
+            ["No. To Eve <i>alone</i>."], []])
+        self.assertEqual(self.seen["bare"], [["autopilot/answer", {"turn": 2, "words": "no"}]])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Stopped(Piloted):
     """The person stops the agent, and has the switch turned off by a command."""
 

@@ -9,7 +9,7 @@
 import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, passage, pressed, put,
          quoted, sentence, sure, teller, troubled, typedIn, worded } from "./common.js";
 import { ago, dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
-import { turnOf } from "./turns.js";
+import { BESIDE, refusing, turnOf } from "./turns.js";
 
 /* How many events of the job's readers are listed, the newest. */
 const EVENTS = 10;
@@ -1863,8 +1863,14 @@ function turnsOf(view, number) {
   }
 
   part.step = joined(make("p", "controls"), [
-    surely(part, "Yes, to this step", function () { return says("yes"); }),
-    pressed("No", function () { return says("no"); })]);
+    surely(part, "Yes, to this step", function () {
+      if (!answer.value.trim()) {
+        return says("yes");
+      }
+      part.denied.textContent = BESIDE;
+      return null;
+    }),
+    pressed("No", function () { return says(refusing(answer.value)); })]);
   part.answer = make("form", "field");
   part.answer.append(asks, answer, make("p", "hint",
     "Your agent goes on with it in the same chat."),
