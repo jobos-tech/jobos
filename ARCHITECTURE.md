@@ -1009,10 +1009,13 @@ for it. Going on needs care in three places where an end did not:
   left out and that nobody saw. So after two seconds without a look the program that reads the
   screen is started anew (`front.Judge.missed`).
 
-A writer that goes on for days reads the devices that were the default ones when it was started. So
-the module for Linux compares them with the present ones every thirty seconds and at the end of each
-period, by their names and by the numbers that the sound server gives them: a headset that was
-unplugged and is there again has its old name and another number. Where one has changed, the
+A writer that goes on for days is to hear the default devices of now, and not those of the moment in
+which it was started. The sound server tells the module for Linux at once that one has come or gone
+(`pactl subscribe`), and the streams of the running ffmpeg are moved to the present ones. Every
+thirty seconds and at the end of each period the module compares them as well, by their names and by
+the numbers that the server gives them: a headset that was unplugged and is there again has its old
+name and another number. Where a stream cannot be moved, where a side has none because there was no
+device for it when ffmpeg was started, and where the only device of a side is gone, the
 recorder starts the next ffmpeg before it ends the one before. On macOS and Windows the program that
 feeds the writer follows the devices itself.
 
