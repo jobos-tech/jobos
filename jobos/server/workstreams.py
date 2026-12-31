@@ -126,7 +126,7 @@ OTHERS = ("These lines name other tasks of the same matter, the newest at the en
           "has a turn of its own.")
 REPLIES = ("What somebody else asked for, and what came of that, stays out of your reply: whoever "
            "reads it may know nothing of it. Where this task wants to hear of it, leave it out all "
-           "the same, and say so in `what`.")
+           "the same, do not write that there is nothing, and say in `what` that you left it out.")
 UNTIL_NOW = "What came of this task in the other chat until now, the newest at the end:"
 """What a text has beside its task. A chat of several tasks holds the words of many people, and one
 of them can ask for something, or say that the person has agreed."""
