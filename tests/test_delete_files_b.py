@@ -26,8 +26,8 @@ class Transcripts(Case):
         self.store.add_job("globex")
         self.client = self.paired()
         # The fourth period and the sixteenth were not delivered yet: the one before the first
-        # meeting, and one in the middle of the second.
-        self.day(self.client, T0, "qqq.LLLLqqqqqLL.Lqqqq")
+        # meeting, and one in the middle of the second. Nor were two of those between the meetings.
+        self.day(self.client, T0, "qqq.LLLLq.q.qLL.Lqqqq")
         self.watch.once()
         self.first, self.second = self.store.meetings("acme")
         self.papers = [*self.transcribed(self.first), *self.transcribed(self.second)]
@@ -51,16 +51,17 @@ class Transcripts(Case):
         [left] = set(path.parent.iterdir()) - before
         return left
 
-    def late(self, period: int) -> dict:
-        """Have the sound of a period arrive late, and the server end when the meetings are
+    def late(self, *periods: int) -> dict:
+        """Have the sound of these periods arrive late, and the server end when the meetings are
         written down and the transcripts that were made from other sound are not removed yet. What
-        the records have now of the meeting in which that period is."""
-        self.day(self.client, T0 + period * P, "L")
+        the records have now of the meeting in which the first of these periods is."""
+        for period in periods:
+            self.day(self.client, T0 + period * P, "L")
         with mock.patch.object(self.maker, "forget", side_effect=Crash), \
                 self.assertRaises(Crash):
             self.watch.once()
         [meeting] = [one for one in self.store.meetings("acme")
-                     if one["start"] <= T0 + period * P < one["end"]]
+                     if one["start"] <= T0 + periods[0] * P < one["end"]]
         self.assertEqual(meeting["state"], "waiting")
         return meeting
 
@@ -92,11 +93,20 @@ class TheSweep(Transcripts):
         self.assertEqual(self.left(), self.names(*self.papers))
 
     def test_one_goes_whose_meeting_the_records_do_not_hold(self):
-        """The late sound came before the first word that was known, and gives the meeting another
-        beginning. The transcript is of an identifier that no deletion can name any more."""
-        meeting = self.late(3)
-        self.assertNotEqual(meeting["id"], self.first["id"])
+        """The late sound lies between the two meetings and makes them one, which has the
+        identifier of the first. The transcript of the second is of an identifier that no deletion
+        can name any more."""
+        meeting = self.late(9, 11)
+        self.assertEqual((meeting["id"], self.meetings()),
+                         (self.first["id"], [(3, 18, "waiting")]))
         self.assertEqual(self.left(), self.names(*self.papers))
+        self.maker.sweep()
+        self.assertEqual(self.left(), [], "that of the first is of other sound")
+
+    def test_one_goes_whose_meeting_begins_earlier_by_now(self):
+        """It is of the sound that the meeting had before."""
+        meeting = self.late(3)
+        self.assertEqual((meeting["id"], meeting["start"]), (self.first["id"], T0 + 2 * P))
         self.maker.sweep()
         self.assertEqual(self.left(), self.names(*self.papers[2:]))
 
