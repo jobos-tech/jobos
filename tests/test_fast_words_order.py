@@ -140,6 +140,12 @@ class WhichIsNext(Order):
         self.heard_but(newest, 2)
         self.assertEqual(self.following(), newest + 2, "each lacks one")
 
+    def test_one_that_is_tried_once_more_goes_before_the_last_one_that_a_meeting_lacks(self):
+        older, newest = self.was(T0 - 10 * DAY), self.was(T0 - DAY)
+        self.heard_but(older, 3)
+        self.store.heard.failed(self.recordings(newest)[2], "It could not be read.")
+        self.assertEqual(self.following(), newest + 2)
+
     def test_one_that_could_not_be_heard_at_all_is_not_waited_for(self):
         older, _ = self.was(T0 - 10 * DAY), self.was(T0 - DAY)
         self.heard_but(older, 1, 3)
