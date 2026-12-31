@@ -162,13 +162,15 @@ export function leave(over) {
   }
 }
 
-/* The computers of the job have come, and with them their names. */
+/* The computers of the job have come, and with them their names. A question that waits for the
+   reading is looked for again with every such answer. */
 function heard(found) {
   people = found.clients.filter(function (one) {
     return one.job === page.job().slug;
   });
   spelled();
   parts.lists.forEach(told);
+  return isQuestion() && inVain() && unread() ? again(parts.lists[0]) : null;
 }
 
 /* The key that leads to this view gives its field the keyboard's place, with what stands there
@@ -592,13 +594,16 @@ async function look(list, which) {
   list.far = answer.missing || list.far;
   list.noted = answer.reading ? answer.reading.computers : [];
   added(list, answer.places);
-  await (!older && list.kind.measure ? measured(list, turn) : leads());
+  if (!older && list.kind.measure) {
+    await measured(list, turn);
+  }
+  await leads();
 }
 
 /* What a list was asked for when the view was left. */
 function resumed(list) {
-  return list.waits === "far" ? measured(list, list.turn) : list.waits ? look(list, list.waits)
-    : null;
+  return list.waits === "far" ? measured(list, list.turn).then(leads)
+    : list.waits ? look(list, list.waits) : null;
 }
 
 /* Ask how far the server has read the screens. Without a beginning it would answer for the last
@@ -615,7 +620,6 @@ async function measured(list, turn) {
     list.waits = null;
     list.far = far;
     told(list);
-    await leads();
   }
 }
 
@@ -636,7 +640,7 @@ function sought() {
 /* Whether they read like a question. Chinese and Japanese put no blanks between words, so there
    the mark at the end alone tells. */
 function isQuestion() {
-  return question.length > 2 || /[?？؟]$/.test(sought());
+  return Boolean(question) && (question.length > 2 || /[?？؟]$/.test(sought()));
 }
 
 /* Whether both lists have their answers, and no place but those that show this page. The words
@@ -648,12 +652,31 @@ function inVain() {
   });
 }
 
+/* Whether a recording of the screens waits of which no picture is read, as far as the server said.
+   Where something keeps it from reading, it says that as well, and nothing is waited for. */
+function unread() {
+  const far = parts.lists[0].far;
+  return Boolean(far.reading) && !far.reading.sentence && far.computers.some(function (one) {
+    return one.waiting;
+  });
+}
+
+/* Look whether the recordings that waited are read by now, and then for the words once more, since
+   they can stand there. */
+async function again(list) {
+  const turn = list.turn;
+  await measured(list, turn);
+  if (turn === list.turn && !unread()) {
+    await look(list, "newest");
+  }
+}
+
 /* Where a question was looked for in vain, the line under the lists leads on: to the agent that has
    the job, or else to what was done on a day. The server is asked for the agent only then, and once
    for each question. */
 async function leads() {
   const line = parts.further;
-  if (!question || line.of === question || !isQuestion() || !inVain()) {
+  if (line.of === question || !isQuestion() || !inVain() || unread()) {
     return;
   }
   const mine = line.of = question;

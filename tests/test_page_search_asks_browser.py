@@ -19,7 +19,7 @@ from tests.clock_case import NOBODYS_ZONE
 from tests.test_page2_bars import DAY
 from tests.test_page_ask_browser import Played
 from tests.test_page_browser import chrome
-from tests.test_page_search_browser import Searched, met
+from tests.test_page_search_browser import WAITS, Searched, met
 from tests.test_page_settings_browser import HOUR
 
 QUESTION = "what did I do yesterday"
@@ -339,12 +339,15 @@ class Late(Leads):
     await tried("a budget here");
     await comes();
     seen.overtaken = line();
-    comes = held("questions");
-    await tried(QUESTION);
-    await chosen("Timeline");
-    await comes();
-    await chosen("Search");
-    seen.back = line();
+    seen.back = {};
+    for (const name of ["text", "questions"]) {
+      comes = held(name);
+      await tried(QUESTION);
+      await chosen("Timeline");
+      await comes();
+      await chosen("Search");
+      seen.back[name] = line();
+    }
     instead.said = null;
     seen.failed = await tried(QUESTION);
     delete instead.said;
@@ -361,7 +364,7 @@ class Late(Leads):
         self.assertIsNone(self.seen["overtaken"])
 
     def test_what_was_waited_for_is_asked_for_again_when_the_view_is_chosen_again(self):
-        self.assertEqual(self.seen["back"], AGENT)
+        self.assertEqual(self.seen["back"], {"text": AGENT, "questions": AGENT})
 
     def test_where_a_list_fails_nobody_knows_whether_there_is_a_place(self):
         self.assertIsNone(self.seen["failed"]["line"])
@@ -369,6 +372,119 @@ class Late(Leads):
 
     def test_where_nobody_knows_of_the_agent_the_line_names_the_work(self):
         self.assertEqual(self.seen["unknown"], WORK)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Unread(Leads):
+    """The last recording waits to be read, and the view stays in sight."""
+
+    BUDGET = 500_000
+
+    STEPS = """
+    /* What the server is asked for in the next minute, and the line that stands there then. */
+    async function minute() {
+      asked.splice(0);
+      await sleep(61000);
+      return { line: line(), places: stands().count,
+               asked: asked.map(function (one) { return one[0]; }).filter(function (name) {
+                 return name !== "tasks" && name !== "clients";
+               }) };
+    }
+    async function happens(what) {
+      const answer = await real.call(window, "/v1/owner/happens", {
+        method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" },
+        body: JSON.stringify({ what: what })
+      });
+      if (!answer.ok) {
+        throw new Error(what + " did not happen: " + await answer.text());
+      }
+    }
+    seen.others = {};
+    for (const text of ["nowhere", "a budget here"]) {
+      await tried(text);
+      seen.others[text] = (await minute()).asked;
+    }
+    seen.waits = await tried(QUESTION);
+    seen.still = await minute();
+    await happens("reads_in_part");
+    seen.comes = await minute();
+    seen.stays = await minute();
+    await happens("records_on");
+    seen.anew = await tried("who wrote the plan");
+    await happens("reads_the_plan");
+    seen.found = await minute();
+    """
+
+    @classmethod
+    def words(cls):
+        for minute in range(0, 55, 5):
+            cls.read("laptop", f"08:{minute:02}", (0, ["Notes", "a budget stands here"]))
+
+    @classmethod
+    def commanded(cls, handler, method, path, query):
+        if path == "/v1/owner/happens":
+            getattr(cls, handler._json()["what"])()
+            return 200, {}
+        return super().commanded(handler, method, path, query)
+
+    @classmethod
+    def reads_in_part(cls):
+        cls.read("laptop", "08:55", (0, ["Notes", "another one"]), (60, WAITS))
+
+    @classmethod
+    def records_on(cls):
+        cls.recorded("laptop", "09:00", "09:05")
+
+    @classmethod
+    def reads_the_plan(cls):
+        cls.read("laptop", "09:00", (0, ["Notes", "who wrote the plan"]))
+
+    def test_the_line_waits_while_no_picture_of_a_recording_is_read(self):
+        for step in ("waits", "anew"):
+            with self.subTest(step=step):
+                self.assertIsNone(self.seen[step]["line"])
+                self.assertNotIn("questions", self.seen[step]["asked"])
+
+    def test_the_page_looks_every_minute_how_far_the_reading_is_and_no_further(self):
+        self.assertEqual((self.seen["still"]["asked"], self.seen["still"]["line"]),
+                         (["text"], None))
+
+    def test_the_line_comes_by_itself_once_some_of_each_recording_is_read(self):
+        self.assertEqual(self.seen["comes"]["line"], AGENT)
+        self.assertEqual(self.seen["comes"]["asked"], ["text", "search", "text", "questions"],
+                         "the words can stand in what was read meanwhile")
+        self.assertEqual((self.seen["stays"]["line"], self.seen["stays"]["asked"]), (AGENT, []))
+
+    def test_where_the_words_were_read_meanwhile_the_place_comes_and_no_line(self):
+        self.assertEqual(self.seen["found"]["places"].rpartition("”")[2],
+                         " stood on the screen together once.")
+        self.assertIsNone(self.seen["found"]["line"])
+
+    def test_nothing_is_asked_again_for_other_words_and_where_there_is_a_place(self):
+        self.assertEqual(self.seen["others"], {"nowhere": [], "a budget here": []})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NothingReads(Leads):
+    """The recordings wait, and the server lacks what it would read them with."""
+
+    LACKS = "No text recognition is installed."
+
+    STEPS = """
+    seen.tried = await tried(QUESTION);
+    instead.text = [500, JSON.stringify({ error: "server", message: "the disk is full" })];
+    seen.refused = await tried(QUESTION);
+    """
+
+    @classmethod
+    def words(cls):
+        """No recording is read."""
+
+    def test_nothing_is_waited_for_that_does_not_come(self):
+        self.assertEqual(self.seen["tried"]["line"], AGENT)
+
+    def test_a_server_that_cannot_say_how_far_it_is_holds_nothing_up(self):
+        self.assertEqual(self.seen["refused"]["line"], AGENT)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
