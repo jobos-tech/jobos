@@ -523,8 +523,9 @@ entry had started it.
   takes the one where Homebrew links its programs. Where there is none either, and the settings name
   no ffmpeg by its path, `on` changes nothing and says so.
   macOS shows a notice for each entry and lists both in System Settings, under General, Login Items:
-  the recorder as JobOS, and the server under the name of its Python. What you switch off there ends
-  at once and does not start at the next login.
+  the recorder as JobOS, and the server under the name of its Python. So the notice that "python"
+  can run in the background is about JobOS's server, which the setup says as well. What you switch
+  off there ends at once and does not start at the next login.
 - **Windows:** both are run through `pythonw.exe`, so that no window opens. Where the Python that
   runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so. It changes
   nothing either, and says so, where it was to start the server or the recorder and finds no ffmpeg,

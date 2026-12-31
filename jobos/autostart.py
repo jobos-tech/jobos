@@ -319,6 +319,8 @@ def on(role: str, asks: bool = False) -> str:
     said = [f"{_capital(way.how)} is installed" + (
         f", but the {noun} does not start when you log in: {off}" if off else
         f": the {noun} starts when you log in.") + (f" {changed}" if changed else "")]
+    if role == "server" and isinstance(way, _Launchd) and not off:
+        said.append(way.notice())
     if refused:
         # What is wrong is not always the file: it can be the package of a capture module.
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once that is corrected, at the "
@@ -1133,6 +1135,13 @@ class _Launchd:
         """Where what the agent's role printed can be read: the log that the agent's file
         names for both of its streams."""
         return f"What it printed is in {paths.dirs().state / f'{self.role}.log'}."
+
+    def notice(self) -> str:
+        """Who is meant by the notice that macOS shows of a new entry for the server. It names the
+        file of the program that launchd starts, and the server's is a Python. That of the recorder
+        and of the icon is the application JobOS."""
+        return (f"macOS can show a notice now that \"{Path(self.words()[0]).name}\" can run in the "
+                "background: that is JobOS's server.")
 
     def notes(self, by_hand: bool) -> list[str]:
         """For the recorder: about which program macOS asks and, where the recorder uses the

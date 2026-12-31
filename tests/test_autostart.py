@@ -889,10 +889,23 @@ class Launchd(Fixture):
         })
         self.assertEqual(self.changes(), [self.bootstrap(f"{AGENT}.server")])
         self.assertEqual(self.manager()["loaded"], [f"{AGENT}.server"])
-        self.assertIn(f"The launchd agent {AGENT}.server is installed", said)
-        self.assertIn("the server starts when you log in", said)
-        self.assertIn("was started now", said)
-        self.assertNotIn("macOS asks", said, "the server records nothing")
+        self.assertEqual(said.splitlines(), [
+            f"The launchd agent {AGENT}.server is installed: the server starts when you log in.",
+            "macOS can show a notice now that \"python3\" can run in the background: that is "
+            "JobOS's server.", "The server was started now."],
+            "the server records nothing, so macOS asks nothing")
+
+    def test_only_the_notice_of_macos_that_does_not_name_jobos_is_explained(self):
+        """That of the recorder names the application JobOS. Without the setup, which hears of it as
+        well (`asks`), a server that runs already gets its entry all the same."""
+        notice = "macOS can show a notice now"
+        self.assertNotIn(notice, autostart.on("client"))
+        self.server_runs()
+        self.assertIn(notice, autostart.on("server", asks=True))
+        self.assertNotIn(notice, autostart.on("server"), "nothing was installed this time")
+        with mock.patch.object(autostart._Launchd, "current", lambda way: False), \
+                mock.patch.object(autostart, "_switched_off", lambda way: "it is switched off."):
+            self.assertNotIn(notice, autostart.on("server"))
 
     def test_the_directory_of_the_log_is_there_before_launchd_needs_it(self):
         with self.copy(self.tmp / "a new copy"):
