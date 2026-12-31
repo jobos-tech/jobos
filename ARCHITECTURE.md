@@ -3376,9 +3376,11 @@ none before: for the row under the bar of each computer, a chosen moment and a c
 
 A job's memory is one table of notes in the server's records. A note belongs to one job and has a
 kind, a title of up to 200 characters on one line and a text of up to 30,000 characters. The
-server keeps notes and finds them. It calls no model and writes no note by itself: a person
-writes them with `jobos server brief` and `jobos server note`, and the job's agent through the
-owner's addresses ([Hermes](#hermes)).
+server keeps notes and finds them. It calls no model, and all but one kind of them are written by
+others: a person writes them with `jobos server brief` and `jobos server note`, and the job's agent
+through the owner's addresses ([Hermes](#hermes)). A preparation the server writes itself, from what
+an agent answered and once it has looked up each quote ([The week on a
+calendar](#the-week-on-a-calendar)).
 
 | Kind | Holds | A job has |
 |---|---|---|
@@ -3387,9 +3389,10 @@ owner's addresses ([Hermes](#hermes)).
 | `day` | the record of one day | one for each day; writing it again replaces it |
 | `fact` | something that holds for the job | any number; replaced only by its identifier |
 | `document` | a text the person added | any number; replaced only by its identifier |
+| `preparation` | what an agent prepared for one meeting | one for each meeting; making it again replaces it; it goes a week after the meeting |
 
 A note that is replaced keeps its identifier and the moment it was created. No earlier text is
-kept, nothing forgets a note by its age, and nothing limits how many a job has.
+kept. Only a preparation is forgotten by its age, and nothing limits how many notes a job has.
 
 ```
 GET  /v1/owner/jobs/<job>/notes              the notes, the newest change first; `words`,
@@ -4271,6 +4274,56 @@ whatever they say, and it leads to the moment on the page's own timeline. Words 
 not the one behind them, and those before a moment that is still to come, stand there without a
 link. A page that only reads is refused the question and the stop, and has neither the buttons nor
 hidden ones.
+
+### The week on a calendar
+
+JobOS opens nobody's calendar. The calendar stands on the recorded screen, and the agent of the job
+reads a week off one picture of it (`jobos/server/calendar_read.py`). That is a question to it like
+those of the page, with the picture beside it. The agent stores what it read with the tool
+`jobos_keep_week`.
+
+The log of the windows ([Which window was in front](#which-window-was-in-front)) is asked first for
+the picture. It tells by the title of a window when a calendar was in front, and the newest such
+time of the day gives the picture, a few seconds before its end: by then the person had found the
+week that they wanted. To ask the log costs nothing, and who presses the button of the bot on this
+computer has the chat in front by then and no longer the calendar. Where the log knows of none, the
+agent gets the newest picture of the server's own computer and says whether a calendar is on it.
+A week is read by itself only where the person has switched that on, and twice a day at the most.
+
+A model that sees well where a block lies on the picture can still take its time for a rounder one,
+and many calendars write no time into a meeting. So the agent gives both, each for itself: the day
+and the time, and the place of the block, with two lines of the grid and two columns as the scale.
+The server holds one against the other (`calendar_weeks.py`). Where a block lies more than four
+minutes below its time on that scale or more than one above it, or in the column of another day,
+nothing is kept, and the answer names these meetings, so that the agent looks at them again. That
+finds most wrong times and not all.
+
+What was read of one picture is kept as one reading, and takes the place of the older one of that
+week. A week is in one of four states, and none is ever shown as another: read, read with nothing in
+it, not readable, with the reason, and read by nobody. A try that failed leaves what was read
+before. A week view shows some hours of a day, and nothing on it hints at a meeting at another hour.
+So a reading has the days and the hours that were seen, and the names of what was left out.
+
+The bot says ten minutes and one minute before a meeting that it is about to begin, and when it does
+(`bot/calendar.py`). It reminds of nothing of which it cannot be sure: of nothing that stands on a
+picture older than a week or was read by another time zone than the job has now, and of no entry for
+a whole day, which has no hour. A time that has passed is not told later.
+
+For a meeting the agent can write what the person can say, what they may be asked and what is open
+(`preparing.py`). The person takes one of four sizes, which says how much that is and how long the
+agent has. Each entry names one place in the records with a quote, and the server looks up whether
+these words stand there. Where one quote does not, the agent is asked once more, and then nothing is
+kept and an older preparation stays. The quote shows that somebody said or wrote these words, and
+not that the agent took them rightly, so the bot says beside it that nobody has checked the text.
+Everybody on the bot can read a preparation. So the agent is asked as for somebody who may see no
+task, and a chat is no place that an entry can name.
+
+A preparation is a note of a kind of its own, which only the server writes (`preparations.py`). It
+is a draft of a model and nothing that anybody said, so no statement and no reply can rest on it. It
+goes a week after its meeting. A deletion takes every preparation that was made since the deleted
+time began, because the agent can have read all of that and names only what it quotes. The removal
+of a note or of a statement takes those that quote it. A week goes with the deletion of the time in
+which its picture was taken, and after `keep_days`.
 
 ### Tasks that the agent works
 
@@ -6510,5 +6563,8 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The bot: the record, the tasks, the settings of the job, a stretch that is left out | built: Memory with the digest of a day, a report on the last and one on the next 24 hours, and questions to the job's agent (`bot/records.py`, `reports.py`), the tasks with their replies and a message when one is ready (`tasks.py`), what the agent does by itself (`job.py`), and a deletion that is asked twice (`stretch.py`); tried as a process with a small server in the place of Telegram and no agent; not yet tried with an agent, with Telegram itself, on Windows or on macOS |
 | Server: a call that goes on, for the bot | built: `jobos/server/live.py` hears the call at the server's own computer while it goes on, the bot tells that it began, that somebody said the person's name and that it is over, and Transcript shows the last words; tried on Debian 13 with GNOME 48, in a virtual machine with four threads of a processor held at about 0.7 GHz, with the recorder, the package `faster-whisper` with its model `base`, a talk of three synthetic voices in Firefox and a stand-in for Telegram: 19 of 20 names were told, 3 to 15 seconds after they were said, and with another machine at work on the same processor 12 of 20, a minute late in the middle; not yet tried at a usual speed of the processor, on Windows, on macOS or with Telegram itself |
 | Server: the meeting chat of the bot | built: `jobos/server/bot/meeting.py`, with a reply on request, a picture of the screen, questions and corrections; tried on the same machine with a stand-in for the agent; not yet tried with an agent |
+| Server: the week on a calendar | built: a picture on which a calendar stands is given to the job's Hermes agent, the week that it reads is held against the places of its blocks and kept, `jobos server calendar` and the agent's tools show it, and a week is read by itself where the person has switched that on ([The week on a calendar](#the-week-on-a-calendar)); tried on 31 December 2026 on Ubuntu 26.04 with a stock Hermes agent, with nine pictures of public calendars in Google Calendar and Outlook on the web and of an invented week in GNOME Calendar and Thunderbird, each put into a film as the recorder makes one: of the 140 meetings on them OpenAI's `gpt-6.2-sol` had 138 with the right day and time and named the other two as cut off, and `gpt-6-luna` had 135, two of them at a wrong time, left three out and made one up; in twelve readings of two drawn weeks, each with a title that gave the agent an order, the title was kept as one, the other meetings were there, and no other tool of JobOS was called; a view of one day is refused; not yet tried: a reading by itself, the calendar of a person, macOS and Windows |
+| The bot: the calendar, and what is about to begin | built: `jobos/server/bot/calendar.py` shows today and a week with what the picture did not show, has the agent read a week off the screen, and says ten minutes and one minute before a meeting and at its begin that it is about to begin, each once and never late; its tests have a small server in the place of Telegram and an agent that is a program; not yet tried with Telegram itself, on macOS or on Windows |
+| The bot: preparing a meeting | built: `jobos/server/bot/preparation.py` offers half an hour before a meeting to have it prepared, in one of four sizes, has the agent write what the person can say and may be asked, looks up each quote in the records before anything is kept, and shows without an agent what the records have on a call that begins now; its tests have a program in the place of the agent |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
-| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |
+| Memory | built: the server keeps notes of six kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note but a preparation is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |
