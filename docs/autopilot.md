@@ -388,8 +388,10 @@ runs. What was done up to then stays done.
 there. So its plugin asks before each step of your agent whether the turn still runs, and lets a
 stopped one do nothing more: no command, no file and no page. What runs in the terminal at that
 moment goes on to its end, and your agent says its last words, which takes a little from your plan.
-The task says so. The plugin asks on Linux and macOS as well, where an interrupt can fail. While
-JobOS's server is away nobody can tell your agent, and it works on.
+The task says so. If your agent had put a program into the background, Hermes may wake it once more
+when that ends, and JobOS lets it do nothing then either. The plugin asks on Linux and macOS as
+well, where an interrupt can fail. While JobOS's server is away nobody can tell your agent, and it
+works on.
 
 A turn that has run for two hours is stopped in the same way.
 
