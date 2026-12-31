@@ -344,16 +344,14 @@ class WithAPicture(Meets):
         self.write(OWNER, "Suggest reply, with my screen")
         [asked] = self.asks.asked
         self.assertEqual(asked.picture, b"\xff\xd8\xffa picture")
-        self.assertIn("The picture is Maria's screen at 14:54:01.\n", asked.text)
-        self.seen = self.seen._replace(left_out=True)
-        self.write(OWNER, "Suggest reply, with my screen")
-        self.assertIn("Something on it was left out", self.asks.asked[1].text)
+        self.assertIn("The picture is Maria's screen at 14:54:01. Where it is plain gray, "
+                      "something was on the screen that JobOS is not to record.\n", asked.text)
 
     def test_without_a_picture_nothing_is_asked(self):
-        self.seen = live.NoLook("The picture of the screen did not come within ten seconds.")
+        self.seen = live.NoLook("There is no picture of the last seconds.")
         self.write(OWNER, "Suggest reply, with my screen")
-        self.assertEqual(self.last(OWNER).text, "The picture of the screen did not come within ten "
-                                                "seconds. So nothing was asked.")
+        self.assertEqual(self.last(OWNER).text,
+                         "There is no picture of the last seconds. So nothing was asked.")
         self.assertEqual(self.asks.asked, [])
 
     def test_also_before_anybody_spoke(self):

@@ -8,12 +8,14 @@ import logging
 import math
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files, ring
@@ -668,58 +670,75 @@ class HowLongTheOthersWereHeard(unittest.TestCase):
             self.assertAlmostEqual(sounding.seconds(), 6, delta=1)
 
 
+@unittest.skipUnless(FFMPEG, "needs ffmpeg")
 class TheScreenNow(Case):
-    """The picture that goes with a question to the agent."""
+    """The picture that goes with a question to the agent, out of the film that is being written."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Ten seconds of red and ten of blue, without the end that a closed film has.
+        cls.film = subprocess.run(
+            [shutil.which("ffmpeg"), "-v", "error", "-nostdin", "-filter_complex",
+             "color=red:s=64x64:r=2:d=10[a];color=blue:s=64x64:r=2:d=10[b];[a][b]concat",
+             "-c:v", "libx264", "-tune", "zerolatency", "-g", "20", "-f", "matroska",
+             "-cluster_time_limit", "1000", "-"], stdout=subprocess.PIPE, check=True).stdout
 
     def setUp(self):
         super().setUp()
-        self.said = {"client": self.client.id, "up_to": SINCE + 90, "why": None}
-        self.cut = mock.Mock(return_value=b"a picture")
-        self.patched(live.timeline, "frame", self.cut)
-        self.patched(live.timeline, "left_out", lambda *_: False)
-        self.service = mock.Mock(store=self.store, ffmpeg="ffmpeg")
-        self.service.present.told.side_effect = lambda *_: {"computers": [self.said]}
+        # Without `present`, so it would be seen if the recorder was asked for anything.
+        self.service = SimpleNamespace(store=self.store, ffmpeg=shutil.which("ffmpeg"))
 
-    def look_now(self):
-        return live.look(self.service, self.listener, self.job)
+    def films(self, start, data=None):
+        (self.ring / ring.segment_name("v", int(NOW) + start)).write_bytes(
+            self.film if data is None else data)
 
-    def test_it_is_the_end_of_what_was_recorded_up_to_now(self):
-        self.assertEqual(self.look_now(), live.Look(b"a picture", SINCE + 88.0, False))
-        self.service.present.told.assert_called_once_with(self.job, "picture", 10.0,
-                                                          [self.client.id])
-        self.cut.assert_called_once_with(self.store, self.service.archive, self.job, SINCE + 88.0,
-                                         [self.client.id], ffmpeg="ffmpeg")
-
-    def test_a_file_that_was_closed_late_has_its_last_picture_earlier(self):
-        gone = live.timeline.TimelineError("no_picture", "it had stopped by then")
-        self.cut.side_effect = [gone, b"a picture"]
-        self.assertEqual(self.look_now().at, SINCE + 80.0)
-        self.cut.side_effect = [gone, gone]
-        self.refused("could not be read")
+    def seen(self):
+        """How many seconds ago the picture was, and its color."""
+        look = live.look(self.service, self.listener, self.job)
+        [red, _green, blue] = subprocess.run(
+            [self.service.ffmpeg, "-v", "error", "-i", "-", "-vf", "scale=1:1", "-pix_fmt", "rgb24",
+             "-f", "rawvideo", "-"], input=look.jpeg, stdout=subprocess.PIPE, check=True).stdout
+        return self.now - look.at, "red" if red > blue else "blue"
 
     def refused(self, why):
         with self.assertRaisesRegex(live.NoLook, why):
-            self.look_now()
+            live.look(self.service, self.listener, self.job)
 
-    def test_the_agent_gets_none_where_the_person_gives_none(self):
-        """And the recorder is not asked for anything."""
-        self.store.job_settings.change(self.job, {"agent_pictures": False}, "command")
-        self.refused("gets no pictures")
-        self.service.present.told.assert_not_called()
+    def test_it_is_of_a_moment_ago(self):
+        self.films(-20)
+        self.assertEqual(self.seen(), (1.5, "blue"))
+        self.films(-9)
+        self.assertEqual(self.seen(), (1.5, "red"), "the newest film")
+
+    def test_a_film_that_is_behind_has_an_older_one(self):
+        self.films(-25)
+        self.assertEqual(self.seen(), (6.0, "blue"))
+
+    def test_the_film_before_serves_while_the_new_one_has_no_picture(self):
+        self.films(-22)
+        self.films(-2, b"")
+        self.assertEqual(self.seen(), (3.0, "blue"))
 
     def test_an_old_picture_is_none_of_now(self):
-        for why, said in (("late", "within ten seconds"), ("paused", "Nothing is recorded"),
-                          ("locked", "Nothing is recorded")):
-            self.said["why"] = why
-            self.refused(said)
-        self.said |= {"why": None, "up_to": None}
-        self.refused("within ten seconds")
-        self.cut.assert_not_called()
+        self.refused("There is no picture of the last seconds.")
+        self.films(-40)
+        self.refused("There is no picture of the last seconds.")
 
-    def test_no_other_computer_is_asked(self):
+    def test_the_agent_gets_none_where_the_person_gives_none(self):
+        self.films(-20)
+        self.store.job_settings.change(self.job, {"agent_pictures": False}, "command")
+        self.refused("gets no pictures")
+
+    def test_no_other_computer_has_one(self):
+        self.films(-20)
         self.store.revoke(self.client.id)
         self.refused("server's own computer")
 
+    def test_without_ffmpeg_it_says_so(self):
+        self.films(-20)
+        self.service.ffmpeg = str(self.ring / "ffmpeg")
+        self.refused("ffmpeg was not found on the server")
 
 
 class StartedOnWindows(unittest.TestCase):

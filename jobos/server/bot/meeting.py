@@ -370,9 +370,8 @@ def question(by: Clock, call: Call, turns: list[dict], person: str, text: str, w
     else:
         parts.append("Nothing new was heard in the call since the last question.")
     if look is not None:
-        parts.append(f"The picture is {named}'s screen at {by.written(look.at, '%H:%M:%S')}."
-                     + (" Something on it was left out, because JobOS is to record none of it."
-                        if look.left_out else ""))
+        parts.append(f"The picture is {named}'s screen at {by.written(look.at, '%H:%M:%S')}. Where "
+                     "it is plain gray, something was on the screen that JobOS is not to record.")
     if text or has_picture:
         whose = named if who.role == "owner" else f"{who.name}, who reads along,"
         parts.append(f"{whose} asks{' about the picture' if has_picture else ''}: "

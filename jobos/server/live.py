@@ -22,7 +22,6 @@ the next call begins. While the process runs, a recording waits for half an hour
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
@@ -39,8 +38,7 @@ import jobos
 from jobos import files, paths, ring
 from jobos.client import describe, pairing
 from jobos.client.recorder import listening
-from jobos.server import (engines, live_hearing, memory, present, text_pass, timeline,
-                          transcribe)
+from jobos.server import engines, live_hearing, memory, text_pass, timeline, transcribe
 from jobos.server.bot.desk import attempted
 from jobos.server.store import Client
 
@@ -80,12 +78,9 @@ THREADS = 4
 
 DAY = 86400
 
-LOOK_WAITS = 10.0
-"""For how many seconds a picture of the screen is waited for. In a call nobody waits for longer."""
-
-LOOKS_BACK = (2, 10)
-"""How many seconds before the end of a recording its last picture is looked for. A recorder writes
-one each second at the least, and closes the file some time after the last."""
+LOOKS_BACK = (1.5, 3.0, 6.0, 12.0)
+"""How many seconds ago the picture is of that goes with a question, one try after the other. The
+newest second is still on its way into the file, and a slow computer is behind by more."""
 
 ROOM = "live"
 """The name of this process in `memory.Room`."""
@@ -338,7 +333,7 @@ class Listener:
         if client is None:
             return None
         try:
-            status = files.read_json(self._ring() / "status.json")
+            status = files.read_json(self.ring() / "status.json")
         except OSError:
             return None
         written = describe.written(status)
@@ -347,7 +342,8 @@ class Listener:
         said = timeline.call(status.get("call"))
         return Call(client.job, client.id, said["since"], said["ended"]) if said else None
 
-    def _ring(self) -> Path:
+    def ring(self) -> Path:
+        """Where the recorder of this computer writes."""
         return pairing.recorder_dir(self._dirs)
 
     def _change(self, call: Call) -> None:
@@ -356,7 +352,7 @@ class Listener:
         with self._told:
             self._call, self._goes_on = call, not call.is_over
             self._turns, self._upto, self._missed, self._lacks = [], None, 0.0, ""
-            self._sounding = None if call.is_over else Sounding(self._ring(), call.since)
+            self._sounding = None if call.is_over else Sounding(self.ring(), call.since)
             self._not_before, self._tries = 0.0, 0
 
     def _go_on(self, call: Call) -> None:
@@ -406,7 +402,7 @@ class Listener:
         # Of a call that goes on for longer nobody waits for what was said long ago, and what was
         # heard already is not heard again.
         since = max(call.since, self._store.clock() - BACK, self._upto or 0)
-        task = {"ring": str(self._ring()), "since": since, "settings": self._settings,
+        task = {"ring": str(self.ring()), "since": since, "settings": self._settings,
                 "ffmpeg": transcribe.tools(self._settings)[0], "names": names}
         try:
             shutil.rmtree(self._work, ignore_errors=True)
@@ -525,35 +521,36 @@ class Look(NamedTuple):
     jpeg: bytes
     at: float
 
-    left_out: bool = False
-    """Whether something on it was left out (`timeline.left_out`)."""
-
 
 class NoLook(Exception):
     """There is no such picture. The words say why, in a sentence for the person."""
 
 
 def look(service, listener: Listener, job: str) -> Look:
-    """The screen of the server's own computer as it is now, for an agent. It is the end of what
-    was recorded up to now (`jobos.server.present`), so where somebody else had asked within the
-    same minute it can be as old as that. `service` is the server's (`jobos.server.app.Service`).
-    Raises `NoLook`."""
-    store, own = service.store, listener.own(job)
-    if own is None:
+    """The screen of the server's own computer as it is now, for an agent. It is read out of the
+    film that the recorder is writing, as the sound of a call is, so the recorder does nothing for
+    it. Where one is asked for what it has up to now, as `jobos.server.present` does, it begins
+    another film, and on Wayland a screen at rest can hold that up for a minute. `service` is the
+    server's (`jobos.server.app.Service`). Raises `NoLook`."""
+    store = service.store
+    if listener.own(job) is None:
         raise NoLook("Only the screen of the server's own computer can be had at once.")
     if not store.job_settings.all(job)["agent_pictures"]:
         raise NoLook("Your agent gets no pictures of the screen, by the settings of this job.")
-    [said] = service.present.told(job, present.PICTURE, LOOK_WAITS, [own])["computers"]
-    if said["why"] is not None or said["up_to"] is None:
-        raise NoLook("The picture of the screen did not come within ten seconds."
-                     if said["why"] in (None, present.LATE) else
-                     "Nothing is recorded there now, so there is no picture of the screen.")
+    now, where = store.clock(), listener.ring()
+    films = [segment for segment in ring.list_segments(where) if segment.track == ring.VIDEO]
     for back in LOOKS_BACK:
-        at = float(said["up_to"] - back)
-        with contextlib.suppress(timeline.TimelineError):
-            jpeg = timeline.frame(store, service.archive, job, at, [own], ffmpeg=service.ffmpeg)
-            return Look(jpeg, at, timeline.left_out(store, job, at, [own]))
-    raise NoLook("The picture of the screen could not be read.")
+        at = now - back
+        film = next((film for film in reversed(films) if film.start <= at), None)
+        if film is not None:
+            try:
+                jpeg = timeline.cut_frame(where / film.name, at - film.start, None, service.ffmpeg)
+            except timeline.TimelineError as error:
+                raise NoLook(f"There is no picture of the screen: {error}.") from None
+            if jpeg:
+                return Look(jpeg, at)
+    raise NoLook("There is no picture of the last seconds. Status says whether the screen is "
+                 "recorded.")
 
 
 def kept(store, call: Call) -> list[dict]:
