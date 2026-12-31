@@ -910,17 +910,29 @@ class WhatTheRecorderDoes(recorders.Case):
                 self.setUp()
 
     def test_a_side_that_the_programs_before_had_lost_brings_no_others(self):
-        audio = self.made.writers[1]
-        self.one_pass()
-        name = Path(self.root, ring.segment_name("a", T0 + 100))
-        name.write_bytes(head() + b"".join(cluster(n, TALK, TALK) for n in range(20)))
-        audio.await_file = lambda: None         # the file of the new ones takes a while
-        self.t = T0 + 120.0
-        audio.renew = True
-        self.assertEqual(self.anew(audio, 1), [0])
-        with open(name, "ab") as out:
-            out.write(b"".join(cluster(n, TALK, None) for n in range(20, 26)))
-        self.assertEqual(self.anew(audio, 3), [])
+        """Their file is the newest until that of the new ones is there. The ffmpeg before can write
+        in it meanwhile, where it could not be ended in time."""
+        for goes_on in (False, True):
+            with self.subTest(goes_on=goes_on):
+                self.t = T0 + 100.0
+                audio = self.made.writers[1]
+                self.one_pass()
+                before = mock.Mock(poll=mock.Mock(return_value=None)), audio.encoders[0][1]
+                name = Path(self.root, ring.segment_name("a", T0 + 100))
+                name.write_bytes(head() + b"".join(cluster(n, TALK, TALK) for n in range(20)))
+                audio.await_file = lambda: None
+                self.t = T0 + 120.0
+                audio.renew = True
+                self.assertEqual(self.anew(audio, 1), [0])
+                if goes_on:
+                    audio.encoders.insert(0, before)
+                with open(name, "ab") as out:
+                    out.write(b"".join(cluster(n, TALK, None) for n in range(20, 26)))
+                started = self.launched()
+                self.assertEqual(self.anew(audio, 3), [])
+                self.assertEqual(self.launched(), started, "one that is tried and ended again")
+                self.doCleanups()
+                self.setUp()
 
     def test_a_writer_that_has_ended_is_started_and_nothing_is_tried(self):
         self.made.capture.lasting = ()
