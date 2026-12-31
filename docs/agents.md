@@ -210,8 +210,9 @@ it, and `hermes gateway uninstall` ends its start at login.
 **What was tried.** On Debian 13 with Xfce, with Hermes Agent 1.1.1 and 1.1.2, for the most part
 with OpenAI's `gpt-6.2-sol` and in part with the smaller `gpt-6-luna`: chats in a terminal,
 [questions on the server's page](#asking-on-the-servers-page), the
-[replies](#replies-that-come-by-themselves), the daily pass by Hermes's own clock and by hand, and
-`jobos hermes remove`. The agent used the tools without being told their names. What it said of the
+[replies](#replies-that-come-by-themselves), the [record of each
+meeting](#the-record-of-each-meeting), the daily pass by Hermes's own clock and by hand, and `jobos
+hermes remove`. The agent used the tools without being told their names. What it said of the
 recorded computers and times, of the screens and of meetings was what the server has, but for the
 day in a conversation that went on past midnight ([What the agent knows and
 remembers](#what-the-agent-knows-and-remembers)). The daily pass wrote the records of meetings and
@@ -220,12 +221,15 @@ so where no JobOS server ran.
 
 On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. With
 `gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
-meeting, suggested three replies in one call with the screen beside them, and worked tasks that were
-handed to it ([What was tried](autopilot.md#what-was-tried)). A question on the server's page and
-the daily pass were not tried there with a model.
+meeting, suggested three replies in one call with the screen beside them, worked tasks that were
+handed to it ([What was tried](autopilot.md#what-was-tried)), and wrote the records of two calls and
+of a day by itself. A question on the server's page was not tried there with a model.
 
-Not tried: macOS, a message through a real messenger, Hermes's Desktop and Web applications, and a
-model of another maker.
+On macOS 27.3.1 a stock Hermes was given JobOS and ran in the background after the yes to the
+records. No account was signed in for it, so no model has answered there.
+
+Not tried: a message that Hermes sends through a real messenger, Hermes's Desktop and Web
+applications, and more than a few questions to a model of another maker.
 
 ### Signing the agent in to your plan
 
@@ -511,7 +515,20 @@ JobOS turns nothing on either.
 
 For each record your agent's model reads the whole transcript, which counts toward the plan or key
 with which the agent is signed in. So the transcript of every such meeting goes to the agent's AI
-provider without anybody asking for it.
+provider without anybody asking for it. In trials with a key, a call of up to ten minutes took 2 to
+3 cents of `gpt-6.2-sol`, and the record of a day with two or three meetings about 8. `gpt-6-luna`
+took a tenth of that for a call, and made more mistakes: a name, and once who had said something.
+
+What your agent does in scheduled jobs, which is its [looks at your work
+chats](#replies-that-come-by-themselves), the records of meetings and [the daily
+pass](#the-daily-pass), can have a smaller model than your chats and your tasks: set it with `hermes
+config set cron.model MODEL`, and where that model is at another provider than your agent's own,
+with `hermes config set cron.model_provider PROVIDER` as well. This holds from the next run on for
+every scheduled job of that agent, also for those that you made yourself, but not for a job with a
+model of its own (`hermes cron edit ID --model NAME`), which keeps that model and takes no other
+when it fails. `hermes config unset cron.model` takes it back, and where you set both, `hermes
+config unset cron.model_provider` goes with it. For another agent than the default one, `-p NAME`
+stands behind `hermes`.
 
 `--records off` ends the records, and `--records on` has them written again. An install without
 either leaves them as they were. Beside `--replies` a `--deliver` turns no records on. With
@@ -569,6 +586,11 @@ after the other. `jobos hermes status` names the older ones that have none.
 
 If you delete a part of a meeting while its record is being written, the server refuses the record,
 and the run is told to send nothing then. A message that was sent before stays where it is.
+
+Tried on Debian 13 with Xfce and on Windows 11, with calls that two computer voices read from a
+script. The record was there two and a half to seven and a half minutes after the end of a call. It
+had every decision and every task of the script, with who and by when, and once a word that the
+recognizer had misheard.
 
 ### The daily pass
 
@@ -870,8 +892,9 @@ one chat. That number counts looks, so 20 looks are at most 40 runs. `jobos serv
 key, a full day costs 50 cents to 1.10 dollars with a usual model. The first is what a day of 18
 looks comes to after a trial with short chats, where a reply took about 3 cents. The second is
 reckoned for long chats, at the prices of a dearer model. On a plan the looks count toward its
-limit. How many tokens they took stands in the line The replies of `jobos server usage acme` ([What
-the agent's models took](#what-the-agents-models-took)).
+limit. They can have a smaller model than your chats ([above](#the-record-of-each-meeting)). How
+many tokens they took stands in the line The replies of `jobos server usage acme` ([What the agent's
+models took](#what-the-agents-models-took)).
 
 **Your answer.** Where the messenger's chat is one with your agent, answer there: "shorter", "no
 reply" or what is wrong, with the number of the task where there are several. The agent stores the
