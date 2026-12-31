@@ -48,6 +48,9 @@ class Follower(live.Follower):
     def said(self, call, turn):
         self.told.append(("said", call, turn["text"]))
 
+    def passed(self, call):
+        self.told.append(("passed", call))
+
     def ended(self, call):
         self.told.append(("ended", call))
 
@@ -613,6 +616,7 @@ class TheWords(Case):
         self.child.says(passed=[SINCE + 1.0, SINCE + 31.5])
         self.child.says(passed=[SINCE + 40.0, SINCE + 70.0])
         self.until(lambda: self.listener.missed(self.job) == 60.5)
+        self.until(lambda: len(self.follower.of("passed")) == 2)
         self.call(SINCE + 100)
         self.look(110)
         self.assertEqual(self.listener.missed(self.job), 0)

@@ -91,13 +91,13 @@ class Case(BotCase):
         self.deliver()
         return self.listener.call
 
-    def says(self, text, at, side="them", seconds=2.0):
-        """Somebody says this, so many seconds after the call began. It is heard five seconds after
-        the end of it."""
+    def says(self, text, at, side="them", seconds=2.0, late=5):
+        """Somebody says this, so many seconds after the call began. It is heard `late` seconds
+        after the end of it."""
         call = self.listener.call
         turn = {"start": float(call.since + at), "end": call.since + at + seconds, "side": side,
                 "text": text}
-        self.now = max(self.now, turn["end"] + 5)
+        self.now = max(self.now, turn["end"] + late)
         self.listener.said.append(turn)
         self.calls.said(call, turn)
         if not self.held:

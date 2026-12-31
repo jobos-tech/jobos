@@ -41,8 +41,9 @@ BEFORE, AFTER = 120.0, 20.0
 """Of the sentences before a name the last two are shown, where they began no more than so many
 seconds before it. Those that begin within so many seconds behind it follow into the message."""
 
-NAME_LASTS = 120.0
-"""For how many seconds after a sentence with the name it is worth to be told of it."""
+NAME_LASTS = 60.0
+"""For how many seconds after somebody said the name it is worth to be told of it. The others have
+gone on to something else then."""
 
 QUIET = 600.0
 """For how many seconds a name is quiet for whoever said that they were not meant."""
@@ -51,6 +52,8 @@ WHO = {"them": "Them", "me": "You"}
 """How a side of a call is called, by the word that a turn has for it."""
 
 IS_OVER = "This call is over."
+
+TOO_SLOW = "The server's computer is too slow to hear this call as it goes on."
 
 LINES, ROOM = 60, 3600
 """How many lines a transcript has here at the most, and how many characters, so that it is one
@@ -97,6 +100,7 @@ class Calls(live.Follower, Feature):
         """`listener` hears the calls at the server's own computer, and tells this part of them."""
         self._listener = listener
         self._mentions: dict[str, Mention] = {}         # the last one of each job
+        self._late: dict[str, tuple[str, int]] = {}     # names that came too late in its last call
         self._quiet: dict[tuple[str, int, int, str], float] = {}
         listener.follower = self
 
@@ -136,17 +140,43 @@ class Calls(live.Follower, Feature):
             ((WORDS,), (MENU,))), until=call.ended + OVER_LASTS)
 
     def said(self, call: Call, turn: dict) -> None:
-        line = self.desk(call.job)
+        line, now = self.desk(call.job), self.bots.store.clock()
         if line is None or not self.bots.store.outbox.is_on(call.job, NAME):
             return
+        name = self._called(call.job, turn["text"]) if turn["side"] == "them" else None
+        if turn["side"] == "them" and now - turn["end"] >= NAME_LASTS:
+            self.passed(call)
         last = self._mentions.get(call.job)
-        if last is None or last.call != call or turn["start"] >= last.end + AFTER:
-            name = self._called(call.job, turn["text"]) if turn["side"] == "them" else None
-            if name is None:
-                return
-            late = turn["end"] + NAME_LASTS - self.bots.store.clock()
-            last = self._mentions[call.job] = Mention(call, name, turn, time.monotonic() + late)
+        if last is not None and last.call == call and turn["start"] < last.end + AFTER:
+            # A computer that is behind hears the newest first. Whoever was told of that name is not
+            # told of one before it.
+            if name is not None and turn["start"] < last.start:
+                self._too_late(call)
+        elif name is None:
+            return
+        elif (left := _when(name, turn) + NAME_LASTS - now) <= 0:
+            self._too_late(call)
+            return
+        else:
+            last = self._mentions[call.job] = Mention(call, name, turn, time.monotonic() + left)
         line.later(lambda: self._show(line, last))
+
+    def passed(self, call: Call) -> None:
+        """Say once in a call that a name can be missed in it."""
+        desk = self.desk(call.job)
+        if desk is not None:
+            desk.tell(NAME, f"{_key(call)}:slow", Screen(
+                (Bold(TOO_SLOW), "\nSo you may not be told when somebody says your name."),
+                ((WORDS,), (MENU,))), until=self.bots.store.clock() + BEGAN_LASTS)
+
+    def _too_late(self, call: Call) -> None:
+        self._late[call.job] = _key(call), self.late(call) + 1
+        self.passed(call)
+
+    def late(self, call: Call) -> int:
+        """How many times the name was heard too late in a call to tell the person."""
+        key, count = self._late.get(call.job, ("", 0))
+        return count if key == _key(call) else 0
 
     # The name
 
@@ -264,10 +294,14 @@ class Transcript(Feature):
         listener, store = self._listener, self.bots.store
         by, now = clock.of(store, call.job), store.clock()
         on, turns = where(store, call.job, call.client), listener.words(call.job)
+        late = self.bots.features[Calls.name].late(call)
+        names_ = f"your name {'once' if late == 1 else f'{late} times'} too late to tell you"
         if call.is_over:
             return (f"The call from {by.written(call.since, '%H:%M')} to "
                     f"{times.written(by, call.ended, now)}{on}", turns,
-                    [] if turns else ["No words were heard in it."])
+                    ([] if turns else ["No words were heard in it."])
+                    + ([f"The server's computer was too slow for it, and heard {names_}."]
+                       if late else []))
         more, upto = [], listener.upto(call.job)
         if listener.follower.wants(call.job) is None:
             more.append(NOT_WANTED)
@@ -277,9 +311,12 @@ class Transcript(Feature):
             more.append("Nobody has said anything yet.")
         elif upto:
             more.append(f"Up to {by.written(upto, '%H:%M:%S')}.")
-        if (missed := listener.missed(call.job)) >= 60:
-            more.append(f"{times.length(missed)} of talk are missing: this computer is too slow to "
-                        "hear everything at once. They come when the recordings are heard.")
+        missed = listener.missed(call.job)
+        if late or missed:
+            did = ([f"passed over {times.length(missed)} of talk"] if missed else []) + (
+                [f"heard {names_}"] if late else [])
+            more.append(f"{TOO_SLOW} It {' and '.join(did)}. The recordings of it are heard whole "
+                        "later.")
         return f"The call since {times.written(by, call.since, now)}{on}", turns, more
 
     def _of_the_meeting(self, recorded: dict) -> tuple[str, list[dict], list[str]]:
@@ -319,6 +356,15 @@ def _said_as(given: list[str]) -> list[str]:
         words = [word for word in name.split() if len(word) > 1 and not word.endswith(".")]
         found.update(dict.fromkeys(words[:1]))
     return sorted(found, key=len, reverse=True)
+
+
+def _when(name: str, turn: dict) -> float:
+    """About when a name was said that stands in a turn. The recognizer gives no times of the words,
+    and a turn of a computer that is behind can be half a minute long."""
+    words = turn["text"].split()
+    upto = next((count for count in range(1, len(words) + 1)
+                 if addressing.stands(name, " ".join(words[:count]))), len(words))
+    return turn["start"] + (turn["end"] - turn["start"]) * upto / max(1, len(words))
 
 
 def _mark(name: str) -> str:

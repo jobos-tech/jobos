@@ -218,6 +218,73 @@ class WhenItIsWanted(Said):
         self.says("What do you think, Maria?", 30)
 
 
+class TooSlow(Said):
+    """A computer that does not keep up with the call."""
+
+    def names(self):
+        return [text for text in self.texts(OWNER) if text.startswith("Somebody said")]
+
+    def warned(self):
+        self.deliver()
+        return [text for text in self.texts(OWNER) if text.startswith(live_bot.TOO_SLOW)]
+
+    def test_a_name_is_told_up_to_a_minute_after_it_was_said(self):
+        self.says("What do you think, Maria?", 30, late=59)
+        self.assertEqual((len(self.names()), self.warned()), (1, []))
+        self.assertEqual(self.calls.late(self.listener.call), 0)
+
+    def test_a_later_one_is_counted_and_the_person_is_told_once_what_it_means(self):
+        for at in (30, 60, 90):
+            self.says("What do you think, Maria?", at, late=60)
+        self.assertEqual(self.names(), [])
+        self.assertEqual(self.warned(), [f"{live_bot.TOO_SLOW}\nSo you may not be told when "
+                                         "somebody says your name."])
+        self.assertEqual(self.last(OWNER).rows, [["Transcript"], ["Menu"]])
+        self.assertEqual(self.calls.late(self.listener.call), 3)
+
+    def test_it_counts_from_the_name_and_not_from_the_end_of_a_long_piece(self):
+        text = "Maria, are you there? " + "We go on with the next point. " * 9
+        self.says(text, 30, seconds=28, late=33)
+        self.assertEqual((self.names(), self.calls.late(self.listener.call)), ([], 1))
+        self.says("We go on with the next point. " * 9 + "Right, Maria?", 130, seconds=28, late=33)
+        self.assertEqual((len(self.names()), self.calls.late(self.listener.call)), (1, 1))
+
+    def test_one_from_before_the_name_that_was_told_is_counted(self):
+        """The newest is heard first there."""
+        self.says("What do you think, Maria?", 60)
+        self.says("Maria, can you hear us?", 20)
+        self.assertEqual((len(self.names()), self.calls.late(self.listener.call)), (1, 1))
+        self.assertEqual(len(self.warned()), 1)
+
+    def test_any_sentence_of_the_others_that_comes_so_late_is_a_sign_of_it(self):
+        self.says("I say something.", 20, side="me", late=60)
+        self.says("Shall we start?", 40, late=59)
+        self.assertEqual(self.warned(), [])
+        self.says("Shall we start?", 80, late=60)
+        self.assertEqual((len(self.warned()), self.calls.late(self.listener.call)), (1, 0))
+
+    def test_so_is_talk_that_nobody_hears(self):
+        self.calls.passed(self.listener.call)
+        self.calls.passed(self.listener.call)
+        self.deliver()
+        self.assertEqual(len(self.warned()), 1)
+
+    def test_whoever_wants_no_names_hears_nothing_of_it(self):
+        self.store.outbox.turn(self.job, "name", False)
+        self.calls.passed(self.listener.call)
+        self.says("What do you think, Maria?", 30, late=60)
+        self.deliver()
+        self.assertEqual(self.texts(OWNER), [])
+
+    def test_the_next_call_is_another_matter(self):
+        self.says("What do you think, Maria?", 30, late=60)
+        self.begins(self.listener.call.since + 300)
+        self.assertEqual(self.calls.late(self.listener.call), 0)
+        self.calls.passed(self.listener.call)
+        self.deliver()
+        self.assertEqual(len(self.warned()), 2)
+
+
 class NothingStaysAndNothingComesLate(Said):
     def test_a_name_that_nobody_can_be_told_is_forgotten(self):
         """The network is away for longer than anybody wants to know of it, and comes back before

@@ -256,8 +256,11 @@ program `pactl`. A call is heard only while "Somebody said your name" is on in S
 at first, or while a meeting chat is open. In that trial it took half of one processor core, and a
 whole one where it fell behind. It has the lowest priority, and ends where the memory runs short, or
 where a laptop has less than 30 percent left on its battery. Where the computer falls behind, it
-hears the newest first. Transcript says why no words come. Where the server's setting
-`during_calls` is `false`, nothing is made into words in a call, so nobody is told of a name.
+hears the newest first. A name is told up to a minute after it was said and no later, because the
+others have gone on by then. The bot then says once in the call that the server's computer is too
+slow for it, and Transcript counts the names that came too late. It also says why no words come.
+Where the server's setting `during_calls` is `false`, nothing is made into words in a call, so
+nobody is told of a name.
 
 These words are for the moment. They lie in the memory of the server and in no file. They go when
 the recording of that time was made into words, when you delete the time, when the next call begins,
@@ -359,7 +362,7 @@ has none.
 A message comes once. One that could not be sent waits for the network, and is dropped when it would
 come too late to be of use: a message about a computer that records nothing or about a question of
 your agent after a day, that a meeting began after five minutes, that it is over after half an hour,
-and that somebody said your name after two minutes. When the server ends while it is at something
+and that somebody said your name after one minute. When the server ends while it is at something
 that you have just pressed, the bot says afterward that it does not know how far that came, and does
 not do it again.
 

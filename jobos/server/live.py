@@ -127,6 +127,9 @@ class Follower:
     def said(self, call: Call, turn: dict) -> None:
         """Somebody has said something, given as a turn of `transcribe.turns`."""
 
+    def passed(self, call: Call) -> None:
+        """Something of a call is not heard at once, because this computer is too slow for it."""
+
     def ended(self, call: Call) -> None:
         """A call is over of which `began` was called."""
 
@@ -499,6 +502,8 @@ class Listener:
             self._told.notify_all()
         if turn is not None:
             attempted(lambda: self.follower.said(call, turn), "a sentence of a call")
+        elif "passed" in said:
+            attempted(lambda: self.follower.passed(call), "a stretch of a call that nobody hears")
 
     # What is not kept
 

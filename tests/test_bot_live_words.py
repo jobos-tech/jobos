@@ -76,10 +76,27 @@ class InACall(Shown):
 
     def test_that_the_computer_is_too_slow(self):
         self.say((10, "them", "Shall we start?"))
-        self.listener.not_heard = 59.0
         self.assertNotIn("too slow", self.shown())
+        self.store.job_settings.change(self.job, {"person": "Maria"}, "command")
+        self.listener.not_heard = 12.5
+        self.assertTrue(self.shown().endswith(
+            f"\n\n{live_bot.TOO_SLOW} It passed over less than a minute of talk. The recordings of "
+            "it are heard whole later."), self.shown())
+        for at in (20, 30):
+            self.says("What do you think, Maria?", at, late=61)
         self.listener.not_heard = 125.0
-        self.assertIn("2 minutes of talk are missing: this computer is too slow", self.shown())
+        self.assertIn("It passed over 2 minutes of talk and heard your name 2 times too late to "
+                      "tell you.", self.shown())
+
+    def test_a_name_that_came_too_late_is_known_after_the_call_too(self):
+        self.store.job_settings.change(self.job, {"person": "Maria"}, "command")
+        self.says("What do you think, Maria?", 20, late=61)
+        self.ends()
+        self.assertTrue(self.shown().endswith(
+            "\n\nThe server's computer was too slow for it, and heard your name once too late to "
+            "tell you."), self.shown())
+        self.begins(SINCE + 700)
+        self.assertNotIn("too", self.shown(), "the next call is another matter")
 
     def test_the_computer_is_named_where_there_are_several(self):
         self.pairs("laptop")
