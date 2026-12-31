@@ -55,7 +55,7 @@ it would say that somebody was wrong to leave it. A trial value."""
 _LEFT_OUT = ("short", "not_named")
 """The words of the rules that leave a message out when it is filed (`jobos.server.addressing`)."""
 
-_TOLD = ("given", "sent", "here")
+_TOLD = ("given", "sent", "here", "bot")
 """What became of a message about a look that reached the person. One of which nobody reported
 anything can have arrived."""
 

@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS looks (
     how          TEXT,                       -- stored, given_up or overtaken, else NULL
     refused      TEXT NOT NULL DEFAULT '',   -- the word of the last refusal of a result
     told_at      REAL,                       -- when its message was given to an agent or the icon
-    told         TEXT,                       -- NULL until then, else given, sent, failed or here
+    told         TEXT,                       -- NULL until then, else given, sent, failed, here (by
+                                             -- the icon) or bot
     tells        INTEGER NOT NULL DEFAULT 0  -- how often the message was given out
 );
 CREATE INDEX IF NOT EXISTS looks_by_job ON looks (job, asked_at);
@@ -298,11 +299,12 @@ class Looks:
 
     # Handing out
 
-    def next(self, job: str, tells: bool, now: float) -> dict:
+    def next(self, job: str, tells: bool | None, now: float) -> dict:
         """What an agent that asks for work is to do now, each None where there is nothing: `look`,
         the number of the look that is handed out to it, and `tell`, what it is to send to the
         person, as `_to_tell` gives it. `tells` says that it has a place to which it can send
-        something, and `tell` is None for one that has none.
+        something, and `tell` is None for one that has none: with False the person wants a message
+        all the same, and with None they do not, or an older agent does not say (`told_by`).
 
         The conversations come in the order in which they have waited. A look that is handed out
         now counts as one at work when the message is chosen, because a message waits for those.
@@ -324,10 +326,10 @@ class Looks:
                            "WHERE job = ? AND id = ?", (now, job, told))
         return {"look": look, "tell": tell}
 
-    def _note(self, db, job: str, tells: bool, now: float) -> dict:
+    def _note(self, db, job: str, tells: bool | None, now: float) -> dict:
         """Note that an agent asks for work. -> what `_questions` gives, with this question. When
         one asked that can send something is kept by itself, so that another agent beside it which
-        cannot does not take its place."""
+        cannot does not take its place. Of one that cannot, `_unsent` has what it said."""
         asked = self._questions(job)
         if not _less(asked["at"], now, NOTED_SECONDS) \
                 or tells and not _less(asked["tells"], now, NOTED_SECONDS):
@@ -338,7 +340,17 @@ class Looks:
             db.execute("INSERT INTO meta (key, value) VALUES (?, ?)",
                        (f"looks_since:{job}", json.dumps(now)))
             asked["since"] = now
+        unsent, said = self._unsent(job), "here" if tells is None else "bot"
+        if not tells and not _less(unsent[said], now, NOTED_SECONDS):
+            db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                       (f"looks_unsent:{job}", json.dumps({**unsent, said: now})))
         return {**asked, "at": now}
+
+    def _unsent(self, job: str) -> dict:
+        """When an agent of a job last asked for work that has no place to send something to: `bot`,
+        where the person wants a message, and `here`, where they do not. To the minute as well."""
+        kept = self._store._one("SELECT value FROM meta WHERE key = ?", (f"looks_unsent:{job}",))
+        return {"bot": None, "here": None, **(json.loads(kept["value"]) if kept else {})}
 
     def _questions(self, job: str) -> dict:
         """When agents have asked for work in a job, each None where there was none: `at`, when one
@@ -646,9 +658,31 @@ class Looks:
 
     def way(self, job: str, now: float) -> str:
         """How a reply that was written in a chat comes to the person: `message` where an agent asks
-        for work that can send one, else `page`."""
+        for work that can send one or JobOS's bot tells of it, else `page`."""
         tells = self._questions(job)["tells"]
-        return "message" if _within(tells, now, self.numbers.asked) else "page"
+        return "message" if _within(tells, now, self.numbers.asked) or self.bot_tells(job) \
+            else "page"
+
+    def told_by(self, job: str) -> str:
+        """Who tells the person that a reply is ready, by the settings of the agent that asked for
+        work last: `agent`, which sends it to a place that they have named, `bot`, where they want a
+        message and have named no place, and else `here`, the computer that reads the chats, without
+        a word of them. That is so by their choice, where an agent of theirs does not say it, and
+        where none ever asked.
+
+        It holds while none asks, as over night, so that no message goes to another place because
+        an agent was away for a while."""
+        asked, unsent = self._questions(job), self._unsent(job)
+
+        def lately(at: float | None) -> bool:
+            return None not in (at, asked["at"]) and asked["at"] - at <= self.numbers.asked
+        if lately(asked["tells"]):
+            return "agent"
+        return "bot" if lately(unsent["bot"]) and not lately(unsent["here"]) else "here"
+
+    def bot_tells(self, job: str) -> bool:
+        """Whether JobOS's bot in Telegram is where the person is told of a reply."""
+        return self.told_by(job) == "bot" and self._store.outbox.reaches(job, "replies", "admin")
 
     def asked(self, db, task, now: float, anew: bool) -> None:
         """The person wants a look at a task. It comes before what the rule finds, and what is new

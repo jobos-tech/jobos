@@ -77,6 +77,7 @@ class Agent:
             return
         self.clock, self.title, self.newest, self.untold = None, self.agent["job"], None, []
         self.looks: dict | None = None
+        self.bot = False        # whether JobOS's bot would tell of a reply
         self._server(settings)
         on, drafts = following.is_on(settings["records"]), replies.is_on(settings["replies"])
         passes = str(settings["evening"] or "").strip()
@@ -154,6 +155,7 @@ class Agent:
                 self.newest = store.newest(self.agent["job"])
                 self.untold = store.records.without_a_record(self.agent["job"])
                 now = store.clock()
+                self.bot = store.outbox.reaches(self.agent["job"], "replies", "admin")
                 self.looks = {**store.looks.today(self.agent["job"], now), "now": now,
                               "not_sent": store.looks.not_sent(self.agent["job"]),
                               "is_read": bool(store.tasks.reader(self.agent["job"]))}
@@ -238,7 +240,7 @@ class Agent:
         if not (places and self._lacks(f"By the setting `{replies.held(settings)}` the message "
                                        "about a reply", places, "--replies")):
             self.holds(f"The replies are on. {hermes_replies.DRAFTS}. "
-                       + hermes_replies.where(settings, None, self.again))
+                       + hermes_replies.where(settings, None, self.again, self.bot))
         if self.looks is not None:
             self._drafting(**self.looks)
         over = [job for job in following.made(self.home, tasks.SKILLS) if job.get("last_run_at")]

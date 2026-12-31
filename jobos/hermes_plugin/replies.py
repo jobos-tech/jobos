@@ -13,6 +13,9 @@ it to the place that the setting `replies_to` names, or `deliver` where that is 
 program of its own that is given the text on its standard input: the system shows the arguments of a
 program to every user. What that program prints can hold the text, so nobody reads it.
 
+Where neither names a messenger the plugin says so, and JobOS's own bot can tell the person. Of
+`here` it says nothing: who chose that wants no word of a chat to go through a messenger.
+
 The thread is one as `following` has it, beside the one for the records of meetings, so that neither
 waits for the other. It asks for nothing until the setting `replies` holds a value that means on
 (`is_on`), and while no scheduler of Hermes looks at the jobs of this agent.
@@ -195,7 +198,8 @@ class Replies(following.Looks):
                 return following.EVERY_SECONDS
             doing = f"ask for {self.DUE}"
             server, to = tools.Server(read), places(read)
-            answer = json.loads(server.to_job("looks/next", {"tells": True} if to else {}))
+            asks = {} if read["replies"] == HERE else {"tells": bool(to)}
+            answer = json.loads(server.to_job("looks/next", asks))
             look, tell = answer["look"], answer["tell"]
             self.warned.clear()
             # The job first: the sending can take a minute.

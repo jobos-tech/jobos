@@ -1,10 +1,14 @@
 """The switches of a bot: one for each kind of message that a part of this server tells, and those
-that the parts have themselves. They hold for everybody on the bot, and admins turn them."""
+that the parts have themselves. They hold for everybody on the bot, and admins turn them.
+
+A part can say something beside them and have buttons there (`Feature.beside`). One that fails with
+that has nothing there, and takes no switch away from anybody."""
 
 from __future__ import annotations
 
-from jobos.server.bot.desk import KINDS
-from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen
+from jobos.server.bot.desk import KINDS, attempted
+from jobos.server.bot.feature import (BUTTONS, MENU, MOST, Bold, Button, Feature, Press, Screen,
+                                      in_rows, size)
 
 
 class Settings(Feature):
@@ -54,4 +58,19 @@ class Settings(Feature):
                 for whose, key, words, on in switches]
         said = ("A press turns one on or off, for everybody on this bot." if rows else
                 "This bot has nothing to switch.")
-        return Screen((Bold("Settings"), f"\n{said}"), (*rows, (MENU,)))
+        more, buttons = self._beside(job, MOST - size(f"Settings\n{said}"),
+                                     BUTTONS - 1 - len(rows))
+        return Screen((Bold("Settings"), f"\n{said}{more}"), (*rows, *in_rows(buttons), (MENU,)))
+
+    def _beside(self, job: str, room: int, places: int) -> tuple[str, list[Button]]:
+        """What the parts say beside the switches, as much of it as one message has room for, and
+        their buttons."""
+        said, buttons = "", []
+        for name, feature in self.bots.features.items():
+            words, its = attempted(lambda: feature.beside(job),
+                                   f"the part {name} of the bot of {job}") or ("", ())
+            if words and size(f"{said}\n\n{words}") <= room:
+                said += f"\n\n{words}"
+            buttons += [one if one.of or one.copy or one.url else one._replace(of=name)
+                        for one in its]
+        return said, buttons[:max(0, places)]

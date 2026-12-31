@@ -268,6 +268,12 @@ class Outbox:
 
     # The switches of the kinds
 
+    def reaches(self, job: str, kind: str, least: str) -> bool:
+        """Whether a message of this kind gets to anybody now: the job has a bot, the switch is on,
+        and somebody of at least that role has not blocked it."""
+        return self.is_on(job, kind) and any(
+            not person.blocked for person in self._store.people.all(job, least))
+
     def is_on(self, job: str, kind: str) -> bool:
         if kind == PEOPLE:
             return True

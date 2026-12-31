@@ -1,8 +1,9 @@
 """The switches of a bot: which there are, who turns them, and what a press that comes late does."""
 
 import unittest
+from unittest import mock
 
-from jobos.server.bot.feature import Screen
+from jobos.server.bot.feature import Button, Screen
 from tests import test_bot_desk
 from tests.bot_case import ADMIN, KEEPER, OWNER, READER, BotCase
 
@@ -105,6 +106,37 @@ class Without(BotCase):
         self.write(OWNER, "/settings")
         self.assertEqual((self.last(OWNER).text, self.last(OWNER).rows),
                          ("Settings\nThis bot has nothing to switch.", [["Menu"]]))
+
+
+class Beside(Case):
+    """What a part says beside the switches, and its buttons there."""
+
+    def test_the_words_stand_above_the_switches_and_the_buttons_below_them(self):
+        self.part.beside = lambda job: (f"Replies of {job} are told elsewhere.",
+                                        (Button("Another way", "way"), Button("Copy", copy="x")))
+        self.assertEqual(self.shown(), [*ALL[:-1], "Another way", "Menu"])
+        self.assertTrue(self.last(ADMIN).text.endswith("\n\nReplies of acme are told elsewhere."))
+        self.press(ADMIN, "Another way")
+        self.assertEqual([press.data for press in self.part.got], ["way"])
+
+    def test_a_part_that_fails_takes_no_switch_away(self):
+        self.part.beside = mock.Mock(side_effect=ValueError("Rutabaga"))
+        with self.assertLogs("jobos.server.bot", "ERROR") as logged:
+            self.assertEqual(self.shown(), ALL)
+        self.assertNotIn("Rutabaga", "".join(logged.output))
+
+    def test_all_of_it_fits_into_one_message(self):
+        self.part.beside = lambda job: (3000 * "a", tuple(
+            Button(str(number), f"{number}") for number in range(200)))
+        for name in ("more", "again"):
+            part = type(self.part)()
+            part.name, part.label, part.beside = name, "", self.part.beside
+            self.bots.add(part)
+        self.shown()
+        [shown] = self.chat(ADMIN)
+        self.assertLessEqual(len(shown.text), 4096)
+        self.assertIn(3000 * "a", shown.text)
+        self.assertEqual((sum(map(len, shown.rows)), shown.rows[-1]), (100, ["Menu"]))
 
 
 if __name__ == "__main__":

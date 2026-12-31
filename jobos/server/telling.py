@@ -7,7 +7,7 @@ word of its own account ever reaches the person. The server writes the message (
 rows that the page shows too, and a program of the agent sends it as it is.
 
 JobOS's own bot in Telegram shows the same (`card`). It has buttons, so nothing in it asks for an
-answer in words.
+answer in words. It tells of a reply where the person has named no other place (`for_the_bot`).
 
 Who has no messenger has JobOS's icon on the computer that reads the chats. `for_the_icon` gives it
 numbers and no word of a chat, because whoever looks at the screen sees a notice.
@@ -405,8 +405,13 @@ def _blocks(job: dict, tasks: list[dict], by: Clock, now: float, last: str) -> l
     if len(tasks) > FEW or len(tasks) > 1 and _size(_joined(blocks)) > SHORT:
         blocks = [_listed(job, tasks, by, now)]
     if last:
-        blocks.append([f"That was look {last} for today. More can be asked for on the page."])
+        blocks.append([_last_look(last)])
     return blocks
+
+
+def _last_look(which: str) -> str:
+    """That no look of this day comes after the one that a message is about, such as "20 of 20"."""
+    return f"That was look {which} for today. More can be asked for on the page." if which else ""
 
 
 def _joined(blocks: list[list[str]]) -> str:
@@ -580,20 +585,19 @@ def due(store, job: str, now: float) -> dict | None:
     who has been at work for a while. Where nothing is read of the chats, no look is told of. The
     answer has a whole number in `fault` then, which is to be kept in `meta` as `looks_fault:` and
     the job: the last fault of which the person was told."""
-    return _news(store, job, now) or (
-        _nothing_written(store, job, now) or _nothing_read(store, job, now)
-        if _is_there(store, job, now) else None)
+    return _news(store, job, now) or _wrong(store, job, now)
 
 
-def _ripe(store, job: str, now: float) -> tuple[list[sqlite3.Row], dict[int, sqlite3.Row]]:
+def _ripe(store, job: str, now: float,
+          since: float = 0.0) -> tuple[list[sqlite3.Row], dict[int, sqlite3.Row]]:
     """The looks that can be told of now, and the tasks of which they tell, as `_about` gives them.
     There is no task where nothing is to be told. What an agent wrote in a chat with the person goes
     first and by itself: in a list with others it would stand without its words. A look that was
     given up has nothing to tell: the replies that it wrote before have rows of their own, and what
-    else its tasks have is from before it."""
+    else its tasks have is from before it. What ended before `since` is left out."""
     looks = [look for look in store._all(
         "SELECT * FROM looks WHERE job = ? AND ended > ? AND how = 'stored' ORDER BY id",
-        (job, now - KEPT)) if _goes(look, now)]
+        (job, max(now - KEPT, since))) if _goes(look, now)]
     about = _about(store, job, looks)
     chat = {number: look for number, look in about.items() if look["why"] == "chat"}
     if chat:
@@ -619,6 +623,11 @@ def _news(store, job: str, now: float) -> dict | None:
 
 
 # What is wrong
+
+def _wrong(store, job: str, now: float) -> dict | None:
+    return _nothing_written(store, job, now) or _nothing_read(store, job, now) \
+        if _is_there(store, job, now) else None
+
 
 def _is_there(store, job: str, now: float) -> bool:
     """Whether the person has been at work for as long as a fault has to last: their screen was
@@ -680,6 +689,37 @@ def unread(store, job: str, now: float) -> tuple[int, str] | None:
     why, helps = _FAULTS.get(last["error"], ("the reader of your chats does not work", _MORE))
     since = "yet" if good is None else f"since {_when(good, clock.of(store, job), now)}"
     return int(good or 0), f"{why}, so no message has been read {since}.\n{helps}"
+
+
+# JobOS's bot
+
+def for_the_bot(store, job: str, now: float, since: float) -> dict | None:
+    """What JobOS's bot tells the person now, chosen as `due` chooses it, or None: `tasks`, the
+    numbers of those that it is about, and in `last` a sentence where this was the last look of the
+    day, or instead of both `text`, what is wrong. What was ready before `since`, when the bot was
+    connected, is not told.
+
+    None where the bot is not the place for it (`Looks.bot_tells`). Like `for_the_icon` it names a
+    task once, and notes that itself."""
+    if not store.looks.bot_tells(job):
+        return None
+    with store.transaction() as db:
+        looks, about = _ripe(store, job, now, since)
+        if about:
+            ended, last = _last(store, job, looks, now)
+            told = {"tasks": sorted(about), "last": _last_look(last)}
+            looks = {*(look["id"] for look in about.values()), *ended}
+        else:
+            wrong = _wrong(store, job, now)
+            if wrong is None:
+                return None
+            told, looks = {"text": wrong["text"]}, wrong["looks"]
+            if "fault" in wrong:
+                db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                           (f"looks_fault:{job}", json.dumps(wrong["fault"])))
+        db.executemany("UPDATE looks SET told = 'bot', told_at = ?, tells = tells + 1 "
+                       "WHERE id = ?", [(now, look) for look in looks])
+    return told
 
 
 # The icon

@@ -9,8 +9,10 @@ import unittest
 
 from jobos import hermes
 from jobos.server import looks
+from jobos.server.bot.feature import Person
 from tests import test_hermes_status as their
-from tests.test_hermes_install_replies import AGAIN, ANA, HERE, NOT_READ, no_messenger, sent
+from tests.test_hermes_install_replies import (AGAIN, ANA, HERE, NOT_READ, YOURSELF, no_messenger,
+                                               sent)
 from tests.test_server_tasks import CHAT, delivery, read, said
 
 ON = ("The replies are on. Your agent drafts a reply a few minutes after somebody asks you "
@@ -65,6 +67,20 @@ class WhereTheyGo(Replies):
                              ((ANA,), sent(f"`{ANA}`")), (("here",), HERE)):
             with self.subTest(words=words):
                 self.assertEqual(self.drafts("--replies", *words), [ON + where, last])
+
+    def test_the_bot_of_jobos_is_where_they_are_read_unless_a_place_is_named(self):
+        last = f"An agent last asked for a chat to look at on {self.asks(30)}."
+        bot = f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
+        with self.records() as store:
+            store.people.connect("acme", 1234567890, "acme_example_bot", Person(11, "Ana", "owner"))
+        for on, words, where in ((False, ("on",), no_messenger("empty")), (True, ("on",), bot),
+                                 (True, (ANA,), sent(f"`{ANA}`")), (True, ("here",), HERE)):
+            with self.subTest(on=on, words=words):
+                with self.records() as store:
+                    store.outbox.turn("acme", "replies", on)
+                _, said, _ = self.run_command("hermes", "install", "acme", "--replies", *words)
+                self.assertEqual(f". {bot} `" in said, where == bot)
+                self.assertEqual(self.drafts(), [ON + where, last])
 
     def test_a_place_that_hermes_does_not_list(self):
         self.asks()

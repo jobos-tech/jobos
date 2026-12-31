@@ -442,6 +442,28 @@ class LastQuestion(LooksCase):
         self.next(tells=True)
         self.assertEqual(self.kept(), {"at": began + 75, "tells": began + 75})
 
+    def test_who_tells_the_person_by_what_the_agent_says_of_itself(self):
+        """`here` holds from the first question on, and a message only once nobody says `here` any
+        more, so that no word of a chat goes out against the choice of the person."""
+        self.assertEqual(self.looks.told_by("globex"), "here", "nobody has asked there")
+        for seconds, tells, by in ((0, False, "bot"), (20, None, "here"), (20, False, "here"),
+                                   (60, False, "here"), (90, False, "bot"), (20, True, "agent"),
+                                   (20, False, "agent"), (150, False, "bot"), (20, None, "here")):
+            self.clock.now += seconds
+            self.looks.next("acme", tells, self.clock.now)
+            self.assertEqual(self.looks.told_by("acme"), by, (seconds, tells))
+        self.clock.now += 12 * HOUR
+        self.assertEqual(self.looks.told_by("acme"), "here", "nobody asks over night")
+
+    def test_what_it_says_of_itself_is_written_once_a_minute_too(self):
+        for tells, word in ((False, "bot"), (None, "here")):
+            began = self.clock.now = self.clock.now + 100
+            for seconds, kept in ((0, 0), (59, 0), (60, 60)):
+                self.clock.now = began + seconds
+                self.looks.next("acme", tells, self.clock.now)
+                [found] = self.store._one("SELECT value FROM meta WHERE key = 'looks_unsent:acme'")
+                self.assertEqual(json.loads(found)[word], began + kept)
+
     def test_a_clock_that_was_put_back_is_written_down_at_once(self):
         self.next()
         self.clock.now -= HOUR
@@ -464,6 +486,11 @@ class TheRequest(Served):
             with self.assertLogs("jobos.server", "INFO"):
                 self.assertEqual(self.asked(**body), NOTHING)
             self.assertEqual(self.rows("told", "told_at"), [(told, self.clock.now)])
+
+    def test_an_agent_without_a_place_says_whether_a_message_is_wanted(self):
+        for body, by in (({"tells": False}, "bot"), ({}, "here"), ({"tells": True}, "agent")):
+            self.asked(**body)
+            self.assertEqual(self.looks.told_by("acme"), by, body)
 
     def test_who_may_ask_and_what(self):
         key = self.service.page.exchange(self.service.page.ticket())

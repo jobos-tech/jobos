@@ -13,6 +13,10 @@ reply and sends it themselves.
 A person who wants another reply writes it as their next message. It is shown to them as it would be
 kept, and kept once they say so. Until then the memory of the server alone has it, so a server that
 was started anew says that it is over.
+
+The bot tells the same people when a reply is ready (`telling.for_the_bot`): of one with its card,
+and of several that came together with a list. Where the person has chosen another place for that in
+the settings of their agent it tells nothing, and Settings says so.
 """
 
 from __future__ import annotations
@@ -62,12 +66,23 @@ class _Typed(NamedTuple):
     text: str
 
 
+_TOLD_BY = {
+    "agent": "Your agent sends the replies to the place that you have named for them, and this bot "
+             "does not tell of them. jobos hermes install {job} --replies PLACE names another one.",
+    "here": "The computer that reads your chats says when a reply is ready, and this bot does not. "
+            "With jobos hermes install {job} --replies on it comes as a message: to the place that "
+            "your agent has for its messages, and here if it has none.",
+}
+"""What Settings says where the bot does not tell of a reply, by who does (`Looks.told_by`)."""
+
+
 class Tasks(Feature):
     """The list, and a card for each task."""
 
     name = "tasks"
     label = "Tasks"
     least = "admin"
+    tells = ("replies",)
 
     def __init__(self):
         self._guard = threading.Lock()
@@ -92,7 +107,52 @@ class Tasks(Feature):
             return _sentence(str(error))
         return self._list(press.job, "aside" if what == "aside" else "open", number)
 
+    def beside(self, job: str) -> tuple[str, tuple[Button, ...]]:
+        """That the person is told of replies in another place, where they are."""
+        looks = self.bots.store.looks
+        if looks.today(job, self.bots.store.clock())["asked_at"] is None:
+            return "", ()       # no agent drafts any
+        return _TOLD_BY.get(looks.told_by(job), "").format(job=job), ()
+
+    # The message about what is ready
+
+    def look(self, desk) -> None:
+        store = self.bots.store
+        told = telling.for_the_bot(store, desk.job, store.clock(), desk.since)
+        if told is not None:        # it is noted as told, so nothing of it comes twice
+            desk.tell("replies", secrets.token_hex(8), self._told(desk.job, **told),
+                      least=self.least)
+
+    def _told(self, job: str, tasks: tuple | list = (), last: str = "", text: str = "") -> Screen:
+        """The message about these tasks, or about what is wrong (`text`)."""
+        if text:
+            return Screen((text,), (BACK,))
+        if len(tasks) == 1:
+            screen = self._card(job, tasks[0])
+        else:
+            store = self.bots.store
+            lines, buttons = self._lines(job, [store.tasks.task(job, number)
+                                               for number in tasks[:PAGE]])
+            if len(tasks) > PAGE:
+                lines.append(f"and {len(tasks) - PAGE} more")
+            screen = Screen((Bold(f"{len(tasks)} tasks are yours."),
+                             *(f"\n{line}" for line in lines)), (*in_rows(buttons), BACK))
+        return screen._replace(parts=(*screen.parts, f"\n\n{last}")) if last else screen
+
     # The list
+
+    def _lines(self, job: str, tasks: list[dict]) -> tuple[list[str], list[Button]]:
+        """A line for each of these tasks, and the button that opens it."""
+        store = self.bots.store
+        by, now = clock.of(store, job), store.clock()
+        stands = {} if store.looks.today(job, now)["asked_at"] is None else \
+            store.looks.standings(job, now)
+        lines, buttons = [], []
+        for task in rests.listed(store, job, tasks, PREVIEW):
+            lines.append(_line({**task, "standing": stands.get(task["id"])}, by, now))
+            buttons.append(Button(f"{task['id']} {telling._line(_whom(task), ON_A_BUTTON)}",
+                                  f"show:{task['id']}"))
+        return lines, buttons
 
     def _list(self, job: str, state: str, first: int) -> Screen:
         """The tasks that are open, or those that are set aside: a page of them, from the `first`
@@ -107,18 +167,15 @@ class Tasks(Feature):
             store.tasks.tasks(job, state), state, str(by.date(now)), asks) for task in under]
         first = first if first < len(listed) else 0
         here = listed[first:first + PAGE]
-        stands = {} if asks is None else store.looks.standings(job, now)
-        parts, heading, buttons = [Bold("Set aside" if state == "aside" else "Tasks")], "", []
+        lines, buttons = self._lines(job, [task for _, task in here])
+        parts, heading = [Bold("Set aside" if state == "aside" else "Tasks")], ""
         if unread:                  # what follows is as old as that
             parts.append(f"\n{unread[1][:1].upper()}{unread[1][1:]}")
-        for (says, _), task in zip(here, rests.listed(store, job, [task for _, task in here],
-                                                      PREVIEW)):
+        for (says, _), line in zip(here, lines):
             if says != heading:
                 heading = says
                 parts += ["\n\n", Bold(says)]
-            parts.append("\n" + _line({**task, "standing": stands.get(task["id"])}, by, now))
-            buttons.append(Button(f"{task['id']} {telling._line(_whom(task), ON_A_BUTTON)}",
-                                  f"show:{task['id']}"))
+            parts.append(f"\n{line}")
         aside = store.tasks.aside(job) if state == "open" else {}
         said = [] if listed else [self._nothing(job, state, by, now)]
         if aside:

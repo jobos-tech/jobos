@@ -925,6 +925,7 @@ def _install(args: argparse.Namespace) -> int:
             job = store.job(args.job)
             looks = store.job_settings.all(job["slug"])["looks"]
             is_read = bool(store.tasks.reader(job["slug"]))
+            bot = store.outbox.reaches(job["slug"], "replies", "admin")
         finally:
             store.close()
     except StoreError as error:
@@ -973,7 +974,8 @@ def _install(args: argparse.Namespace) -> int:
                     + (f" --profile {args.profile}" if args.profile else ""),
             args.profile, records and records.lower(), deliver,
             is_for_them=replies is None)
-        drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read)
+        drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read,
+                                        bot)
         terminal = hermes_records.somebody_there()
         if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)

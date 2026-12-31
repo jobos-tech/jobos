@@ -8,7 +8,10 @@
         {} or {"tells": true}              what there is to do now, `{"look": 57, "tell": {...}}`,
                                            each null where there is nothing. `tells` says that the
                                            agent has a place to which it can send something, and
-                                           `tell` has what it is to send there (`Looks.next`)
+                                           `tell` has what it is to send there (`Looks.next`).
+                                           With false it has none and the person wants a message,
+                                           so JobOS's bot may send it. Without the word nobody may
+                                           (`Looks.told_by`)
         {"not_made": 57}                   a look that was handed out could not be begun
         {"told": [56]}                     the message about these looks was sent
         {"not_told": [56], "why": "2"}     it was not, and what the program ended with that was to
@@ -63,11 +66,11 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     return 200, {"look": None, "tell": None}
 
 
-def _reported(body: dict) -> tuple[str, bool | int | list[int]]:
+def _reported(body: dict) -> tuple[str, bool | None | int | list[int]]:
     """What a request says, and of what. A question for work is `tells`, also without that word."""
     keys = set(body)
     if keys <= {"tells"} and type(body.get("tells", False)) is bool:
-        return "tells", body.get("tells", False)
+        return "tells", body.get("tells")
     if keys == {"not_made"} and type(body["not_made"]) is int:
         return "not_made", body["not_made"]
     for word, beside in (("told", set()), ("not_told", {"why"})):

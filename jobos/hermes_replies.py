@@ -72,14 +72,18 @@ def given(option: str) -> tuple[str, str | None, str]:
     return "on", option, ""
 
 
-def where(settings: dict, listed: dict[str, list[dict]] | None, again: str) -> str:
+def where(settings: dict, listed: dict[str, list[dict]] | None, again: str,
+          bot: bool = False) -> str:
     """Where the person reads that a reply is ready, by the settings of an agent that drafts them,
     and which of these has the place. `listed` are the chats that Hermes lists, where it was
-    asked."""
+    asked, and `bot` says that JobOS's own bot can tell of a reply. It does where the person wants
+    a message and these name no place for it, and not with `here`."""
     held = plugin.held(settings)
     if places := plugin.places(settings):
         to = " and ".join(hermes_records.described(place, listed) for place in places)
         return f"You get it at {to}, by the setting `{held}`, with what it rests on, {YOURSELF}"
+    if bot and settings["replies"] != plugin.HERE:
+        return f"The bot of this job in Telegram tells you, with what it rests on, {YOURSELF}"
     why, place = "", settings[held]
     if settings["replies"] != plugin.HERE:
         holds = f"`{hermes_records.plain(place)}`, which is no messenger" if place else "empty"
@@ -92,13 +96,13 @@ def where(settings: dict, listed: dict[str, list[dict]] | None, again: str) -> s
 class Replies:
     """What `jobos hermes install` does about the replies of one agent, beside the records of its
     `meetings`. `replies` and `to` are the word and the place that the option was given, None where
-    it was not, `looks` how many looks the job has a day, and `is_read` whether a reader has
-    delivered anything of its chats."""
+    it was not, `looks` how many looks the job has a day, `is_read` whether a reader has delivered
+    anything of its chats, and `bot` whether JobOS's bot would tell of a reply."""
 
     def __init__(self, meetings: hermes_records.Meetings, job: str, replies: str | None,
-                 to: str | None, looks: int, is_read: bool):
+                 to: str | None, looks: int, is_read: bool, bot: bool = False):
         self.meetings, self.job, self.replies, self.to = meetings, job, replies, to
-        self.looks, self.is_read = looks, is_read
+        self.looks, self.is_read, self.bot = looks, is_read, bot
         self.was_asked = False      # whether the person has read what the replies cost
 
     def settle(self, terminal: Terminal | None) -> str:
@@ -154,7 +158,7 @@ class Replies:
             and plugin.held(settings) == "deliver")
         if changed:
             listed = made.known() if places else None
-            lines.append(f"{DRAFTS}, {since}. {where(settings, listed, made.again)} "
+            lines.append(f"{DRAFTS}, {since}. {where(settings, listed, made.again, self.bot)} "
                          f"`{made.again} --replies off` ends it.{self._costs()}")
             if places:
                 lines += hermes_records.unchecked(",".join(places), listed)

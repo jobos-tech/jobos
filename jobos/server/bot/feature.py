@@ -221,6 +221,11 @@ class Feature:
         whether it is on."""
         return ()
 
+    def beside(self, job: str) -> tuple[str, tuple[Button, ...]]:
+        """What Settings says of this part above the switches, such as that something is told in
+        another place, and the part's own buttons there, for what is no switch."""
+        return "", ()
+
     def turned(self, press: Press, key: str, on: bool) -> str | None:
         """An admin turned one of `settings` on or off. A text is a short notice, such as why it
         cannot be turned. The settings are shown again afterward as they are then."""

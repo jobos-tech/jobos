@@ -99,7 +99,8 @@ class WhereItGoes(Sending):
                 self.hermes.settings |= {"replies": replies_, "deliver": deliver}
                 self.server.asked, self.server.answers = [], [NOTHING]
                 self.once()
-                self.assertEqual(self.server.asked, [(NEXT, {"tells": True} if to else {})])
+                self.assertEqual(self.server.asked, [
+                    (NEXT, {} if replies_ == "here" else {"tells": bool(to)})])
         self.assertEqual(self.calls(), [])
 
     def test_the_replies_have_a_place_of_their_own(self):
