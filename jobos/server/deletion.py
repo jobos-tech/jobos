@@ -183,6 +183,7 @@ KEPT = {
     "autopilot_adds": "to which task the message of another one was added",
     "autopilot_left": "of which task another one is left over; its words stand in the task, and go "
                       "with those of the other one",
+    "told_again": "which reply and which question were named to the person once more, and when",
     "autopilot_series": "what the person has their agent do again and again, in the words that "
                         "they typed, and when",
     "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "

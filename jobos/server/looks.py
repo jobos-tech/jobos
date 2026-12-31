@@ -311,6 +311,8 @@ class Looks:
 
         The question itself is noted. The first one of a job says from when on its tasks are looked
         at, so it hands out nothing that was there before."""
+        from jobos.server import once_more      # which rests on the records
+
         with self._store.transaction() as db:
             asked = self._note(db, job, tells, now)
             self._take_back(db, job, now)
@@ -321,6 +323,8 @@ class Looks:
                 db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                            (f"looks_fault:{job}", json.dumps(tell["fault"])))
                 tell = {key: value for key, value in tell.items() if key != "fault"}
+            if tell and "again" in tell:
+                once_more.note(db, job, tell.pop("again"), now)
             for told in tell["looks"] if tell else ():
                 db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
                            "WHERE job = ? AND id = ?", (now, job, told))
@@ -486,6 +490,10 @@ class Looks:
             "SELECT start, ended, received_at FROM segments WHERE job = ? AND track = ? "
             "AND start > ?", (job, ring.VIDEO, since))), default=None)
 
+    def is_there(self, job: str, now: float) -> bool:
+        """Whether the person is at a computer of the job, as the rule takes it."""
+        return _within(self._there(job, now), now, self.numbers.there)
+
     def _chat(self, place: tuple, tasks: list, looks: list, now: float) -> dict:
         """What `standing` asks of a conversation in which these `tasks` wait, the oldest first.
         There can be none where the person asked for a look, and then only `busy` counts."""
@@ -569,10 +577,14 @@ class Looks:
         """The open tasks that the last message to the person was about, or the last notice. What
         they answer without a number can be about these. A message of which nobody reported anything
         counts, because it can have arrived."""
-        return self._still_open(job, self._store._all(
-            "SELECT id, tasks FROM looks WHERE job = ?1 AND told != 'failed' AND told_at = "
-            "(SELECT MAX(told_at) FROM looks WHERE job = ?1 AND told != 'failed') ORDER BY id",
-            (job,)))
+        from jobos.server import once_more      # which rests on the records
+
+        last = self._store._one("SELECT MAX(told_at) AS at FROM looks WHERE job = ? "
+                                "AND told != 'failed'", (job,))["at"]
+        again = once_more.named_since(self._store, job, last or 0.0)
+        return again if again is not None else self._still_open(job, self._store._all(
+            "SELECT id, tasks FROM looks WHERE job = ? AND told != 'failed' AND told_at = ? "
+            "ORDER BY id", (job, last)))
 
     def last_at(self, job: str, looks: list) -> dict[int, int]:
         """The last look at each task of these looks, which come in the order of their numbers.

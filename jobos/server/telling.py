@@ -386,8 +386,12 @@ def message(job: dict, tasks: list[dict], by: Clock, now: float, last: str = "")
     """The message about these tasks of a job (`_blocks`), as whoever sends it is given it: `text`
     and `exact`, as `_as_sent` has them, and in `pieces` the same of each piece where the message is
     longer than a messenger takes."""
-    blocks = _blocks(job, tasks, by, now, last)
-    pieces = [_as_sent(piece) for piece in _pieces(_title(job, tasks), blocks)]
+    return in_pieces(_title(job, tasks), _blocks(job, tasks, by, now, last))
+
+
+def in_pieces(title: str, blocks: list[list[str]]) -> dict:
+    """A message of these blocks that begins with this title, in the form of `message`."""
+    pieces = [_as_sent(piece) for piece in _pieces(title, blocks)]
     return {**_as_sent(blocks), **({"pieces": pieces} if len(pieces) > 1 else {})}
 
 
@@ -585,8 +589,13 @@ def due(store, job: str, now: float) -> dict | None:
     Where nothing is ready, the message says what is wrong, once for each fault and only to somebody
     who has been at work for a while. Where nothing is read of the chats, no look is told of. The
     answer has a whole number in `fault` then, which is to be kept in `meta` as `looks_fault:` and
-    the job: the last fault of which the person was told."""
-    return _news(store, job, now) or _wrong(store, job, now)
+    the job: the last fault of which the person was told.
+
+    After all of that comes what has waited for a day (`jobos.server.once_more`), whose message has
+    what is to be noted under `again`."""
+    from jobos.server import once_more      # which makes its message with what stands here
+
+    return _news(store, job, now) or _wrong(store, job, now) or once_more.due(store, job, now)
 
 
 def _ripe(store, job: str, now: float,
@@ -732,7 +741,9 @@ def for_the_icon(store, job: str, now: float) -> dict:
 
     Where no agent asks for work, nobody but the person is at the new tasks, and they count too.
     `say` is empty where an agent sends messages for the job. Like `due` it names a task once, and
-    it notes that itself."""
+    once more after a day (`jobos.server.once_more`), and it notes that itself."""
+    from jobos.server import once_more      # which makes its message with what stands here
+
     today = store.looks.today(job, now)
     alone = today["asked_at"] is None or now - today["asked_at"] > store.looks.numbers.asked
     front = sum(task["who"] == "you" or alone and task["who"] == "nobody"
@@ -745,4 +756,7 @@ def for_the_icon(store, job: str, now: float) -> dict:
                if number in ready}
         db.executemany("UPDATE looks SET told = 'here', told_at = ?, tells = tells + 1 "
                        "WHERE id = ?", [(now, look) for look in set(say.values())])
-    return {"front": front, "say": sorted(say)}
+        # The notice speaks of a reply, so a question of the agent is none for it.
+        again = [one for one in once_more.waits(store, job, now) if one["what"] == "reply"]
+        once_more.note(db, job, again, now)
+    return {"front": front, "say": sorted({*say, *(one["task"] for one in again)})}

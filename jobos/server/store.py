@@ -39,6 +39,7 @@ from jobos.server import later
 from jobos.server import series
 from jobos.server import left_over
 from jobos.server import additions
+from jobos.server import once_more
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -682,6 +683,7 @@ class Store:
             series.install(db)
             left_over.install(db)
             additions.install(db)
+            once_more.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
