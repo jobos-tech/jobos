@@ -138,6 +138,8 @@ def _pilot(job: str):
     store = Store(run.store_path(paths.prepare(paths.dirs())))
     try:
         store.job(job)
+        # The server is another process. An answer goes where the task is worked by now.
+        store.workstreams.serve(store.autopilot)
         yield store.autopilot
     finally:
         store.close()

@@ -96,6 +96,18 @@ Times are acme's clock, UTC.
                           if one["what"] == "task_moved"],
                          ["command"] * 3 + ["page", "command"])
 
+    def test_an_answer_that_is_typed_goes_where_the_task_was_moved_to(self):
+        """A command has records of its own open, beside those of the server."""
+        task, asks = self.given(REPORT, outcome={
+            "outcome": "needs", "question": "Which sheet do you mean?", "hangs": "Where they go."})
+        _, moves = self.given(MOVE)
+        self.agent.work()
+        self.says("acme", "move", task, "2")
+        self.says("acme", "answer", asks, "The newest one.")
+        [answer] = self.agent.work()
+        self.assertEqual((answer.task, answer.chat), (task, self.chat(moves)))
+        self.assertNotEqual(answer.chat, self.chat(asks))
+
     def test_a_part_is_moved_as_the_task_that_it_is_part_of(self):
         whole, part = self.task(), self.task()
         self.tasks.same("acme", part, whole, "page")
