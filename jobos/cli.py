@@ -15,6 +15,19 @@ from pathlib import Path
 from jobos import about, paths, programs, rows, update_window
 
 
+MEANT = {
+    "open": "`jobos server page --open` opens the page in your browser.",
+    "start": "`jobos client autostart on` starts the recorder, and `jobos server autostart on` the "
+             "server.",
+    "jobs": "`jobos server job list` lists them.",
+    "log": "`jobos paths` names the directory `state`, in which the logs are.",
+    "version": "`jobos --version` prints it.",
+}
+"""What people type who do not know the commands yet, and what each of them means. These are at the
+most six words that somebody has typed and that are no command. Where a word is one of the recorder
+or of the server, the parsers know that (`_Parser._check_value`)."""
+
+
 class _Version(argparse.Action):
     """`--version`: print `jobos` with its version, and end as the action of argparse does.
 
@@ -58,6 +71,8 @@ class _Parser(argparse.ArgumentParser):
     """
 
     at_work = None      # the words that are being taken and what they gave so far, for `error`
+    commands = None     # those below this one, where it has some
+    others = ()         # the parsers in which somebody can mean a command that this one lacks
 
     def __init__(self, **more):
         super().__init__(**{**more, "allow_abbrev": False})
@@ -72,10 +87,15 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         """As argparse ends with a line that it does not take. Where that lacks nothing but the
         job, the line that has it is named: argparse takes the first word for the job, and would
-        say of one that was typed that it is missing."""
+        say of one that was typed that it is missing. Where nothing was typed and the parser has
+        commands below it, its help lists them."""
         if self.at_work:
             from jobos.server import which_job
-            message = which_job.missing(self, *self.at_work) or message
+            whole = which_job.missing(self, *self.at_work)
+            if not whole and self.commands and not self.at_work[0]:
+                self.print_help(sys.stderr)
+                self.exit(2)
+            message = whole or message
         super().error(message)
 
     def add_subparsers(self, **more):
@@ -84,7 +104,23 @@ class _Parser(argparse.ArgumentParser):
         own = more.get("parser_class")
         if own is not None and not issubclass(own, _Parser):
             more["parser_class"] = type(own.__name__, (own, _Parser), {})
-        return super().add_subparsers(**more)
+        self.commands = super().add_subparsers(**more)
+        return self.commands
+
+    def _check_value(self, action, value):
+        """As argparse refuses a word that is no command, and lists those that are. Somebody who
+        left out `client` or `server` is told the whole command before that list, or both where
+        both have it, and so is somebody who typed one of the words of `MEANT`."""
+        try:
+            super()._check_value(action, value)
+        except argparse.ArgumentError as listed:
+            there = [f"`{other.prog} {value}` ({one.help})" for other in self.others
+                     for one in other.commands._choices_actions if one.dest == value]
+            meant = f"Type {' or '.join(there)}." if there else self.others and MEANT.get(value)
+            if not meant:
+                raise
+            raise argparse.ArgumentError(
+                None, f"there is no command `{self.prog} {value}`. {meant} {listed}") from None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -92,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="jobos",
         description="Records the work on a job and keeps it, per job, for an agent to use.",
     )
-    parser.add_argument("--version", action=_Version, nargs=0, default=argparse.SUPPRESS,
+    parser.add_argument("-v", "--version", action=_Version, nargs=0, default=argparse.SUPPRESS,
                         help="show program's version number and exit")
     parser.add_argument("--home", metavar="DIR", action=_Home,
                         help="keep the files of this run under DIR, as the variable JOBOS_HOME "
@@ -115,6 +151,14 @@ def build_parser() -> argparse.ArgumentParser:
     show = commands.add_parser("paths", help="show where JobOS keeps its files")
     show.add_argument("--json", action="store_true", help="print the directories as JSON")
     show.set_defaults(run=_paths)
+
+    # Everybody tries this word, and `help client pause` is what `client pause --help` is.
+    asked = commands.add_parser("help", add_help=False)
+    asked.add_argument("words", nargs="*")
+    asked.set_defaults(run=lambda args: parser.parse_args([*args.words, "--help"]))
+
+    client, server = commands.choices["client"], commands.choices["server"]
+    parser.others, client.others, server.others = (client, server), (server,), (client,)
     return parser
 
 
