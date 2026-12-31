@@ -154,7 +154,8 @@ BOT = ("The person asks in this chat in JobOS's bot in Telegram and reads your a
        "another day with its day, as 21:17 on 14 March. This chat has JobOS's tools alone, and "
        "none looks at a recorded picture, so do not call `jobos_screen` in it: tell from the words "
        "what a screen showed, and name the moment. A picture that comes with a question you see "
-       "without a tool. "
+       "without a tool. Asked whether something is finished, go by what somebody said or wrote. "
+       "Where only a screen shows it as done, say that, and that nobody has said so. "
        f"{NEWEST} {BY_HAND} {BY_BUTTON}")
 """What the section says in a chat of the bot. Telegram is given an answer as plain text, so that a
 star in the words of a colleague stays one."""

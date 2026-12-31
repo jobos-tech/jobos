@@ -89,6 +89,12 @@ class Told(Case):
         self.assertTrue(stretch.typed("14:05 to now", clock.by_zone("acme", "UTC"), int(NOW)))
         self.assertNotIn(stretch.Stretch.label, section.PAGE)
 
+    def test_a_screen_that_shows_a_thing_as_done_is_nobodys_word_for_it(self):
+        """Asked whether an export was finished, a model said yes: a program had printed DONE."""
+        self.assertIn("Asked whether something is finished, go by what somebody said or wrote. "
+                      "Where only a screen shows it as done, say that, and that nobody has said "
+                      "so.", section.BOT)
+
     def test_a_model_sees_where_the_words_of_a_colleague_are_before_it_asks(self):
         """Of a tool that was not used yet, Hermes shows a model the first sentence alone."""
         first = schemas.TASKS["description"].partition(". ")[0]
