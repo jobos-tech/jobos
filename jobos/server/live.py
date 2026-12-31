@@ -82,8 +82,8 @@ ROOM = "live"
 HEARING = "hearing the call that goes on"
 """What it does, in the sentence that says that it waits for memory."""
 
-DURING_CALLS = ("The setting transcribe.during_calls of the server is false, so nothing is made into "
-                "words while a call goes on.")
+DURING_CALLS = ("The setting transcribe.during_calls of the server is false, so nothing is made "
+                "into words while a call goes on.")
 
 GETS_READY = "The recognizer is being loaded. The first words come in about a minute."
 
@@ -228,10 +228,11 @@ class Listener:
         with self._told:
             return self._lacks if self.now(job) else ""
 
-    def is_here(self, job: str) -> bool:
-        """Whether the computer of the server is recorded for the job. No other one is heard."""
+    def own(self, job: str) -> str | None:
+        """The pairing of the server's own computer where that is recorded for the job, None
+        otherwise. No other computer is heard."""
         client = self._here()
-        return client is not None and client.job == job
+        return client.id if client is not None and client.job == job else None
 
     def catch_up(self, seconds: float = CATCH_UP) -> bool:
         """Have what is being spoken heard at once, and wait for it. False where that was not done
@@ -483,9 +484,11 @@ class Listener:
         late = call.is_over and self._store.clock() - call.ended > KEEPS
         with self._told:
             if call.is_same(self._call):
-                self._turns = [turn for turn in self._turns if not (
-                    late or any(first <= turn["start"] < last for first, last in kept)
-                    or any(turn["start"] < last and turn["end"] > first for first, last in deleted))]
+                self._turns = [] if late else [
+                    turn for turn in self._turns
+                    if not any(first <= turn["start"] < last for first, last in kept)
+                    and not any(turn["start"] < last and turn["end"] > first
+                                for first, last in deleted)]
 
 
 def start(listener: Listener, stop: threading.Event) -> threading.Thread:

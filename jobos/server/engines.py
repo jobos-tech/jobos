@@ -702,9 +702,9 @@ class FasterWhisper:
     def _in_a_short_window(self, sound: bytes, language: str | None, words: list[str]) -> str:
         """`brief` with those parts of the package.
 
-        In a short window the model does not always come to an end: it writes what it has heard again
-        and again. So it may write no three words twice, and no more than a person says in that
-        time."""
+        In a short window the model does not always come to an end, and writes what it has heard
+        again and again. So it may write no three words twice, and no more than a person says in
+        that time."""
         import numpy
         from faster_whisper.tokenizer import Tokenizer
         model = self.loaded()
@@ -712,8 +712,8 @@ class FasterWhisper:
         samples = numpy.frombuffer(window, dtype="<i2").astype(numpy.float32) / 32768.0
         heard = model.encode(model.feature_extractor(samples)[:, :100 * self.WINDOW])
         many = model.model.is_multilingual
-        tokens = Tokenizer(model.hf_tokenizer, many, task="transcribe",
-                           language=(language or self._tongue(model.model, heard)) if many else "en")
+        spoken = (language or self._tongue(model.model, heard)) if many else "en"
+        tokens = Tokenizer(model.hf_tokenizer, many, task="transcribe", language=spoken)
         start = model.get_prompt(tokens, tokens.encode(" " + ", ".join(words)) if words else [],
                                  without_timestamps=True)
         most = len(start) + 8 + int(self.TOKENS * len(sound) / 2 / RATE)

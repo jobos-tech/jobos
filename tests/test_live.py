@@ -160,6 +160,8 @@ class WhenItListens(Case):
     def test_a_process_hears_the_call_that_goes_on(self):
         self.look()
         [child] = self.children
+        self.assertEqual(self.listener.own(self.job), self.client.id)
+        self.assertIsNone(self.listener.own("globex"))
         self.assertEqual(child.task, {
             "ring": str(self.ring), "since": SINCE, "settings": {}, "names": ["Maria"],
             "ffmpeg": transcribe.tools({})[0]})
@@ -206,7 +208,7 @@ class WhenItListens(Case):
                                                 {"slug": self.job}))
         self.look()
         self.assertEqual(self.children, [])
-        self.assertFalse(self.listener.is_here(self.job))
+        self.assertIsNone(self.listener.own(self.job))
 
     def test_a_pairing_that_has_ended_is_none(self):
         self.store.revoke(self.client.id)

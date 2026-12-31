@@ -4,8 +4,8 @@ A recording is made into words once it is closed and has arrived, minutes after 
 (`jobos.server.transcribe`). This process reads the file that the recorder of the same computer is
 writing, and gives the words of a sentence some seconds after it was said:
 
-1. `Following` reads what was added to the open file of the sound, goes on with the next one, and has
-   ffmpeg decode the two sides, `far` and `near`.
+1. `Following` reads what was added to the open file of the sound, goes on with the next one, and
+   has ffmpeg decode the two sides, `far` and `near`.
 2. A `Cutter` for each side cuts its sound where the person pauses.
 3. `Waiting` puts short pieces that follow each other together. The recognizer takes about as long
    for one word as for ten seconds of talk.
