@@ -267,6 +267,29 @@ class JobSettings:
         return differ
 
 
+    def rename(self, job: str, name: str, way: str) -> bool:
+        """Give the job this name, which `checked_name` has let through. Returns whether it is
+        another one than before. `way` is as for `change`."""
+        with self._transaction() as db:
+            differs = db.execute("UPDATE jobs SET name = ? WHERE slug = ? AND name <> ?",
+                                 (name, job, name)).rowcount == 1
+            if differs:
+                changes.made(db, self._now(), way, "setting_set", job, ITS_NAME)
+        return differs
+
+
+ITS_NAME = "the name of the job"
+"""What the person sees of a job, in a sentence. It stands in the records of the jobs, where every
+part of JobOS looks it up, and so it is none of `KINDS`."""
+
+
+def checked_name(job: str, given: str) -> str:
+    """A name for the job, as it is kept: an empty one is its short name, as for a job that was
+    added without one. Raises `ValueError`, with a sentence, where it is not one line or too
+    long."""
+    return _line(ITS_NAME, 80, given) or job
+
+
 def answer(store, job: str) -> dict:
     """The settings of a job as `GET /v1/owner/jobs/<job>/settings` answers and `job show --json`
     prints them: what `JobSettings.shown` gives, and under `lacking` the sentence for a job whose

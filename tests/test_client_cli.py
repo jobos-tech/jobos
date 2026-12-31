@@ -666,6 +666,44 @@ class TwoComputers(unittest.TestCase):
             self.assertIn("ended this computer's pairing", logged.output[0])
             self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
 
+    def test_a_new_name_of_the_job_comes_with_the_answer_to_a_report(self):
+        """The pairing has the name that the job had when it was made."""
+        self.assertEqual(self.join()[0], 0)
+        loop = client_run._Loop(self.client_dirs, interval=0.0, report_every=0.0)
+        self.addCleanup(loop.close)
+        loop.step()
+        before = pairing.load(self.client_dirs)
+        self.assertEqual(self.server("job", "set", "acme", "--name", "Acme Bakery")[0], 0)
+        with mock.patch.object(pairing.files, "write_json", side_effect=PermissionError):
+            loop.step()             # the pass goes on, and the next report brings it again
+        self.assertEqual(pairing.load(self.client_dirs), before)
+        loop.step()
+        self.assertEqual(pairing.load(self.client_dirs), dataclasses.replace(
+            before, job={"slug": "acme", "name": "Acme Bakery"}))
+        self.assertIn(", recording for Acme Bakery.\n", self.client("status")[1])
+
+        name = self.record("v", T0)
+        loop.step()
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        self.assertEqual([segment["name"] for segment in store.segments("acme")], [name])
+
+    def test_nothing_but_a_name_for_the_same_job_changes_the_pairing(self):
+        self.assertEqual(self.join()[0], 0)
+        known = pairing.load(self.client_dirs)
+        for job in (None, "acme", {}, {"slug": "acme"}, {"slug": "acme", "name": ""},
+                    {"slug": "acme", "name": 5}, {"slug": "beta", "name": "Beta"}, known.job):
+            with self.subTest(job=job), \
+                    mock.patch.object(pairing.files, "write_json", side_effect=AssertionError):
+                pairing.renamed(self.client_dirs, known, job)
+        since = dataclasses.replace(known, client="c_ba9876543210")
+        pairing.save(self.client_dirs, since)
+        pairing.renamed(self.client_dirs, known, {"slug": "acme", "name": "Acme Bakery"})
+        self.assertEqual(pairing.load(self.client_dirs), since, "it was paired anew meanwhile")
+        pairing.clear(self.client_dirs)
+        pairing.renamed(self.client_dirs, known, {"slug": "acme", "name": "Acme Bakery"})
+        self.assertIsNone(pairing.load(self.client_dirs), "it has left the job meanwhile")
+
     def test_the_loop_outlives_a_file_it_could_not_touch(self):
         self.assertEqual(self.join()[0], 0)
         name = self.record("v", T0)

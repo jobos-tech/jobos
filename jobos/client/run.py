@@ -959,8 +959,10 @@ class _Loop:
         (`report_every`). Returns whether it was told now."""
         if time.monotonic() - self.reported < self.report_every:
             return False
-        self.api.status(report(self.dirs, self.last))
+        answer = self.api.status(report(self.dirs, self.last))
         self.reported = time.monotonic()
+        with contextlib.suppress(OSError):      # the answer to the next report has it again
+            pairing.renamed(self.dirs, self.known, answer.get("job"))
         return True
 
     def report_meanwhile(self) -> None:

@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -239,6 +240,50 @@ class Set(CommandCase):
                          ["command  cleared your name", "command  set your name",
                           "command  set the time zone"])
         self.assertEqual(said, "Times are acme's clock, UTC.")
+
+
+class ItsName(CommandCase):
+    """What the person sees of the job everywhere. Its short name stays as it is."""
+
+    def test_it_is_called_so_from_then_on(self):
+        self.assertEqual(self.set("--name", " Acme Bakery "),
+                         "Set for acme: the name of the job.\n")
+        self.assertEqual(self.held()["name"], "Acme Bakery")
+        self.assertTrue(self.printed("show", "acme bakery").startswith("acme (Acme Bakery)\n"))
+        code, _, err = self.run_command("show", "Acme Ltd")
+        self.assertEqual((code, err), (1, "jobos: there is no job called Acme Ltd. Your job is "
+                                          'acme ("Acme Bakery").\n'))
+
+    def test_an_empty_one_is_the_short_name_again(self):
+        self.set("--name", " ")
+        self.assertEqual(self.held()["name"], "acme")
+
+    def test_beside_a_setting_all_is_set_or_nothing(self):
+        for words, sentence in (
+                (("--name", "x" * 81),
+                 "the name of the job has 81 characters, and 80 are the most"),
+                (("--name", "a\nb"), "the name of the job is one line without control characters"),
+                (("--name", "Bakery", "--zone", "Nowhere/Else"),
+                 "no time zone is called Nowhere/Else; names look like UTC or Region/City")):
+            with self.subTest(words=words):
+                before = self.held()
+                code, out, err = self.run_command("set", "acme", "--person", "Sam", *words)
+                self.assertEqual((code, out, err), (1, "", f"jobos: {sentence}\n"))
+                self.assertEqual(self.held(), before)
+        self.assertEqual(self.set("--zone", "UTC", "--name", "Bakery"),
+                         "Set for acme: the name of the job, the time zone.\n")
+
+    def test_one_that_it_has_already_is_no_change(self):
+        self.assertEqual(self.set("--name", "Acme Ltd"),
+                         "Nothing to change for acme: it is all set so.\n")
+        self.set("--name", "Bakery", "--person", "Sam")
+        self.assertEqual(self.set("--name", "Bakery", "--person", "Kim"),
+                         "Set for acme: your name.\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["server", "changes", "acme"]), 0)
+        self.assertEqual(re.findall("(?m)command  (.*)$", out.getvalue()),
+                         ["set your name", "set the name of the job", "set your name"])
 
 
 class WhereTheZoneIsNotKnown(CommandCase):

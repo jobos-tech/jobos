@@ -20,7 +20,7 @@ import os
 import re
 import secrets
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from jobos import files, paths
@@ -496,6 +496,17 @@ def save(dirs: paths.Dirs, pairing: Pairing) -> None:
     files.write_json(path, {**records_for(pairing), "since": since,
                             **({} if before is None else {"before": before})})
     files.write_atomic(paired_flag(dirs), pairing.job.get("slug", "") + "\n")
+
+
+def renamed(dirs: paths.Dirs, current: Pairing, job: object) -> None:
+    """Keep the name that the job has now. `job` is what the server said of it in its answer to a
+    report under the pairing `current`. Nothing is written where that one is no longer in force."""
+    name = job.get("name") if isinstance(job, dict) and job.get("slug") == current.job.get(
+        "slug") else None
+    if (isinstance(name, str) and name and name != current.job.get("name")
+            and load(dirs) == current):
+        files.write_json(settings_file(dirs), asdict(
+            replace(current, job={**current.job, "name": name})), private=True)
 
 
 def clear(dirs: paths.Dirs) -> None:

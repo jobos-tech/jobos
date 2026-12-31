@@ -43,8 +43,11 @@ def add_parsers(jobs: argparse._SubParsersAction, guarded) -> None:
     show.set_defaults(run=guarded(_show))
 
     setting = jobs.add_parser(
-        "set", help="set the time zone of a job, its description, and what you are called there")
+        "set", help="set the name of a job, its time zone, its description, and what you are "
+                    "called there")
     setting.add_argument("job")
+    setting.add_argument("--name", metavar="NAME", help="the name that you see of the job. Its "
+                                                        "short name stays as it is")
     for name, kind in KINDS.items():
         if kind.switch:
             setting.add_argument(kind.option, dest=f"set_{name}", choices=("on", "off"),
@@ -120,12 +123,15 @@ def _set(args: argparse.Namespace) -> int:
         if asked.get(name) is not None:
             args.refuse(f"{KINDS[name].option} and --clear {word} are about one setting")
         asked[name] = None
-    if not asked:
+    if not asked and args.name is None:
         args.refuse("nothing to set: name a setting, such as --zone")
+    # Looked at first, so that all of the line is set, or nothing.
+    called = None if args.name is None else job_settings.checked_name(args.job, args.name)
     store = _records()
     try:
         store.job(args.job)         # refuses a job that is not there
         differ = store.job_settings.change(args.job, asked, "command")
+        renamed = called is not None and store.job_settings.rename(args.job, called, "command")
         now = store.job_settings.all(args.job)
         lacking = clock.of(store, args.job).lacking() if asked.get("zone") else None
     finally:
@@ -139,11 +145,12 @@ def _set(args: argparse.Namespace) -> int:
         told, since = KINDS[name].told(now[name]), KINDS[name].since
         return f"{told} {since}" if since and now[name] else told
 
-    for what, names in (("Set", [name for name in differ if name not in cleared]),
-                        ("Cleared", cleared)):
-        if names:
-            print(f"{what} for {args.job}: {', '.join(map(said, names))}.")
-    if not differ:
+    set_now = [job_settings.ITS_NAME] if renamed else []
+    set_now += [said(name) for name in differ if name not in cleared]
+    for what, those in (("Set", set_now), ("Cleared", [said(name) for name in cleared])):
+        if those:
+            print(f"{what} for {args.job}: {', '.join(those)}.")
+    if not differ and not renamed:
         print(f"Nothing to change for {args.job}: it is all set so.")
     if lacking:
         print(lacking)
