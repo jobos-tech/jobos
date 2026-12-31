@@ -25,8 +25,9 @@ from urllib.parse import urlsplit
 from .tools import Server
 
 BEGINS = ("JobOS hands you a task ", "JobOS brings you the person's answer ",
-          "JobOS has stored nothing for turn ")
-"""How the text of a turn begins."""
+          "JobOS has stored nothing for turn ",
+          "You wanted to look at this again, and it is time now. ")
+"""How the text of a turn begins, whichever way the turn came about (`Autopilot.text`, `again`)."""
 
 _TURN = re.compile(r"`turn` (\d+)")
 

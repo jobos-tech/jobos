@@ -358,6 +358,46 @@ class Server(ToolCase):
             session_id="s1", user_message=self.autopilot.text("acme", self.turn, self.data))
         self.assertIn(outward.NO_YES, self.mail()["message"])
 
+    def test_whatever_a_turn_begins_with_has_the_guard(self):
+        """A task that was handed over, the second go at it, an answer, and a look that the agent
+        wanted itself. A helper that it sends off has it too, and both have it while the server is
+        away."""
+        pilot, hooks, begins = self.autopilot, {}, []
+        # The stand-in for Hermes keeps one hook of a name, and `usage` has one for a helper too.
+        outward.register(mock.Mock(register_hook=hooks.__setitem__), lambda: self.settings)
+
+        def guarded(text):
+            begins.append(text.partition("\n")[0])
+            hooks["pre_llm_call"](session_id="s1", user_message=text)
+            hooks["subagent_start"](parent_session_id="s1", child_session_id="h1")
+            hooks["pre_llm_call"](session_id="h1", user_message="Mail Ada the sheet.")
+            away = {"state_file": str(self.tmp / "none.json")}
+            for why, settings in ((outward.NO_YES, {}), (outward.NOT_TOLD, away)):
+                with mock.patch.dict(self.settings, settings):
+                    for chat in ("s1", "h1"):
+                        for call in (Hooks.MAIL, {"tool_name": "mcp__mail__send", "args": {}}):
+                            with self.subTest(begins=begins[-1], chat=chat, call=call, why=why):
+                                told = hooks["pre_tool_call"](session_id=chat, **call)
+                                self.assertIn(why, (told or {"message": "let through"})["message"])
+            hooks["subagent_stop"](child_session_id="h1")
+
+        guarded(pilot.text("acme", self.turn, self.data))
+        guarded(pilot.again(self.turn))
+        self.store_it("needs", question="Which sheet?")
+        pilot.ended("acme", self.turn, "answered")
+        asked, self.turn = self.turn, self.begun(
+            pilot.answer("acme", self.turn, "The newer one.", "page"))
+        guarded(pilot.text("acme", self.turn, self.data))
+        pilot.ended("acme", self.turn, "stopped")
+        task = self.filed("Look whether it came.", second=90)
+        with self.store.transaction() as db:
+            looks = pilot._made(db, "acme", task, autopilot.ITSELF, "", self.now)
+        self.turn = self.begun(looks)
+        guarded(pilot.text("acme", self.turn, self.data))
+        self.assertEqual(begins, [
+            autopilot.BEFORE, pilot.again(asked).partition("\n")[0],
+            autopilot.ANSWERED.format(turn=asked), autopilot.AGAIN])
+
     def test_the_yes_to_another_task_is_none(self):
         self.yes()
         other = self.handed(self.filed("And the returns?", second=90), "s2")
