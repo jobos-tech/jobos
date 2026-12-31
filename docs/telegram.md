@@ -144,8 +144,8 @@ The first one lists who is on the bot, and who wrote to it in the last seven day
 These are the people whom the other commands can name.
 
 Whoever blocks the bot in Telegram stays on the list, with a word that says so, and is sent nothing.
-When they press Start again they are back. In a group the bot answers nobody, and it leaves the
-group.
+When they press Start again they are back, and what they missed does not come any more. In a group
+the bot answers nobody, and it leaves the group.
 
 ## Which messages come
 
