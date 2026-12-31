@@ -239,6 +239,13 @@ class WakingCase(AutopilotCase):
                    "the end of the turns")
         return [self.turn(turn) for turn in turns]
 
+    def cut_off(self, *turns):
+        """Wait until each of these turns was cut off by what meets every task, and waits again. ->
+        the rows."""
+        self.until(lambda: all((row["state"], row["chat"] is None) == ("waits", False)
+                               for row in map(self.turn, turns)), "the turns that are cut off")
+        return [self.turn(turn) for turn in turns]
+
     def at_work(self, **does):
         """A task that was handed over, with its agent at work on it. -> its number and that of the
         turn."""

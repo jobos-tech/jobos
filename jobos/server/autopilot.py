@@ -119,8 +119,12 @@ RESTS = {
 would end like this one, and all that wait would come back to the person within minutes. So none
 begins for these many seconds, or for None until somebody says that the agent is there again. An
 answer of the person or a task that they hand over ends that at once: they have put it right, or
-want to see. Where Hermes names the time at which a limit ends, that holds and not the seconds.
-Beside them stands the reason, as the log has it."""
+want to see. The turn that met it waits like the others and goes on in its chat. Where Hermes names
+the time at which a limit ends, that holds and not the seconds. Beside them stands the reason, as
+the log has it."""
+
+UNASKED = ("no_agent", "gone", "no_tools", "other_job")
+"""Those of them that are seen before Hermes is asked, so that nothing has begun in the chat."""
 
 HOW = {
     "done": "it is done",
@@ -176,6 +180,7 @@ LOG = {
     "yes": "Has your yes: {why}.",
     "step": "Takes a step: {why}.",
     "refused": "Not let through: {why}.",
+    "cut": "Cut off: {why}. It goes on when that is over.",
     "stopped": "Stopped: {why}.",
     "late": "Over its time: {why}.",
     "failed": "Could not be asked: {why}.",
@@ -224,6 +229,7 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     over_at    REAL,
     settled_at REAL,                           -- when the person had nothing more to do about it
     fault      TEXT NOT NULL DEFAULT '',       -- of `failed`, a word of `asking.SAYS`
+    first_began REAL,                          -- when it began, of one that was cut off since
     what       TEXT NOT NULL DEFAULT '',       -- from here on what the agent said
     see        TEXT NOT NULL DEFAULT '[]',
     left_over  TEXT NOT NULL DEFAULT '[]',
@@ -234,6 +240,7 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     said       TEXT NOT NULL DEFAULT '',       -- the end of its last answer, without an outcome
     yes        INTEGER NOT NULL DEFAULT 0,     -- whether `words` is a yes to the step it answers
     used_at    REAL,                           -- when the agent took that step with it
+    let_at     REAL,                           -- when something was let through to somebody in it
     gone_at    REAL                            -- when the words were taken out
 );
 CREATE INDEX IF NOT EXISTS autopilot_turns_by_task ON autopilot_turns (task);
@@ -291,6 +298,16 @@ BEFORE_THIS = ("You were at this task before in another chat, the last time on {
                "see that one here. So look first at what is there already, and do nothing twice.")
 """What is said where the last turn of a task was in another chat, or in one that the person has
 deleted since."""
+
+CUT_OFF = ("This turn was begun before, on {at}, and was cut off for a reason that has nothing to "
+           "do with the task. What you did then stands above in this chat. Look there first, go on "
+           "where you stopped, and do nothing twice.")
+
+YES_GONE = ("The person had said yes to a step in this turn. That yes holds no more, because the "
+            "step may have been taken before you were cut off. Where it is still to be taken, end "
+            "with `needs` and name it in `step` again.")
+"""What stands below that where the yes was used, or where something was let through on it: a mail
+can have gone out just before the end."""
 
 NO_MORE = ("The person said yes to a step in an earlier turn of this task. That yes holds no more. "
            "Where the step is still to be taken, ask them again.")
@@ -758,7 +775,8 @@ class Autopilot:
         or because the person stopped it. One that is `lost` becomes `unknown`, and is over for
         whoever started it. -> `again` where the agent ended well without storing anything, and is
         to be asked once more in the same chat. A second time it is over as `silent`, and the task
-        is the person's with the end of what the agent said."""
+        is the person's with the end of what the agent said. One with a fault of `RESTS` is over for
+        whoever started it too, and waits again."""
         now = self.store.clock() if now is None else now
         with self.store.transaction() as db:
             row = self._turn(job, turn)
@@ -777,6 +795,9 @@ class Autopilot:
             if row["state"] == "over":
                 db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn))
                 return "over"
+            if fault in RESTS:
+                self._cut(db, self._turn(job, turn), fault, now)
+                return "over"
             if how == "answered" and row["tries"] < 2:
                 self.say(job, now, "again", row["task"], "the agent ended and stored nothing",
                          turn=turn, db=db)
@@ -794,6 +815,18 @@ class Autopilot:
             self._over(db, row, how, now)
             self._back(db, row, now)
             return "over"
+
+    def _cut(self, db, row, fault: str, now: float) -> None:
+        """Have a turn wait again that met a fault of `RESTS`, and go on in its chat when the job
+        does. A yes on which something was let through is used: whether that arrived is known to
+        nobody."""
+        if row["let_at"] is not None:
+            for yes in self._yeses(db, row["task"]):
+                db.execute("UPDATE autopilot_turns SET used_at = ? WHERE id = ?", (now, yes["id"]))
+        self.say(row["job"], now, "cut", row["task"], RESTS[fault][1], turn=row["id"], db=db)
+        began = row["began"] if row["session"] and fault not in UNASKED else None
+        db.execute("UPDATE autopilot_turns SET state = 'waits', began = NULL, "
+                   "first_began = COALESCE(first_began, ?) WHERE id = ?", (began, row["id"]))
 
     def refused(self, job: str, turn: int, why: str, now: float | None = None) -> None:
         """Take that Hermes refused the chat of a turn before the agent began, so that nothing came
@@ -978,7 +1011,9 @@ class Autopilot:
                 bool(self._yeses(db, row["task"])) or db.execute(
                     "SELECT 1 FROM autopilot_turns WHERE task = ? AND used_at >= ?",
                     (row["task"], row["began"])).fetchone() is not None)
-            if not holds:
+            if holds:
+                db.execute("UPDATE autopilot_turns SET let_at = ? WHERE id = ?", (now, row["id"]))
+            else:
                 self.say(job, now, "refused", row["task"], f"{_one_line(what)[:100]} reaches "
                          "somebody else or speaks for you, and no yes of yours holds",
                          turn=row["id"], db=db)
@@ -1017,13 +1052,20 @@ class Autopilot:
                               "WHERE task = ?1 AND id < ?2 AND began IS NOT NULL "
                               "ORDER BY began DESC, id DESC LIMIT 1",
                               (row["task"], turn)).fetchone()
+            gone = db.execute("SELECT 1 FROM autopilot_turns WHERE task = ? AND used_at >= ?",
+                              (row["task"], row["first_began"])).fetchone()
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
         parts = [ANSWERED.format(turn=asked["id"]) if asked is not None else
                  AGAIN if row["way"] == ITSELF else BEFORE]
         if asked is not None:
             parts.append(_answer(asked, row))
-        if last is not None and (last["chat"] != row["chat"] or not row["session"]):
+        if row["first_began"] is not None:      # it was cut off since
+            parts.append((CUT_OFF if row["session"] else BEFORE_THIS).format(
+                at=by.written(row["first_began"], _TIME)))
+        elif last is not None and (last["chat"] != row["chat"] or not row["session"]):
             parts.append(BEFORE_THIS.format(at=by.written(last["began"], _TIME)))
+        if gone:
+            parts.append(YES_GONE)
         if last is not None and last["yes"] and asked is None:
             parts.append(NO_MORE)
         parts += [THEIR_OWN, self.settings(job)["instructions"]]

@@ -236,6 +236,17 @@ class WhatHasWaited(OrderCase):
             [one] = [one for one in self.taking.told("acme")["waits"] if one["task"] == task]
             self.assertEqual((one["held"], one["urgency"]), (held, "high" if rises else "normal"))
 
+    def test_what_hermes_refused_for_a_while_has_waited_since_it_was_handed_over(self):
+        """The person had its chat open. Whoever asked for it knows nothing of that."""
+        first = self.handed()
+        self.runs()
+        self.later(2 * HOUR)
+        self.autopilot.refused("acme", self.agent.begun[0].turn, "its chat is open")
+        self.later(60)
+        second = self.handed(size="small")
+        self.assertEqual([(one["task"], one["held"]) for one in self.taking.told("acme")["waits"]],
+                         [(first, "its chat is open"), (second, "")])
+
     def test_what_is_held_back_no_longer_has_its_place_before_what_is_taken(self):
         until = self.clock.now + 60
         waits = [self.handed(urgency="high") for _ in range(AT_ONCE)]

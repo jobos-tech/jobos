@@ -171,8 +171,10 @@ class Waits(NamedTuple):
 
     def place(self, now: float) -> tuple:
         """By which it stands among the others. Of those that the person has put first the last one
-        goes first. What was held back until a time has waited since then."""
-        task, since = self.task, max(self.since, self._until())
+        goes first. What is wanted for a later time has waited since then, and what Hermes refused
+        for a while (`not_before`) since it was handed over."""
+        task, refused = self.task, self.turn is not None and self.turn["not_before"] is not None
+        since = self.since if refused else max(self.since, self._until())
         return (-task["first_at"] if self.first() else 0, URGENCIES.index(self.urgency(now)),
                 task["deadline"] or "9", since // HOUR, SIZES.index(_size(task)), since,
                 task["id"])

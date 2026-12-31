@@ -542,8 +542,9 @@ class Usage:
                 (job,)).fetchall()
             turns: dict[str, list[tuple[float, int]]] = {}
             for chat, began, task in self._connection.execute(
-                    "SELECT ran_in, began, task FROM autopilot_turns WHERE job = ? "
-                    "AND ran_in != '' AND began IS NOT NULL ORDER BY began, id", (job,)):
+                    "SELECT ran_in, COALESCE(first_began, began) AS since, task "
+                    "FROM autopilot_turns WHERE job = ? AND ran_in != '' AND since IS NOT NULL "
+                    "ORDER BY since, id", (job,)):
                 turns.setdefault(chat, []).append((began, task))
             [since] = self._connection.execute(
                 "SELECT MIN(at) FROM usage WHERE job = ?", (job,)).fetchone()

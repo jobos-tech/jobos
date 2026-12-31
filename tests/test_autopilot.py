@@ -492,10 +492,10 @@ class Ending(AutopilotCase):
     def test_what_hermes_said_is_told_where_it_ended_without_an_answer(self):
         task, turn = self.hand()
         [one] = self.agent.begin()
-        self.agent.end(one, how="failed", fault="no_sign_in")
+        self.agent.end(one, how="failed", fault="no_network")
         self.assertEqual((self.turn(turn)["how"], self.state(task)), ("failed", "yours"))
         [needs] = self.autopilot.told("acme")["needs"]
-        self.assertEqual(needs["says"], asking.SAYS["no_sign_in"][0])
+        self.assertEqual(needs["says"], asking.SAYS["no_network"][0])
         self.assertEqual(self.logged()[-1], ("failed", task))
         self.autopilot.hand_over("acme", task, None, "page")
         self.assertEqual(self.shown("needs"), [], "it is worked again")

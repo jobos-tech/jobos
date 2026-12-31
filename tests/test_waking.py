@@ -553,23 +553,29 @@ class Failing(WakingCase):
                 self.assertGreater(len(self.calls()), before)
                 self.assertIsNone(self.autopilot.rests("acme"))
 
-    def test_what_hermes_says_at_its_end_is_told_and_the_others_wait(self):
+    def test_what_hermes_says_at_its_end_is_told_and_what_meets_every_task_has_all_wait(self):
         for why, (words, *_) in SEEN.items():
             with self.subTest(why=why):
                 self.does({"status": 1, "says": words})
                 tasks = [self.hand() for _ in range(5)]
                 self.waking.look()
-                rows = self.ended(*(turn for _, turn in tasks[:3]))
-                self.assertEqual({(row["how"], row["fault"]) for row in rows}, {("failed", why)})
-                self.assertEqual(self.state(tasks[0][0]), "yours")
-                told = self.autopilot.told("acme")["needs"][-1]["says"]
-                self.assertEqual(told, waking.asking.SAYS[why][0])
-                self.waking.look()
-                if why == "nothing":        # a fault of this one alone, for all that is known
-                    self.ended(*(turn for _, turn in tasks[3:]))
+                turns = [turn for _, turn in tasks]
+                if why == "nothing":        # a fault of each alone, for all that is known
+                    rows = self.ended(*turns[:3])
+                    self.assertEqual({(row["how"], row["fault"]) for row in rows},
+                                     {("failed", why)})
+                    self.assertEqual(self.state(tasks[0][0]), "yours")
+                    told = self.autopilot.told("acme")["needs"][-1]["says"]
+                    self.assertEqual(told, waking.asking.SAYS[why][0])
+                    self.waking.look()
+                    self.ended(*turns[3:])
                 else:
-                    self.assertEqual([self.turn(turn)["state"] for _, turn in tasks[3:]],
-                                     ["waits"] * 2)
+                    self.cut_off(*turns[:3])
+                    calls = len(self.calls())
+                    self.waking.look()
+                    self.assertEqual([self.turn(turn)["state"] for turn in turns], ["waits"] * 5)
+                    self.assertEqual((self.autopilot.told("acme")["needs"], len(self.calls()),
+                                      self.autopilot.rests("acme")["why"]), ([], calls, why))
                 for task, _ in tasks:
                     self.tasks.close("acme", task, "dismissed", way="page")
                 self.autopilot.rest("acme", None)
@@ -580,14 +586,14 @@ class Failing(WakingCase):
         with mock.patch.object(autopilot, "AT_ONCE", 1):
             tasks = self.hand(), self.hand()
             self.waking.look()
-            self.ended(tasks[0][1])
+            self.cut_off(tasks[0][1])
         self.does({"waits": True})
         self.waking.look()
         self.assertEqual(self.turn(tasks[1][1])["state"], "waits")
         return tasks
 
-    def test_the_others_are_tried_again_after_an_hour(self):
-        _, (_, waits) = self.resting()
+    def test_all_of_them_are_tried_again_after_an_hour(self):
+        (_, cut), (_, waits) = self.resting()
         self.assertEqual(self.autopilot.told("acme")["rests"], {
             "why": "no_credit", "when": self.clock.now, "until": self.clock.now + HOUR,
             "says": "the plan or the credit of your agent's model is used up"})
@@ -596,7 +602,7 @@ class Failing(WakingCase):
         self.assertEqual(self.turn(waits)["state"], "waits")
         self.clock.now += 1
         self.waking.look()
-        self.assertEqual(self.turn(waits)["state"], "running")
+        self.assertEqual([self.turn(turn)["state"] for turn in (cut, waits)], ["running"] * 2)
 
     def test_the_time_that_hermes_names_holds_where_it_names_one(self):
         """It is told as so many hours and minutes, which needs no clock and no zone."""
@@ -612,7 +618,7 @@ class Failing(WakingCase):
                 self.does({"status": 1, "says": says})
                 task, turn = self.hand()
                 self.waking.look()
-                self.ended(turn)
+                self.cut_off(turn)
                 rests = self.autopilot.rests("acme")
                 self.assertEqual((rests["why"], round(rests["until"] - self.clock.now)),
                                  (why, round(seconds)))
@@ -620,23 +626,27 @@ class Failing(WakingCase):
                 self.autopilot.rest("acme", None)
 
     def test_a_task_that_the_person_hands_over_ends_the_rest_at_once(self):
-        (failed, _), _ = self.resting()
-        self.autopilot.hand_over("acme", failed, None, "program", why="it is due today")
+        self.resting()
+        self.autopilot.hand_over("acme", self.task(), None, "program", why="it is due today")
         self.assertIsNotNone(self.autopilot.rests("acme"), "a program has mended nothing")
         self.waking.look()
         self.hand()
         self.waking.look()
-        self.until(lambda: len(self.calls()) == 4, "the three that waited")
+        self.until(lambda: len(self.calls()) == 4, "three of the four that waited")
 
     def test_an_end_that_was_good_ends_the_rest(self):
-        _, (_, waits) = self.resting()
+        (task, turn), _ = self.resting()
         self.clock.now += HOUR
-        self.waking.look()
-        self.waits(1)
-        self.stores(waits)
+        with mock.patch.object(autopilot, "AT_ONCE", 1):
+            self.waking.look()
+            self.waits(1)
+        session = self.turn(turn)["session"]
+        self.assertEqual(self.calls()[1]["words"][-2:], ["--resume", session], "in its chat")
+        self.assertIn(autopilot.CUT_OFF.partition("{at}")[0], self.calls()[1]["said"])
+        self.stores(turn)
         self.go(1)
-        self.ended(waits)
-        self.assertIsNone(self.autopilot.rests("acme"))
+        self.ended(turn)
+        self.assertEqual((self.state(task), self.autopilot.rests("acme")), ("closed", None))
 
     def test_an_agent_without_our_tools_for_this_job_is_not_asked(self):
         """What it stored would be of the other job, and it is given no word of this one."""
@@ -647,18 +657,20 @@ class Failing(WakingCase):
                 kept()
                 _, turn = self.hand()
                 self.waking.look()
-                [row] = self.ended(turn)
-                self.assertEqual((row["how"], row["fault"], self.calls()), ("failed", why, []))
+                self.cut_off(turn)
+                self.assertEqual((self.autopilot.rests("acme")["why"], self.calls()), (why, []))
 
     def test_the_settings_are_asked_for_once_until_they_are_written_anew(self):
-        def turn():
-            _, number = self.hand()
+        for _ in range(2):
+            _, turn = self.hand()
             self.waking.look()
-            return self.ended(number)[0]
-        turn(), turn()
+            self.ended(turn)
         self.assertEqual(len(list((self.place / "asked").iterdir())), 1)
         self.on("globex")
-        self.assertEqual(turn()["fault"], "other_job")
+        _, turn = self.hand()
+        self.waking.look()
+        self.cut_off(turn)
+        self.assertEqual(self.autopilot.rests("acme")["why"], "other_job")
         self.assertEqual(len(list((self.place / "asked").iterdir())), 2)
 
     def test_a_program_that_cannot_be_started_is_a_fault_without_a_word_in_the_log(self):
