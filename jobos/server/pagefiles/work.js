@@ -10,6 +10,8 @@
    few minutes while it is today. What an agent wrote and what stood on a screen goes into the page
    as text.
 
+   Over it stands what an agent wrote of the day, where it did (`records.js`).
+
    A person corrects all of it here, with a sign-in that may change something. Each change is made
    at once, the day is asked for again behind it, and one line says what was done and takes it
    back. */
@@ -21,6 +23,7 @@ import { daily } from "./agent.js";
 import {
   ago, barDay, dayOf, daysBetween, longDay, minute, moved, nearDay, span, startOf
 } from "./clock.js";
+import * as records from "./records.js";
 
 /* How many seconds old the list of today is when it is asked for again. That goes with the question
    of every minute, so it is every five minutes. */
@@ -101,8 +104,10 @@ let drafts = null;
 let sending = false;
 let turn = 0;
 
-/* The elements that change after the view was made. Null while the view is empty. */
+/* The elements that change after the view was made, and the place of the record. Null while the view
+   is empty. */
 let parts = null;
+let record = null;
 
 /* The view, as the entry module calls it */
 
@@ -126,7 +131,7 @@ export function show(words) {
 /* The view is made anew when it comes into sight again, whether the job and the sign-in go on or
    not. What was typed goes with the job. */
 export function leave(over) {
-  parts = found = null;
+  parts = record = found = null;
   sending = false;
   if (over) {
     drafts.clear();
@@ -172,6 +177,7 @@ function cleared(says) {
     page.focus(byId("title"));
   }
   found = null;
+  record.show(null);
   put(parts.sum, says);
   put(parts.unread, "");
   lines(parts.how, "span", "", []);
@@ -225,6 +231,7 @@ async function asked() {
         page.note(here());
       }
       told();
+      record.show(shown.kind === "day" ? { day: found.day } : null);
       return null;
     }
   } catch (trouble) {
@@ -255,6 +262,7 @@ function heard(news) {
   news.clients.forEach(function (one) {
     names.set(one.id, one.name);
   });
+  record.again();
   if (!found || shown.kind === "day" && shown.day !== found.day) {
     return null;
   }
@@ -1407,6 +1415,11 @@ function made() {
   parts.sum.setAttribute("role", "status");
   joined(parts.moves, parts.kinds.map(function (one) { return one.button; }).concat(
     parts.arrows[0], parts.label, parts.day, parts.arrows[1]));
+  const place = make("section", "record");
+  place.hidden = true;
+  record = records.room(page, place, function (at) {
+    return page.link("timeline", Object.assign({ day: dayOf(at), at: at }, here()));
+  }, true);
   byId("view-work").append(joined(make("p", "days"), [parts.moves, parts.film, parts.back]),
-    parts.sum, parts.how, parts.unread, parts.list, parts.done);
+    place, parts.sum, parts.how, parts.unread, parts.list, parts.done);
 }

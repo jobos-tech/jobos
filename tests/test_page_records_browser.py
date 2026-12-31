@@ -1,9 +1,11 @@
 """What the server's page shows of the records that an agent wrote, in a headless Chrome: the title
-of a meeting in the list and over its words, and the record of it there.
+of a meeting in the list and over its words, the record of it there, and the record of a day over
+what the day went to.
 
 The page, its clock and the requests by which a test changes what the server has are those of
 `tests/test_so_far_page.py`. The page is open at 12:21 of the 14th by UTC, the clock of the job is
 twelve hours behind, and the meetings of these tests were on another computer in the hours before.
+The days are those of `tests/work_case.py`.
 
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
@@ -22,6 +24,8 @@ from tests import test_page_browser
 from tests.test_page2_bars import DAY
 from tests.test_page_browser import MARKUP, chrome
 from tests.test_page_settings_browser import HOUR
+from tests.test_page_work_browser import Working
+from tests.test_page_work_browser import at as on_tuesday
 from tests.test_so_far_page import Call, turn
 
 SPANS = {"markup": ("04:00", "04:20"), "long": ("05:00", "05:20"), "hebrew": ("06:00", "06:20"),
@@ -223,6 +227,8 @@ class Records(Kept):
     seen.items = await next().then(read);
     await call("writes", "markup", "No blank", "One " + "W".repeat(1000));
     seen.unbroken = await next().then(read);
+    await call("writes", "markup", "Three lines", Array(3).fill("word ".repeat(80)).join("\\n"));
+    seen.several = await next().then(read);
     await call("writes", "markup", "Nearly whole", "word ".repeat(180));
     seen.nearly = await next().then(read);
     await call("writes", "markup", "Weekly planning", /*LONG*/);
@@ -337,6 +343,9 @@ class Records(Kept):
         self.assertNotIn("<li></li>", self.seen["items"]["html"])
         self.assertEqual(self.seen["unbroken"]["text"],
                          "One " + "W" * 596 + " \N{HORIZONTAL ELLIPSIS}")
+        self.assertEqual(self.seen["several"]["text"],
+                         "\n".join([("word " * 80).strip(), ("word " * 40).strip()])
+                         + " \N{HORIZONTAL ELLIPSIS}", "all lines before count")
         nearly = self.seen["nearly"]
         self.assertEqual((nearly["text"], nearly["more"]), (("word " * 180).strip(), None))
 
@@ -366,7 +375,8 @@ class Records(Kept):
         self.assertEqual(seen["line"], "Your agent wrote this at "
                          f"{self.seen['writes'][str(self.NOW)]['minute']}.", "it is of today")
         stays = self.seen["stays"]
-        self.assertEqual((stays["text"], stays["more"]), (LONG[1000:].strip(), ["Show less", "true"]),
+        self.assertEqual((stays["text"], stays["more"]),
+                         (LONG[1000:].strip(), ["Show less", "true"]),
                          "whoever reads all of it goes on doing so")
 
     def test_without_an_answer_the_record_stays_and_a_new_one_says_why_it_is_not_there(self):
@@ -613,6 +623,152 @@ class Narrow(Sized):
 class Wide(Sized):
     def test_all_is_within_the_page_at_1280_pixels_and_each_title_has_one_line(self):
         self.lies()
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OfADay(Working):
+    """The invented Tuesday and the day before have a record each, and so has a day on which nothing
+    was recorded. The page goes by UTC, an hour behind the times of the Tuesday, and its sign-in
+    only reads."""
+
+    BUDGET = 1_200_000
+    WROTE = on_tuesday("18:25")
+    TITLE = f"Returns {MARKUP}"
+    NOTES = {"2026-03-10": (TITLE, "\n".join([
+                 "- From [08:02](jobos:2026-03-10T08:02) the **rules** for the returns",
+                 f"- <b>Then</b> the shelves, {ADDRESS}"])),
+             "2026-03-09": ("The day before", LONG),
+             "2026-03-01": ("A Sunday", "Nothing was done.")}
+
+    STEPS = """
+    const view = byId("view-work");
+    const steps = window.fetch;
+    let questions = [];
+    window.fetch = function (address, more) {
+      const url = new URL(address, location.href);
+      questions.push(url.pathname.split("/").pop() + url.search);
+      return steps(address, more);
+    };
+    function read() {
+      const place = view.querySelector(".record");
+      if (!place || !place.getClientRects().length) {
+        return null;
+      }
+      const more = place.querySelector("button");
+      return {
+        title: place.querySelector("h2").textContent,
+        line: place.querySelector(".hint").textContent,
+        text: place.querySelector(".answer").textContent,
+        more: more.hidden ? null : more.textContent,
+        links: leads("#view-work .record"), markup: place.querySelectorAll("b, img").length,
+        top: place.getBoundingClientRect().bottom <=
+          view.querySelector(".said").getBoundingClientRect().top,
+        high: place.querySelector("h2").getBoundingClientRect().height
+      };
+    }
+    async function goes(name) {
+      await after(function () {
+        Array.from(view.querySelectorAll(".days button")).filter(function (one) {
+          return one.textContent === name;
+        })[0].click();
+      });
+      return read();
+    }
+    async function minute() {
+      questions = [];
+      await sleep(61000);
+      return [read(), questions.filter(function (one) { return /^(record|work)/.test(one); })];
+    }
+    seen.day = read();
+    seen.week = await goes("Week");
+    seen.month = await goes("Month");
+    seen.again = await goes("Day");
+    seen.before = await goes("\u2190");
+    seen.empty = await goes("\u2190");
+    await opened("job=acme&view=work&date=2026-03-01");
+    seen.sunday = [read(), stands("#view-work .worked")];
+    await opened("job=acme&view=work&piece=1&date=2026-03-10");
+    seen.piece = [read(), stands("#view-work .worked").length > 0];
+    await opened("job=acme&view=work&date=2026-03-10");
+
+    await after(function () { view.querySelector(".record a").click(); });
+    seen.led = words();
+    seen.moment = byId("moment").textContent;
+    seen.there = [byId("record").hidden, byId("turns").children.length];
+    await after(function () { history.back(); });
+    seen.back = read();
+
+    seen.minute = await minute();
+    await does("writes");
+    seen.written = await minute();
+    view.querySelector(".record a").focus();
+    await does("removes");
+    seen.removed = await minute();
+    seen.focus = document.activeElement.id;
+    await opened("job=acme&view=work&date=2026-03-09");
+    seen.past = read().title;
+    await does("removes");
+    seen.gone = await minute();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.notes.clock = lambda: cls.WROTE
+        for day, (title, text) in cls.NOTES.items():
+            cls.note(day, title, text)
+
+    @classmethod
+    def note(cls, day, title, text):
+        cls.store.notes.write("acme", {"kind": "day", "day": day, "title": title, "text": text})
+
+    @classmethod
+    def writes(cls):
+        cls.note("2026-03-10", "Anew", "At [08:03](jobos:2026-03-10T08:03) it began.")
+
+    @classmethod
+    def removes(cls):
+        cls.store.notes.remove("acme", cls.store.notes.last_day("acme")["id"])
+
+    def test_the_record_of_a_day_stands_over_what_the_day_went_to(self):
+        for name in ("day", "again", "back"):
+            seen = self.seen[name]
+            self.assertEqual((seen["title"], seen["top"], seen["more"]), (self.TITLE, True, None))
+            self.assertTrue(seen["line"].startswith("Your agent wrote this on "), seen["line"])
+            self.assertIn(self.written("18:25"), seen["line"])
+            self.assertLess(seen["high"], 40, "the title takes one line")
+        before = self.seen["before"]
+        self.assertEqual((before["title"], before["more"]), ("The day before", "Show all"))
+        self.assertTrue(LONG.startswith(before["text"][:-2]))
+        self.assertEqual(self.seen["sunday"][0]["text"], "Nothing was done.")
+        self.assertTrue(self.seen["sunday"][1], "the view says that nothing was recorded")
+
+    def test_a_week_a_month_a_piece_of_work_and_a_day_without_one_have_none(self):
+        for name in ("week", "month", "empty"):
+            self.assertIsNone(self.seen[name], name)
+        self.assertEqual(self.seen["piece"], [None, True])
+
+    def test_it_is_text_but_for_a_moment_that_leads_to_the_timeline(self):
+        seen = self.seen["day"]
+        self.assertEqual(seen["text"], "From 08:02 the rules for the returns"
+                                       f"<b>Then</b> the shelves, {ADDRESS}")
+        self.assertEqual((seen["markup"], [says for says, _ in seen["links"]]), (0, ["08:02"]))
+        led = self.seen["led"]
+        self.assertEqual((led["view"], led["day"], led["at"], led["date"]),
+                         ("timeline", "2026-03-10", str(on_tuesday("09:02")), "2026-03-10"))
+        self.assertIn(self.written("09:02"), self.seen["moment"])
+
+    def test_each_minute_it_is_asked_for_and_the_day_is_not(self):
+        day = "record?day=2026-03-10"
+        self.assertEqual(self.seen["minute"], [self.seen["day"], [day]])
+        self.assertEqual((self.seen["written"][0]["title"], self.seen["written"][0]["text"]),
+                         ("Anew", "At 08:03 it began."))
+
+    def test_one_that_is_removed_is_gone_within_the_minute_also_on_a_day_that_is_over(self):
+        self.assertIsNone(self.seen["removed"][0])
+        self.assertEqual(self.seen["focus"], "title", "the keyboard's place was in it")
+        self.assertEqual(self.seen["past"], "The day before")
+        self.assertIsNone(self.seen["gone"][0])
 
 
 if __name__ == "__main__":

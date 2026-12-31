@@ -1,13 +1,14 @@
-/* The record that an agent wrote: of a meeting over its words in the Timeline, and of a day over what
-   it went to in Work. Each of the two views has a place for one (`room`) and says which it shows.
+/* The record that an agent wrote: of a meeting, over its words in the Timeline, and of a day, over
+   what that went to in Work. Each of the two views has a place for one (`room`) and says which it
+   shows.
 
    The text is made out of what was said and of what stood on screens, so it can hold whatever
    somebody said or wrote there. `answer.js` says what of it is more than text on the page. Nobody
-   changes a record here, and nothing is kept of one: where the server has it no more, because it was
-   removed or a deletion took it along, it is gone from the page with the next answer. */
+   changes a record here, and nothing is kept of one: where the server has it no more, because it
+   was removed or a deletion took it along, it is gone from the page with the next answer. */
 
 import { blocks } from "./answer.js";
-import { byId, empty, make, pressed, put, sentence } from "./common.js";
+import { byId, empty, make, pressed, put, quoted, sentence } from "./common.js";
 import { dayOf, minute, when } from "./clock.js";
 
 /* So many lines, and so many characters, can a record have that is shown whole. Of a longer one the
@@ -22,8 +23,9 @@ const WORD = 40;
 const BY = { agent: "Your agent wrote this" };
 
 /* Room for a record in the element `holder`. It has two functions: `show` a record, and ask for it
-   `again`. What `linked` gives is the address of a moment on the timeline. */
-export function room(page, holder, linked) {
+   `again`. What `linked` gives is the address of a moment on the timeline. The title stands over
+   the text where the place is `headed`: over the words of a meeting the view has it already. */
+export function room(page, holder, linked, headed = false) {
   const line = make("p", "hint");
   const text = make("div", "answer");
   const more = pressed("", function () {
@@ -33,6 +35,7 @@ export function room(page, holder, linked) {
       holder.scrollIntoView({ block: "nearest" });
     }
   });
+  let head = null;
   let which = null;       /* what it is the record of, `{ meeting }` or `{ day }`, and the record */
   let record = null;
   let all = false;        /* whether the person has asked for all of a long one */
@@ -40,8 +43,15 @@ export function room(page, holder, linked) {
 
   holder.append(line, text, more);
 
-  /* Write the text, or the first lines of a long one. */
+  /* Write the title and the text, or the first lines of a long one. */
   function written() {
+    if (head) {
+      head.remove();
+    }
+    head = headed && record ? holder.insertBefore(make("h2"), line) : null;
+    if (head) {
+      head.append(quoted("titled", record.title));
+    }
     empty(text);
     text.append(...blocks(record ? record.text : "", linked));
     const long = behind(text, ...WHOLE) !== null;
