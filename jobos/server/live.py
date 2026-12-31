@@ -280,7 +280,10 @@ class Listener:
         """What there is to say of the speech model for the calls of this job while it is not here
         (`live_model.says`). Empty where it is, and where this computer is not recorded for the
         job, whose calls nobody hears at once then."""
-        return self._model.told() if self.own(job) is not None else ""
+        if self.own(job) is None:
+            return ""
+        call = self._recorded(self._here())
+        return self._model.told(call is not None and not call.is_over)
 
     def own(self, job: str) -> str | None:
         """The pairing of the server's own computer where that is recorded for the job, None
@@ -320,7 +323,7 @@ class Listener:
 
     def end(self) -> None:
         """End the process that hears and the one that fetches, and forget what was said."""
-        self._model.look(False)
+        self._model.end()
         self._end_child()
         with self._told:
             self._call, self._goes_on, self._turns, self._upto = None, False, [], None
@@ -332,8 +335,9 @@ class Listener:
             self.end()
             return
         client = self._here()
-        self._model.look(client is not None and self.follower.wants(client.job) is not None)
         call = self._recorded(client)
+        self._model.look(client is not None and self.follower.wants(client.job) is not None,
+                         self._goes_on if call is None else not call.is_over)
         if call is None:
             # The recorder was stopped or paused, or its file could not be read at this moment.
             if self._goes_on and time.monotonic() - self._seen > GRACE:
@@ -422,7 +426,7 @@ class Listener:
     def _start(self, call: Call, names: list[str]) -> None:
         """Start the process for a call, unless something stands against it. `_lacks` says then
         what."""
-        if lacks := self._model.lacks():
+        if lacks := self._model.lacks(in_call=True):
             # At the first look after it has come, the process is started.
             self._lacks, self._not_before = lacks, 0.0
             return

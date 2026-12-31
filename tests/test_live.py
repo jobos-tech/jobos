@@ -831,19 +831,19 @@ class TheScreenNow(Case):
 
 class TheSpeechModel(Case):
     """When the server fetches the model with which a call is heard. What the fetching itself does
-    is held by `tests.test_live_model`."""
+    is held by `tests.test_live_model`. No call goes on when these begin."""
 
     def setUp(self):
         super().setUp()
         self.missing = "base"
+        self.call(None)
 
     def here(self):
         """The model has come."""
         self.missing = None
         self.fetches[-1].ends(0)
 
-    def test_it_is_fetched_as_soon_as_the_job_has_a_bot_and_not_in_a_call(self):
-        self.call(None)
+    def test_it_is_fetched_as_soon_as_the_job_has_a_bot(self):
         self.store.people.disconnect(self.job)
         self.look()
         self.assertEqual(self.fetches, [])
@@ -865,6 +865,8 @@ class TheSpeechModel(Case):
         self.assertEqual((self.fetches, self.listener.model(self.job)), ([], ""))
 
     def test_a_call_waits_for_it_and_is_heard_from_the_moment_it_is_here(self):
+        self.look()
+        self.call(SINCE)
         for _ in range(3):
             self.look()
         self.assertEqual((len(self.fetches), self.children), (1, []))
@@ -877,16 +879,47 @@ class TheSpeechModel(Case):
         self.child.says(ready=True)
         self.until(lambda: not self.listener.lacks(self.job))
 
+    def test_none_begins_in_a_call(self):
+        self.call(SINCE)
+        self.assertIn("once this call is over", self.listener.model(self.job))
+        self.look()
+        (self.ring / "status.json").unlink()
+        self.listener.look()
+        self.assertEqual((self.fetches, self.children), ([], []), "nor while nobody can read it")
+        for said in (self.listener.lacks(self.job), self.listener.model(self.job)):
+            self.assertIn("Hugging Face", said)
+        self.call(SINCE)
+        self.look()
+        self.assertIn("once this call is over", self.listener.lacks(self.job))
+        self.call(SINCE, int(self.now))
+        self.assertNotIn("once this call is over", self.listener.model(self.job))
+        self.look()
+        self.assertEqual(len(self.fetches), 1)
+
+    def test_the_meeting_chat_of_a_call_has_it_for_the_next_one(self):
+        """Somebody has closed it by the end of the call, and "Somebody said your name" is off."""
+        self.call(SINCE)
+        self.look()
+        self.follower.names = None
+        self.call(SINCE, int(self.now))
+        self.look()
+        self.assertEqual(len(self.fetches), 1)
+        self.look()
+        self.assertFalse(self.fetches[0].is_ended)
+
     def test_it_is_fetched_no_longer_once_the_bot_is_gone_or_the_server_ends(self):
         self.look()
         self.store.people.disconnect(self.job)
         self.look()
         self.assertTrue(self.fetches[0].is_ended)
         self.connect(self.job)
+        self.call(SINCE)
+        self.look()
+        self.call(SINCE, int(self.now))
         self.look()
         self.assertFalse(self.fetches[1].is_ended)
         self.listener.end()
-        self.assertTrue(self.fetches[1].is_ended)
+        self.assertTrue(self.fetches[1].is_ended, "also where a call has lacked it")
 
     def test_what_is_said_of_it_is_for_the_job_whose_computer_this_is(self):
         self.assertIn("The server fetches the speech model for calls",

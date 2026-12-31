@@ -19,9 +19,12 @@ FETCHES = ("The server fetches the speech model for calls, about 150 MB from Hug
            "and words come from the moment it is here.")
 
 
-def failed(why):
-    return (f"The speech model for calls could not be fetched: {why} It is tried again every 5 "
-            "minutes. Names and words come from the moment it is here.")
+LATER = FETCHES.replace("Hugging Face.", "Hugging Face, once this call is over.")
+
+
+def failed(why, again="every 5 minutes"):
+    return (f"The speech model for calls could not be fetched: {why} It is tried again {again}. "
+            "Names and words come from the moment it is here.")
 
 
 class Case(unittest.TestCase):
@@ -105,9 +108,9 @@ class Fetching(Case):
         child.is_ended = True
         child.ends()
 
-    def look(self, wanted=True, seconds=2.0):
+    def look(self, wanted=True, seconds=2.0, in_call=False):
         self.ticks += seconds
-        self.model.look(wanted)
+        self.model.look(wanted, in_call)
         return len(self.children)
 
     def ends(self, status, **said):
@@ -195,6 +198,58 @@ class Fetching(Case):
         self.assertEqual((self.children[0].is_ended, own.exists(), self.model.lacks()),
                          (True, False, ""))
         self.assertEqual(self.look(), 2, "and wanted again it is not waited for")
+
+    def test_it_begins_in_no_call_and_right_after_it(self):
+        self.assertEqual(self.model.told(in_call=True), LATER)
+        for _ in range(100):
+            self.assertEqual(self.look(in_call=True), 0)
+        self.assertEqual((self.model.lacks(in_call=True), self.model.told(in_call=True)),
+                         (LATER, LATER))
+        self.assertEqual(self.look(), 1)
+
+    def test_one_that_has_begun_goes_on_in_a_call(self):
+        self.look()
+        self.assertEqual(self.look(in_call=True), 1)
+        self.assertFalse(self.children[0].is_ended)
+        self.assertEqual((self.model.lacks(in_call=True), self.model.told(in_call=True)),
+                         (FETCHES, FETCHES))
+
+    def test_one_that_failed_is_tried_again_after_the_call(self):
+        self.look()
+        self.children[0].says(error="No network.")
+        self.children[0].ends(1)
+        self.assertEqual((self.look(in_call=True), self.look(in_call=True, seconds=300)), (1, 1))
+        self.assertEqual(self.model.lacks(in_call=True),
+                         failed("No network.", again="once this call is over"))
+        self.assertEqual(self.look(), 2)
+
+    def test_somebody_who_brings_it_in_a_call_is_not_waited_for(self):
+        self.look(in_call=True)
+        self.arrives()
+        self.look(in_call=True)
+        self.assertEqual(self.model.lacks(in_call=True), "")
+
+    def test_what_a_call_has_lacked_comes_though_nobody_wants_it_after_that(self):
+        """A meeting chat wants it while it is open, and somebody can close that in the call."""
+        self.look(in_call=True)
+        self.assertEqual((self.look(False), self.look(False)), (1, 1))
+        self.assertFalse(self.children[0].is_ended)
+        self.children[0].ends(1)
+        self.assertEqual((self.look(False), self.look(False, seconds=300)), (1, 2))
+        whole = self.arrives()
+        self.children[1].ends(0)
+        self.look(False)
+        whole.unlink()
+        self.assertEqual(self.look(False, seconds=3600), 2, "that was for the one call")
+
+    def test_a_bot_that_is_gone_is_owed_nothing(self):
+        self.look(in_call=True)
+        self.model.end()
+        self.assertEqual(self.look(False), 0)
+        self.look(in_call=True)
+        self.look(False)
+        self.model.end()
+        self.assertTrue(self.children[0].is_ended)
 
     def test_the_recordings_keep_their_room_on_the_disk(self):
         self.free = 5_149

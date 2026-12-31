@@ -324,9 +324,11 @@ They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) d
 program `pactl`. A call is heard with a smaller model than its recordings, `base`. Where the
 server's computer does not have it, the server fetches it by itself, about 150 MB from Hugging Face,
 as soon as a bot can use it: the job is the one of that computer, and "Somebody said your name" is
-on. A call that begins before the model is here is heard from that moment on, and Transcript says so
-until then. A call is heard only while "Somebody said your name" is on in Settings, which it is at
-first, or while a meeting chat is open. In those trials the hearing took less than a fifth of one
+on. None of that begins in a call, which needs the line itself. So the model comes after the call
+where a bot was connected in it, or where a meeting chat was opened with that switch off. A call
+that begins while the model is on its way is heard from the moment it is here, and Transcript says
+so until then. A call is heard only while "Somebody said your name" is on in Settings, which it is
+at first, or while a meeting chat is open. In those trials the hearing took less than a fifth of one
 core of the faster processor, half of one of the slower, and a whole one where it fell behind. It
 has the lowest priority, and ends where the memory runs short, or where a laptop has less than 30
 percent left on its battery. Where the computer falls behind, it hears the newest first. A name is

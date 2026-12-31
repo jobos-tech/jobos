@@ -4,7 +4,8 @@ first call.
 A call is heard with a smaller model than its recordings (`live_hearing.chosen`). `jobos words
 install` brings the one for the recordings alone, because most computers never need the other: only
 the server's own is heard, and only for a job with a bot. So the server fetches it by itself as soon
-as somebody wants the words of the calls at this computer, and not once a call has begun.
+as somebody wants the words of the calls at this computer. No fetch begins in a call, which needs
+the line to the network itself, and one that has begun before goes on in it.
 
 `Model.look` is called every few seconds by the thread that follows the calls (`live.Listener`). The
 package asks the publisher of the model, in a process of its own (`main`) that has the lowest
@@ -48,18 +49,19 @@ def missing(settings: dict) -> str | None:
     return engine.model
 
 
-def says(model: str, why: str = "") -> str:
+def says(model: str, why: str = "", in_call: bool = False) -> str:
     """What a person is told of a model that is not here yet: that the server fetches it, or `why`
-    it could not."""
+    it could not. `in_call` is for a call that goes on, after which that begins."""
     from jobos import words
 
+    size = words.MODELS.get(model)
+    about = f", about {size} MB" if size else ""
     if why:
-        what = (f"The speech model for calls could not be fetched: {why} It is tried again every "
-                f"{AGAIN / 60:.0f} minutes.")
+        when = "once this call is over" if in_call else f"every {AGAIN / 60:.0f} minutes"
+        what = f"The speech model for calls could not be fetched: {why} It is tried again {when}."
     else:
-        size = words.MODELS.get(model)
-        about = f", about {size} MB" if size else ""
-        what = f"The server fetches the speech model for calls{about} from Hugging Face."
+        when = ", once this call is over" if in_call else ""
+        what = f"The server fetches the speech model for calls{about} from Hugging Face{when}."
     return f"{what} Names and words come from the moment it is here."
 
 
@@ -73,23 +75,28 @@ class Model:
         self._missing: str | None = None
         self._why = ""                          # it could not be fetched, in a sentence
         self._next = 0.0                        # the next look at the disk
+        self._owed = False                      # a call has lacked it
         self._child: subprocess.Popen | None = None
         self._halves: set[Path] = set()         # what was there of the model before this try
 
-    def lacks(self) -> str:
-        """Why no call can be heard yet, in sentences. Empty where the model is here, and where
-        nobody wants it."""
+    def lacks(self, in_call: bool = False) -> str:
+        """Why no call can be heard yet, in sentences, `in_call` while one goes on. Empty where the
+        model is here, and where nobody wants it."""
         model, why = self._missing, self._why
-        return says(model, "" if self._child else why) if model else ""
+        if model is None:
+            return ""
+        return says(model) if self._child else says(model, why, in_call)
 
-    def told(self) -> str:
+    def told(self, in_call: bool = False) -> str:
         """The same for whoever has just asked for names, before the next look."""
         name = None if self._missing else missing(self._settings)
-        return says(name) if name else self.lacks()
+        return says(name, in_call=in_call) if name else self.lacks(in_call)
 
-    def look(self, wanted: bool) -> None:
-        """Have the model fetched where it is `wanted` and not here. The process of one that nobody
-        wants any more is ended."""
+    def look(self, wanted: bool, in_call: bool = False) -> None:
+        """Have the model fetched where it is `wanted` and not here, and begin with that in no call.
+        The process of one that nobody wants any more is ended."""
+        # The meeting chat that wanted it in a call can be closed before the model is here.
+        wanted = wanted or self._owed
         if self._child is not None:
             status = self._child.poll()
             if status is None and wanted:
@@ -98,12 +105,18 @@ class Model:
         if not wanted:
             self._missing, self._why, self._next = None, "", 0.0
         elif time.monotonic() >= self._next:
-            self._next = time.monotonic() + LOOK
             self._missing = missing(self._settings)
             if self._missing is None:
-                self._why = ""
+                self._why, self._owed, self._next = "", False, time.monotonic() + LOOK
+            elif in_call:
+                self._owed = True
             else:
                 self._fetch(self._missing)
+
+    def end(self) -> None:
+        """Fetch it for nobody any more, whatever a call has lacked."""
+        self._owed = False
+        self.look(False)
 
     def _fetch(self, model: str) -> None:
         from jobos import words
