@@ -207,11 +207,21 @@ def place_of(settings: dict, session) -> str:
 
 
 def _works_in(session, settings: dict, place: str) -> bool:
-    """Whether a chat works in the directory `asked_in` of that name."""
+    """Whether a chat works in the directory `asked_in` of that name. Where it was taken away while
+    the agent is at a question, its path says so."""
     try:
-        return os.path.samefile(session["cwd"], asked_in(settings, place))
+        where, there = session["cwd"], asked_in(settings, place)
+        try:
+            return os.path.samefile(where, there)
+        except OSError:
+            return _whole(where) == _whole(there)
     except (OSError, LookupError, TypeError, ValueError):
         return False
+
+
+def _whole(path: str | Path) -> str:
+    """A path in the one way in which it is written, whether it is there or not."""
+    return os.path.normcase(os.path.realpath(path))
 
 
 def text(settings: dict, place: str = "") -> str:

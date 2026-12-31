@@ -162,6 +162,14 @@ class Refuses(Case):
         where = f"{self.state / 'ask-bot'}{os.sep}..{os.sep}ask-read"
         self.assertEqual(len(self.called(where)[1]), len(readers.WITHHELD))
 
+    def test_also_when_the_directory_goes_while_the_agent_is_at_the_question(self):
+        """There is no file then by which the two can be compared, but their names are the same."""
+        (self.state / "ask-read").rmdir()
+        for where in (str(self.state / "ask-read"),
+                      f"{self.state / 'ask-bot'}{os.sep}..{os.sep}ask-read"):
+            self.assertEqual({*self.called(where)[1]}, {*readers.WITHHELD})
+        self.assertEqual(self.called(str(self.state / "ask-reader"))[1], {})
+
     def test_where_hermes_fails_to_say_which_chat_it_is(self):
         """It can be one of them. The run of a scheduled job is none, whatever fails."""
         reached, refused = self.called(LookupError("no such session"))
