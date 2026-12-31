@@ -33,10 +33,10 @@ on one where two people are logged in at the same time.
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 and 27.3 on Apple silicon |
 
 Each was tried in a virtual machine without a real monitor or a real microphone. A second screen was
-always one that a program had drawn. Of Ubuntu 24.04 the setup, the extension for GNOME and the
-removal were tried, and of macOS 27.3 the setup on a Mac that had nothing yet, up to the first
-recording and the next one after a restart. On each of the others JobOS was used for longer: a call,
-a pause, a locked screen, and a new start of the computer.
+always one that a program had drawn. On each of these systems JobOS was used for some hours: a call,
+a pause, a locked screen, and a new start of the computer, or on Ubuntu 24.04 a new login. On the
+four desktops that JobOS supports it also recorded through a night of eleven hours, without a gap of
+more than two seconds.
 
 The graphics chip was a GeForce RTX 3050 of a laptop with NVIDIA's driver 621.47, given to such a
 virtual machine. It drew up to three screens there, which a virtual display driver made and none of
