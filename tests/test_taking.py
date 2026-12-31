@@ -466,10 +466,6 @@ class ByTheServer(TakingCase, WakingCase):
 class WhatTheyWrite(TakingCase):
     """What the person writes in the chat of a task while the agent is at it."""
 
-    def writes_in(self, task, text, **more):
-        self.later(5)
-        self.writes(text, ago=0, chat=self.tasks.task("acme", task)["conversation"], **more)
-
     ON_IT = "On it, you get it this afternoon."
     SENT = "Sent it to you just now."
 
@@ -527,9 +523,6 @@ class WhatTheyWrite(TakingCase):
                 self.assertEqual((self.state(task), self.turn(self.agent.begun[-1].turn)["how"]),
                                  ("closed", "stopped"))
                 self.agent.end(self.agent.begun[-1], how="stopped")
-
-    def drafts_of(self, task):
-        return [draft["state"] for draft in self.tasks.task("acme", task)["drafts"]]
 
     def test_the_reply_that_they_sent_is_known_as_sent(self):
         task = self.looked(outcome="reply", to_do=TO_DO)

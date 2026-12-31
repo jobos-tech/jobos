@@ -123,3 +123,12 @@ class TakingCase(AutopilotCase, LooksCase):
         """The sentences of the log about a task, the oldest first."""
         return [line["says"] for line in reversed(self.autopilot.log("acme", 1000))
                 if line["task"] == task]
+
+    def writes_in(self, task, text, **more):
+        """The person writes something in the chat of a task."""
+        self.later(5)
+        self.writes(text, ago=0, chat=self.tasks.task("acme", task)["conversation"], **more)
+
+    def drafts_of(self, task):
+        """How the replies to a task stand."""
+        return [draft["state"] for draft in self.tasks.task("acme", task)["drafts"]]

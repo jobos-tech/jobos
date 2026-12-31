@@ -910,6 +910,12 @@ class Tasks:
                           "AND source != ?2) LIMIT 1",
                           (task["id"], promises.SOURCE)).fetchone() is not None
 
+    @staticmethod
+    def did(db, task: int) -> None:
+        """What is to be done beside the reply to a task is done, by the measure of `_to_do`."""
+        db.execute("UPDATE tasks SET to_do = '' WHERE id = ?1 OR part_of = ?1 AND source != ?2",
+                   (task, promises.SOURCE))
+
     def _asked_since(self, db, task: sqlite3.Row, until: str) -> bool:
         """Whether the author of a task's message asked something else in that conversation after it
         and before the message `until`. What the reply to the task answers as well is nothing
@@ -1265,6 +1271,14 @@ class Tasks:
         db.execute("UPDATE tasks SET part_of = NULL WHERE id = ?", (first,))
         self._retire(db, first, at)
 
+    def under(self, db, task: int, leads: dict | sqlite3.Row, at: float, **said) -> None:
+        """Make a task a part of the one that `leads`, with all that was part of it, within the
+        transaction of the caller. It goes where that one is, and that one stays as it is. `said`
+        are columns of `_SAID` that change with it."""
+        self.put(db, task, leads["state"], at,
+                 **{**said, "whom": leads["whom"], "part_of": leads["id"]})
+        db.execute("UPDATE tasks SET part_of = ? WHERE part_of = ?", (leads["id"], task))
+
     def same(self, job: str, identifier: int | str, other: int | None,
              way: str = "program") -> dict:
         """Have two open tasks be one line, because the person says that they are the same thing. ->
@@ -1309,8 +1323,7 @@ class Tasks:
             # Also where `put` leaves both, because the one that leads is `new` or `ready`.
             self._moved(db, last["id"], at)
             self._retire(db, last["id"], at)
-            self.put(db, last["id"], first["state"], at, whom=first["whom"], part_of=first["id"])
-            db.execute("UPDATE tasks SET part_of = ? WHERE part_of = ?", (first["id"], last["id"]))
+            self.under(db, last["id"], first, at)
             changes.made(db, at, way, "task_joined", job, f"{first['id']} and {last['id']}")
             return _task(self._found(job, first["id"]))
 

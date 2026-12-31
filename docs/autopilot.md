@@ -107,6 +107,11 @@ A task that is done without a reply is closed, and says that your agent did it. 
 stays on your list until you have sent that. `jobos server autopilot acme open 12` opens a closed
 one again.
 
+Somebody can ask once more while your agent has the task, or while it waits for your answer. Where a
+look at the new message says that it is the same thing, the message becomes a part of the task. The
+work goes on as it was, a question stays yours to answer, and what comes of it is for both. The task
+names the message under `Also part of this task`. A reply goes into the chat of the first message.
+
 ## Workstreams: the tasks of one matter
 
 A week is not thirty tasks. It is four or five matters, such as the monthly report and the move of

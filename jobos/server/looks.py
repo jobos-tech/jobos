@@ -668,13 +668,14 @@ class Looks:
     def left(self, look) -> list[int]:
         """The tasks that a look still has to settle, by its row, in the order in which their
         messages were sent. One that has ended has none, and one that was handed out to nobody yet
-        has all of them. Those that it has settled are in another state, and what anybody else has
-        moved is none of its tasks any more (`moved`)."""
+        has all of them. Those that it has settled are in another state, or part of a task that an
+        agent has. What anybody else has moved is none of its tasks any more (`moved`)."""
         numbers = json.loads(look["tasks"]) if look["how"] is None else []
+        its = f"({', '.join('?' * len(numbers))})"
         return [row["id"] for row in self._store._all(
-            f"SELECT id FROM tasks WHERE id IN ({', '.join('?' * len(numbers))}) "
-            "AND (state IN ('working', 'new') OR ? = 0) ORDER BY message, id",
-            [*numbers, look["tries"]])]
+            f"SELECT id FROM tasks WHERE id IN {its} AND (state IN ('working', 'new') "
+            f"AND (part_of IS NULL OR part_of IN {its}) OR ? = 0) ORDER BY message, id",
+            [*numbers, *numbers, look["tries"]])]
 
     def asks(self, job: str, now: float) -> bool:
         """Whether an agent asks for work."""

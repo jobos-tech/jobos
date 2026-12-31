@@ -1003,7 +1003,7 @@ class Autopilot:
             db.execute("UPDATE autopilot_chats SET left_at = NULL WHERE id = ?", (row["chat"],))
         if reply:       # `drafts.settle` has made the task ready with it
             if kind == "done":
-                db.execute("UPDATE tasks SET to_do = '' WHERE id = ?", (task,))
+                kept.did(db, task)
             return
         with self.moving():
             if kind == "done":

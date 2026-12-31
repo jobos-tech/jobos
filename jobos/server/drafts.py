@@ -545,7 +545,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float,
     - `waits_for`, whose answer the person waits for once a reply that asks is sent;
     - `same_as`, the number of another open task, of whatever chat, or of a promise, that is the
       same thing. It becomes a part of the first of `tasks`, but a message is never part of a
-      promise;
+      promise. Where a look names a task that the agent of the autopilot has, `tasks` become a part
+      of that one (`_with_agent`);
     - `word`, what the person said of the reply that was there. It is kept with that one, unless
       they sent it or its words were taken out;
     - `seen`, which `for_chat` gave, or the id of the newest message that the writer had read. A
@@ -592,14 +593,14 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float,
             found = _hold(store, db, job, asked)
             _still_there(db, job, rows, newest)
             with store.looks.storing(db, job, asked["look"], now) as left:
-                _store(store, db, asked, found, rows, loose, day, now)
+                awaits = _store(store, db, asked, found, rows, loose, day, now)
                 if asked["look"] is not None:
                     store.taking.judged(db, job, found[0]["id"], asked["rated"], now)
                 if within is not None:
                     within(db)
             if here:
                 store.looks.in_a_chat(db, found[0], asked["tasks"], now)
-            elif left and asked["outcome"] == "reply":
+            elif left and awaits:
                 store.looks.ahead(db, asked["look"], found[0], asked["tasks"], now)
             # Read here, so that no reply is among them that is stored after this one was taken.
             to_send = _to_send(store, job, found) if asked["outcome"] == "taken" else None
@@ -632,17 +633,19 @@ def _to_send(store, job: str, found: list) -> list[dict] | None:
 
 
 def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[list[str]],
-           day: str | None, now: float) -> None:
+           day: str | None, now: float) -> bool:
     """Write a result that was held to every check, within the transaction that holds the first two
-    again."""
+    again. -> whether a reply awaits the person with it."""
     kept, outcome, first = store.tasks, asked["outcome"], found[0]
     if asked["word"]:
         _sent_back(db, first["id"], asked["word"], now)
     if outcome not in _JOINED:
         for task in found:
             _end(store, db, task, asked, rows, now)
-        return
-    kept.join(db, first["id"], [task["id"] for task in found[1:]], now)
+        return False
+    leads = _with_agent(store, first["job"], asked)
+    its = [task["id"] for task in found if leads is None or task["id"] != asked["same_as"]]
+    kept.join(db, first["id"], its[1:], now)
     # Another result takes the place of a reply that was lost with what it rested on.
     said = {"missing": asked["say"], "whom": asked["whom"], "lost_at": None}
     # A promise is told by the words of its statement, which the person can correct.
@@ -652,9 +655,35 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
         said["to_do"] = asked["to_do"]
     if asked["by"] is not None or asked["to_do"] == "":
         said["deadline"] = day
-    number = _drafted(db, first, asked, loose, now) if outcome == "reply" else 0
+    number = 0
+    if outcome == "reply" and leads is None:
+        number = _drafted(db, first, asked, loose, now)
     _rest(db, first, number, rows, said)
-    kept.put(db, first["id"], "ready" if number else "yours", now, **said)
+    if leads is None:
+        kept.put(db, first["id"], "ready" if number else "yours", now, **said)
+        return number > 0
+    how = "which your agent has" if leads["state"] == "working" else \
+        "about which your agent asks you"
+    store.autopilot.say(first["job"], now, "joined", first["id"],
+                        f"it asks for the same as task {leads['id']}, {how}", db=db)
+    kept.under(db, first["id"], leads, now, **said)
+    return False
+
+
+def _with_agent(store, job: str, asked: dict) -> dict | None:
+    """The task with which the messages of a look go, because they ask for the same (`same_as`) and
+    the agent of the autopilot has it or asks the person something about it. None for everything
+    else.
+
+    That task leads, and it stays as it is: what comes of it is for all of them. Otherwise the
+    newest message leads, and each time that somebody asks once more the turn would be stopped, or
+    its question gone. A promise is led by the message all the same, because that has the chat. And
+    what an agent stores in a chat with the person is their own word."""
+    if asked["look"] is None or asked["same_as"] is None:
+        return None
+    other = _found(store, job, asked["same_as"])
+    leads = _found(store, job, other["part_of"] or other["id"])
+    return leads if store.autopilot.has(leads["id"]) and not promises.is_one(leads) else None
 
 
 def _sent_back(db, task: int, word: str, now: float) -> bool:
