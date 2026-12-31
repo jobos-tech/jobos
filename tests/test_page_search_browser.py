@@ -1872,7 +1872,10 @@ class Said(Several):
                "lately": {"meetings": 3, "without": 0, "open": 1, "sentence": None},
                "since": {"meetings": 3, "without": 2, "open": 1, "sentence": None},
                "just": {"meetings": 3, "without": 1, "in_part": 1, "open": 0, "sentence": None},
-               "slow": {"meetings": 4, "without": 3, "in_part": 2, "open": 1, "sentence": None}}
+               "slow": {"meetings": 4, "without": 3, "in_part": 2, "open": 1, "sentence": None},
+               "call": {**NO_MEETINGS, "open": 1, "open_until": [DAY + 9 * HOUR - 12]},
+               "calls": {**NO_MEETINGS, "open": 3,
+                         "open_until": [DAY + 9 * HOUR - 12, DAY + 9 * HOUR + 300]}}
 
     STEPS = """
     seen.today = await asks("today");
@@ -1881,6 +1884,8 @@ class Said(Several):
     seen.since = await asks("since");
     seen.just = await asks("just");
     seen.slow = await asks("slow");
+    seen.call = await asks("call");
+    seen.calls = await asks("calls");
     seen.found = await asks("Budget");
     seen.lacks = await asks("budget");
     seen.both = await asks("budget friday");
@@ -1982,7 +1987,11 @@ class Said(Several):
     def test_what_was_not_searched_is_said_and_what_the_server_lacks(self):
         """By the server's own words for that, as text."""
         why = " Why: jobos server meetings acme"
-        goes_on = "A meeting of acme may still be going on, and is searched once it is over."
+        begins, silent = "of acme may still be going on, and", (
+            "words are there yet. They are searched once they are. What they wait for: jobos "
+            "server meetings acme")
+        goes_on = f"A meeting {begins} none of its {silent}"
+        later = "Later words are searched once they are there."
         to_come = (" are not there yet, and are searched once they are. What they wait for: jobos "
                    "server meetings acme")
         for step, sentences in (
@@ -1996,8 +2005,10 @@ class Said(Several):
                 ("both", ["No meetings are found for acme yet."]),
                 ("today", [goes_on]), ("lately", [goes_on]),
                 ("since", ["2 of 3 meetings have no transcript." + why, goes_on]),
-                ("now", ["2 meetings of acme may still be going on, and are searched once they "
-                         "are over."])):
+                ("now", [f"2 meetings {begins} none of their {silent}"]),
+                ("call", [f"A meeting {begins} is searched up to 09:00. {later}"]),
+                ("calls", [f"2 meetings {begins} are searched up to 09:00 at "
+                           f"least. {later}", goes_on])):
             with self.subTest(step=step):
                 self.assertEqual(self.heard(step)["read"], sentences)
 
@@ -2366,7 +2377,8 @@ class Wide(Sized):
                  "name": ring.segment_name("v", DAY + 8 * HOUR)}
         cls.store.screen_text.write(begun, ENGINE, size=SIZE, chosen=[[0, 0, 300_000, 1]],
                                     read=[[0, lines([cls.LONG, cls.LONG + " again"])]])
-        said = saying([met(cls.who["long"], (DAY + 8 * HOUR, "them", cls.LONG))], {})
+        said = saying([met(cls.who["long"], (DAY + 8 * HOUR, "them", cls.LONG))], {
+            "budget": {**NO_MEETINGS, "open": 2, "open_until": [DAY + 9 * HOUR]}})
         for_said = mock.patch.object(app, "OWNERS", (said, *app.OWNERS))
         for_said.start()
         cls.addClassCleanup(for_said.stop)

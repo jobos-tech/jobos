@@ -181,13 +181,14 @@ class WhatIsMissing(SaidCommand):
                       "\n".join(self.printed(*why.split()[3:])))
 
     def test_a_meeting_that_may_still_be_going_on_is_not_said_to_be_none(self):
-        """It is in the list of the meetings, and is searched once it is over."""
+        """It is in the list of the meetings, and none of its words are there yet."""
         def goes_on(client, going=True):
             self.store.set_meetings("acme", client.id, T0, [
                 {"start": T0, "end": T0 + HOUR, "sound": "0" * 64, "open": going}])
 
-        see = "See how far its words are there: jobos server meetings acme"
-        ends = f"may still be going on, and is searched once it is over. {see}"
+        see = "What they wait for: jobos server meetings acme"
+        ends = ("may still be going on, and none of its words are there yet. They are searched "
+                f"once they are. {see}")
         goes_on(self.studio)
         self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".',
                                               f"A meeting of acme {ends}"])
@@ -197,9 +198,9 @@ class WhatIsMissing(SaidCommand):
         self.assertEqual(self.last("--from", str(T0 - 60), "--to", str(T0)),
                          "No meetings are found for acme in that time.")
         goes_on(self.paired("laptop"))
-        self.assertEqual(self.last(), "2 meetings of acme may still be going on, and are searched "
-                                      "once they are over. See how far their words are there: "
-                                      "jobos server meetings acme")
+        self.assertEqual(self.last(), "2 meetings of acme may still be going on, and none of "
+                                      "their words are there yet. They are searched once they "
+                                      f"are. {see}")
         self.assertEqual(sum(" so far " in one for one in self.printed(*see.split()[-2:])), 2)
         # Of one that is over the search says what it says of every other one.
         goes_on(self.studio, False)
@@ -212,11 +213,47 @@ class WhatIsMissing(SaidCommand):
         self.meeting(T0 - DAY, (0, "me", "Found."))
         self.store.set_meetings("acme", self.studio.id, T0, [
             {"start": T0, "end": T0 + HOUR, "sound": "0" * 64, "open": True}])
-        goes_on = ("A meeting of acme may still be going on, and is searched once it is over. See "
-                   "how far its words are there: jobos server meetings acme")
+        goes_on = ("A meeting of acme may still be going on, and none of its words are there yet. "
+                   "They are searched once they are. What they wait for: jobos server meetings "
+                   "acme")
         self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".', goes_on])
         out = self.said("found")
         self.assertEqual(out[4:7], ["", goes_on, "Read the first of these meetings with:"])
+
+    def test_a_call_is_searched_and_the_sentence_says_up_to_when(self):
+        """It holds in the middle of the call and for who hung up a minute ago: that person has
+        the word that was said, and is not sent away until the server takes the call for over."""
+        def searched(up_to: int, many: str = "A meeting of acme", are: str = "is",
+                     least: str = "") -> str:
+            return (f"{many} may still be going on, and {are} searched up to "
+                    f"{at(up_to, '%H:%M')}{least}. Later words are searched once they are there.")
+
+        meeting, files = self.heard(T0, [(10, "me", "Found.")], [(20, "them", "Good.")], None)
+        self.goes_on(meeting)
+        self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".',
+                                              searched(T0 + 600)])
+        self.assertEqual(self.last("--from", str(T0 + 60), "--to", str(T0 + 90)),
+                         searched(T0 + 600, "A meeting of acme in that time"))
+        out = self.said("found")
+        self.assertEqual(out[4:], [
+            "", searched(T0 + 600), "Read the first of these meetings with:",
+            f"jobos server transcript acme {meeting}"])
+        # The command that it names prints the place, and up to when there are words.
+        printed = self.printed(*out[-1].split()[2:])
+        self.assertIn(out[3].strip(), printed)
+        self.assertTrue(printed[-1].endswith(f"its words up to {at(T0 + 600, '%H:%M')}."))
+        self.hear(files[2], (3, "me", "Goodbye."))
+        self.assertEqual(self.last(), searched(T0 + 900))
+        # A second computer in a call, and a third one of whose call no word is there yet.
+        other, _ = self.heard(T0, [(9, "me", "Found.")], None, client=self.paired("laptop"))
+        self.goes_on(other)
+        self.assertEqual(self.last(), searched(T0 + 300, "2 meetings of acme", "are", " at least"))
+        third, _ = self.heard(T0, None, client=self.paired("tablet"))
+        self.goes_on(third)
+        self.assertEqual(self.said("zebra")[1:], [
+            searched(T0 + 300, "2 meetings of acme", "are", " at least"),
+            "A meeting of acme may still be going on, and none of its words are there yet. They "
+            "are searched once they are. What they wait for: jobos server meetings acme"])
 
     def test_a_meeting_of_which_some_words_are_still_to_come_has_a_sentence_of_its_own(self):
         """The list that it names says of the same meetings that some are not there yet, and what

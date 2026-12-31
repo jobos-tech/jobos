@@ -68,6 +68,16 @@ class Meetings:
             "turns": [turn(at, *said) for at, *said in turns], "seconds": float(ring.PERIOD),
             "engine": "example", "model": None, "language": None}))
 
+    def goes_on(self, identifier: str, going: bool = True, **found) -> None:
+        """Have the server find that a meeting may still be going on, or that it is over. `found`
+        is what else it finds: another `end` or another `sound`."""
+        meeting = self.store.meeting("acme", identifier)
+        [known] = [one for one in self.began[meeting["client"]]
+                   if one["start"] == meeting["start"]]
+        known |= {"open": going, **found}
+        self.store.set_meetings("acme", meeting["client"], 0, self.began[meeting["client"]])
+        self.store.heard.work_out(meeting["client"], meeting["start"], meeting["start"] + 1)
+
     def path(self, identifier: str) -> Path:
         return transcribe.kept(self.data, "acme", identifier)[0]
 

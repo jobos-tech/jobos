@@ -9,9 +9,9 @@ The words are in the records, for each sound file of a meeting by themselves
 (`jobos.server.hearing`). Of a meeting whose transcript was made as a whole they are in a file of
 the archive (`jobos.server.transcribe`). Nothing of an answer is stored. What the search rests on:
 
-- Only words that the server would show are searched (`transcribe.published`), and only while their
-  meeting stands in the records as it did when the search began (`search`). Of a meeting that is
-  over these are the ones that are there, also while recordings of it wait to be heard.
+- Only words that the server would show are searched (`transcribe.published`), and only while the
+  records still have them when the answer is given (`search`). Of a meeting these are the ones that
+  are there, also while recordings of it wait to be heard and while it may still be going on.
 - A *place* is a stretch of talk of one meeting in which every word was said, by either side. It is
   made of the turns that have one of the words, each of which begins at most `TOGETHER` seconds
   after those before it ended (`_talks`).
@@ -37,6 +37,7 @@ from typing import Collection, Iterable, Iterator
 
 from jobos import files
 from jobos.server import engines, notes, text_api, text_search, transcribe
+from jobos.server.refused import Refused
 from jobos.server.store import Store
 from jobos.server.text_search import GIVEN, TextError
 
@@ -106,9 +107,12 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     That a file is damaged is known when it is read, so one that the answer did not need is not
     among them. `in_part` says how many of those without have words all the same, because some of
     their recordings are heard and others wait. These words are searched. They count among those
-    `without` for an asker who does not know of `in_part` and would take all for searched. `open`
-    says how many others overlap the stretch that may still be going on. Such a meeting is searched
-    once it is over.
+    `without` for an asker who does not know of `in_part` and would take all for searched.
+
+    `open` says how many others overlap the stretch that may still be going on. Those that have
+    words are searched as well, and `open_until` has for each of them the moment up to which all
+    of its words are there (`hearing.Heard.whole_until`), the earliest first. An asker who does
+    not know of `open_until` takes all that are `open` for not searched yet.
 
     A question without a word, one with too many of them and an `after` that is no such word are
     refused with `bad_query`.
@@ -116,34 +120,44 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     words, position = text_search.looked_for(question), _position(after)
     first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
 
-    def listed(open: bool = False) -> dict[str, dict]:
-        """The meetings that were asked for, by their identifiers, as the records have them now.
-        Those that may still be going on are among them with `open` alone."""
-        return {meeting["id"]: meeting for meeting in store.meetings(job, end=end, open=open)
+    def listed() -> dict[str, dict]:
+        """The meetings that were asked for, by their identifiers, as the records have them now."""
+        return {meeting["id"]: meeting for meeting in store.meetings(job, end=end, open=True)
                 if meeting["end"] > first and (clients is None or meeting["client"] in clients)}
 
-    # Before the others: a meeting that is over in between is then in both numbers and not in none.
-    going = sum(meeting["open"] for meeting in listed(open=True).values())
     while True:
         meetings = listed()
-        without = {name for name, meeting in meetings.items() if meeting["state"] != "ready"}
+        going = {name for name, meeting in meetings.items() if meeting["open"]}
+        without = {name for name, meeting in meetings.items()
+                   if meeting["state"] != "ready" and not meeting["open"]}
         in_part = {name for name in without if meetings[name]["state"] in ("waiting", "running")
                    and store.heard.said_until(meetings[name]) is not None}
+        until = {name: moment for name in going
+                 if meetings[name]["state"] in ("waiting", "running", "ready")
+                 and (moment := store.heard.whole_until(meetings[name])) is not None}
         there = [meeting for name, meeting in meetings.items()
-                 if name not in without or name in in_part]
-        # Whether there is an older one is told by the one after the last that is given.
-        places = list(itertools.islice(
-            _in_order(store, root, there, words, first, last, position, without), limit + 1))
-        # A person can have had a meeting deleted since the list was made, also after its words were
-        # read. Where the records have the meeting of a place no longer as it was then, nothing of
-        # this is given, and the search begins anew.
+                 if (name in until if meeting["open"] else name not in without or name in in_part)]
+        read: dict[str, str] = {}
+        try:
+            # Whether there is an older one is told by the one after the last that is given.
+            places = list(itertools.islice(_in_order(
+                store, root, there, words, first, last, position, without, read), limit + 1))
+        except Refused:
+            continue
+        # A person can have had something deleted since the list was made, also after its words were
+        # read. Where the words that a place was found in are not there any more, nothing of them is
+        # given, and the search begins anew. That goes by the words and not by the row of their
+        # meeting: that of a call changes with every recording that arrives, is measured or heard,
+        # and a search that began anew each time would end with the call.
         now = listed()
-        if all(now.get(place["meeting"]) == meetings[place["meeting"]] for place in places):
+        if all(name in now and transcribe.has(store, root, now[name], read[name])
+               for name in {place["meeting"] for place in places}):
             break
     given = places[:limit]
     return {"places": given, "next": _word(given[-1]) if len(places) > limit else None,
-            "missing": {"meetings": len(meetings), "without": len(without),
-                        "in_part": len(in_part), "open": going,
+            "missing": {"meetings": len(meetings) - len(going), "without": len(without - going),
+                        "in_part": len(in_part), "open": len(going),
+                        "open_until": sorted(until[name] for name in until.keys() - without),
                         "sentence": engines.choose(settings)[1] or store.heard.held()}}
 
 
@@ -180,10 +194,10 @@ def _latest(meeting: dict) -> int:
 
 def _in_order(store: Store, root: Path | str, meetings: Iterable[dict], words: list[str],
               first: float, last: float, position: tuple[int, str, str] | None,
-              without: set[str]) -> Iterator[dict]:
+              without: set[str], read: dict[str, str]) -> Iterator[dict]:
     """The places of these meetings by their keys, those alone that come after `position`. A meeting
     is read when the next place can be one of its own. One that turns out to have no transcript to
-    give is added to `without`."""
+    give is added to `without`, and `read` gets the wording of each whose words were read."""
     plain = [part.encode() for word in words for part in _PLAIN.findall(word)]
     found: list[tuple[tuple[int, str, str], dict]] = []
     for meeting in sorted(meetings, key=_latest, reverse=True):
@@ -191,7 +205,7 @@ def _in_order(store: Store, root: Path | str, meetings: Iterable[dict], words: l
             yield heapq.heappop(found)[1]
         if position is not None and 1000 * meeting["start"] > -position[0]:
             continue        # all of it comes before the position
-        places = _places(store, root, meeting, words, plain, first, last)
+        places = _places(store, root, meeting, words, plain, first, last, read)
         if places is None:
             without.add(meeting["id"])
             continue
@@ -205,18 +219,25 @@ def _in_order(store: Store, root: Path | str, meetings: Iterable[dict], words: l
 # One meeting
 
 def _places(store: Store, root: Path | str, meeting: dict, words: list[str], plain: list[bytes],
-            first: float, last: float) -> list[dict] | None:
+            first: float, last: float, read: dict[str, str]) -> list[dict] | None:
     """The places of a meeting in the words of it that are there, None where it has none to give:
     the records have no words of it, and there is no file, the system refuses it, it is damaged or
-    of other sound."""
+    of other sound. `Refused` where its words are others by the time they are read.
+
+    They are asked for by their wording, which stands for just these. So `read` says of the words
+    of every place whether the records still have them (`transcribe.has`)."""
     try:
         if plain and _lacks(store, root, meeting, plain):
             return []
-        document = transcribe.published(store, root, meeting, True)
-        if document is None:
+        named = transcribe.wording(store, root, meeting, True)
+        document = named and transcribe.published(store, root, meeting, True, named=named)
+        if not document:
             return None
+        read[meeting["id"]] = named
         return [_place(meeting, talk) for talk in _talks(document.get("turns") or [], words, first,
                                                          last)]
+    except Refused:
+        raise
     except (OSError, AttributeError, KeyError, TypeError, ValueError, OverflowError):
         # All but the first are raised for a file in which somebody left something else than turns.
         return None

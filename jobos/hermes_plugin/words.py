@@ -235,7 +235,7 @@ def spoken(settings: dict, args: dict) -> dict:
     return {"job": server.job, "clock": clock.said,
             "places": [_talk(place, called, clock, query["words"]) for place in found["places"]],
             **({"alone": alone} if alone else {}),
-            "next": found["next"], "note": _without(found["missing"])}
+            "next": found["next"], "note": _without(found["missing"], clock)}
 
 
 def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]:
@@ -351,12 +351,14 @@ def _part(text: str, words: str) -> str:
             + ("\u2026" if begins + TURN < len(text) else ""))
 
 
-def _without(missing: dict) -> str | None:
+def _without(missing: dict, clock: Clock) -> str | None:
     """What a search in the meetings does not know, by what the server says is `missing`: a remark
     on each line, and None where there is nothing to say."""
     meetings, remarks = missing["meetings"], []
-    # Neither of these two is told by an older server.
-    going, part = missing.get("open"), missing.get("in_part", 0)
+    # None of these is told by an older server. One that does not know `open_until` searches no
+    # meeting before it is over.
+    going, part = missing.get("open", 0), missing.get("in_part", 0)
+    until = missing.get("open_until")
     without = missing["without"] - part
     if not meetings and not going:
         remarks.append("There is no meeting in what was asked for.")
@@ -368,11 +370,22 @@ def _without(missing: dict) -> str | None:
         remarks.append(f"Some words of {part} meeting{'' if part == 1 else 's'} are not there yet, "
                        "and are searched once they are: jobos_meetings says how far the words are "
                        "there.")
-    if going:
+    if going and until is None:
         many, are, they = (("A meeting", "is", "it is") if going == 1 else
                            (f"{going} meetings", "are", "they are"))
         remarks.append(f"{many} may still be going on, and {are} searched once {they} over: "
                        "jobos_meetings says how far the words are there.")
+    if until:
+        many, are, least = (("A meeting", "is", "") if len(until) == 1 else
+                            (f"{len(until)} meetings", "are", " at least"))
+        remarks.append(f"{many} may still be going on, and {are} searched up to "
+                       f"{clock.written(tools.minute(until[0]), '%H:%M')}{least}. Later words are "
+                       "searched once they are there.")
+    if until is not None and going > len(until):
+        silent = going - len(until)
+        many, their = ("A meeting", "its") if silent == 1 else (f"{silent} meetings", "their")
+        remarks.append(f"{many} may still be going on, and none of {their} words are there yet. "
+                       "They are searched once they are: jobos_meetings says what they wait for.")
     if missing["sentence"]:
         lacks = "New meetings get no transcript. Tell the person why: "
         room = NOTE - len("\n".join([lacks, *remarks]))

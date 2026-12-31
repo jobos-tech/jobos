@@ -30,6 +30,7 @@ from itertools import pairwise
 from jobos import paths
 from jobos.server import (clock, digest, engines, run, said_search, tasks_cli, text_api,
                           text_engines, text_search, timeline, transcribe, unattended, which_job)
+from jobos.server.meetings import nearest
 from jobos.server.store import Client, Store, StoreError
 from jobos.server.text_search import GIVEN, MOST
 
@@ -222,9 +223,9 @@ def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], b
         tasks_cli._say()
     if said["next"]:
         tasks_cli._say(f"There are older ones: ask again with --said --next {said['next']}")
-    meetings, without, part, going = (said["missing"][key] for key in (
-        "meetings", "without", "in_part", "open"))
-    none = without - part
+    meetings, without, part, going, until = (said["missing"][key] for key in (
+        "meetings", "without", "in_part", "open", "open_until"))
+    none, silent = without - part, going - len(until)
     within = " in that time" if first is not None else ""
     if not meetings and not going:
         tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
@@ -236,12 +237,18 @@ def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], b
         tasks_cli._say(f"Some words of {_cli()._counted(part, 'meeting')}{within} are not there "
                        "yet, and are searched once they are. What they wait for: "
                        f"jobos server meetings {args.job}")
-    if going:
-        many, are, they, their = (("A meeting", "is", "it is", "its") if going == 1 else
-                                  (f"{going} meetings", "are", "they are", "their"))
-        tasks_cli._say(f"{many} of {_whose(args)}{within} may still be going on, and {are} "
-                       f"searched once {they} over. See how far {their} words are there: "
-                       f"jobos server meetings {args.job}")
+    # A person reads these in the middle of a call, and also a minute after it has ended.
+    goes_on = f"of {_whose(args)}{within} may still be going on, and"
+    if until:
+        many, are, least = (("A meeting", "is", "") if len(until) == 1 else
+                            (f"{len(until)} meetings", "are", " at least"))
+        tasks_cli._say(f"{many} {goes_on} {are} searched up to "
+                       f"{by.written(nearest(until[0]), '%H:%M')}{least}. Later words are searched "
+                       "once they are there.")
+    if silent:
+        many, their = ("A meeting", "its") if silent == 1 else (f"{silent} meetings", "their")
+        tasks_cli._say(f"{many} {goes_on} none of {their} words are there yet. They are searched "
+                       f"once they are. What they wait for: jobos server meetings {args.job}")
     if places:
         tasks_cli._say("Read the first of these meetings with:")
         tasks_cli._say(f"jobos server transcript {args.job} {places[0]['meeting']}")

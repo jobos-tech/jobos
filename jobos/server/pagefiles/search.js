@@ -26,7 +26,7 @@ import {
   Trouble, byId, commanded, copier, drawn, empty, joined, line, lines, make, pressed, put, quoted,
   sentence
 } from "./common.js";
-import { dayOf, exact, fromTo, moved, offset, startOf, turns } from "./clock.js";
+import { dayOf, exact, fromTo, minute, moved, nearest, offset, startOf, turns } from "./clock.js";
 
 const HINT = "All of the words have to have stood on one screen at the same time, or to have " +
   "been said within a minute of each other. A word is also found inside of a longer one, " +
@@ -1037,8 +1037,9 @@ function counted(list) {
 
 /* How many meetings have no transcript, and what the server lacks to make one. Those `in_part` are
    among them in the answer: they are searched as far as they are heard, and more of their words are
-   to come. A call that may still be going on is not searched before it is over (`far.open`),
-   whatever is found in others. */
+   to come. A meeting that may still be going on (`far.open`) is searched in the same way, up to its
+   moment in `far.open_until`, and has none there while it has no words. A person reads that in the
+   middle of a call, and also a minute after it has ended. */
 function unheard(far) {
   const job = page.job().slug;
   const said = far.sentence ? [[far.sentence]] : [];
@@ -1054,11 +1055,24 @@ function unheard(far) {
       " are not there yet, and are searched once they are. What they wait for: " +
       "jobos server meetings " + job]);
   }
-  if (far.open) {
-    said.push([(far.open === 1 ? "A meeting" : far.open + " meetings") + " of " + job + thatTime() +
-      " may still be going on, and " +
-      (far.open === 1 ? "is searched once it is over." : "are searched once they are over.")]);
-  } else if (!far.without) {
+  const until = far.open_until || [];
+  const silent = far.open - until.length;
+  function goOn(count) {
+    return (count === 1 ? "A meeting" : count + " meetings") + " of " + job + thatTime() +
+      " may still be going on, and ";
+  }
+  if (until.length) {
+    const one = until.length === 1;
+    said.push([goOn(until.length) + (one ? "is" : "are") + " searched up to " +
+      minute(nearest(until[0])) + (one ? "" : " at least") +
+      ". Later words are searched once they are there."]);
+  }
+  if (silent) {
+    said.push([goOn(silent) + "none of " + (silent === 1 ? "its" : "their") +
+      " words are there yet. They are searched once they are. What they wait for: " +
+      "jobos server meetings " + job]);
+  }
+  if (!far.open && !far.without) {
     said.push([far.meetings ? "Every meeting" + thatTime() + " has a transcript."
       : "No meetings are found for " + job + (thatTime() || " yet") + "."]);
   }

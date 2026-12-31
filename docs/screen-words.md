@@ -292,8 +292,10 @@ turn that has one of them to the beginning of the next. A place is given with it
 computer, the identifier of its meeting and up to three of these turns. A meeting without a
 transcript cannot be searched, so the answer says how many there are. One whose recordings are not
 all made into words yet is searched as far as they are, and the answer says so: `Some words of 1
-meeting are not there yet, and are searched once they are.` `--screens` prints only what stood on
-the screens, and `--said` only what was said.
+meeting are not there yet, and are searched once they are.` During a call, and for some minutes
+after it, the answer says up to when the call is searched: `A meeting of acme may still be going on,
+and is searched up to 14:50. Later words are searched once they are there.` `--screens` prints only
+what stood on the screens, and `--said` only what was said.
 
 An answer has up to twenty places of each kind, or as many as `--limit` says, up to 100. Where there
 are older ones it names the `--next` that asks for them, behind the `--screens` or the `--said` that

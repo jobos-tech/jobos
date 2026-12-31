@@ -72,9 +72,10 @@ asks twice a second whether Windows has chosen another device, as it does when a
 in during a call.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
-([Searching the words](screen-words.md#searching-the-words)). It looks into a meeting once that is
-over, as far as its words are there, and says of how many meetings some are still to come. It also
-says how many meetings it leaves out because they are still listed with `so far`.
+([Searching the words](screen-words.md#searching-the-words)). It looks into each as far as its words
+are there, and says of how many meetings some are still to come. So you can look up during a call
+what was said twenty minutes ago, and some minutes after it all that was said. Of a meeting that is
+still listed with `so far` the answer says up to when it is searched.
 
 ## Which meetings JobOS finds
 

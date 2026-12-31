@@ -35,7 +35,7 @@ class TheRequest(Asked):
         last = {"client": self.studio.id, "meeting": meeting, "from": T0 + 900, "to": T0 + 904,
                 "at": T0 + 900, "turns": [turn(T0 + 900, "me", "The budget is out.")],
                 "more_turns": 0}
-        missing = {"meetings": 2, "without": 1, "in_part": 0, "open": 0,
+        missing = {"meetings": 2, "without": 1, "in_part": 0, "open": 0, "open_until": [],
                    "sentence": engines.choose(self.service.settings)[1]}
         self.assertEqual(self.get("said", words="budget"),
                          {"places": [last, first], "next": None, "missing": missing})

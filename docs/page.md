@@ -315,14 +315,15 @@ place in a meeting has up to three of its turns, with `me` and `them` as in the 
 turn with more than 500 letters the part around the first of your words. A click on a place shows
 its moment on the timeline, and the browser's Back button leads back to the place that you opened.
 Under each list stands what could not be searched: how far the screens are read, how many meetings
-have no transcript, and of how many some words are still to come. Where nothing is found and your
-words read like a question, because they are three or more or end with a question mark, a line under
-the lists leads on: the button Ask your agent puts them into the field of [Ask](#ask) and sends
-nothing, and where no agent can be asked, the line names [Work](#work), which shows what was done on
-a day, and the command that gives the job to an agent. The line does not wait for recordings that are
-still to be read. While there are any, the page says that no screen that was read so far showed your
-words, and looks for them again once a minute where more has been read: a place that is found then
-comes into the list by itself, and the line goes.
+have no transcript, and of how many some words are still to come. For a meeting that may still be
+going on, the page says up to when it is searched. Where nothing is found and your words read like a
+question, because they are three or more or end with a question mark, a line under the lists leads
+on: the button Ask your agent puts them into the field of [Ask](#ask) and sends nothing, and where
+no agent can be asked, the line names [Work](#work), which shows what was done on a day, and the
+command that gives the job to an agent. The line does not wait for recordings that are still to be
+read. While there are any, the page says that no screen that was read so far showed your words, and
+looks for them again once a minute where more has been read: a place that is found then comes into
+the list by itself, and the line goes.
 
 You can search all that was recorded, one day, or the stretch of time that a link to this view
 names. For a day and for a stretch the line What stood on the screens then opens the text that

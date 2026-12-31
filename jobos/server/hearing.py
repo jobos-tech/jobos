@@ -419,6 +419,16 @@ class Heard:
         return [file["start"] for file in files
                 if whole or file["digest"] or first <= file["start"] < last]
 
+    def whole_until(self, meeting: dict) -> int | None:
+        """Up to when the words of a meeting are all there that were recorded: the beginning of the
+        first file that waits to be heard, and the end of the last one where none does. A file can
+        wait between two that were heard, so words can be there of what is behind this moment. None
+        where nobody has said a word in what was heard so far."""
+        files = self._files(meeting)
+        if not any(file["digest"] for file in files):
+            return None
+        return next((file["start"] for file in files if _waits(file)), int(_end(files[-1])))
+
     def talk(self, meeting: dict) -> tuple[float | None, float | None]:
         """When the first word of a meeting was said and when the last one ended. Either is None
         where nobody said a word, and for as long as a file waits to be heard that can have an

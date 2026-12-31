@@ -7,7 +7,7 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas, words
-from jobos.server import engines
+from jobos.server import engines, said_search
 from tests import test_hermes_plugin_words_search as screens
 from tests.said_case import Meetings
 from tests.test_hermes_plugin import NO_ZONE, local
@@ -168,8 +168,28 @@ class TheNote(Asked):
     def test_it_says_where_there_is_no_meeting(self):
         self.assertEqual(self.note(meetings=0), "There is no meeting in what was asked for.")
 
-    def test_a_meeting_that_may_still_be_going_on_is_not_said_to_be_none(self):
-        """An older server does not count these, and the note says of it what it said before."""
+    def test_a_call_is_searched_and_the_note_says_up_to_when(self):
+        """In the words of the command and of the page."""
+        moments = [T0 + 600, T0 + 900]
+        minute = local(T0 + 600)[11:16]
+        one = (f"A meeting may still be going on, and is searched up to {minute}. Later words are "
+               "searched once they are there.")
+        two = (f"2 meetings may still be going on, and are searched up to {minute} at least. Later "
+               "words are searched once they are there.")
+        none = ("A meeting may still be going on, and none of its words are there yet. They are "
+                "searched once they are: jobos_meetings says what they wait for.")
+        nones = ("2 meetings may still be going on, and none of their words are there yet. They "
+                 "are searched once they are: jobos_meetings says what they wait for.")
+        for open, until, said in ((1, moments[:1], [one]), (2, moments, [two]), (1, [], [none]),
+                                  (2, [], [nones]), (3, moments, [two, none]), (0, [], [])):
+            with self.subTest(open=open, until=len(until)):
+                for places in ((), (talk(),)):
+                    note = self.note(*places, meetings=3, open=open, open_until=until)
+                    self.assertEqual(note.split("\n") if note else [], said)
+        self.assertEqual(self.note(meetings=0, open=1, open_until=moments[:1]), one)
+
+    def test_an_older_server_searches_no_call_and_the_note_says_so(self):
+        """It does not say up to when, or does not even count them."""
         for open, said in ((1, "A meeting may still be going on, and is searched once it is over"),
                            (2, "2 meetings may still be going on, and are searched once they are "
                                "over")):
@@ -208,12 +228,14 @@ class TheNote(Asked):
 
     def test_it_has_a_thousand_characters_at_the_most(self):
         """The sentence can be that of a recognizer's package, which nobody bounds."""
-        said = self.note(meetings=99_999, without=88_888, in_part=33_333, open=77_777,
-                         sentence="x" * 5000)
-        self.assertIn("55555 of 99999 meetings have no transcript", said)
-        self.assertIn("Some words of 33333 meetings are not there yet", said)
-        self.assertTrue(said.endswith("jobos_meetings says how far the words are there."), said)
-        self.assertLessEqual(len(said), words.NOTE)
+        for until in ([T0] * 22_222, None):
+            said = self.note(meetings=99_999, without=88_888, in_part=33_333, open=77_777,
+                             sentence="x" * 5000, **({"open_until": until} if until else {}))
+            self.assertIn("55555 of 99999 meetings have no transcript", said)
+            self.assertIn("Some words of 33333 meetings are not there yet", said)
+            self.assertIn("77777 meetings may still" if until is None else
+                          "55555 meetings may still be going on, and none", said)
+            self.assertLessEqual(len(said), words.NOTE)
 
 
 NO_NEXT = refusal(400, "bad_query", screens.NO_NEXT)
@@ -318,6 +340,29 @@ class TheRecords(Meetings, BesideTheServer):
         self.assertEqual((meeting["transcript"], meeting["words_until"]),
                          ("waiting", local(T0 + 300)))
 
+    def test_what_was_said_in_a_call_is_told_while_it_goes_on(self):
+        """`jobos_transcript` gives the words so far of the meeting that the place names."""
+        meeting, _ = self.heard(T0, [(10, "me", "The budget, please.")], None)
+        self.goes_on(meeting)
+        told = self.tool("jobos_said", words="budget")
+        turns = [spoken(T0 + 10, "me", "The budget, please.")]
+        self.assertEqual([(place["meeting"], place["turns"]) for place in told["places"]],
+                         [(meeting, turns)])
+        self.assertEqual(told["note"], "A meeting may still be going on, and is searched up to "
+                                       f"{local(T0 + 300)[11:16]}. Later words are searched once "
+                                       "they are there.")
+        whole = self.tool("jobos_transcript", meeting=meeting)
+        self.assertEqual(whole["text"].splitlines(), turns)
+
+    def test_an_older_plugin_says_of_a_call_what_it_said_before(self):
+        """Hermes goes on with the plugin that it loaded, also after an update. That one reads
+        `open` alone, whose number is what it was."""
+        meeting, _ = self.heard(T0, [(10, "me", "The budget, please.")], None)
+        self.goes_on(meeting)
+        missing = said_search.search(self.store, self.data, "acme", {}, "budget")["missing"]
+        known = {key: missing[key] for key in ("meetings", "without", "open", "sentence")}
+        self.assertEqual(known, {"meetings": 0, "without": 0, "open": 1, "sentence": None})
+
     def test_a_word_that_was_misheard_does_not_hide_the_others(self):
         """The recognizer wrote `ballads` for the pallets. Of each word by itself the newest two
         places are told."""
@@ -355,6 +400,9 @@ class WhatTheModelReads(unittest.TestCase):
                      "jobos_transcript gives the whole for the place's `meeting`",
                      "`note` says what is missing, such as meetings without a transcript, and is "
                      "null where nothing is.",
+                     "A meeting that may still be going on is searched as far as its words are "
+                     "there. `note` says up to when, and where what you look for can have been "
+                     "said later, tell the person so.",
                      "The words are a recognizer's and can be wrong, and one that was misheard "
                      "hides the place from a search for several.",
                      "where no place has them all, `alone` has the newest two of each word by "

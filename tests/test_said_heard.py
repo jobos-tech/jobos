@@ -4,7 +4,7 @@ sound file (`jobos.server.hearing`). It reads them there, whatever the transcrip
 import unittest
 from unittest import mock
 
-from jobos import files
+from jobos import files, ring
 from jobos.server import said_search, transcribe
 from tests.care_records_case import P
 from tests.said_case import SaidCase
@@ -168,13 +168,6 @@ class WordsSoFar(SaidCase):
         self.store.mark_meeting("acme", later, "put_aside")
         self.assertEqual(self.told("one"), ([], [2, 2, 0]))
 
-    def test_a_call_that_may_still_be_going_on_is_not_searched_whatever_is_there_of_it(self):
-        self.heard(T0, [(1, "me", "One.")], None)
-        self.store.set_meetings("acme", self.studio.id, 0, [
-            {**self.began[self.studio.id][0], "open": True}])
-        self.assertEqual(self.told("one"), ([], [0, 0, 0]))
-        self.assertEqual(self.search("one")["missing"]["open"], 1)
-
     def test_words_that_arrive_between_two_answers_move_no_place_that_was_given(self):
         """A sentence that goes on in the recording that arrives becomes one turn. It begins when
         it began, so its place keeps its own in the order."""
@@ -190,6 +183,216 @@ class WordsSoFar(SaidCase):
         self.assertEqual((added["turns"][0]["text"], rest), ("One more.", older))
         self.assertEqual(joined, {**newest, "to": T0 + 303, "turns": [
             said_turn(T0 + 290, "them", "One of them sent the pay ment home.", 13)]})
+
+
+class ACallThatGoesOn(SaidCase):
+    """A meeting that may still be going on, as it is in the middle of a call and for a quarter of
+    an hour after it. It is searched as far as its words are there."""
+
+    def told(self, question, **more):
+        """What was said at each place, how many meetings may still be going on, and up to when
+        those of them are searched that have words, in seconds from `T0`."""
+        answer = self.search(question, **more)
+        missing = answer["missing"]
+        self.assertEqual([missing[key] for key in ("meetings", "without", "in_part")], [0, 0, 0])
+        return ([[one["text"] for one in place["turns"]] for place in answer["places"]],
+                missing["open"], [moment - T0 for moment in missing["open_until"]])
+
+    def call(self, *recordings, start=T0, client=None):
+        meeting, files = self.heard(start, *recordings, client=client)
+        self.goes_on(meeting)
+        return meeting, files
+
+    def stands(self, meeting):
+        return self.store.meeting("acme", meeting)["state"]
+
+    def test_in_the_middle_of_a_call_it_is_searched_up_to_the_recording_that_waits(self):
+        meeting, files = self.call([(221, "them", "The birch is out.")],
+                                   [(3, "me", "So the oak.")], None)
+        self.assertEqual(self.told("birch"), ([["The birch is out."]], 1, [2 * P]))
+        self.assertEqual(self.told("zebra"), ([], 1, [2 * P]))
+        [place] = self.places("birch")
+        self.assertEqual((place["meeting"], place["from"]), (meeting, T0 + 221))
+        self.store.heard.begin(self.store.heard.due())
+        self.assertEqual(self.stands(meeting), "running")
+        self.assertEqual(self.told("oak"), ([["So the oak."]], 1, [2 * P]))
+        self.hear(files[2], (9, "me", "And the zebra."))
+        self.assertEqual(self.told("zebra"), ([["And the zebra."]], 1, [3 * P]))
+        self.assertEqual(self.places("birch"), [place])
+
+    def test_a_minute_after_the_call_all_of_its_words_are_found(self):
+        """The server takes it for going on for another quarter of an hour. Once it does not, the
+        places are the same ones."""
+        meeting, _ = self.call([(221, "them", "The birch is out.")], [(3, "me", "Goodbye.")])
+        self.assertEqual(self.stands(meeting), "ready")
+        self.assertEqual(self.told("goodbye"), ([["Goodbye."]], 1, [2 * P]))
+        found = self.places("birch")
+        self.goes_on(meeting, False)
+        answer = self.search("birch")
+        self.assertEqual(answer["places"], found)
+        self.assertEqual([answer["missing"][key] for key in ("meetings", "open", "open_until")],
+                         [1, 0, []])
+
+    def test_before_its_first_word_is_there_it_has_no_moment(self):
+        """Also where the quiet minutes before the call were heard, or nothing could be, and where
+        only a later JobOS knows how its transcript stands."""
+        meeting, files = self.call(None, None)
+        self.assertEqual(self.told("one"), ([], 1, []))
+        self.hear(files[0])
+        self.assertEqual(self.told("one"), ([], 1, []))
+        for _ in range(2):
+            self.store.heard.failed(files[1], "It was cut off.")
+        self.assertEqual(self.told("one"), ([], 1, []))
+        self.hear(files[1], (1, "me", "One."))
+        self.assertEqual(self.told("one"), ([["One."]], 1, [2 * P]))
+        self.store.mark_meeting("acme", meeting, "put_aside")
+        self.assertEqual(self.told("one"), ([], 1, []))
+
+    def test_a_recording_that_waits_between_two_others_is_where_the_moment_is(self):
+        """It came late, or it is tried once more. What lies behind it is searched as well."""
+        self.call([(1, "me", "One a.")], None, [(1, "me", "One c.")])
+        self.assertEqual(self.told("one"), ([["One c."], ["One a."]], 1, [P]))
+
+    def test_each_of_several_calls_at_once_has_its_own_the_earliest_first(self):
+        self.call(None, client=self.paired("tablet"))
+        for number in (3, 1, 5, 2, 4):
+            self.call(*[[(9, "them", "One.")]] * number, None, client=self.paired(f"pc {number}"))
+        self.call([(1, "me", "One.")], None)
+        self.assertEqual(self.told("one")[1:], (7, [P, P, 2 * P, 3 * P, 4 * P, 5 * P]))
+        self.assertEqual(self.told("one", clients=[self.studio.id])[1:], (1, [P]))
+
+    def test_the_next_answer_goes_on_where_the_call_has_grown_or_is_over_meanwhile(self):
+        """Nothing comes twice and nothing is left out."""
+        words = [[(at, "me", f"One {number}.{at}.") for at in (0, 100, 200)] for number in range(3)]
+        for over in (False, True):
+            with self.subTest(over=over):
+                self.doCleanups()
+                self.setUp()
+                meeting, files = self.call(*words[:2], None)
+                whole = self.places("one")
+                self.assertEqual(len(whole), 6)
+                first = self.search("one", limit=2)
+                self.hear(files[2], *words[2])
+                self.goes_on(meeting, not over, end=T0 + 4 * P, sound="f" * 64)
+                second = self.search("one", limit=2, after=first["next"])
+                rest = self.search("one", after=second["next"])
+                self.assertEqual(first["places"] + second["places"] + rest["places"], whole)
+                self.assertIsNone(rest["next"])
+
+    def test_a_row_that_changes_all_the_time_does_not_keep_the_search_from_its_end(self):
+        """It changes with every recording that arrives, is measured, begun and heard. None of
+        that takes a word away that was found."""
+        meeting, files = self.call([(1, "me", "One a.")], *[None] * 6)
+        published, more = transcribe.published, iter(range(1, 7))
+
+        def reading(*asked, **named):
+            number = next(more, None)
+            if number is None:
+                self.fail("the search begins anew without end")
+            document = published(*asked, **named)
+            self.now += 1
+            self.hear(files[number], (1, "me", f"One {number}."))
+            self.goes_on(meeting, number % 2, end=T0 + (9 + number) * P, sound=f"{number:064x}")
+            return document
+
+        with mock.patch.object(transcribe, "published", reading):
+            self.assertEqual(self.told("one"), ([["One a."]], 1, [P]))
+        self.assertEqual(next(more), 2, "it was read more often than once")
+
+    def test_a_call_that_turns_out_to_be_part_of_another_is_given_by_the_name_of_that_one(self):
+        """A recording that came late joins the two while the answer is made. The words are all
+        still there, but nobody would find them by the name that is gone."""
+        whole, _ = self.heard(T0, [(1, "me", "One a.")])
+        part, _ = self.call([(1, "me", "One c.")], start=T0 + 2 * P)
+        published, left = transcribe.published, iter([1])
+
+        def reading(*asked, **named):
+            document = published(*asked, **named)
+            for _ in left:
+                self.recorded(T0 + P, T0 + 2 * P, None, ring.AUDIO)
+                self.began[self.studio.id] = [{"start": T0, "end": T0 + 2 * P, "sound": ""}]
+                self.goes_on(whole, end=T0 + 3 * P, sound="f" * 64)
+            return document
+
+        with mock.patch.object(transcribe, "published", reading):
+            places = self.places("one")
+        self.assertEqual([one["id"] for one in self.store.meetings("acme", open=True)], [whole])
+        self.assertEqual([(place["meeting"], place["turns"][0]["text"]) for place in places],
+                         [(whole, "One c."), (whole, "One a.")])
+
+    def test_words_that_are_others_by_the_time_they_are_read_are_looked_for_anew(self):
+        """Somebody has the meeting heard again between the look at which words there are and the
+        reading of them. That is no meeting without words."""
+        meeting, files = self.call([(1, "me", "One a.")], None)
+        published, left = transcribe.published, iter([1])
+
+        def reading(*asked, **named):
+            for _ in left:
+                self.store.heard.anew("acme", meeting)
+                self.hear({**files[0], "anew_at": self.now}, (1, "me", "One b."))
+            return published(*asked, **named)
+
+        with mock.patch.object(transcribe, "published", reading):
+            self.assertEqual(self.told("one"), ([["One b."]], 1, [P]))
+
+
+class DeletedDuringACall(OfAMeeting):
+    """What a person deletes of a call that may still be going on. Its sound is measured, and the
+    server looks for the call again in what is left of it."""
+
+    def setUp(self):
+        super().setUp()
+        for number in range(5):
+            self.say(number, turn(10, 14, f"The budget, {number}."))
+        self.open()
+
+    def open(self):
+        """Have the call be one that may still be going on."""
+        meeting = self.meeting()
+        self.store.set_meetings("acme", self.client.id, 0, [
+            {**{key: meeting[key] for key in ("start", "end", "sound")}, "open": True}])
+
+    def found(self):
+        answer = said_search.search(self.store, self.data, "acme", {}, "budget")
+        self.assertEqual(answer["missing"]["open"], bool(self.store.goes_on(self.client.id)))
+        self.assertLessEqual({place["meeting"] for place in answer["places"]},
+                             {one["id"] for one in self.store.meetings("acme", open=True)})
+        return [place["turns"][0]["text"] for place in answer["places"]]
+
+    def test_once_the_deletion_has_ended_nobody_finds_it(self):
+        """The end of the call, the whole of it, or all that there is of the job."""
+        for name, first, last, left in (
+                ("its end", BEGAN + 3 * P, BEGAN + 6 * P, [2, 1, 0]),
+                ("the call", BEGAN, BEGAN + 6 * P, []), ("the job", 0, None, [])):
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.assertEqual(len(self.found()), 5)
+                self.delete(first, int(self.now) if last is None else last)
+                self.assertEqual(self.found(), [f"The budget, {number}." for number in left])
+
+    def test_what_goes_while_the_answer_is_made_is_not_in_it(self):
+        """Its words were read by then: one recording, of a call whose row looks as it did in every
+        other way, or the call itself. Where it has lost its beginning, what is left is another
+        meeting, and the places are in that one."""
+        published = transcribe.published
+        for first, last, stays in ((3, 4, (4, 2, 1, 0)), (0, 2, (4, 3, 2)), (0, 6, ())):
+            with self.subTest(stays=len(stays)):
+                self.doCleanups()
+                self.setUp()
+                left = iter([1])
+
+                def reading(*asked, **named):
+                    document = published(*asked, **named)
+                    for _ in left:
+                        self.delete(BEGAN + first * P, BEGAN + last * P)
+                        if stays:
+                            self.open()
+                    return document
+
+                with mock.patch.object(transcribe, "published", reading):
+                    self.assertEqual(self.found(), [f"The budget, {number}." for number in stays])
+                self.assertIsNone(next(left, None), "nothing was deleted")
 
 
 if __name__ == "__main__":

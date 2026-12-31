@@ -1,6 +1,7 @@
 """Finding what was said in the meetings of a job (`jobos.server.said_search`): what a place is,
 which of its turns are given, in which order the places come, and what is said to be missing."""
 
+import contextlib
 import json
 import math
 import random
@@ -29,7 +30,7 @@ class WhatIsFound(SaidCase):
                           turn(T0 + 30.5, "me", "Then the budget is done.", 2.25)],
                 "more_turns": 0}],
             "next": None,
-            "missing": {"meetings": 1, "without": 0, "in_part": 0, "open": 0,
+            "missing": {"meetings": 1, "without": 0, "in_part": 0, "open": 0, "open_until": [],
                         "sentence": engines.choose({})[1]}})
 
     def test_a_turn_is_given_with_the_four_keys_that_it_has_today(self):
@@ -492,11 +493,11 @@ class WhatIsDeleted(SaidCase):
                 self.setUp()
                 left = iter([self.gone])
 
-                def reading(store, root, meeting, open):
+                def reading(store, root, meeting, open, named):
                     due = meeting["id"] == self.gone and next(left, None)
                     if due and when == "before":
                         self.delete(T0 + 300, T0 + 400)
-                    document = published(store, root, meeting, open)
+                    document = published(store, root, meeting, open, named=named)
                     if due and when == "after":
                         self.delete(T0 + 300, T0 + 400)
                     return document
@@ -506,16 +507,27 @@ class WhatIsDeleted(SaidCase):
                 self.assertIsNone(next(left, None), "nothing was deleted")
 
     def test_a_deletion_while_older_meetings_are_read(self):
-        """The words were found by then, and the answer is not given yet."""
-        published, left = transcribe.published, iter([self.kept])
+        """The words were found by then, and the answer is not given yet. Windows removes no file
+        that a program has open, so the transcript of the meeting can stay for now."""
+        published = transcribe.published
+        for stays in (False, True):
+            with self.subTest(stays=stays):
+                self.doCleanups()
+                self.setUp()
+                left = iter([self.kept])
 
-        def reading(store, root, meeting, open):
-            if meeting["id"] == self.kept and next(left, None):
-                self.delete(T0 + 300, T0 + 400)
-            return published(store, root, meeting, open)
+                def reading(store, root, meeting, open, named):
+                    if meeting["id"] == self.kept and next(left, None):
+                        with mock.patch.object(
+                                files, "remove", side_effect=PermissionError(13, "in use")) if \
+                                stays else contextlib.nullcontext():
+                            self.delete(T0 + 300, T0 + 400)
+                    return published(store, root, meeting, open, named=named)
 
-        with mock.patch.object(transcribe, "published", reading):
-            self.assertEqual(self.said("one"), [["One b."]])
+                with mock.patch.object(transcribe, "published", reading), \
+                        self.assertLogs("jobos.server") if stays else contextlib.nullcontext():
+                    self.assertEqual(self.said("one"), [["One b."]])
+                self.assertIsNone(next(left, None), "nothing was deleted")
 
 
 class WhatIsDeletedOfWordsSoFar(WhatIsDeleted):
@@ -525,6 +537,16 @@ class WhatIsDeletedOfWordsSoFar(WhatIsDeleted):
     def recorded_meeting(self) -> str:
         meeting, _ = self.heard(T0, [], [(10, "me", "One a.")], None)
         self.write(meeting, (310, "me", "One of before."))
+        return meeting
+
+
+class WhatIsDeletedOfACallThatGoesOn(WhatIsDeleted):
+    """The same of a meeting that may still be going on."""
+
+    def recorded_meeting(self) -> str:
+        meeting, _ = self.heard(T0, [], [(10, "me", "One a.")], None)
+        self.write(meeting, (310, "me", "One of before."))
+        self.goes_on(meeting)
         return meeting
 
 
@@ -557,11 +579,11 @@ class HowItReads(SaidCase):
         self.meeting(T0, (0, "me", "One."))
         published, asked = transcribe.published, []
 
-        def reading(store, root, meeting, open):
+        def reading(store, root, meeting, open, named):
             other = threading.Thread(target=lambda: asked.append(self.store.jobs()), daemon=True)
             other.start()
             other.join(30)
-            return published(store, root, meeting, open)
+            return published(store, root, meeting, open, named=named)
 
         with mock.patch.object(transcribe, "published", reading):
             self.said("one")

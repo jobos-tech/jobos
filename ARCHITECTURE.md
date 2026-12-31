@@ -2669,9 +2669,11 @@ moves keeps its identifier, which then names a minute in which it no longer begi
 A meeting that is marked as open may still be going on. It is given only to those who ask with
 `open=1`, because a program that does not know of such meetings would take what there is of one for
 the whole. With `open=1` every meeting has `so_far`, which is true for one that is marked, and
-`said_until`, the moment up to which its words are there. Without
-it the list leaves that one out, and the answer for it alone gives no turns and says that its
-transcript waits. The `end` that is given for it is where the sound of it that is there ends.
+`said_until`, the moment up to which its words are there. Without it the list leaves that one out,
+and the answer for it alone gives no turns and says that its transcript waits. The `end` that is
+given for it is where the sound of it that is there ends. The search in what was said finds its
+words without being asked for such meetings, and its answer says up to when they are searched
+(`open_until`, below).
 
 `start` and `end` are the time of a meeting's recordings, and nobody is told these as the time of
 the meeting. `began` and `ended` are (`meetings.lasted`): from the beginning of its first call to
@@ -2865,16 +2867,27 @@ newest places come first. `next` names the last place that was given, so words t
 two questions have none of the others left out. A place comes a second time only where a recording
 that lies before it is heard in between and makes it the end of a longer one.
 
-The search reads the transcripts that the server would show, from the newest meeting back, and ends
-when the answer is full. The lock of the records is held for the list of the meetings and for the
-words of one meeting at a time, and not while a file is read. Before the answer is given the records
-are asked for the meetings once more. Where they no longer have the meeting of a place as it was,
-because a person had it deleted, the search begins anew. So nothing of that meeting is in the
-answer, also where its words had been read. `missing` says how many meetings there are in what was
-asked for, how many of them have no whole transcript (`without`), how many of these have words so
-far, which are searched (`in_part`), how many others may still be going on (`open`), and what speech
-recognition lacks. That a transcript is damaged is known when its file is read, so one that the
-answer did not need is not counted.
+The search reads the words that the server would show, from the newest meeting back, and ends when
+the answer is full. Of each meeting it reads those that are there, also while recordings of it wait
+to be heard and while it may still be going on. The lock of the records is held for the list of the
+meetings and for the words of one meeting at a time, and not while a file is read.
+
+It asks for the words of a meeting by their wording, a text that stands for just these
+(`transcribe.wording`). Before the answer is given, the records are asked whether they still have
+the words in which each place was found (`transcribe.has`). Where they do not, because a person had
+them deleted or the meeting was heard anew, the search begins anew. So nothing that was deleted is
+in the answer, also where it had been read. That goes by the words and not by the row of the
+meeting: the row of a call changes with every recording that arrives, is measured, begun or heard,
+and a search that began anew each time would end with the call.
+
+`missing` says how many meetings there are in what was asked for, how many of them have no whole
+transcript (`without`), how many of these have words so far, which are searched (`in_part`), how
+many others may still be going on (`open`), and what speech recognition lacks. `open_until` has for
+each of those that are `open` and have words the moment up to which all of its words are there, the
+earliest first: the beginning of the first recording that waits to be heard, or the end of the last
+one. A plugin of the agent that Hermes loaded before an update knows `open` alone, and says of such
+a meeting that it is searched once it is over. That a transcript is damaged is known when its file
+is read, so one that the answer did not need is not counted.
 
 There is no index of what was said, so a word that nobody said has to go through every transcript.
 The search looks at the raw text of the words first, as the records have them
@@ -5979,8 +5992,9 @@ meeting can change what an older one said and have only one of the words. The to
 first sixteen words, up to the twenty places that an answer of the server has, and tells of the four
 that have the fewest, because a word that everybody says all the time would push the others out. All
 these requests are one search, and the person's list of what was read has one line for them. The
-`note` of the answer says how many of the meetings have no transcript, and what speech recognition
-lacks.
+`note` of the answer says how many of the meetings have no transcript, of how many some words are
+still to come, up to when a meeting is searched that may still be going on, and what speech
+recognition lacks.
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at
