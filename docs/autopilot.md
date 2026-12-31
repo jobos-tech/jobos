@@ -204,7 +204,8 @@ of which task it is left over. It waits there until you hand it over or say **No
 somebody asks about the task once more and your agent names the same thing again, it stays one task,
 and one that you closed does not come back. Your agent can also want to look again at a certain
 time. It does so by itself, three times in a row at the most, and what comes after that waits for
-you. After a new message it can plan such a look again, also one that you closed.
+you. After a new message it can plan such a look again, also one that you closed, and give another
+time to one that still waits. A time that you gave to it stays.
 
 **What has waited for a day.** A reply that is ready and a question of your agent are named to you
 once more after 24 hours, once each, while you are at the computer. That is a message from your

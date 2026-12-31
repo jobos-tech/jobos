@@ -37,6 +37,17 @@ class LeftCase(WorkstreamsCase):
         at = clock.by_zone("acme", "UTC").at(moment(2026, 12, 31, 9) + days * DAY)
         return {"what": what, "at": f"{at:%Y-%m-%d %H:%M} UTC"}
 
+    def runs(self, outcome):
+        """Every task that the agent works from now on, day after day, where each ends like this.
+        -> their numbers."""
+        found = []
+        for day in range(1, 12):
+            self.clock.now = NOW + day * DAY
+            for task in range(1, self.newest() + 2):
+                self.agent.will(task, outcome(day))
+            found += [one.task for one in self.agent.work()]
+        return found
+
 
 class Filed(LeftCase):
     def test_each_line_is_a_task_of_the_person_in_the_same_workstream(self):
@@ -113,17 +124,6 @@ class Again(LeftCase):
         self.assertEqual((came["task"], came["left"]), (
             task, ["Look whether the sheet is there. (Thursday 2027-01-07 09:00 UTC)"]))
 
-    def runs(self, outcome):
-        """Every task that the agent works from now on, day after day, where each ends like this.
-        -> their numbers."""
-        found = []
-        for day in range(1, 12):
-            self.clock.now = NOW + day * DAY
-            for task in range(1, self.newest() + 2):
-                self.agent.will(task, outcome(day))
-            found += [one.task for one in self.agent.work()]
-        return found
-
     def test_it_does_so_three_times_in_a_row_and_then_asks(self):
         task, [first] = self.leaves(self.again(1))
         done = self.runs(lambda day: {**DONE, "left": [self.again(day + 1)]})
@@ -195,10 +195,11 @@ class Repeated(LeftCase):
     """Somebody asks about a task again, and what the agent says then names what was left over
     before."""
 
-    def follows(self, task, *lines, leads=False):
-        """A message about the task, after which the agent leaves these lines over. It adds to the
-        task, or with `leads` a look says that it asks for the same, and the task is a part of it
-        then. -> the words of the tasks that were made of the lines."""
+    def follows(self, task, *lines, leads=False, takes=0):
+        """A message about the task, after which the agent leaves these lines over, so many seconds
+        later as it `takes`. It adds to the task, or with `leads` a look says that it asks for the
+        same, and the task is a part of it then. -> the words of the tasks that were made of the
+        lines."""
         self.clock.now += 60
         outcome = {**DONE, "left": list(lines)}
         if leads:
@@ -210,8 +211,10 @@ class Repeated(LeftCase):
             self.agent.will(task, outcome)
             self.store.additions.look()
         before = self.newest()
-        [one] = self.agent.work()
+        [one] = self.agent.begin()
         self.assertEqual(one.task, before if leads else task)
+        self.clock.now += takes
+        self.agent.end(one)
         return [self.tasks.task("acme", number)["text"]
                 for number in range(before + 1, self.newest() + 1)]
 
@@ -251,12 +254,67 @@ class Repeated(LeftCase):
         forgetting.forget_words(self.store, "acme", left, NOW, "page")
         self.assertEqual(self.follows(task, LINE, "."), [LINE, "."])
 
-    def test_a_look_that_waits_for_its_time_is_planned_once(self):
-        """The time that it had first holds. The same words without a time are that plan too."""
+    def looks(self):
+        """What waits for its time: the task, how many days after `NOW` it is due, and who says
+        so."""
+        return [(one["task"], (one["at"] - moment(2026, 12, 31, 9)) / DAY, one["who"])
+                for one in self.store.later.told("acme")]
+
+    def test_a_look_that_waits_gets_the_time_that_the_agent_said_last(self):
+        """It has just told somebody when it looks. Thursday becomes Monday, and the other way
+        round."""
+        for first, then, says in ((7, 4, "Monday 2027-01-04"), (4, 7, "Thursday 2027-01-07")):
+            with self.subTest(says=says):
+                self.clock.now = NOW
+                task, [left] = self.leaves(self.again(first), choice=self.there(1)
+                                           if self.streams() else REPORT)
+                self.assertEqual(self.agent.begin(), [])
+                self.assertEqual(self.follows(task, self.again(then)), [])
+                self.assertEqual(self.looks(), [(left, then, "agent")])
+                at = moment(2026, 12, 31, 9) + then * DAY
+                for self.clock.now, begins in ((at - 1, []), (at, [left])):
+                    self.assertEqual([one.task for one in self.agent.work()], begins)
+                self.assertIn(f"Held back: your agent looks again on {says} 09:00 UTC.", [
+                    line["says"] for line in self.autopilot.log("acme") if line["task"] == left])
+
+    def test_a_look_at_something_else_keeps_its_time(self):
+        task, [sheet, key] = self.leaves(self.again(7), self.again(8, "Look for the key."))
+        self.assertEqual(self.follows(task, self.again(4, "Look for the key.")), [])
+        self.assertEqual(self.looks(), [(key, 4, "agent"), (sheet, 7, "agent")])
+
+    def test_the_time_that_the_person_gave_to_a_look_stays(self):
         task, [left] = self.leaves(self.again(7))
-        self.assertEqual(self.follows(task, self.again(9), self.again(7)["what"]), [])
-        self.assertEqual([(one["task"], one["at"]) for one in self.store.later.told("acme")],
-                         [(left, moment(2027, 1, 7, 9))])
+        self.store.later.hand_over("acme", left, None, "2027-01-20 09:00", "page")
+        self.assertEqual(self.follows(task, self.again(4), self.again(8)), [])
+        self.assertEqual(self.looks(), [(left, 20, "you")])
+
+    def test_the_same_words_without_a_time_leave_a_look_as_it_is(self):
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual(self.follows(task, self.again(7)["what"]), [])
+        self.assertEqual(self.looks(), [(left, 7, "agent")])
+
+    def test_two_looks_of_one_outcome_are_two(self):
+        """One that waits takes the time of one line, and the next line is another look."""
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual(self.follows(task, self.again(4), self.again(8)), [self.again(8)["what"]])
+        self.assertEqual(self.looks(), [(left, 4, "agent"), (self.newest(), 8, "agent")])
+        self.assertEqual(self.follows(task, self.again(5), self.again(9)), [])
+        self.assertEqual([days for _, days, _ in self.looks()], [5, 9])
+
+    def test_a_look_whose_time_has_come_meanwhile_is_not_put_off(self):
+        """It waits for its turn by then and for no time."""
+        task, [left] = self.leaves(self.again(1))
+        self.assertEqual(self.follows(task, self.again(4), takes=DAY), [self.again(4)["what"]])
+        self.assertEqual(self.looks(), [(self.newest(), 4, "agent")])
+        self.assertEqual([one.task for one in self.agent.work()], [left])
+
+    def test_another_time_is_none_of_the_three(self):
+        """No look has run by it."""
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual(self.follows(task, self.again(1)), [])
+        done = self.runs(lambda day: {**DONE, "left": [self.again(day + 1)]})
+        self.assertEqual(done, [left, left + 2, left + 3])
+        self.assertEqual(self.state(left + 4), "yours")
 
     def test_it_is_planned_again_after_it_ran_or_where_the_person_has_it(self):
         def ran(left):

@@ -13,7 +13,8 @@ counted together.
 **An agent names again what is still left over** when somebody asks about the task once more. A line
 with the words of an earlier one of the same task becomes no second task, also where the person has
 closed the first. One with a time is the plan to look again, which comes back on purpose with the
-same words: it is passed over only while the earlier one still waits for its time.
+same words. While the earlier look still waits, it gets the new time, because the agent has just
+said to somebody when it looks. A time that the person gave to it stays.
 
 The words are the agent's, made of what the task had. So they go with a deletion that takes those of
 the task (`made_of`). They also go as everything does that was said of a task, at the person's word
@@ -73,13 +74,18 @@ class LeftOver:
     def file(self, pilot: autopilot.Autopilot, db: sqlite3.Connection, turn: sqlite3.Row,
              lines: list[tuple[str, later.Time | None]], now: float) -> None:
         """File what a turn left over: each line, with the time at which the agent looks again, or
-        None. One that an earlier turn left over already is passed over."""
+        None. One that an earlier turn left over already is no other task."""
         job, of = turn["job"], turn["task"]
         since = db.execute("SELECT since FROM autopilot_left WHERE task = ?", (of,)).fetchone()[0] \
             if turn["way"] == autopilot.ITSELF else turn["id"]
-        there, planned = self._earlier(db, job, of)
+        there, looks = self._earlier(db, job, of)
         for words, at in lines:
-            if _compared(words) in (there if at is None else planned):
+            same = _compared(words)
+            look = next((one for one in looks if at is not None and one["words"] == same), None)
+            if look is not None and look["who"] == later.AGENT:
+                looks.remove(look)      # another line with these words is another look
+                self.store.later.put(db, job, look["turn"], at, later.AGENT, now)
+            if look is not None or at is None and same in there:
                 continue
             [given] = db.execute("SELECT COUNT(*) FROM autopilot_left WHERE since = ? AND given",
                                  (since,)).fetchone()
@@ -100,14 +106,15 @@ class LeftOver:
                            (f"Say whether your agent is to look again on {later.said(at, job)}. It "
                             f"has done so {TIMES} times by itself.", task))
 
-    def _earlier(self, db: sqlite3.Connection, job: str, of: int) -> tuple[set[str], set[str]]:
-        """What was left over so far of a task and of its parts, as it is compared: every line whose
-        words are still there, and of these the ones at which the agent looks at a later time."""
-        rows = db.execute("SELECT t.id, t.text FROM autopilot_left l JOIN tasks t ON t.id = l.task "
-                          f"WHERE l.of IN {autopilot.ITS} AND t.text != ''", (of,)).fetchall()
-        waits = {one["task"] for one in self.store.later.told(job)}
-        return ({_compared(row["text"]) for row in rows},
-                {_compared(row["text"]) for row in rows if row["id"] in waits})
+    def _earlier(self, db: sqlite3.Connection, job: str, of: int) -> tuple[set[str], list[dict]]:
+        """What was left over so far of a task and of its parts: every line whose words are still
+        there, as it is compared, and the looks that wait for their time, as `Later.told` has them,
+        each with its `words`."""
+        there = {row["id"]: _compared(row["text"]) for row in db.execute(
+            "SELECT t.id, t.text FROM autopilot_left l JOIN tasks t ON t.id = l.task "
+            f"WHERE l.of IN {autopilot.ITS} AND t.text != ''", (of,))}
+        return set(there.values()), [{**one, "words": there[one["task"]]}
+                                     for one in self.store.later.told(job) if one["task"] in there]
 
     @staticmethod
     def forget(db: sqlite3.Connection, task: int) -> None:
