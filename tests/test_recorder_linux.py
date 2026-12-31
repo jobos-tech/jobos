@@ -1190,6 +1190,20 @@ class Recording(Desktop):
         self.assertTrue(self.capture.pause.exists())
         self.assertEqual(len(self.holders), 1)
 
+    def test_a_share_that_ended_with_a_change_of_the_screens_is_opened_again_at_once(self):
+        """As at a dock, where a call can be going on. Nothing is left to be found out: who ends a
+        share by hand does not take a screen away."""
+        holder = self.share()
+        holder.say(closed=True, why="displays")
+        status = self.tick()
+        self.assertEqual((status["gate"], status["share_ended"]), ("opening", False))
+        self.assertTrue(self.stopped())
+        self.assertIsNot(self.capture.holder, holder)
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        self.assertTrue(self.recording())
+        self.assertFalse(self.capture.pause.exists())
+
     def test_what_the_holder_says_brings_the_next_pass_at_once(self):
         """How the opening of the share went, and that the share is over. The sound does not go on
         for long behind a lock then."""

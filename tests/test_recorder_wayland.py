@@ -961,11 +961,15 @@ class Passes(stand_ins.Desktop):
 
     def ended(self, **line):
         """The share ends, and the holder says so with `line`. Returns the state of capture in
-        the pass that decides whose doing it was, three seconds later."""
+        the pass that decides whose doing it was: three seconds later, or the same one where a
+        change of the screens explains the end."""
         self.recording()
         self.capture.holder.say(**line)
-        self.assertEqual(self.tick()["gate"], "share_ended")
+        status = self.tick()
         self.assertFalse(self.capture.pause.exists())
+        if line.get("why") == "displays":
+            return status
+        self.assertEqual(status["gate"], "share_ended")
         self.capture.closed_at = time.monotonic() - 1
         return self.tick()
 

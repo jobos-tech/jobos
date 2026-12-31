@@ -195,7 +195,10 @@ class InOnePass(on_wayland.Passes):
                 self.capture.holder.say(closed=True, why=why)
                 self.pauses()
                 pairing.end_pause_of(self.dirs, DELETION)
-                self.judges()
+                if why == "dark":
+                    self.judges()
+                else:
+                    self.assertEqual(self.tick()["gate"], "opening", "the screens say enough")
                 self.assertRecordsAgain()
                 del self.holders[0]
 

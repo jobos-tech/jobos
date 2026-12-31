@@ -1100,7 +1100,9 @@ class Capture:
         the end of the session."""
         self.close()
         self.why = why
-        self.closed_at = time.monotonic() + 3
+        # What the screens explain needs no such look, and the share is opened again in this pass.
+        if why != "displays":
+            self.closed_at = time.monotonic() + 3
 
     def _closed_by_whom(self) -> None:
         """Pause the recording where the person ended the share: where nothing else explains

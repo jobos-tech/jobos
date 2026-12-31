@@ -54,8 +54,8 @@ of screens that you have allowed, so a laptop is recorded by itself as well as a
 have allowed both. Of screens that you have not allowed together the largest set is recorded that
 you have, and `jobos client status` says how many that is. Where you have allowed none of them,
 nothing is recorded, and the status says so until `jobos client allow` has your desktop ask. When a
-screen comes or goes, about twenty seconds are missing from the recording. On KDE Plasma you choose
-one monitor or all of them together, and that permission too is kept for the monitors that are there
+screen comes or goes, a few seconds are missing from the recording. On KDE Plasma you choose one
+monitor or all of them together, and that permission too is kept for the monitors that are there
 ([KDE Plasma](setup.md#kde-plasma)).
 
 On GNOME with Wayland the mouse pointer is not in the picture. With the pointer in it, GNOME 50
