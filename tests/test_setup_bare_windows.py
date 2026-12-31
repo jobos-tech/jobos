@@ -8,8 +8,6 @@ is a stand-in (`tests/test_own_ffmpeg.py` has the fetch itself).
 
 import contextlib
 import io
-import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,10 +44,6 @@ class Windows(computers.Computer):
     def setUp(self):
         super().setUp()
         self.programs, self.fails, self.fetched, self.ran = {"powershell"}, [], 0, []
-        home = tempfile.TemporaryDirectory()
-        self.addCleanup(home.cleanup)
-        # The settings are read here, and written. They are not those of this account.
-        self.enterContext(mock.patch.dict(os.environ, {"JOBOS_HOME": home.name}))
         self.enterContext(mock.patch.object(own_ffmpeg, "bring", self.bring))
         self.enterContext(mock.patch.object(hermes, "in_terminal", self.run_line))
         self.enterContext(mock.patch.object(client_cli, "_system", lambda: "win32"))

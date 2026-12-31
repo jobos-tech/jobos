@@ -57,7 +57,9 @@ class Computer(unittest.TestCase):
         # the test.
         self.links = Path(local.name) / "Microsoft" / "WinGet" / "Links"
         for stand_in in (
-                mock.patch.dict(os.environ, {"LOCALAPPDATA": local.name}),
+                # The settings of the account that runs the tests are no part of them either.
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": local.name,
+                                             "JOBOS_HOME": str(Path(local.name, "home"))}),
                 mock.patch.object(needs.shutil, "which", self.which),
                 mock.patch.object(needs.autostart, "login_path", self.login_path),
                 mock.patch.object(needs.subprocess, "run", self.answer),
