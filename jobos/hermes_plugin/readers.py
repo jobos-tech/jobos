@@ -29,11 +29,11 @@ that store something."""
 
 REFUSED = ("Whoever asks in this chat may read what was recorded, and may neither see the tasks "
            "and the replies of this job nor change anything in it, so this tool does not answer "
-           "here. Tell them that the owner and the admins of the bot have these.")
+           "here. The owner and the admins of the bot have these.")
 """What they answer there."""
 
 NOT_TOLD = ("Hermes did not say in which chat this is ({why}), and it can be one whose reader may "
-            "not see the tasks of this job, so this tool does not answer. Tell the person this.")
+            "not see the tasks of this job, so this tool does not answer.")
 """What they answer where it cannot be told. Hermes names the run of a scheduled job by itself, so
 the daily pass is not held up by it."""
 
