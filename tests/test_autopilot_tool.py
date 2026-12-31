@@ -2,6 +2,8 @@
 as Hermes loads it to the records of a server that runs."""
 
 import json
+import os
+import socket
 import threading
 import unittest
 from unittest import mock
@@ -119,6 +121,88 @@ class Storing(ToolCase):
         self.store_it(what=DID, rests_on=[body])
         [(_, _, sent)] = self.asked()
         self.assertEqual((sent["rests_on"], sent["chat"]), ([{**body, "at": "1773500295"}], "s1"))
+
+
+class Waiting(ToolCase):
+    """The server is away while the agent stores what came of its turn, as it is during an update."""
+
+    def setUp(self):
+        super().setUp()
+        self.waited = []
+        clock = mock.Mock(monotonic=lambda: float(sum(self.waited)), sleep=self.waits)
+        self.enterContext(mock.patch.object(outcomes, "time", clock))
+        self.running = self.tmp / "server.json"
+        self.settings["state_file"] = str(self.running)
+        self.back_after = 0
+        self.is_there()
+
+    def is_there(self):
+        """A server writes this file when it starts, and removes it when it ends."""
+        port = int(self.settings["server"].rsplit(":", 1)[1])
+        self.running.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": port}),
+                                encoding="utf-8")
+
+    def goes_away(self, back_after=None):
+        self.running.unlink()
+        self.back_after = back_after
+
+    def waits(self, seconds):
+        self.waited.append(seconds)
+        if self.back_after is not None and sum(self.waited) >= self.back_after:
+            self.is_there()
+
+    def test_it_is_stored_once_the_server_is_back(self):
+        self.goes_away(back_after=40)
+        self.assertEqual(self.store_it(what=DID)["stored"], "done")
+        self.assertEqual((self.kept()["what"], self.kept()["how"]), (DID, "done"))
+        self.assertLess(sum(self.waited), 40 + outcomes.EVERY)
+
+    def test_after_a_minute_and_a_half_the_agent_is_told_to_try_once_more(self):
+        """Nobody is there in a turn who could start the server."""
+        with socket.create_server(("127.0.0.1", 0)) as one:
+            nobody = f"http://127.0.0.1:{one.getsockname()[1]}"
+        self.goes_away()
+        for settings in ({}, {"state_file": "", "server": nobody}):
+            self.waited.clear()
+            with self.subTest(settings=settings), mock.patch.dict(self.settings, settings):
+                self.assertEqual(self.store_it(what=DID), {"error": outcomes.AWAY, "failed": True})
+                self.assertTrue(80 <= sum(self.waited) <= 90, self.waited)
+        self.assertIn("again in a minute", outcomes.AWAY)
+        self.assertNotIn("person", outcomes.AWAY)
+
+    def test_an_outcome_that_had_arrived_is_not_taken_twice(self):
+        """The connection broke behind the request, and the agent's tool cannot know that."""
+        connected, sent = outcomes.Server._connected, []
+
+        def breaks_once(server):
+            connection = connected(server)
+            request = connection.request
+
+            def asks(method, target, **given):
+                request(method, target, **given)
+                if target.endswith("/autopilot/outcome"):
+                    sent.append(target)
+                    if len(sent) == 1:
+                        connection.getresponse().read()
+                        raise ConnectionResetError("the server ended")
+
+            connection.request = asks
+            return connection
+
+        before = len(self.autopilot.log("acme"))
+        with mock.patch.object(outcomes.Server, "_connected", breaks_once):
+            answer = self.store_it(what=DID)
+        self.assertEqual((len(sent), len(self.waited)), (2, 1))
+        self.assertIn(f"Turn {self.turn} is over: it is done", answer["error"])
+        self.assertEqual(self.kept()["what"], DID)
+        self.assertEqual(len(self.autopilot.log("acme")), before + 1)
+
+    def test_nothing_else_is_waited_for(self):
+        self.store_it(what=DID)
+        self.assertIn("is over", self.store_it(what=DID)["error"], "the server says no")
+        self.settings["token_file"] = str(self.tmp / "none.txt")
+        self.assertIn("cannot be read", self.store_it(what=DID)["error"], "it was not asked")
+        self.assertEqual(self.waited, [])
 
 
 class Refusing(ToolCase):

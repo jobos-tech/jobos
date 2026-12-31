@@ -4432,7 +4432,9 @@ Hermes hands its text to the gateway, which works on after the client was killed
 program says what became of the turn. What counts is the call of the tool `jobos_outcome`. A server
 that starts takes the rows that say `running` for `unknown`: it takes their outcome when that comes,
 gives their chat no other turn, and after two hours tells the person that nobody knows. It never
-begins one of them again.
+begins one of them again. The tool waits up to 90 seconds for a server that is away
+(`outcomes.WAITS`), as it is in an update. Where the connection broke behind the request, the
+outcome can have arrived. Its turn is over then, so the second try stores nothing.
 
 The program is the one of a [question](#questions-to-the-agent), begun and interrupted by the same
 functions, without `--toolsets` and in the folder of the job:

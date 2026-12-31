@@ -397,10 +397,11 @@ A turn that has run for two hours is stopped in the same way.
 
 - **The agent ends without saying what came of the task.** JobOS asks it once more, in the same
   chat. If it says nothing then either, the task is yours, and you read the last that it said.
-- **The server ends while a turn runs.** Hermes works on by itself, and what the agent stores is
-  taken once the server is there again. If nothing comes for two hours, you read that nobody knows
-  what came of it. Look into the chat first: the agent may have done all of it or half. JobOS never
-  begins such a turn a second time by itself.
+- **The server ends while a turn runs,** as it does in an update. Hermes works on by itself. What
+  your agent stores meanwhile waits up to a minute and a half for the server and is taken once it is
+  there again. If nothing comes for two hours, you read that nobody knows what came of it. Look into
+  the chat first: the agent may have done all of it or half. JobOS never begins such a turn a second
+  time by itself.
 - **Hermes cannot work at all,** because it is gone or its model needs a sign-in. The task is yours
   again with that reason. The other tasks wait, and the page and the command say why nothing begins.
   JobOS tries again after a while, and at once when you hand over a task.

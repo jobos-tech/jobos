@@ -12,17 +12,25 @@ Hermes starts at a time is no such chat, and is refused here.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from . import tasks, tools
 from .clock import Clock
-from .tools import Failed, No, Server, answering
+from .tools import Away, Failed, No, Server, answering
 
 SCHEDULED = ("JobOS hands no task to a run that is scheduled, so nothing was stored. This tool is "
              "for a chat that JobOS itself has begun with a task.")
 
 OLDER = ("This JobOS server hands no task to an agent yet. `jobos update` on its computer brings "
          "it up to date.")
+
+WAITS, EVERY = 90.0, 3.0
+"""For how many seconds a server that is away is waited for, and how often it is tried meanwhile. An
+update has it away for some ten seconds. Hermes Agent 1.1.2 waits 420 seconds for a tool."""
+
+AWAY = ("The JobOS server is away, so nothing was stored. Call this tool again in a minute with the "
+        "same words. If that fails too, say in your answer what came of the task, and end it.")
 
 OVER = "The turn is over, and the person reads what you stored. Do nothing more for this task here."
 STEP = ("The yes is used with this. Take that one step now and nothing beyond it, and store what "
@@ -32,8 +40,17 @@ STEP = ("The yes is used with this. Take that one step now and nothing beyond it
 
 @answering
 def store(settings: dict, args: dict) -> dict:
-    """`jobos_outcome`."""
-    return tasks._given(_stored, settings, args)
+    """`jobos_outcome`. Nobody is there in such a turn who could start a server that is away, and
+    what the agent does not store the person never sees. So this waits for the server. One that had
+    stored the outcome before the connection broke takes it no second time."""
+    until = time.monotonic() + WAITS
+    while True:
+        try:
+            return tasks._given(_stored, settings, args)
+        except Away:
+            if time.monotonic() + EVERY > until:
+                raise Failed(AWAY) from None
+            time.sleep(EVERY)
 
 
 def _stored(settings: dict, server: Server, clock: Clock, args: dict) -> dict:

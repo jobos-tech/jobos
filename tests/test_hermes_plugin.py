@@ -75,6 +75,10 @@ EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity"
               ("jobos_outcome", {"turn": 3, "outcome": "done", "what": "Counted them again."}))
 """Every tool of the plugin, each with arguments that it takes."""
 
+AT_ONCE = tuple(one for one in EVERY_TOOL if one[0] != "jobos_outcome")
+"""Those that say at once that no server runs. `jobos_outcome` waits for one to come back, and says
+something else in the end (`tests.test_autopilot_tool.Waiting`)."""
+
 BY_MCP = tuple(one for one in EVERY_TOOL if one[0] not in hermes_plugin.ALONE)
 """Those that `jobos mcp` offers to another agent."""
 
@@ -272,7 +276,7 @@ class Tools(unittest.TestCase):
         self.stop.set()
         self.thread.join(10)
         self.assertFalse(self.state_file.exists(), "the server did not end")
-        for name, args in EVERY_TOOL:
+        for name, args in AT_ONCE:
             refused = self.call(name, **args)
             self.assertIn("The JobOS server on this computer does not run",
                           refused.get("error", ""), name)
@@ -973,7 +977,7 @@ class WhereTheServerListens(Wired):
         self.assertEqual(self.asked_at(), {("127.0.0.1", 8901)})
 
     def test_without_the_file_no_server_runs_and_nothing_is_sent(self):
-        for name, args in EVERY_TOOL:
+        for name, args in AT_ONCE:
             with self.subTest(tool=name):
                 del self.wire.opened[:]
                 refused = self.call(name, self.no_token, **args)

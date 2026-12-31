@@ -90,6 +90,10 @@ class Failed(Exception):
         self.more = more
 
 
+class Away(Failed):
+    """No server answers. It can be there again in a moment: an update starts it anew."""
+
+
 class No(Failed):
     """JobOS did its work and the answer is no: what was asked for is not there, or an
     argument cannot be read. Another question can have another answer at once."""
@@ -189,7 +193,7 @@ class Server:
             # A running server says where it listens in this file, which it writes when it
             # starts and removes when it ends. The setting `server` holds what the server's
             # settings named when the agent was set up, and is not read.
-            absent = Failed(f"{STOPPED} This is according to {state_file}.")
+            absent = Away(f"{STOPPED} This is according to {state_file}.")
             found = self._written(state_file)
             if found is None:
                 raise absent
@@ -230,7 +234,7 @@ class Server:
         except OSError as error:
             if state_file:
                 raise absent from None
-            raise Failed(f"{STOPPED} Nothing answers at {self.address} ({error}).") from None
+            raise Away(f"{STOPPED} Nothing answers at {self.address} ({error}).") from None
 
     @staticmethod
     def _job(settings: dict) -> str:
@@ -456,9 +460,9 @@ class Server:
                 response = connection.getresponse()
                 answer = response.read()
         except (OSError, http.client.NotConnected) as error:
-            raise Failed(f"The JobOS server does not answer at {self.address} "
-                         f"({str(error) or 'it has ended'}). "
-                         "Start it with: jobos server run") from None
+            raise Away(f"The JobOS server does not answer at {self.address} "
+                       f"({str(error) or 'it has ended'}). "
+                       "Start it with: jobos server run") from None
         if response.status in (200, 201):
             self.left_out = response.getheader("X-JobOS-Left-Out") == "1"
             return answer
