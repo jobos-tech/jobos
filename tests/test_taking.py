@@ -574,6 +574,36 @@ class WhatTheyWrite(TakingCase):
         self.writes_in(task, REPLY)
         self.assertEqual((self.state(task), self.drafts_of(task)), ("aside", ["superseded"]))
 
+    def test_a_turn_that_begins_later_is_given_what_they_wrote_meanwhile(self):
+        """They have done it themselves while the task waited for a place. The agent is told so by
+        JobOS, because the quotation alone is nothing that it may go by."""
+        busy = [self.hand()[0] for _ in range(AT_ONCE)]
+        self.runs()
+        task = self.looked()
+        self.autopilot.hand_over("acme", task, None, "page")
+        self.writes_in(task, "I look at it.")
+        self.later(120)
+        self.writes_in(task, self.SENT)
+        self.ends(busy[0])
+        self.assertEqual(self.runs(), [task])
+        text = self.agent.texts[self.agent.begun[-1].turn]
+        self.assertIn(f"\n> \n> The person, Thursday 2026-12-24 13:48:\n> {self.SENT}\n\n"
+                      "The person has written there themselves since they were asked, the last "
+                      "time on Thursday 2026-12-24 13:48. Where those lines say that it is done "
+                      "already, change nothing: store `done`, and say in `what` that they did it "
+                      "themselves.\n\n", text)
+
+    def test_it_says_nothing_of_what_they_wrote_before_or_of_what_others_wrote_since(self):
+        chat = self.chat()
+        self.writes("I put them into the sheet on Mondays.", ago=7200, chat=chat)
+        task = self.looked(chat=chat)
+        self.asks("Mind the returns, I have sent them to you.", ago=5, chat=chat)
+        self.assertEqual(self.runs(), [task])
+        text = self.agent.texts[self.agent.begun[-1].turn]
+        self.assertIn("> I put them into the sheet on Mondays.\n", text)
+        self.assertIn("> Mind the returns, I have sent them to you.\n", text)
+        self.assertNotIn("themselves since", text)
+
     def test_once_nobody_is_at_it_the_rest_is_theirs(self):
         task = self.looked()
         self.agent.will(task, {"outcome": "not_mine", "reason": "It takes a key."})

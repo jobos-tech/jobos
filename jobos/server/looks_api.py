@@ -11,7 +11,7 @@
                                            `tell` has what it is to send there (`Looks.next`).
                                            With false it has none and the person wants a message,
                                            so JobOS's bot may send it. Without the word nobody may
-                                           (`Looks.told_by`)
+                                           (`Looks.told_by`).
                                            While the autopilot of the job is on, `"rates": true`
                                            stands beside a look
         {"not_made": 57}                   a look that was handed out could not be begun
