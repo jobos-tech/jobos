@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from jobos.client import icon, watch
-from jobos.client.recorder import counted
+from jobos.client.recorder import counted, screens
 from tests.test_agent_install import fenced, refused
 from tests.test_icon_watch import HOUR, Desk
 
@@ -16,7 +16,7 @@ FLAT = " ".join(TEXT.split())
 
 class WhatItSays(Desk):
     NOT_ON_A_MAC = "JobOS has recorded no picture for 15 minutes"
-    ON_GNOME = {counted.ENDED, counted.AGAIN[0]}
+    ON_GNOME = {counted.ENDED, counted.AGAIN[0], f"JobOS records {screens.part(1, 2)}"}
 
     def rows(self):
         """The first column of the table: what JobOS says."""

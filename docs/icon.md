@@ -19,7 +19,7 @@ your agent has drafted is ready.
 
 | The picture | What it says |
 |---|---|
-| a filled disc, on a Mac in a ring | JobOS records the screen and the sound. |
+| a filled disc, on a Mac in a ring | JobOS records the screen and the sound. Where the system keeps a part of that from JobOS, the first line of the menu says which. |
 | a ring with a bar across it, on a Mac a crossed-out eye | An application that is left out can be seen now. The first line of the menu says what becomes of the picture meanwhile. |
 | two bars, on a Mac in a ring | Recording is paused, by you or for the seconds that a deletion takes. |
 | an exclamation mark in a triangle | The recorder runs, and something keeps it from recording, such as a permission of macOS that is missing, or a disk with too little room. |
@@ -113,6 +113,23 @@ When no recorder runs, `Start recording` stands above `Pause`. It starts the rec
 every login, as `jobos client autostart on` does. Where macOS or a desktop on Wayland does not let
 JobOS record the screen, `Allow it now` has it ask you, as `jobos client allow` does.
 
+Where the system keeps only a part from JobOS, the rest is recorded and the icon looks as it always
+does. The first line of the menu says what is missing, such as "JobOS records the screen and the
+sound, without your microphone." or "JobOS records one of your 2 screens and the sound." The item
+below it leads to where you change that:
+
+- **Allow the microphone in System Settings** opens the page about the microphone on a Mac, and on
+  Windows `Allow the microphone in Settings` does. Nobody but you can allow it there.
+- **Allow the microphone now** has macOS ask you, where you have not answered that question yet.
+- **Allow the other screen now** has your desktop ask again which screens JobOS may see, also while
+  JobOS records. On GNOME your answer is for the screens that are on at that moment, so one that you
+  connect later is not recorded until you have allowed it.
+
+The line can also count your screens without such an item. Where Windows gives no picture of all of
+them together, JobOS records your main screen alone. You can change nothing about that, and JobOS
+tries it again by itself. On a Mac the helper application is older than JobOS then, and `jobos client
+helper build` builds it anew.
+
 If the server does not answer, a second line says since when, and whether another program answers in
 the place of a server on this computer. JobOS goes on recording then, and sends what waits on this
 computer once the server is back. If the server refuses the recordings, the
@@ -180,6 +197,7 @@ from [a bot in Telegram](telegram.md), if you connect one.
 | JobOS is not recording the picture | For five minutes there was sound and no picture |
 | JobOS is not recording the sound | For five minutes there was a picture and no sound |
 | JobOS has recorded no picture for 15 minutes | On Windows and on Linux, where no picture is recorded while a window of an application that is left out can be seen: one could be seen all that time |
+| JobOS records one of your 2 screens | On GNOME, once there is a screen that you have not allowed yet. What is on it is not recorded until you allow it |
 | JobOS leaves nothing out anymore | On GNOME, once it no longer runs JobOS's extension: your password manager and what you left out are recorded again ([Leaving something out](leave-out.md#gnome-with-wayland)) |
 | JobOS leaves out again what is on your list | GNOME runs the extension again after you were told that it did not |
 | JobOS records again | A pause for a time that you chose is over, or the disk has room again after you were told that it has too little |
@@ -189,9 +207,10 @@ from [a bot in Telegram](telegram.md), if you connect one.
 The first three come again after each further hour at the computer for as long as it lasts, and the
 last two once more on each later day. The one about a window comes once for as long as it can be
 seen. Each of the two about the list comes once for each change, also where the computer or JobOS
-was started again since then. A computer that is not paired with a server is told nothing. A server
-that does not answer is no reason for a notification either: JobOS goes on recording, and what it
-records waits on this computer.
+was started again since then. The one about the screens comes once for each number of them, and
+again only where more of them were recorded in between. A computer that is not paired with a server
+is told nothing. A server that does not answer is no reason for a notification either: JobOS goes on
+recording, and what it records waits on this computer.
 
 On a disk with less than about 2 gigabytes free JobOS records nothing, because your other programs
 need that room. It deletes none of its recordings for it, and goes on by itself once there is

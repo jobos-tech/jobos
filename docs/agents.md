@@ -107,10 +107,12 @@ that were said the least often.
 `jobos_transcript` gives the whole of a meeting that `jobos_said` names.
 
 The tools take and give every time by the clock of the job ([What you set for a
-job](job.md#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. Where
-the clock is put forward or back within a stretch, `jobos_activity` gives both sides of the change
-as one text, each with up to 12,000 characters, and a line between the two names their offsets from
-UTC.
+job](job.md#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. On
+Windows, after you have changed the computer's time zone, start Hermes's gateway again with `hermes
+-p default gateway restart` or give the job a time zone: until then the agent goes by the old zone
+for a job without one. Where the clock is put forward or back within a stretch, `jobos_activity`
+gives both sides of the change as one text, each with up to 12,000 characters, and a line between
+the two names their offsets from UTC.
 
 Hermes 1.1.1 shows the model a list of these tools with a line on each, and the model reads the
 description of one before it first uses it. The chat says `Reading tool details` then.

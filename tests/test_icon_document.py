@@ -55,6 +55,12 @@ class TheMenu(case.Computer):
         self.flag.unlink()
         self.recorder_says("consent_needed")
         texts |= set(self.texts())
+        for self.menu.system, allowed in (
+                ("darwin", {"microphone": "denied"}), ("darwin", {"microphone": "unknown"}),
+                ("win32", {"microphone": "denied"}), ("linux", {"screens": [1, 2]})):
+            self.recorder_says(capture={"gate": "recording", "error": "", "allowed": allowed,
+                                        "session_type": "wayland"})
+            texts |= set(self.texts())
         self.held = False
         texts |= set(self.texts())
         reader.switch_on(self.dirs, ["User Name"])
