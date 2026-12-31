@@ -1177,6 +1177,13 @@ light-locker one to two seconds later, and of that of xfce4-screensaver never. U
 over the program `locked` asks the display twice a second, because the recorder itself waits for no
 X server. GNOME ends the share at a lock, and on Plasma the holder does.
 
+A thread of the feeder looks twice a second as well, because its loop can be waiting for the encoder
+or for a file. The word counts until the recorder has acted on it, also that of the feeder before or
+of the next one at a change of files, and nothing is started behind it before the question has been
+asked anew (`supervisor.Lookout`). After a sleep the sound begins once the new feeder has looked for
+a lock and found none, or after three seconds: for two or three seconds logind then says that the
+screen is not locked.
+
 A pass goes on for a while once it has asked for the lock. It can wait for seconds until a program
 has begun or closed its file, on a busy computer above all, and the computer can go to sleep in the
 middle of it. So the module is asked again, for the lock alone (`is_locked`): before each writer has
