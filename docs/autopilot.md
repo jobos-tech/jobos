@@ -153,8 +153,12 @@ matter is, and in one line each what came of the last five tasks.
 **The chat of a workstream holds the messages of all its tasks.** So your agent reads there what
 several people wrote, some of it to you alone. In each turn JobOS tells it which task it is at, that
 nothing of the others is to be done now, that your yes to a step of one task holds for no other one,
-and that a reply says nothing of what somebody else asked for. These are words to a model, so read a
-reply before you send it ([What was tried](#what-was-tried)).
+and that a reply says nothing of what somebody else asked for. These are words to a model ([What was
+tried](#what-was-tried)).
+
+**Read each reply that comes out of a workstream with several conversations before you send it.** It
+can tell one colleague what another one wrote to you alone. The page and `jobos server task acme 12`
+say beside such a reply from which other conversations its chat has tasks.
 
 ## Later, again, and what is left over
 
@@ -331,19 +335,25 @@ writes under it: "And a trolley, please." Where both belonged in the same list, 
 the second task in the turn of the first each time, in 16 of 16 turns, also where the person had not
 handed the second one over. Where both changed a number in the same table, it did so in one of
 eleven. JobOS now says behind such a message which task it is, and that it has a turn of its own or
-is with the person. After that it happened in none of 39 turns. The large model did it in none of
-eight.
+that the person has not handed it over. An earlier wording of the second let it happen in two of 15
+turns. With the present words it was none of 39. The large model did it in none of eight.
 
 **A reply out of a chat that knows more.** Somebody asked for a small thing and wanted to hear what
 else was done for the move. In three of three turns the small model drafted a reply that told him
 what a colleague had written to the person alone. A first rule against that did not hold in two of
-three turns. With the present one the model left it out in three of three and told the person so.
-The large model was not asked.
+three turns. With plainer words the small model left it out in nine of nine turns and the large one
+in two of two, and they told the person so. The last change of these words was tried in three of the
+nine.
 
 **At a later time.** The minute for which a task was handed over passed while the server was off.
 Its turn began about ten seconds after the server was started again. Another task said to look again
 tomorrow at nine if the pallets had not come. Both models saw that they had not, and left the second
 look over for nine o'clock on the next day.
+
+**What goes on in the same chat,** with the small model alone. Omar asked for a list, had it, and
+wrote: "And bananas as well, please." That was joined to the task, and one reply was for both. What
+repeats was worked four times in one workstream. A workstream whose chat was deleted in Hermes got a
+new one, and a task that was moved between the question and the answer went on in the other chat.
 
 After a yes to the removal of a folder, Hermes refused the command, because nobody sat at the chat.
 The agent said so, and that nothing was deleted, and asked the person to do it.
@@ -359,6 +369,5 @@ without asking, which the plugin refused, also to a helper of the agent, let thr
 refused again once the turn was over.
 
 Not tried: macOS and Windows, a sign-in to a plan, a turn of two hours, a long chat that Hermes
-shortens, a connected server that can really send, a colleague's message in a real chat, and, with a
-real agent, what repeats, the turn that brings a message to the task to which it adds, and a chat
-that was deleted in Hermes.
+shortens, the message about what has waited for a day, a connected server that can really send, and
+a colleague's message in a real chat.
