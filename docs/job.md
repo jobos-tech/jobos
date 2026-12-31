@@ -29,8 +29,9 @@ has the new name after its next report, about a minute later while its recorder 
 
 `--style "short, no greeting"` says how you write, in your own words on one line. The job's agent goes
 by it when it drafts a reply for you ([A reply to a colleague](agents.md#a-reply-to-a-colleague)).
-You alone set it, here or on the page under Settings. An agent that runs the command is refused and
-told to give you the text instead, because a message that it reads can ask it for another one.
+You set it, here or on the page under Settings. A Hermes agent that runs the command is refused and
+told to give you the text instead, because a message that it reads can ask it for another one. An
+agent other than Hermes is not refused.
 
 `--read-meetings on` has the daily pass of the job's agent read each new meeting for what was
 decided, promised and left open. It is off until you turn it on ([What was decided and

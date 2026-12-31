@@ -374,7 +374,7 @@ Nor is it a wall that no agent says yes for you. Hermes leaves two marks on what
 | What is left | What it means for you |
 |---|---|
 | A program can take both marks away, or speak to JobOS's server without `jobos` | It runs in your name, and nobody can tell it from you. Such a program can say yes |
-| A program that the agent writes can call every other command of `jobos` | Only `jobos server autopilot` looks at the marks |
+| A program that the agent writes can call most other commands of `jobos` | Beside `jobos server autopilot`, only [`jobos server page`](page.md#signing-a-browser-in) and [`--style`](job.md#what-you-set-for-a-job) look at the marks |
 | A terminal or an editor that the agent opened has the marks as well | `jobos` refuses you there too. Open a terminal of your own |
 
 ## Stopping it

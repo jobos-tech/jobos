@@ -476,9 +476,9 @@ new address. Opened in a tab that shows the page already, an address begins a cl
 one that was used before signs that tab out. The page loads nothing from another computer, and the
 server shows it to a browser on its own computer only.
 
-Where your agent runs `jobos server page`, the address that it gets changes nothing, as with
+Where a Hermes agent runs `jobos server page`, the address that it gets changes nothing, as with
 `--read-only`: with the other one it could say yes to a step in your place. `jobos server page
---open` opens the whole page in your browser also when your agent runs it, and tells it no address.
+--open` opens the whole page in your browser also when that agent runs it, and tells it no address.
 
 A browser that is started with an address can show it to the other accounts of the computer, as
 every program does on Linux. There the server signs in a browser of its own account alone. One of
