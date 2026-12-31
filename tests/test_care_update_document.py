@@ -91,17 +91,21 @@ class Document(Computer):
             "screen again. On Windows the sound was missing for six to eight seconds and the "
             "picture for 11 to 16. An update from a JobOS that did not yet fetch before it "
             "ended both cost 23 to 31 seconds there, and 43 to 52 on a laptop that ran on its "
-            "battery. On the Mac it was one to five seconds where macOS asked nothing. "
-            "Where it asked, which it does for the last time in the update that brings the "
-            "certificate, it was 20 to 39 seconds with every question answered at once, and 91 "
-            "where the person read each one first.", flat(self.guide))
+            "battery. On the Mac it was one to 16 seconds where macOS asked nothing, the longest "
+            "where the helper application was built anew. Where it asked, which it does for the "
+            "last time in the update that brings the certificate, it was 20 to 39 seconds with "
+            "every question answered at once, and 91 where the person read each one first.",
+            flat(self.guide))
 
     def test_the_way_back_leaves_out_what_the_install_script_names_at_its_end(self):
-        """The older JobOS would meet the records in their newer form."""
+        """The older JobOS would meet the records in their newer form. An update that has brought
+        them to it has said so, and without that no copy has to go back."""
         self.assertIn(
-            "Leave out `jobos update --finish`, which the script names at its end: the older JobOS "
-            "cannot open the records before the copy is back. Delete `server.db-wal`",
-            flat(self.guide))
+            "Leave out `jobos update --finish`, which the script names at its end. If an update "
+            "since then has said that the server's records are brought to the form of the newer "
+            "JobOS, the older one cannot open them before the copy is back: delete "
+            "`server.db-wal`", flat(self.guide))
+        self.assertIn("are brought to the form of this JobOS now", read("jobos/update.py"))
         for script in ("install.sh", "install.ps1"):
             self.assertIn("$call update --finish", read(script))
 

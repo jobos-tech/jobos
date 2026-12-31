@@ -7,6 +7,19 @@ This page is for whoever has JobOS already. After it you can bring it up to date
 one runs, and go back to the older JobOS with a copy of its records. An update also tells you [what
 it records](#what-is-recorded-after-an-update) that you were not told before.
 
+- [What an update does](#what-an-update-does)
+- [On Windows](#on-windows)
+- [The install line](#the-install-line)
+- [Two JobOS on one account](#two-jobos-on-one-account)
+- [Going back to the older JobOS](#going-back-to-the-older-jobos)
+- [What was tried](#what-was-tried)
+- [Which JobOS is installed, and which one runs](#which-jobos-is-installed-and-which-one-runs)
+- [What breaks the installation on Windows](#what-breaks-the-installation-on-windows)
+- [What is recorded after an update](#what-is-recorded-after-an-update)
+- [Being told of a newer JobOS](#being-told-of-a-newer-jobos)
+
+## What an update does
+
 ```
 jobos update
 ```
@@ -85,6 +98,8 @@ Where a step fails, the command says which and why and starts again what it can.
 command for after an update by other means, such as the install line. Without a network nothing is
 changed, and both go on running: run `jobos update` again once there is one.
 
+## On Windows
+
 **On Windows** a program that runs cannot be replaced, and `jobos update` is such a program itself.
 So it has uv fetch the newest JobOS first, while everything runs. Where that is the one that is
 installed, nothing is ended. Otherwise the command opens a window, in which the update goes on once
@@ -96,6 +111,8 @@ anything else of JobOS runs, nothing is changed, and the command says what to en
 again after the update: a server or a recorder that you started in a terminal, a setup that is still
 at work, or an AI agent that has the tools of `jobos mcp`, which keeps a program of JobOS running
 for as long as it is open.
+
+## The install line
 
 **The install line** brings JobOS up to date as well. It is the way where uv cannot upgrade JobOS,
 and for a JobOS that is too old to have `jobos update`:
@@ -124,8 +141,8 @@ beside it then has to be installed again, as it has after a run with `JOBOS_SOUR
 installs from that source over the JobOS that is there. Where there was something, the script says
 so and names `jobos words install`, which brings the recognizers back. Until then no word of a
 screen or of a call is read. What is recorded meanwhile is read afterward, of the screens the last
-seven days ([`back_days`](screen-words.md)). `jobos update --finish` says it too, each time that you
-run it until the words are read again.
+seven days ([`back_days`](screen-words.md#the-recognizer-and-its-settings)). `jobos update --finish`
+says it too, each time that you run it until the words are read again.
 [ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of these
 steps. On Windows the install line changes nothing while the server, the recorder or JobOS's icon
 runs, or an agent that has the tools of `jobos mcp`. It says so and names `jobos update`, which ends
@@ -133,6 +150,8 @@ and starts again by itself what JobOS runs. For the install line it names these 
 with `jobos client stop`, `jobos server stop` and `jobos client icon off`, close the agent, run the
 install line again, and start again what ran before: the server with `jobos server autostart on`,
 and the recorder with `jobos client autostart on`, which brings the icon back too.
+
+## Two JobOS on one account
 
 Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, `jobos update`
 works there by itself. The install line that it prints names the place then: copy it whole, on
@@ -145,6 +164,8 @@ Mac, and names the other one by the path of its Python. `jobos server autostart 
 client autostart on` have the JobOS that they belong to take the role over. An entry that `jobos
 connect` made and that starts the other JobOS is left as well, and `jobos connect JOB AGENT` takes
 it over.
+
+## Going back to the older JobOS
 
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them, and `jobos update` says so before it does. An older JobOS does not open them
@@ -179,13 +200,15 @@ $env:JOBOS_SOURCE = "https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz"
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Leave out `jobos update --finish`, which the script names at its end: the older JobOS cannot open
-the records before the copy is back. Delete `server.db-wal` and `server.db-shm` where they are
-there, copy the file from before the update over `server.db`, and start the server with `jobos
-server autostart on`. Then start the recorder again from the older JobOS with the commands that
-`jobos client status` names, and on Windows with `jobos client autostart on`. On a Mac it records
-through the newer helper application, which stays, and macOS asks nothing. The recognizers do not
-come along on the way back: where the script names `jobos words install`, run it at the very end.
+Leave out `jobos update --finish`, which the script names at its end. If an update since then has
+said that the server's records are brought to the form of the newer JobOS, the older one cannot open
+them before the copy is back: delete `server.db-wal` and `server.db-shm` where they are there, and
+copy the file from before the update over `server.db`. If none has said so, leave the records as
+they are. Start the server with `jobos server autostart on`. Then start the recorder again from the
+older JobOS with the commands that `jobos client status` names, and on Windows with `jobos client
+autostart on`. On a Mac it records through the newer helper application, which stays, and macOS asks
+nothing. The recognizers do not come along on the way back: where the script names `jobos words
+install`, run it at the very end.
 
 The copy knows nothing of what came after it. Recordings that reached the server after it stay on
 the disk, and nothing shows them any more. So go back soon, or not at all. A JobOS from before there
@@ -194,6 +217,8 @@ leaves their video files on the disk when you delete the stretch, because it doe
 delete them before you go back. JobOS stays at that commit, and `jobos update` finds nothing newer,
 until you run the same lines with `archive/refs/heads/main.tar.gz` in the place of
 `archive/4b066ec.tar.gz`.
+
+## What was tried
 
 `jobos update` was tried from the archive of the main branch on Debian 13 with GNOME 48 on Wayland,
 on Windows 11 and on macOS 27. JobOS had been installed with the install line and set up with `jobos
@@ -204,10 +229,10 @@ written anew, and the command said so. On Linux nothing was recorded for one to 
 shortest on a desktop with X11, which was updated once, the longest on GNOME, which did not ask for
 the screen again. On Windows the sound was missing for six to eight seconds and the picture for 11
 to 16. An update from a JobOS that did not yet fetch before it ended both cost 23 to 31 seconds
-there, and 43 to 52 on a laptop that ran on its battery. On the Mac it was one to five seconds where
-macOS asked nothing. Where it asked, which it does for the last time in the update that brings the
-certificate, it was 20 to 39 seconds with every question answered at once, and 91 where the person
-read each one first.
+there, and 43 to 52 on a laptop that ran on its battery. On the Mac it was one to 16 seconds where
+macOS asked nothing, the longest where the helper application was built anew. Where it asked, which
+it does for the last time in the update that brings the certificate, it was 20 to 39 seconds with
+every question answered at once, and 91 where the person read each one first.
 
 On each system it was also tried with nothing newer to install, without a network, with a recorder
 that was paused, with a server or a recorder that was started in a terminal, and with
@@ -220,6 +245,8 @@ macOS's questions refused and left without an answer, and without Apple's comman
 deletion that waited for the server was carried out after an update that had ended and started both.
 Beside another JobOS of the same account it was tried on Debian 13 with Xfce, and nowhere else. An
 update beside a Hermes agent on Windows or macOS has not been tried.
+
+## Which JobOS is installed, and which one runs
 
 A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
 stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it
@@ -235,6 +262,8 @@ update the status can also say that the server has not answered: the recorder is
 asks again after that time. After an install from a clone `jobos --version` gives the version alone,
 which is the same for every state of the clone. Then nothing tells you, and every update ends and
 starts both again where their entries had started them.
+
+## What breaks the installation on Windows
 
 On Windows, do not run a command that makes uv build the installation anew while the server, the
 recorder or the icon runs: `uv tool install --force`, `uv tool install --reinstall`, or an install
