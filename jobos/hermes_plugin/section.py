@@ -120,6 +120,12 @@ BY_HAND = ("Only the person can delete, pause or leave an application out: say s
            "with `jobos client delete --day 2026-03-14` on that computer.")
 """What holds in each of these chats."""
 
+BY_BUTTON = ("The bot has a place of its own to delete, for its owner and its admins: `Leave out a "
+             "stretch` in the menu deletes the last 5, 15 or 60 minutes, or a stretch that they "
+             "type as \"14:05 to now\". Name it first, because who writes here can be away from "
+             "that computer.")
+"""What holds in a chat of the bot beside it."""
+
 PAGE = ("The person asks in this chat on JobOS's own page and reads your answer there. Wherever "
         "you name a recorded moment, write it as [21:17](jobos:2026-03-14T21:17), with the day and "
         "the time by the job's clock: the page makes a link to that moment of it. It shows "
@@ -149,14 +155,14 @@ BOT = ("The person asks in this chat in JobOS's bot in Telegram and reads your a
        "none looks at a recorded picture, so do not call `jobos_screen` in it: tell from the words "
        "what a screen showed, and name the moment. A picture that comes with a question you see "
        "without a tool. "
-       f"{NEWEST} {BY_HAND}")
+       f"{NEWEST} {BY_HAND} {BY_BUTTON}")
 """What the section says in a chat of the bot. Telegram is given an answer as plain text, so that a
 star in the words of a colleague stays one."""
 
-READERS = ("Whoever reads your answers in this chat may not see the tasks and the replies of this "
-           "job, and changes nothing in it: `jobos_tasks`, `jobos_settle` and the tools that store "
-           "something refuse here. Where they ask for that, say that the owner and the admins of "
-           "the bot have it.")
+READERS = ("Whoever reads your answers in this chat may not see the tasks of this job, with the "
+           "messages of colleagues that they come from and the replies, and changes nothing in it: "
+           "`jobos_tasks`, `jobos_settle` and the tools that store something refuse here. Where "
+           "they ask for that, say that the owner and the admins of the bot have it.")
 
 PLACES = {PLACE: PAGE, IN_BOT: BOT, FOR_READERS: f"{BOT} {READERS}"}
 """What a chat is told by the directory in which it works."""

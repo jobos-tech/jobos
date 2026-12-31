@@ -15,8 +15,11 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import evening, following, readers, section, tasks
+from jobos.hermes_plugin import evening, following, readers, schemas, section, tasks
 from jobos.hermes_plugin.tools import Failed
+from jobos.server import clock
+from jobos.server.bot import stretch
+from tests.bot_case import NOW
 from tests.test_hermes_plugin import EVERY_TOOL, Context
 
 READS = {"jobos_computers", "jobos_timeline", "jobos_activity", "jobos_search", "jobos_screen",
@@ -77,6 +80,20 @@ class Told(Case):
         self.assertIn("write no Markdown", section.BOT)
         self.assertNotIn("](jobos:", section.BOT)
         self.assertNotIn("**", section.BOT)
+
+    def test_the_bot_names_its_own_button_for_a_deletion(self):
+        """Who asks on the phone is as a rule not at the computer that has the other places."""
+        self.assertIn(f"`{stretch.Stretch.label}` in the menu deletes the last 5, 15 or 60 minutes,"
+                      ' or a stretch that they type as "14:05 to now"', section.BOT)
+        self.assertEqual(stretch.MINUTES, (5, 15, 60))
+        self.assertTrue(stretch.typed("14:05 to now", clock.by_zone("acme", "UTC"), int(NOW)))
+        self.assertNotIn(stretch.Stretch.label, section.PAGE)
+
+    def test_a_model_sees_where_the_words_of_a_colleague_are_before_it_asks(self):
+        """Of a tool that was not used yet, Hermes shows a model the first sentence alone."""
+        first = schemas.TASKS["description"].partition(". ")[0]
+        self.assertIn("What colleagues wrote", first)
+        self.assertIn("the messages of colleagues", section.READERS)
 
     def test_the_tools_that_they_name_are_some_that_there_are(self):
         named = re.findall(r"`(jobos_\w+)`", section.BOT + section.READERS)
