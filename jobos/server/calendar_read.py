@@ -18,7 +18,8 @@ agent says then whether there is one.
 
 **The moment names the picture.** The agent hands it back with what it has read. A picture of this
 moment can be of a film that the records do not have yet, so a request about it is held against the
-question that was asked (`Reader.whose`), and only then against the recordings.
+question that was asked (`Reader.meant`), and only then against the recordings. A model can copy a
+moment wrongly, so one close to that of the picture is taken for it.
 
 **By itself** a week is read where the person has switched that on for the job. Each picture takes a
 little of the plan that they pay for, so there are two a day at the most (`Reader.look`).
@@ -70,6 +71,10 @@ it has not yet found the week that they look for."""
 APART = 1800.0
 """How many seconds lie between the picture that was read last, also at somebody's word, and the
 next one that is read by itself."""
+
+NEAR = 60
+"""How many seconds a moment that the agent hands back lies at the most from that of the picture
+that it is asked about, to be taken for it."""
 
 EVERY = 300.0
 """Seconds from one look for such a picture to the next. A film and a file of the log are as long
@@ -265,12 +270,13 @@ class Reader:
 
     # What the request of the tool asks (`jobos.server.calendar_api`)
 
-    def whose(self, job: str, moment: float) -> str | None:
-        """The pairing whose picture of this moment the agent is asked about just now. None where
-        it is asked about none, or about another one."""
+    def meant(self, job: str, moment: float) -> tuple[str, float] | None:
+        """The pairing and the moment of the picture that the agent is asked about just now, where
+        it says something of this moment. None where it is asked about none, or about another
+        one."""
         with self._guard:
             asked = self._asked.get(job)
-            return asked.client if asked and asked.at == moment else None
+            return (asked.client, asked.at) if asked and abs(asked.at - moment) <= NEAR else None
 
     def took(self, job: str, moment: float, week: dict) -> None:
         """What an agent has said of the picture of this moment was taken, and this is the week as

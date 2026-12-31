@@ -13,7 +13,8 @@ what was read of it, and the one with which an agent says what a picture of it s
                                                    then. The answer is the `week` as it is kept
 
 A reading is of a picture that there is. So the moment has to be that of the picture about which the
-server asks the agent just now (`jobos.server.calendar_read`), or one of a recording of the job.
+server asks the agent just now, or one close to it that is taken for that (`Reader.meant` in
+`jobos.server.calendar_read`), or one of a recording of the job.
 
 A title is a word that stood on somebody's screen. A refusal repeats it to the agent that has said
 it, and no line of the server's log has it.
@@ -70,8 +71,8 @@ def _kept(service, job: str, said: dict) -> dict:
     if clients is not None and not (isinstance(clients, list)
                                     and all(isinstance(one, str) for one in clients)):
         raise Refused(400, "bad_calendar", "clients is a list of identifiers of computers")
-    client = (reader.whose(job, moment) if reader else None) or timeline.holding(
-        store, job, math.floor(moment), clients)[0]["client"]
+    client, moment = (reader.meant(job, moment) if reader else None) or (timeline.holding(
+        store, job, math.floor(moment), clients)[0]["client"], moment)
     week = store.calendar.keep(job, client, moment, said)
     if reader:
         reader.took(job, moment, week)

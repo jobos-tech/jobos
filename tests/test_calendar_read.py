@@ -498,8 +498,21 @@ class TheMoment(Case):
         super().setUp()
         self.picture = Picture(self.client.id, self.began + 72, b"a picture")
 
+    def test_one_that_was_copied_wrongly_is_that_of_the_picture(self):
+        """A recording of that moment is there too, and the week is not one of its pictures."""
+        self.film(0)
+        why = {"unreadable": "It shows a month."}
+        for moment in ("2026-12-28T08:00:12", "2026-12-28T08:01:11", "2026-12-28T08:02:12"):
+            with self.subTest(moment):
+                self.says(why, moment)
+                self.assertIn(why["unreadable"], self.reader.read("acme", self.picture).sentence)
+                self.assertEqual(self.week()["failed"]["picture"], self.picture.at)
+                self.says(moment=moment)
+                self.assertEqual(self.reader.read("acme", self.picture), Read(self.week()))
+                self.assertEqual(self.week()["picture"], self.picture.at)
+
     def test_only_the_one_that_the_agent_is_asked_about(self):
-        for moment in ("2026-12-28T08:01:13", "2026-12-28T09:00:00"):
+        for moment in ("2026-12-28T08:00:11", "2026-12-28T08:02:13", "2026-12-28T09:00:00"):
             self.says(moment=moment)
             self.reader.read("acme", self.picture)
             self.assertEqual((self.answers[0], self.answers[1]["error"]), (404, "no_picture"))
