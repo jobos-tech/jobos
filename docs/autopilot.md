@@ -11,6 +11,8 @@ offers it nowhere else yet.
 - [What your agent can reach](#what-your-agent-can-reach)
 - [Switching it on](#switching-it-on)
 - [Handing a task over](#handing-a-task-over)
+- [Workstreams: the tasks of one matter](#workstreams-the-tasks-of-one-matter)
+- [Later, again, and what is left over](#later-again-and-what-is-left-over)
 - [What it asks, and your yes](#what-it-asks-and-your-yes)
 - [Stopping it](#stopping-it)
 - [When nothing came of it](#when-nothing-came-of-it)
@@ -22,8 +24,9 @@ offers it nowhere else yet.
 
 A colleague writes: "Can you put the returns of last week into the sheet?" That is a
 [task](tasks.md). With the autopilot on, you can have it worked. Your own Hermes agent takes the
-task in a chat of its own, with the tools that it has in your chats, and works in a folder that you
-named for the job. It comes back with one of four things:
+task in a chat, with the tools that it has in your chats, and works in a folder that you named for
+the job. The tasks of one matter [share a chat](#workstreams-the-tasks-of-one-matter). The agent
+comes back with one of four things:
 
 - **It is done.** You read what was done and where to look at it. Where the colleague wants to hear
   of it, a reply lies ready.
@@ -40,10 +43,11 @@ One go of the agent at a task is a **turn**, and your answer to a question begin
 chat has one turn at a time. Three turns run at once at the most, for all jobs of the server
 together, and the others wait in the order in which you handed them over.
 
-The chat is an ordinary one of your agent. Its name in Hermes is `JobOS acme, task 12, ` and the
-time at which it began. You can open it there, read what the agent did, go on with it by yourself
-and delete it. Hermes lets one program at a time into a chat: while a turn runs you cannot open its
-chat, and while you have it open a turn waits.
+The chat is an ordinary one of your agent. Its name in Hermes is `JobOS acme, `, then the title of
+the workstream, or `task 12` where the task has a chat of its own, and the time at which it began.
+You can open it there, read what the agent did, go on with it by yourself and delete it. Hermes lets
+one program at a time into a chat: while a turn runs you cannot open its chat, and while you have it
+open a turn waits.
 
 ## What your agent can reach
 
@@ -100,6 +104,97 @@ The last one lists what needs you, what your agent has and what came of the last
 A task that is done without a reply is closed, and says that your agent did it. One with a reply
 stays on your list until you have sent that. `jobos server autopilot acme open 12` opens a closed
 one again.
+
+## Workstreams: the tasks of one matter
+
+A week is not thirty tasks. It is four or five matters, such as the monthly report and the move of
+an office. JobOS calls each of them a **workstream**. Your agent works its tasks in one chat, one
+after the other, and knows there what came before.
+
+**Your agent says where a task belongs.** JobOS asks it that when you hand a task over, as one
+question without any tool, in a chat that is not listed among yours. The question has the task with
+the four messages before it, the workstreams with what their last tasks were about, where you have
+put tasks yourself, and your instructions. The task waits for the answer, which takes some seconds.
+The agent can say that the task
+
+- goes on with a workstream that is there;
+- begins a new one, to which it gives a title and a sentence on what it covers;
+- is a small thing that belongs to nothing. It gets a chat of its own then;
+- adds to another task from the same chat, one that your agent has or was done with in the last 14
+  days. The message then becomes a part of that task, the agent goes on where it was, and one reply
+  is for both.
+
+If it gives no such answer in two tries, the task gets a chat of its own.
+
+**Where that is wrong, you move the task.** The page says at each task which workstream it is in and
+who said so, with the reason, and **Move it ...** puts it into another one. In a terminal:
+
+```
+jobos server task acme 12
+jobos server autopilot acme workstreams
+jobos server autopilot acme move 12 3
+jobos server autopilot acme move 12 new "Office move"
+jobos server autopilot acme move 12 alone
+```
+
+What you say holds, also when the message is edited later, and your agent sees it when it is asked
+about the next task. You cannot move a task while its turn runs, so stop that first. The next turn
+begins in the other chat, with what came of the task until then.
+
+A workstream without a task for 30 days counts as finished, and `finish 3` says so earlier. The next
+task that belongs to it opens it again, and so does `reopen 3`. A job has 40 open ones at the most.
+After that, a task that would begin another one gets a chat of its own. The title and the sentence
+stay until the last task that was ever put there is deleted, and you can give the workstream another
+title at any time, on the page or with `rename 3 "Office move"`.
+
+If you delete the chat in Hermes, the next task of the matter begins a new one. It is told what the
+matter is, and in one line each what came of the last five tasks.
+
+**The chat of a workstream holds the messages of all its tasks.** So your agent reads there what
+several people wrote. In each turn JobOS tells it which task it is at, that nothing of the others is
+to be done now, and that your yes to a step of one task holds for no other one.
+
+## Later, again, and what is left over
+
+**At a later time.** The first of these hands task 12 over for a time by the clock of the job:
+
+```
+jobos server autopilot acme work 12 --at "2027-01-07 09:00"
+jobos server autopilot acme later
+jobos server autopilot acme now 12
+jobos server autopilot acme not-needed 12
+```
+
+The answer says the time back, with its time zone and how far off it is. `--zone Europe/Berlin`
+takes it by another clock. The time is the earliest moment and no appointment. The turn begins then,
+or behind those that wait already, and if the server is off at that moment, once it runs again.
+`later` lists what waits, `now` has a task worked without waiting, and `not-needed` closes it. A
+time that is past or more than a year ahead is refused, and so is one that the clocks skip or show
+twice when they change.
+
+**Again and again.**
+
+```
+jobos server autopilot acme repeat --every weekday --at 08:00 "List what is open in orders.csv."
+jobos server autopilot acme repeats
+jobos server autopilot acme repeat 1 --end
+```
+
+`--every` takes `day`, `weekday`, which is Monday to Friday, or days such as `monday,thursday`. The
+next time stands on your list as a task that waits, and each is worked in the chat of the one
+before. If the server was off for a week, there is one late run and no more. Noon stays noon when
+the clocks change. Only you begin, change and end what repeats. Your agent can propose it, as its
+question.
+
+**What is left over.** Whatever your agent could not finish becomes a task on your list, which says
+of which task it is left over. It waits there until you hand it over or say **Not needed**. Your
+agent can also want to look again at a certain time. It does so by itself, three times in a row at
+the most, and what comes after that waits for you.
+
+**What has waited for a day.** A reply that is ready and a question of your agent are named to you
+once more after 24 hours, once each, while you are at the computer. That is a message from your
+agent if it [sends you messages](agents.md#replies-that-come-by-themselves). If it does not, JobOS's
+[icon](icon.md) says it, for replies alone.
 
 ## What it asks, and your yes
 
@@ -176,17 +271,20 @@ Such a message cannot
 It can still talk the agent into something, and did so in the trials with a small model ([What was
 tried](#what-was-tried)). No wording rules that out, and JobOS's plugin holds back only some of it.
 The agent is given the messages around a task as well, so read the chat before you hand one over. In
-a job with strangers in it, leave the autopilot off or have a large model work there.
+the chat of a workstream it has read the other tasks of the matter too. In a job with strangers in
+it, leave the autopilot off or have a large model work there.
 
 ## What it costs, and what is kept
 
 JobOS calls no model itself. A turn takes from the plan or the credit of your agent, and most take
 more than a question, because the agent looks, works and checks. The view AI usage and `jobos server
-usage acme` count this under The autopilot, with what each task took.
+usage acme` count this under The autopilot, with what each task took. The question where a task
+belongs is counted apart, under The workstreams.
 
 What you said with a task, the questions, your answers and what the agent said are kept with the
-task and go when it goes. Hermes keeps the chat, as it keeps every other one, until you delete it
-there. What leaves your computer is what the agent gives its model: [Privacy](privacy.md).
+task and go when it goes. What you have repeated is kept in your own words, also after you ended it.
+Hermes keeps the chat, as it keeps every other one, until you delete it there. What leaves your
+computer is what the agent gives its model: [Privacy](privacy.md).
 
 ## What was tried
 
