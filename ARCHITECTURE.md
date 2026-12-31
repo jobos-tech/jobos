@@ -3396,11 +3396,22 @@ A place is made of pictures of one pairing that were read, follow each other and
 a line that was typed over ten minutes is one place. It ends at a picture that lacks a word or could
 not be read, at a recording that has one of the words nowhere, is not read or was given up, at a
 time that was deleted, and where no recording began within ten seconds after one that ended. A
-picture that still waits for its reading ends nothing. A place has its pairing and its times. Of its
-last picture it has the exact moment, the title, and the first three lines beside the title that
-have one of the words, each with its box. The boxes are in the measures of the recorded picture, so
-a place also has the width and the height of that (`size`): `frame` gives the picture in another
-width where it is asked for one.
+picture that still waits for its reading ends nothing.
+
+Of a place only the last picture is shown. So it also ends at an earlier picture of another window
+that has a line with one of the words which the last one lacks: nobody would learn of that line. A
+line that stands in both, like a button of a panel or a tab of a browser, holds no two windows
+together and parts none, so the search need not know which lines are the desktop's. A window is its
+application and its title by the log of the windows, and nothing ends where the log has none. Titles
+and lines are compared by their letters and digits: an editor marks its title while the text is not
+saved, and one line is not read with the same blanks and marks in every picture. Somebody who goes
+back and forth between two windows gets a place for each visit.
+
+A place has its pairing and its times. Of its last picture it has the exact moment, the title, and
+up to three lines beside the title that have one of the words, each with its box: first those with
+the most of the words, and of those with as many the topmost. The boxes are in the measures of the
+recorded picture, so a place also has the width and the height of that (`size`): `frame` gives the
+picture in another width where it is asked for one.
 
 The title of a place is that of the window that was in front when its picture was taken, behind the
 name of the application, by the log of the windows ([Which window was in
