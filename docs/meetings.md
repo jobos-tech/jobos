@@ -39,6 +39,10 @@ The third may still be going on, and what was said in it before 14:50 can be rea
 ready` stands there once the meeting is over and all of it was heard. With `--json` such a meeting
 is listed only where you add `--open`, so that a script does not take it for one that is over.
 
+The words of a meeting that is over can take a while to be all there. Until then its line says up to
+when there are some and what the others wait for, such as `words up to 14:50, and some are not there
+yet: more of its sound waits to be made into words`.
+
 `jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
 `, written before the meeting's words changed` was written from another transcript than the meeting
 has now, as when a late part of a recording has arrived since. The agent's daily pass writes such a
@@ -65,7 +69,8 @@ in during a call.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
 ([Searching the words](screen-words.md#searching-the-words)). It looks into a meeting once that is
-over, and says how many it leaves out because they are still listed with `so far`.
+over, as far as its words are there, and says of how many meetings some are still to come. It also
+says how many meetings it leaves out because they are still listed with `so far`.
 
 ## Which meetings JobOS finds
 

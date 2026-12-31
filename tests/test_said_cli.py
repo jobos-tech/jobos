@@ -218,6 +218,32 @@ class WhatIsMissing(SaidCommand):
         out = self.said("found")
         self.assertEqual(out[4:7], ["", goes_on, "Read the first of these meetings with:"])
 
+    def test_a_meeting_of_which_some_words_are_still_to_come_has_a_sentence_of_its_own(self):
+        """The list that it names says of the same meetings that some are not there yet, and what
+        they wait for."""
+        def some(meetings: str) -> str:
+            return (f"Some words of {meetings} are not there yet, and are searched once they are. "
+                    "What they wait for: jobos server meetings acme")
+
+        self.heard(T0, [(10, "me", "Found.")], None)
+        self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".',
+                                              some("1 meeting")])
+        self.assertEqual(self.last("--from", str(T0 + 60), "--to", str(T0 + 90)),
+                         some("1 meeting in that time"))
+        self.assertEqual(self.said("found")[4:7],
+                         ["", some("1 meeting"), "Read the first of these meetings with:"])
+        self.heard(T0 - DAY, [(10, "me", "Found.")], None, None)
+        self.meeting(T0 - 2 * DAY, state="waiting")
+        self.store.set_meetings("acme", self.paired("laptop").id, T0, [
+            {"start": T0, "end": T0 + HOUR, "sound": "0" * 64, "open": True}])
+        said = self.said("zebra")
+        self.assertEqual(said[1:3], [
+            "1 of 3 meetings has no transcript. Why: jobos server meetings acme",
+            some("2 meetings")])
+        self.assertTrue(said[3].startswith("A meeting of acme may still be going on"), said[3])
+        listed = self.printed(*some("").split()[-2:])
+        self.assertEqual(sum(", and some are not there yet: " in one for one in listed), 2)
+
     def test_it_stands_below_the_places(self):
         self.meeting(T0, (0, "me", "Found."))
         self.meeting(T0 - DAY, state="waiting")

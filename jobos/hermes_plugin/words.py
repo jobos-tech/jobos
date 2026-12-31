@@ -19,11 +19,11 @@ The server writes one text by one distance from UTC. So a stretch in which the c
 or back is asked for in parts, and their texts stand under each other.
 
 What was said is found in the transcripts of the meetings, and that answer has nothing of a screen.
-Its `note` says how many of the meetings have no transcript. A word that was misheard hides the
-place from a search for it and others, so where no place has them all, the answer says where each of
-them stands by itself (`_alone`). It does so too where one of them was said again after the newest
-place that has them all: a later meeting can change what an older one said, and need not say every
-word of the question for that.
+Its `note` says how many of the meetings have no transcript, and of how many some words are still
+to come (`_without`). A word that was misheard hides the place from a search for it and others, so
+where no place has them all, the answer says where each of them stands by itself (`_alone`). It
+does so too where one of them was said again after the newest place that has them all: a later
+meeting can change what an older one said, and need not say every word of the question for that.
 """
 
 from __future__ import annotations
@@ -354,14 +354,20 @@ def _part(text: str, words: str) -> str:
 def _without(missing: dict) -> str | None:
     """What a search in the meetings does not know, by what the server says is `missing`: a remark
     on each line, and None where there is nothing to say."""
-    meetings, without, remarks = missing["meetings"], missing["without"], []
-    going = missing.get("open")         # which an older server does not tell
+    meetings, remarks = missing["meetings"], []
+    # Neither of these two is told by an older server.
+    going, part = missing.get("open"), missing.get("in_part", 0)
+    without = missing["without"] - part
     if not meetings and not going:
         remarks.append("There is no meeting in what was asked for.")
     if without:
         remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
                        f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
                        "is not searched: jobos_meetings says why.")
+    if part:
+        remarks.append(f"Some words of {part} meeting{'' if part == 1 else 's'} are not there yet, "
+                       "and are searched once they are: jobos_meetings says how far the words are "
+                       "there.")
     if going:
         many, are, they = (("A meeting", "is", "it is") if going == 1 else
                            (f"{going} meetings", "are", "they are"))

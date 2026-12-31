@@ -181,6 +181,23 @@ class TheNote(Asked):
                                  [goes_on])
         self.assertIsNone(self.note(meetings=1, open=0))
 
+    def test_a_meeting_of_which_some_words_are_still_to_come_is_told_from_one_without_any(self):
+        """An older server does not tell them apart, and the note says of both what it said
+        before."""
+        ends = "are not there yet, and are searched once they are: jobos_meetings says how far " \
+            "the words are there."
+        none = "2 of 3 meetings have no transcript, so what was said there is not searched: " \
+            "jobos_meetings says why."
+        for without, part, said in (
+                (1, 1, [f"Some words of 1 meeting {ends}"]),
+                (2, 2, [f"Some words of 2 meetings {ends}"]),
+                (3, 1, [none, f"Some words of 1 meeting {ends}"]), (2, 0, [none])):
+            with self.subTest(without=without, part=part):
+                for places in ((), (talk(),)):
+                    self.assertEqual(self.note(*places, meetings=3, without=without,
+                                               in_part=part).split("\n"), said)
+        self.assertEqual(self.note(meetings=3, without=2), none)
+
     def test_it_says_first_what_the_recognition_of_speech_lacks(self):
         off = engines.choose({"transcribe": {"engine": "off"}})[1]
         why = f"New meetings get no transcript. Tell the person why: {off}"
@@ -191,8 +208,10 @@ class TheNote(Asked):
 
     def test_it_has_a_thousand_characters_at_the_most(self):
         """The sentence can be that of a recognizer's package, which nobody bounds."""
-        said = self.note(meetings=99_999, without=88_888, open=77_777, sentence="x" * 5000)
-        self.assertIn("88888 of 99999 meetings have no transcript", said)
+        said = self.note(meetings=99_999, without=88_888, in_part=33_333, open=77_777,
+                         sentence="x" * 5000)
+        self.assertIn("55555 of 99999 meetings have no transcript", said)
+        self.assertIn("Some words of 33333 meetings are not there yet", said)
         self.assertTrue(said.endswith("jobos_meetings says how far the words are there."), said)
         self.assertLessEqual(len(said), words.NOTE)
 
@@ -287,6 +306,17 @@ class TheRecords(Meetings, BesideTheServer):
         self.meeting(T0 + DAY, state="waiting")
         self.assertTrue(self.tool("jobos_said", words="budget")["note"].startswith(
             "1 of 2 meetings has no transcript"))
+
+    def test_the_words_so_far_are_told_with_a_note_that_more_are_to_come(self):
+        """The tool that the note names says up to when they are there."""
+        self.heard(T0, [(10, "me", "The budget, please.")], None)
+        told = self.tool("jobos_said", words="budget")
+        self.assertEqual([place["turns"] for place in told["places"]],
+                         [[spoken(T0 + 10, "me", "The budget, please.")]])
+        self.assertTrue(told["note"].startswith("Some words of 1 meeting are not there yet"))
+        [meeting] = self.tool("jobos_meetings", day=local(T0)[:10])["meetings"]
+        self.assertEqual((meeting["transcript"], meeting["words_until"]),
+                         ("waiting", local(T0 + 300)))
 
     def test_a_word_that_was_misheard_does_not_hide_the_others(self):
         """The recognizer wrote `ballads` for the pallets. Of each word by itself the newest two

@@ -884,16 +884,24 @@ function counted(list) {
     : number === 1 ? "." : ", the newest first" + last + "."];
 }
 
-/* How many meetings have no transcript, and what the server lacks to make one. A call that may
-   still be going on is not searched before it is over (`far.open`), whatever is found in others. */
+/* How many meetings have no transcript, and what the server lacks to make one. Those `in_part` are
+   among them in the answer: they are searched as far as they are heard, and more of their words are
+   to come. A call that may still be going on is not searched before it is over (`far.open`),
+   whatever is found in others. */
 function unheard(far) {
   const job = page.job().slug;
   const said = far.sentence ? [[far.sentence]] : [];
-  if (far.without) {
-    said.push([far.without + " of " + far.meetings +
+  const part = far.in_part || 0;
+  const none = far.without - part;
+  if (none) {
+    said.push([none + " of " + far.meetings +
       (far.meetings === 1 ? " meeting" : " meetings") + thatTime() +
-      (far.without === 1 ? " has" : " have") + " no transcript. Why: jobos server meetings " +
-      job]);
+      (none === 1 ? " has" : " have") + " no transcript. Why: jobos server meetings " + job]);
+  }
+  if (part) {
+    said.push(["Some words of " + part + (part === 1 ? " meeting" : " meetings") + thatTime() +
+      " are not there yet, and are searched once they are. What they wait for: " +
+      "jobos server meetings " + job]);
   }
   if (far.open) {
     said.push([(far.open === 1 ? "A meeting" : far.open + " meetings") + " of " + job + thatTime() +

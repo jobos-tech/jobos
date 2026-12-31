@@ -204,8 +204,8 @@ def _say_screens(args: argparse.Namespace, found: dict, read: dict, names: dict[
 
 def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], by: clock.Clock,
                   first: int | None, last: int | None) -> None:
-    """Print when the words were said, how many meetings have no transcript, and how to read the
-    first of the meetings that were found."""
+    """Print when the words were said, how many meetings have no transcript or only a part of one,
+    and how to read the first of the meetings that were found."""
     places = said["places"]
     tasks_cli._say(_heading(args, said, by, first, last, *MEETINGS))
     if places:
@@ -222,14 +222,20 @@ def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], b
         tasks_cli._say()
     if said["next"]:
         tasks_cli._say(f"There are older ones: ask again with --said --next {said['next']}")
-    meetings, without, going = (said["missing"][key] for key in ("meetings", "without", "open"))
+    meetings, without, part, going = (said["missing"][key] for key in (
+        "meetings", "without", "in_part", "open"))
+    none = without - part
     within = " in that time" if first is not None else ""
     if not meetings and not going:
         tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
-    if without:
-        tasks_cli._say(f"{without} of {_cli()._counted(meetings, 'meeting')}{within} "
-                       f"{'has' if without == 1 else 'have'} no transcript. "
+    if none:
+        tasks_cli._say(f"{none} of {_cli()._counted(meetings, 'meeting')}{within} "
+                       f"{'has' if none == 1 else 'have'} no transcript. "
                        f"Why: jobos server meetings {args.job}")
+    if part:
+        tasks_cli._say(f"Some words of {_cli()._counted(part, 'meeting')}{within} are not there "
+                       "yet, and are searched once they are. What they wait for: "
+                       f"jobos server meetings {args.job}")
     if going:
         many, are, they, their = (("A meeting", "is", "it is", "its") if going == 1 else
                                   (f"{going} meetings", "are", "they are", "their"))

@@ -16,6 +16,7 @@ BEGAN = T0 + 21 * P
 
 GOES_ON = "The meeting may still be going on. These are its words up to {}."
 MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+TO_COME = ", and some are not there yet: more of its sound waits to be made into words"
 CLOCK = "Times are acme's clock, UTC."
 
 
@@ -53,6 +54,12 @@ class GoesOn(Home):
     def fails(self, number):
         for _ in range(2):
             self.store.heard.failed(self.files[number], "The recognizer ended.")
+
+    def without_a_recognizer(self):
+        """Have the settings turn recognition off. The sentence that says so."""
+        settings = {"transcribe": {"engine": "off"}}
+        files.write_json(self.dirs.config / "server.json", settings)
+        return engines.choose(settings)[1]
 
     def listed(self, *more):
         code, out, err = self.run_command("server", "meetings", "acme", *more)
@@ -122,7 +129,33 @@ class TheList(GoesOn):
         self.judged(open=False)
         self.assertIn(" 12:00 to 12:20    20 min ", self.line())
         self.assertNotIn("so far", self.line())
-        self.assertTrue(self.line().endswith("words up to 12:05"), self.line())
+        self.assertTrue(self.line().endswith(f"words up to 12:05{TO_COME}"), self.line())
+
+    def test_of_a_meeting_that_is_over_it_says_what_the_other_words_wait_for(self):
+        """In the words of the search, which names this list. A recording can also wait between two
+        that were heard."""
+        self.say(0)
+        self.say(3)
+        self.judged(open=False)
+        self.assertTrue(self.line().endswith(f"words up to 12:20{TO_COME}"), self.line())
+        self.store.heard.begin(self.store.heard.due())
+        self.assertTrue(self.line().endswith(
+            "words up to 12:20, and some are not there yet: more of its sound is being made into "
+            "words"), self.line())
+        self.store.heard.rest()
+        self.store.heard.hold("The disk is full.")
+        self.assertTrue(self.line().endswith(
+            "words up to 12:20, and some are not there yet: The disk is full."), self.line())
+        lacks = self.without_a_recognizer()
+        self.assertTrue(self.line().endswith(
+            f"words up to 12:20, and some are not there yet: {lacks}"), self.line())
+
+    def test_the_words_of_an_open_meeting_are_named_beside_what_keeps_the_others_waiting(self):
+        self.say(0)
+        self.store.heard.hold("The disk is full.")
+        self.assertTrue(self.line().endswith("words up to 12:05: The disk is full."), self.line())
+        lacks = self.without_a_recognizer()
+        self.assertTrue(self.line().endswith(f"words up to 12:05: {lacks}"), self.line())
 
     def test_where_no_transcript_can_be_made_or_none_could_the_list_says_why(self):
         for number in range(4):
@@ -130,8 +163,7 @@ class TheList(GoesOn):
         self.assertTrue(self.line().endswith("no transcript: The recognizer ended. Try again "
                                              f"with: jobos server transcribe acme {self.id}"))
         self.store.heard.anew("acme", self.id)
-        files.write_json(self.dirs.config / "server.json", {"transcribe": {"engine": "off"}})
-        lacks = engines.choose({"transcribe": {"engine": "off"}})[1]
+        lacks = self.without_a_recognizer()
         self.assertTrue(self.line().endswith(f"12:20 so far    20 min  laptop                "
                                              f"no transcript: {lacks}"), self.line())
 
@@ -217,8 +249,7 @@ class TheWords(GoesOn):
 
     def test_without_a_recognizer_a_hole_that_waits_says_what_is_missing(self):
         self.say(1, turn(1, "two"))
-        files.write_json(self.dirs.config / "server.json", {"transcribe": {"engine": "off"}})
-        lacks = engines.choose({"transcribe": {"engine": "off"}})[1]
+        lacks = self.without_a_recognizer()
         self.assertEqual(self.printed().splitlines()[0],
                          f"12:00 to 12:05: this stretch could not be made into words: {lacks}")
 

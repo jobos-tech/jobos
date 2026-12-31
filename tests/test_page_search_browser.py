@@ -1868,13 +1868,17 @@ class Said(Several):
                "nowhere": {"meetings": 3, "without": 0, "sentence": None},
                "today": {**NO_MEETINGS, "open": 1}, "now": {**NO_MEETINGS, "open": 2},
                "lately": {"meetings": 3, "without": 0, "open": 1, "sentence": None},
-               "since": {"meetings": 3, "without": 2, "open": 1, "sentence": None}}
+               "since": {"meetings": 3, "without": 2, "open": 1, "sentence": None},
+               "just": {"meetings": 3, "without": 1, "in_part": 1, "open": 0, "sentence": None},
+               "slow": {"meetings": 4, "without": 3, "in_part": 2, "open": 1, "sentence": None}}
 
     STEPS = """
     seen.today = await asks("today");
     seen.now = await asks("now");
     seen.lately = await asks("lately");
     seen.since = await asks("since");
+    seen.just = await asks("just");
+    seen.slow = await asks("slow");
     seen.found = await asks("Budget");
     seen.lacks = await asks("budget");
     seen.both = await asks("budget friday");
@@ -1977,7 +1981,12 @@ class Said(Several):
         """By the server's own words for that, as text."""
         why = " Why: jobos server meetings acme"
         goes_on = "A meeting of acme may still be going on, and is searched once it is over."
+        to_come = (" are not there yet, and are searched once they are. What they wait for: jobos "
+                   "server meetings acme")
         for step, sentences in (
+                ("just", ["Some words of 1 meeting" + to_come]),
+                ("slow", ["1 of 4 meetings has no transcript." + why,
+                          "Some words of 2 meetings" + to_come, goes_on]),
                 ("lacks", [SPEECH, "2 of 14 meetings have no transcript." + why]),
                 ("one", ["1 of 14 meetings has no transcript." + why]),
                 ("once", ["1 of 1 meeting has no transcript." + why]),

@@ -135,18 +135,23 @@ def _meetings(args: argparse.Namespace) -> int:
 
 def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
     """Where a meeting's transcript stands, in words. While more of its words can come, because a
-    recording of it waits or because it may still be going on, that is up to when they are there."""
+    recording of it waits or because it may still be going on, that is up to when they are there.
+    Of a meeting that is over it is then said what the others wait for. The search in what was said
+    names this list for that (`text_cli._say_meetings`)."""
+    stands, reason = meeting["transcript"], meeting["reason"]
+    waits = stands in ("waiting", "running", "unavailable")
     said = {"ready": "transcript ready", "waiting": "waiting for its transcript",
-            "running": "its transcript is being made",
-            "unavailable": f"no transcript: {meeting['reason']}"}.get(meeting["transcript"])
-    if meeting["said_until"] is not None and (
-            meeting["transcript"] in ("waiting", "running")
-            or meeting["transcript"] == "ready" and meeting["so_far"]):
+            "running": "its transcript is being made", "unavailable": "no transcript"}.get(stands)
+    if meeting["said_until"] is not None and (waits or stands == "ready" and meeting["so_far"]):
         said = f"words up to {by.written(meetings.nearest(meeting['said_until']), '%H:%M')}"
+        if not meeting["so_far"]:
+            said += ", and some are not there yet"
+            how = "is being" if stands == "running" else "waits to be"
+            reason = reason or f"more of its sound {how} made into words"
     if said is None:
         said = _without(job, meeting)
-    elif meeting["transcript"] == "waiting" and meeting["reason"]:
-        said += f": {meeting['reason']}"
+    elif reason:
+        said += f": {reason}"
     if meeting["long"]:
         said += f" (longer than {meetings.LONG // 60} minutes: it may be more than one meeting)"
     return said
