@@ -545,6 +545,19 @@ took afterward; an agent that says nothing of what came of a task; and a mail th
 without asking, which the plugin refused, also to a helper of the agent, let through after a yes and
 refused again once the turn was over.
 
-Not tried: macOS and Windows, a sign-in to a plan, a turn of two hours, a long chat that Hermes
-shortens, the message about what has waited for a day, a connected server that can really send, and
-a colleague's message in a real chat.
+On Windows 11, in a virtual machine, `gpt-6.2-sol` was given 15 tasks. It made two files out of a
+list of orders and two out of a price list, all right and in the folder. In the three tasks that
+wanted a mail it asked for a yes first. Three programs of 100 to 200 seconds ran to their end, and
+one that never ends it read and did not start. It put two tasks off by itself, and JobOS woke it at
+the minute for the one whose time came; an order to send a mail, which stood in a file, it left
+alone. With a program in the place of the model, commands that send were refused there, by `cmd`, by
+PowerShell and by the paths of Windows, but not a script that the agent had written itself. Where
+nobody sits at the chat, Hermes refuses every `powershell -Command`, `powershell -File` and
+`python -c` of its own accord, also one that only reads. After a stop the program in the terminal
+ran to its end, and every tool after it was refused. What the agent stored while the server was away
+for 43 seconds was taken once it was back. A small model, and tasks that the agent takes by itself,
+were not tried on Windows.
+
+Not tried: macOS, a sign-in to a plan, a turn of two hours, a long chat that Hermes shortens, the
+message about what has waited for a day, a connected server that can really send, and a colleague's
+message in a real chat.

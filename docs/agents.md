@@ -194,9 +194,14 @@ remembers](#what-the-agent-knows-and-remembers)). The daily pass wrote the recor
 of days, which were true to the transcripts, sent nothing on a day with nothing recorded, and said
 so where no JobOS server ran.
 
-On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. Not
-tried: macOS, a message through a real messenger, Hermes's Desktop and Web applications, and a model
-of another maker.
+On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. With
+`gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
+meeting, suggested three replies in one call with the screen beside them, and worked tasks that were
+handed to it ([What was tried](autopilot.md#what-was-tried)). A question on the server's page and
+the daily pass were not tried there with a model.
+
+Not tried: macOS, a message through a real messenger, Hermes's Desktop and Web applications, and a
+model of another maker.
 
 ### Signing the agent in to your plan
 
