@@ -71,6 +71,13 @@ CREATE TABLE IF NOT EXISTS bot_switches (
     "on" INTEGER NOT NULL,
     PRIMARY KEY (job, kind)
 );
+CREATE TABLE IF NOT EXISTS bot_outages (     -- each that was told and is not over (`bot.outages`)
+    job    TEXT NOT NULL REFERENCES bots(job) ON DELETE CASCADE,
+    client TEXT NOT NULL,                    -- the pairing under which it was told
+    what   TEXT NOT NULL,                    -- "Nothing", "No picture" or "No sound"
+    since  REAL NOT NULL,
+    PRIMARY KEY (job, client)
+);
 """
 
 TAKES = """
@@ -214,6 +221,14 @@ class Outbox:
                                        for person, since in people):
                     continue
                 self._done(db, number, now)
+
+    def withdraw(self, job: str, kind: str, key: str) -> None:
+        """Be done with a message, whoever has it. It keeps its key and is not told again."""
+        with self._store.transaction() as db:
+            for number, in db.execute("SELECT number FROM bot_messages WHERE job = ? AND kind = ? "
+                                      "AND key = ? AND done_at IS NULL",
+                                      (job, kind, key)).fetchall():
+                self._done(db, number, self._store.clock())
 
     @staticmethod
     def _done(db: sqlite3.Connection, number: int, now: float) -> None:
@@ -505,6 +520,11 @@ class Desk:
         if new:
             self._line.woken.set()
         return new
+
+    def withdraw(self, kind: str, key: str) -> None:
+        """Send a message that was told to nobody who has not got it yet, because it is not so any
+        more."""
+        self._line.store.outbox.withdraw(self.job, kind, key)
 
     def show(self, who: Person | int, screen: Screen, on: int | None = None,
              least: str = "subscriber") -> int | None:

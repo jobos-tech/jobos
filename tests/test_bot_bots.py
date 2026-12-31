@@ -309,6 +309,26 @@ class Served(Case):
         self.serving.join(20)
         self.until(lambda: not self.threads())
 
+    def test_each_part_looks_by_itself_now_and_then(self):
+        class Fails(Feature):
+            name = "fails"
+
+            def look(self, desk):
+                raise OSError("no disk")
+
+        looks = []
+        self.bots.features = {"fails": Fails(), **self.bots.features}
+        self.part.look = lambda desk: looks.append(desk.job)
+        self.store.add_job("globex", "Globex")
+        with self.assertLogs("jobos.server.bot", "ERROR") as logged:
+            self.serve()
+            self.until(lambda: looks)
+            time.sleep(0.2)
+            self.assertEqual(looks, ["acme"])
+            self.assertEqual(len(logged.output), 1)
+            with mock.patch.object(bots, "LOOKS", 0.05):
+                self.until(lambda: len(looks) > 2)
+
     def test_the_end_waits_for_a_part_that_is_at_work(self):
         began, ended = threading.Event(), []
 

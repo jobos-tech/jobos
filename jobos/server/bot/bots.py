@@ -31,6 +31,9 @@ from jobos.server.bot.telegram import WAIT, Telegram, TelegramError
 EVERY = 2.0
 """Seconds from one look at which jobs have a bot to the next."""
 
+LOOKS = 15.0
+"""Seconds from one time at which the parts look by themselves to the next (`Feature.look`)."""
+
 QUICK = 2.0
 """For how many seconds a press waits for its part. Then it is answered without a word, so that the
 wheel on the button stops, and what comes of it is a message."""
@@ -130,10 +133,23 @@ class Bots:
                     self._running[job].threads.append(thread)
                     thread.start()
 
+    def have_looked(self) -> None:
+        """Have each part look by itself, for each job that has a bot (`Feature.look`)."""
+        for bot in self.store.people.bots():
+            for name, feature in self.features.items():
+                desk = self.desk(bot.job, name)
+                if desk:
+                    attempted(lambda: feature.look(desk),
+                              f"the look of {name} for the bot of {bot.job}")
+
     def run(self, stop: threading.Event, every: float = EVERY) -> None:
         """Serve the bots until `stop` is set."""
+        looked = float("-inf")
         while not stop.is_set():
             attempted(self.look, "the look for bots")
+            if time.monotonic() - looked >= LOOKS:
+                looked = time.monotonic()
+                attempted(self.have_looked, "the look of the parts")
             stop.wait(every)
         self.end()
 

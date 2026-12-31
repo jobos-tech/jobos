@@ -64,6 +64,7 @@ from jobos import files, paths
 from jobos.client import describe, pairing
 from jobos.server import battery, job_settings, text_engines, timeline
 from jobos.server.refused import Refused
+from jobos.server.store import Client
 
 PICTURE, WORDS = "picture", "words"
 """What a question waits for."""
@@ -137,6 +138,18 @@ class Present:
                 not self._is_unread(client))
 
     # This computer
+
+    def has_ended(self, client: Client) -> bool:
+        """Whether no recorder runs for this pairing although its computer is on. That is known of
+        the server's own computer alone, and False says that it is not so or not known."""
+        from jobos.client.recorder import supervisor
+
+        if self._own(client.job) != client.id:
+            return False
+        try:
+            return supervisor.claimed(pairing.recorder_dir(self._dirs)) is False
+        except OSError:
+            return False
 
     def _own(self, job: str) -> str | None:
         """The pairing under which this computer records for the job, None where it does not. A

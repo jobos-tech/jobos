@@ -172,6 +172,11 @@ class Feature:
         message that a pass of the server has. None where the job has no bot."""
         return self.bots.desk(job, self.name) if self.bots is not None else None
 
+    def look(self, desk: Desk) -> None:
+        """Called for each job that has a bot, about every `bots.LOOKS` seconds and also where
+        nobody presses anything: for what the part tells by itself. It is to be quick, because the
+        parts look one after the other, and what takes longer goes to `desk.later`."""
+
     def needs(self, data: str) -> str:
         """The least role that a button with this data takes. The bot asks it for each person to
         whom such a button would be shown, and again at the press. Data that the part does not know
