@@ -38,6 +38,16 @@ does nothing by itself."""
 COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, UNKNOWN = (
     "comes", "none", "paused", "no_gateway", "no_account", "restart", "unknown")
 
+_BUT = {
+    NONE: "none is set. This sets one: ",
+    PAUSED: "it is paused in Hermes. This has it go on: ",
+    NO_GATEWAY: "no gateway of Hermes runs. This has one start by itself: ",
+    NO_ACCOUNT: "no account is signed in for your agent. This signs one in: ",
+    RESTART: "Hermes's gateway has not taken it over. This starts it anew: ",
+}
+"""Why no daily pass comes from a Hermes agent, with the command behind it. The page has the same
+words (`pagefiles/agent.js`)."""
+
 _PLACE = ["plugins", "entries", "jobos", "settings"]
 _KEY = re.compile(r"( *)([\w.-]+):(?: +(.*))?")
 _WORDS = {"true": True, "yes": True, "on": True, "false": False, "no": False, "off": False,
@@ -87,6 +97,18 @@ def told(dirs: paths.Dirs, job: str) -> dict:
     return {"has": HERMES, "meetings": dict(zip(("stands", "does"), of_meetings)),
             "daily": {**dict(zip(("stands", "does"), of_day)),
                       "at": _next(pass_) if of_day[0] == COMES else None}}
+
+
+def hinders(agent: dict) -> str:
+    """What hinders the daily pass of an agent, as `told` gives it, with the command that changes
+    that. It is a sentence that follows one on what the pass is to do, and empty where it comes."""
+    its = agent["daily"]
+    if its["stands"] == COMES:
+        return ""
+    but = _BUT[its["stands"]] if agent["has"] == HERMES else (
+        "only a Hermes agent has one. This gives the job to yours: " if agent["has"] else
+        "no agent has this job. This gives it to your Hermes agent: ")
+    return f"The daily pass is to do that, but {but}{its['does']}"
 
 
 def beside(handler, job: str) -> dict:

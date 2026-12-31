@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Callable, ContextManager
 
-from jobos.server import changes, clock
+from jobos.server import agent_state, changes, clock
 from jobos.server.refused import Refused
 
 TABLES = """
@@ -66,6 +66,8 @@ class Kind:
     switch: bool = False
     since: str = ""                     # of a switch that holds for what comes after it was turned
                                         # on: "for meetings from now on"
+    daily: bool = False                 # of a switch by which the daily pass of the job's agent
+                                        # goes, so that nothing comes of it without that pass
 
     def told(self, value: object) -> str:
         """The setting in a sentence about its change, and of a switch which way it went."""
@@ -142,12 +144,13 @@ KINDS = {
         "what was decided, promised and left open, and writes statements that wait for you to "
         "accept them. What you promised is on the list of your tasks from then on. It takes more "
         "of your agent's model each day, which the view AI usage counts.", switch=True,
-        since="for meetings from now on"),
+        since="for meetings from now on", daily=True),
     "name_work": Kind(
         "the naming of each day's work", "--name-work", False, bool,
         "The daily pass then says which pieces of work the day went to, and the view Work and your "
         "agent have their hours. It reads the words of your screens for that, as it does for the "
-        "record of the day, and takes a little more of your agent's model.", switch=True),
+        "record of the day, and takes a little more of your agent's model.", switch=True,
+        daily=True),
     "read_calendar": Kind(
         "the reading of your calendar", "--read-calendar", False, bool,
         "Your agent then reads the week of your calendar off a picture of the screen by itself, "
@@ -217,14 +220,16 @@ class JobSettings:
 
     def shown(self, job: str) -> dict:
         """The settings as another program gets them: under `settings` the value of each, under
-        `switches` each that is on or off with its words, and their `revision`.
+        `switches` each that is on or off with its words and whether the daily pass goes by it, and
+        their `revision`.
 
         The revision is read first. A change that comes in between then leaves a revision that is
         older than the settings beside it, from which nothing can be saved."""
         revision, found = self.revision(job), self.all(job)
         return {"settings": {name: found[name] for name, kind in KINDS.items() if not kind.switch},
                 "switches": [{"name": name, "words": kind.words, "about": kind.about,
-                              "on": found[name]} for name, kind in KINDS.items() if kind.switch],
+                              "on": found[name], "daily": kind.daily}
+                             for name, kind in KINDS.items() if kind.switch],
                 "revision": revision}
 
     def change(self, job: str, asked: dict, way: str, revision: int | None = None) -> list[str]:
@@ -332,7 +337,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if match.group(2) == "clock":
         return 200, clock.answer(store, job, handler.service.clock())
     if method == "GET":
-        return 200, answer(store, job)
+        return 200, {**answer(store, job), **agent_state.beside(handler, job)}
     body = handler._json()
     revision, asked = body.get("revision"), body.get("settings")
     if set(body) != {"revision", "settings"} or type(revision) is not int \

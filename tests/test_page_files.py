@@ -38,7 +38,7 @@ SIZES = {
     "index.html": 12_000,
     "page.css": 35_000,
     "page.js": 47_000,
-    "settings.js": 18_000,
+    "settings.js": 19_000,
     "tasks.js": 91_000,
     "timeline.js": 63_000,
     "memory.css": 5_000,

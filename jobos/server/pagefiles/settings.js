@@ -7,6 +7,7 @@
    has no bound of its own. On a page that only reads the settings stand there as text, and nothing
    in the view can be pressed. */
 
+import { daily } from "./agent.js";
 import { byId, empty, joined, line, lines, make, sentence, teller } from "./common.js";
 import { knows, ownZone, when, whose, zones } from "./clock.js";
 
@@ -116,6 +117,13 @@ let fields = {};
    of what was changed. */
 let parts = null;
 
+/* The line under each switch by which the daily pass of the job's agent goes, by the name of the
+   setting. It says what hinders the pass, while the switch is on and no pass comes. */
+let passes = {};
+
+/* How that agent stood when the page last asked (`jobos.server.agent_state`). */
+let agent = null;
+
 /* Whether an agent of the job has ever asked for work. */
 let looks = false;
 
@@ -149,8 +157,10 @@ export function leave(over) {
   saving = false;
   if (over) {
     had = null;
+    agent = null;
     looks = false;
     fields = {};
+    passes = {};
     parts = null;
     empty(byId("view-settings"));
   }
@@ -198,12 +208,15 @@ async function look() {
   if (none) {
     return;
   }
+  agent = answers[0].agent || null;
   if (!had) {
     made(answers[0].switches);
     took(answers[0], {});
     looked();
   } else if (!Object.keys(typed(had.values)).length) {
     took(answers[0], {});
+  } else {
+    marked();
   }
   listed(answers[1].changes);
 }
@@ -222,12 +235,18 @@ function typed(values) {
   return found;
 }
 
-/* Say beside the button whether something that was typed is not saved. */
+/* Say beside the button whether something that was typed is not saved, and under a switch that is
+   on, saved or not, what hinders the daily pass that goes by it. */
 function marked() {
   if (parts.unsaved) {
     parts.unsaved.textContent = Object.keys(typed(had.values)).length
       ? "What you changed is not saved yet." : "";
   }
+  Object.keys(passes).forEach(function (name) {
+    const hindered = agent && agent.daily.stands !== "comes" && fields[name].read();
+    passes[name].replaceChildren(
+      ...hindered ? daily(agent, "The daily pass", "", "is to do that") : []);
+  });
 }
 
 /* The server has these settings now. The fields say so, but for those of `kept`, by their names.
@@ -322,7 +341,12 @@ function made(switches) {
   if (switches.length) {
     const boxes = part("What your agents may do", holder).appendChild(make(kind));
     switches.forEach(function (one) {
-      boxes.appendChild(changes ? box(one) : text(one.name, capital(one.words), one.about));
+      const its = boxes.appendChild(
+        changes ? box(one) : text(one.name, capital(one.words), one.about));
+      if (one.daily) {
+        passes[one.name] = its.appendChild(make(changes ? "p" : "dd", "hint"));
+        passes[one.name].setAttribute("aria-live", "polite");
+      }
     });
   }
   if (changes) {

@@ -6359,12 +6359,14 @@ or was not begun, a message that did not arrive, and a meeting whose tries are u
 server with the agent's own settings, reads Hermes's file of jobs, and changes nothing.
 
 The page and the bot say whether the next record comes, and `jobos/server/agent_state.py` tells
-both. It starts no program, because a page is opened often and has to know this while Hermes does
-not run. It reads the agent's settings, Hermes's file of jobs and the mark of its scheduler. Whether
-an account is signed in only Hermes knows, so that is taken from the outcome of the last run, for as
-long as none of the three files above was written since. Before a run has told it, the page and the
-bot say nothing of it, and `jobos hermes status` asks Hermes: where the settings name no provider,
-which is how Hermes comes, `hermes auth list` says whether it would find a sign-in or a key.
+both. `jobos server job set` asks it too, and says what hinders the daily pass where a switch is
+turned on by which the pass goes. It starts no program, because a page is opened often and has to
+know this while Hermes does not run. It reads the agent's settings, Hermes's file of jobs and the
+mark of its scheduler. Whether an account is signed in only Hermes knows, so that is taken from the
+outcome of the last run, for as long as none of the three files above was written since. Before a
+run has told it, the page and the bot say nothing of it, and `jobos hermes status` asks Hermes:
+where the settings name no provider, which is how Hermes comes, `hermes auth list` says whether it
+would find a sign-in or a key.
 
 ### A reply to a colleague
 

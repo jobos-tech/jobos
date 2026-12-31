@@ -13,7 +13,7 @@ import json
 import time
 
 from jobos import paths
-from jobos.server import clock, job_settings, run, which_job
+from jobos.server import agent_state, clock, job_settings, run, which_job
 from jobos.server.job_settings import KINDS
 from jobos.server.store import Store
 
@@ -154,4 +154,7 @@ def _set(args: argparse.Namespace) -> int:
         print(f"Nothing to change for {args.job}: it is all set so.")
     if lacking:
         print(lacking)
+    if any(KINDS[name].daily and now[name] for name in asked):
+        if hinders := agent_state.hinders(agent_state.told(paths.dirs(), args.job)):
+            print(hinders)
     return 0

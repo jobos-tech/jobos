@@ -1518,6 +1518,72 @@ class SettingsWithASwitch(InSettings):
         self.assertFalse(self.seen["off"]["fields"][BOX])
 
 
+def without(does, has=None, word="none"):
+    """The agent of a job whose daily pass does not come (`agent_state.told`)."""
+    return {"has": has, "meetings": {"stands": "unknown", "does": ""},
+            "daily": {"stands": word, "does": does, "at": None}}
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsOfTheDailyPass(InSettings):
+    """What the daily pass is to do is said with what hinders the pass, for as long as it is
+    switched on, also before that is saved. What the agent does besides needs no pass."""
+
+    COMES = without("", "hermes", "comes")
+
+    STEPS = """
+    /* The lines under a box behind the first one, which says what the setting is. */
+    function under(label) {
+      return Array.from(field(label).parentNode.querySelectorAll(".hint")).slice(1)
+        .filter(visible).map(function (one) { return one.textContent; });
+    }
+    function all() {
+      return /*LABELS*/.map(under);
+    }
+    seen.off = all();
+    field(/*READS*/).click();
+    field(/*WEEK*/).click();
+    seen.ticked = all();
+    seen.command = field(/*READS*/).parentNode.querySelector("code").textContent;
+    await save();
+    seen.saved = all();
+    field(/*NAMES*/).click();
+    seen.both = all();
+    field(/*READS*/).click();
+    field(/*NAMES*/).click();
+    seen.unticked = all();
+    field(/*READS*/).click();
+    field(/*NAMES*/).click();
+    seen.again = all();
+    await chosen("Timeline");
+    await command({ person: "Kim" });
+    await chosen("Settings");
+    seen.comes = all();
+    """
+
+    @classmethod
+    def load(cls):
+        """The job has no agent until the person has a name, and then one whose pass comes."""
+        cls.service.agent = lambda job: cls.COMES if cls.store.job_settings.all(job)["person"] \
+            else without("jobos hermes install acme")
+        super().load()
+
+    @classmethod
+    def given(cls):
+        return {"READS": BOX, "NAMES": NAMES, "WEEK": WEEK, "LABELS": [BOX, NAMES, WEEK, SHOWN]}
+
+    def test_a_yes_without_an_agent_is_told_what_is_missing_and_what_changes_that(self):
+        but = [("The daily pass is to do that, but no agent has this job. This gives it to your "
+                "Hermes agent: jobos hermes install acme")]
+        for when, under in (("off", [[]] * 4), ("ticked", [but, [], [], []]),
+                            ("saved", [but, [], [], []]), ("both", [but, but, [], []]),
+                            ("unticked", [[]] * 4), ("again", [but, but, [], []]),
+                            ("comes", [[]] * 4)):
+            with self.subTest(when=when):
+                self.assertEqual(self.seen[when], under)
+        self.assertEqual(self.seen["command"], "jobos hermes install acme")
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SettingsOfAPageThatOnlyReads(InSettings):
     """The settings on a page whose sign-in changes nothing, of a job that has some of them and of

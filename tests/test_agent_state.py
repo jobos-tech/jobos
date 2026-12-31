@@ -331,11 +331,36 @@ class NoAccount(Case):
         self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("none",) * 2)
 
 
+class Hindered(unittest.TestCase):
+    """What a command says of a daily pass that does not come. The page says the same."""
+
+    STANDS = ("none", "paused", "no_gateway", "no_account", "restart")
+
+    def said(self, stands, has="hermes"):
+        return agent_state.hinders({"has": has, "daily": {"stands": stands, "does": "do this"}})
+
+    def test_the_words_are_those_of_the_page(self):
+        page = (Path(agent_state.__file__).parent / "pagefiles" / "agent.js").read_text("utf-8")
+        for stands, has in (*((one, "hermes") for one in self.STANDS), ("none", "other"),
+                            ("none", None)):
+            with self.subTest(stands=stands, has=has):
+                said = self.said(stands, has)
+                self.assertTrue(said.startswith("The daily pass is to do that, but "), said)
+                self.assertTrue(said.endswith(": do this"), said)
+                self.assertIn(said[34:-7], page)
+        self.assertEqual(len({self.said(one) for one in self.STANDS}), 5)
+        self.assertIn("but only a Hermes agent has one. ", self.said("none", "other"))
+        self.assertIn("but no agent has this job. ", self.said("none", None))
+
+    def test_one_that_comes_is_nothing_to_say(self):
+        self.assertEqual(self.said("comes"), "")
+
+
 class Answers(Served):
     """Which answers of the server say it, and to whom."""
 
     ASKED = ("/v1/owner/jobs/acme/meetings", "/v1/owner/jobs/acme/statements",
-             "/v1/owner/jobs/acme/work")
+             "/v1/owner/jobs/acme/work", "/v1/owner/jobs/acme/settings")
 
     def test_the_page_is_told_beside_what_it_asks_for_and_a_program_is_not(self):
         key = self.service.page.exchange(self.service.page.ticket())

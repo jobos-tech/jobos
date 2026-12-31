@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from jobos import cli, paths
-from jobos.server import engines, run
+from jobos.server import agent_state, engines, run
 from jobos.server.store import Store
 from tests.clock_case import CASES
 from tests.test_clock import database, own_clock, shown, zone_file, zones
@@ -318,15 +318,19 @@ class WhereTheZoneIsNotKnown(CommandCase):
 
 
 class ASwitch(CommandCase):
+    BUT = ("The daily pass is to do that, but no agent has this job. This gives it to your Hermes "
+           "agent: jobos hermes install acme\n")
+
     def test_a_switch_has_an_option_and_says_which_way_it_went(self):
         for words, said, on in (
                 (("--read-meetings", "on"),
-                 f"Set for acme: {READING}: on for meetings from now on.\n", True),
+                 f"Set for acme: {READING}: on for meetings from now on.\n{self.BUT}", True),
                 (("--read-meetings", "on"),
-                 "Nothing to change for acme: it is all set so.\n", True),
+                 f"Nothing to change for acme: it is all set so.\n{self.BUT}", True),
                 (("--read-meetings", "off"), f"Set for acme: {READING}: off.\n", False),
                 (("--person", "Sam", "--read-meetings", "on"),
-                 f"Set for acme: your name, {READING}: on for meetings from now on.\n", True),
+                 f"Set for acme: your name, {READING}: on for meetings from now on.\n{self.BUT}",
+                 True),
                 (("--clear", "read-meetings"), f"Cleared for acme: {READING}: off.\n", False)):
             with self.subTest(words=words):
                 self.assertEqual(self.set(*words), said)
@@ -334,6 +338,26 @@ class ASwitch(CommandCase):
                               self.printed("show", "acme"))
                 self.assertEqual(self.held()["switches"], switches(on))
         self.assertEqual(set(self.held()["settings"]), set(NONE))
+
+    def test_what_hinders_the_daily_pass_is_said_where_it_is_to_do_what_was_switched_on(self):
+        """The switch is stored all the same."""
+        asked = []
+
+        def told(dirs, job):
+            asked.append(job)
+            return {"has": "hermes", "daily": {"stands": stands, "does": "hermes gateway install"}}
+
+        for words, stands, says in (
+                (("--name-work", "on"), "no_gateway",
+                 "The daily pass is to do that, but no gateway of Hermes runs. This has one start "
+                 "by itself: hermes gateway install\n"),
+                (("--name-work", "on"), "comes", ""), (("--read-calendar", "on"), "none", ""),
+                (("--name-work", "off", "--person", "Sam"), "none", "")):
+            with self.subTest(words=words, stands=stands), \
+                    mock.patch.object(agent_state, "told", told):
+                said = self.set(*words).splitlines(keepends=True)
+                self.assertEqual("".join(said[1:]), says)
+        self.assertEqual(asked, ["acme"] * 2, "it was looked for where no pass is to do anything")
 
     def test_a_switch_that_is_on_from_the_start_goes_off_and_back(self):
         for words, said, on in (

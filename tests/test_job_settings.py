@@ -29,7 +29,8 @@ PICTURES = "the picture tool for agents"
 def switches(on: bool = False, pictures: bool = True) -> list[dict]:
     """What is said of the settings of a job that are on or off. `on` is that of the first, and
     `pictures` that of the last."""
-    return [{"name": name, "words": words, "about": KINDS[name].about, "on": state}
+    return [{"name": name, "words": words, "about": KINDS[name].about, "on": state,
+             "daily": name in ("read_meetings", "name_work")}
             for name, words, state in (("read_meetings", READING, on), ("name_work", NAMING, False),
                                        ("read_calendar", CALENDAR, False),
                                        ("agent_pictures", PICTURES, pictures))]

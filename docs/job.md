@@ -40,6 +40,10 @@ meeting](tasks.md#what-you-promised-in-a-meeting)).
 pieces of work with their hours. It is off until you turn it on ([Having your agent name
 it](work.md#having-your-agent-name-it)).
 
+Nothing comes of these two without [the daily pass](agents.md#the-daily-pass). Where no agent has
+the job, or its pass does not come, the setting is kept all the same. The command then says what
+hinders the pass and which command changes that, and so does the page under Settings.
+
 `--read-calendar on` has the job's agent read the week of your calendar off a picture of the screen
 by itself, twice a day at the most, when the calendar was in front for ten seconds. It is off until
 you turn it on ([The week on your calendar](calendar.md#having-a-week-read)).
