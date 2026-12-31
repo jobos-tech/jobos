@@ -8,6 +8,9 @@
                                         when that changes
                      {"chosen": "page"} the key of what was chosen in the menu. Before the menu is
                                         read it is "open", which a `show` answers
+                     {"token": "..."}   what the desktop gives with a click, before the line of what
+                                        was chosen. A window that is opened with it may come to the
+                                        front
                      {"idle": 3.2}      the seconds since the last key or movement of the mouse,
                                         every fifteen seconds, and null where nobody tells them
 
@@ -59,8 +62,10 @@ ITEM_HAS = f"""<node><interface name="{ITEM}">
 <property name="IconPixmap" type="a(iiay)" access="read"/>
 <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
 <property name="ItemIsMenu" type="b" access="read"/><property name="Menu" type="o" access="read"/>
+<method name="ProvideXdgActivationToken"><arg name="token" type="s" direction="in"/></method>
 <signal name="NewIcon"/><signal name="NewToolTip"/></interface></node>"""
-"""What a panel can ask of the icon."""
+"""What a panel can ask of the icon, and what it can give it. GNOME leaves a window behind the
+others that a program opens by itself. The token is how it knows the click that opens it."""
 
 MENU, MENU_PATH = "com.canonical.dbusmenu", "/Menu"
 MENU_HAS = f"""<node><interface name="{MENU}">
@@ -477,6 +482,9 @@ class Face:
             self.opens(given[0], lambda new: give("(aiai)", [0] if new else [], []))
         elif method == "Event":
             self.happened(given)
+            give("()")
+        elif method == "ProvideXdgActivationToken":
+            self.tell(token=given[0])
             give("()")
         else:
             for event in given[0]:

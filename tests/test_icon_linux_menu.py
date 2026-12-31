@@ -176,6 +176,18 @@ class WhatAClickSends(Menu):
                          [[]])
         self.assertEqual([self.face.next("chosen"), self.face.next("chosen")], ["pause", "page"])
 
+    def test_what_the_panel_gives_for_a_click_is_told_before_the_choice(self):
+        """GNOME's extension gives it first. By it the desktop knows what the click opens."""
+        self.begin()
+        numbers = self.numbers()
+        self.desktop.ask(self.name, "/StatusNotifierItem", case.ITEM, "ProvideXdgActivationToken",
+                         "(s)", ["a-shell/JobOS/4711-0-here_TIME1633048"])
+        self.event(numbers["Open the page of today"])
+        self.assertEqual(self.face.next("chosen"), "page")
+        self.assertEqual([line for line in self.face.kept if "token" in line],
+                         [{"token": "a-shell/JobOS/4711-0-here_TIME1633048"}],
+                         "it came before")
+
     def test_nothing_else_is_a_choice(self):
         self.begin()
         numbers = self.numbers()

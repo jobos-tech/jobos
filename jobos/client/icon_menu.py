@@ -106,11 +106,12 @@ class Menu:
         self._browsers: dict[str, str] = {}
         self._at_work: dict[str, _Program] = {}
 
-    def choose(self, key: str) -> None:
+    def choose(self, key: str, token: str | None = None) -> None:
         """Do what the item with this key says, without waiting for it: `shown` says what came of
         a program once that has ended. What cannot be done at once is said here. With `open`, which
         a face sends when its menu is about to be seen, the number of the tasks is read. A key that
-        no item has does nothing."""
+        no item has does nothing. `token` is what the desktop has given with the click, for the
+        window that it opens."""
         from jobos.client import leave_out
 
         what, _, of = key.partition(" ")
@@ -129,7 +130,7 @@ class Menu:
             self._opened = self.clock()
             self._count = self._yours(self._opened)
         elif what in FAILED:
-            self._do(FAILED[what], self._begin, key)
+            self._do(FAILED[what], self._begin, key, token)
 
     def _record(self, app: str) -> None:
         """Take an application off the person's list, which goes by names. Where it is not there any
@@ -146,7 +147,7 @@ class Menu:
         except (OSError, ValueError) as error:
             self.say(title, _sentences(_refusal(error)))
 
-    def _begin(self, key: str) -> None:
+    def _begin(self, key: str, token: str | None) -> None:
         """Start the program of a click. While that of an earlier click on the same item is at
         work, nothing is started.
 
@@ -163,7 +164,7 @@ class Menu:
             "allow": ["jobos", "client", "allow"],
             "microphone": ["jobos.client.icon_menu", "microphone"],
             "tasks": ["jobos.client.icon_menu", "tasks"],
-            "page": ["jobos.client.icon_menu"]}[what])
+            "page": ["jobos.client.icon_menu"]}[what], token if what in ("page", "tasks") else None)
 
     def _say_what_has_ended(self) -> None:
         for key, program in list(self._at_work.items()):
@@ -434,10 +435,15 @@ class _Program:
     It has a session of its own, because launchd ends whatever is left of an agent's process group
     when the agent ends, and a deletion goes on without the icon. What it prints goes into files
     that have no name. So it never waits for somebody to read it, and what it leaves running, as
-    the start of a recorder does on Windows, keeps nobody waiting for the end of its output."""
+    the start of a recorder does on Windows, keeps nobody waiting for the end of its output.
 
-    def __init__(self, module: list[str]):
+    `token` is for the browser that the program starts. A desktop that gives one brings a window to
+    the front by it alone: without it the page would open in a window behind the others."""
+
+    def __init__(self, module: list[str], token: str | None = None):
         environment = dict(os.environ)
+        if token is not None:
+            environment["XDG_ACTIVATION_TOKEN"] = token
         # So that it finds this JobOS also where that was not installed but is run from a directory.
         environment["PYTHONPATH"] = os.pathsep.join(filter(None, [
             str(Path(jobos.__file__).resolve().parent.parent), environment.get("PYTHONPATH")]))

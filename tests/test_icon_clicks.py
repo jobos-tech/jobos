@@ -36,8 +36,9 @@ REFUSED = "/home/you/a-file cannot be used: Permission denied."
 class Program:
     """A program that a click has started. It ends when the test says so."""
 
-    def __init__(self, started, command):
+    def __init__(self, started, command, token):
         self.command, self.result, self.was_told_to_end = command, None, False
+        self.token = token
         started.append(self)
 
     def ends(self, status=0, out="", err=""):
@@ -56,8 +57,9 @@ class Case(case.Computer):
         self.said, self.started = [], []
         self.menu = icon_menu.Menu(self.dirs, lambda *word: self.said.append(word),
                                    clock=lambda: self.now, system=self.system)
-        self.enterContext(mock.patch.object(icon_menu, "_Program",
-                                            lambda command: Program(self.started, command)))
+        self.enterContext(mock.patch.object(
+            icon_menu, "_Program",
+            lambda command, token=None: Program(self.started, command, token)))
 
     def keys(self, menu=None):
         """The key of every item of the menu and of the menus below it, by its text."""
@@ -196,6 +198,17 @@ class OfItsOwn(Case):
                 self.assertEqual(self.started[-1].command, command)
         self.menu.shown()
         self.assertEqual(self.said, [])
+
+    def test_what_opens_the_browser_alone_gets_what_the_desktop_gave_with_the_click(self):
+        """The others open no window, and what they start can run for days."""
+        for text in self.COMMANDS:
+            with self.subTest(text):
+                self.offers(text)
+                self.menu.choose(self.keys()[text], "a-token")
+                self.assertEqual(self.started[-1].token,
+                                 "a-token" if text == "Open the page of today" else None)
+        self.menu.choose("tasks", "another")
+        self.assertEqual(self.started[-1].token, "another")
 
     def test_what_went_well_is_seen_and_not_said(self):
         for text in ("Open the page of today", "Allow it now", "Start recording"):
@@ -421,6 +434,15 @@ class ARealProgram(unittest.TestCase):
         self.assertEqual((status, first), (3, "['client', 'allow'] '' True"))
         self.assertEqual(Path(root), Path(icon_menu.__file__).resolve().parents[2])
         self.assertEqual((len(long), err.strip()), (200000, "jobos: \u00e9"))
+
+    def test_it_finds_what_the_desktop_gave_with_the_click_where_a_browser_looks_for_it(self):
+        with a_module_that_prints("""
+                import os
+                print(os.environ.get("XDG_ACTIVATION_TOKEN"))
+                """):
+            _, out, _ = self.ended(icon_menu._Program(["a_module"], "a-token"))
+        self.assertEqual(out.strip(), "a-token")
+        self.assertNotIn("XDG_ACTIVATION_TOKEN", os.environ, "a click counts once")
 
     def test_one_that_is_told_to_end_is_gone_when_that_returns(self):
         with a_module_that_prints("import time; time.sleep(600)"):

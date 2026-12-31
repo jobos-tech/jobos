@@ -104,6 +104,15 @@ class TheLines(unittest.TestCase):
             self.assertEqual(self.face.notifications, state)
             self.assertIn(state, icon.NOTIFICATIONS)
 
+    def test_what_the_desktop_gives_with_a_click_counts_once(self):
+        """A desktop of Linux alone gives it, so it is none of the lines that each face knows."""
+        self.assertIsNone(self.face.token())
+        self.tell({"token": "one"}, {"token": "another"}, {"chosen": "page"})
+        self.assertEqual(self.face.chosen(PATIENCE), "page")
+        self.assertEqual([self.face.token(), self.face.token()], ["another", None])
+        self.tell({"token": 7}, {"chosen": "page"})
+        self.assertEqual((self.face.chosen(PATIENCE), self.face.token()), ("page", None))
+
     def test_a_line_comes_in_pieces_and_two_come_in_one(self):
         os.write(self.tells, b'{"chosen": "pau')
         self.assertIsNone(self.face.chosen(0.05))
@@ -159,6 +168,7 @@ class Shows:
         self.asked = []             # when macOS was to ask about the notifications
         self.place = self.notifications = None
         self.kept, self.refuses, self.told = [], False, False
+        self.tokens = []            # what the desktop gives with the clicks
 
     def show(self, shown):
         self.given.append(shown)
@@ -178,6 +188,9 @@ class Shows:
     def idle(self):
         return self.age
 
+    def token(self):
+        return self.tokens.pop(0) if self.tokens else None
+
     def chosen(self, seconds):
         self.now += seconds
         return self.keys.pop(0) if self.keys else None
@@ -187,14 +200,15 @@ class Menu:
     """A stand-in for `icon_menu.Menu`."""
 
     def __init__(self, dirs, say):
-        self.say, self.chosen = say, []
+        self.say, self.chosen, self.tokens = say, [], []
         self.now = icon.Shown("recording", (icon.Item("JobOS records."),))
 
     def shown(self):
         return self.now
 
-    def choose(self, key):
+    def choose(self, key, token=None):
         self.chosen.append(key)
+        self.tokens.append(token)
 
 
 class ThePasses(unittest.TestCase):
@@ -317,6 +331,14 @@ class ThePasses(unittest.TestCase):
         made.menu.say("The page does not open", "Try it again.")
         self.assertIn(("The page does not open", "Try it again."), self.face.given)
 
+    def test_a_click_comes_to_the_menu_with_what_the_desktop_gave_for_it(self):
+        """A desktop can give it before its menu opens, so the opening does not take it."""
+        made = self.made(Menu)
+        self.face.keys, self.face.tokens = ["open", "page", "pause"], ["a-token"]
+        self.passes(made, 6)
+        self.assertEqual((made.menu.chosen, made.menu.tokens),
+                         (["open", "page", "pause"], [None, "a-token", None]))
+
     def test_a_menu_that_fails_ends_nothing_and_the_picture_stays_as_it_is(self):
         class Fails(Menu):
             fails = ()
@@ -326,7 +348,7 @@ class ThePasses(unittest.TestCase):
                     raise KeyError("a fault in the menu")
                 return super().shown()
 
-            def choose(self, key):
+            def choose(self, key, token=None):
                 super().choose(key)
                 if "choose" in self.fails:
                     raise OSError(24, "too many files")
@@ -502,7 +524,7 @@ class Menu:
         print("a line that a module prints")
         return icon.Shown("recording", ())
 
-    def choose(self, key):
+    def choose(self, key, token=None):
         if key == "a program":
             self.program = icon_menu._Program(["a_module"])
         self.say(key, "was chosen")

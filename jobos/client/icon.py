@@ -18,6 +18,8 @@ of JobOS. The two talk over pipes, in lines of one JSON object each:
                                                  the notifications of JobOS
     from the face    {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the
                                                  menu is seen it is "open", which a `show` answers
+                     {"token": "..."}            on Linux, what the desktop gives with a click that
+                                                 is chosen next (`Face.token`)
                      {"idle": 3.2}               every fifteen seconds, those since the last key or
                                                  movement of the mouse. It is null where nobody
                                                  tells them
@@ -168,6 +170,7 @@ class Face:
         self.notifications: str | None = None       # a key of `NOTIFICATIONS`, once told
         self._writes, self._process, self._errors = writes, process, errors
         self._refused = False
+        self._token: str | None = None
         self._idle: float | None = None
         self._idle_at = 0.0
         # A thread reads, because Windows has no other way to wait for a pipe and for a time.
@@ -206,6 +209,8 @@ class Face:
                 self.notifications = told["notifications"]
             if told.get("said") is False:
                 self._refused = True
+            if isinstance(told.get("token"), str):
+                self._token = told["token"]
             if isinstance(told.get("chosen"), str):
                 return told["chosen"]
 
@@ -213,6 +218,12 @@ class Face:
         """Whether the face has told that a notification was not shown, since this was asked."""
         refused, self._refused = self._refused, False
         return refused
+
+    def token(self) -> str | None:
+        """What the desktop has given with the last click, None where it has given nothing. A window
+        that is opened with it may come to the front. It serves once, so it is forgotten here."""
+        token, self._token = self._token, None
+        return token
 
     def idle(self) -> float | None:
         """The seconds since the last key or movement of the mouse. None where nobody tells them, or
@@ -356,7 +367,8 @@ class Icon:
         if self.face.refused():
             self.watch.take_back()
         if key is not None:
-            self.tried(self.menu.choose, key)
+            # The opening of the menu starts nothing, and a click follows for which this may be.
+            self.tried(self.menu.choose, key, None if self.opens else self.face.token())
 
     def ask(self) -> None:
         """Have macOS ask about the notifications, where it has not yet and JobOS has recorded for
@@ -429,7 +441,7 @@ class Icon:
         return (counted.notice(_front(self.dirs), capture.get("list"))
                 or lets.asks and screens.notice(_front(self.dirs), *lets.screens) or None)
 
-    def tried(self, does: Callable[..., Any], *words: str) -> Any:
+    def tried(self, does: Callable[..., Any], *words: str | None) -> Any:
         """What `does` returns, None where it fails. No fault in the watch or in the menu ends the
         process: another one would be started, whose watch counts from the beginning, so that nobody
         would ever say that nothing is recorded. The log has each fault once."""
