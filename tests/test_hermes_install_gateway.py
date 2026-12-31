@@ -6,6 +6,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import time
 import unittest
 from types import SimpleNamespace
@@ -19,6 +20,10 @@ RUN = ["-p", "default", "gateway", "install", "--start-now", "--start-on-login"]
 
 BEGINS = ("Hermes starts in the background now, by its own command `hermes -p default gateway "
           "install`:")
+ANSWER = ("If it asks whether to open the UAC prompt, press Enter: that is a no, and Hermes needs "
+          "no administrator for this.")
+"""What stands under it on Windows."""
+
 RUNS = "Hermes runs in the background now, and starts by itself after each login."
 FAILED = ("Hermes does not run in the background: its command did not end well, and what it said "
           "last stands above. What you chose stays, and the records come once it runs. This tries "
@@ -56,8 +61,9 @@ class AfterAYes(records.Records):
         count, before = self.runs()
         self.assertEqual((count, before[-1]), (1, ["plugins", "enable", "jobos"]))
         self.assertEqual(self.kept(), (True, "local"))
-        self.assertEqual(printed[-6:], [BEGINS, "", "", records.Question.WRITES,
-                                        records.Question.CHANGES, RUNS])
+        begins = [BEGINS, *([ANSWER] if sys.platform == "win32" else [])]
+        self.assertEqual(printed[-5 - len(begins):], [
+            *begins, "", "", records.Question.WRITES, records.Question.CHANGES, RUNS])
 
     def test_it_is_the_gateway_of_all_agents_that_starts_for_one_with_a_name_too(self):
         printed = self.at_a_terminal("--profile", "acme-agent", answers=["1"])
@@ -160,9 +166,7 @@ class OnWindows(records.Direct):
                         contextlib.redirect_stdout(printed):
                     self.made.start(["hermes"], self.home, system)
                 self.assertEqual(printed.getvalue().splitlines(), [
-                    BEGINS, *(["If it asks whether to open the UAC prompt, press Enter: that is a "
-                               "no, and Hermes needs no administrator for this."] if there else []),
-                    "", ""])
+                    BEGINS, *([ANSWER] if there else []), "", ""])
 
 
 if __name__ == "__main__":
