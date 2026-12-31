@@ -11,6 +11,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 """
 
 import json
+import re
 import subprocess
 import tempfile
 import types
@@ -40,6 +41,11 @@ SCRIPT = "<script>document.title = 'it ran'</script>"
 ADDRESS = "https://example.com/list"
 
 LONG = " ".join(f"Sentence {number:04} of a long record." for number in range(1000))[:30_000]
+
+HEADED = "\n".join([
+    "# What it was about", "The returns.", "", "## **Decided**", "- Booked at once.", "### Open",
+    "", "## At [16:07](jobos:2026-03-13T16:07) the shelves", "#5 is a shelf, #returns a channel.",
+    "## In C#", "", "```", "# not a heading", "```", "## ", "The end."])
 
 TEXTS = {
     "markup": "\n".join([
@@ -230,6 +236,8 @@ class Records(Kept):
     seen.unbroken = await next().then(read);
     await call("writes", "markup", "Three lines", Array(3).fill("word ".repeat(80)).join("\\n"));
     seen.several = await next().then(read);
+    await call("writes", "markup", "With headings", /*HEADED*/);
+    seen.headed = await next().then(read);
     await call("writes", "markup", "Nearly whole", "word ".repeat(180));
     seen.nearly = await next().then(read);
     await call("writes", "markup", "Weekly planning", /*LONG*/);
@@ -282,7 +290,7 @@ class Records(Kept):
     def given(cls):
         given = super().given()
         given["MOMENTS"].update({str(moment): moment for moment in (cls.WROTE, cls.NOW)})
-        return {**given, "LONG": LONG, "NOW": cls.NOW}
+        return {**given, "LONG": LONG, "NOW": cls.NOW, "HEADED": HEADED}
 
     def test_the_record_stands_between_the_title_and_the_words_of_its_meeting(self):
         self.assertEqual((self.seen["unchosen"]["shown"], self.seen["unchosen"]["text"]),
@@ -350,6 +358,17 @@ class Records(Kept):
                          + " \N{HORIZONTAL ELLIPSIS}", "all lines before count")
         nearly = self.seen["nearly"]
         self.assertEqual((nearly["text"], nearly["more"]), (("word " * 180).strip(), None))
+
+    def test_a_heading_is_a_line_in_bold_and_shows_none_of_its_signs(self):
+        """No agent is told to write a record without them, and `blocks` would show the signs."""
+        seen = self.seen["headed"]
+        self.assertEqual(re.findall("<strong>(.*?)</strong>", seen["html"]),
+                         ["What it was about", "Decided", "Open", "In C#"])
+        self.assertIn("At 16:07 the shelves\n#5 is a shelf, #returns a channel.\nIn C#",
+                      seen["text"])
+        self.assertEqual([words for words, _ in seen["links"]], ["16:07"], "a form in it stays one")
+        self.assertIn("# not a heading", seen["text"], "in a block of code nothing is a heading")
+        self.assertNotIn("*", seen["text"], "nor is a line without a word")
 
     def test_whoever_shows_less_again_has_the_beginning_in_sight(self):
         top, height = self.seen["top"]

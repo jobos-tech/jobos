@@ -67,7 +67,7 @@ export function room(page, holder, linked, headed = false) {
       head.append(quoted("titled", record.title));
     }
     empty(text);
-    text.append(...blocks(record ? record.text : "", linked));
+    text.append(...blocks(record ? headings(record.text) : "", linked));
     const long = behind(text, ...WHOLE) !== null;
     if (long && !all) {
       cut(behind(text, ...FIRST));
@@ -168,6 +168,19 @@ function unwritten(agent, meeting) {
     "when you ask it to.";
   return agent.has === "hermes" && HAS[stands] ? [says + HAS[stands], make("code", "", does)]
     : [says];
+}
+
+/* The text of a record with each heading as a line in bold. No agent is told to write none, and
+   `blocks` would show its signs. In a block of code nothing is a heading. */
+function headings(text) {
+  let code = false;
+  return text.split("\n").map(function (line) {
+    code = code !== line.trimStart().startsWith("\x60\x60\x60");
+    const sign = code ? null : /^ {0,3}#{1,6} +(?=\S)/.exec(line);
+    const words = sign ? line.slice(sign[0].length).trimEnd().replaceAll("**", "") : line;
+    /* What can have a form of its own in it keeps that, and the line is plain. */
+    return sign && !/[*[\x60]/.test(words) ? "**" + words + "**" : words;
+  }).join("\n");
 }
 
 /* Where these blocks have had so many lines or so many characters: from there to their end. Null
