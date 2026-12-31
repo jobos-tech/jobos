@@ -5,9 +5,11 @@ that agent, follow the steps in their order. Whoever asked you is called the per
 records the screen and the sound of their computer, so some of the steps are theirs and not yours.
 If you are the person, the [guide](README.md) is for you, and it has every command of this file.
 
-Run the commands on the computer that is to be recorded, under the account of the person at its
-screen. Where one fails, show the person its whole answer. Do not work around it with a command, a
-setting or a program that this file does not name.
+Did a web tool give you this text? Then fetch the file again with curl or wget, and follow what that
+gives you. A web tool can hand out a copy that is days old, or a part of it, and says neither. Run
+the commands on the computer that is to be recorded, under the account of the person at its screen.
+Where one fails, show the person its whole answer. Do not work around it with a command, a setting
+or a program that this file does not name.
 
 ## What stays the person's
 
@@ -68,17 +70,15 @@ Then ask, and wait for the answers:
 This file has a part "What stays the person's" and seven numbered sections. If one of them is
 missing in what you have read, your reader has cut the file: fetch it whole, with curl or wget.
 
-- Linux:
-  `wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
+- Linux: `wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
 - macOS, and a Linux without `wget`:
   `curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
 - Windows, in PowerShell:
   `irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex`
 
-This records nothing. A comment at the top of each script says what it does, and that it installs
-uv first where the computer lacks it. Your program may ask the person before it runs such a line,
-and may call it dangerous, because it runs a script from the web. Tell them before you run it what
-the script does and that this question can come. The answer is theirs.
+This records nothing. A comment at the top of each script says what it does, and that it installs uv
+first where the computer lacks it. Tell the person so before you run it, and that your program may
+ask them and call the line dangerous, because it runs a script from the web. The answer is theirs.
 
 The script ends with the command that sets the computer up: do not run it yet. If it names `jobos`
 by its full path, your shell does not find the name. Use that path in the commands below.
@@ -109,14 +109,14 @@ jobos setup --job Acme --yes --no-wait
 ```
 
 It asks nothing itself: `--yes` starts JobOS now and at every login, and installs [the extension of
-GNOME](leave-out.md#gnome-with-wayland). But on Wayland and on macOS the system asks the person.
-Tell them so before you run it, and leave the answer to them. GNOME's dialog says that an app wants
-to share the screen, without naming JobOS. A single screen is chosen already, and Share is all it
-takes. Of several the person chooses those to record. macOS asks [for the microphone and for the
-screen](../helpers/macos/README.md#permissions). The command waits some minutes for the answer, so
-let it run for ten. After a no, or no answer, run `jobos client allow` once the person wants the
-system to ask again. On macOS it does not wait when it has no terminal, and says what the person has
-to answer. Once JobOS records, macOS also asks at the top right whether it may give notifications.
+GNOME](leave-out.md#gnome-with-wayland). But on Wayland and macOS the system asks the person. Tell
+them so before you run it, and leave the answer to them. GNOME's dialog says that an app wants to
+share the screen, without naming JobOS. Tell them to press Share and nothing else: a single screen
+is chosen already, and a click on it undoes that. Of several they choose those to record. macOS asks
+[for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
+for the answer: let it run for ten minutes. After a no, or no answer, run `jobos client allow` once
+the person wants to be asked again. On macOS it does not wait without a terminal, and says what to
+answer. Once JobOS records, macOS also asks at the top right to allow notifications.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. On Windows it opens a window, which stays until it asks for Enter. If it names a

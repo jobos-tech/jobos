@@ -14,7 +14,7 @@ from unittest import mock
 
 from jobos import cli
 from jobos.client import leave_out
-from tests.documents import ROOT, fenced, flat, guide, headings, read
+from tests.documents import ROOT, every, fenced, flat, guide, headings, read
 
 FILE = ROOT / "docs" / "agent-install.md"
 INSTALL = read("docs/install.md")
@@ -155,6 +155,22 @@ class AgentInstall(unittest.TestCase):
         self.assertEqual([heading.split(".")[0] for heading in found[1:]],
                          [str(number) for number in range(1, 8)])
 
+    def test_an_agent_that_was_given_an_old_copy_fetches_the_file_itself(self):
+        """A web tool can give an agent the file as it was before its last change, without a word,
+        and what JobOS records can have changed with it. The person would then say yes to less than
+        is recorded. So the file says that above its first heading, before anything is asked."""
+        said = " ".join(self.text.split("\n## ")[0].split())
+        self.assertIn("Did a web tool give you this text? Then fetch the file again with curl or "
+                      "wget, and follow what that gives you.", said)
+        self.assertIn("a copy that is days old", said)
+
+    def test_the_person_is_told_to_press_share_and_nothing_else(self):
+        """GNOME has a single screen chosen already. An agent that has the person select it first
+        has them take the choice away: Share is gray then until the next click."""
+        said = " ".join(section(self.text, "## 5. Set the computer up").split())
+        self.assertIn("Tell them to press Share and nothing else: a single screen is chosen "
+                      "already, and a click on it undoes that.", said)
+
     def test_it_names_no_command_that_prints_what_was_recorded(self):
         for command in self.commands:
             with self.subTest(command=command):
@@ -173,6 +189,17 @@ class InTheGuide(unittest.TestCase):
         address = beside + FILE.relative_to(ROOT).as_posix()
         self.assertEqual(len([line for line in lines if address in line.split()]), 1)
         self.assertGreater(installing.index(address), max(map(installing.index, scripts)))
+
+    def test_the_sentence_has_the_agent_fetch_the_file_with_curl_wherever_it_stands(self):
+        """And not read it with a web tool, which can give out an old copy."""
+        found = [(name, line) for name in every() for line in fenced(read(name))[0]
+                 if "docs/agent-install.md" in line]
+        self.assertEqual([name for name, _ in found], ["README.md", "docs/install.md"])
+        for name, line in found:
+            with self.subTest(name):
+                self.assertRegex(line, r"^Install JobOS on this computer\. "
+                                       r"Fetch https://\S+/docs/agent-install\.md with curl "
+                                       r"and follow it\. Ask me before you install anything\.$")
 
     def test_one_command_removes_jobos_and_jobos_takes_it(self):
         self.assertEqual(fenced(section(INSTALL, "## Removing JobOS"))[0], ["jobos uninstall"])

@@ -31,13 +31,12 @@ irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 Or say this to a coding agent that runs commands on that computer:
 
 ```
-Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it. Ask me before you install anything.
+Install JobOS on this computer. Fetch https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md with curl and follow it. Ask me before you install anything.
 ```
 
 A script installs JobOS for your account with [uv](https://docs.astral.sh/uv/), and uv first where
-it is missing. It starts nothing, so nothing is recorded yet. The file for a coding agent tells it
-to ask you before anything is recorded. So far a Hermes agent has followed it, on virtual machines
-with Debian alone.
+it is missing. It starts nothing, so nothing is recorded yet. The agent's file has it ask you before
+anything is recorded. So far a Hermes agent has followed it, on virtual machines with Debian alone.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what your
 computer lacks, and [Installing JobOS](docs/install.md) has the lines for it. Without Homebrew or
