@@ -18,7 +18,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 import jobos
-from jobos import about, files, newer, paths
+from jobos import about, files, newer, paths, zone
 from jobos.server import (asking, battery, calendar_read, deletion, downloads, engines, live,
                           meetings, memory, page, passes, play, preparing, present, reads,
                           retention, sorting, text_pass, transcribe, unattended, usage, waking)
@@ -518,7 +518,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         ready.set()
     try:
         while not stop.wait(0.5):
-            pass
+            zone.read_anew()        # for every thread, and for the times in the log
     finally:
         # The passes use the records, so they have ended before the records are closed. Those
         # of packages may not end, and the server then ends without them.

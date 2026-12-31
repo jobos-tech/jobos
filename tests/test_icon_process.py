@@ -22,6 +22,7 @@ from jobos import about, autostart, files, logfile, paths
 from jobos.client import icon, pairing, watch
 from jobos.client import recorder as recorder_package
 from jobos.client.recorder import linux, macos, windows
+from tests import zone_case
 from tests.test_icon_watch import Clock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -373,6 +374,19 @@ class ThePasses(unittest.TestCase):
         self.assertRegex(pairing.whose_pause(self.dirs), r"\Auntil \d+ since \d+\Z")
         made.menu.say("The page does not open", "Try it again.")
         self.assertIn(("The page does not open", "Try it again."), self.face.given)
+
+    def test_a_pass_names_the_times_of_the_zone_that_the_computer_has_by_then(self):
+        class Names(Menu):
+            def shown(self):
+                return icon.Shown("paused", (icon.Item(zone_case.shown()),))
+
+        with zone_case.journey() as travels:
+            made = self.made(Names)
+            made.step()
+            travels()
+            made.step()
+        self.assertEqual([shown.menu[0].text for shown in self.face.given],
+                         [zone_case.BEFORE, zone_case.AFTER])
 
     def test_macos_asks_once_jobos_has_recorded_for_a_while_and_only_then(self):
         """Until then the person can still be answering what macOS asks about the recording. The

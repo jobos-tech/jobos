@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 import jobos
-from jobos import files, paths, programs, ring
+from jobos import files, paths, programs, ring, zone
 from jobos.client import front_log, leave_out, pairing
 from jobos.client.api import (FRONT_BYTES, FRONT_STRETCHES, Api, Elsewhere, Refused, Stranger,
                               Unreachable, encoded, system_name)
@@ -837,6 +837,7 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     loop = _Loop(dirs, interval, report_every)
     try:
         while not stop.is_set():
+            zone.read_anew()
             try:
                 wait = loop.step()
                 loop.failures = 0

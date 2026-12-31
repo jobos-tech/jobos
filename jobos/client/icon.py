@@ -56,7 +56,7 @@ import traceback
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, NamedTuple
 
-from jobos import about, autostart, files, logfile, paths
+from jobos import about, autostart, files, logfile, paths, zone
 from jobos.client import pairing, watch
 
 PASS_SECONDS = 2.0
@@ -335,6 +335,7 @@ class Icon:
     def step(self) -> None:
         """Show what has changed, say what there is to say, and wait a moment for a click. Raises
         `Gone` once the face has ended."""
+        zone.read_anew()        # for the times that the menu and the watch name
         self.note()
         now = self.tried(self.menu.shown)
         if now is not None and (self.opens or now != self.shown):

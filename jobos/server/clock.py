@@ -35,6 +35,7 @@ from itertools import pairwise
 from typing import Callable
 
 from jobos.server import engines
+from jobos.zone import read_anew
 
 FURTHEST = 15 * 3600
 """No clock is further from UTC than this, and none is changed twice within twice that time. So the
@@ -86,8 +87,11 @@ def of(store, job: str) -> Clock:
 
 def by_zone(job: str, name: str | None) -> Clock:
     """The clock of a job whose time zone is `name`, None for a job without one. This is for who has
-    that name and not the records."""
+    that name and not the records. This computer's own clock goes by the zone that it has now, also
+    in a server that was started in another one."""
     rules = _rules(name) if name else None
+    if rules is None:
+        read_anew()
     return Clock(job, name, rules is not None, rules or _own)
 
 

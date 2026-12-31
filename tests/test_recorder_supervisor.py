@@ -22,6 +22,7 @@ from jobos.client.recorder import AlreadyRunning, helper_environment, shared
 from jobos.client.recorder import supervisor as S
 from jobos.hermes_plugin import tools
 from jobos.server import timeline
+from tests.zone_case import AFTER, journey, shown
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 TOOLS = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
@@ -1703,6 +1704,16 @@ class CaptureSeam(Case):
                 signal.signal(number, handler)
         with open(self.cfg["status_path"], encoding="utf-8") as source:
             return json.load(source)
+
+    def test_each_pass_goes_by_the_time_zone_that_the_computer_has_by_then(self):
+        self.launcher()
+        made = self.capturing_ring()
+        with journey() as travels:
+            seen, answers = [], made.capture.signal
+            made.capture.signal = lambda desktop: (seen.append(shown()), answers(desktop))[1]
+            travels()
+            self.run_one_pass(made)
+        self.assertEqual(seen, [AFTER])
 
     def test_each_pass_asks_the_capture_and_the_end_closes_it(self):
         children = self.launcher()

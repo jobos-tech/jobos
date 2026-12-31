@@ -53,7 +53,7 @@ import weakref
 from pathlib import Path
 from typing import Callable
 
-from jobos import about, files, own_files, paths, programs, ring
+from jobos import about, files, own_files, paths, programs, ring, zone
 from jobos.client import leave_out, pairing
 from jobos.client.recorder import (AlreadyRunning, front, helper_environment, modules, needs,
                                    screens, shared)
@@ -2468,6 +2468,7 @@ class Ring:
                         f"segment={self.cfg['segment_seconds']}s limit={self.cfg['max_bytes']}")
         try:
             while not self.stop_flag:
+                zone.read_anew()
                 self.lookout.begin(False)
                 self.follow()
                 self.note()

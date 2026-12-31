@@ -48,7 +48,7 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
-from jobos import about, autostart, hermes, hermes_plugin, paths, prepared
+from jobos import about, autostart, hermes, hermes_plugin, paths, prepared, zone
 from jobos.hermes_plugin import schemas, section, tools
 from jobos.server import run
 from jobos.server.store import Store, StoreError
@@ -230,6 +230,7 @@ def _reply(job: str, line: bytes) -> dict | list | None:
     """
     if not line.strip():
         return None
+    zone.read_anew()        # an agent can keep this program for days
     try:
         said = json.loads(line)
     except (ValueError, RecursionError):    # also not UTF-8, or nested too deeply to be read
