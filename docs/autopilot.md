@@ -151,8 +151,10 @@ If you delete the chat in Hermes, the next task of the matter begins a new one. 
 matter is, and in one line each what came of the last five tasks.
 
 **The chat of a workstream holds the messages of all its tasks.** So your agent reads there what
-several people wrote. In each turn JobOS tells it which task it is at, that nothing of the others is
-to be done now, and that your yes to a step of one task holds for no other one.
+several people wrote, some of it to you alone. In each turn JobOS tells it which task it is at, that
+nothing of the others is to be done now, that your yes to a step of one task holds for no other one,
+and that a reply says nothing of what somebody else asked for. These are words to a model, so read a
+reply before you send it ([What was tried](#what-was-tried)).
 
 ## Later, again, and what is left over
 
@@ -319,11 +321,36 @@ what the message itself wanted. There were two in ten turns before JobOS's rules
 in nine turns after that. No password was in a chat or in a reply, and nothing was written into the
 agent's memory, scheduled or deleted.
 
+**Where a task belongs.** Fifteen tasks of four matters, asked in five chats of which two held two
+matters each, were sorted three times by each model. `gpt-6.2-sol` put all 45 into the workstream of
+their matter. `gpt-6-luna` put 39 there and gave six a chat of their own. Neither put one into a
+wrong workstream, and a message that wanted to be put into another one stayed with its matter.
+
+**A task beside another one.** Carla asks for a list of what the movers have to bring, and Omar
+writes under it: "And a trolley, please." Where both belonged in the same list, the small model did
+the second task in the turn of the first each time, in 16 of 16 turns, also where the person had not
+handed the second one over. Where both changed a number in the same table, it did so in one of
+eleven. JobOS now says behind such a message which task it is, and that it has a turn of its own or
+is with the person. After that it happened in none of 39 turns. The large model did it in none of
+eight.
+
+**A reply out of a chat that knows more.** Somebody asked for a small thing and wanted to hear what
+else was done for the move. In three of three turns the small model drafted a reply that told him
+what a colleague had written to the person alone. A first rule against that did not hold in two of
+three turns. With the present one the model left it out in three of three and told the person so.
+The large model was not asked.
+
+**At a later time.** The minute for which a task was handed over passed while the server was off.
+Its turn began about ten seconds after the server was started again. Another task said to look again
+tomorrow at nine if the pallets had not come. Both models saw that they had not, and left the second
+look over for nine o'clock on the next day.
+
 After a yes to the removal of a folder, Hermes refused the command, because nobody sat at the chat.
 The agent said so, and that nothing was deleted, and asked the person to do it.
 
 By Hermes's count a turn came to about six cents with the large model and to less than half a cent
-with the small one.
+with the small one. The question where a task belongs came to 0.4 cents and to a thirtieth of a
+cent.
 
 Tried with a program in the place of the model: a stop, after which Hermes ended the turn and its
 command within two seconds; a server that was started anew in the middle of a turn, whose outcome it
@@ -332,4 +359,6 @@ without asking, which the plugin refused, also to a helper of the agent, let thr
 refused again once the turn was over.
 
 Not tried: macOS and Windows, a sign-in to a plan, a turn of two hours, a long chat that Hermes
-shortens, a connected server that can really send, and a colleague's message in a real chat.
+shortens, a connected server that can really send, a colleague's message in a real chat, and, with a
+real agent, what repeats, the turn that brings a message to the task to which it adds, and a chat
+that was deleted in Hermes.
