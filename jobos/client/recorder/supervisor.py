@@ -1372,6 +1372,13 @@ class Writer:
             return False
         return True
 
+    def has_ended(self) -> bool:
+        """Whether its programs have ended by themselves and no pass has seen to it so far. A writer
+        that was started less than `PASS_SECONDS` ago is left out. Where its programs cannot run,
+        the passes would otherwise come one after the other and start them each time."""
+        return (self.proc is not None and not self.alive()
+                and not 0 <= now() - self.started_at < PASS_SECONDS)
+
     def stopped(self) -> bool:
         """Whether the person has paused recording by now, or this pass has seen a lock of the
         screen while it waited (`Lookout`). Without a capture module a pause ends no writer
@@ -2373,7 +2380,8 @@ class Ring:
         and the commands tell them at once what is recorded. It also does where the capture module
         asks for it (`changed`), as when the screen has been locked. While the recorder waits for
         its ring no pass would take note of what the module has seen (`run`), so it is not asked
-        then.
+        then. And it does where a writer has ended by itself (`Writer.has_ended`), as when the sound
+        server has let go of a stream: nothing of that track is recorded until the next pass.
 
         What is recorded is written to the disk here, every `WRITE_OUT_SECONDS`, however often a
         pass comes."""
@@ -2384,6 +2392,7 @@ class Ring:
                    and named < max((name for _encoder, name in writer.encoders), default="")]
         for waited in range(int(seconds * 4)):
             if (self.stop_flag or self.lookout.locked
+                    or self.signal_text and any(writer.has_ended() for writer in self.writers)
                     or waited and (film.goes_over() or any(writer.begun() for writer in awaited))
                     or changed() or self.look()):
                 return

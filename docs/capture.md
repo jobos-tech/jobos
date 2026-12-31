@@ -109,6 +109,10 @@ as well where the module asks for that with `renew`, and that of the sound for a
 `close`, and asks for `report` and `write_status` once more, for the status that says that it has
 stopped.
 
+The recorder looks four times a second whether a writer has ended by itself, and its next pass comes
+at once then. One that ends within five seconds of its start waits for the next pass as it would
+have come: programs that cannot run are not to be started without a pause.
+
 A pass waits for every other answer, so none of the other methods may take long. An exception from
 any of them ends the recorder.
 

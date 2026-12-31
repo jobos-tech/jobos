@@ -1066,6 +1066,12 @@ Windows has another default output for calls than for everything else, it reads 
 up. Of the microphones it reads the one for calls alone: two in one room would both hear the person,
 each at a moment of its own.
 
+A sound server can also let go of the streams of a program. ffmpeg takes that for the end of its
+input and ends as after a whole file. PipeWire 1.0.5 did it three times in seven hours on Ubuntu
+24.04. The recorder looks four times a second whether a writer has ended by itself, and starts it
+again in a pass that comes at once (`Writer.has_ended`). What is missing then is the time that a new
+ffmpeg takes to connect. With the passes alone it would be up to five seconds more.
+
 The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
 WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version
 0.5 on while any program records from the source that it marks with `bluez5.loopback`, and the

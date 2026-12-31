@@ -699,6 +699,57 @@ class WhatTheRecorderDoes(recorders.Case):
         without.signal_text = ":7"
         self.assertEqual(rests(without, pauses_at=5), 5, "also where no module records")
 
+    def rests_while(self, program=None):
+        """How many quarters of a second the recorder waits. This program ends in the third."""
+        waits = []
+
+        def sleep(seconds):
+            self.t += seconds
+            waits.append(seconds)
+            if program and len(waits) == 3:
+                program.poll.return_value = 0
+
+        with mock.patch.object(S, "time", SimpleNamespace(**{**vars(time), "sleep": sleep})):
+            self.made.rest(S.PASS_SECONDS)
+        return len(waits)
+
+    def test_a_pass_comes_as_soon_as_a_writer_has_ended(self):
+        """A sound server can let go of a stream after hours, and ffmpeg ends then as at the end of
+        a file. A writer that was started just now waits for its next pass. Where its programs
+        cannot run, they would be started four times a second."""
+        video, audio = self.made.writers
+        self.one_pass()
+        for writer, program in ((audio, "proc"), (audio, "feeder"), (video, "proc"),
+                                (video, "feeder")):
+            with self.subTest(writer=writer.name, program=program):
+                self.assertEqual(self.rests_while(), 20)
+                before = writer.restarts
+                self.assertEqual(self.rests_while(getattr(writer, program)), 3)
+                self.one_pass()
+                self.assertEqual(writer.restarts, before + 1)
+                self.assertEqual(self.rests_while(getattr(writer, program)), 20)
+                self.one_pass()
+
+    def test_it_comes_once_for_a_writer_that_is_not_started_again(self):
+        audio = self.made.writers[1]
+        self.one_pass()
+        self.rests_while()
+        audio.proc.poll.return_value = 0    # after its turn, and before the recorder waits
+        audio.next_start_at = self.t + 60
+        self.assertEqual(self.rests_while(), 0)
+        self.one_pass()
+        self.assertEqual((audio.proc, self.rests_while()), (None, 20))
+
+    def test_a_writer_that_ends_while_nothing_is_to_be_recorded_brings_no_pass(self):
+        """A pass without a signal starts nothing and leaves it as it is, so there is no hurry."""
+        audio = self.made.writers[1]
+        self.one_pass()
+        self.rests_while()
+        audio.proc.poll.return_value = 0
+        self.one_pass(sig="")
+        self.assertIsNotNone(audio.proc)
+        self.assertEqual(self.rests_while(), 20)
+
     def test_a_module_is_asked_for_a_change_only_while_the_passes_ask_it(self):
         """While the recorder waits for its ring they do not, and nothing would take note of the
         change. One pass would follow the other without a rest, until the ring is there."""
