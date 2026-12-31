@@ -613,7 +613,9 @@ derives from the base class alone does without them:
 - **The end of the session.** The recorder is not told that the person signs out or that the
   computer shuts down, and its last files stay without their end.
 - **Giving way.** The recorder and its programs run at the normal priority, as they do on Linux
-  and macOS. The module for Windows lowers it, so that the person's own programs come first.
+  and macOS. The module for Windows lowers it, so that the person's own programs come first. The
+  feeder and the ffmpeg of the sound are started at the normal priority there with every module,
+  because a sound device keeps only the last second for a program that has no turn.
 
 Windows also has no signal by which the recorder could ask an ffmpeg to end. It ends the feeder,
 and ffmpeg completes the file because its input is over. An ffmpeg that reads the source itself

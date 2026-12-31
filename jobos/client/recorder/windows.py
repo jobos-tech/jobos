@@ -434,7 +434,7 @@ class Capture(shared.Capture):
         threading.Thread(target=hidden_window, args=(self.session_message,),
                          daemon=True).start()
         # Recording gives way to the person's own work. The programs started from here inherit
-        # the priority.
+        # the priority, but for those of the sound (`supervisor.child`).
         function("kernel32", "SetPriorityClass", c_int, c_void_p, c_uint32)(
             function("kernel32", "GetCurrentProcess", c_void_p)(), BELOW_NORMAL)
 

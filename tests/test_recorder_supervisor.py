@@ -1583,6 +1583,20 @@ class CaptureSeam(Case):
                          (1, float(T0), float(T0)))
         self.assertTrue(video.alive())
 
+    def test_on_windows_the_programs_of_the_sound_run_at_normal_priority(self):
+        """The recorder runs below it there, and what it starts does so too unless it asks for
+        another one. The programs of the picture ask for none."""
+        children = self.launcher()
+        made = self.capturing_ring()
+        with mock.patch.object(S, "now", return_value=float(T0)), \
+                mock.patch.object(S, "WINDOWS", True), \
+                mock.patch.object(S, "CHILD", {"creationflags": 0x08000000}):
+            for writer in made.writers:
+                writer.start()
+        self.assertEqual([(child.args[0], child.kwargs["creationflags"]) for child in children],
+                         [("feeder", 0x08000000), ("ffmpeg", 0x08000000),
+                          ("feeder", 0x08000020), ("ffmpeg", 0x08000020)])
+
     def test_an_encoder_that_cannot_be_started_leaves_no_open_pipe(self):
         children = self.launcher()
         made = self.capturing_ring()

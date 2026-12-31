@@ -105,6 +105,24 @@ No other system has that request. On Windows a child is only kept from opening a
 own, and ending the children with the supervisor is left to the capture module; on macOS it is
 left to launchd, which ends what remains of a job's process group."""
 
+NORMAL_PRIORITY = 0x00000020
+"""`NORMAL_PRIORITY_CLASS` of Windows. `subprocess` has the name on Windows alone."""
+
+
+def child(writer: str) -> dict:
+    """How the programs of this writer, "video" or "audio", are started: as `CHILD` says, and on
+    Windows those of the sound at normal priority.
+
+    The recorder gives way to the person's own programs there (`windows.Capture`), and what it
+    starts does so too unless it asks for another priority. The picture can wait: whatever the
+    screen shows once a feeder has its turn is the next one. A sound device keeps one second until
+    somebody reads it, so while other programs take the whole processor the sound would be lost.
+    ffmpeg needs its turn as well, because the feeder waits while the pipe between them is full."""
+    if WINDOWS and writer == "audio":
+        return dict(CHILD, creationflags=CHILD.get("creationflags", 0) | NORMAL_PRIORITY)
+    return CHILD
+
+
 FLUSHED = ("-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000")
 """How a segment is written so that it grows as the stream arrives: every packet is flushed
 and a Matroska cluster holds one second at most. A low-bitrate stream otherwise sits in the
@@ -1138,11 +1156,12 @@ class Writer:
                     ring.period_end(int(now()) + NAMED_WITHIN_SECONDS) + GOES_ON_SECONDS)
             self.feeder = subprocess.Popen(
                 feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
-                env=env, **CHILD)
+                env=env, **child(self.name))
         try:
             self.proc = subprocess.Popen(
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(), **CHILD)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(),
+                **child(self.name))
             self.encoders.append((self.proc, os.path.basename(target)))
             self.unnamed = (self.proc, there) if names else None
         finally:
