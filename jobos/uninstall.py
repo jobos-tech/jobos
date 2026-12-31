@@ -421,7 +421,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
             _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted),
             notes, lasting)),
         data=() if held else data,
-        foreign=_foreign(settings, roles, agents, tool),
+        foreign=_foreign(dirs, settings, roles, agents, tool),
         others=(*_beside_the_three(dirs), *_others(found),
                 *_beside_the_plugin(agent for agent, _ in go)),
         system=tuple(_system_keeps(dirs, settings, roles)),
@@ -484,7 +484,7 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
         sharing=_sharing(dirs, pids, listed), tool=tool, shared=shared,
         removed=(*_about_roles(own), *_about_entered(entered.goes),
                  *_about_stale_links(_roles())), kept=(), data=(),
-        foreign=_foreign(settings, own, agents, tool), others=(), system=(),
+        foreign=_foreign(dirs, settings, own, agents, tool), others=(), system=(),
         notes=(*notes, *entered.kept, *entered.left,
                *_about_entries(dirs, roles, False, _go_on(typed))), entered=entered, typed=typed)
 
@@ -2573,11 +2573,11 @@ def _tool_stays(tool: Tool) -> str:
     return f"{tool.stays} It is left as it is.{then}"
 
 
-def _foreign(settings: dict | None, roles: Iterable[Role], agents: Iterable[dict],
-             tool: Tool) -> tuple[str, ...]:
+def _foreign(dirs: paths.Dirs, settings: dict | None, roles: Iterable[Role],
+             agents: Iterable[dict], tool: Tool) -> tuple[str, ...]:
     """What is on this computer and is not JobOS's to remove, though JobOS works with it."""
     said = [name for name in ("uv", "ffmpeg") if (found := program(name))
-            and Path(found[0]).parent != programs.fetched(autostart._system())]
+            and Path(found[0]).parent != dirs.state / programs.FETCHED]
     if program("hermes") or list(agents):
         said.append("Hermes")
     if program("chrome-use"):

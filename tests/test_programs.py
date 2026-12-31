@@ -28,6 +28,7 @@ class Computer(unittest.TestCase):
             made.mkdir(parents=True)
         self.enterContext(mock.patch.dict(os.environ, {
             "PATH": str(self.bin), "LOCALAPPDATA": str(self.root / "Local")}))
+        os.environ.pop("JOBOS_HOME", None)      # a second copy of JobOS has its own ffmpeg there
 
     def program(self, directory, name):
         path = directory / name

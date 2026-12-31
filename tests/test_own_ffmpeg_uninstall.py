@@ -28,7 +28,7 @@ class Fetched(Computer):
         plan, _, summary = out.partition("Removed:")
         self.assertIn(f"  the ffmpeg that JobOS has fetched, {size} in {self.place}\n", plan)
         self.assertIn("logs and working files, 700 bytes in", plan, "it does not count among them")
-        self.assertIn(", the ffmpeg that JobOS has fetched", self.asked[0])
+        self.assertIn("the ffmpeg that JobOS has fetched", self.asked[0])
         self.assertIn(f"  The ffmpeg that JobOS has fetched is removed from {self.place}, {size} "
                       "in 3 files.\n", summary)
         self.assertFalse(self.place.exists())

@@ -201,6 +201,7 @@ class OnWindows(unittest.TestCase):
         self.assertEqual(done.stdout.decode("utf-8").splitlines(), lines)
 
     def test_an_error_that_names_such_a_character_goes_into_a_file_as_utf_8(self):
+        self.assertEqual(self.jobos("server", "job", "add", "acme").returncode, 0)
         complained = self.tmp / "complained.txt"
         with open(complained, "wb") as err:
             done = self.jobos("server", "brief", f"caf{ACCENT}{FACE}", err=err)
