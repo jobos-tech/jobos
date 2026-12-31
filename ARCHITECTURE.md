@@ -5276,8 +5276,9 @@ again, and names `jobos words install` for the recognizers. uv does not install 
 damaged environment, as one is that it could remove in part only. A script therefore asks the
 installed `jobos` for its version before it installs over it, and adds `--force` where there is no
 answer. It does not where there is one: with `--force` uv removes the environment before it builds
-the source, and a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
-uv's directory for tools and not from a `jobos` on the `PATH`, which can be another program's.
+the source, and a source that does not build then leaves nothing installed. Whether JobOS is
+installed is read from uv's directory for tools and not from a `jobos` on the `PATH`, which can be
+another program's.
 
 A package that somebody has added, as a pass or an engine of their own, is for the installed JobOS
 to name. The script hands it the receipt of the JobOS before in the variable `JOBOS_RECEIPT`, and
