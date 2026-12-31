@@ -30,7 +30,8 @@ from jobos.server import run as server_run
 from jobos.server.store import Store
 from jobos.setup import Terminal
 from tests.care_uninstall_support import (
-    POWERSHELLS, T0, TOKEN, Computer, in_powershell, listing, words_in_windows_powershell)
+    POWERSHELLS, T0, TOKEN, Computer, in_powershell, listing, words_in_cmd,
+    words_in_windows_powershell)
 
 UNITS = {"client": "jobos-client.service", "server": "jobos-server.service"}
 
@@ -1582,7 +1583,7 @@ class ByHand(Steps):
         self.assertEqual(uninstall._jobos("client", "leave"), "jobos client leave")
         home = self.tmp / "a home"
         for system, quoted in (("linux", f"'{home}'"), ("darwin", f"'{home}'"),
-                               ("win32", f"'{home}'")):
+                               ("win32", f'"{home}"')):
             with self.copy(home), mock.patch.object(autostart, "_system", lambda: system):
                 self.assertEqual(uninstall._jobos("uninstall"), f"jobos --home {quoted} uninstall")
 
@@ -1596,8 +1597,9 @@ class ByHand(Steps):
             os.symlink(self.tmp, way)
         with contextlib.chdir(way), self.copy("a home"):
             line, dirs = uninstall._jobos("uninstall"), paths.dirs()
-            self.assertEqual(line, f"jobos --home '{Path.cwd() / 'a home'}' uninstall")
-        named = Path(shlex.split(line)[2] if os.name == "posix" else line.split("'")[1])
+            quoted = "'{}'" if os.name == "posix" else '"{}"'
+            self.assertEqual(line, f"jobos --home {quoted.format(Path.cwd() / 'a home')} uninstall")
+        named = Path(shlex.split(line)[2] if os.name == "posix" else line.split('"')[1])
         self.assertTrue(named.is_absolute())
         self.assertTrue(os.path.samefile(named, home))
         with self.copy(named):
@@ -1608,15 +1610,15 @@ class ByHand(Steps):
         """Also in Windows PowerShell 5.1, which every Windows has. Python writes the path of a
         whole share with a backslash at its end, in whichever way a person has named it."""
         for named, line in (
-                ("C:\\a home\\", "jobos --home 'C:\\a home' uninstall"),
+                ("C:\\a home\\", "jobos --home \"C:\\a home\" uninstall"),
                 ("D:\\", "jobos --home D:\\ uninstall"),
                 ("\\\\?\\D:\\", "jobos --home '\\\\?\\D:\\' uninstall"),
                 ("\\\\nas\\films$", "jobos --home '\\\\nas\\films$\\' uninstall"),
-                ("\\\\nas\\my share\\a", "jobos --home '\\\\nas\\my share\\a' uninstall"),
-                ("\\\\nas\\my share", "jobos --home '\\\\nas\\my share' uninstall"),
-                ("\\\\nas\\my\u00a0share", "jobos --home '\\\\nas\\my\u00a0share' uninstall"),
+                ("\\\\nas\\my share\\a", "jobos --home \"\\\\nas\\my share\\a\" uninstall"),
+                ("\\\\nas\\my share", "jobos --home \"\\\\nas\\my share\" uninstall"),
+                ("\\\\nas\\my\u00a0share", "jobos --home \"\\\\nas\\my\u00a0share\" uninstall"),
                 ("\\\\?\\UNC\\nas\\my share\\",
-                 "jobos --home '\\\\?\\UNC\\nas\\my share' uninstall")):
+                 "jobos --home \"\\\\?\\UNC\\nas\\my share\" uninstall")):
             home = str(PureWindowsPath(named))
             with self.subTest(home), mock.patch.object(autostart, "_system", lambda: "win32"), \
                     mock.patch.object(autostart, "_home", lambda: home):
@@ -1624,6 +1626,8 @@ class ByHand(Steps):
                 words = words_in_windows_powershell(said)
                 self.assertEqual((said, len(words), words[1], str(PureWindowsPath(words[2]))),
                                  (line, 4, "--home", home))
+                if '"' in said:
+                    self.assertEqual(words_in_cmd(said), words)
 
     def test_no_text_has_a_command_of_jobos_without_that(self):
         tree = ast.parse(uninstall.Path(uninstall.__file__).read_text(encoding="utf-8"))

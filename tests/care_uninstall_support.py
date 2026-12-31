@@ -151,12 +151,23 @@ def in_powershell(powershell, line):
 def words_in_windows_powershell(line):
     """The words that a program gets of a line of this command in Windows PowerShell 5.1. A word
     with a blank in it is handed on between two quotation marks and is not changed for them, so a
-    backslash at its end makes the second mark a letter. Of an empty word a blank is left."""
-    marks = "['\u2018-\u201b]"
-    words = [plain or re.sub(f"({marks}){marks}", r"\1", quoted) for quoted, plain in re.findall(
-        f"'((?:[^'\u2018-\u201b]|{marks}{marks})*)'|([^' ]+)", line)]
+    backslash at its end makes the second mark a letter. Of an empty word a blank is left.
+
+    Between double quotation marks, of which it knows three more, it puts the value of a variable in
+    and takes a backtick out. No variable has a value here."""
+    marks, double = "['\u2018-\u201b]", "[\"\u201c-\u201e]"
+    words = [plain or re.sub(f"({marks}){marks}", r"\1", quoted) or re.sub(r"\$\w+|`", "", read)
+             for quoted, read, plain in re.findall(
+                 f"'((?:[^'\u2018-\u201b]|{marks}{marks})*)'"
+                 f"|{double}([^\"\u201c-\u201e]*){double}|([^'\"\u201c-\u201e ]+)", line)]
     return uninstall._words_of_windows(" ".join(
         f'"{word}"' if re.search(r"\s", word) else word for word in words))
+
+
+def words_in_cmd(line):
+    """The words that a program gets of a line of this command in `cmd`. It puts the value of a
+    variable in, also between quotation marks, and hands on the rest as it stands."""
+    return uninstall._words_of_windows(re.sub("%OS%|!OS!", "Windows_NT", line))
 
 
 class Computer(Fixture):

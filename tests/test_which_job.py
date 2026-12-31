@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
-from jobos import cli, paths
+from jobos import autostart, cli, paths
 from jobos.server import app, asking, deletion, downloads, run
 from jobos.server.archive import Archive
 from jobos.server.bot.bots import Bots
@@ -259,7 +259,6 @@ class OnlyTheJobIsMissing(JobsCase):
                 ("search lamp", "lamp", "search acme-bakery lamp"),
                 ("search --said lamp --limit 5", "lamp",
                  "search acme-bakery --said lamp --limit 5"),
-                ("search 'red lamp'", "red lamp", "search acme-bakery 'red lamp'"),
                 ("transcript 20260314T1015-4998", "20260314T1015-4998",
                  "transcript acme-bakery 20260314T1015-4998"),
                 ("task 12 --done", "12", "task acme-bakery 12 --done"),
@@ -276,6 +275,16 @@ class OnlyTheJobIsMissing(JobsCase):
                             ("mcp", "mcp acme-bakery")):
             with self.subTest(typed=typed):
                 self.assertEqual(self.wrong(*typed.split()), f"the job is missing: `jobos {line}`.")
+
+    def test_words_that_belong_together_stand_in_marks_that_the_shell_of_the_person_knows(self):
+        """`cmd` knows no single ones. It would look for a word that begins with such a mark."""
+        self.has(BAKERY)
+        for system, words in (("linux", "'red lamp'"), ("darwin", "'red lamp'"),
+                              ("win32", '"red lamp"')):
+            with self.subTest(system), mock.patch.object(autostart, "_system", lambda: system):
+                self.assertEqual(self.wrong("server", "search", "red lamp"),
+                                 "there is no job called red lamp. The job comes first: `jobos "
+                                 f"server search acme-bakery {words}`.")
 
     def test_every_command_takes_the_line_that_it_names(self):
         """Held for each command that asks for a job, with a word for all else that it needs."""

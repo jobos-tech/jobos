@@ -30,7 +30,7 @@ from jobos.server import running
 from jobos.server.store import Store
 from jobos.setup import Terminal
 from tests.care_uninstall_support import (
-    POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one,
+    POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one, words_in_cmd,
     words_in_windows_powershell)
 
 EVERYTHING = "the recordings, the records and the settings"
@@ -1651,12 +1651,35 @@ class Processes(Plan):
             with self.subTest(words):
                 self.assertEqual(uninstall._role_of(words), told)
 
-    def test_a_word_for_powershell_has_each_of_its_five_quotation_marks_twice(self):
+    def test_both_shells_of_windows_read_the_words_of_a_line_unchanged(self):
+        """`cmd` knows no single quotation marks, so a word that needs some has double ones."""
+        words = ["tool", "--home=C:\\x", "D:\\", "a b", "", "it's",
+                 "Bob\u2019s \u2018PC\u201a \u201b", "C:\\x y\\z", "--home=a b", "(1);&|<>^", "@a",
+                 "#c", "a,b", "\u0141\u00f3d\u017a"]
         with mock.patch.object(autostart, "_system", lambda: "win32"):
-            self.assertEqual(uninstall._quoted("tool", "--home=C:\\x", "a b"),
-                             "tool --home=C:\\x 'a b'")
-            self.assertEqual(uninstall._quoted("'\u2018\u2019\u201a\u201b"),
-                             "''\'\u2018\u2018\u2019\u2019\u201a\u201a\u201b\u201b'")
+            line = uninstall._quoted(*words)
+        self.assertEqual(line, "tool --home=C:\\x D:\\ \"a b\" \"\" \"it's\" "
+                               "\"Bob\u2019s \u2018PC\u201a \u201b\" \"C:\\x y\\z\" \"--home=a b\" "
+                               "\"(1);&|<>^\" \"@a\" \"#c\" \"a,b\" \u0141\u00f3d\u017a")
+        self.assertEqual(words_in_cmd(line), words)
+        self.assertEqual(words_in_windows_powershell(line), [word for word in words if word],
+                         "that hands no empty word on")
+
+    def test_a_word_in_which_one_of_them_reads_something_is_for_powershell(self):
+        """PowerShell reads nothing between its single quotation marks but five signs that it takes
+        for one, each of which has to stand there twice."""
+        for word in ("a $HOME", "a `b`", "\u201ca b\u201d", "\u201ea b", "a %OS%", "a !OS!",
+                     "C:\\a(b)\\", "$HOME'\u2018\u2019\u201a\u201b"):
+            with self.subTest(word), mock.patch.object(autostart, "_system", lambda: "win32"):
+                line = uninstall._quoted(word, "c")
+                self.assertEqual(line, f"{about.for_powershell(word)} c")
+                self.assertEqual(words_in_windows_powershell(line), [word, "c"])
+                double = f'"{word}" c'
+                self.assertNotEqual((words_in_cmd(double), words_in_windows_powershell(double)),
+                                    ([word, "c"], [word, "c"]), "double ones would do")
+        with mock.patch.object(autostart, "_system", lambda: "win32"):
+            self.assertEqual(uninstall._quoted('say "a b"', "$'\u2018\u2019\u201a\u201b"),
+                             "'say \"a b\"' '$''\u2018\u2018\u2019\u2019\u201a\u201a\u201b\u201b'")
 
     def read_by(self, powershell, words):
         """The words that a program gets of these, as they are written in a line of PowerShell."""
@@ -1669,13 +1692,24 @@ class Processes(Plan):
         """It takes the quotation marks of a text for such marks as well. That of every Windows and
         the newer one differ in what they hand on, so each is asked that is there."""
         words = ["a", "b c", "it's", "Bob\u2019s \u2018PC\u201a \u201b", "$HOME `x` (1);&|",
-                 "C:\\x y", "D:\\", "--home=a b", "@a", "#c", "a,b", "\u0141\u00f3d\u017a"]
+                 "\u201cd e\u201d", "5% f!", "C:\\x y", "D:\\", "--home=a b", "@a", "#c", "a,b",
+                 "\u0141\u00f3d\u017a"]
         share = str(PureWindowsPath("\\\\nas\\my share"))
         with mock.patch.object(autostart, "_system", lambda: "win32"):
             line = uninstall._quoted(*words, share, "uninstall")
         for powershell in POWERSHELLS:
             with self.subTest(powershell=powershell):
                 self.assertEqual(self.read_by(powershell, line), [*words, share[:-1], "uninstall"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows alone has `cmd`")
+    def test_cmd_reads_the_words_of_a_line_unchanged(self):
+        words = ["a", "b c", "it's", "Bob\u2019s \u2018PC\u201a \u201b", "(1);&|<>^", "C:\\x y",
+                 "D:\\", "--home=a b", "", "@a", "#c", "a,b", "\u0141\u00f3d\u017a"]
+        code = "import json, sys; print(json.dumps(sys.argv[1:]))"
+        # With `/s` it takes the first quotation mark and the last one away, and reads the rest.
+        said = subprocess.run(f'cmd /d /s /c ""{sys.executable}" -c "{code}" '
+                              f'{uninstall._quoted(*words)}"', capture_output=True, text=True)
+        self.assertEqual(json.loads(said.stdout), words, said.stderr)
 
     def test_what_windows_powershell_makes_of_a_word_that_ends_in_a_backslash(self):
         """What stands for it in the tests says the same as the one of a Windows 11 did. On Windows

@@ -512,19 +512,29 @@ def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+_READ_IN_DOUBLE_ONES = re.compile("[\"\u201c-\u201e$`%!]|\\\\$")
+"""What is not taken as it stands between double quotation marks on Windows: such a mark, of which
+PowerShell knows three more, what begins a variable in PowerShell or in `cmd`, a backtick, and a
+backslash before the second mark, which a program then takes for a letter."""
+
+
 def _quoted(*words: str) -> str:
     """Words of a command as the person's shell reads them unchanged: that of Linux and of a Mac,
-    and on Windows PowerShell.
+    and on Windows PowerShell and `cmd`.
 
-    Windows PowerShell 5.1 hands a word with a blank in it to a program between quotation marks. A
-    backslash before the second mark makes that a letter, and the program would read the rest of
-    the line as a part of the word. The path of a whole share ends in a backslash, and names the
-    same place without it."""
+    `cmd` knows no single quotation marks, so a word that needs some has double ones there. Where
+    something in it would be read between those, it has single ones, which PowerShell alone knows.
+
+    Windows PowerShell 5.1 hands a word with a blank in it to a program between double ones, and
+    does nothing about a backslash at its end. The program would read the rest of the line as a part
+    of the word. The path of a whole share ends in a backslash, and names the same place without
+    it."""
     if autostart._system() != "win32":
         return shlex.join(words)
     words = tuple(word.rstrip("\\") if re.search(r"\s", word) else word for word in words)
-    return " ".join(word if re.fullmatch(r"[\w.:/\\=-]+", word) else about.for_powershell(word)
-                    for word in words)
+    return " ".join(word if re.fullmatch(r"[\w.:/\\=-]+", word)
+                    else about.for_powershell(word) if _READ_IN_DOUBLE_ONES.search(word)
+                    else f'"{word}"' for word in words)
 
 
 def _jobos(*words: str) -> str:
