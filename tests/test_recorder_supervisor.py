@@ -1558,6 +1558,17 @@ class CaptureSeam(Case):
         audio.tick(True)
         self.assertEqual(done, ["end", "start"])
 
+    def test_a_cut_of_the_sound_that_came_behind_the_passs_look_is_not_made_again(self):
+        """A pass reads the ring once, before the film's turn, and on a slow computer that turn can
+        take longer than the cut of the sound may."""
+        audio, clock, done = self.writing_sound(100)
+        clock[0] = T0 + 299.9
+        before = S.Listing(self.root, ["a"])
+        put(self.root, "a", T0 + 300, 100)
+        clock[0] = T0 + 318
+        self.assertEqual((audio.tick(True, before)["state"], done), ("running", []))
+        self.assertNotIn("a new file with new programs", self.log_text())
+
     def test_a_cut_of_the_picture_is_waited_for(self):
         """It comes with a key frame, and how far those are apart is a setting."""
         self.launcher()

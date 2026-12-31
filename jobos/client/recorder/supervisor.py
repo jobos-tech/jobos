@@ -1334,9 +1334,12 @@ class Writer:
         on than the one was in which it fell asleep. What it would go on to write is beyond the
         end that a file of that name can have.
         """
-        t, period, began = now(), self.cfg["segment_seconds"], self.began(listing)
-        return (began is not None and began < t // period * period
-                and t % period > NEAR_A_CUT_SECONDS)
+        t, period = now(), self.cfg["segment_seconds"]
+        # The pass has read the ring before the film's turn, and that can take longer than the cut
+        # may on a slow computer. So the ring is read again before a cut is called missed.
+        return t % period > NEAR_A_CUT_SECONDS and all(
+            (began := self.began(read)) is not None and began < t // period * period
+            for read in (listing, None))
 
     def began(self, listing: Listing | None = None) -> int | None:
         """The second in the name of the file that this writer has open, None where it has none."""
