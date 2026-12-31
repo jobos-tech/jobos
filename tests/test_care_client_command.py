@@ -49,6 +49,18 @@ class Deletes(support.Computer):
         return (f"Deleted here: {count} recording{'' if count == 1 else 's'} from "
                 f"{self.at(first)} to {self.at(last)}.\n")
 
+    def whole(self, begins=T0 + 300, ends=None):
+        """How far the recordings reach that went, before the stretch and after it."""
+        after = "" if ends is None else f" and up to {self.at(ends)}"
+        return (f"Recordings go whole, so a part of what was recorded from {self.at(begins)} on"
+                f"{after} went too.\n")
+
+    def everything(self, whole=None, first=FIRST, last=NOW, where="here and on the server"):
+        """What stands first where nothing of the time that was asked for is left."""
+        whole = self.whole() if whole is None else whole
+        return (f"Deleted: everything from {self.at(first)} to {self.at(last)}, {where}."
+                f"{' ' if whole else ''}{whole or chr(10)}")
+
     def there(self, count=4, first=T0 + 300, last=T0 + 899, more=None):
         more = ("; 1 meeting loses the words of that time; 1 record of a meeting is deleted"
                 if more is None else more)
@@ -61,8 +73,8 @@ class BesideARecorder(Deletes):
         self.a_recorder_runs()
         status, out, err = self.delete("--last", "10m")
         self.assertEqual((status, err), (0, ""))
-        self.assertEqual(out, "\n" + self.here(6, T0 + 300, NOW + 4) + self.there() + GOES_ON
-                         + LOGS)
+        self.assertEqual(out, "\n" + self.everything(last=NOW + 4)
+                         + self.here(6, T0 + 300, NOW + 4) + self.there() + GOES_ON + LOGS)
         self.assertEqual(self.in_the_ring(), self.before)
         self.assertEqual(sorted(self.server.kept), self.before)
         self.assertFalse(self.flag.exists())
@@ -97,7 +109,7 @@ class BesideARecorder(Deletes):
         self.assertEqual(steps[:2], [("says", 0, False, True), ("asked", 0, False, True)])
         self.assertEqual(steps[2:2 + len(waits)], [("waits", 1, True, True)] * len(waits))
         self.assertEqual(steps[2 + len(waits):], [("/v1/delete", 1, False, False),
-                                                  *[("says", 0, False, False)] * 4])
+                                                  *[("says", 0, False, False)] * 5])
 
     def test_one_that_does_not_close_its_files_keeps_the_newest_and_the_pause(self):
         self.a_recorder_runs(closes_after=None)
@@ -106,7 +118,7 @@ class BesideARecorder(Deletes):
         self.assertEqual(deletions.CLOSE_SECONDS, 20)
         self.assertEqual((status, out),
                          (1, "\n" + self.here(4, T0 + 300, T0 + 899) + self.there()
-                          + FOR_A_DELETION + LOGS))
+                          + self.whole() + FOR_A_DELETION + LOGS))
         self.assertEqual(err, (
             f"jobos: the recorder did not close its files within 20 seconds, so {self.newest[0]} "
             f"and {self.newest[1]} were not deleted: it may still be writing them. Nothing of "
@@ -126,7 +138,8 @@ class BesideARecorder(Deletes):
         with mock.patch("jobos.autostart.runs", return_value=False):
             status, out, err = self.delete("--last", "10m")
         self.assertEqual((status, err), (0, ""))
-        self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW - 1)
+        self.assertEqual(out, "\n" + self.everything("", FIRST + 20, NOW + 20)
+                         + self.here(2, T0 + 900, NOW - 1)
                          + "The server has nothing of that time.\n" + FOR_A_DELETION + LOGS,
                          "the first one's pause, which the recorder ends when it runs again")
         self.assertEqual(self.in_the_ring(), self.before)
@@ -143,7 +156,8 @@ class BesideARecorder(Deletes):
                       self.question)
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW + 4)
-                         + "The server has nothing of that time.\n" + GOES_ON + LOGS)
+                         + "The server has nothing of that time.\n"
+                         + self.whole(T0 + 900, NOW + 4) + GOES_ON + LOGS)
         self.assertEqual(self.in_the_ring(), [*self.before, *self.within])
         self.assertEqual((self.server.asked[0]["from"], self.server.asked[0]["to"]), (first, last))
 
@@ -151,7 +165,8 @@ class BesideARecorder(Deletes):
         self.a_recorder_runs()
         status, out, _err = self.delete("--from", str(T0 + 320), "--to", str(T0 + 330))
         self.assertEqual((status, self.clock.waits), (0, []))
-        self.assertEqual(out, "\n" + self.here(2, T0 + 300, T0 + 599)
+        self.assertEqual(out, "\n" + self.everything(self.whole(ends=T0 + 599), T0 + 320, T0 + 330)
+                         + self.here(2, T0 + 300, T0 + 599)
                          + self.there(2, T0 + 300, T0 + 599) + LOGS)
         self.assertEqual(self.in_the_ring(), [*self.before, *self.within[2:], *self.newest])
 
@@ -160,7 +175,8 @@ class BesideARecorder(Deletes):
         self.paused_and_closed()
         status, out, _err = self.delete("--last", "10m")
         self.assertEqual((status, self.clock.waits), (0, []))
-        self.assertEqual(out, "\n" + self.here(6, T0 + 300, NOW - 1) + self.there() + PAUSED + LOGS)
+        self.assertEqual(out, "\n" + self.everything() + self.here(6, T0 + 300, NOW - 1)
+                         + self.there() + PAUSED + LOGS)
         self.assertTrue(self.flag.exists())
 
     def test_what_begins_while_the_ring_is_empty_is_not_part_of_it(self):
@@ -231,7 +247,7 @@ class InUse(Deletes):
         """The recorder has closed its files, so it writes to none of them any more."""
         status, out, err = self.deletes(self.picture)
         self.assertEqual((status, out), (1, "\n" + self.here(5, T0 + 300, NOW + 4) + self.there()
-                                         + GOES_ON + LOGS))
+                                         + self.whole() + GOES_ON + LOGS))
         self.assertEqual(err, (
             f"jobos: {self.root / self.picture} (in use) could not be deleted. Nothing of it is "
             "sent, and the recorder deletes it as soon as it can.\n"))
@@ -280,7 +296,7 @@ class InUse(Deletes):
         self.paused_and_closed()
         status, out, err = self.deletes()
         self.assertEqual((status, out), (1, "\n" + self.here(4, T0 + 300, NOW - 1) + self.there()
-                                         + PAUSED + LOGS))
+                                         + self.whole() + PAUSED + LOGS))
         self.assertEqual(err, (
             f"jobos: {self.root / self.picture} (in use), {self.root / self.sound} (in use) could "
             "not be deleted. Nothing of them is sent, and the recorder deletes them as soon as it "
@@ -298,7 +314,7 @@ class InUse(Deletes):
         self.a_recorder_runs(closes_after=None)
         status, out, err = self.deletes(self.picture)
         self.assertEqual((status, out), (1, "\n" + self.here(3, T0 + 300, T0 + 899)
-                                         + self.there() + FOR_A_DELETION + LOGS))
+                                         + self.there() + self.whole() + FOR_A_DELETION + LOGS))
         kept, failed = err.splitlines()
         self.assertIn(f"so {self.newest[0]} and {self.newest[1]} were not deleted: ", kept)
         self.assertIn(" Nothing of them is sent, and the recorder deletes them as soon as it can. "
@@ -319,7 +335,8 @@ class WithoutARecorder(Deletes):
     def test_nothing_is_paused_and_the_newest_are_deleted_at_once(self):
         status, out, err = self.delete("--last", "10m")
         self.assertEqual((status, err, self.clock.waits), (0, "", []))
-        self.assertEqual(out, "\n" + self.here(6, T0 + 300, NOW - 1) + self.there() + LOGS)
+        self.assertEqual(out, "\n" + self.everything() + self.here(6, T0 + 300, NOW - 1)
+                         + self.there() + LOGS)
         self.assertEqual(self.in_the_ring(), self.before)
         self.assertFalse(self.flag.exists())
 
@@ -346,7 +363,7 @@ class WithoutARecorder(Deletes):
         self.assertIn(" Of the recordings here, 1 was made for globex and 2 were made for "
                       "one-more: they were set aside when this computer was paired anew. ",
                       self.question)
-        self.assertEqual((status, out.splitlines()[1]), (0, self.here(9, T0 + 300, NOW - 1)[:-1]))
+        self.assertEqual((status, out.splitlines()[2]), (0, self.here(9, T0 + 300, NOW - 1)[:-1]))
         self.assertEqual([path.name for path in where.iterdir()], [kept])
         self.assertEqual(list(other.iterdir()), [])
 
@@ -383,7 +400,8 @@ class WithoutARecorder(Deletes):
         self.assertIn(": 6 recordings here (12.0 KB). This computer is not paired, so no server is "
                       "asked. ", self.question)
         self.assertEqual((status, err), (0, ""))
-        self.assertEqual(out, "\n" + self.here(6, T0 + 300, NOW - 1) + LOGS)
+        self.assertEqual(out, "\n" + self.everything(where="here")
+                         + self.here(6, T0 + 300, NOW - 1) + LOGS)
         self.assertEqual((self.server.requests, self.entry().here), ([], False))
 
     def test_there_is_nothing_to_delete_without_a_pairing_and_a_recording(self):
@@ -456,7 +474,7 @@ class WithoutARecorder(Deletes):
         pairing.clear(self.dirs)
         comes_back = self.taken_away()
         self.assertEqual(self.delete("--last", "10m"), (
-            1, "\n" + self.here(1, T0 + 300, T0 + 500) + LOGS,
+            1, "\n" + self.here(1, T0 + 300, T0 + 500) + self.whole() + LOGS,
             f"jobos: there is no recording at all in {self.root}. If the recordings of this "
             "computer lie on a disk that is not connected, what they hold of that time is still "
             "there. The deletion is written down: nothing of it is sent, and the recorder deletes "
@@ -514,8 +532,9 @@ class WithoutARecorder(Deletes):
         status, out, _err = self.delete("--from", str(T0 + 400), "--to", str(T0 + 700))
         self.assertIn(": no recordings here, and on its server (Acme Ltd) 4 recordings (8.0 KB) "
                       "of that time, the ", self.question)
-        self.assertEqual((status, out), (0, "\nNothing of that time was on this computer.\n"
-                                         + self.there() + LOGS))
+        self.assertEqual((status, out), (
+            0, "\n" + self.everything(self.whole(ends=T0 + 899), T0 + 400, T0 + 700)
+            + "Nothing of that time was on this computer.\n" + self.there() + LOGS))
 
 
 class TheServer(Deletes):
@@ -529,7 +548,7 @@ class TheServer(Deletes):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
-        self.done_here = "\n" + self.here(6, T0 + 300, NOW - 1) + LOGS
+        self.done_here = "\n" + self.here(6, T0 + 300, NOW - 1) + self.whole() + LOGS
 
     def loops(self):
         """The upload loop makes a pass, some minutes later."""

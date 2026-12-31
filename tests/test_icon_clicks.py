@@ -299,49 +299,50 @@ class ADeletion(support.Computer):
         return self.at(seconds)[:-3]
 
     def test_a_click_on_a_deletion_says_what_the_command_said(self):
-        title, text = self.word()
-        self.assertEqual(title, "JobOS")
-        self.assertRegex(text, r"\ADeleted: what was recorded from [-\d: ]+ to [-\d: ]+, here and "
-                               r"on the server\.\Z")
-        self.assertIn(f"from {self.minute(T0 + 300)} to ", text)
+        self.assertEqual(self.word(), (
+            "JobOS", f"Deleted: everything from {self.minute(support.NOW - 900)} to "
+                     f"{self.minute(support.NOW)}, here and on the server."))
 
-    def test_the_times_are_the_first_and_the_last_of_both_places(self):
-        for here, there, stretch in (
-                (("14:10:00", "14:21:09"), ("14:05:30", "14:15:00"), "14:05 to 14:21"),
-                (("14:05:00", "14:15:09"), ("14:10:00", "14:21:59"), "14:05 to 14:21"),
-                (("00:00:00", "00:06:00"), ("2026-03-13 23:55:00", "00:05:00"),
-                 "2026-03-13 23:55 to 00:06"),
-                (("2026-03-13 23:50:00", "2026-03-13 23:55:00"),
-                 ("2026-03-13 23:55:00", "00:00:00"), "2026-03-13 23:50 to 00:00")):
-            with self.subTest(stretch):
-                out = ("This deletes what this computer recorded from 14:06:00 to now.\n"
-                       "Deleted here: 2 recordings from {} to {}.\n"
-                       "Deleted on the server: 1 recording from {} to {}.\n"
-                       "Recording goes on.\nThe logs of this computer are kept.\n").format(
-                           *here, *there)
-                self.assertEqual(icon_menu._word("delete 15m", 0, out, ""), (
-                    "JobOS", f"Deleted: what was recorded from {stretch}, here and on the "
-                             "server."))
+    def said(self, *lines):
+        """What the icon says of a deletion that is complete, by the lines of the command."""
+        out = "\n".join(["This deletes what this computer recorded from 14:06:00 to now.", *lines,
+                         "Recording goes on.", "The logs of this computer are kept.", ""])
+        title, text = icon_menu._word("delete 15m", 0, out, "")
+        self.assertEqual(title, "JobOS")
+        return text
+
+    def test_a_time_of_the_day_before_keeps_its_date(self):
+        self.assertEqual(self.said(
+            "Deleted: everything from 2026-03-13 23:58:10 to 00:03:10, here and on the server. "
+            "Recordings go whole, so a part of what was recorded from 2026-03-13 23:55:00 on went "
+            "too.",
+            "Deleted here: 2 recordings from 2026-03-13 23:55:00 to 00:03:09.",
+            "The server has nothing of that time."),
+            "Deleted: everything from 2026-03-13 23:58 to 00:03, here and on the server. "
+            "Recordings go whole, so a part of what was recorded from 2026-03-13 23:55 on went "
+            "too.")
+
+    ALL = "Deleted: everything from 14:06:09 to 14:21:09, here and on the server."
 
     def test_what_a_meeting_loses_stands_behind_it(self):
-        out = ("Deleted here: 2 recordings from 14:05:00 to 14:21:09.\n"
-               "Deleted on the server: 1 recording from 14:05:00 to 14:10:00; 1 meeting loses its "
-               "transcript; 1 record of a meeting is deleted.\n")
-        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
-                         "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
-                         "1 meeting loses its transcript; 1 record of a meeting is deleted.")
+        self.assertEqual(self.said(
+            self.ALL, "Deleted here: 2 recordings from 14:06:10 to 14:21:09.",
+            "Deleted on the server: 1 recording from 14:06:10 to 14:10:00; 1 meeting loses its "
+            "transcript; 1 record of a meeting is deleted."),
+            "Deleted: everything from 14:06 to 14:21, here and on the server; 1 meeting loses its "
+            "transcript; 1 record of a meeting is deleted.")
 
     def test_the_words_and_the_log_of_a_recording_are_a_part_of_what_was_recorded(self):
         """The command counts them. The icon has room for a few words, and nobody was asked."""
-        out = ("Deleted here: 2 recordings and the log of the windows, from 14:05:00 to 14:21:09.\n"
-               "Deleted on the server: 1 recording, the words read from it and the log of the "
-               "windows, from 14:05:00 to 14:10:00; 1 promise leaves the list of tasks.\n")
-        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
-                         "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
-                         "1 promise leaves the list of tasks.")
-        out = ("Deleted here: the log of the windows of that time.\n"
-               "The server has nothing of that time.\nRecording goes on.\n")
-        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
+        self.assertEqual(self.said(
+            self.ALL,
+            "Deleted here: 2 recordings and the log of the windows, from 14:06:10 to 14:21:09.",
+            "Deleted on the server: 1 recording, the words read from it and the log of the "
+            "windows, from 14:06:10 to 14:10:00; 1 promise leaves the list of tasks."),
+            "Deleted: everything from 14:06 to 14:21, here and on the server; 1 promise leaves the "
+            "list of tasks.")
+        self.assertEqual(self.said("Deleted here: the log of the windows of that time.",
+                                   "The server has nothing of that time."),
                          "Deleted here: the log of the windows of that time. The server has "
                          "nothing of that time.")
 
@@ -349,7 +350,7 @@ class ADeletion(support.Computer):
         pairing.clear(self.dirs)
         title, text = self.word()
         self.assertEqual(title, "JobOS")
-        self.assertRegex(text, r"\ADeleted: what was recorded from .+ to .+, here\.\Z")
+        self.assertRegex(text, r"\ADeleted: everything from .+ to .+, here\.\Z")
 
     def test_where_there_was_nothing_the_command_says_so(self):
         for one in self.in_the_ring():

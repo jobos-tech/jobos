@@ -123,9 +123,12 @@ well.
 ### What came of a click
 
 A pause, a change of the list and a recorder that starts are seen at the icon and in its menu. A
-deletion takes some seconds, and then JobOS says what it has deleted, such as "Deleted: what was
-recorded from 14:10 to 14:21, here and on the server." If something is left, it says what that is
-and who goes on with it. It also says why a click did not do what its item says.
+deletion takes some seconds, and then JobOS says of which time nothing is left, such as "Deleted:
+everything from 14:16 to 14:21, here and on the server." Where a recording that went had begun
+earlier, it goes on: "Recordings go whole, so a part of what was recorded from 14:10 on went too."
+The rest of that time stays, such as a recording of the sound that was closed before 14:16. If
+something of the time that you chose is left, JobOS says what that is and who goes on with it. It
+also says why a click did not do what its item says.
 
 On a Mac the icon says these words itself: they stand in a bubble under it for some seconds, and the
 menu begins with them when you open it the next time. macOS gets them as a notification too, but

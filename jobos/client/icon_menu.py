@@ -459,9 +459,11 @@ def _word(key: str, status: int, out: str, err: str) -> tuple[str, str] | None:
         lines = out.splitlines()
         # What it was about to do stands before these lines, and what stays as it was behind them.
         came = [line for line in lines if line.startswith(_CAME_OF_IT)]
+        further = [_SECONDS.sub("", line) for line in lines
+                   if line.startswith(describe.WENT_WHOLE)]
         if status == 0:
-            return "JobOS", _in_one_sentence(came) or " ".join(came or lines)
-        trouble = " ".join(filter(None, [*came, trouble]))
+            return "JobOS", _in_one_sentence(came) or " ".join([*came, *further] or lines)
+        trouble = " ".join(filter(None, [*came, trouble, *further]))
     elif status == 0:
         return None
     elif what == "allow" and err.startswith(_MACOS_ASKS):
@@ -488,32 +490,39 @@ def _answers(err: str) -> str:
         if question in err)
 
 
-_CAME_OF_IT = "Deleted ", "Nothing of that time ", "The server has nothing "
+_CAME_OF_IT = "Deleted", "Nothing of that time ", "The server has nothing "
 """How the lines of `jobos client delete` begin that say what it has deleted, here and on the
 server."""
 
 _MINUTE = r"((?:\d{4}-\d\d-\d\d )?\d\d:\d\d):\d\d"
 
-_DELETED = re.compile(rf"Deleted (?:here|on the server): \d+ recordings?(?:,? [^;]*,)? "
-                      rf"from {_MINUTE} to {_MINUTE}(.*)\.")
+_SECONDS = re.compile(r"(?<=\d\d:\d\d):\d\d")
+
+_EVERYTHING = re.compile(rf"Deleted: everything from {_MINUTE} to {_MINUTE}, ([^.]*)\."
+                         rf"(?: {describe.WENT_WHOLE} (?:from {_MINUTE} on)?(?: and )?"
+                         rf"(?:up to {_MINUTE})? went too\.)?")
+
+_MORE = re.compile(rf"Deleted on the server: \d+ recordings?(?:,? [^;]*,)? "
+                   rf"from {_MINUTE} to {_MINUTE}(.*)\.")
 
 
 def _in_one_sentence(came: list[str]) -> str:
-    """What a deletion that is complete has deleted, from the first to the last minute of what went
-    here and on the server. The words that were read from the recordings and the log of the windows
-    are not named, because they are a part of what was recorded. Behind it stands what the command
-    says of meetings. Empty where nothing was deleted."""
-    found = [match.groups() for line in came if (match := _DELETED.fullmatch(line))]
-    if not found:
+    """What a deletion has deleted of which nothing is left, as the command says it first and to
+    the minute: the time that was asked for, and how far beyond it a part went, where that is
+    another minute. What went is not counted, and the words that were read from the recordings and
+    the log of the windows are not named, because they are a part of what was recorded. Between the
+    two sentences stands what the command says of meetings, and behind them what no deletion
+    reaches. Empty where the command does not say it."""
+    everything = next(filter(None, map(_EVERYTHING.fullmatch, came)), None)
+    if everything is None:
         return ""
-    begins, ends, more = zip(*found)
-
-    def by_time(minute: str) -> tuple[bool, str]:
-        return " " not in minute, minute        # one with a date is of a day before today
-
-    where = "here and on the server" if any("server" in line for line in came) else "here"
-    return (f"Deleted: what was recorded from {min(begins, key=by_time)} to "
-            f"{max(ends, key=by_time)}, {where}{''.join(more)}.")
+    first, last, where, begins, ends = everything.groups()
+    more = next(filter(None, map(_MORE.fullmatch, came)), None)
+    lost, _, stays = (more[3] if more else "").partition(". ")
+    return " ".join(filter(None, [
+        f"Deleted: everything from {first} to {last}, {where}{lost}.",
+        describe.went_whole(begins if begins != first else None, ends if ends != last else None),
+        stays and f"{stays}."]))
 
 
 def _sentences(error: str) -> str:

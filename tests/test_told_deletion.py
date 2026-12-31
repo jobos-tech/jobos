@@ -375,10 +375,12 @@ class AtTheComputer(beforehand.Case, Told):
         self.assertEqual((self.noted_of_it(), sorted(self.open())), (0, [task, other]))
 
     def after(self) -> list[str]:
-        """What is said of the deletion at `y`: what went here, and what went on the server."""
+        """What is said of the deletion at `y`: what went here, and what went on the server. The
+        line before these names the time that was asked for, where anything went."""
         status, out = self.asked(first=int(self.first), last=int(self.last), types="y")
         self.assertEqual((status, self.error), (0, ""))
-        return out.partition("Go on? [y/N] ")[2].splitlines()[:2]
+        said = out.partition("Go on? [y/N] ")[2].splitlines()
+        return said[said[0].startswith("Deleted: everything from "):][:2]
 
     def test_afterward_everything_that_was_named_is_named_again(self):
         self.meets()
@@ -566,7 +568,7 @@ class TheLogOfThisComputer(beforehand.Case):
         status, out = self.asked(types="y")
         self.assertEqual(status, 0)
         self.assertFalse(file.exists())
-        self.assertIn("Go on? [y/N] Deleted here: the log of the windows of that time.\n", out)
+        self.assertIn("\nDeleted here: the log of the windows of that time.\n", out)
         self.assertNotIn("Nothing of that time", out)
 
     def test_it_stands_beside_the_recordings_that_went_here(self):
@@ -578,8 +580,8 @@ class TheLogOfThisComputer(beforehand.Case):
             file.write_text("{}\n", "utf-8")
             os.utime(file, (beforehand.FIRST + 60,) * 2)
         _, out = self.asked(types="y")
-        self.assertRegex(out, r"Go on\? \[y/N\] Deleted here: 1 recording and the log of the "
-                              r"windows, from \S.* to [^;]*\.\n")
+        self.assertRegex(out, r"\nDeleted here: 1 recording and the log of the windows, from \S.* "
+                              r"to [^;]*\.\n")
 
 
 if __name__ == "__main__":

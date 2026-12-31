@@ -762,6 +762,13 @@ Before the command asks them, it asks the server what the deletion would remove 
 stay (`deletions.look`), and says it in the question. It waits five seconds for that at most, and
 asks the person all the same where no answer comes.
 
+When it has deleted, its first line says that nothing of that stretch is left. It says so only where
+the deletion is complete here and at the server, and where the server has told beforehand that it
+keeps nothing of an earlier pairing. How far the recordings reach that went is told as the reach of
+a part (`describe.went_whole`): a recording of the picture can begin minutes before the stretch,
+while one of the sound was closed before it and stays. The icon says the same two sentences, to the
+minute.
+
 The deletion is written to `deletions.json` in the client's state directory before anything is
 removed, and leaves it only when no recording of the stretch is found here any more and the server
 has removed everything. For as long as it is in the list,

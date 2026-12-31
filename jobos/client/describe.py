@@ -146,6 +146,19 @@ def moment(at: float, now: float) -> str:
     return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)
 
 
+WENT_WHOLE = "Recordings go whole, so a part of what was recorded"
+"""How the sentence of `went_whole` begins."""
+
+
+def went_whole(begins: str | None, ends: str | None) -> str:
+    """That a deletion took more than the time that was asked for, as a sentence. The recordings
+    that went begin at the moment `begins`, before that time, or end at `ends`, after it, each as a
+    person reads it. Only a part of what was recorded there went: a recording of the other track
+    that holds nothing of the time asked for stays. Empty where neither moment is given."""
+    further = " and ".join(filter(None, [begins and f"from {begins} on", ends and f"up to {ends}"]))
+    return further and f"{WENT_WHOLE} {further} went too."
+
+
 def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> list[str]:
     """A sentence for each thing that is not done of the deletions in `kept`: the server has not
     taken the request yet or has something left to remove, it has refused it for good, for as long

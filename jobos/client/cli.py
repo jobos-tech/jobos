@@ -366,7 +366,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         print()         # below the sign that the terminal wrote for the Ctrl-C
         print(f"jobos: the command was ended before it was done. {stands}", file=sys.stderr)
         return 1
-    return _what_went(dirs, done, entry, refused, before, empty)
+    return _what_went(dirs, done, entry, asked, refused, before, empty)
 
 
 def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
@@ -528,15 +528,21 @@ def _what_stays_there(known: pairing.Pairing | None, asked: deletions.Beforehand
                 f"The server does not say now what it has of that time: {words}."]
     if asked.answer is None:
         return []
-    said = (_out_of_reach(asked.answer, known.job.get("slug", "JOB"))
-            if asked.answer["removed"] else [])
-    earlier = asked.answer.get("earlier")
-    if isinstance(earlier, int) and earlier:
-        one = earlier == 1
-        said.append(f"{_counted_only(earlier)} of that time, which this computer delivered under "
-                    f"an earlier pairing, {'stays' if one else 'stay'} there until the server's "
-                    f"owner deletes {'it' if one else 'them'}.")
-    return said
+    return [*(_out_of_reach(asked.answer, known.job.get("slug", "JOB"))
+              if asked.answer["removed"] else []),
+            *filter(None, [_from_an_earlier_pairing(asked)])]
+
+
+def _from_an_earlier_pairing(asked: deletions.Beforehand) -> str:
+    """What stays at the server because this computer delivered it under an earlier pairing, as a
+    sentence. Empty where nothing does, or where the server has not said it."""
+    earlier = (asked.answer or {}).get("earlier")
+    if not isinstance(earlier, int) or not earlier:
+        return ""
+    one = earlier == 1
+    return (f"{_counted_only(earlier)} of that time, which this computer delivered under an "
+            f"earlier pairing, {'stays' if one else 'stay'} there until the server's owner deletes "
+            f"{'it' if one else 'them'}.")
 
 
 def _from_to(begins: int, ends: int, now: int) -> str:
@@ -612,20 +618,22 @@ def _agreed(plan: str, yes: bool) -> bool:
 
 
 def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Deletion,
-               refused: Exception | None, before: str | None, empty: bool) -> int:
+               asked: deletions.Beforehand, refused: Exception | None, before: str | None,
+               empty: bool) -> int:
     """Say what `jobos client delete` has deleted here and on the server, and what it has not.
-    `refused` is why the server did not take the request now, and `before` whose pause was in force
-    when the command began (`pairing.whose_pause`). `empty` says that the ring held no recording
-    then and that there is no server to ask. Returns the status of the command."""
-    now, trouble, whose = time.time(), [], pairing.whose_pause(dirs)
+    `asked` is what the server said of the stretch before that, `refused` why it did not take the
+    request now, and `before` whose pause was in force when the command began
+    (`pairing.whose_pause`). `empty` says that the ring held no recording then and that there is no
+    server to ask. Returns the status of the command."""
+    now, said, trouble, whose = time.time(), [], [], pairing.whose_pause(dirs)
     if done.removed:
-        print(f"Deleted here: {_with_them(len(done.removed), done.log)} "
-              f"{describe.moment(min(one.start for one in done.removed), now)} to "
-              f"{describe.moment(max(one.until for one in done.removed), now)}.")
+        said.append(f"Deleted here: {_with_them(len(done.removed), done.log)} "
+                    f"{describe.moment(min(one.start for one in done.removed), now)} to "
+                    f"{describe.moment(max(one.until for one in done.removed), now)}.")
     elif done.log:
-        print("Deleted here: the log of the windows of that time.")
+        said.append("Deleted here: the log of the windows of that time.")
     elif not done.entry.here:
-        print("Nothing of that time was on this computer.")
+        said.append("Nothing of that time was on this computer.")
     if done.kept:
         them = "it" if len(done.kept) == 1 else "them"
         why = ("recording was allowed again before the recorder had closed its files"
@@ -668,7 +676,8 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     if entry.answer is not None:
         left = entry.answer["unfinished"]
         if entry.answer["removed"] or not left:
-            print(_what_went_there(entry.answer, now, entry.job.get("slug", "JOB")))
+            said.append(_what_went_there(entry.answer, now, entry.job.get("slug", "JOB"),
+                                         _from_an_earlier_pairing(asked)))
         if left:
             trouble.append(
                 f"the server has not removed everything of it yet: {describe.things(left)} "
@@ -684,6 +693,11 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
             + ". The server still has its recordings of that time. While the recorder runs, it "
               "asks the server again by itself; `jobos client status` says as long as the "
               "deletion waits.")
+    # What a server keeps of an earlier pairing it says beforehand or not at all.
+    complete = not trouble and not _from_an_earlier_pairing(asked) and (
+        entry.answer is None or asked.answer is not None)
+    for line in _of_the_time_asked_for(done, entry, now, complete, said):
+        print(line)
     if deletions.pauses(whose):
         print(describe.PAUSED_FOR_A_DELETION)
     elif whose is not None:
@@ -706,6 +720,29 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     return 1 if trouble else 0
 
 
+def _of_the_time_asked_for(done: deletions.Cleared, entry: deletions.Deletion, now: float,
+                           complete: bool, said: list[str]) -> list[str]:
+    """The lines `said`, which count what went, and with them what became of the time that was asked
+    for: nothing of it is left where the deletion is `complete`, which stands first. How far the
+    recordings that went reach before it and after it is said as a part (`describe.went_whole`)."""
+    there = (entry.answer or {}).get("removed")
+    went = [(one.start, one.until) for one in done.removed]
+    went += [(there["from"], there["to"])] if there else []
+    if not went:
+        return said
+    begins, ends = min(begin for begin, _end in went), max(end for _begin, end in went)
+    # A recording that was never closed counts to the end of its period, which can be still to come.
+    whole = describe.went_whole(
+        describe.moment(begins, now) if begins < entry.first else None,
+        describe.moment(ends, now) if entry.last < min(ends, entry.asked) else None)
+    if not complete:
+        return [*said, *([whole] if whole else [])]
+    everything = (f"Deleted: everything from {describe.moment(entry.first, now)} to "
+                  f"{describe.moment(entry.last, now)}, "
+                  f"{'here' if entry.answer is None else 'here and on the server'}.")
+    return [f"{everything} {whole}".rstrip(), *said]
+
+
 def _with_them(recordings: int, log: object, words: object = None) -> str:
     """So many recordings that were deleted and what went with them, up to the word before their
     time: the `words` that were read from them, and the `log` of the windows."""
@@ -718,16 +755,19 @@ def _with_them(recordings: int, log: object, words: object = None) -> str:
             f"{', '.join(went[:-1])} and {went[-1]}, from")
 
 
-def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
+def _what_went_there(answer: dict, now: float, job: str = "JOB", stays: str = "") -> str:
     """What a server has deleted, as its answer to the request counts it. `job` is what the job is
-    called in the commands that show more of it. The server of an older JobOS counts neither the
+    called in the commands that show more of it, and `stays` what `_from_an_earlier_pairing` says of
+    the same stretch. The server of an older JobOS counts neither the
     `windows` nor the `promises`, the `tasks` or the recordings `with_words`, and no server counts
     them for a request that it is given once more. So the log of the windows can have gone without
     a word in the answer, and where that names nothing, only what is there now is told."""
     span = answer.get("removed")
     if not isinstance(span, dict):
-        return ("Deleted on the server: the log of the windows of that time."
-                if answer.get("windows") else "The server has nothing of that time.")
+        gone = ("Deleted on the server: the log of the windows of that time."
+                if answer.get("windows") else "The server has nothing of that time"
+                f"{' from the present pairing' if stays else ''}.")
+        return f"{gone} {stays}".rstrip()
     beside = _with_them(answer["recordings"], answer.get("windows"), answer.get("with_words"))
     said = [f"Deleted on the server: {beside} "
             f"{describe.moment(span['from'], now)} to {describe.moment(span['to'], now)}"]
@@ -759,7 +799,7 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
         said.append("1 piece of work loses the time of these recordings" if work == 1 else
                     f"{work} pieces of work lose the time of these recordings")
     # Which only a server names that hands out meetings, and only where there is one.
-    return " ".join(["; ".join(said) + ".", *_out_of_reach(answer, job), *(
+    return " ".join(["; ".join(said) + ".", *filter(None, [stays]), *_out_of_reach(answer, job), *(
         f"A record of the meeting of {describe.moment(one['from'], now)} to "
         f"{describe.moment(one['to'], now)} was being written. It is not kept, but its message may "
         "still arrive." for one in answer.get("being_written", []))])

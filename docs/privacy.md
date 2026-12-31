@@ -690,8 +690,14 @@ what stays there: everything, where the server leaves the deletion to its owner,
 computer delivered under an earlier pairing, which only the owner deletes. The server is given five
 seconds. Where it does not answer in that time, or has an older JobOS that does not say it
 beforehand, the question tells you so. It then says how far a recording on the server can reach,
-which can be some minutes more on each side. When it has deleted, the command says what went here
-and what went on the server, each kind that the question named with its number.
+which can be some minutes more on each side.
+
+When it has deleted, the command names the time that you asked for once more: nothing of it is left.
+Then it says from when on, or up to when, a part of what was recorded before or after that time went
+too, because recordings go whole. It counts what went here and what went on the server, each kind
+that the question named with its number. Where something of the time that you asked for is left, the
+command says what and why, and says nowhere that everything is gone. So it is also where the server
+keeps recordings of an earlier pairing, and where it has not said beforehand whether it does.
 
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 
