@@ -712,11 +712,24 @@ class TheScreenNow(Case):
     def setUp(self):
         super().setUp()
         # Without `present`, so it would be seen if the recorder was asked for anything.
-        self.service = SimpleNamespace(store=self.store, ffmpeg=shutil.which("ffmpeg"))
+        self.archive = Archive(self.dirs.data / "server")
+        self.service = SimpleNamespace(store=self.store, ffmpeg=shutil.which("ffmpeg"),
+                                       archive=self.archive)
 
     def films(self, start, data=None):
         (self.ring / ring.segment_name("v", int(NOW) + start)).write_bytes(
             self.film if data is None else data)
+
+    def arrived(self, start, client=None):
+        """A film that is closed, and has left the ring for the archive."""
+        name = ring.segment_name("v", int(NOW) + start)
+        client = client or self.client.id
+        path = self.archive.path(self.job, client, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.film)
+        self.store.record_segment(client, self.job, name, ring.VIDEO, int(NOW) + start,
+                                  len(self.film), "0" * 64)
+        return name
 
     def seen(self):
         """How many seconds ago the picture was, and its color."""
@@ -724,31 +737,50 @@ class TheScreenNow(Case):
         [red, _green, blue] = subprocess.run(
             [self.service.ffmpeg, "-v", "error", "-i", "-", "-vf", "scale=1:1", "-pix_fmt", "rgb24",
              "-f", "rawvideo", "-"], input=look.jpeg, stdout=subprocess.PIPE, check=True).stdout
-        return self.now - look.at, "red" if red > blue else "blue"
+        return round(self.now - look.at, 3), "red" if red > blue else "blue"
 
     def refused(self, why):
         with self.assertRaisesRegex(live.NoLook, why):
             live.look(self.service, self.listener, self.job)
 
-    def test_it_is_of_a_moment_ago(self):
+    def test_it_is_the_newest_in_the_film_and_says_of_when(self):
+        """The film has two pictures for each second, the last one 19.5 seconds after the first."""
         self.films(-20)
-        self.assertEqual(self.seen(), (1.5, "blue"))
-        self.films(-9)
+        self.assertEqual(self.seen(), (0.5, "blue"))
+        self.films(-11, self.film[:3 * len(self.film) // 4])        # its first ten seconds
         self.assertEqual(self.seen(), (1.5, "red"), "the newest film")
 
-    def test_a_film_that_is_behind_has_an_older_one(self):
-        self.films(-25)
-        self.assertEqual(self.seen(), (6.0, "blue"))
+    def test_a_film_that_reaches_the_disk_late_has_an_older_one(self):
+        """As on X11, where that takes ten to sixteen seconds."""
+        self.films(-35)
+        self.assertEqual(self.seen(), (15.5, "blue"))
 
     def test_the_film_before_serves_while_the_new_one_has_no_picture(self):
         self.films(-22)
         self.films(-2, b"")
-        self.assertEqual(self.seen(), (3.0, "blue"))
+        self.assertEqual(self.seen(), (2.5, "blue"))
+
+    def test_so_does_one_that_has_left_the_recorder_already(self):
+        self.arrived(-330)
+        name = self.arrived(-28)
+        self.films(-2, b"")
+        self.assertEqual(self.seen(), (8.5, "blue"))
+        self.store.mark_pruned(self.store.segment(self.client.id, name))
+        self.refused("There is no picture of the last half minute.")
+
+    def test_the_film_of_another_computer_does_not(self):
+        other, _token = self.store.pair(self.store.invite(self.job), "laptop", "linux")
+        self.arrived(-27, other.id)
+        self.refused("There is no picture of the last half minute.")
+        self.arrived(-28)
+        self.assertEqual(self.seen(), (8.5, "blue"), "its own, though the other one is newer")
 
     def test_an_old_picture_is_none_of_now(self):
-        self.refused("There is no picture of the last seconds.")
-        self.films(-40)
-        self.refused("There is no picture of the last seconds.")
+        self.refused("There is no picture of the last half minute.")
+        self.films(-49)
+        self.assertEqual(self.seen(), (29.5, "blue"))
+        self.now += 1
+        self.refused("There is no picture of the last half minute.")
 
     def test_the_agent_gets_none_where_the_person_gives_none(self):
         self.films(-20)
@@ -764,6 +796,8 @@ class TheScreenNow(Case):
         self.films(-20)
         self.service.ffmpeg = str(self.ring / "ffmpeg")
         self.refused("ffmpeg was not found on the server")
+        self.patched(live.timeline.programs, "ffprobe_for", lambda _: str(self.ring / "ffprobe"))
+        self.refused("ffprobe was not found on the server")
 
 
 class StartedOnWindows(unittest.TestCase):

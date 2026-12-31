@@ -32,7 +32,7 @@ import threading
 import time
 from bisect import insort
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, Iterator, NamedTuple
 
 import jobos
 from jobos import files, paths, ring
@@ -79,9 +79,10 @@ THREADS = 4
 
 DAY = 86400
 
-LOOKS_BACK = (1.5, 3.0, 6.0, 12.0)
-"""How many seconds ago the picture is of that goes with a question, one try after the other. The
-newest second is still on its way into the file, and a slow computer is behind by more."""
+PICTURE_LASTS = 30.0
+"""How many seconds old a picture of the screen may be that goes to the agent as what is on it now.
+The recorder decides when a picture reaches the disk. On X11, where ffmpeg writes the film in pieces
+of some seconds, the newest one there is ten to sixteen seconds old, and on GNOME one second."""
 
 ROOM = "live"
 """The name of this process in `memory.Room`."""
@@ -542,30 +543,48 @@ class NoLook(Exception):
 
 
 def look(service, listener: Listener, job: str) -> Look:
-    """The screen of the server's own computer as it is now, for an agent. It is read out of the
-    film that the recorder is writing, as the sound of a call is, so the recorder does nothing for
-    it. Where one is asked for what it has up to now, as `jobos.server.present` does, it begins
-    another film, and on Wayland a screen at rest can hold that up for a minute. `service` is the
-    server's (`jobos.server.app.Service`). Raises `NoLook`."""
-    store = service.store
-    if listener.own(job) is None:
+    """The screen of the server's own computer as it is now, for an agent: the newest picture in the
+    film that the recorder is writing. It is read there, as the sound of a call is, so the recorder
+    does nothing for it. Where one is asked for what it has up to now, as `jobos.server.present`
+    does, it begins another film, and on Wayland a screen at rest can hold that up for a minute.
+    `service` is the server's (`jobos.server.app.Service`). Raises `NoLook`."""
+    store, own = service.store, listener.own(job)
+    if own is None:
         raise NoLook("Only the screen of the server's own computer can be had at once.")
     if not store.job_settings.all(job)["agent_pictures"]:
         raise NoLook("Your agent gets no pictures of the screen, by the settings of this job.")
-    now, where = store.clock(), listener.ring()
-    films = [segment for segment in ring.list_segments(where) if segment.track == ring.VIDEO]
-    for back in LOOKS_BACK:
-        at = now - back
-        film = next((film for film in reversed(films) if film.start <= at), None)
-        if film is not None:
-            try:
-                jpeg = timeline.cut_frame(where / film.name, at - film.start, None, service.ffmpeg)
-            except timeline.TimelineError as error:
-                raise NoLook(f"There is no picture of the screen: {error}.") from None
-            if jpeg:
-                return Look(jpeg, at)
-    raise NoLook("There is no picture of the last seconds. Status says whether the screen is "
+    now = store.clock()
+    for start, film in _films(service, job, own, listener.ring(), now):
+        try:
+            newest = timeline.newest_picture(film, service.ffmpeg)
+            if newest is None:
+                continue
+            if start + newest < now - PICTURE_LASTS:
+                break
+            # From a moment before it, so that no rounding of its time leaves it out.
+            jpeg = timeline.cut_frame(film, newest - 0.01, None, service.ffmpeg)
+        except timeline.TimelineError as error:
+            raise NoLook(f"There is no picture of the screen: {error}.") from None
+        if jpeg:
+            return Look(jpeg, start + newest)
+    raise NoLook("There is no picture of the last half minute. Status says whether the screen is "
                  "recorded.")
+
+
+def _films(service, job: str, own: str, where: Path, now: float) -> Iterator[tuple[int, Path]]:
+    """When the films of the server's own computer began that can have a picture of now, and where
+    they are, the newest first: the two last ones of the recorder, and the last one that arrived.
+    One that has just begun has no picture on the disk for some seconds, and the one before it can
+    be in the archive by then, for which the records are asked when it comes to that."""
+    films = [film for film in ring.list_segments(where)
+             if film.track == ring.VIDEO and film.start <= now]
+    for film in reversed(films[-2:]):
+        yield film.start, where / film.name
+    since = int(now - ring.PERIOD - ring.LATE_SECONDS - PICTURE_LASTS)
+    for film in reversed(service.store.segments(job, since, track=ring.VIDEO)):
+        if film["client"] == own and film["pruned_at"] is None:
+            yield film["start"], service.archive.path(job, own, film["name"])
+            return
 
 
 def kept(store, call: Call) -> list[dict]:

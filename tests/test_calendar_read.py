@@ -71,15 +71,19 @@ class Case(Log, calendar_case.Case):
                                                                    self.dirs)
         self.listening()
         # A picture is a text here: of which file it is, and of which second in it.
-        patch = mock.patch.object(timeline, "cut_frame", self.cut)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name, stand_in in (("cut_frame", self.cut), ("newest_picture", self.newest)):
+            patch = mock.patch.object(timeline, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.upto = {}                  # to which second a film has pictures, by its name
 
     def cut(self, path, offset, width, ffmpeg):
         self.assertIsNone(width)
         is_there = path.exists() and offset <= self.upto.get(path.name, 300)
         return f"{path.name} {offset}".encode() if is_there else b""
+
+    def newest(self, path, ffmpeg):
+        return self.upto.get(path.name, 300) if path.exists() else None
 
     def says(self, given: dict = WEEK, moment=None):
         """Have the agent call its tool with this, for the moment in the question."""
@@ -239,7 +243,7 @@ class AtThisComputer(Case):
         self.writes(0, 120, (0, CALENDAR))
         name = self.records(600, upto=100)
         self.reader.capture("acme")
-        self.assertEqual(self.given(), [("00:01:38", f"{name} 98.5")], "the screen as it is now")
+        self.assertEqual(self.given(), [("00:01:40", f"{name} 99.99")], "the screen as it is now")
 
     def test_the_film_is_the_one_of_that_time(self):
         self.now = self.began + 950
@@ -269,12 +273,12 @@ class AtThisComputer(Case):
         name = self.records(600, upto=9)
         self.says()
         self.assertEqual(self.reader.capture("acme"), Read(self.week()))
-        self.assertEqual(self.given(), [("08:10:08", f"{name} 8.5")])
+        self.assertEqual(self.given(), [("08:10:09", f"{name} 8.99")])
         self.assertEqual(self.week()["client"], self.client.id)
 
     def test_why_there_is_no_picture(self):
         self.assertEqual(self.reader.capture("acme"), Read(
-            None, "There is no picture of the last seconds. Status says whether the screen is "
+            None, "There is no picture of the last half minute. Status says whether the screen is "
                   "recorded."))
         with mock.patch.object(timeline, "cut_frame", side_effect=timeline.TimelineError(
                 "no_ffmpeg", "ffmpeg was not found on the server; pictures need it")):

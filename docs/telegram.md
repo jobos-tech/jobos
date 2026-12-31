@@ -290,8 +290,9 @@ beside the message field, and all that you write goes to your agent:
 
   What stands under "For you" is for you alone. **Copy** copies what stands under "Say", where that
   is no longer than the 256 characters that Telegram copies.
-- **Suggest reply, with my screen** sends the agent the screen as well, as it was some seconds ago.
-  The key is not there where your agents get no pictures ([Keeping the pictures from your
+- **Suggest reply, with my screen** sends the agent the screen as well, as it was some seconds ago
+  (half a minute at the most, and the agent is told when). The key is not there where your agents
+  get no pictures ([Keeping the pictures from your
   agents](agents.md#keeping-the-pictures-from-your-agents)).
 - **Transcript** shows what was said last.
 - **End** closes the chat.

@@ -6,6 +6,7 @@ is nothing that could disagree with the recordings.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import math
@@ -546,6 +547,28 @@ def left_out(store: Store, job: str, at: float,
     until = at + (1 if isinstance(at, int) else 0.001)
     return any(window["left_out"] and window["start"] < until and at < window["until"]
                for window in store.front.between(pairings, at - LATE_SECONDS, until + LATE_SECONDS))
+
+
+def newest_picture(path: Path, ffmpeg: str) -> float | None:
+    """How many seconds into a video file its newest picture is, None where it has none. The file
+    may be one that is still written: its header does not say then how long it is."""
+    ffprobe = programs.ffprobe_for(ffmpeg)
+    command = [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+               "-of", "csv=p=0", *ffmpeg_input(path)]
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=FRAME_SECONDS,
+                              **programs.quiet())
+    except FileNotFoundError:
+        raise TimelineError("no_ffprobe", f"{ffprobe} was not found on the server; the newest "
+                                          "picture is looked for with it") from None
+    except subprocess.TimeoutExpired:
+        raise TimelineError("timeout", "looking for the newest picture took too long") from None
+    times = []
+    for line in done.stdout.splitlines():
+        with contextlib.suppress(ValueError):       # `N/A`
+            times.append(float(line.split(",")[0]))
+    return max(times) - min(times) if times else None
 
 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
