@@ -1,7 +1,12 @@
 """A job whose autopilot takes tasks by itself, with real looks at what colleagues ask, for the
-tests of what it takes and in which order (`jobos.server.taking`)."""
+tests of what it takes and in which order (`jobos.server.taking`). And a job of which each list of
+the view Autopilot has something, for the tests of the page (`overseen`)."""
 
-from tests.autopilot_case import WORK, AutopilotCase
+import threading
+from unittest import mock
+
+from jobos.server import autopilot_view
+from tests.autopilot_case import DONE, INSTRUCTIONS, WORK, Agent, AutopilotCase
 from tests.looks_case import LooksCase
 
 TO_DO = "Put the numbers of last week into the sheet."
@@ -9,6 +14,59 @@ WHY = "The sheet and the numbers are among the files of the job."
 RESULTS = {"to_do": {"to_do": TO_DO}, "missing": {"text": "Which of the two sheets is meant."},
            "nothing": {"text": "It asks nothing."}, "reply": {}}
 """What a look stores with each outcome where the test does not say it."""
+CAME = {"question": {"outcome": "needs", "question": "Which of the two sheets?"},
+        "step": {"outcome": "needs", "question": "May I send it?", "step": "Mail it to Ben."},
+        "reply": {"outcome": "draft", "reply": {"text": "They are in."}},
+        "undone": {"outcome": "not_mine", "reason": "Somebody has to carry it."},
+        "done": DONE}
+"""What came of the tasks of `overseen` with which the agent is through."""
+
+
+def due(store, task, by=None, job="acme", **said):
+    """Have a task be one that is taken by itself, as a look leaves it. `said` is what the look says
+    of it. -> its number."""
+    with store.transaction() as db:
+        store.taking.filed(db, job, task, lambda: True)
+        db.execute("UPDATE tasks SET state = 'yours', to_do = ?, deadline = ? WHERE id = ?",
+                   (TO_DO, by, task))
+        store.taking.judged(db, job, task, {"agent": "yes", **said}, store.clock())
+    return task
+
+
+def overseen(case, asked):
+    """Switch the autopilot of `acme` on for a class of the page's tests, and put something into
+    each list of its view. That is done when the page asks for the view the first time, because a
+    walk through the other views has closed by then what was there before. `asked` files the message
+    of somebody and gives the number of its task.
+
+    -> the tasks, by what became of them: those of `CAME`; what the agent `runs`; and what waits,
+    because it was `handed` over or because it is `due`."""
+    store, root = case.store, case.store.path.parent
+    store.autopilot.set("acme", on=True, instructions=INSTRUCTIONS, folder=str(root))
+    store.taking.set("acme", "by-itself")
+    agent, seen, filling, tasks = Agent(store, root), autopilot_view.seen, threading.Lock(), {}
+
+    def hands(name):
+        tasks[name] = asked()
+        agent.will(tasks[name], CAME.get(name))
+        store.autopilot.hand_over("acme", tasks[name], None, "page")
+
+    def filled(records, job):
+        with filling:
+            if not tasks:
+                for name in CAME:
+                    hands(name)
+                    agent.work()
+                hands("runs")
+                agent.begin()
+                hands("handed")
+                tasks["due"] = due(store, asked())
+        return seen(records, job)
+
+    patch = mock.patch.object(autopilot_view, "seen", filled)
+    patch.start()
+    case.addClassCleanup(patch.stop)
+    return tasks
 
 
 class TakingCase(AutopilotCase, LooksCase):
@@ -48,12 +106,7 @@ class TakingCase(AutopilotCase, LooksCase):
 
     def due(self, job="acme", **said):
         """A task that is due, in a job of which no look is taken."""
-        task = self.task(job=job)
-        with self.store.transaction() as db:
-            self.taking.filed(db, job, task, lambda: True)
-            db.execute("UPDATE tasks SET state = 'yours', to_do = ? WHERE id = ?", (TO_DO, task))
-            self.taking.judged(db, job, task, {"agent": "yes", **said}, self.clock.now)
-        return task
+        return due(self.store, self.task(job=job), job=job, **said)
 
     def runs(self):
         """Have the server look at what is to be done. -> the tasks whose turns begin."""

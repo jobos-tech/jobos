@@ -13,7 +13,7 @@ import unittest
 from tests.autopilot_case import DONE, INSTRUCTIONS
 from tests.clock_case import NOBODYS_ZONE
 from tests.page_replies_case import minute
-from tests.taking_case import TO_DO
+from tests.taking_case import due
 from tests.test_autopilot_page import NEEDS, SEES, STEP, Piloted
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import ROUND
@@ -141,14 +141,7 @@ class Overseen(Piloted):
     def due(cls, **said):
         """A task that the autopilot takes by itself. -> its number."""
         cls.clock.now += 1
-        task = cls.another("Can you put <b>the numbers</b> into the sheet?")
-        taking = cls.store.taking
-        with cls.store.transaction() as db:
-            taking.filed(db, "acme", task, lambda: True)
-            db.execute("UPDATE tasks SET state = 'yours', to_do = ?, deadline = ? WHERE id = ?",
-                       (TO_DO, said.pop("by", None), task))
-            taking.judged(db, "acme", task, {"agent": "yes", **said}, cls.clock.now)
-        return task
+        return due(cls.store, cls.another("Can you put <b>the numbers</b> into the sheet?"), **said)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

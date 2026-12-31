@@ -29,11 +29,14 @@ from jobos.server import (app, deletion, meetings, notes, page, text_api, text_c
 from jobos.server.archive import Archive
 from tests import test_page_browser
 from tests.clock_case import NOBODYS_ZONE
+from tests.taking_case import overseen
 from tests.test_page2_bars import DAY, clock, painted
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import MARKUP, chrome
 from tests.test_page_clock_browser import BEHIND, MADE_UP
 from tests.test_page_settings_browser import HOUR, Settled
+from tests.test_page_tasks_browser import filed
+from tests.test_server_tasks import Clock
 
 ENGINE = "example 1.0"
 SIZE = [1920, 1080]
@@ -1484,7 +1487,11 @@ class Key(Searched):
 
     @classmethod
     def words(cls):
+        """The view of the autopilot has a link where that is on."""
         cls.read("laptop", "08:00", (0, ["Notes", "a budget"]))
+        now, numbers = Clock(), itertools.count(60)
+        overseen(cls, lambda: filed(
+            cls.store, now, cls.who["laptop"], next(numbers), "Can you count the shelves?"))
 
     def test_the_key_leads_to_the_field_from_every_view_and_the_way_back_leads_there_again(self):
         views = re.findall(r'\{ name: "(\w+)",', page.file("page.js").decode())

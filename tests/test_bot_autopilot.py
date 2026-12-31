@@ -18,7 +18,7 @@ from jobos.server.bot import autopilot, bots
 from jobos.server.bot.feature import Feature, Screen
 from tests.autopilot_case import DONE, HOUR, INSTRUCTIONS, WORK, Agent
 from tests.bot_case import ADMIN, KEEPER, OWNER, READER, BotCase
-from tests.taking_case import TO_DO
+from tests.taking_case import due
 from tests.test_server_tasks import delivery, read, said
 
 QUESTION = {"outcome": "needs", "question": "Which of the two sheets?", "hangs": "Where they go."}
@@ -66,13 +66,7 @@ class PilotCase(BotCase):
 
     def due(self, by=None, **said_of_it):
         """A task that the autopilot takes by itself."""
-        task = self.asked()
-        with self.store.transaction() as db:
-            self.taking.filed(db, "acme", task, lambda: True)
-            db.execute("UPDATE tasks SET state = 'yours', to_do = ?, deadline = ? WHERE id = ?",
-                       (TO_DO, by, task))
-            self.taking.judged(db, "acme", task, {"agent": "yes", **said_of_it}, self.now)
-        return task
+        return due(self.store, self.asked(), by, **said_of_it)
 
     def turn(self, number):
         return dict(self.pilot._turn("acme", number))

@@ -9,11 +9,14 @@ whose way of driving the page this module uses.
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
 
+import itertools
 import re
 import unittest
 
 from jobos.server import page
 from jobos.server.tasks import TasksError
+from tests.autopilot_case import Agent
+from tests.taking_case import CAME, overseen
 from tests.test_page2_bars import DAY
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import UNREACHABLE, filed
@@ -464,7 +467,11 @@ class BothKinds(Dismissing):
 class Walked(Dismissing):
     """Every view of the page, each opened from the row, and in it every button and every box that
     is there or that comes while the others are pressed. A view that is added to `VIEWS` is walked
-    as well."""
+    as well. The autopilot of the job is on, because its view has no link where it is off, and each
+    list of that view has something.
+
+    It presses what is out of sight as well, and some of that is for a turn of the agent. So the
+    agent was at the two tasks that are there from the beginning."""
 
     FILED = (("report", True),)
     BUDGET = 300_000
@@ -511,6 +518,12 @@ class Walked(Dismissing):
       link.click();
       await sleep(1000);
       const view = words().view;
+      if (view === "autopilot") {
+        const lists = Array.from(byId("view-autopilot").querySelectorAll(".part"));
+        seen.lists = lists.filter(function (part) { return part.querySelector(".entry"); }).map(
+          function (part) { return part.querySelector("h2").textContent; });
+        seen.fields = byId("view-autopilot").querySelectorAll("input, select").length;
+      }
       seen.pressed[view] = await pressed();
       seen.sent[view] = sent.splice(0);
     }
@@ -521,6 +534,14 @@ class Walked(Dismissing):
         super().records()
         cls.START = cls.START.replace("TASK", cls.who["task"]).replace(
             "CLIENT", cls.who["laptop"])
+        clock, numbers = Clock(), itertools.count(60)
+        cls.overseen = overseen(cls, lambda: filed(
+            cls.store, clock, cls.who["laptop"], next(numbers), "Can you count the shelves?"))
+        agent = Agent(cls.store, cls.root)
+        for task in map(int, cls.numbers(cls, "task", "report")):
+            cls.store.autopilot.hand_over("acme", task, None, "page")
+            agent.will(task, CAME["undone"])
+            agent.work()
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -541,6 +562,12 @@ class ReadsOnly(Walked):
                          "two for each task, which the walk opens, and one of the two is hidden")
         self.assertEqual(self.seen["pressed"]["computers"], ["Copy the command"] * 3)
 
+    def test_each_list_of_the_autopilot_has_something_and_nothing_to_change_it_with(self):
+        self.assertEqual(self.seen["lists"],
+                         ["Needs you", "Being worked", "Waits", "Today", "The log"])
+        self.assertEqual((self.seen["pressed"]["autopilot"], self.seen["fields"]),
+                         (["Copy"] * 4 + ["Commands that change this"], 0))
+
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class MayChange(Walked):
@@ -550,10 +577,25 @@ class MayChange(Walked):
     def test_the_walk_meets_the_controls_that_change_something(self):
         """It leaves the keyboard's place in the field for a name, and with that a task stays open
         that is done. So it comes to the button that calls a reply wrong as well."""
-        self.assertEqual({address for address, _ in self.seen["sent"]["tasks"]}, {
-            f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}"
-            for key in ("task", "report")
-            for change in ("mine", "chat", "close", "wrong", "same")})
+        self.assertEqual(self.addresses("tasks"), {
+            *(f"tasks/{self.who[key]}/{change}" for key in ("task", "report")
+              for change in ("mine", "chat", "close", "wrong", "same")),
+            "autopilot/work", "autopilot/stop", "autopilot/answer", "autopilot/workstreams/move"})
+
+    def test_it_meets_those_of_the_autopilot_in_each_of_its_lists(self):
+        """From the last to the first: a button that takes a task out of a list takes the others of
+        that task along. That each of them does what it says is in
+        `tests/test_page_autopilot_browser.py`."""
+        self.assertEqual(self.addresses("autopilot"), {
+            f"tasks/{self.overseen['done']}/mine", f"tasks/{self.overseen['undone']}/close",
+            f"tasks/{self.overseen['reply']}/close",
+            "autopilot/keep", "autopilot/stop", "autopilot/answer"})
+        self.assertGreater(self.seen["fields"], 0)
+
+    def addresses(self, view):
+        """Where the walk sent something from a view."""
+        return {address.removeprefix("POST /v1/owner/jobs/acme/")
+                for address, _ in self.seen["sent"][view]}
 
     def test_the_view_of_the_computers_has_no_more_controls_than_with_the_other_key(self):
         self.assertEqual((self.seen["pressed"]["computers"], self.seen["sent"]["computers"]),
