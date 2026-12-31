@@ -69,6 +69,8 @@ class Case(BotCase):
 
     def setUp(self):
         super().setUp()
+        # The times in the messages are written by it, and this computer can have any other one.
+        self.store.job_settings.change(self.job, {"zone": "UTC"}, "command")
         self.studio = self.pairs("studio")
         self.listener.client, self.listener.job = self.studio.id, self.job
 
