@@ -546,13 +546,13 @@ transcript that the run read, until you delete it there.
 Where your computer sees that a call is over, the message comes after that ([While a call goes on,
 and when it is over](meetings.md#while-a-call-goes-on-and-when-it-is-over)). Where it does not,
 JobOS cannot always tell the end of a meeting from a pause, and the message can come while the
-meeting goes on. It then says "so far" and up to when it goes. When you call again soon after, or
-the others say much more, another message comes. It begins with what was said since the one before
-it, and says in a line that the rest stands or what of it has changed. The record has the whole
-meeting. What is said after the last message is written into the record by the next daily pass. Some
-meetings bring no message, and their record is left to the daily pass as well: one in which you
-hardly said a word, because JobOS cannot tell it from a video, and one that ended more than 24 hours
-before the agent could ask for it.
+meeting goes on. It then says "so far" and up to when it goes. When you call again soon after, for a
+minute or longer, or the others say much more, another message comes. It begins with what was said
+since the one before it, and says in a line that the rest stands or what of it has changed. The
+record has the whole meeting. What is said after the last message is written into the record by the
+next daily pass. Some meetings bring no message, and their record is left to the daily pass as well:
+one in which you hardly said a word, because JobOS cannot tell it from a video, and one that ended
+more than 24 hours before the agent could ask for it.
 
 The target is written as `hermes cron create --deliver` takes it: a platform's home channel such as
 `telegram`, one chat such as `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web
