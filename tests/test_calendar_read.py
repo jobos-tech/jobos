@@ -308,6 +308,14 @@ class AtThisComputer(Case):
         self.reader.capture("acme")
         self.assertEqual(self.given(), [("00:01:40", f"{name} 99.99")], "the screen as it is now")
 
+    def test_one_that_was_in_front_for_no_time_is_none(self):
+        """Another window came to the front in the same moment, and the picture shows that one."""
+        self.now = self.began + 620
+        self.writes(600, 610, (600, MAIL), (604, CALENDAR), (604, NOTES))
+        name = self.records(600, upto=12)
+        self.reader.capture("acme")
+        self.assertEqual(self.given(), [("08:10:12", f"{name} 11.99")], "the newest picture")
+
     def test_the_film_is_the_one_of_that_time(self):
         self.now = self.began + 950
         self.writes(600, 900, (600, CALENDAR), (640, NOTES))
@@ -333,10 +341,10 @@ class AtThisComputer(Case):
     def test_a_calendar_that_no_title_tells(self):
         """The person says that the week is on the screen, so the agent is asked."""
         self.writes(600, 609, (600, ("firefox", "Firefox", "Who is where - Intranet")))
-        name = self.records(600, upto=9)
+        name = self.records(600, upto=8.5)
         self.says()
         self.assertEqual(self.reader.capture("acme"), Read(self.week()))
-        self.assertEqual(self.given(), [("08:10:09", f"{name} 8.99")])
+        self.assertEqual(self.given(), [("08:10:08", f"{name} 8.49")])
         self.assertEqual(self.week()["client"], self.client.id)
 
     def test_why_there_is_no_picture(self):
