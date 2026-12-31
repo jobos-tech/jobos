@@ -290,6 +290,12 @@ class Files(unittest.TestCase):
                 measured = len(read(name).encode("utf-8"))
                 self.assertEqual(size, (measured + 999) // 1000 * 1000, f"{measured} bytes")
 
+    def test_a_title_on_which_the_page_puts_the_keyboard_gets_no_box(self):
+        """Safari draws one there after a click too, over the whole width of the page."""
+        titles = re.findall(r'<(\w+) id="[\w-]+" tabindex="-1">', read("index.html"))
+        self.assertEqual(titles, ["h1", "h2"])
+        self.assertIn(":is(h1, h2):focus-visible {\n  outline: none;\n}\n", read("page.css"))
+
     def test_no_file_names_another_host(self):
         for name in NAMES:
             with self.subTest(file=name):

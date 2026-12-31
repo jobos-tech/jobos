@@ -87,6 +87,12 @@ textarea {
   border-radius: 2px;
 }
 
+/* The page puts the keyboard on the title of what a click has opened. There is nothing to press
+   there, and Safari would draw a box around it. */
+:is(h1, h2):focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--ink);
   color: var(--paper);
