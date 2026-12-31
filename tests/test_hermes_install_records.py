@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import tempfile
+import textwrap
 import time
 import unittest
 from pathlib import Path
@@ -35,8 +36,8 @@ NOWHERE = (f"No record of a meeting is written soon after its end, {SINCE}. `job
            "acme --records on --deliver TARGET` has each sent to you.")
 UNSAID = ("Nobody has said yet whether this agent writes records by itself, so it writes none. "
           "`jobos hermes install acme --records on{evening}` has it write that of each meeting a "
-          "few minutes after its end{day}. Each is a run of its model, and you read them on "
-          "JobOS's page.")
+          "few minutes after its end{day}. Each counts toward the plan or key with which it is "
+          "signed in, and you read them on JobOS's page.")
 UNNAMED = UNSAID.format(evening=" --evening 18:30", day=" and that of each day")
 STAYS_OFF = ("No record of a meeting is written soon after its end: that is turned off, and `jobos "
              "hermes install acme --records on` turns it on.")
@@ -77,15 +78,19 @@ class Screen(io.StringIO):
 
 class Asked:
     """Hermes as `jobos.hermes_records` asks it: with these `settings`, by their keys, and these
-    chats, or with None as one that cannot list them. The plugin's own settings are `had`."""
+    chats, or with None as one that cannot list them. The plugin's own settings are `had`, and
+    `stored` is what it lists of its keys and sign-ins."""
 
-    def __init__(self, chats=None, had=None, **settings):
+    def __init__(self, chats=None, had=None, stored=None, **settings):
         self.chats, self.settings = chats, settings | {f"{hermes.ENTRY}.settings": had}
+        self.stored = stored
 
     def setting(self, key):
         return self.settings.get(key)
 
     def ask(self, *words, seconds=180):
+        if words == ("auth", "list") and self.stored is not None:
+            return self.stored
         if words != ("send", "--list", "--json") or self.chats is None:
             raise hermes.HermesFailed(words, "that did not work")
         return "a notice that Hermes prints first\n" + json.dumps({"platforms": self.chats},
@@ -403,16 +408,17 @@ class Question(Direct):
     """The one question, with what each answer sets and what is said after it."""
 
     OWN = {"provider": "openai", "default": "gpt-6.2-sol"}
-    WHAT = ("This agent can write records by itself: that of each meeting a few minutes after its "
-            "end, with what was decided and who does what, and that of each day at 18:30. You read "
-            "them on JobOS's page. Each is a run of this agent's model{model}, which reads the "
-            "whole transcript, and for the day also what stood on the screens. After a yes Hermes "
-            "runs in the background for this, from then on and after each login.")
-    MEETINGS = ("This agent can write records by itself: that of each meeting a few minutes after "
-                "its end, with what was decided and who does what. You read them on JobOS's page. "
-                "Each is a run of this agent's model, at the provider that Hermes is set up with, "
-                "which reads the whole transcript. After a yes Hermes runs in the background for "
-                "this, from then on and after each login.")
+    WHAT = ("This agent can write records by itself: of each meeting a few minutes after its end, "
+            "with what was decided and who does what, and of each day at 18:30. You read them on "
+            "JobOS's page. For each its model{model} reads the whole transcript, and for a day "
+            "what stood on the screens. Each counts toward the plan or key with which the agent is "
+            "signed in.{first} After a yes Hermes runs in the background, now and after each "
+            "login.")
+    MEETINGS = ("This agent can write records by itself: of each meeting a few minutes after its "
+                "end, with what was decided and who does what. You read them on JobOS's page. For "
+                "each its model reads the whole transcript. Each counts toward the plan or key "
+                "with which the agent is signed in. After a yes Hermes runs in the background, now "
+                "and after each login.")
     ASKS = ["Shall it write them?", "  1  Yes.", "  2  Yes, and send each to me.", "  3  No."]
     WHERE = ["Where shall each record be sent?", "  1  telegram: Ana (dm)",
              "  2  telegram: Checkout (group)", "  3  discord: team (channel)",
@@ -426,7 +432,8 @@ class Question(Direct):
 
     def test_it_says_what_is_written_when_where_it_is_read_and_what_it_costs(self):
         lines = self.question("1", model=self.OWN)
-        self.assertEqual(lines, [self.WHAT.format(model=" (openai, gpt-6.2-sol)"), *self.ASKS])
+        self.assertEqual(lines, [self.WHAT.format(model=" (openai, gpt-6.2-sol)", first=""),
+                                 *self.ASKS])
         self.assertEqual(self.person.asked, ["Your choice [3]: "], "Enter takes the no")
 
     def test_a_yes_has_both_written_for_the_page_and_sent_to_nobody(self):
@@ -553,17 +560,37 @@ class Question(Direct):
                 ({"model": "", "model_provider": ""}, self.OWN, "openai, gpt-6.2-sol"),
                 ({"model": "small", "model_provider": "local"}, self.OWN, "local, small"),
                 ({"model": "small"}, self.OWN, "openai, small"),
-                (None, "gpt-6.2-sol", "gpt-6.2-sol"), (None, {"default": "m"}, "m"),
-                (None, {"default": "m\x1b[2J\n"}, "m[2J")):
+                (None, {"provider": "openai"}, "openai"),
+                (None, {"provider": "openai", "default": "m\x1b[2J\n"}, "openai, m[2J")):
             with self.subTest(cron=cron, model=model):
                 self.assertEqual(self.question("", cron=cron, model=model)[0],
-                                 self.WHAT.format(model=f" ({said})"))
+                                 self.WHAT.format(model=f" ({said})", first=""))
 
-    def test_a_model_that_hermes_does_not_name(self):
-        for cron, model in ((None, None), (3, 3), (None, {"provider": 3}), ({}, {})):
+    def test_none_is_named_where_no_provider_is(self):
+        """Hermes takes what it finds then. The model in its settings is the one with which its
+        makers ship it, and nobody may ever have paid for that one."""
+        for cron, model in ((None, None), (3, 3), (None, {"provider": 3}), ({}, {}),
+                            (None, {"provider": "auto", "default": "a-maker/a-model"}),
+                            (None, {"provider": " AUTO", "default": "a-model"}),
+                            (None, "a-model"), ({"model": "small"}, {"provider": "auto"})):
             with self.subTest(cron=cron, model=model):
-                self.assertEqual(self.question("", cron=cron, model=model)[0], self.WHAT.format(
-                    model=", at the provider that Hermes is set up with"))
+                self.assertEqual(self.question("", cron=cron, model=model, stored="a (1 "
+                                               "credentials):\n  #1  A_KEY api_key id=1\n")[0],
+                                 self.WHAT.format(model="", first=""))
+                self.assertFalse(self.made.unsigned)
+
+    def test_an_agent_without_an_account_is_said_to_need_one_first(self):
+        self.assertEqual(self.question("1", model={"provider": "auto", "default": "a-model"},
+                                       stored="\n")[0],
+                         self.WHAT.format(model="", first=" None is set yet, and no record comes "
+                                                          "before `jobos hermes sign-in`."))
+        self.assertTrue(self.made.unsigned)
+
+    def test_the_question_is_as_short_as_six_lines_of_a_narrow_terminal(self):
+        for model, stored in ((self.OWN, None), ({"provider": "auto"}, "")):
+            with self.subTest(model=model):
+                said = self.question("", model=model, stored=stored)[0]
+                self.assertLessEqual(len(textwrap.wrap(said, 80)), 6)
 
     def test_a_question_without_an_answer_turns_nothing_on_and_is_asked_again(self):
         for answers in ((EOFError(),), ("2", EOFError())):

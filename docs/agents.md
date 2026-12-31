@@ -463,12 +463,16 @@ Nothing of this happens until you have said so. At a terminal, `jobos hermes ins
 once whether the agent writes the records by itself: that of each meeting, and that of each day at
 18:30 in [the daily pass](#the-daily-pass). [The setup](setup.md) asks the same where it gives the
 job to Hermes. The question says when each record is written, that you read it on [the server's
-page](page.md), and which model writes it. Enter is a no.
+page](page.md), which model writes it where you have chosen one, and that it counts toward the plan
+or key with which the agent is signed in. Where no account is set, it says that no record comes
+before one is. Enter is a no.
 
 After a yes the records are written and sent to nobody. Where Hermes lists a chat, a second yes has
 each sent, and you choose where. Hermes has to run in the background for this. Where it does not
 yet, JobOS runs `hermes gateway install` in your terminal: Hermes starts then, and again after each
 login. On Windows Hermes can ask whether to open the UAC prompt. It works without, so press Enter.
+macOS shows one notice then, that "osascript" can run in the background. That is Hermes, whose entry
+starts through this program of Apple's. The notice stays until you close it and does not come again.
 JobOS says whether Hermes runs afterward, and names the command where it does not. After a no you
 are not asked again.
 
@@ -484,8 +488,9 @@ them is given, Hermes is not started. If it does not run, the command that start
 Without a terminal and without options nothing is asked and nothing turned on, and an update of
 JobOS turns nothing on either.
 
-Each record is one run of your agent's model, which reads the whole transcript. So the transcript of
-every such meeting goes to the agent's AI provider without anybody asking for it.
+For each record your agent's model reads the whole transcript, which counts toward the plan or key
+with which the agent is signed in. So the transcript of every such meeting goes to the agent's AI
+provider without anybody asking for it.
 
 `--records off` ends the records, and `--records on` has them written again. An install without
 either leaves them as they were. Beside `--replies` a `--deliver` turns no records on. With

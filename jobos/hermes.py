@@ -1113,5 +1113,6 @@ def _install(args: argparse.Namespace) -> int:
     for line in dict.fromkeys(meetings.said(since, home, drafts.are_on())
                               + drafts.said(since, home)):
         print(line)
-    accounts.hint(hermes, args.profile)
+    if not meetings.unsigned:       # which the question has said, with the same command
+        accounts.hint(hermes, args.profile)
     return 0

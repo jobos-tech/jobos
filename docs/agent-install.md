@@ -153,7 +153,8 @@ Tell the person this, and that they type it in a terminal and how they open one.
   reads goes to the provider of its model. If the person asks for one, the guide says how for
   [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for
   [others](agents.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.
-- Hermes can also write the record of each meeting and of each day by itself. Each is a run of its
-  model, which reads the whole transcript, and Hermes has to run in the background for it. Tell the
-  person so and ask. After a yes run `jobos hermes install acme --records on --evening 18:30`, which
-  gives Hermes the recordings as well, and names what starts Hermes where it does not run yet.
+- Hermes can also write the record of each meeting and of each day by itself. For each its model
+  reads the whole transcript, which counts toward the person's plan or key, and Hermes has to run in
+  the background. Tell them so and ask. After a yes run `jobos hermes install acme --records on
+  --evening 18:30`. It gives Hermes the recordings too, and where Hermes does not run yet, it names
+  the command that starts it.

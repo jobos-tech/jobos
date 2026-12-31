@@ -93,7 +93,7 @@ class AfterAYes(records.Records):
                 self.assertEqual((self.runs()[0], printed[-1]),
                                  (count, RUNS if count else records.Question.CHANGES))
                 self.assertEqual(count, "\n".join(printed).count(
-                    "After a yes Hermes runs in the background for this, from then on"))
+                    "After a yes Hermes runs in the background, now and after each login."))
 
     def test_one_that_stays_is_enough_beside_one_for_a_chat(self):
         """An agent with a name can have a gateway of its own beside the one for all agents."""
@@ -107,6 +107,31 @@ class AfterAYes(records.Records):
                     (at / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
                 self.assertEqual(hermes.runs_in_background(
                     {"home": str(home), "profile": "acme-agent"}), stays)
+
+    def test_that_no_account_is_there_is_said_once(self):
+        """In the question where it is asked and Hermes tells it, and otherwise in the last line."""
+        self.lists({})
+        self.answers_with("auto")
+        (self.root / "model.json").write_text(json.dumps({"provider": "auto", "default": "m"}))
+        key = "openrouter (1 credentials):\n  #1  A_KEY api_key id=1 priority=0 env\n"
+        for stored, words, answers, asked in (
+                ("", (), ["1"], True), ("", (), ["2"], True), (key, (), ["1"], False),
+                ("", ("--records", "on"), [], False)):
+            with self.subTest(stored=stored, words=words, answers=answers):
+                (self.root / "auth_list.txt").write_text(stored)
+                (self.root / "set.json").unlink(missing_ok=True)
+                printed = self.at_a_terminal(*words, answers=answers)
+                self.assertEqual("\n".join(printed).count("jobos hermes sign-in"), 1)
+                self.assertEqual([number for number, line in enumerate(printed)
+                                  if "before `jobos hermes sign-in`" in line] != [], asked)
+                self.assertEqual(printed[-1].endswith(": jobos hermes sign-in"), not asked)
+
+    def test_the_question_names_the_sign_in_of_an_agent_with_a_name(self):
+        home = self.root / "profiles" / "acme-agent"
+        self.answers_with("auto", "acme-agent")
+        (home / "auth_list.txt").write_text("")
+        self.assertIn("before `jobos hermes sign-in --profile acme-agent`.", "\n".join(
+            self.at_a_terminal("--profile", "acme-agent", answers=[""])))
 
     def test_without_a_yes_none_is_started(self):
         self.lists({})
@@ -184,6 +209,23 @@ class TheCommand(records.Direct):
                 self.launched.touch()
                 self.assertEqual(self.runs(system), RUN if system != "darwin" else
                                  ["-p", "default", "gateway", "start"])
+
+    def test_what_macos_shows_then_is_told_where_it_comes(self):
+        """Once, when the gateway is installed, and by the name of a program that says nothing."""
+        for system, there, tells in (("darwin", False, True), ("darwin", True, False),
+                                     ("linux", False, False), ("win32", False, False)):
+            with self.subTest(system=system, there=there):
+                self.launched.unlink(missing_ok=True)
+                if there:
+                    self.launched.touch()
+                self.question("1")
+                with mock.patch.object(hermes, "in_terminal", lambda command: self.looks() or 0), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.made.start(["hermes"], self.home, system)
+                self.assertEqual(self.made.started, RUNS + (
+                    " macOS shows one notice about it, which names \"osascript\": that is Hermes."
+                    if tells else ""))
+                (self.home / "cron" / "ticker_heartbeat").unlink()
 
     def test_it_is_named_wherever_no_gateway_runs(self):
         for words, does in (("gateway install", "has one start by itself"),

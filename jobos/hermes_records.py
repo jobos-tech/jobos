@@ -146,8 +146,14 @@ def asks(asked: hermes.Hermes) -> tuple[str, str]:
 
 
 def model(asked: hermes.Hermes) -> str:
-    """The same as it is named to a person."""
-    return ", ".join(filter(None, asks(asked)))
+    """The same as a person is told of it."""
+    return _named(*asks(asked))
+
+
+def _named(provider: str, model: str) -> str:
+    """Empty where no provider is set, as Hermes comes from its makers. It takes what it finds then,
+    and the model in its settings is one that nobody has chosen."""
+    return "" if provider.lower() in ("", "auto") else ", ".join(filter(None, (provider, model)))
 
 
 STARTS_WITHIN = 30.0
@@ -214,6 +220,7 @@ class Meetings:
         self.evening, self.runs = evening, runs
         self.day: str | None = None     # when the daily pass comes that a yes sets
         self.started = ""               # what came of Hermes's start in the background
+        self.unsigned = False           # whether the question has said that no account is there
         self.listed: dict[str, list[dict]] | None = None    # the chats, once they were asked for
         self.was_asked = False      # whether the person has answered the question
         had = asked.setting(f"{hermes.ENTRY}.settings")
@@ -304,21 +311,26 @@ class Meetings:
         return self.evening is None and self.had.get("evening") is None
 
     def _offer(self) -> str:
-        """What is written and when, where it is read and what it costs, and the question."""
-        whose = model(self.asked)
-        day = self._no_day()
+        """What is written and when, where it is read, what it costs and what is missing for it,
+        and the question."""
+        from jobos import accounts      # which imports `setup`, and that one `hermes`
+
+        provider, name = asks(self.asked)
+        whose, day = _named(provider, name), self._no_day()
+        self.unsigned = accounts.has_none(self.asked, provider)
         return (
-            "This agent can write records by itself: that of each meeting a few minutes after its "
-            "end, with what was decided and who does what"
-            + (f", and that of each day at {hermes.EVENING}" if day else "")
-            + ". You read them on JobOS's page. Each is a run of this agent's model"
-            + (f" ({whose})" if whose else ", at the provider that Hermes is set up with")
-            + ", which reads the whole transcript"
-            + (", and for the day also what stood on the screens" if day else "")
-            + (". They come only while Hermes runs in the background, as it does now.\n"
+            "This agent can write records by itself: of each meeting a few minutes after its end, "
+            "with what was decided and who does what"
+            + (f", and of each day at {hermes.EVENING}" if day else "")
+            + ". You read them on JobOS's page. For each its model"
+            + (f" ({whose})" if whose else "") + " reads the whole transcript"
+            + (", and for a day what stood on the screens" if day else "")
+            + ". Each counts toward the plan or key with which the agent is signed in."
+            + (" None is set yet, and no record comes before "
+               f"`{accounts._command('sign-in', self.profile)}`." if self.unsigned else "")
+            + (" They come only while Hermes runs in the background, as it does now.\n"
                if self.runs else
-               ". After a yes Hermes runs in the background for this, from then on and after each "
-               "login.\n")
+               " After a yes Hermes runs in the background, now and after each login.\n")
             + "Shall it write them?")
 
     def _chosen(self, terminal: Terminal, places: list[tuple[str, str, str]], stands: str) -> str:
@@ -386,6 +398,10 @@ class Meetings:
         elif following.has_scheduler(home):
             self.started = ("Hermes runs in the background now, and starts by itself after each "
                             "login.")
+            if system == "darwin" and words.endswith("install"):
+                # Hermes's own entry starts through this program of Apple's.
+                self.started += (" macOS shows one notice about it, which names \"osascript\": "
+                                 "that is Hermes.")
         else:
             self.started = ("Hermes does not run in the background yet, and the records come once "
                             f"it does. This starts it: {by_hand('default', 'gateway start')}")
@@ -408,8 +424,9 @@ class Meetings:
             that = " and that of each day" if self._no_day() else ""
             return [f"Nobody has said yet whether this agent writes records by itself, so it "
                     f"writes none. `{self._turns_on()}` has it write that of each meeting a few "
-                    f"minutes after its end{that}. Each is a run of its model, and you read them "
-                    "on JobOS's page."] if self._never() else []
+                    f"minutes after its end{that}. Each counts toward the plan or key with "
+                    "which it is signed in, and you read them on JobOS's page."] \
+                if self._never() else []
         if not to:
             return [no_place(deliver, self.again)]
         lines = []
