@@ -290,11 +290,26 @@ _NEW = _DUE.format(
     order="s.received_at, s.start")
 """Those of meetings that go on or have just ended, by their arrival."""
 
+_OTHERS = """
+EXISTS (SELECT 1 FROM segments o LEFT JOIN heard k ON k.client = o.client AND k.name = o.name
+        WHERE o.job = m.job AND o.client = m.client AND o.track = s.track AND o.name <> s.name
+        AND o.start >= m.start AND o.start < m."end" AND {which})
+"""
+
+_LAST = f"""
+CASE WHEN {_OTHERS.format(which="k.turns IS NULL AND COALESCE(k.tries, 0) < ?")} THEN 0
+     ELSE {_OTHERS.format(which="k.turns IS NOT NULL")} END
+"""
+"""Whether a file is the only one that waits of a meeting of which others were heard. In a year of
+meetings that all wait SQLite finds a second one that does at once, and looks no further."""
+
 _OLD = _DUE.format(
     new=0, which="(NOT (m.open OR COALESCE(m.over_at, 0) > ?) OR h.tries > 0) "
                  "AND COALESCE(h.tries, 0) < ?",
-    order="COALESCE(h.tries, 0) = 0, m.start DESC, m.client, s.start LIMIT 1")
-"""The first of all others: before them go those that failed once."""
+    order=f"COALESCE(h.tries, 0) = 0, {_LAST} DESC, m.start DESC, m.client, s.start LIMIT 1")
+"""The first of all others: before them go those that failed once. Then come those with which the
+words of a meeting are all there: such a one is a few minutes of sound, and the newer meeting before
+which it goes can take hours."""
 
 
 class Heard:
@@ -489,8 +504,8 @@ class Heard:
     def due(self, old_first: bool = False) -> dict | None:
         """The next file to hear, None where none waits. It is `new` where its meeting goes on or
         has just ended, and those go first, by their arrival. With `old_first` one of the others
-        does, where there is one: first those that failed once, and then those of the newest
-        meeting, in the order of time.
+        does, where there is one: first those that failed once, then the last one that a meeting
+        with words lacks, and then those of the newest meeting, in the order of time.
 
         With the file come the `meeting` in which it begins, when somebody last asked for that one
         `anew_at`, the `seconds` that were measured of the delivery that is there, None where they
@@ -499,7 +514,7 @@ class Heard:
         new = self._new()
         if new and not old_first:
             return new[0]
-        old = self._store._one(_OLD, (ring.AUDIO, self._store.clock() - RECENT, TRIES))
+        old = self._store._one(_OLD, (ring.AUDIO, self._store.clock() - RECENT, TRIES, TRIES))
         return dict(old) if old is not None else new[0] if new else None
 
     def is_overtaken(self, file: dict) -> bool:

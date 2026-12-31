@@ -194,9 +194,9 @@ readlink -f ~/.cache/huggingface/hub/models--Systran--faster-whisper-small/snaps
 
 One recording is heard at a time, in a process of its own at the lowest priority. Those of meetings
 that go on or have ended within the last hour come first, in the order in which they arrived. Every
-fourth is another one for as long as one waits: one that is tried once more, or else one of the
-newest meeting among the older ones. The server's log says when a recording is begun and what became
-of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it
+fourth is another one for as long as one waits: one that is tried once more, or else the last one
+that is missing of a meeting, or else one of the newest meeting among the older ones. The server's
+log says when a recording is begun and what became of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it
 is missing. On Linux a recording waits while there is too little free memory for that process, and
 `jobos server meetings` says how much is free ([How much memory it
 takes](setup.md#how-much-memory-it-takes)). On a laptop that runs on its battery none is begun while

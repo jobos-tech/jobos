@@ -43,6 +43,21 @@ class Order(Hearing):
         self.watch.once()
         return (start - T0) // P
 
+    def recordings(self, begins):
+        """The four recordings of a meeting of the desktop. `begins` is what `was` gave."""
+        return self.store.segments("acme", T0 + begins * P, T0 + (begins + 4) * P)
+
+    def heard_but(self, begins, *missing):
+        """Have the recordings of such a meeting be heard but for these, by their places in it."""
+        for place, file in enumerate(self.recordings(begins)):
+            if place not in missing:
+                self.store.heard.write(file, {"turns": [], "seconds": 300.0, "engine": "example",
+                                              "model": None, "language": None})
+
+    def following(self):
+        """The period of the recording that is heard next."""
+        return (self.store.heard.due()["start"] - T0) // P
+
     def goes_on(self):
         """The child that runs has ended, and the maker looks after it."""
         self.says()
@@ -113,6 +128,37 @@ class WhichIsNext(Order):
             self.goes_on()
         self.assertEqual([period for _, period in self.begun()], [
             begins + number for begins in (last, between, first) for number in range(4)])
+
+    def test_the_last_one_that_a_meeting_lacks_goes_before_those_of_a_newer_meeting(self):
+        """On a slow computer the last minute of a call would wait for hours behind the film that
+        was watched after it. Of a meeting that lacks two the newer one still goes first."""
+        older, newest = self.was(T0 - 10 * DAY), self.was(T0 - DAY)
+        self.heard_but(older, 1, 3)
+        self.assertEqual(self.following(), newest)
+        self.heard_but(older, 3)
+        self.assertEqual(self.following(), older + 3)
+        self.heard_but(newest, 2)
+        self.assertEqual(self.following(), newest + 2, "each lacks one")
+
+    def test_one_that_could_not_be_heard_at_all_is_not_waited_for(self):
+        older, _ = self.was(T0 - 10 * DAY), self.was(T0 - DAY)
+        self.heard_but(older, 1, 3)
+        for following in (older + 1, older + 3):
+            self.store.heard.failed(self.recordings(older)[1], "It could not be read.")
+            self.assertEqual(self.following(), following)
+
+    def test_a_meeting_of_which_nothing_is_heard_waits_for_its_turn_also_where_it_lacks_one(self):
+        """It has a single recording, or the others could not be heard."""
+        single, older, newest = (self.was(T0 - 20 * DAY, "L"), self.was(T0 - 10 * DAY),
+                                 self.was(T0 - DAY))
+        self.assertEqual(len(self.store.meetings("acme")), 3)
+        for file in self.recordings(older)[:3] * 2:
+            self.store.heard.failed(file, "It could not be read.")
+        self.assertEqual(self.following(), newest)
+        self.heard_but(newest)
+        self.assertEqual(self.following(), older + 3)
+        self.heard_but(older)
+        self.assertEqual(self.following(), single)
 
     def test_a_mark_that_went_an_hour_ago_makes_a_meeting_an_old_one_whatever_changed_since(self):
         """What counts is when it ended, and not when something of it was last written down."""
@@ -280,6 +326,17 @@ class HowMuchTheLookTakes(Order):
         steps, due = self.steps(self.store.heard.due)
         self.assertEqual((due["meeting"], due["new"]), (f"old-{self.MEETINGS - 1}", 0))
         self.assertLess(steps, 200 * self.MEETINGS * self.LONG)
+        # Of each meeting all but the last file were heard, which costs a look at each of them.
+        with self.store.transaction() as db:
+            db.execute(
+                "INSERT INTO heard (client, name, job, start, sha256, turns, seconds, made_at, "
+                "tries) SELECT s.client, s.name, s.job, s.start, s.sha256, '[]', 300, 0, 0 "
+                "FROM segments s JOIN meetings m ON m.client = s.client AND s.start >= m.start "
+                "AND s.start < m.\"end\" - ?", (P,))
+        few, last = self.steps(self.store.heard.due)
+        self.assertEqual((last["meeting"], last["start"]),
+                         (due["meeting"], due["start"] + (self.LONG - 1) * P))
+        self.assertLess(few, steps)
         steps, overtaken = self.steps(self.store.heard.is_overtaken, due)
         self.assertFalse(overtaken)
         self.assertLess(steps, 30 * self.MEETINGS, "it asks for the files of new meetings alone")
