@@ -75,7 +75,7 @@ class Working(WakingCase):
     def test_a_hermes_that_names_no_chat_before_the_end_works_as_well(self):
         _, turn = self.at_work(nameless=True)
         self.assertEqual(self.turn(turn)["session"], "")
-        self.stores(turn)
+        self.stores(turn, named=False)
         self.go()
         [row] = self.ended(turn)
         self.assertEqual([row["session"]], list(self.chats()))
@@ -400,7 +400,7 @@ class Restarting(WakingCase):
         _, turn = self.at_work(nameless=True)
         self.waking.end()
         self.waking = self.server()
-        self.stores(turn, NEEDS)
+        self.stores(turn, NEEDS, named=False)
         self.does({"waits": True})
         self.autopilot.answer("acme", turn, "The newer one.", "page")
         self.waking.look()

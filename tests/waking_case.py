@@ -250,8 +250,12 @@ class WakingCase(AutopilotCase):
         """Have the agent of this call come to its end."""
         (self.place / f"go-{number}").touch()
 
-    def stores(self, turn, outcome=DONE, job="acme"):
-        """What the tool of the agent does: it stores an outcome from the chat of the turn."""
+    def stores(self, turn, outcome=DONE, job="acme", named=True):
+        """What the tool of the agent does: it stores an outcome from the chat of the turn. Hermes
+        names that soon after the agent has begun, and a thread of the server notes it. One that is
+        not `named` is known only at the end."""
+        if named:
+            self.until(lambda: self.turn(turn, job)["session"], f"the chat of turn {turn}")
         return self.autopilot.outcome(job, turn, outcome, self.dirs.data,
                                       self.turn(turn, job)["session"])
 
