@@ -28,7 +28,8 @@ A reply that an agent drafted for a colleague rests on such recordings, notes an
 one of them goes, the words of the reply go, and the task stays (`forgetting.gone_with`).
 
 Which windows were in front goes too: in the stretch, in the time of the recordings that go, and in
-the time `around` the stretch where no recording of the picture stays.
+the time `around` the stretch where no recording of the picture stays. So does the week of a
+calendar that an agent read from a picture of that time (`calendar_weeks`).
 
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
@@ -147,6 +148,8 @@ REMOVED = {
              "words it has nowhere else",
     "front": "which windows were in front in the time of the removed recordings goes with them",
     "touches": "when nobody touched the computer goes with the windows of that time",
+    "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",
+    "calendar_failures": "why such a picture gave no week goes as well",
     "bot_words": "the words of every message that the job's bot is still to send go, but for those "
                  "on whether it records: nobody can say what they were made of",
 }
@@ -229,10 +232,11 @@ def turned_away(store: Store, job: str, client: str, name: str, start: int,
 
 def let_go(store: Store, client: str, start: int, ended: int | None) -> None:
     """Take out of the log which windows of the pairing `client` were in front in the time of a
-    recording that is turned away, which is described as for `turned_away`. The log can have come
-    before it, and before the deletion."""
+    recording that is turned away, which is described as for `turned_away`, and with them what was
+    read of a calendar then. The log can have come before it, and before the deletion."""
     with store.transaction() as db:
-        gone = store.front.take_out(db, client, *_held(start, ended))
+        gone = sum(kept.take_out(db, client, *_held(start, ended))
+                   for kept in (store.front, store.calendar))
     if gone:
         store.settle()
 
@@ -438,6 +442,9 @@ class _Plan:
     windows: int
     """How many windows, and times in which nobody touched the computer, that log loses."""
 
+    calendars: list[str]
+    """The weeks, each by its Monday, that were read from a picture of one of these times."""
+
     with_words: int
     """Of how many of the recordings words on the screen were read, which go with them."""
 
@@ -510,7 +517,7 @@ class _Plan:
                 "replies": {key: self.replied[key]
                             for key in ("each", "of", "tasks", "unnamed", "unnamed_tasks")},
                 "promises": self.replied["promises"], "windows": self.windows,
-                "with_words": self.with_words,
+                "calendars": self.calendars, "with_words": self.with_words,
                 "copies": self.copies}
 
 
@@ -762,6 +769,8 @@ class Deletions:
             in_front=in_front, windows=len({(client, *one) for client, *span in in_front
                                             for one in self.store.front.would_go(db, client,
                                                                                  *span)}),
+            calendars=sorted({week for client, *span in in_front
+                              for week in self.store.calendar.would_go(db, client, *span)}),
             with_words=self.store.screen_text.with_words(db, rows),
             copies=copies(self.store.path), left=found, being_written=being_written)
 
@@ -867,6 +876,7 @@ class Deletions:
         forgetting.take_out(self.store, db, plan.replied, now)
         for client, *span in plan.in_front:
             self.store.front.take_out(db, client, *span)
+            self.store.calendar.take_out(db, client, *span)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.

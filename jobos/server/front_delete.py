@@ -326,6 +326,8 @@ def _as_one(answers: list[dict]) -> dict:
             "plan": {**{kind: list(known.values()) for kind, known in found.items()},
                      "copies": answers[0]["plan"]["copies"],
                      "windows": sum(answer["plan"].get("windows", 0) for answer in answers),
+                     "calendars": sorted({week for answer in answers
+                                          for week in answer["plan"].get("calendars", ())}),
                      "with_words": None if None in read else sum(read),
                      "promises": sorted({line for answer in answers
                                          for line in answer["plan"].get("promises", ())}),

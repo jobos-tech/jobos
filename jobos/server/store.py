@@ -32,6 +32,7 @@ from jobos.server import reads
 from jobos.server import forgetting
 from jobos.server import looks
 from jobos.server import front
+from jobos.server import calendar_weeks
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -581,6 +582,7 @@ class Store:
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
         self.front = front.Front(self)
+        self.calendar = calendar_weeks.Weeks(self)
         self.people = people.People(self)
         self.outbox = desk.Outbox(self)
         self.screen_text.kept["front"] = screen_text.Kept(front.TITLES, [math.inf, ""], 1000,
@@ -647,6 +649,7 @@ class Store:
             forgetting.install(db)
             looks.install(db)
             front.install(db)
+            calendar_weeks.install(db)
             people.install(db)
             desk.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",

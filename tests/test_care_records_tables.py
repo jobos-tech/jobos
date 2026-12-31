@@ -103,6 +103,12 @@ class Tables(Case):
             db.execute("INSERT INTO bot_words VALUES (1, 'Somebody said: on Monday')")
         self.store.front.take(self.client.id, [Stretch(
             T0, T0 + P, [(T0, "app", "App", "Title")], [(T0 + 60, T0 + P)])])
+        days = [f"2026-03-{day:02}" for day in range(9, 16)]
+        for given in ({"days": days, "from": "08:00", "to": "18:00", "meetings": [
+                           {"title": "The plan", "day": days[0], "begin": "09:00"}]},
+                      {"days": [f"2026-03-{day}" for day in range(16, 23)],
+                       "unreadable": "It is too small."}):
+            self.store.calendar.keep("acme", self.client.id, T0 + 60, given)
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

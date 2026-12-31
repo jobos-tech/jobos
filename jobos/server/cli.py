@@ -40,6 +40,7 @@ from jobos.server import bot_cli
 from jobos.server import work
 from jobos.server import front_cli
 from jobos.server import front_delete
+from jobos.server import calendar_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import UNREADABLE, Client, Store, StoreError, unusable
 
@@ -149,6 +150,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     drafts_cli.add_parsers(actions, _guarded)
     work_cli.add_parsers(actions, _guarded)
     front_cli.add_parsers(actions, _guarded)
+    calendar_cli.add_parsers(actions, _guarded)
     bot_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
@@ -761,9 +763,12 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
     line by line."""
     plan, lines = answer["plan"], []
     # A server that still runs an older JobOS names neither these windows nor the promises below,
-    # and no downloads.
+    # and no downloads and no calendar.
     if plan.get("windows"):
         lines.append("The log of the windows of that time is deleted.")
+    if weeks := plan.get("calendars"):
+        lines.append("What was read of a calendar on the screen at that time is deleted: the "
+                     f"week{'' if len(weeks) == 1 else 's'} of {engines._and(weeks)}.")
     if plan.get("downloads"):
         lines.append("These downloads are made from recordings of that time and are deleted:")
         lines += _columns([(str(one["number"]), by.span(one["from"], one["to"], sure=True))
@@ -895,8 +900,11 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     """What was deleted, as the server counted it, in so many stretches. Where something could not
     be removed yet, only the records have lost it, and that is what is said."""
     begins = "Removed from the records" if answer["unfinished"] else "Deleted"
-    # A server that still runs an older JobOS names neither these windows nor the promises.
+    # A server that still runs an older JobOS names neither these windows nor a calendar nor the
+    # promises.
     log = ["the log of the windows of that time"] if answer["plan"].get("windows") else []
+    if answer["plan"].get("calendars"):
+        log.append("what was read of a calendar at that time")
     replied = _replies_lost(answer)
     if answer["removed"] is None:
         records = [_counted(answer["notes"], "record")] if answer["notes"] else []
