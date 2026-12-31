@@ -132,6 +132,10 @@
   flex: 1 1 100%;
 }
 
+#view-search .further a {
+  color: inherit;
+}
+
 #view-search .further:empty,
 #view-search .further > div:empty {
   display: none;

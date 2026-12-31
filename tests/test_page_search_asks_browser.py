@@ -79,14 +79,15 @@ class Leads(Searched):
       return { text: byId("asked-about").value, stood: texts(room, ".stood p"),
                asked: texts(room, ".asked h2"), place: place.id || place.textContent };
     }
-    /* A button takes no press within half a second after another one. */
+    /* A button takes no press within half a second after another one, and has the keyboard's place
+       when it is pressed. */
     async function press(holder, label) {
+      const button = Array.from(holder.querySelectorAll("button")).filter(function (one) {
+        return one.textContent === label;
+      })[0];
       await sleep(600);
-      await after(function () {
-        Array.from(holder.querySelectorAll("button")).filter(function (one) {
-          return one.textContent === label;
-        })[0].click();
-      });
+      button.focus();
+      await after(function () { button.click(); });
       return asking();
     }
     function toTheAgent() {
@@ -328,6 +329,9 @@ class ToTheDay(Leads):
 
     STEPS = """
     seen.line = (await tried(QUESTION)).line;
+    seen.colors = [".further p", ".further a"].map(function (part) {
+      return getComputedStyle(one(part)).color;
+    });
     await after(function () { one(".further button").click(); });
     seen.wrote = [wrote, one(".further button").textContent, byId("copied").textContent];
     await onDay("2026-03-13");
@@ -347,6 +351,11 @@ class ToTheDay(Leads):
             "buttons": ["Copy the command"], "commands": ["jobos hermes install acme"]})
         self.assertEqual(self.seen["wrote"],
                          [["jobos hermes install acme"], "Copied", "The text is on the clipboard."])
+
+    def test_the_link_has_the_color_of_the_words_around_it(self):
+        """A browser's own blue is hardly to be read on a dark page."""
+        words, link = self.seen["colors"]
+        self.assertEqual(link, words)
 
     def test_the_link_leads_to_the_day_that_is_searched_and_back_to_the_search(self):
         [[label, address]] = self.seen["day"]["links"]
