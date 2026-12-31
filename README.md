@@ -85,22 +85,22 @@ there. What is recorded now shows within about ten minutes.
   stretch as a video, or read your agent's record.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
   find a word in all meetings.
-- [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
+- [Find when words stood on a screen](docs/screen-words.md), and see it again.
 - See [what a day went to](docs/work.md), and [which applications were in
   front](docs/screen-words.md#which-application-was-in-front).
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who.
 - [Keep what was decided and promised](docs/memory.md), with the words each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
-  can write records of meetings and days, or one that you use already. For Claude Code, the Claude
-  application, Codex, Cursor, VS Code and Gemini CLI one command does it.
+  writes records of meetings and days once you say yes in the setup, or one you use already. For
+  Claude Code, the Claude application, Codex, Cursor, VS Code and Gemini CLI one command does it.
 - [See who awaits your answer](docs/tasks.md) in the chats of Microsoft Teams on the web, and what
   you promised in meetings.
-- [Set what holds for a job](docs/job.md): its time zone, your names there, and the passwords and
-  keys that its programs read.
+- [Set what holds for a job](docs/job.md): its time zone, your names, and the passwords and keys
+  that its programs read.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
   recorded.
-- [Ask a bot in Telegram](docs/telegram.md) what you did, read drafted replies there, and be told when
+- [Ask a bot in Telegram](docs/telegram.md) what you did, read drafted replies, and be told when
   nothing is recorded, [a meeting](docs/calendar.md) begins or somebody in a call says your name.
 - [Leave out applications, and websites or documents by their title](docs/leave-out.md). Password
   managers that JobOS knows are left out from the start on a Mac, Windows and Linux with X11, and on
