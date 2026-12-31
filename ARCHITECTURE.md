@@ -2617,7 +2617,7 @@ arrives and about once a minute. It takes three steps:
 | The floor of a computer whose commonest size is more than 90,000 bytes, or that has no whole segment | 45,000 bytes, until 24 segments have that size | Opus spends 3 bytes on each of the 50 packets of a second of digital silence. The commonest size of a new computer can be that of a call, and 24 segments of a call or of music are not of one size |
 | A segment counts toward the floor | if it is at least nine tenths of a period long | a writer that is restarted leaves short files, whose sizes say nothing about silence |
 | A pause inside a run | one period without sound | a conversation has pauses; two such periods end the run |
-| Widening | one period before the run and one after, by which the records know the meeting. Everybody is told a time that ends with the recording around the run, at the first one of the computer, at the last one and at a gap, unless somebody spoke beyond it | people greet each other before a period reaches the factor, and nobody was recorded in a period without a recording |
+| Widening | one period before the run and one after, by which the records know the meeting: its `start` and `end` go with the recording around the run, to the first one of the computer, to the last one and to a gap, unless somebody spoke beyond it | people greet each other before a period reaches the factor, and nobody was recorded in a period without a recording |
 | A period is over | once its sound reaches its end to within 10 seconds, and otherwise 120 seconds after its end by the server's clock | the next file can open 10 seconds late, and a recorder that was stopped or cannot reach the server delivers nothing that would say it |
 | The length that a period is judged by | what its files hold together, 180 seconds at the least and 300 at the most; 300 seconds for as long as it is not over | a chime costs most through the silence after it, files that follow each other overlap, and some talk in a file that was closed early is no sound of a period whose rest is quiet |
 | A run has ended | once the two periods after its last one with sound are over and have none | the file of a quiet period can turn out to have sound, and the meeting then goes on |
@@ -2650,6 +2650,15 @@ the whole. With `open=1` every meeting has `so_far`, which is true for one that 
 `said_until`, the moment up to which its words are there. Without
 it the list leaves that one out, and the answer for it alone gives no turns and says that its
 transcript waits. The `end` that is given for it is where the sound of it that is there ends.
+
+`start` and `end` are the time of a meeting's recordings, and nobody is told these as the time of
+the meeting. `began` and `ended` are (`meetings.lasted`): from the beginning of its first call to
+the end of its last, as the recorded computer reported them. The calls count that lasted a minute or
+longer and lie in the periods with sound, and they decide only where they reach over half of these
+periods or more. Otherwise, and at an end where the call went on beyond the recordings, the first
+and the last word say it. Until these are there the recordings do. `until` is the nearest minute to
+`ended`, and `minutes` the length, so that everybody who tells the time of a meeting tells the same
+one. A question by a time finds a meeting by `start` as well as by `began`.
 
 With `open=1` a meeting also has the `wording` of the words that are there, a text that stands for
 just these ([Statements](#statements)). It covers the segments up to the last one that was heard or
@@ -3232,10 +3241,10 @@ Everything goes by whole minutes, so that lengths add up.
   checked.
 - A gap of fifteen minutes that do not count ends a stretch, and so does time that has a name. A
   shorter gap lies inside of it, is no part of its length and is given with its reason.
-- A meeting is a stretch of its own, from the minute of its first word to that of its last. The
-  records list it with one recording more on both sides ([Meetings and
-  transcripts](#meetings-and-transcripts)). Where its sound was not made into words, it goes by the
-  times of the records without these two.
+- A meeting is a stretch of its own, from the minute in which it began to the one by which its end
+  is told ([Meetings and transcripts](#meetings-and-transcripts)). Where nobody knows when that was,
+  it goes by the times of its recordings without the one more on both sides, and has `about`. What
+  was heard beside it is time like any other, in which something happened.
 - What is left is cut where the words become others that stand on the screen and in the title of the
   window in front. The ten counted minutes before a place are held to the ten after it. A border is
   where the two have less than a third of their words in common, by the side that has fewer, and
@@ -4310,7 +4319,9 @@ and for all of them together, the answer says what each agent read. The lines of
 newest first. Equal ones that follow each other are given as one with their number, and so are
 pictures in a row and notes in a row. An answer has 500 lines at the most, and says for each day how
 many it left out. The sentence of a line has a mark in the place of its time, because the page and
-the command write times each with a clock of their own. `jobos server reads` asks the same function
+the command write times each with a clock of their own. A line of what was said in a meeting has in
+`first` when the meeting began, as every list has it. Its row has the time of the recordings,
+because an agent is given what was said in all of them. `jobos server reads` asks the same function
 (`jobos/server/reads_cli.py`).
 
 A deletion of a stretch leaves the lines, because that something was read stays true when it is

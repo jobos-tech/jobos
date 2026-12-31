@@ -266,8 +266,8 @@ command lists them with their numbers.
   can say whether you sat there. On Windows and on Linux it is so for as long as the picture is
   gray, whatever you do beside that window. A password manager that stays open while you are away
   counts as time as well, unless the recorder noted that nobody touched the computer.
-- **A meeting from its first word to its last.** Without a transcript JobOS does not know these
-  moments exactly, and the list says `about`.
+- **A meeting from its beginning to its end.** They are those of its call, or of its first and last
+  word where the computer told of no call. Where neither is known, the list says `about`.
 - **Time that is not read, as a whole.** Whoever reads a long page changes no window, and only the
   words on the screen can show that something moved. Where they are not read, all of the recorded
   time counts but that in which nobody touched the computer. The list names the stretches in which

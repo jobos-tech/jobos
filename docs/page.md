@@ -173,11 +173,12 @@ minute of it is listed as a meeting. Turn the player's sound off where you do no
 ## A stretch of a day
 
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
-beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
-the job. A time that comes twice, on a day on which that clock is put back, stands beside the field
-in both of its forms, and you choose one. A stretch is one minute long at the least and 25 hours at
-the most. A click on the bar still chooses a moment, and the stretch stays. Close takes it back, and
-so do another day and another job. The address in the browser names the stretch too.
+beginning to its end. The stretch of a meeting begins with its call, and Watch plays from there. You
+can also type the two ends into the fields above the bars, by the clock of the job. A time that
+comes twice, on a day on which that clock is put back, stands beside the field in both of its forms,
+and you choose one. A stretch is one minute long at the least and 25 hours at the most. A click on
+the bar still chooses a moment, and the stretch stays. Close takes it back, and so do another day
+and another job. The address in the browser names the stretch too.
 
 The panel This stretch under the bars says which computer it is of, from when to when it goes and
 how long it is. Its buttons move the beginning and the end by a minute. It lists the meetings that
