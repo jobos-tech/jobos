@@ -463,10 +463,11 @@ class Texts(WorkstreamsCase):
         before the person said yes, so nothing but the task tells the two apart."""
         asks = {**NEEDS, "step": "Mail the sheet to Dana."}
         first, turn = self.given(REPORT, outcome=asks)
-        _, waits = self.given(self.there(1), "Can you mail it to Ben?")
+        second, waits = self.given(self.there(1), "Can you mail it to Ben?")
         [one] = self.agent.begin()
         self.agent.end(one)
         yes = self.autopilot.answer("acme", turn, "yes", "page")
+        self.store.taking.first("acme", second, "page")
         [other] = self.agent.begin()
         self.assertEqual((other.turn, other.chat), (waits, one.chat))
         self.assertIn(workstreams.EARLIER, self.agent.texts[waits])
@@ -651,6 +652,25 @@ class Moving(WorkstreamsCase):
         self.workstreams.move("acme", task, "Office move", "page", new=True)
         [one] = self.agent.begin()
         self.assertEqual((one.turn, one.chat), (turn, self.streams()[2]["chat"]))
+
+    def test_a_turn_that_was_cut_off_is_told_that_another_chat_had_it(self):
+        """What it did until then stands in the chat from which the person has taken the task."""
+        self.given(MOVE)
+        self.agent.work()
+        for to, words in ((None, autopilot.CUT_OFF), ("Office move", autopilot.BEFORE_THIS)):
+            with self.subTest(to=to):
+                task, turn = self.given(REPORT)
+                [one] = self.agent.begin()
+                began = clock.of(self.store, "acme").written(self.clock.now, autopilot._TIME)
+                self.agent.end(one, how="failed", fault="no_credit", said="Half of it.")
+                if to is not None:
+                    self.workstreams.move("acme", task, to, "page")
+                self.clock.now += HOUR
+                [again] = self.agent.work()
+                self.assertEqual((again.turn, again.session != ""), (turn, True))
+                self.assertIn(words.format(at=began), self.agent.texts[turn])
+                for other in {autopilot.CUT_OFF, autopilot.BEFORE_THIS} - {words}:
+                    self.assertNotIn(other.format(at=began), self.agent.texts[turn])
 
     def test_an_answer_goes_where_the_task_was_moved(self):
         for when in ("before", "after"):

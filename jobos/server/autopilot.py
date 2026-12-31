@@ -235,6 +235,7 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     settled_at REAL,                           -- when the person had nothing more to do about it
     fault      TEXT NOT NULL DEFAULT '',       -- of `failed`, a word of `asking.SAYS`
     first_began REAL,                          -- when it began, of one that was cut off since
+    cut_in     INTEGER,                        -- the chat in which that was, the last time
     what       TEXT NOT NULL DEFAULT '',       -- from here on what the agent said
     see        TEXT NOT NULL DEFAULT '[]',
     left_over  TEXT NOT NULL DEFAULT '[]',
@@ -859,7 +860,9 @@ class Autopilot:
         self.say(row["job"], now, "cut", row["task"], RESTS[fault][1], turn=row["id"], db=db)
         began = row["began"] if row["session"] and fault not in UNASKED else None
         db.execute("UPDATE autopilot_turns SET state = 'waits', began = NULL, "
-                   "first_began = COALESCE(first_began, ?) WHERE id = ?", (began, row["id"]))
+                   "first_began = COALESCE(first_began, ?1), "
+                   "cut_in = CASE WHEN ?1 IS NULL THEN cut_in ELSE chat END WHERE id = ?2",
+                   (began, row["id"]))
 
     def refused(self, job: str, turn: int, why: str, now: float | None = None) -> None:
         """Take that Hermes refused the chat of a turn before the agent began, so that nothing came
@@ -1093,8 +1096,9 @@ class Autopilot:
                  AGAIN if row["way"] == ITSELF else BEFORE]
         if asked is not None:
             parts.append(_answer(asked, row))
-        if row["first_began"] is not None:      # it was cut off since
-            parts.append((CUT_OFF if row["session"] else BEFORE_THIS).format(
+        if row["first_began"] is not None:      # it was cut off, and can have been moved since
+            is_here = row["session"] and row["cut_in"] == row["chat"]
+            parts.append((CUT_OFF if is_here else BEFORE_THIS).format(
                 at=by.written(row["first_began"], _TIME)))
         elif last is not None and (last["chat"] != row["chat"] or not row["session"]):
             parts.append(BEFORE_THIS.format(at=by.written(last["began"], _TIME)))
