@@ -160,30 +160,40 @@ def closed(segments: Iterable[Segment], now: float, quiet: float = QUIET,
            writing: Mapping[str, int] | None = None) -> list[Segment]:
     """The segments that their writer has finished, in the order given.
 
-    The newest of a track is finished when it has not grown for `quiet` seconds: recording
-    stopped, was paused, or the screen was locked.
+    `writing` has for a track the start of the segment that the recorder says it has open. Every one
+    before that is finished. That one is not, however long ago it was last written: the clock can
+    have been set forward by an hour a moment ago. One after it has begun since the recorder said
+    so, and is finished once the next one of its track began `quiet` seconds ago.
 
-    One that has a later one of its track can still be written. The recorder opens the next file
-    before it ends the writer of the one before, which then writes what it has held back and the
-    length of its file. `writing` has for a track the start of the segment that the recorder says
-    it has open. Every one before that is finished. That one is not, however long ago the next
-    one began. Of any other nobody says it, and it is finished when the next one began `quiet`
-    seconds ago, because the recorder ends a writer within seconds or kills it. The time of its
-    last write is no sign: on Windows it can stay where it was for as long as the file is open.
+    Of a track that is missing there nobody says it. The newest is finished then when it has not
+    grown for `quiet` seconds: recording stopped, was paused, or the screen was locked. Any other is
+    when the next one began `quiet` seconds ago. The recorder opens the next file before it ends the
+    writer of the one before, which then writes what it has held back and the length of its file,
+    and it ends a writer within seconds or kills it. The time of its last write is no sign: on
+    Windows it can stay where it was for as long as the file is open.
+
+    A segment whose name is of a moment that has still to come was begun before the clock was set
+    back. It says nothing of the others: the next one after a new file, which would end that one, is
+    not there yet. Itself it is finished like the newest, or at once where its last write is of a
+    moment to come as well.
     """
     segments, writing = list(segments), writing or {}
     began: dict[str, int] = {}
     finished = set()
     for segment in sorted(segments, key=lambda s: s.start, reverse=True):
-        after, open_from = began.get(segment.track), writing.get(segment.track)
-        began[segment.track] = segment.start
-        if after is None:
-            over = now - segment.mtime >= quiet
-        elif open_from is not None and segment.start <= open_from:
-            over = segment.start < open_from
+        open_from, still = writing.get(segment.track), now - segment.mtime
+        if segment.start == open_from:
+            over = False
+        elif segment.start > now:
+            over = not 0 <= still < quiet
         else:
-            # One that begins in the future got its name before the clock was set back.
-            over = not 0 <= now - after < quiet
+            after = began.get(segment.track)
+            if open_from is not None and open_from <= now:
+                over = segment.start < open_from or after is not None and now - after >= quiet
+            else:
+                over = (still if after is None else now - after) >= quiet
+        if segment.start <= now:
+            began[segment.track] = segment.start
         if over:
             finished.add(segment.name)
     return [segment for segment in segments if segment.name in finished]

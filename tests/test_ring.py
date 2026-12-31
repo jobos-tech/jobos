@@ -134,6 +134,12 @@ class Closed(unittest.TestCase):
             closed = self.found(segments, now, writing={"v": T0})
             self.assertEqual([start for track, start in closed if track == "v"], [T0 - 300], now)
 
+    def test_nor_is_it_where_no_later_one_is_there_and_it_has_not_grown_for_long(self):
+        """The clock can have been set forward a moment ago, by an hour."""
+        for now in (T0 + 60, T0 + 3600):
+            segments = [self.segment(track, T0, T0) for track in "va"]
+            self.assertEqual(self.found(segments, now, writing={"v": T0}), [("a", T0)], now)
+
     def test_a_segment_after_the_one_that_is_named_is_judged_by_the_next(self):
         """The recorder's word is behind there, as where its status can no longer be written."""
         for now, closed in ((T0 + 301, [("v", T0 - 600)]),
@@ -146,9 +152,49 @@ class Closed(unittest.TestCase):
         """The file that is open bears an earlier name than those before it. When the next of
         those began is a moment that has still to come, and tells nothing of how long ago it is."""
         now = T0 - 3000
-        segments = [self.segment("v", start, now) for start in (now - 10, T0, T0 + 300)]
-        self.assertEqual(self.found(segments, now, writing={"v": now - 10}), [("v", T0)])
-        self.assertEqual(self.found(segments, now), [("v", now - 10), ("v", T0)])
+        segments = [self.segment("v", start, written) for start, written in (
+            (now - 10, now), (T0, T0 + 300), (T0 + 300, T0 + 450))]
+        for named in ({}, {"v": now - 10}):
+            self.assertEqual(self.found(segments, now, writing=named), [("v", T0), ("v", T0 + 300)])
+
+    def test_a_name_that_is_still_to_come_says_nothing_of_the_others(self):
+        """The clock was set back since. The newest one from after that has no later one by it, and
+        the one before that has no other than the newest."""
+        for named, closed in (({}, []), ({"v": T0}, []), ({"v": T0 + 300}, [("v", T0)]),
+                              ({"v": T0 + 3000}, [])):
+            for now in (T0 + 301, T0 + 359.9):
+                with self.subTest(named=named, now=now):
+                    segments = [self.segment("v", T0, now - 1), self.segment("v", T0 + 300, now),
+                                self.segment("v", T0 + 3000, now - 1500)]
+                    found = self.found(segments, now, writing=named)
+                    self.assertEqual([one for one in found if one[1] < now], closed)
+        for now, closed in ((T0 + 360, [("v", T0)]), (T0 + 419.9, [("v", T0), ("v", T0 + 300)])):
+            for named in ({}, {"v": T0 + 3000}):
+                with self.subTest(named=named, now=now):
+                    found = self.found(segments, now, writing=named)
+                    self.assertEqual([one for one in found if one[1] < now], closed)
+
+    def test_a_file_of_such_a_name_is_closed_by_its_last_write(self):
+        """A minute after that, or at once where that was by the clock from before as well. The one
+        that the recorder names is open: its encoder has yet to end."""
+        now = T0 + 301
+        for written, closed in ((now - 1500, True), (now - 60, True), (now - 59.9, False),
+                                (now, False), (now + 0.1, True), (now + 3500, True)):
+            with self.subTest(written=written - now):
+                segments = [self.segment("v", T0 + 3000, written)]
+                whole = [("v", T0 + 3000)] if closed else []
+                for named in ({}, {"v": T0 + 300}, {"a": T0 + 3000}):
+                    self.assertEqual(self.found(segments, now, writing=named), whole, named)
+                self.assertEqual(self.found(segments, now, writing={"v": T0 + 3000}), [])
+                self.assertEqual(self.found(segments, now, quiet=0.0), [("v", T0 + 3000)])
+
+    def test_nor_is_the_newest_closed_by_its_age_while_the_recorder_names_an_earlier_one(self):
+        """It has begun since the recorder has said so. The clock can have been set since, too."""
+        now = T0 + 3900
+        segments = [self.segment("v", T0, T0 + 300), self.segment("v", T0 + 300, T0 + 301)]
+        self.assertEqual(self.found(segments, now, writing={"v": T0}), [])
+        self.assertEqual(self.found(segments, now, writing={"v": T0 + 300}), [("v", T0)])
+        self.assertEqual(self.found(segments, now), [("v", T0), ("v", T0 + 300)])
 
     def test_a_caller_that_knows_that_nothing_is_written_waits_for_nothing(self):
         now = T0 + 300

@@ -135,9 +135,9 @@ class Uploader:
                  unread: Mapping[str, OSError] | None = None) -> Pass:
         """Send what is finished and not yet delivered; remove what is delivered.
 
-        The newest segment of a track counts as finished once it has not grown for `quiet`
-        seconds, and an older one once its writer has ended (`ring.closed`). A caller that knows
-        the recorder has ended passes 0, and nothing is waited for.
+        A segment counts as finished once its writer has ended, and the newest of a track that no
+        recorder says it has open once it has not grown for `quiet` seconds (`ring.closed`). A
+        caller that knows the recorder has ended passes 0, and nothing is waited for.
 
         With a budget the pass stops starting new segments once that much time has gone by, so
         that a large backlog does not keep the caller from its other duties; `waiting` says
@@ -360,19 +360,25 @@ class Uploader:
         all of its pictures as its writer ends. The newest of a track is left alone even when it
         looks finished: a writer that was only held up, by a suspended computer for one, goes on
         writing the file it has open.
+
+        A segment whose name is of a moment that has still to come is from before the clock was set
+        back. It is no later one of the others, and goes as they do. How long ago it was recorded is
+        told by its last write, and by nothing where that is a moment to come as well.
         """
         if self.kept():
             return []
+        now = self.clock()
         newest: dict[str, int] = {}
         for segment in segments:
-            newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)
+            if segment.start <= now:
+                newest[segment.track] = max(newest.get(segment.track, 0), segment.start)
         removed = []
-        now = self.clock()
         for segment in finished:
-            if segment.start >= newest[segment.track]:
+            if segment.start == newest.get(segment.track):
                 continue
+            ended = segment.end if segment.start <= now else min(segment.mtime, now)
             is_delivered = (delivered.get(segment.name) == _mark(segment)
-                            and now - segment.end >= self.keep_seconds)
+                            and now - ended >= self.keep_seconds)
             if is_delivered or self._holds_nothing(segment):
                 try:
                     os.unlink(self.ring_dir / segment.name)

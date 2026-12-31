@@ -584,12 +584,15 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(ring.holds_nothing(written(1)))
 
     def test_delivered_segments_can_be_kept_for_a_while(self):
-        old = self.segment("v", T0)
+        """From the end of their period on, also where a writer has ended before that."""
+        old = self.segment("v", T0, age=NOW - T0 - 100)
         self.segment("v", T0 + 300)
         self.now = T0 + 700
         done = self.uploader(keep_seconds=3600).run_once()
         self.assertEqual(done.removed, [])
-        self.now = T0 + ring.PERIOD + 3600
+        self.now = T0 + ring.PERIOD + 3599
+        self.assertEqual(self.uploader(keep_seconds=3600).run_once().removed, [])
+        self.now += 1
         done = self.uploader(keep_seconds=3600).run_once()
         self.assertEqual(done.removed, [old])
 

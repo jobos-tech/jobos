@@ -24,7 +24,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client.recorder import supervisor as S
-from jobos.client.uploader import Uploader
+from jobos.client.uploader import Pass, Uploader
 from tests import test_recorder_supervisor as recorders
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the beginning of a period
@@ -218,17 +218,16 @@ class AChangeOfFiles(Recording):
         self.whole_and_once()
         self.assertEqual(self.server.got, [(name, HEADER + END) for name in self.OLD])
 
-    def test_a_file_that_was_delivered_while_its_encoder_stood_still_is_not_removed(self):
-        """It had not grown for a minute, as the newest of its track. Its encoder still ends it."""
+    def test_a_file_whose_encoder_stands_still_is_not_sent_before_its_end(self):
+        """It has not grown for minutes, as the newest of its track. Its encoder still ends it."""
         def stood_still():
             self.moment += 200
-            self.assertEqual(self.uploader.run_once().sent, self.OLD)
+            self.assertEqual(self.uploader.run_once(), Pass())
             self.moment -= 200
 
         self.change(before=stood_still)
         self.whole_and_once()
-        self.assertEqual(self.server.got, [(name, content) for content in (
-            BEGINNING, BEGINNING + END) for name in self.OLD])
+        self.assertEqual(self.server.got, [(name, BEGINNING + END) for name in self.OLD])
 
 
 class WhatTheRecorderSays(Recording):
@@ -457,10 +456,11 @@ class WhoIsBelieved(unittest.TestCase):
                                  clock=lambda: self.now)
         self.old, self.new = (self.segment(start) for start in (T0, T0 + 300))
 
-    def segment(self, start):
-        name = ring.segment_name("v", start)
-        (self.root / name).write_bytes(BEGINNING)
-        os.utime(self.root / name, (self.now, self.now))
+    def segment(self, start, track="v", holds=BEGINNING, written=None):
+        """A file of that second, last written just now or at the moment `written`."""
+        name, at = ring.segment_name(track, start), written or self.now
+        (self.root / name).write_bytes(holds)
+        os.utime(self.root / name, (at, at))
         return name
 
     def status(self, *writing, state="running"):
@@ -524,11 +524,65 @@ class WhoIsBelieved(unittest.TestCase):
 
     def test_after_a_loss_of_power_everything_before_it_is_sent(self):
         """The recorder that the computer has started again holds the ring. The status is still
-        that of the one before."""
+        that of the one before, and the file that it names waits for the first of the new one."""
         self.a_recorder_runs()
         self.status({"v": self.new, "a": None})
         self.now = T0 + 3600
-        self.assertEqual(self.sent(), [self.old, self.new])
+        self.assertEqual(self.sent(), [self.old])
+        self.status({"v": None, "a": None})
+        self.assertEqual(self.sent(), [self.new])
+
+    def test_a_file_from_before_the_clock_was_set_back_ends_none_that_has_just_begun(self):
+        """The recorder names the one before that, until its next pass. The new film has no picture
+        yet. Taken for one that has ended, it would be removed as a file that holds nothing, and
+        ffmpeg would write all that follows into a file without a name."""
+        self.a_recorder_runs()
+        for track, holds in (("v", HEADER), ("a", BEGINNING)):
+            before, new = (self.segment(T0 + at, track, holds) for at in (0, 300))
+            self.segment(T0 + 2700, track, written=self.now - 1500)
+            self.status({track: before})
+            for _ in range(2):
+                done = self.uploader.run_once()
+                self.assertNotIn(new, done.sent + done.removed)
+                self.assertEqual((self.root / new).read_bytes(), holds)
+            self.status({track: new})
+            self.now += 5
+            self.assertNotIn(new, self.sent())
+            self.assertTrue((self.root / new).exists())
+
+    def test_such_a_file_is_sent_and_removed_once(self):
+        """And not only when the clock comes to its name, at which the next one is written in its
+        place. By its last write, or at once where that was by the clock from before as well."""
+        self.a_recorder_runs()
+        self.status({"v": self.new, "a": None})
+        for at, written in ((2700, self.now - 60), (3000, self.now + 2900)):
+            late = self.segment(T0 + at, written=written)
+            done = self.uploader.run_once()
+            self.assertEqual(([name for name in done.sent if name != self.old],
+                              [name for name in done.removed if name != self.old]),
+                             ([late], [late]))
+            self.assertEqual(self.uploader.run_once(), Pass())
+        self.assertEqual(sorted(name for name, _data in self.server.got).count(late), 1)
+
+    def test_the_newest_of_now_stays_beside_such_a_file(self):
+        """Its writer can only have been held up, and nobody says that it runs."""
+        self.now += 60
+        late = self.segment(T0 + 2700, written=self.now - 1500)
+        done = self.uploader.run_once()
+        self.assertEqual((done.sent, done.removed), ([self.old, self.new, late], [self.old, late]))
+        self.assertTrue((self.root / self.new).exists())
+
+    def test_such_a_file_is_kept_for_as_long_as_any_other(self):
+        self.uploader.keep_seconds = 600
+        late = self.segment(T0 + 2700, written=self.now - 599)
+        ahead = self.segment(T0 + 3000, written=self.now + 100)
+        self.assertEqual(self.uploader.run_once().removed, [])
+        self.now += 1
+        self.assertEqual(self.uploader.run_once().removed, [late])
+        self.now += 698
+        self.assertNotIn(ahead, self.uploader.run_once().removed)
+        self.now += 2
+        self.assertIn(ahead, self.uploader.run_once().removed)
 
     def test_what_ends_as_a_pass_begins_is_noted_as_it_was_left(self):
         """The recorder is asked before the ring is listed. Asked after it, a file would be noted

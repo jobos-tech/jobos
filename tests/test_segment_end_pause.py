@@ -166,15 +166,17 @@ class APass(Recorded):
         self.assertEqual((self.sent(), self.got), (both, dict.fromkeys(both, WHOLE)))
         self.assertTrue(self.flag.exists(), "the person's pause goes on, whatever has ended")
 
-    def test_an_encoder_that_never_ends_keeps_a_file_back_for_a_minute_at_most(self):
-        """As every newest file of its track that has been still for so long. It is not removed, and
-        is sent once more if its encoder ends it after all."""
+    def test_an_encoder_that_never_ends_keeps_back_its_own_file_alone(self):
+        """The file has been still for long, and is not sent without its end all the same. How long
+        ago its last write was is no sign: the clock can have been set forward. That of the sound,
+        which nobody has open, waits for a minute."""
         both = self.being_recorded()
         self.flag.touch()
         self.records()
         self.clock.now += ring.QUIET
-        self.assertEqual((self.sent(), self.in_the_ring()), (both, both))
-        self.assertEqual(self.got[both[1]], shared.BEGINNING)
+        self.assertEqual((self.sent(), self.in_the_ring()), (both[:1], both))
+        self.clock.now += 3600
+        self.assertEqual((self.sent(), self.in_the_ring()), ([], both))
         self.flag.unlink()
         new = self.being_recorded()
         self.assertEqual(self.says(), {"v": both[1], "a": new[0]})
@@ -182,6 +184,7 @@ class APass(Recorded):
         self.hanging().finish()
         self.records()
         self.assertEqual((self.sent(), self.in_the_ring()), (both[1:], new))
+        self.assertEqual(self.got, dict.fromkeys(both, WHOLE))
 
 
 class ADeletion(Recorded):

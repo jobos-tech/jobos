@@ -653,26 +653,36 @@ and where directories were made for it, each of them and the one above. Windows 
 on request, and a file system that refuses it for one does not keep the server from taking the
 recording.
 
-The newest file of a track may still be open in its writer, so the uploader leaves it alone until it
-has been still for a minute. While recording is paused it need not wait: once a status that the
-recorder wrote after the pause began says that both writers are stopped and names no file that an
-encoder still has open, the next pass sends what they wrote last. Where it still names one, the
-newest file of either track waits for its minute.
+The newest file of a track may still be open in its writer. Where no recorder says so, the uploader
+leaves it alone until it has been still for a minute. While recording is paused it need not wait:
+once a status that the recorder wrote after the pause began says that both writers are stopped and
+names no file that an encoder still has open, the next pass sends what they wrote last. Where it
+still names one, that file waits for its encoder, and the newest of the other track for its minute.
 
 An older file can be open as well. At the end of a period the recorder opens the next file before it
 ends the encoder of the one before, which then still writes the pictures that it has held back and
 the length of its file. So the status of the recorder names for each track the file that an encoder
 has open, and while two of them run that of the older one. The uploader sends and removes what began
-before the named file. Where that file has a later one, it is left alone for as long as it is named.
-The newest of a track is sent after the minute above, named or not. The uploader believes the status
-only while the recorder runs ([The ring](#the-ring)): the last status of one that was killed can
-name for ever a file that nobody writes. Where the status names no file of a track, as that of an
-older recorder does not, a file that has a later one counts as closed a minute after the later one
-began, because the recorder ends an encoder within seconds or kills it. The time of a file's last
-write does not tell it: on Windows that time can stay where it was for as long as the file is open.
-ffmpeg ends a file that it cuts itself, as it does for the sound, before it opens the next one. The
-seconds that an encoder has to end are counted in waits and read from no clock, so it still has them
-where the computer has slept in between.
+before the named file. The named one is left alone for as long as it is named, however long ago it
+was last written: where the clock is set forward by an hour, that is an hour ago at once. A file
+after it has begun since the status was written, and waits until the next one has been there for a
+minute. The uploader believes the status only while the recorder runs ([The ring](#the-ring)): the
+last status of one that was killed can name for ever a file that nobody writes. Where the status
+names no file of a track, as that of an older recorder does not, a file that has a later one counts
+as closed a minute after the later one began, because the recorder ends an encoder within seconds or
+kills it. The time of a file's last write does not tell it: on Windows that time can stay where it
+was for as long as the file is open. ffmpeg ends a file that it cuts itself, as it does for the
+sound, before it opens the next one. The seconds that an encoder has to end are counted in waits and
+read from no clock, so it still has them where the computer has slept in between.
+
+A file can be named by a moment that has still to come. It was begun before the clock was set back,
+as on a Linux beside Windows once the network has told the time. Such a file says nothing of the
+others. Taken for the next one after a film that has just begun, it would end that film, and while
+the film has no picture yet, it would be removed as a file that holds nothing. ffmpeg would write
+all that follows into a file without a name. On a Mac that cost 2 minutes and 52 seconds of the
+picture at one change of files. The file from before the change of the clock is itself sent and
+removed a minute after its last write, or at once where that is a moment to come as well: when the
+clock comes to its name, the next file is written in its place.
 
 The end of a call does not wait for the end of its five minutes. Where the call is over ([The end of
 a call](#the-end-of-a-call)) or the others have fallen silent, the recorder closes the file of the
