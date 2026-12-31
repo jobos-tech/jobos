@@ -200,9 +200,11 @@ the clocks change. Only you begin, change and end what repeats. Your agent can p
 question.
 
 **What is left over.** Whatever your agent could not finish becomes a task on your list, which says
-of which task it is left over. It waits there until you hand it over or say **Not needed**. Your
-agent can also want to look again at a certain time. It does so by itself, three times in a row at
-the most, and what comes after that waits for you.
+of which task it is left over. It waits there until you hand it over or say **Not needed**. Where
+somebody asks about the task once more and your agent names the same thing again, it stays one task,
+and one that you closed does not come back. Your agent can also want to look again at a certain
+time. It does so by itself, three times in a row at the most, and what comes after that waits for
+you. After a new message it can plan such a look again, also one that you closed.
 
 **What has waited for a day.** A reply that is ready and a question of your agent are named to you
 once more after 24 hours, once each, while you are at the computer. That is a message from your

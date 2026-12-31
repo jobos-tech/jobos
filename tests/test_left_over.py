@@ -4,12 +4,15 @@ they are worked, how often the agent looks again by itself, and how the words go
 import unittest
 
 from jobos.server import autopilot, clock, forgetting, left_over
+from jobos.server.workstreams import ADDS, Choice
 from tests import rests_case
 from tests.autopilot_case import DONE, INSTRUCTIONS, Agent
 from tests.test_later import NOW, moment
 from tests.workstreams_case import ALONE, DAY, REPORT, WorkstreamsCase
 
 LINE = "Ask Ben for the numbers of December."
+LINES = ("Count the stock on 4 January.", "Ask Ida who has the second key.",
+         "The forklift is booked for 12 January.")
 
 
 class LeftCase(WorkstreamsCase):
@@ -186,6 +189,92 @@ class Again(LeftCase):
         self.tasks.mine("acme", left, "page")
         self.clock.now = NOW + 8 * DAY
         self.assertEqual((self.agent.begin(), self.state(left)), ([], "yours"))
+
+
+class Repeated(LeftCase):
+    """Somebody asks about a task again, and what the agent says then names what was left over
+    before."""
+
+    def follows(self, task, *lines, leads=False):
+        """A message about the task, after which the agent leaves these lines over. It adds to the
+        task, or with `leads` a look says that it asks for the same, and the task is a part of it
+        then. -> the words of the tasks that were made of the lines."""
+        self.clock.now += 60
+        outcome = {**DONE, "left": list(lines)}
+        if leads:
+            again, _ = self.given(self.there(1), "Did you get to it?", outcome=outcome)
+            with self.store.transaction() as db:
+                self.tasks.join(db, again, [task], self.clock.now)
+        else:
+            self.given(Choice(ADDS, number=task, reason="It asks about that."), "And, is it done?")
+            self.agent.will(task, outcome)
+            self.store.additions.look()
+        before = self.newest()
+        [one] = self.agent.work()
+        self.assertEqual(one.task, before if leads else task)
+        return [self.tasks.task("acme", number)["text"]
+                for number in range(before + 1, self.newest() + 1)]
+
+    def test_what_is_named_again_is_on_the_list_once(self):
+        for leads in (False, True):
+            with self.subTest(leads=leads):
+                task, left = self.leaves(*LINES, choice=self.there(1) if leads else REPORT)
+                self.assertEqual(self.follows(task, *LINES, leads=leads), [])
+                self.assertEqual([self.state(one) for one in left], ["yours"] * 3)
+                said = [line["what"] for line in self.autopilot.log("acme") if line["task"] in left]
+                self.assertEqual(said.count("left_over"), 3)
+
+    def test_what_is_new_among_it_is_filed(self):
+        task, _ = self.leaves(*LINES[:2])
+        self.assertEqual(self.follows(task, LINES[0], LINES[2], LINES[1]), [LINES[2]])
+
+    def test_what_the_person_closed_does_not_come_back(self):
+        task, left = self.leaves(*LINES)
+        for one, why in zip(left, ("dismissed", "done")):
+            self.tasks.close("acme", one, why, way="command")
+        self.assertEqual(self.follows(task, *LINES), [])
+
+    def test_spaces_capitals_and_a_full_stop_at_the_end_do_not_count(self):
+        task, _ = self.leaves("Ask Ida who has the second key.")
+        for words in ("ask Ida  who has the second KEY", "Ask Ida who has the second key ."):
+            self.assertEqual(self.follows(task, words), [], words)
+        for words in ("Ask Ida, who has the second key.", "Ask Ida who has the key."):
+            self.assertEqual(self.follows(task, words), [words])
+
+    def test_the_same_words_are_left_over_of_another_task_as_well(self):
+        for line in (LINE, self.again(7)):
+            for choice in (REPORT if line == LINE else self.there(1), self.there(1)):
+                self.assertEqual(len(self.leaves(line, choice=choice)[1]), 1)
+
+    def test_one_whose_words_are_gone_is_compared_with_nothing(self):
+        task, [left] = self.leaves(LINE)
+        forgetting.forget_words(self.store, "acme", left, NOW, "page")
+        self.assertEqual(self.follows(task, LINE, "."), [LINE, "."])
+
+    def test_a_look_that_waits_for_its_time_is_planned_once(self):
+        """The time that it had first holds. The same words without a time are that plan too."""
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual(self.follows(task, self.again(9), self.again(7)["what"]), [])
+        self.assertEqual([(one["task"], one["at"]) for one in self.store.later.told("acme")],
+                         [(left, moment(2027, 1, 7, 9))])
+
+    def test_it_is_planned_again_after_it_ran_or_where_the_person_has_it(self):
+        def ran(left):
+            self.clock.now = NOW + 7 * DAY
+            self.assertEqual([one.task for one in self.agent.work()], [left])
+
+        for ends in (ran, lambda left: self.tasks.close("acme", left, "dismissed", way="command"),
+                     lambda left: self.tasks.mine("acme", left, "page")):
+            self.clock.now = NOW
+            task, [left] = self.leaves(self.again(7), choice=self.there(1) if self.streams()
+                                       else REPORT)
+            ends(left)
+            self.assertEqual(self.follows(task, self.again(14)), [self.again(14)["what"]])
+            self.assertEqual(self.state(self.newest()), "working")
+
+    def test_a_look_is_planned_beside_the_same_words_that_wait_for_the_person(self):
+        task, _ = self.leaves(LINE)
+        self.assertEqual(self.follows(task, self.again(7, LINE)), [LINE])
 
 
 class Forgotten(LeftCase):
