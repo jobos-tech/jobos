@@ -1,0 +1,718 @@
+"""Which call the server follows at its own computer, when a process hears it, and what becomes of
+its words. The process is a stand-in here, but for the last class, which has the real one hear a
+recording with a recognizer that the test writes."""
+
+import contextlib
+import json
+import logging
+import math
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import files, ring
+from jobos.client import pairing
+from jobos.server import (deletion, engines, hearing, live, live_hearing, meetings, memory,
+                          transcribe)
+from jobos.server.archive import Archive
+from jobos.server.live import Call
+from tests.bot_case import NOW, BotCase
+from tests.test_live_hearing import FFMPEG, SILENCE, beeps, recorded
+
+SINCE = int(NOW) - 20
+"""When the call of the tests began."""
+
+
+class Follower(live.Follower):
+    """Notes what it is told."""
+
+    def __init__(self):
+        self.names: list[str] | None = ["Maria"]
+        self.told: list[tuple] = []
+
+    def wants(self, job):
+        self.told.append(("wants", job))
+        return self.names
+
+    def began(self, call):
+        self.told.append(("began", call))
+
+    def said(self, call, turn):
+        self.told.append(("said", call, turn["text"]))
+
+    def ended(self, call):
+        self.told.append(("ended", call))
+
+    def of(self, *kinds):
+        return [one for one in self.told if one[0] in kinds]
+
+
+class Child:
+    """Stands in the place of the process that hears. What it says goes through a real pipe."""
+
+    pid = 4711
+
+    def __init__(self, work, task):
+        self.work, self.task = work, task
+        self.status = None
+        self.is_ended = False
+        reads, writes = os.pipe()
+        self.stdout, self._out = os.fdopen(reads, "rb"), os.fdopen(writes, "w", encoding="utf-8")
+
+    def says(self, **what):
+        self._out.write(json.dumps(what) + "\n")
+        self._out.flush()
+
+    def poll(self):
+        return self.status
+
+    def ends(self, status=None):
+        """It is gone, by itself with a status or because the server has ended it."""
+        self.status = self.status if status is None else status
+        if not self._out.closed:
+            self._out.close()
+
+
+def turn(text, start, seconds=2.0, side="them"):
+    return {"start": SINCE + start, "end": SINCE + start + seconds, "side": side, "text": text}
+
+
+class Case(BotCase):
+    """The computer of the server records for `acme`, which has a bot, and is in a call."""
+
+    def setUp(self):
+        super().setUp()
+        self.client, token = self.store.pair(self.store.invite(self.job), "studio", "linux")
+        pairing.save(self.dirs, pairing.Pairing("http://127.0.0.1:8760", self.client.id, token,
+                                                {"slug": self.job}))
+        self.ring = self.dirs.data / "ring"
+        self.children: list[Child] = []
+        self.heard_for = 0                      # for how many seconds the others were heard
+        self.free = 8 * memory.GIGABYTE
+        self.ticks = float(math.ceil(time.monotonic()))
+        self.patched(live, "start_child", self.start)
+        self.patched(live.text_pass, "end_child", self.end)
+        self.patched(live.Sounding, "seconds", lambda _: self.heard_for)
+        self.patched(live.engines, "choose", lambda settings: (object(), self.lacks))
+        self.patched(live.memory, "free", lambda: self.free)
+        self.patched(live, "time", mock.Mock(wraps=time, monotonic=lambda: self.ticks))
+        self.lacks = None
+        self.follower = Follower()
+        self.listener = live.Listener(self.store, self.dirs)
+        self.listener.follower = self.follower
+        self.addCleanup(self.listener.end)
+        self.call(SINCE)
+
+    def start(self, work, task):
+        self.assertTrue(work.is_dir())
+        self.children.append(Child(work, task))
+        return self.children[-1]
+
+    def end(self, child):
+        child.is_ended = True
+        child.ends()
+
+    def call(self, since=None, ended=None, at=0.0, **more):
+        """What the recorder says of the call, `at` so many seconds from now."""
+        said = {} if since is None else {"call": {"since": since, "ended": ended}}
+        written = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.now + at))
+        files.write_json(self.ring / "status.json",
+                         {"written_at": written, "audio": {"state": "running"}, **said, **more})
+
+    def look(self, seconds=2.0):
+        """The next look, so many seconds after the last one."""
+        self.now += seconds
+        self.ticks += seconds
+        call = (files.read_json(self.ring / "status.json") or {}).get("call") or {}
+        self.call(call.get("since"), call.get("ended"))
+        self.listener.look()
+
+    @property
+    def child(self) -> Child:
+        return self.children[-1]
+
+    def until(self, what):
+        """What the process says is taken by a thread of the listener."""
+        end = time.time() + 20
+        while not what() and time.time() < end:
+            time.sleep(0.005)
+        self.assertTrue(what())
+
+    def hears(self, *turns):
+        """The process is ready and says these turns."""
+        self.child.says(ready=True)
+        before = len(self.follower.of("said"))
+        for one in turns:
+            self.child.says(**one)
+        self.until(lambda: len(self.follower.of("said")) == before + len(turns))
+
+    def texts(self):
+        return [one["text"] for one in self.listener.turns(self.job)]
+
+
+class WhenItListens(Case):
+    def test_a_process_hears_the_call_that_goes_on(self):
+        self.look()
+        [child] = self.children
+        self.assertEqual(child.task, {
+            "ring": str(self.ring), "since": SINCE, "settings": {}, "names": ["Maria"],
+            "ffmpeg": transcribe.tools({})[0]})
+        self.assertTrue(self.listener.is_listening())
+        self.look()
+        self.assertEqual(len(self.children), 1)
+
+    def test_nobody_is_listened_to_without_a_call(self):
+        self.call(None)
+        self.look()
+        self.call(SINCE, SINCE + 10)
+        self.look()
+        self.assertEqual((self.children, self.follower.told), ([], []))
+        self.assertFalse(self.listener.is_listening())
+
+    def test_nobody_is_listened_to_without_a_bot(self):
+        self.store.people.disconnect(self.job)
+        with mock.patch.object(live.files, "read_json", side_effect=AssertionError("it looked")):
+            self.listener.look()
+        self.assertEqual((self.children, self.follower.told), ([], []))
+
+    def test_a_bot_that_is_taken_away_in_a_call_ends_it(self):
+        self.look()
+        self.hears(turn("Good morning.", 1))
+        self.store.people.disconnect(self.job)
+        self.look()
+        self.assertTrue(self.child.is_ended)
+        self.assertEqual(self.texts(), [])
+
+    def test_nobody_is_listened_to_whose_words_nobody_wants(self):
+        self.follower.names = None
+        self.look()
+        self.assertEqual(self.children, [])
+        self.follower.names = []
+        self.look()
+        self.assertEqual(len(self.children), 1, "somebody opened a chat")
+        self.follower.names = None
+        self.look()
+        self.assertTrue(self.child.is_ended, "and closed it")
+
+    def test_another_computer_and_another_job_are_not_listened_to(self):
+        """What the recorder here records goes to a server that does not know this pairing."""
+        pairing.save(self.dirs, pairing.Pairing("http://192.0.2.10:8760", "c_1", "another",
+                                                {"slug": self.job}))
+        self.look()
+        self.assertEqual(self.children, [])
+        self.assertFalse(self.listener.is_here(self.job))
+
+    def test_a_pairing_that_has_ended_is_none(self):
+        self.store.revoke(self.client.id)
+        self.look()
+        self.assertEqual(self.children, [])
+
+    def test_a_recorder_that_has_stopped_tells_of_no_call(self):
+        """Its last status can say for days that a call goes on."""
+        self.call(SINCE, at=-60)
+        self.listener.look()
+        self.assertEqual(self.children, [])
+
+    def test_a_call_that_goes_on_for_longer_is_heard_from_now_on(self):
+        self.call(int(NOW) - 900)
+        self.look(0)
+        self.assertEqual(self.child.task["since"], NOW - live.BACK)
+
+    def test_the_process_has_the_threads_that_the_call_does_not_need(self):
+        for processors, threads in ((None, 1), (1, 1), (2, 1), (4, 2), (8, 4), (24, 4)):
+            with mock.patch.object(live.os, "cpu_count", return_value=processors):
+                self.assertEqual(live.threads(), threads)
+
+
+class TheEnd(Case):
+    def test_the_process_ends_with_the_call(self):
+        """It gets a moment for the last words, and says when it has them."""
+        self.look()
+        self.hears(turn("Good morning.", 1))
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.assertFalse(self.child.is_ended)
+        moment = float((self.child.work / live_hearing.NOW).read_text())
+        self.assertEqual(moment, self.listener.last(self.job).ended)
+        self.hears(turn("Bye.", 20))
+        self.child.says(now=moment)
+        self.until(lambda: self.listener._caught_up == moment)
+        self.look()
+        self.assertTrue(self.child.is_ended)
+        self.assertFalse(self.listener.is_listening())
+        self.assertEqual(self.texts(), ["Good morning.", "Bye."])
+        self.assertFalse(self.child.work.exists())
+
+    def test_it_ends_also_where_it_does_not_answer(self):
+        self.look()
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.look(live.LAST - 1)
+        self.assertFalse(self.child.is_ended)
+        self.look(1.5)
+        self.assertTrue(self.child.is_ended)
+
+    def test_the_process_ends_with_the_server(self):
+        self.look()
+        stop = threading.Event()
+        stop.set()
+        self.listener.run(stop)
+        self.assertTrue(self.child.is_ended)
+        self.assertIsNone(self.listener.last(self.job))
+
+    def test_a_recorder_that_is_paused_ends_it_after_a_moment(self):
+        """One status that says nothing of the call is no end of it."""
+        self.look()
+        self.call(None)
+        self.look()
+        self.assertFalse(self.child.is_ended)
+        self.look(live.GRACE)
+        self.assertTrue(self.child.is_ended)
+        self.assertIsNone(self.listener.now(self.job))
+        self.assertEqual(self.follower.of("ended"), [])
+        self.call(SINCE)
+        self.look()
+        self.assertIsNotNone(self.listener.now(self.job), "it is known again")
+        self.assertEqual(len(self.children), 2)
+
+    def test_the_next_call_gets_a_process_of_its_own(self):
+        self.look()
+        self.hears(turn("Good morning.", 1))
+        self.call(SINCE + 60)
+        self.look(70)
+        self.assertEqual([child.is_ended for child in self.children], [True, False])
+        self.assertEqual(self.texts(), [])
+        # A line that the first one had said is read after its end.
+        self.listener._take(self.children[0], Call(self.job, self.client.id, SINCE),
+                            turn("Late.", 3))
+        self.assertEqual(self.texts(), [])
+
+    def test_the_memory_is_given_back(self):
+        self.look()
+        self.assertIn(live.ROOM, self.listener._room._held)
+        self.follower.names = None
+        self.look()
+        self.assertEqual(self.listener._room._held, {})
+
+
+class BeganAndEnded(Case):
+    def test_a_call_has_begun_once_the_others_were_heard(self):
+        self.look()
+        self.heard_for = live.SOUNDS - 1
+        self.look()
+        self.assertEqual(self.follower.of("began"), [])
+        self.heard_for = live.SOUNDS
+        self.look()
+        self.look()
+        call = Call(self.job, self.client.id, SINCE)
+        self.assertEqual(self.follower.of("began"), [("began", call)])
+        self.assertEqual(self.listener.now(self.job), call)
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.look()
+        over = call._replace(ended=int(self.now) - 3)
+        self.assertEqual(self.follower.of("ended"), [("ended", over)])
+        self.assertIsNone(self.listener.now(self.job))
+        self.assertEqual(self.listener.last(self.job), over)
+
+    def test_one_that_did_not_begin_does_not_end(self):
+        self.look()
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.assertEqual(self.follower.of("began", "ended"), [])
+
+    def test_that_does_not_hang_on_whether_somebody_wants_its_words(self):
+        self.follower.names, self.heard_for = None, 60
+        self.look()
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.assertEqual([one[0] for one in self.follower.of("began", "ended")],
+                         ["began", "ended"])
+
+    def test_a_follower_that_fails_keeps_nothing_from_going_on(self):
+        self.heard_for = 60
+        self.follower.began = mock.Mock(side_effect=ValueError("Maria"))
+        with self.assertLogs("jobos.server.bot", logging.ERROR) as logged:
+            self.look()
+        self.assertNotIn("Maria", "".join(logged.output))
+        self.assertTrue(self.listener.is_listening())
+
+    def test_a_call_is_known_for_its_own_job_alone(self):
+        self.look()
+        self.store.add_job("globex", "Globex")
+        self.assertIsNone(self.listener.now("globex"))
+        self.assertIsNone(self.listener.last("globex"))
+        self.assertEqual(self.listener.turns("globex"), [])
+
+
+class WhatStandsAgainstIt(Case):
+    def lack(self):
+        return self.listener.lacks(self.job)
+
+    def test_without_a_recognizer_it_says_what_is_missing(self):
+        self.lacks = "No speech recognition is installed."
+        self.look()
+        self.assertEqual((self.children, self.lack()), ([], self.lacks))
+        self.lacks = None
+        self.look(memory.LOOK)
+        self.assertEqual(len(self.children), 1)
+
+    def test_the_setting_for_calls_holds_here_too(self):
+        self.listener = live.Listener(self.store, self.dirs,
+                                      {"transcribe": {"during_calls": False}})
+        self.listener.follower = self.follower
+        self.look()
+        self.assertEqual((self.children, self.lack()), ([], live.DURING_CALLS))
+
+    def test_it_asks_for_its_room(self):
+        self.free = engines.NEED - 1
+        with mock.patch.object(memory, "figures", lambda: {"MemTotal": 1}):
+            self.look()
+            self.assertEqual(self.children, [])
+            self.assertIn("0.9 GB of it are free", self.lack())
+            self.free = engines.NEED
+            self.look(2)
+            self.assertEqual(self.children, [], "it does not look all the time")
+            self.look(memory.LOOK)
+        self.assertEqual(len(self.children), 1)
+
+    def test_it_ends_where_the_memory_runs_short(self):
+        self.look()
+        self.free = live.LEFT - 1
+        self.look()
+        self.assertTrue(self.child.is_ended)
+        self.assertIn("ran out", self.lack())
+        self.free = 8 * memory.GIGABYTE
+        self.look(memory.AFTER - 10)
+        self.assertEqual(len(self.children), 1)
+        self.look(20)
+        self.assertEqual(len(self.children), 2)
+
+    def test_one_that_linux_has_ended_is_no_failure(self):
+        self.look()
+        self.child.ends(memory.KILLED)
+        with mock.patch.object(memory, "figures", lambda: {"MemTotal": 1}):
+            self.look()
+        self.assertIn("ran out", self.lack())
+
+    def test_one_that_fails_is_tried_once_more_in_a_call(self):
+        self.look()
+        self.child.says(error="The model could not be loaded: Maria said no.")
+        self.until(lambda: "Maria" in self.lack())
+        self.child.ends(1)
+        with self.assertLogs("jobos.server", logging.WARNING) as logged:
+            self.look()
+        self.assertNotIn("Maria", "".join(logged.output))
+        self.assertIn("The model could not be loaded", self.lack())
+        self.look(live.AGAIN)
+        self.assertEqual(len(self.children), 2)
+        self.child.ends(3)
+        self.look()
+        self.assertIn("ended with status 3", self.lack())
+        self.look(3600)
+        self.assertEqual(len(self.children), 2)
+        self.call(int(self.now))
+        self.look()
+        self.assertEqual(len(self.children), 3, "the next call is another matter")
+
+    def test_the_second_one_hears_nothing_twice(self):
+        """Somebody closes a chat and opens it again. What was heard by then is not heard anew, and
+        of a longer time in between no more than the last half minute is."""
+        self.look()
+        self.hears(turn("Good morning.", 15, 5))
+        for apart, since in ((2, SINCE + 20), (live.BACK, None)):
+            self.follower.names = None
+            self.look()
+            self.follower.names = []
+            self.look(apart)
+            self.assertEqual(self.child.task["since"], since or self.now - live.BACK)
+
+    def test_one_that_cannot_be_started_says_so(self):
+        with mock.patch.object(live, "start_child", side_effect=OSError(8, "no such program")):
+            self.look()
+        self.assertIn("could not be started", self.lack())
+        self.assertFalse(self.listener.is_listening())
+        self.assertEqual(self.listener._room._held, {})
+
+    def test_while_it_gets_ready_that_is_said(self):
+        self.look()
+        self.assertEqual(self.lack(), live.GETS_READY)
+        self.child.says(ready=True)
+        self.until(lambda: self.lack() == "")
+
+
+class TheWords(Case):
+    def setUp(self):
+        super().setUp()
+        self.look()
+
+    def test_they_come_in_the_order_of_time(self):
+        self.hears(turn("Second.", 5), turn("First.", 1, side="me"), turn("Third.", 9))
+        self.assertEqual(self.texts(), ["First.", "Second.", "Third."])
+        self.assertEqual(self.listener.upto(self.job), SINCE + 11)
+        self.child.says(upto=SINCE + 18.0)
+        self.until(lambda: self.listener.upto(self.job) == SINCE + 18)
+        call = self.listener.now(self.job)
+        self.assertEqual(self.follower.of("said")[1], ("said", call, "First."))
+
+    def test_they_are_in_no_record_and_in_no_log(self):
+        with self.assertLogs("jobos", logging.DEBUG) as logged:
+            logging.getLogger("jobos").debug("the test")
+            self.hears(turn("Quokka said hello.", 1))
+            self.child.says(text="Quokka", start="no number")
+            self.child.says(error="Quokka")
+            self.until(lambda: self.listener.lacks(self.job) == "Quokka")
+            self.child.ends(1)
+            self.look()
+        self.assertNotIn("Quokka", "".join(logged.output))
+        dump = "\n".join(self.store._connection.iterdump())
+        self.assertNotIn("Quokka", dump)
+        for path in self.home.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"Quokka", path.read_bytes(), path)
+
+    def heard(self, start, seconds, turns=()):
+        """The recording that began at this second of the call was made into words."""
+        self.store.record_segment(self.client.id, self.job, ring.segment_name("a", SINCE + start),
+                                  "a", SINCE + start, 1000, "0" * 64, None)
+        file = {"client": self.client.id, "name": ring.segment_name("a", SINCE + start),
+                "sha256": "0" * 64}
+        self.assertTrue(self.store.heard.write(file, {
+            "turns": list(turns), "seconds": seconds, "engine": "x", "model": None,
+            "language": None}))
+
+    def test_they_go_when_the_records_have_that_stretch(self):
+        self.hears(turn("One.", 1), turn("Two.", 9), turn("Three.", 12))
+        self.assertEqual(self.store.heard.stretches(self.client.id, SINCE), [])
+        self.heard(0, 10.0)
+        self.assertEqual(self.store.heard.stretches(self.client.id, SINCE), [(SINCE, SINCE + 10)])
+        self.assertEqual(self.texts(), ["Three."])
+
+    def test_a_recording_that_was_not_heard_yet_takes_nothing(self):
+        self.hears(turn("One.", 1))
+        self.store.record_segment(self.client.id, self.job, ring.segment_name("a", SINCE), "a",
+                                  SINCE, 1000, "0" * 64, None)
+        self.assertEqual(self.texts(), ["One."])
+
+    def test_they_go_with_what_the_person_deletes(self):
+        """Also a sentence that only reaches into the stretch, and one that is said to have been
+        heard after the deletion."""
+        self.hears(turn("One.", 1), turn("Two.", 9, 3), turn("Three.", 14))
+        self.deletes(11, 14)
+        self.assertEqual(self.texts(), ["One.", "Three."])
+        self.hears(turn("Late.", 12))
+        self.assertEqual(self.texts(), ["One.", "Three."])
+
+    def test_they_go_with_the_whole_recording_that_a_deletion_removes(self):
+        """A recording is deleted as a whole, whatever part of it was asked for."""
+        self.hears(turn("One.", 1), turn("Two.", 9), turn("Three.", 30))
+        self.store.record_segment(self.client.id, self.job, ring.segment_name("a", SINCE), "a",
+                                  SINCE, 1000, "0" * 64, SINCE + 20)
+        self.now += 60
+        self.deletes(5, 7)
+        self.assertEqual(self.texts(), ["Three."])
+
+    def test_a_deletion_on_another_computer_takes_nothing_here(self):
+        other, _ = self.store.pair(self.store.invite(self.job), "laptop", "linux")
+        self.hears(turn("One.", 1))
+        self.deletes(0, 15, [other.id])
+        self.assertEqual(self.texts(), ["One."])
+        self.deletes(0, 15)
+        self.assertEqual(self.texts(), [])
+
+    def deletes(self, first, last, clients=None):
+        """The owner has a stretch of the call deleted."""
+        archive = Archive(self.dirs.data)
+        maker = transcribe.Maker(self.store, archive, self.dirs.state, {})
+        deletions = deletion.Deletions(
+            self.store, archive, meetings.Pass(self.store, archive, clock=lambda: self.now,
+                                               maker=maker), self.dirs.state,
+            clock=lambda: self.now)
+        asked = {"from": SINCE + first, "to": SINCE + last,
+                 **({"clients": clients} if clients else {})}
+        shown = deletions.by_owner(self.job, {**asked, "dry": True})["removed"]
+        deletions.by_owner(self.job, {**asked, "within": shown or {
+            "from": asked["from"], "to": asked["to"]}})
+
+    def test_they_go_some_hours_after_the_call(self):
+        """Its recordings can have been too quiet for a meeting, and are never heard then."""
+        self.hears(turn("One.", 1))
+        self.call(SINCE, int(self.now))
+        self.look()
+        self.assertEqual(self.texts(), ["One."])
+        self.look(live.KEEPS + 10)
+        self.assertEqual(self.texts(), [])
+
+    def test_whoever_asks_gets_what_is_being_said_now(self):
+        self.hears(turn("Good morning.", 1))
+        answers = []
+        thread = threading.Thread(target=lambda: answers.append(self.listener.catch_up()))
+        thread.start()
+        asked = self.child.work / live_hearing.NOW
+        self.until(asked.exists)
+        self.assertEqual(float(asked.read_text()), self.now)
+        self.hears(turn("Maria, what do you think?", 18))
+        self.assertEqual(answers, [])
+        self.child.says(now=self.now)
+        thread.join(20)
+        self.assertEqual(answers, [True])
+
+    def test_nobody_waits_for_a_process_that_does_not_answer(self):
+        self.child.says(ready=True)
+        self.until(lambda: not self.listener.lacks(self.job))
+        ticks = iter(range(0, 1000))
+        with mock.patch.object(live.time, "monotonic", lambda: next(ticks)), \
+                mock.patch.object(threading.Condition, "wait"):
+            self.assertFalse(self.listener.catch_up())
+
+    def test_nobody_waits_where_nothing_is_heard(self):
+        self.assertFalse(self.listener.catch_up(), "the model is not loaded yet")
+        self.follower.names = None
+        self.look()
+        self.assertFalse(self.listener.catch_up())
+
+    def test_the_end_of_the_process_lets_go_of_who_waits(self):
+        self.child.says(ready=True)
+        self.until(lambda: not self.listener.lacks(self.job))
+        answers = []
+        thread = threading.Thread(target=lambda: answers.append(self.listener.catch_up(3600)))
+        thread.start()
+        self.until((self.child.work / live_hearing.NOW).exists)
+        self.follower.names = None
+        self.look()
+        thread.join(20)
+        self.assertEqual(answers, [False])
+
+
+class TheRecordingsOfTheCall(Case):
+    """They are heard later, so that a call does not pay twice while it goes on."""
+
+    def setUp(self):
+        super().setUp()
+        self.listens = True
+        self.begun: list[dict] = []
+        self.maker = transcribe.Maker(self.store, mock.Mock(root=self.dirs.data), self.dirs.state,
+                                      {}, live=lambda: self.listens)
+        self.patched(transcribe.engines, "choose", lambda settings: (object(), None))
+        self.patched(transcribe.Maker, "_start", lambda _, file, count: self.begun.append(file))
+        self.due = {"client": "c", "name": "a", "sha256": "0", "start": int(self.now) - 600,
+                    "meeting": "m", "job": self.job, "new": 1, "gave_way": 0, "seconds": 300.0}
+        self.patched(hearing.Heard, "due", lambda *_, **__: self.due)
+        self.patched(hearing.Heard, "begin", lambda *_: None)
+
+    def test_a_recording_waits_while_the_call_is_heard(self):
+        self.maker.tend()
+        self.assertEqual(self.begun, [])
+        self.listens = False
+        self.maker.tend()
+        self.assertEqual(self.begun, [self.due])
+
+    def test_but_for_half_an_hour_at_the_most(self):
+        self.due["start"] = int(self.now) - transcribe.LIVE_SECONDS + 1
+        self.maker.tend()
+        self.assertEqual(self.begun, [])
+        self.now += 1
+        self.maker.tend()
+        self.assertEqual(self.begun, [self.due])
+
+    def test_the_wait_is_no_trouble_that_a_person_hears_of(self):
+        self.maker.tend()
+        self.assertIsNone(self.store.heard.held())
+
+
+@unittest.skipUnless(FFMPEG, "ffmpeg makes and reads the sound here")
+class HowLongTheOthersWereHeard(unittest.TestCase):
+    def test_by_the_packets_of_the_far_side(self):
+        with tempfile.TemporaryDirectory() as where:
+            path = Path(where, ring.segment_name("a", SINCE - 5))
+            recorded(path, beeps((1, 3), (8, 14)), beeps((2, 20)), 20)
+            sounding = live.Sounding(Path(where), SINCE)
+            self.assertAlmostEqual(sounding.seconds(), 6, delta=1)
+            self.assertAlmostEqual(sounding.seconds(), 6, delta=1)
+
+
+RECOGNIZER = '''"""Prints that it heard something from the first loud sample to the last one."""
+import array, json, sys, wave
+with wave.open(sys.argv[1]) as sound:
+    samples = array.array("h", sound.readframes(sound.getnframes()))
+loud = [at for at, value in enumerate(samples) if abs(value) > 1000]
+print(json.dumps([{"start": loud[0] / 16000, "end": loud[-1] / 16000, "text": "Heard."}]))
+'''
+
+
+@unittest.skipUnless(FFMPEG, "ffmpeg makes and reads the sound here")
+class TheRealProcess(unittest.TestCase):
+    """The process as the server starts it, with a recognizer that is a program of the person's."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(files.patiently, directory.cleanup)
+        self.home = Path(directory.name)
+        self.ring, self.work = self.home / "ring", self.home / "work"
+        self.ring.mkdir()
+        self.work.mkdir()
+        (self.home / "recognizer.py").write_text(RECOGNIZER, encoding="utf-8")
+        data = recorded(self.home / "whole.mkv", beeps((1, 8)), SILENCE, 12)
+        (self.ring / ring.segment_name("a", SINCE)).write_bytes(data)
+        self.child = live.start_child(self.work, {
+            "ring": str(self.ring), "since": SINCE, "ffmpeg": shutil.which("ffmpeg"), "names": [],
+            "settings": {"transcribe": {"engine": "command", "command": [
+                sys.executable, str(self.home / "recognizer.py")]}}})
+        self.addCleanup(self.child.stdout.close)
+        self.addCleanup(live.text_pass.end_child, self.child)
+
+    def said(self, key):
+        """What it says next that has this key."""
+        for line in self.child.stdout:
+            if key in (one := json.loads(line)):
+                return one
+        raise AssertionError(f"it has ended and said no {key}")
+
+    def test_it_hears_the_recording_that_is_being_written(self):
+        self.assertEqual(self.said("ready"), {"ready": True})
+        turn = self.said("text")
+        self.assertEqual((turn["side"], turn["text"]), ("them", "Heard."))
+        self.assertAlmostEqual(turn["start"] - SINCE, 1, delta=0.2)
+        self.assertAlmostEqual(turn["end"] - SINCE, 8, delta=0.2)
+        (self.work / live_hearing.NOW).write_text(str(SINCE + 11.0))
+        self.assertEqual(self.said("now"), {"now": SINCE + 11})
+        self.assertEqual({path.name for path in self.work.iterdir()}, {"task.json"})
+
+    def test_it_ends_when_the_server_is_gone(self):
+        """The server can have been killed, so nobody ends it. Its standard input is closed then."""
+        self.said("ready")
+        self.child.stdin.close()
+        self.child.wait(30)
+        self.assertNotEqual(self.child.returncode, 0)
+        self.child.stdout.read()                # which ends, because nobody has it any more
+
+    @unittest.skipUnless(Path("/proc").is_dir(), "Linux lists the programs of a session here")
+    def test_it_ends_with_all_that_it_started(self):
+        self.said("text")
+        started = self.started()
+        self.assertGreaterEqual(len(started), 3, "the process, and an ffmpeg for each side")
+        live.text_pass.end_child(self.child)
+        until = time.monotonic() + 20
+        while self.started() and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertEqual(self.started(), [])
+
+    def started(self):
+        """The numbers of the programs in the session of the process that are not over."""
+        found = []
+        for path in Path("/proc").glob("[0-9]*/stat"):
+            with contextlib.suppress(OSError):
+                state, _parent, _group, session = path.read_text().rpartition(")")[2].split()[:4]
+                if int(session) == self.child.pid and state != "Z":
+                    found.append(int(path.parent.name))
+        return found
+
+
+if __name__ == "__main__":
+    unittest.main()

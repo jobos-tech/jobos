@@ -88,6 +88,10 @@ THREADS = 4
 """How many threads the recognizer is given at the most. It would take this many by itself, on a
 computer with fewer processors as well."""
 
+LIVE_SECONDS = 1800
+"""How old a recording is at the least that is heard while a process hears the call that goes on
+(`jobos.server.live`)."""
+
 FRESH_SECONDS = 30
 """How old the status of a recorder can be that still tells what goes on now. A recorder that runs
 writes one every few seconds."""
@@ -648,6 +652,10 @@ class Maker:
     for `memory.AFTER` seconds. That is no failure: the segment waits again, and the records have
     the sentence that says why (`hearing.Heard.hold`).
 
+    `live` says whether a process hears the call that goes on at this computer
+    (`live.Listener.is_listening`). A recording waits then until that is over or it is
+    `LIVE_SECONDS` old, so that nobody pays twice for a call while it goes on.
+
     `low` says whether the battery of this computer is to be spared (`battery.Battery.is_low`). None
     is started then either, and the records say so in the same place. A child that runs is left to
     its end. It hears one file, and the next one on that file would begin anew and take more of the
@@ -664,12 +672,13 @@ class Maker:
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
                  settings: dict | None = None, called: Callable[[], bool] = lambda: False,
-                 room: memory.Room | None = None, low: Callable[[], bool] = lambda: False):
+                 room: memory.Room | None = None, low: Callable[[], bool] = lambda: False,
+                 live: Callable[[], bool] = lambda: False):
         self.store = store
         self.archive = archive
         self.state = Path(state)
         self.settings = settings or {}
-        self.called, self.low = called, low
+        self.called, self.low, self.live = called, low, live
         self.room = room or memory.Room()
         # Before this moment the memory is not looked at again, and no child is started.
         self._next = float("-inf")
@@ -718,6 +727,9 @@ class Maker:
             return
         fourth = self._new_ones + 1 >= OLD_ONES
         due = self.store.heard.due(old_first=fourth)
+        if due and self.live() and self.store.clock() - due["start"] < LIVE_SECONDS:
+            self._hold(None)
+            return
         if self._is_held(due):
             return
         if due is not None:

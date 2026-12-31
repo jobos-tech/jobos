@@ -1,0 +1,496 @@
+"""What is said in the call that goes on at the server's own computer, for the bot in Telegram.
+
+The recorder knows when somebody is in a call at its computer (`jobos.client.recorder.calls`), and
+writes what is heard there into the ring as it comes. Where that is the computer of the server, the
+server can read it there a second later. `Listener` looks for such a call every `EVERY` seconds and
+tells whoever follows it (`Follower`) that it began, what is said, and that it ended.
+
+A call has begun once the others were heard for `SOUNDS` seconds. A program that holds the
+microphone and plays nothing is no conversation, and a tone that calls the person is over sooner.
+
+The words come from a process that hears the open recording (`jobos.server.live_hearing`). It runs
+for as long as the call goes on and somebody wants its words (`Follower.wants`), and at no other
+time. It has the lowest priority, asks for its room as the other passes do (`memory.Room`), and ends
+with the call, with the server, and where the memory runs short.
+
+The recordings of the same call are heard again later, whole, and what is kept is made of those. The
+words from here are for the moment: they are in the memory of the server and in no record and no
+log, and go when the words of that stretch are in the records, when the stretch is deleted, and when
+the next call begins. While the process runs, a recording waits for half an hour before it is heard
+(`transcribe.Maker`), so that a call does not pay twice at the same time.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from bisect import insort
+from pathlib import Path
+from typing import NamedTuple
+
+import jobos
+from jobos import files, paths, ring
+from jobos.client import describe, pairing
+from jobos.client.recorder import listening
+from jobos.server import engines, live_hearing, memory, text_pass, timeline, transcribe
+from jobos.server.bot.desk import attempted
+from jobos.server.store import Client
+
+log = logging.getLogger("jobos.server")
+
+EVERY = 2.0
+"""Seconds from one look for a call to the next. The recorder looks as often."""
+
+SOUNDS = 12
+"""For how many seconds the others were heard before a call has begun."""
+
+GRACE = 10.0
+"""For how many seconds the recorder may say nothing of a call before it is taken for lost."""
+
+BACK = 30.0
+"""How far back the process begins to hear where a call goes on for longer already."""
+
+LAST = 20.0
+"""How many seconds the process has for the last words after the end of a call."""
+
+CATCH_UP = 6.0
+"""How many seconds somebody waits for the words that are being spoken."""
+
+AGAIN, TRIES = 60.0, 2
+"""Seconds until a process that has failed is started once more, and how often that is done in one
+call."""
+
+LEFT = 300_000_000
+"""How many bytes of memory have to be free for the process to go on. It can run for hours, and what
+was free when it was started can be taken by the person's own programs since."""
+
+KEEPS = 3 * 3600.0
+"""For how many seconds after a call its words stay at the most, where the recordings of it have
+none."""
+
+THREADS = 4
+
+ROOM = "live"
+"""The name of this process in `memory.Room`."""
+
+HEARING = "hearing the call that goes on"
+"""What it does, in the sentence that says that it waits for memory."""
+
+DURING_CALLS = ("The setting transcribe.during_calls of the server is false, so nothing is made into "
+                "words while a call goes on.")
+
+GETS_READY = "The recognizer is being loaded. The first words come in about a minute."
+
+
+class Call(NamedTuple):
+    """A call at a computer, by its own clock in whole seconds."""
+
+    job: str
+    client: str
+    since: int
+    ended: int | None = None
+
+    @property
+    def is_over(self) -> bool:
+        return self.ended is not None
+
+    def is_same(self, other: Call | None) -> bool:
+        """Whether both are the same call, one of which may have ended since."""
+        return other is not None and self[:3] == other[:3]
+
+
+class Follower:
+    """Whoever follows the calls. All of it is to be quick. `said` comes from another thread than
+    the rest."""
+
+    def wants(self, job: str) -> list[str] | None:
+        """The names that the recognizer is to know, where somebody wants the words of a call for
+        this job now, and None where nobody does."""
+        return None
+
+    def began(self, call: Call) -> None:
+        """A call has begun."""
+
+    def said(self, call: Call, turn: dict) -> None:
+        """Somebody has said something, given as a turn of `transcribe.turns`."""
+
+    def ended(self, call: Call) -> None:
+        """A call is over of which `began` was called."""
+
+
+def threads() -> int:
+    """How many threads the recognizer has: half of the processors, `THREADS` at the most and one at
+    the least. The call itself needs the others."""
+    return max(1, min(THREADS, (os.cpu_count() or 1) // 2))
+
+
+def start_child(work: Path, task: dict) -> subprocess.Popen:
+    """Start the process that hears a call, with `task` in its working directory `work`, which is
+    there. It is started as the one that makes a transcript is, so that all that it starts can be
+    ended with it (`text_pass.end_child`)."""
+    files.write_json(work / "task.json", {**task, "work": str(work)})
+    environment = dict(os.environ)
+    # So that it finds this JobOS also where that was not installed but is run from a directory.
+    environment["PYTHONPATH"] = os.pathsep.join(filter(None, [
+        str(Path(jobos.__file__).resolve().parent.parent), environment.get("PYTHONPATH")]))
+    environment["OMP_NUM_THREADS"] = str(threads())
+    more = ({"creationflags": transcribe.NEW_GROUP | transcribe._LOWEST} if transcribe.WINDOWS
+            else {"start_new_session": True})
+    return subprocess.Popen(
+        [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
+         "-P", "-m", "jobos.server.live_hearing", str(work / "task.json")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=environment, **more)
+
+
+class Sounding:
+    """For how many seconds the others were heard in a call, by the size of the packets in the
+    recording (`jobos.client.recorder.listening`). Nothing is decoded for it."""
+
+    def __init__(self, where: Path, since: int):
+        self._ring, self._since = where, since
+        self._listening = listening.Listening(ring.PERIOD)
+
+    def seconds(self) -> int:
+        self._listening.hear(str(self._ring / segment.name) for segment
+                             in ring.list_segments(self._ring) if segment.track == ring.AUDIO)
+        # As there, a second whose packets all have one size was silent.
+        return sum(took > listening.LOUD_BYTES and least < most
+                   for second, (took, least, most) in self._listening.taken.items()
+                   if second >= self._since)
+
+
+class Listener:
+    """The calls at the server's own computer. `store` is the server's records, `settings` its
+    settings, `dirs` JobOS's directories, those of its own account, and `room` the memory that its
+    passes share.
+
+    `run` is its thread. Everything else can be called from any thread."""
+
+    def __init__(self, store, dirs: paths.Dirs, settings: dict | None = None,
+                 room: memory.Room | None = None):
+        self.follower: Follower | None = None
+        self._store, self._dirs, self._settings = store, dirs, settings or {}
+        self._room = room or memory.Room()
+        self._work = dirs.state / "live"
+        self._told = threading.Condition(threading.RLock())     # around all that follows
+        self._call: Call | None = None          # the last one, as it is known now
+        self._goes_on = False
+        self._seen = 0.0                        # when the recorder last said something of it
+        self._sounding: Sounding | None = None  # until it has begun
+        self._turns: list[dict] = []            # what was said in it
+        self._upto: float | None = None         # up to when that was heard
+        self._child: subprocess.Popen | None = None
+        self._lacks = ""                        # why nothing is heard, in a sentence
+        self._caught_up = 0.0                   # the last answer to the file `now`
+        self._until = 0.0                       # when the process is ended after the call
+        self._not_before = 0.0                  # when one is started at the earliest
+        self._tries = 0
+
+    # What a part of the bot asks
+
+    def now(self, job: str) -> Call | None:
+        """The call that goes on at this computer, where that is recorded for the job."""
+        with self._told:
+            return self._call if self._goes_on and self._call.job == job else None
+
+    def last(self, job: str) -> Call | None:
+        """The call that goes on, or the last one that this server knows of."""
+        with self._told:
+            return self._call if self._call and self._call.job == job else None
+
+    def turns(self, job: str) -> list[dict]:
+        """What was said in that call, as turns in the order of time, as far as its words are in no
+        record yet. Nothing of a stretch that was deleted is among them."""
+        self._throw_away()
+        with self._told:
+            return list(self._turns) if self.last(job) else []
+
+    def upto(self, job: str) -> float | None:
+        """Up to when that call was heard, None where nothing of it was."""
+        with self._told:
+            return self._upto if self.last(job) else None
+
+    def is_listening(self) -> bool:
+        """Whether a process hears a call now."""
+        with self._told:
+            return self._child is not None
+
+    def lacks(self, job: str) -> str:
+        """Why the words of the call that goes on do not come, in a sentence. Empty where they
+        do."""
+        with self._told:
+            return self._lacks if self.now(job) else ""
+
+    def is_here(self, job: str) -> bool:
+        """Whether the computer of the server is recorded for the job. No other one is heard."""
+        client = self._here()
+        return client is not None and client.job == job
+
+    def catch_up(self, seconds: float = CATCH_UP) -> bool:
+        """Have what is being spoken heard at once, and wait for it. False where that was not done
+        after so many seconds, or where nothing is heard."""
+        moment, until = self._store.clock(), time.monotonic() + seconds
+        with self._told:
+            if self._child is None or self._lacks:
+                return False
+            self._ask_for(moment)
+            while self._caught_up < moment and self._child is not None:
+                left = until - time.monotonic()
+                if left <= 0:
+                    return False
+                self._told.wait(left)
+            return self._caught_up >= moment
+
+    # The thread
+
+    def begin(self) -> None:
+        """For a server that starts: remove what the process of an earlier one left."""
+        shutil.rmtree(self._work, ignore_errors=True)
+
+    def run(self, stop: threading.Event, every: float = EVERY) -> None:
+        """Follow the calls until `stop` is set."""
+        try:
+            while not stop.is_set():
+                attempted(self.look, "the look for a call")
+                stop.wait(every)
+        finally:
+            self.end()
+
+    def end(self) -> None:
+        """End the process that hears, and forget what was said."""
+        self._end_child()
+        with self._told:
+            self._call, self._goes_on, self._turns, self._upto = None, False, [], None
+            self._told.notify_all()
+
+    def look(self) -> None:
+        """See how the call stands, tell the follower, and look after the process."""
+        if self.follower is None or not self._store.people.bots():
+            if self._call is not None:
+                self.end()
+            return
+        call = self._recorded()
+        if call is None:
+            # The recorder was stopped or paused, or its file could not be read at this moment.
+            if self._goes_on and time.monotonic() - self._seen > GRACE:
+                self._lose()
+            return
+        self._seen = time.monotonic()
+        if not call.is_same(self._call):
+            self._change(call)
+        if not call.is_over:
+            self._goes_on = True                # also where nothing was known of it for a while
+            self._go_on(call)
+        elif self._goes_on:
+            self._over(call)
+        elif self._child is not None and (self._caught_up >= call.ended
+                                          or time.monotonic() >= self._until):
+            self._end_child()
+        self._throw_away()
+
+    def _here(self) -> Client | None:
+        """The pairing under which the recorder of this account records for this server."""
+        try:
+            paired = pairing.load(self._dirs)
+        except OSError:
+            return None
+        client = paired and self._store.client_by_token(paired.token)
+        return client if client and client.ended_at is None else None
+
+    def _recorded(self) -> Call | None:
+        """The last call at this computer, as its recorder tells it in its status. None where it
+        knows of none, or where the status is older than that of a recorder which runs."""
+        client = self._here()
+        if client is None:
+            return None
+        try:
+            status = files.read_json(self._ring() / "status.json")
+        except OSError:
+            return None
+        written = describe.written(status)
+        if written is None or abs(self._store.clock() - written) >= transcribe.FRESH_SECONDS:
+            return None
+        said = timeline.call(status.get("call"))
+        return Call(client.job, client.id, said["since"], said["ended"]) if said else None
+
+    def _ring(self) -> Path:
+        return pairing.recorder_dir(self._dirs)
+
+    def _change(self, call: Call) -> None:
+        """Another call than the last one. What was said in that one goes."""
+        self._end_child()
+        with self._told:
+            self._call, self._goes_on = call, not call.is_over
+            self._turns, self._upto, self._lacks = [], None, ""
+            self._sounding = None if call.is_over else Sounding(self._ring(), call.since)
+            self._not_before, self._tries = 0.0, 0
+
+    def _go_on(self, call: Call) -> None:
+        if self._sounding is not None and self._sounding.seconds() >= SOUNDS:
+            self._sounding = None
+            attempted(lambda: self.follower.began(call), "the beginning of a call")
+        names = self.follower.wants(call.job)
+        if names is None:
+            self._end_child()
+            self._lacks = ""
+        elif self._child is None:
+            self._start(call, names)
+        else:
+            self._look_after()
+
+    def _over(self, call: Call) -> None:
+        with self._told:
+            self._call, self._goes_on = call, False
+            self._until = time.monotonic() + LAST
+            if self._child is not None:
+                self._ask_for(call.ended)
+        if self._sounding is None:
+            attempted(lambda: self.follower.ended(call), "the end of a call")
+
+    def _lose(self) -> None:
+        """Nobody knows any more whether the call goes on, and nothing of it is recorded."""
+        self._end_child()
+        with self._told:
+            self._goes_on = False
+
+    # The process
+
+    def _start(self, call: Call, names: list[str]) -> None:
+        """Start the process for a call, unless something stands against it. `_lacks` says then
+        what."""
+        if time.monotonic() < self._not_before:
+            return
+        self._not_before = time.monotonic() + memory.LOOK
+        if not engines.options(self._settings).get("during_calls", True):
+            self._lacks = DURING_CALLS
+            return
+        lacks = engines.choose(live_hearing.chosen(self._settings))[1]
+        free = None if lacks else self._room.takes(ROOM, engines.NEED)
+        if lacks or free is not None:
+            self._lacks = lacks or memory.waits(HEARING, engines.NEED, free)
+            return
+        # Of a call that goes on for longer nobody waits for what was said long ago, and what was
+        # heard already is not heard again.
+        since = max(call.since, self._store.clock() - BACK, self._upto or 0)
+        task = {"ring": str(self._ring()), "since": since, "settings": self._settings,
+                "ffmpeg": transcribe.tools(self._settings)[0], "names": names}
+        try:
+            shutil.rmtree(self._work, ignore_errors=True)
+            self._work.mkdir(parents=True)
+            with memory.shortage():
+                child = start_child(self._work, task)
+        except (OSError, memory.Short) as error:
+            self._room.gives_back(ROOM)
+            self._failed(f"The process that hears a call could not be started: {error}."
+                         if isinstance(error, OSError) else memory.waits(HEARING, engines.NEED),
+                         memory.AFTER)
+            return
+        self._room.began(ROOM, child.pid)
+        self._not_before = 0.0
+        with self._told:
+            self._child, self._lacks, self._caught_up = child, GETS_READY, 0.0
+        threading.Thread(target=self._read, args=(child, call), name="jobos-live",
+                         daemon=True).start()
+        log.info("the call at this computer since %s is heard for %s", call.since, call.job)
+
+    def _look_after(self) -> None:
+        """End the process where the memory runs short, and take note of one that has ended."""
+        free, status = memory.free(), self._child.poll()
+        if status is None:
+            if free is not None and free < LEFT:
+                self._end_child()
+                self._failed(memory.waits(HEARING, engines.NEED), memory.AFTER)
+            return
+        said = self._lacks if self._lacks != GETS_READY else ""
+        self._end_child()
+        if memory.was_ended(status):
+            self._failed(memory.waits(HEARING, engines.NEED), memory.AFTER)
+        else:
+            self._tries += 1
+            self._failed(said or f"The process that hears a call has ended with status {status}.",
+                         AGAIN if self._tries < TRIES else float("inf"))
+
+    def _failed(self, sentence: str, seconds: float) -> None:
+        """Start no process for so many seconds. The sentence is for the person: what an engine says
+        of its error can repeat what it heard, so the log does not have it."""
+        self._lacks, self._not_before = sentence, time.monotonic() + seconds
+        log.warning("the call at this computer is not heard now. Transcript in the bot says why")
+
+    def _end_child(self) -> None:
+        with self._told:
+            child, self._child = self._child, None
+            self._told.notify_all()
+        if child is not None:
+            text_pass.end_child(child)
+            self._room.gives_back(ROOM)
+            shutil.rmtree(self._work, ignore_errors=True)
+
+    def _ask_for(self, moment: float) -> None:
+        """Have the process hear at once what was said up to this moment."""
+        try:
+            files.write_atomic(self._work / live_hearing.NOW, repr(float(moment)))
+        except OSError:
+            pass                                # it says what it hears all the same, a bit later
+
+    def _read(self, child: subprocess.Popen, call: Call) -> None:
+        """Take what the process says, line by line, until it ends."""
+        with child.stdout as lines:
+            for line in lines:
+                attempted(lambda: self._take(child, call, json.loads(line)), "a line of a call")
+
+    def _take(self, child: subprocess.Popen, call: Call, said: dict) -> None:
+        turn = said if "text" in said else None
+        with self._told:
+            if self._child is not child:
+                return
+            if turn is not None:
+                insort(self._turns, turn, key=lambda one: one["start"])
+                self._upto = max(self._upto or 0, turn["end"])
+            elif "upto" in said:
+                self._upto = max(self._upto or 0, said["upto"])
+            elif "now" in said:
+                self._caught_up = said["now"]
+            elif "ready" in said:
+                self._lacks = ""
+            elif "error" in said:
+                self._lacks = said["error"]
+            self._told.notify_all()
+        if turn is not None:
+            attempted(lambda: self.follower.said(call, turn), "a sentence of a call")
+
+    # What is not kept
+
+    def _throw_away(self) -> None:
+        """Forget what the records have by now, and what was deleted."""
+        with self._told:
+            call = self._call
+            if not self._turns:
+                return
+        kept = self._store.heard.stretches(call.client, call.since)
+        deleted = []
+        for one in self._store.deletions(call.job):
+            if one["clients"] is None or call.client in one["clients"]:
+                deleted.append((one["first"], one["last"]))
+            if call.client in one["removed"]:       # whole recordings, which can be more than that
+                deleted.append(tuple(one["removed"][call.client]))
+        late = call.is_over and self._store.clock() - call.ended > KEEPS
+        with self._told:
+            if call.is_same(self._call):
+                self._turns = [turn for turn in self._turns if not (
+                    late or any(first <= turn["start"] < last for first, last in kept)
+                    or any(turn["start"] < last and turn["end"] > first for first, last in deleted))]
+
+
+def start(listener: Listener, stop: threading.Event) -> threading.Thread:
+    """Follow the calls in a thread of its own. Returns it, which ends once `stop` is set and which
+    the caller joins before it closes the records."""
+    thread = threading.Thread(target=listener.run, args=(stop,), name="jobos-calls", daemon=True)
+    thread.start()
+    return thread

@@ -412,6 +412,16 @@ class Heard:
             return int(_end(files[-1]))
         return _said_until(files)
 
+    def stretches(self, client: str, since: float) -> list[tuple[int, float]]:
+        """The stretches of a client's sound whose words are here: when each file began that was
+        heard, and when its sound ended, for those that go on after `since`."""
+        return [(row["start"], row["start"] + row["seconds"]) for row in self._store._all(
+            "SELECT s.start, h.seconds FROM segments s "
+            "JOIN heard h ON h.client = s.client AND h.name = s.name "
+            "WHERE s.client = ? AND s.track = ? AND s.start > ? AND h.turns IS NOT NULL "
+            "AND s.start + h.seconds > ? ORDER BY s.start",
+            (client, ring.AUDIO, since - 2 * ring.PERIOD, since))]
+
     def restate(self, db: sqlite3.Connection, client: str, first: int, last: int) -> None:
         """Work out by their files where the transcripts of the client's meetings stand that have a
         moment of `[first, last)`, in the transaction `db` that changed something of them."""

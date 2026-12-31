@@ -189,6 +189,7 @@ Every key of `transcribe` is optional, and the server reads the file when it sta
 |---|---|
 | `engine` | `faster-whisper`, `command`, the name of an engine that an installed package registers, or `off` for no transcripts. Without it `faster-whisper` is used where the package is installed |
 | `model` | the model that `faster-whisper` loads; `small` where none is named |
+| `live_model` | the model with which `faster-whisper` hears a call while it goes on, for [the bot in Telegram](telegram.md); `base` where none is named, or the one of `model` where that is `tiny` or `base` |
 | `language` | a language code such as `en`; without it the recognizer decides |
 | `words` | names and terms that `faster-whisper` should know |
 | `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |

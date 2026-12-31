@@ -57,7 +57,7 @@ MARK = b"\xef\xbb\xbf"
 RIGHT = {
     "listen": "127.0.0.1:0", "url": "http://192.0.2.10:8760", "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
     "keep_video_days": 30, "client_delete_hours": 0, "min_free_gb": 0, "downloads_gb": 0,
-    "transcribe": {"engine": "command", "model": "small", "language": "en",
+    "transcribe": {"engine": "command", "model": "small", "live_model": "base", "language": "en",
                    "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"],
                    "during_calls": True},
     "screen_text": {"engine": "tesseract", "program": "/opt/bin/tesseract", "language": "eng",
@@ -81,6 +81,7 @@ WRITTEN = {
     "transcribe": 'an object between { and }, such as {"language": "en"}',
     "transcribe.engine": f'{TEXT}, such as "off"',
     "transcribe.model": f'{TEXT}, such as "small"',
+    "transcribe.live_model": f'{TEXT}, such as "base"',
     "transcribe.language": f'{TEXT}, such as "en"',
     "transcribe.words": f'{TEXTS}, such as ["Acme", "Globex"]',
     "transcribe.command": f"{TEXTS}, the recognizer's program first and then the arguments it "
@@ -125,6 +126,7 @@ OTHER_KINDS = (
     ("transcribe", True, "true"),
     ("transcribe.engine", 1, "1"),
     ("transcribe.model", 3, "3"),
+    ("transcribe.live_model", 3, "3"),
     ("transcribe.language", ["en"], '["en"]'),
     ("transcribe.words", "x", '"x"'),
     ("transcribe.words", True, "true"),

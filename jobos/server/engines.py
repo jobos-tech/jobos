@@ -588,9 +588,22 @@ class FasterWhisper:
     look for it. It names winget's source because the winget of a new Windows 11 searched
     its other source as well without that, failed there and installed nothing."""
 
+    BRIEF, WINDOW = 9.5, 10
+    """For how many seconds of sound `brief` takes a short window, and how many that one has."""
+
+    TOKENS = 6
+    """How many of its tokens the model may write for a second of sound in a short window. Somebody
+    who talks fast says four words in it."""
+
+    SILENT, UNSURE = 0.6, -1.0
+    """From what probability that nobody speaks, and under what score of the words, a piece holds no
+    speech. Both have to say so. The package has the same numbers for a recording."""
+
     def __init__(self, settings: dict):
         self.model = str(settings.get("model") or MODEL)
         self._loaded = None
+        self._brief = True                      # until the package lacks what a short window needs
+        self._tongues: dict[str, float] = {}    # by the model's word for each, what was heard of it
 
     def missing(self) -> str | None:
         if _importable("faster_whisper"):
@@ -640,8 +653,8 @@ class FasterWhisper:
         from faster_whisper import download_model
         return download_model(self.model, **where)
 
-    def transcribe(self, path: Path | str, language: str | None = None,
-                   words: list[str] | None = None) -> list[dict]:
+    def loaded(self) -> Any:
+        """The model, which is loaded when it is first asked for."""
         if self._loaded is None:
             turn_reports_off()
             try:
@@ -649,13 +662,74 @@ class FasterWhisper:
             except (ImportError, OSError) as error:
                 raise EngineError(self.unloaded(error)) from None
             self._loaded = self._load(WhisperModel)
+        return self._loaded
+
+    def transcribe(self, path: Path | str, language: str | None = None,
+                   words: list[str] | None = None) -> list[dict]:
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
-        heard, _ = self._loaded.transcribe(
+        heard, _ = self.loaded().transcribe(
             _samples(path), language=language or None, vad_filter=True,
             vad_parameters={"min_silence_duration_ms": int(QUIET * 1000)},
             word_timestamps=True, initial_prompt=", ".join(words) if words else None)
         return [part for piece in heard for part in _timed(piece)]
+
+    def brief(self, sound: bytes, language: str | None = None,
+              words: list[str] | None = None) -> str:
+        """What was said in a few seconds of sound, given as samples of 16 bits at `RATE`. It is for
+        a call that goes on (`jobos.server.live_hearing`), where such a piece comes every few
+        seconds.
+
+        The model hears thirty seconds at a time, and that costs the same for one word as for thirty
+        seconds of talk. Sound of up to `BRIEF` seconds is given to it in a window of ten seconds,
+        which costs a third of that. In forty recordings that were read aloud its model `base` had
+        9.6 percent of the words wrong in such a window, and 9.1 percent in a whole one. The parts
+        of the package that this needs are none that it documents. Where they are missing, and for
+        longer sound, the model hears the piece as it hears a recording."""
+        import numpy
+        sound = sound[:len(sound) // 2 * 2]
+        if self._brief and len(sound) <= 2 * RATE * self.BRIEF:
+            try:
+                return self._in_a_short_window(sound, language, words or [])
+            except (AttributeError, ImportError, TypeError):
+                self._brief = False
+        samples = numpy.frombuffer(sound, dtype="<i2").astype(numpy.float32) / 32768.0
+        heard, _ = self.loaded().transcribe(
+            samples, language=language or None, vad_filter=True,
+            initial_prompt=", ".join(words) if words else None)
+        return "".join(str(piece.text) for piece in heard).strip()
+
+    def _in_a_short_window(self, sound: bytes, language: str | None, words: list[str]) -> str:
+        """`brief` with those parts of the package.
+
+        In a short window the model does not always come to an end: it writes what it has heard again
+        and again. So it may write no three words twice, and no more than a person says in that
+        time."""
+        import numpy
+        from faster_whisper.tokenizer import Tokenizer
+        model = self.loaded()
+        window = sound.ljust(2 * RATE * self.WINDOW, b"\0")
+        samples = numpy.frombuffer(window, dtype="<i2").astype(numpy.float32) / 32768.0
+        heard = model.encode(model.feature_extractor(samples)[:, :100 * self.WINDOW])
+        many = model.model.is_multilingual
+        tokens = Tokenizer(model.hf_tokenizer, many, task="transcribe",
+                           language=(language or self._tongue(model.model, heard)) if many else "en")
+        start = model.get_prompt(tokens, tokens.encode(" " + ", ".join(words)) if words else [],
+                                 without_timestamps=True)
+        most = len(start) + 8 + int(self.TOKENS * len(sound) / 2 / RATE)
+        [said] = model.model.generate(heard, [start], beam_size=1, no_repeat_ngram_size=3,
+                                      max_length=most, return_scores=True,
+                                      return_no_speech_prob=True)
+        if said.no_speech_prob > self.SILENT and said.scores[0] < self.UNSURE:
+            return ""
+        return tokens.decode(said.sequences_ids[0]).strip()
+
+    def _tongue(self, model: Any, heard: Any) -> str:
+        """The language in which a call is held, by all that this engine has heard of it. A word or
+        two can sound like another one."""
+        for token, share in model.detect_language(heard)[0]:
+            self._tongues[token] = self._tongues.get(token, 0.0) + share
+        return max(self._tongues, key=self._tongues.get).strip("<|>")
 
 
 def has_runtime() -> bool:

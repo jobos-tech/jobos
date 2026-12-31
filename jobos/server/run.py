@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (asking, battery, deletion, downloads, engines, meetings, memory, page,
-                          passes, play, present, reads, retention, text_pass, transcribe,
+from jobos.server import (asking, battery, deletion, downloads, engines, live, meetings, memory,
+                          page, passes, play, present, reads, retention, text_pass, transcribe,
                           unattended, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
@@ -33,9 +33,9 @@ DEFAULT_LISTEN = "127.0.0.1:8760"
 ENDING = 30.0
 """Seconds that a server which ends waits for the deletion of old video, for the deletions that
 are not finished, for the reading of the screens, for the look into what the agent's models took,
-for the lines of what agents have read, for the questions to an agent, for the bots in Telegram and
-for the passes of packages, for all of them together. What starts the server at login gives it a
-minute."""
+for the lines of what agents have read, for the questions to an agent, for the bots in Telegram, for
+the call that is heard and for the passes of packages, for all of them together. What starts the
+server at login gives it a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -97,6 +97,7 @@ KINDS = {
     "transcribe": (_OBJECT, '{"language": "en"}'),
     "transcribe.engine": (_TEXT, '"off"'),
     "transcribe.model": (_TEXT, '"small"'),
+    "transcribe.live_model": (_TEXT, '"base"'),
     "transcribe.language": (_TEXT, '"en"'),
     "transcribe.words": (_TEXTS, '["Acme", "Globex"]'),
     "transcribe.command": (_COMMAND, '["recognizer", "--fast"]'),
@@ -166,6 +167,9 @@ def settings(dirs: paths.Dirs) -> dict:
                 `faster-whisper` is used where that Python package is installed; where it
                 is not, meetings are found and listed without transcripts.
     `model`     the model `faster-whisper` loads (default `small`)
+    `live_model`  the one with which it hears a call while that goes on, for the bot in Telegram:
+                `base` without the setting, or the one of `model` where that is as small
+                (`jobos.server.live_hearing.chosen`)
     `language`  a language code such as `en`; without it the engine decides
     `words`     a list of names and terms that the recognizer should know
     `command`   for the engine `command`: a list, the recognizer's program and the arguments
@@ -439,8 +443,12 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)
     room, low = memory.Room(), battery.Battery().is_low
+    # The call that goes on at this computer, for the bots.
+    calls = live.Listener(store, dirs, configured, room)
+    calls.begin()
     maker = transcribe.Maker(store, service.archive, dirs.state, configured,
-                             lambda: transcribe.in_a_call(store, dirs), room, low)
+                             lambda: transcribe.in_a_call(store, dirs), room, low,
+                             calls.is_listening)
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
     service.sound_arrived = finder.wake
     # The pictures that a server which was ended in the middle of a recording left go now, also
@@ -486,6 +494,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     noting = reads.start(store.reads, stop)
     answering = asking.start(service.asking, stop)
     talking = bots.start(service.bots, stop)
+    hearing = live.start(calls, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -507,7 +516,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading, counting, noting, answering, talking):
+        for other in (unfinished, reading, counting, noting, answering, talking, hearing):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.reads.look()      # what agents were given since that thread was told to end
