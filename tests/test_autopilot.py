@@ -724,6 +724,19 @@ class Answering(AutopilotCase):
                     "outcome": "step_done", "yes": one.turn}).__class__ is dict, not sent)
                 self.agent.end(other, how="late")
 
+    def test_a_stop_goes_before_what_is_asked_at_the_same_moment(self):
+        """The person takes the task away between the question of the plugin and the answer."""
+        task, turn = self.asked(STEP)
+        one, begins = self.goes_on(task, turn, "yes"), self.store.transaction
+
+        def after_a_stop():
+            with mock.patch.object(self.store, "transaction", begins):
+                self.autopilot.stop("acme", one.turn, "page")
+            return begins()
+        with mock.patch.object(self.store, "transaction", after_a_stop):
+            self.assertFalse(self.autopilot.may_reach("acme", one.turn, "mail"))
+        self.assertIsNone(self.turn(one.turn)["let_at"])
+
     def test_a_no_to_a_step_ends_the_yes_to_an_earlier_one(self):
         for answer, still in (("no", False), ("No.", False), ("Not before Friday.", True)):
             with self.subTest(answer=answer):

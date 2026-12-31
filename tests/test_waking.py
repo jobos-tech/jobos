@@ -3,6 +3,7 @@
 
 import logging
 import os
+import subprocess
 import threading
 import unittest
 from unittest import mock
@@ -244,6 +245,23 @@ class Ending(WakingCase):
         self.assertFalse(gone(self.calls()[1]["pid"]), "the other one goes on")
         self.assertEqual((self.turn(second)["state"], self.state(other)), ("running", "working"))
         self.assertIsNone(self.store._one("SELECT left_at FROM autopilot_chats")[0])
+
+    def test_one_that_is_stopped_while_its_text_is_written_starts_no_program(self):
+        """The server has seen the stop by then, and Hermes was not started yet."""
+        writes = self.autopilot.text
+
+        def stopped(job, turn, *more):
+            self.autopilot.stop(job, turn, "page")
+            self.waking.look()
+            return writes(job, turn, *more)
+        with mock.patch.object(self.autopilot, "text", stopped), \
+                mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as started:
+            task, turn = self.hand()
+            self.waking.look()
+            [row] = self.ended(turn)
+        self.assertEqual((row["how"], self.state(task)), ("stopped", "yours"))
+        self.assertEqual([call.args for call in started.call_args_list if "chat" in call.args[0]],
+                         [])
 
     def test_a_task_that_is_taken_away_stops_its_turn(self):
         task, turn = self.at_work()

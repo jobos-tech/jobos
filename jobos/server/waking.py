@@ -235,6 +235,8 @@ class Waking:
             session = self._pilot.session(job, turn)
             chat = ["--resume", session] if session else \
                 ["-c", run.begun.title, "--create-if-missing"]
+            if run.stop.is_set():       # while its text was written
+                return _Came("stopped")
             ended = self._run(run, [*_apart(), *command, "chat", "-Q", "--query-file", "-",
                                     "--source", SOURCE, *chat], text, env, until)
             if ended is None:

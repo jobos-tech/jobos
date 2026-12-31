@@ -1062,8 +1062,8 @@ class Autopilot:
         to let the tool or the program `what` reach somebody else. One holds that no step has used,
         and one that was used in this turn, for the step that is being taken. Nobody compares the
         step with what is sent. What is refused leaves a line in the log."""
-        row, now = self._turn(job, turn), self.store.clock()
         with self.store.transaction() as db:
+            row, now = self._turn(job, turn), self.store.clock()
             holds = row["state"] in ("running", "unknown") and (
                 bool(self._yeses(db, row["task"])) or db.execute(
                     "SELECT 1 FROM autopilot_turns WHERE task = ? AND used_in = ? "
