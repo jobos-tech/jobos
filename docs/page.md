@@ -175,8 +175,10 @@ gone from an open page within a minute.
 
 Open the page during a call or right after it, and the transcript shows what was said last. A
 meeting that may still be going on has `so far` behind its times, and the last line of its
-transcript says up to when its words go. More of them come by themselves while the page is open, and
-what you read or have marked meanwhile stays where it is.
+transcript says up to when its words go. Of one that is over while some of its words are still
+missing, the list and a line over the transcript say up to when they are there, as in `words up to
+14:50 for now`, and what the others wait for where that is more than their turn. More of them come
+by themselves while the page is open, and what you read or have marked meanwhile stays where it is.
 
 In recordings that an earlier JobOS made, strong colors can differ from those on the screen, and
 they stay so.

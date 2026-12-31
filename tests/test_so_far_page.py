@@ -358,7 +358,7 @@ class Grows(Call):
             with self.subTest(name):
                 self.assertEqual(self.call(name), [
                     self.spans("12:00", "12:25"),
-                    f"25 min, laptop, words up to {self.minute('12:20')}"])
+                    f"25 min, laptop, words up to {self.minute('12:20')} for now"])
                 self.assertEqual(self.seen[name]["lines"], [
                     *self.seen["filled"]["lines"][:-1], MORE.format(self.minute("12:20"))])
 
@@ -711,8 +711,8 @@ class Lacks(Call):
             self.line(320, "Good morning."), GOES_ON.format(self.minute("12:10"))])
 
     def test_what_is_there_stays_where_the_server_cannot_make_more_of_it(self):
-        self.assertEqual(self.call("unavailable")[1],
-                         "10 min, laptop, no transcript: No recognizer is installed.")
+        self.assertEqual(self.call("unavailable")[1], "10 min, laptop, words up to "
+                         f"{self.minute('12:10')}: No recognizer is installed.")
         self.assertEqual(self.seen["unavailable"]["lines"], self.seen["between"]["lines"])
 
     def test_the_words_of_another_meeting_come_where_that_one_holds_the_moment_now(self):

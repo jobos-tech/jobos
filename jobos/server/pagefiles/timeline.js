@@ -511,15 +511,23 @@ function lasts(meeting) {
     (meeting.so_far ? " so far" : "");
 }
 
-/* Where the transcript of a meeting stands, in words. While more of its words can come, because a
-   recording of it is still to be heard or because it may still be going on, that is up to when they
-   are there. */
+/* Whether some words of a meeting are there while others are missing: a recording of it is still to
+   be heard, also where nothing on the server can do that now. */
+function partly(meeting) {
+  return meeting.said_until !== null &&
+    (COMING.includes(meeting.transcript) || meeting.transcript === "unavailable");
+}
+
+/* Where the transcript of a meeting stands, in words. While more of its words can come, because
+   some are missing or because it may still be going on, that is up to when they are there. Of one
+   that is over it says "for now", or one would read that it ended then. That is as much as a row of
+   the list has room for in one line of a phone. */
 function stands(meeting) {
-  const more = COMING.includes(meeting.transcript) ||
-    meeting.so_far && meeting.transcript === "ready";
-  return more && meeting.said_until !== null
-    ? "words up to " + minute(nearest(meeting.said_until))
-    : STANDS[meeting.transcript] || meeting.transcript;
+  if (partly(meeting) || meeting.so_far && meeting.transcript === "ready") {
+    return "words up to " + minute(nearest(meeting.said_until)) +
+      (meeting.so_far ? "" : " for now");
+  }
+  return STANDS[meeting.transcript] || meeting.transcript;
 }
 
 /* Say that nothing was recorded in the stretch that is shown. In the last hours a link leads to the
@@ -1568,16 +1576,15 @@ async function hear(meeting, again = false) {
   const reads = state.lines.length > 0;
   const own = answer.meeting;
   titled(own, answer);
-  const coming = COMING.includes(own.transcript);
-  if (own.transcript === "ready" ||
-      (coming || own.transcript === "unavailable") && own.said_until !== null) {
+  const why = own.reason ? ": " + own.reason : ".";
+  if (own.transcript === "ready" || partly(own)) {
     spelled(linesOf(answer), meeting.client);
-    heard.textContent = answer.turns.length || answer.missing.length ? "" : SAYS.unsaid;
+    heard.textContent = partly(own) && !own.so_far ? "This meeting has " + stands(own) + why
+      : answer.turns.length || answer.missing.length ? "" : SAYS.unsaid;
   } else {
     spelled([]);
-    heard.textContent = "This meeting has no " +
-      (coming ? "words yet: " + STANDS[own.transcript] + (own.reason ? ": " + own.reason : ".")
-        : "transcript" + (own.reason ? ": " + own.reason : "."));
+    heard.textContent = "This meeting has no " + (COMING.includes(own.transcript)
+      ? "words yet: " + STANDS[own.transcript] : "transcript") + why;
   }
   if (state.at !== null) {
     const spoken = marked();
