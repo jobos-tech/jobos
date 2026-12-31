@@ -684,7 +684,7 @@ class Feeders(unittest.TestCase):
             self.assertEqual(said.read(), b"")
         self.assertEqual(code, 0)
 
-    def feed(self, script, display=(1, 64, 48, 1.0), pictures=50, locked=False):
+    def feed(self, script, display=(1, 64, 48, 1.0), pictures=50, locked=False, words=()):
         """Run the screen feeder until it ends or its reader goes away after so many pictures:
         its exit code, the pictures and the bytes it wrote, and what it said.
 
@@ -697,13 +697,14 @@ class Feeders(unittest.TestCase):
         seconds = iter(range(1, 10 ** 6))
         with mock.patch.object(macos.signal, "signal"), \
                 mock.patch.object(macos, "main_screen", lambda: display), \
+                mock.patch.object(macos, "displays", lambda: []), \
                 mock.patch.object(macos, "session_state", lambda: (True, locked)), \
                 mock.patch.object(macos, "clock", lambda: float(next(seconds))), \
                 mock.patch.object(shared, "REPEAT_SECONDS", 0.01), \
                 mock.patch.object(shared, "LOST_SECONDS", 500.0), \
                 mock.patch.object(macos.sys, "stdout", types.SimpleNamespace(buffer=out)), \
                 contextlib.redirect_stderr(said):
-            code = macos.main(["screen", self.program(script, picture), "64", "48", "10"])
+            code = macos.main(["screen", self.program(script, picture), "64", "48", "10", *words])
         return code, out.getvalue().count(picture), len(out.getvalue()), said.getvalue()
 
     def test_the_screen_feeder_ends_as_the_application_did_and_says_why(self):
@@ -714,6 +715,18 @@ class Feeders(unittest.TestCase):
         self.assertGreaterEqual(pictures, 1)
         self.assertEqual(size, pictures * self.SIZE)
         self.assertIn("Stopped in the menu bar", said)
+
+    def test_what_the_application_before_left_unfinished_goes_before_the_next_one_starts(self):
+        """The file has names of applications in it. A recorder can run for weeks, and its
+        application starts anew after every lock."""
+        front = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        left = front / "now.json.00005164.tmp.sb-f974af26-5r6w3E"
+        for words in (["front", str(front)], ["1:0,0,64,48", "front", str(front)]):
+            with self.subTest(words):
+                left.touch()
+                (front / "now.json").write_text("{}")
+                code, *_ = self.feed(f'#!/bin/sh\n[ -e "{left}" ] && exit 9\nexit 5\n', words=words)
+                self.assertEqual((code, os.listdir(front)), (macos.STOPPED, ["now.json"]))
 
     def test_no_picture_of_a_locked_screen_is_written(self):
         code, _, size, _ = self.feed('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n', locked=True)

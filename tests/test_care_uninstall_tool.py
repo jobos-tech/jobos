@@ -1235,6 +1235,21 @@ class Mac(Ends):
         self.app(self.place)
         self.assertNotIn("Swift", "\n".join(self.ends()))
 
+    def test_what_macos_keeps_for_the_graphics_of_the_application_is_named(self):
+        """It is macOS's own, in a directory that has the identifier of the application."""
+        self.programs.add("getconf")
+        kept = self.put(self.tmp / "caches of the Mac/tech.jobos.recorder/x.metallib", 248_000)
+        heading = "Not JobOS's, and left:"
+        self.everything()
+        said = self.group(self.ends("--delete-data"), heading)
+        self.assertEqual(said[-1], "macOS keeps a cache for the graphics of the application in "
+                                   f"{kept.parent}, 248.0 KB. Nothing that was recorded is in it. "
+                                   "If you want it gone, delete that directory.")
+        self.assertNotIn("Swift", " ".join(said), "there are no modules")
+        self.assertTrue(kept.exists())
+        self.assertNotIn(str(kept.parent), "\n".join(self.ends("--delete-data")),
+                         "no application is here that JobOS has built")
+
     def test_a_home_that_only_the_environment_names_is_told_and_nothing_else_of_it(self):
         """A server that was started with `JOBOS_HOME` in a terminal. An environment can have
         secrets in it."""

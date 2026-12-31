@@ -43,6 +43,8 @@ STATE = {
     "the flag of a paired computer": "paired",
     "the flag of a pause": "paused",
     "when the person has resumed last": "resumed",
+    "what the application of a Mac was writing when it was ended":
+        "front/now.json.00005164.tmp.sb-f974af26-5r6w3E",
     "whom the ring was recorded for": "recorded-for.json",
     "which ring the recorder has claimed": "recorder-ring.json",
     "what the uploader has delivered": "uploaded.json",

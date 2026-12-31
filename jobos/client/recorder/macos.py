@@ -45,6 +45,7 @@ from ctypes import c_bool, c_char_p, c_double, c_int, c_long, c_size_t, c_uint32
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
+from jobos import own_files
 from jobos.client import pairing
 from jobos.client.recorder import calls, calls_macos, helper, helper_environment, screens, shared
 from jobos.client.recorder.shared import COLORS, NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
@@ -760,6 +761,10 @@ def main(argv):
         return STOPPED if ending.code == shared.PAUSED and sound.stopped() else ending.code
     app, (width, height, fps) = argv[1], map(int, argv[2:5])
     parts = list(itertools.takewhile(lambda word: word != "front", argv[5:]))
+    for directory in argv[6 + len(parts):]:
+        # The application before this one can have been ended while it wrote the names of the
+        # applications in front. The recorder, which removes such files at its start, runs on.
+        own_files.remove_unfinished(Path(directory, "now.json"))
 
     def same_screen():
         if parts:

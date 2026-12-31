@@ -293,6 +293,44 @@ class Table(Walk):
                     self.assertEqual(found[left], found[path])
                     self.assertNotEqual(found[left], Class.UNKNOWN)
 
+    def test_so_is_what_the_application_of_a_mac_leaves(self):
+        """It has macOS write a file under the name of an unfinished one, with the number of its
+        process. macOS writes it under a name of its own first, with more behind that."""
+        front = self.dirs.state / "front"
+        left = [self.put(front / f"now.json.00005164.tmp{more}")
+                for more in ("", ".sb-f974af26-5r6w3E")]
+        stays = [self.put(front / f"now.json.00005164.tmp{more}")
+                 for more in (".sb-", ".sb-f974af26-5r6w3E.txt", ".mine", "-f974af26-5r6w3E")]
+        found = self.classes()
+        self.assertEqual({found[path] for path in left}, {Class.WORKING})
+        self.assertEqual({found[path] for path in stays}, {Class.UNKNOWN})
+
+    def test_what_is_left_of_one_file_is_removed_and_nothing_else(self):
+        front = self.dirs.state / "front"
+        gone = [self.put(front / f"now.json.{more}")
+                for more in ("ab_9xy01.tmp", "00005164.tmp", "00005164.tmp.sb-f974af26-5r6w3E")]
+        stays = [self.put(front / name) for name in (
+            "now.json", "now.json.bak", "now.json.short.tmp", "list.json.ab_9xy01.tmp",
+            "own.json.ab_9xy01.tmp", "now.json.00005164.tmp.sb-f974af26-5r6w3E.txt")]
+        own_files.remove_unfinished(front / "now.json")
+        self.assertEqual([os.path.exists(path) for path in (*gone, *stays)],
+                         [False] * len(gone) + [True] * len(stays))
+        own_files.remove_unfinished(self.dirs.state / "nowhere" / "now.json")
+
+    def test_one_that_cannot_be_removed_keeps_no_other(self):
+        front = self.dirs.state / "front"
+        left = sorted(self.put(front / f"now.json.0000516{number}.tmp") for number in range(3))
+        unlink = os.unlink
+
+        def refuses(path, *more, **how):
+            if os.path.basename(path) == os.path.basename(left[1]):
+                raise PermissionError(13, "in use")
+            unlink(path, *more, **how)
+
+        with mock.patch.object(os, "unlink", refuses):
+            own_files.remove_unfinished(front / "now.json")
+        self.assertEqual([os.path.exists(path) for path in left], [False, True, False])
+
     def test_that_name_is_the_one_that_is_written(self):
         """`files.write_atomic` writes the file that `UNFINISHED` describes."""
         seen = []

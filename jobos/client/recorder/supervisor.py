@@ -41,7 +41,6 @@ import errno
 import importlib
 import json
 import os
-import re
 import secrets
 import shutil
 import signal
@@ -600,11 +599,6 @@ def claimed(root: str | os.PathLike, name: str = LOCK) -> bool | None:
     return False
 
 
-_TEMPORARY = re.compile(r"\.[a-z0-9_]{8}\.tmp")
-"""What follows a file's name in that of the temporary file which `files.write_atomic` writes
-first and then moves into the file's place."""
-
-
 def remove_leftovers(cfg: dict) -> None:
     """Remove the temporary files that an earlier run has left of files which are
     replaced in one step: the recorder's status and the kept sizes of the sound tracks in the
@@ -628,17 +622,7 @@ def remove_leftovers(cfg: dict) -> None:
                     os.path.join(cfg["state_dir"], "front", "sound.json"),
                     os.path.join(cfg["state_dir"], "front", "screens.json"),
                     os.path.join(cfg["state_dir"], screens.SINCE), *note):
-        directory, name = os.path.split(os.path.abspath(written))
-        try:
-            found = os.listdir(directory)
-        except OSError:
-            continue
-        for left in found:
-            if left.startswith(name) and _TEMPORARY.fullmatch(left, len(name)):
-                try:
-                    os.remove(os.path.join(directory, left))
-                except OSError:
-                    pass
+        own_files.remove_unfinished(written)
 
 
 def remove_left_status(cfg: dict) -> None:

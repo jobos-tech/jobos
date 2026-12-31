@@ -3135,7 +3135,7 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
                                 [*report.server, *own_server]),
                                ("Not JobOS's, and left:",
                                 [*foreign, *report.foreign, *_places_of_uv(plan.tool),
-                                 *(_modules_of_swift() if plan.built else ()),
+                                 *(_caches_of_macos() if plan.built else ()),
                                  *_speech_models(plan.models)])):
         if sentences:
             # A step that is done a second time can meet the same thing in the same way again.
@@ -3167,16 +3167,21 @@ def _places_of_uv(tool: Tool) -> list[str]:
     return [f"uv keeps {_and(named)}."] if named else []
 
 
-def _modules_of_swift() -> list[str]:
-    """What the compiler of the helper application keeps, which can be more than all that JobOS and
-    uv have brought. A program that the person builds uses it too."""
-    caches = _last_line(_ask("getconf", "DARWIN_USER_CACHE_DIR"))
-    kept = Path(caches, "clang")
-    if not caches or not own_files.of_this_account(kept, stat.S_ISDIR):
-        return []
-    return [f"Apple's Swift compiler, which built the application, keeps modules in {kept}, "
-            f"{describe.size(_size(_files_in(kept)))}. Every program that is built in Swift on "
-            "this Mac uses them, so they stay."]
+def _caches_of_macos() -> list[str]:
+    """What macOS keeps because of the helper application, in the directory for the caches of this
+    account. The modules of the compiler can be more than all that JobOS and uv have brought, and a
+    program that the person builds uses them too."""
+    caches, said = _last_line(_ask("getconf", "DARWIN_USER_CACHE_DIR")), []
+    for name, words in (
+            ("clang", "Apple's Swift compiler, which built the application, keeps modules in {}. "
+                      "Every program that is built in Swift on this Mac uses them, so they stay."),
+            (IDENTIFIER, "macOS keeps a cache for the graphics of the application in {}. Nothing "
+                         "that was recorded is in it. If you want it gone, delete that "
+                         "directory.")):
+        kept = Path(caches, name)
+        if caches and own_files.of_this_account(kept, stat.S_ISDIR):
+            said.append(words.format(f"{kept}, {describe.size(_size(_files_in(kept)))}"))
+    return said
 
 
 def _places_of_models(dirs: paths.Dirs) -> tuple[Path, ...]:

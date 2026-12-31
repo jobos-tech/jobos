@@ -70,9 +70,24 @@ class Kind(enum.Enum):
     """A socket, a pipe or a device, and what the system does not let be looked at."""
 
 
-UNFINISHED = r"\.[a-z0-9_]{8}\.tmp"
+UNFINISHED = r"\.[a-z0-9_]{8}\.tmp(?:\.sb-[0-9A-Za-z]+-[0-9A-Za-z]+)?"
 """What follows a file's name in that of the file which `files.write_atomic` writes first. A program
-that is ended in the middle of it leaves such a file."""
+that is ended in the middle of it leaves such a file.
+
+The helper application of a Mac does the same for its own file (`FrontFiles.keep` in `Front.swift`).
+It has macOS write the first one, which macOS does under a name of its own, with `.sb-` behind it."""
+
+
+def remove_unfinished(path: Path | str) -> None:
+    """Remove what programs that were ended while they wrote the file `path` have left beside it.
+    One of them can be writing it at this moment. It does without that write then, and writes the
+    file anew later. What cannot be removed is left where it is."""
+    directory, name = os.path.split(os.path.abspath(path))
+    with contextlib.suppress(OSError):
+        for left in os.listdir(directory):
+            if left.startswith(name) and re.fullmatch(UNFINISHED, left[len(name):]):
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(directory, left))
 
 
 @dataclass(frozen=True)
