@@ -111,6 +111,12 @@
   -webkit-line-clamp: 2;
 }
 
+/* Why the picture is gray is said whole, in as many lines as it needs. */
+.moment.window.out {
+  -webkit-line-clamp: none;
+  white-space: normal;
+}
+
 /* A sign without a width, so that an empty line stands on the baseline of one with words. */
 .window::before {
   content: "\200b";
@@ -181,9 +187,20 @@
 }
 
 @media (min-width: 62rem) and (max-height: 79.99rem) {
-  /* It takes the rest of the line that the heading and the moment stand in. */
-  .viewer .moment:has(+ .window:not([hidden])) {
-    flex: 0 1 auto;
+  /* It takes the rest of the line that the moment and the button stand in. */
+  .viewer .window {
+    flex: 1 1 0;
+  }
+
+  /* Why the picture is gray can need a second line. The button stands beside the last one then, so
+     that all of them are in sight with it. */
+  .viewer .out {
+    flex-basis: 12rem;
+    margin-top: 0.25rem;
+  }
+
+  .viewer:not(.large):has(.out) {
+    align-items: last baseline;
   }
 
   .front {

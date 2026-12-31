@@ -534,7 +534,9 @@ function marked() {
   });
   const window = chosen ? windowAt(chosen, at) : null;
   const says = byId("in-front");
-  lines(says, "span", "", !window ? [] : [window.name === null ? [OPEN] : words(window)]);
+  const out = Boolean(window) && window.name === null;
+  lines(says, "span", "", !window ? [] : [out ? [OPEN] : words(window)]);
+  says.classList.toggle("out", out);
   says.title = says.textContent;
 }
 

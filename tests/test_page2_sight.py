@@ -257,7 +257,7 @@ class Low(Clicked):
     """A window that leaves too little under the bars. The page moves, and the picture gets
     the height that the window has for it then."""
 
-    WINDOW = (1024, 600)
+    WINDOW = (1024, 520)
 
     STEPS = Clicked.STEPS + """
     scrollTo(0, 0);
@@ -354,6 +354,7 @@ class Refitted(Sized):
     async function lower(place, pixels) {
       const more = document.createElement("div");
       more.style.flex = "0 0 100%";
+      more.style.order = getComputedStyle(one(place)).order;
       more.style.height = pixels + "px";
       one(place).parentNode.insertBefore(more, one(place));
       window.dispatchEvent(new Event("resize"));
@@ -364,7 +365,7 @@ class Refitted(Sized):
       return found;
     }
     seen.lower = await lower(".recorded", 8);
-    seen["too low"] = await lower(".recorded", 60);
+    seen["too low"] = await lower(".recorded", 240);
     seen["far too low"] = await lower("#screen", 700);
 
     /* The player stands where the picture stood, in its size, until the recording says what
@@ -730,7 +731,7 @@ class Opened(Sized):
     """A window in which the sentence under the screen does not fit. The computer recorded, and the
     server has no picture of it."""
 
-    WINDOW = (1024, 600)
+    WINDOW = (1024, 520)
     START = "job=acme&day=2026-03-14"
 
     STEPS = """

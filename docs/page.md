@@ -108,10 +108,11 @@ picture on the bar, or to the first and the last second of a recording that has 
 Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
 the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
 
-Above the player stands which computer and which moment you see. Where the server knows which window
-was in front of the computer then, its application and its title follow, as in
-`Firefox: Mail - user@example.com`. For a moment that was left out it says
-`Something was open here that is not recorded.`
+Above the player stands which computer and which moment you see. In a window that is wide and not
+high, as most are, it stands under the player beside the button, so that the picture is as large as
+the window lets it be. Where the server knows which window was in front of the computer then, its
+application and its title follow, as in `Firefox: Mail - user@example.com`. For a moment that was
+left out it says `Something was open here that is not recorded.`
 
 To read small text, click the picture: it is shown in its own size then, in a frame that scrolls,
 with the point that you clicked where it was, and another click, Escape or another moment shows the

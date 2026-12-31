@@ -1114,7 +1114,10 @@ class FourBars(Lately, Sized):
         self.assertLessEqual(self.seen["play"][3], self.seen["high"])
 
     def test_the_two_sentences_under_the_bars_share_a_line(self):
-        self.assertEqual(self.seen["under"][2:], self.seen["soon"][2:])
+        """The second one has smaller type."""
+        (_, ends, top, bottom), (begins, _, over, under) = self.seen["under"], self.seen["soon"]
+        self.assertTrue(top <= over < under <= bottom, (top, over, under, bottom))
+        self.assertLess(ends, begins)
 
 
 def looked(case, now):
