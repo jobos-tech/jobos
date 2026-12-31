@@ -26,7 +26,7 @@ import threading
 from typing import NamedTuple
 
 from jobos.server import clock, looks, promises, rests, telling
-from jobos.server.bot import times
+from jobos.server.bot import autopilot, times
 from jobos.server.bot.feature import (COPIED, MENU, Bold, Button, Exact, Feature, Press, Screen,
                                       in_rows)
 from jobos.server.tasks import PREVIEW, TasksError
@@ -240,7 +240,8 @@ class Tasks(Feature):
                            " The reply is not offered any more then."),
                           ((Button(yes, f"{sure}:{task['id']}:{ready[0]['id']}"),
                             Button("No", f"show:{task['id']}")),))
-        return Screen(tuple(parts), (*self._does(task, ready, is_whole), BACK))
+        return Screen(tuple(parts), (*self._does(task, ready, is_whole),
+                                     tuple(autopilot.offers(store, job, kept)), BACK))
 
     @staticmethod
     def _does(task: dict, ready: list[dict], is_whole: bool) -> tuple[tuple[Button, ...], ...]:
