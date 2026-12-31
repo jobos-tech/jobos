@@ -6,6 +6,9 @@ says of that by itself can differ from what it stored: Friday, where the reply h
 word of its own account ever reaches the person. The server writes the message (`message`) from the
 rows that the page shows too, and a program of the agent sends it as it is.
 
+JobOS's own bot in Telegram shows the same (`card`). It has buttons, so nothing in it asks for an
+answer in words.
+
 Who has no messenger has JobOS's icon on the computer that reads the chats. `for_the_icon` gives it
 numbers and no word of a chat, because whoever looks at the screen sees a notice.
 
@@ -241,6 +244,8 @@ def _title(job: dict, tasks: list[dict]) -> str:
 
 def _head(job: dict, task: dict, by: Clock, now: float) -> list[str]:
     """Which task it is, and what was asked, by whom and when."""
+    if promises.is_one(task):
+        return _as_promised(job, task, by, now)
     asked, again, which = _asked(task, by, now), task.get("again"), _title(job, [task])
     said = []
     for (_, name, when, _), words in zip(asked, _shared([one[-1] for one in asked], ASKED)):
@@ -251,6 +256,20 @@ def _head(job: dict, task: dict, by: Clock, now: float) -> list[str]:
         return [f"{which}, in the place of {task['replaces']}: {asked[0][1]} has changed the "
                 "message.", *said]
     return [f"{which}. {said[0]}", *said[1:]]
+
+
+def _as_promised(job: dict, task: dict, by: Clock, now: float) -> list[str]:
+    """The same of a task that is no message: what the person promised, and where."""
+    which, said = f"{job['slug']}, task {task['id']}", task["promised"]
+    if said is None:
+        return [f"{which}. The statement is no longer in the memory."]
+    is_one = task["why"] != promises.NO_PROMISE
+    place = promises.where(said, lambda moment: _when(moment, by, now))
+    return [f"{which}. {'You promised it' if is_one else 'It was noted as a promise of yours'}, "
+            f"{_line(place)}:", _line(said["text"], ASKED),
+            *([f"in the words: {_quoted(said['quote'], ASKED)}"] if said["quote"] else []),
+            *(["Noted by your agent, not checked by you."]
+              if is_one and said["standing"] == "unread" else [])]
 
 
 def _sources(task: dict, things: list[dict], by: Clock, now: float) -> list[str]:
@@ -294,13 +313,15 @@ def _promised(task: dict, things: list[dict], by: Clock, now: float) -> list[str
                               for moment in begins if moment is not None))
 
 
-def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
-    """The message about one task."""
+def _whole(job: dict, task: dict, by: Clock, now: float, answers: bool = True) -> list[list[str]]:
+    """The message about one task. `answers` says that whoever reads it can answer the agent there,
+    as in a chat with it."""
     replies = _ready(task)
     things = replies[0]["rests_on"] if replies else task["rests_on"]
     blocks = [_head(job, task, by, now)]
     if task["missing"] and not replies:
-        blocks.append([f"I have no reply for this. Not known: {_sentence(task['missing'])}"])
+        none = "I have no reply for this." if answers else "There is no reply for this yet."
+        blocks.append([f"{none} Not known: {_sentence(task['missing'])}"])
     to_do = [f"To do{_by(task, by, now)}: {_sentence(task['to_do'])}"] if task["to_do"] else []
     blocks.append([*to_do, *_promised(task, things, by, now)])
     blocks.append(_sources(task, things, by, now))
@@ -308,20 +329,35 @@ def _whole(job: dict, task: dict, by: Clock, now: float) -> list[list[str]]:
         blocks.append(_to_know(task, replies, things))
     with_me = f"To work on it with me, answer \"let's do {task['id']}\"."
     if len(replies) > 1:
-        blocks += [[f"If {_line(reply['label'])}:", _Reply(reply["text"])] for reply in replies]
-        blocks.append([("" if things else f"{_NOTHING} ")
-                       + "Copy one of them into the chat yourself, or answer here."])
+        blocks += [[f"If {_line(reply['label'])}:", Reply(reply["text"])] for reply in replies]
+        blocks.append([("" if things else f"{_NOTHING} ") + "Copy one of them into the chat "
+                       f"yourself{', or answer here' if answers else ''}."])
     elif replies:
         blocks.append(["Your reply until then:" if task["to_do"] and task["by"] else "Your reply:",
-                       "", _Reply(replies[0]["text"])])
-        blocks.append(["Copy it into the chat yourself. " + (with_me if task["to_do"] else (
+                       "", Reply(replies[0]["text"])])
+        or_else = with_me if task["to_do"] else (
             f"Or answer here: \"{task['id']} shorter\", \"{task['id']} no reply\", or what is "
-            "wrong."))])
-    elif task["missing"]:
+            "wrong.")
+        blocks.append([f"Copy it into the chat yourself.{f' {or_else}' if answers else ''}"])
+    elif task["missing"] and answers:
         blocks.append(["Answer here with what you know, and I write the reply."])
-    elif task["to_do"]:
+    elif task["to_do"] and answers:
         blocks.append([with_me])
     return blocks
+
+
+def card(job: dict, task: dict, by: Clock, now: float) -> list[str]:
+    """What the message says about one task, for a bot that takes words and marks apart and has
+    buttons in the place of an answer: its texts in their order, and among them each reply that
+    awaits the person as a `Reply`. Of a task that is off the list it is what was asked."""
+    is_off = task["state"] in ("aside", "closed")
+    blocks = [_head(job, task, by, now)] if is_off else _whole(job, task, by, now, answers=False)
+    parts = []
+    for block in filter(None, blocks):
+        for line in block:
+            parts += [line, "\n"]
+        parts.append("\n")
+    return parts[:-2]
 
 
 def _listed(job: dict, tasks: list[dict], by: Clock, now: float) -> list[str]:
@@ -340,8 +376,9 @@ def _listed(job: dict, tasks: list[dict], by: Clock, now: float) -> list[str]:
     return [*lines, "Read them on the page of JobOS under Tasks, or answer here with a number."]
 
 
-class _Reply(str):
-    """The words of a reply in the block of a message: the last thing in it."""
+class Reply(str):
+    """The words of a reply in the block of a message, as they were stored: the last thing in
+    it."""
 
 
 def message(job: dict, tasks: list[dict], by: Clock, now: float, last: str = "") -> dict:
@@ -405,7 +442,7 @@ def _pieces(title: str, blocks: list[list[str]]) -> list[list[list[str]]]:
 
 def _within(block: list[str], room: int) -> list[list[str]]:
     """A block as pieces with so much room can have it: whole, or cut at the ends of its lines."""
-    *before, last = block if isinstance(block[-1], _Reply) else ["\n".join(block)]
+    *before, last = block if isinstance(block[-1], Reply) else ["\n".join(block)]
     first, *more = _cut(last, room - _size("\n".join([*before, ""])))
     return [[*before, type(last)(first)], *([type(last)(part)] for part in more)]
 
@@ -434,7 +471,7 @@ def _as_sent(blocks: list[list[str]]) -> dict:
         own = reply.split("\n")
         return sum(lines[at:at + len(own)] == own for at in range(len(lines)))
 
-    return {"text": text, "exact": [block[-1] for block in blocks if isinstance(block[-1], _Reply)
+    return {"text": text, "exact": [block[-1] for block in blocks if isinstance(block[-1], Reply)
                                     and places(block[-1]) == 1]}
 
 
@@ -479,17 +516,26 @@ def _again(task: dict) -> str:
                  if draft["round"] == before[-1]["round"] and draft["back"]), "")
 
 
+def for_a_messenger(store, job: str, task: dict) -> dict:
+    """A task, as `Tasks.task` gives it, as a message can have it (`message`, `card`)."""
+    return _with_more(store, job, _clean(store, job, task))
+
+
 def _clean(store, job: str, task: dict) -> dict:
     """A task as its message can have it: without what is secret in the words of others, in the
     replies and in what the person said of them, as an agent is given all of that. A messenger keeps
     what goes through it, and the page has everything as it was written."""
     [whole, *parts] = rests.listed(store, job, [task, *task["parts"]], 2 * ASKED)
+    if promises.is_one(task) and (said := whole["promised"]):
+        [quote] = rests._cleaned([said["quote"] or ""], rests.secrets(store, job))
+        whole["promised"] = {**said, "text": whole["text"], "quote": quote}
     words = {part["message"]: part["text"] for part in parts
              if part["conversation"] == task["conversation"]}
 
     def there(said: list[dict]) -> list[dict]:
         return [{**one, "text": words.get(one["id"], one["text"])} for one in said]
-    return {**whole, "parts": parts, "asked": {**task["asked"], "text": whole["text"]},
+    return {**whole, "parts": parts,
+            "asked": task["asked"] and {**task["asked"], "text": whole["text"]},
             "earlier": there(task["earlier"]), "later": there(task["later"]),
             "drafts": rests.replies(store, job, task["drafts"])}
 
@@ -565,7 +611,7 @@ def _news(store, job: str, now: float) -> dict | None:
     looks, about = _ripe(store, job, now)
     if not about:
         return None
-    tasks = [_with_more(store, job, _clean(store, job, store.tasks.task(job, number)))
+    tasks = [for_a_messenger(store, job, store.tasks.task(job, number))
              for number in sorted(about)]
     ended, last = _last(store, job, looks, now)
     return {"looks": sorted({*(look["id"] for look in about.values()), *ended}),
@@ -607,16 +653,24 @@ def _nothing_written(store, job: str, now: float) -> dict | None:
 
 
 def _nothing_read(store, job: str, now: float) -> dict | None:
-    """The message that no reader of the job has read anything for `SILENT` seconds, where one
-    still tries and fails. The fault is named by the second in which a reader last read something,
-    0 where none ever did, so it is the same one until one reads again."""
+    """The message about what `unread` finds, once for each fault."""
+    found = unread(store, job, now)
+    told = store._one("SELECT value FROM meta WHERE key = ?", (f"looks_fault:{job}",))
+    if found is None or told is not None and int(told["value"]) == found[0]:
+        return None
+    return {"looks": [], "exact": [], "fault": found[0], "text": f"{job}: {found[1]}"}
+
+
+def unread(store, job: str, now: float) -> tuple[int, str] | None:
+    """That no reader of the job has read anything for `SILENT` seconds, where one still tries and
+    fails: the fault, and in words why and what helps. The fault is named by the second in which a
+    reader last read something, 0 where none ever did, so it is the same one until one reads
+    again."""
     readers = store.tasks.reader(job)
     failing = [reader for reader in readers
                if reader["failed"] >= FAILING and now - reader["last"] < TRIES]
     good = max((reader["good"] for reader in readers if reader["good"] is not None), default=None)
-    fault = int(good or 0)
-    told = store._one("SELECT value FROM meta WHERE key = ?", (f"looks_fault:{job}",))
-    if not failing or told is not None and int(told["value"]) == fault:
+    if not failing:
         return None
     began = good if good is not None else store._one(
         "SELECT MAX(at) FROM reader_events WHERE job = ? AND kind = 'failing'", (job,))[0]
@@ -625,8 +679,7 @@ def _nothing_read(store, job: str, now: float) -> dict | None:
     last = max(failing, key=lambda reader: reader["last"])
     why, helps = _FAULTS.get(last["error"], ("the reader of your chats does not work", _MORE))
     since = "yet" if good is None else f"since {_when(good, clock.of(store, job), now)}"
-    return {"looks": [], "exact": [], "fault": fault,
-            "text": f"{job}: {why}, so no message has been read {since}.\n{helps}"}
+    return int(good or 0), f"{why}, so no message has been read {since}.\n{helps}"
 
 
 # The icon

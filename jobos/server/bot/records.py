@@ -56,6 +56,8 @@ NO_WORDS = ("A picture alone is no question. Send it again, and write under it w
 
 BACK = (Button("Memory"), MENU)
 
+WRITE_AGAIN = "The agent is done with your last question by now. Write this again if it is one too."
+
 NO_REPORT = Screen(("That did not work. Ask for the report again.",), (BACK,))
 
 _HEADING = re.compile(r" {0,3}#{1,6} +(.+?)(?: +#+)? *")
@@ -217,10 +219,12 @@ class Memory(Feature):
         whose, question = (press.job, press.who.number), secrets.token_hex(4)
         with self._guard:
             there = self._asked.get(whose)
-            if there is None and text:
+            if there is None and text and press.what:
                 self._asked[whose] = question
         if there:
             return _still(there)
+        if not press.what:
+            return Screen((WRITE_AGAIN,), (BACK,))
         if not text:
             press.desk.ask(press.who, "ask", NO_WORDS, seconds=WAITS)
             return None
