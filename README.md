@@ -28,6 +28,8 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
+macOS's "Possible malware, Paste blocked" is [about pasting, not JobOS](docs/install.md#installing).
+
 Or say this to a coding agent on that computer:
 
 ```
@@ -38,9 +40,8 @@ A script installs JobOS for your account with [uv](https://docs.astral.sh/uv/), 
 it is missing. It starts nothing, so nothing is recorded yet. The agent's file has it ask you before
 that changes. A Hermes agent has followed it on virtual machines with Debian, Ubuntu and Windows 11.
 
-JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what your
-computer lacks, and [Installing JobOS](docs/install.md) has the lines. It offers a missing Homebrew
-first, and fetches `ffmpeg` itself without `winget`.
+JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what is
+missing and offers to install it where it can. [Installing JobOS](docs/install.md) has the lines.
 
 ## The first hour
 
@@ -165,12 +166,10 @@ each part what was tried. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report 
 - [Giving an agent the recordings](docs/agents.md)
 - [What is recorded, and where it goes](docs/privacy.md)
 
-Three more are for whoever writes a program for JobOS: [the protocol](docs/protocol.md), [capture
+For whoever writes a program for JobOS: [the protocol](docs/protocol.md), [capture
 modules](docs/capture.md) and [passes](docs/passes.md).
 
-### More
-
-Parts of these pages:
+### Parts of these pages
 
 - <a name="what-it-needs"></a>[What it needs](docs/install.md#what-it-needs)
 - <a name="removing-jobos"></a>[Removing JobOS](docs/install.md#removing-jobos)
