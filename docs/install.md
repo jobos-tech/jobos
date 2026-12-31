@@ -85,6 +85,12 @@ On macOS, and on a Linux without `wget`:
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
+Since macOS 26.4, Terminal can answer a pasted command with "Possible malware, Paste blocked".
+[Apple says](https://support.apple.com/en-us/127377) that this comes where somebody seldom uses
+Terminal and copied the command from a website or a chat. It is about pasting and not about JobOS.
+Read [the script](https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh) first if you
+like, and then press "Paste Anyway".
+
 On Windows, in PowerShell:
 
 ```
