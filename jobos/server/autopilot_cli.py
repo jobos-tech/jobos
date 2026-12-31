@@ -1,9 +1,10 @@
 """`jobos server autopilot`: whether a job's agent works the tasks that the person hands to it, how
-far it goes and where (`jobos.server.autopilot`).
+far it goes and where, what it is at, and what it needs (`jobos.server.autopilot`).
 
 Like the other managing commands it works on the records directly and does not need the server to be
-running. The switch, the instructions and the folder are set here and nowhere else: behind them
-stands an agent with a terminal, and neither the page nor a messenger opens the way to that.
+running. The server sees there what it is to begin and to stop. The switch, the instructions and the
+folder are set here and nowhere else: behind them stands an agent with a terminal, and neither the
+page nor a messenger opens the way to that.
 
 What other people and the agent wrote is printed as `jobos.server.tasks_cli` prints it: as text on
 its own lines, with every control character written out.
@@ -17,9 +18,10 @@ import json
 import os
 
 from jobos import paths
-from jobos.server import notes_cli, run
+from jobos.server import clock, notes_cli, run
 from jobos.server.store import Store
-from jobos.server.tasks_cli import _quote, _say
+from jobos.server.tasks_cli import _asked as _first
+from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
 
 NAMES = {"instructions": "the instructions", "folder": "the folder"}
 
@@ -32,7 +34,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         description="Have your own Hermes agent work the tasks of a job that you hand to it, in "
                     "chats of its own and with all of its tools. It is off until you switch it "
                     "on, and that needs your instructions and a folder. Without a word behind the "
-                    "job the command says how it stands.")
+                    "job the command says how it stands, what needs you, what your agent is at and "
+                    "what came of the last ten.")
     pilot.add_argument("job")
     _settings(pilot, None)
     pilot.add_argument("--json", action="store_true", help="how it stands, for a program")
@@ -44,6 +47,19 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         # What stands before the word is kept, because these have no value where they are left out.
         _settings(switch, argparse.SUPPRESS)
         switch.set_defaults(run=guarded(_switch), on=word == "on")
+    for word, number, says, about, does in (
+            ("work", "TASK", "what you want to say with it",
+             "hand a task to your agent, by the number that `jobos server tasks` shows", _work),
+            ("answer", "TURN", "your answer; the one word yes to a question about a step is your "
+             "yes to that step", "answer the question of a turn", _answer),
+            ("stop", "TURN", "", "take the task of a turn from your agent", _stop),
+            ("open", "TASK", "", "open a task again that your agent has done", _open)):
+        act = words.add_parser(word, help=about)
+        act.add_argument("number", metavar=number)
+        if says:
+            act.add_argument("words", metavar="WORDS", help=says,
+                             nargs="*" if does is _work else "+")
+        act.set_defaults(run=guarded(_refused(does)))
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:
@@ -118,6 +134,45 @@ def _goes_on(at_work: int, waits: int) -> str:
     return f" {text[0].upper()}{text[1:]}." if text else ""
 
 
+def _work(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        turn = pilot.hand_over(args.job, args.number, " ".join(args.words), "command")
+        task = pilot.store.tasks.task(args.job, pilot.last_task(args.job, turn))
+    _say(f"Handed to your agent, as turn {turn}:")
+    _say(_summary(task))
+    return 0
+
+
+def _answer(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        made = pilot.answer(args.job, args.number, " ".join(args.words), "command")
+        yes, step = pilot.said_yes(args.job, made)
+    _say(f"Your answer goes to your agent, as turn {made}."
+         f"{' It is your yes to this one step:' if yes else ''}")
+    if yes:
+        _quote(step)
+    return 0
+
+
+def _stop(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        pilot.stop(args.job, args.number, "command")
+        task = pilot.last_task(args.job, args.number)
+    _say(f"Turn {args.number} is stopped, and task {task} is yours again.")
+    return 0
+
+
+def _open(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        tasks = pilot.store.tasks
+        task = tasks.task(args.job, args.number)
+        closed = task["state"] == "closed"
+        if closed:
+            tasks.mine(args.job, args.number, "command")
+    _say(f"Task {task['id']} is open {'again, and it is yours' if closed else 'already'}.")
+    return 0
+
+
 def _stands(args: argparse.Namespace) -> int:
     asked = _asked(args)
     with _pilot(args.job) as pilot:
@@ -128,12 +183,14 @@ def _stands(args: argparse.Namespace) -> int:
                 _say(f"Nothing to change for {args.job}: it is all set so.")
             return 0
         kept, told = pilot.settings(args.job), pilot.told(args.job)
+        by = clock.of(pilot.store, args.job)
     if args.json:
         print(json.dumps({**kept, **told}, indent=2))
         return 0
     command = f"`jobos server autopilot {args.job}"
+    rests = f" Nothing begins just now: {told['rests']['says']}." if told["rests"] else ""
     _say(f"The autopilot of {args.job} is on. Your agent works the tasks that you hand to it."
-         if kept["on"] else f"The autopilot of {args.job} is off.")
+         f"{rests}" if kept["on"] else f"The autopilot of {args.job} is off.")
     _say()
     if kept["instructions"]:
         _say("Instructions:")
@@ -146,4 +203,47 @@ def _stands(args: argparse.Namespace) -> int:
         _say()
         _say(f"With both, {command} on` switches it on: your own Hermes agent then works the tasks "
              "that you hand to it, in chats of its own and with all of its tools.")
+    asks = {turn["how"] == "needs" for turn in told["needs"]}
+    ways = [f"{command} answer TURN WORDS` answers a question."] * (True in asks) + [
+        f"{command} work TASK` hands a task over again, and `jobos server task {args.job} TASK "
+        "--done` closes it."] * (False in asks)
+    for heading, turns, does in (
+            ("It needs you:", told["needs"], ways),
+            ("Your agent has:", told["working"],
+             [f"{command} stop TURN` takes a task from your agent."]),
+            ("What came of the last ones:", told["came"],
+             [f"{command} open TASK` opens a task again."])):
+        if turns:
+            _say()
+            _say(heading)
+            for turn in turns:
+                _say(f"  Turn {turn['turn']}, task {turn['task']}{_of(turn)}: "
+                     f"{_first(turn['asks'])}")
+                say_turn(turn, by)
+            for line in does:
+                _say(f"  {line}")
+    if told["needs"] or told["working"] or told["came"]:
+        _say_whose(by)
     return 0
+
+
+def _of(turn: dict) -> str:
+    """Who asked for the task of a turn, and where. A chat of two has the name of the other one."""
+    who, where = _line(turn["from"]), _line(turn["where"])
+    return f"{f' of {who}' if who else ''}{f' in {where}' if where not in ('', who) else ''}"
+
+
+def say_turn(turn: dict, by: clock.Clock) -> None:
+    """Print how a turn stands and what was said in it, under the line that names it. The words are
+    those of `Autopilot.told`, which the page has as well."""
+    _say(f"    {_line(_timed(turn['says'], turn['at'], by))}")
+    for detail in turn["details"]:
+        _say(f"    {detail['about']}:")
+        for words in detail["words"]:
+            _quote(words)
+    if turn["title"]:
+        _say(f"    Its chat in Hermes: {_line(turn['title'])}")
+
+
+def _timed(says: str, at: float | None, by: clock.Clock) -> str:
+    return says if at is None else says.replace("{at}", _when(at, by))

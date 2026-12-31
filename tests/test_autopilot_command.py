@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli
-from jobos.server import autopilot_cli, run
+from jobos.server import autopilot_cli, run, tasks_cli
 from jobos.server.store import Store
-from tests.autopilot_case import INSTRUCTIONS, AutopilotCase
+from tests.autopilot_case import DONE, INSTRUCTIONS, WORK, AutopilotCase
 
 
 class CommandCase(AutopilotCase):
@@ -159,7 +159,7 @@ to their end, and the 2 that wait begin when it is on again.
                          (True, INSTRUCTIONS, str(self.folder), []))
         self.assertIn("sets nothing", self.fails("acme", "--json", "--instructions", "Nothing."))
 
-    def test_every_change_of_it_is_on_record(self):
+    def test_every_change_of_the_settings_is_on_record(self):
         self.says("globex", "on", "--instructions", "Notes only.", "--folder", self.folder)
         self.says("globex", "on")
         self.says("globex", "off")
@@ -171,6 +171,157 @@ to their end, and the 2 that wait begin when it is on again.
             ("command", "setting_set", "the folder of the autopilot"),
             ("command", "setting_set", "the instructions of the autopilot")])
         self.assertEqual(self.logged("globex"), [("on", None), ("off", None)])
+
+
+
+class Working(CommandCase):
+    maxDiff = None
+    """What the person hands over, answers, stops and opens again, and what they are told of it."""
+
+    NEEDS = {"outcome": "needs", "question": "Which sheet do you mean?", "hangs": "Where they go."}
+    STEP = {**NEEDS, "question": "May I send it?", "step": "Send Ada the sheet by mail."}
+
+    def test_a_task_is_handed_over_with_words(self):
+        task = self.task()
+        said = self.says("acme", "work", task, "Week", "51", "alone.")
+        [turn] = self.shown("working")
+        self.assertEqual(said, f"""\
+Handed to your agent, as turn {turn}:
+{task:>4}  working  Ben Sample  {self.task_title(task)}  {WORK}
+""")
+        self.assertEqual((self.turn(turn)["words"], self.turn(turn)["way"]),
+                         ("Week 51 alone.", "command"))
+        self.assertIn(f"Your agent has task {task} already, in turn {turn}.",
+                      self.fails("acme", "work", task))
+        self.assertIn("The autopilot of globex is off", self.fails("globex", "work", 1))
+
+    def task_title(self, task):
+        return self.tasks.task("acme", task)["title"]
+
+    def test_what_needs_the_person_what_is_worked_and_what_came_of_it(self):
+        """The words of others stand deeper than those of JobOS, and drive no terminal."""
+        asks, turn = self.hand("Can you count\x1b[31m the shelves?", outcome=self.NEEDS)
+        self.agent.work()
+        did, over = self.hand(outcome={**DONE, "see": ["/home/ada/sheet.ods"],
+                                       "left": ["Ask Ada for week 52."]})
+        self.agent.work()
+        has, runs = self.hand("Can you print them?", words="Two copies.")
+        self.agent.begin()
+        waits, later = self.hand("Can you lay them out?")
+        since = "2026-12-24 13:46"
+        self.assertEqual(self.says("acme").partition(f"Folder: {self.folder}\n")[2], f"""\
+
+It needs you:
+  Turn {turn}, task {asks} of Ben Sample: Can you count\\x1b[31m the shelves?
+    Your agent asks you something ({since}).
+    It asks:
+        Which sheet do you mean?
+    What hangs on it:
+        Where they go.
+    Its chat in Hermes: {self.turn(turn)["title"]}
+  `jobos server autopilot acme answer TURN WORDS` answers a question.
+
+Your agent has:
+  Turn {runs}, task {has} of Ben Sample: Can you print them?
+    Your agent has it since {since}.
+    You said with it:
+        Two copies.
+    Its chat in Hermes: {self.turn(runs)["title"]}
+  Turn {later}, task {waits} of Ben Sample: Can you lay them out?
+    It waits since {since}.
+  `jobos server autopilot acme stop TURN` takes a task from your agent.
+
+What came of the last ones:
+  Turn {over}, task {did} of Ben Sample: {WORK}
+    Your agent did it ({since}).
+    It did:
+        {DONE["what"]}
+    Look at it in:
+        /home/ada/sheet.ods
+    Left over:
+        Ask Ada for week 52.
+    Its chat in Hermes: {self.turn(over)["title"]}
+  `jobos server autopilot acme open TASK` opens a task again.
+Times are acme's clock, UTC.
+""")
+
+    def test_what_came_back_without_an_outcome_says_what_can_be_done(self):
+        task, turn = self.hand(outcome=None)
+        self.agent.work()
+        said = self.says("acme")
+        self.assertIn("    Your agent ended twice without saying what came of it (", said)
+        self.assertIn("    The last that it said:\n        I have looked at it.\n", said)
+        self.assertIn("  `jobos server autopilot acme work TASK` hands a task over again, and "
+                      "`jobos server task acme TASK --done` closes it.\n", said)
+        self.assertNotIn("answers a question", said)
+
+    def test_a_chat_of_more_than_two_is_named_beside_who_asked(self):
+        for who, where, said in (("Ben Sample", "Night crew", " of Ben Sample in Night crew"),
+                                 ("Ben Sample", "Ben Sample", " of Ben Sample"),
+                                 ("Ben Sample", "", " of Ben Sample"), ("", "", "")):
+            self.assertEqual(autopilot_cli._of({"from": who, "where": where}), said)
+
+    def test_why_nothing_begins_is_said_at_the_top(self):
+        self.hand()
+        self.autopilot.rest("acme", "no_sign_in")
+        self.assertTrue(self.says("acme").startswith(
+            "The autopilot of acme is on. Your agent works the tasks that you hand to it. Nothing "
+            "begins just now: your agent's model needs a sign-in.\n"))
+
+    def test_an_answer_goes_to_the_agent_and_a_yes_is_named(self):
+        _, turn = self.hand(outcome=self.NEEDS)
+        self.agent.work()
+        said = self.says("acme", "answer", turn, "The", "newer", "one.")
+        [answered] = self.shown("working")
+        self.assertEqual(said, f"Your answer goes to your agent, as turn {answered}.\n")
+        self.assertEqual((self.turn(answered)["words"], self.turn(answered)["way"]),
+                         ("The newer one.", "command"))
+        self.agent.work()
+        _, turn = self.hand(outcome=self.STEP)
+        self.agent.work()
+        said = self.says("acme", "answer", turn, "yes")
+        self.assertEqual(said, f"""\
+Your answer goes to your agent, as turn {self.shown("working")[0]}. It is your yes to this one step:
+        Send Ada the sheet by mail.
+""")
+        self.assertIn(f"Turn {turn} asks you nothing.", self.fails("acme", "answer", turn, "yes"))
+
+    def test_a_turn_is_stopped(self):
+        task, turn = self.hand()
+        self.agent.begin()
+        self.assertEqual(self.says("acme", "stop", turn),
+                         f"Turn {turn} is stopped, and task {task} is yours again.\n")
+        self.assertEqual((self.turn(turn)["how"], self.state(task)), ("stopped", "yours"))
+        self.assertIn(f"Turn {turn} is over already.", self.fails("acme", "stop", turn))
+        self.assertIn("no turn of that number", self.fails("acme", "stop", "99"))
+
+    def test_a_task_that_came_back_done_is_opened_again(self):
+        task, turn = self.hand()
+        self.agent.work()
+        self.assertEqual(self.state(task), "closed")
+        self.assertEqual(self.says("acme", "open", task),
+                         f"Task {task} is open again, and it is yours.\n")
+        self.assertEqual((self.state(task), self.store.changes.listed("acme")[0]["way"]),
+                         ("yours", "command"))
+        self.assertEqual(self.says("acme", "open", task), f"Task {task} is open already.\n")
+        self.assertIn("no task", self.fails("acme", "open", 99))
+        other, _ = self.hand()
+        self.agent.begin()
+        self.assertEqual(self.says("acme", "open", other), f"Task {other} is open already.\n")
+        self.assertEqual(self.state(other), "working", "the agent keeps it")
+
+    def test_a_task_says_by_whom_it_was_done(self):
+        task, _ = self.hand()
+        self.agent.work()
+        out = io.StringIO()
+        with mock.patch.object(tasks_cli, "Store", lambda path: Store(path, clock=self.clock)), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["server", "task", "acme", str(task)]), 0)
+        self.assertIn(f"""
+    Your agent did it (2026-12-24 13:46).
+    It did:
+        {DONE["what"]}
+""", out.getvalue())
 
 
 if __name__ == "__main__":

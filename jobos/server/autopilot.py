@@ -129,6 +129,22 @@ HOW = {
 """What came of a turn that is over, each word with the end of a sentence about it. The first four
 the agent stores, and the others the server."""
 
+SAYS = {
+    "done": "Your agent did it ({at}).",
+    "needs": "Your agent asks you something ({at}).",
+    "draft": "Your agent wrote a reply ({at}).",
+    "not_mine": "Your agent says that it is no work for an agent ({at}).",
+    "stopped": "It was stopped ({at}).",
+    "late": "It ran for two hours and was stopped ({at}).",
+    "silent": "Your agent ended twice without saying what came of it ({at}).",
+    "unknown": "Nobody knows what came of this turn.",
+}
+"""The same for the person, in the terminal, on the page and wherever else they read it. Whoever
+shows it writes the time in the place of `{at}`, by the clock of the job. What Hermes said of a turn
+that `failed` is in `asking.SAYS`."""
+
+STEP_LEFT = " It did not say that it took the step to which you said yes."
+
 LOG = {
     "on": "Switched on: {why}.",
     "off": "Switched off: {why}.",
@@ -914,27 +930,42 @@ class Autopilot:
                 "came": turns("u.settled_at IS NOT NULL AND u.how NOT IN ('needs', 'unknown') "
                               "ORDER BY u.over_at DESC, u.id DESC LIMIT 10")}
 
+    def last_task(self, job: str, turn: int | str) -> int:
+        """The number of the task of a turn."""
+        return self._turn(job, turn)["task"]
+
+    def said_yes(self, job: str, turn: int) -> tuple[bool, str]:
+        """Whether the person's answer that a turn brings is their yes to a step, and that step."""
+        row = self._turn(job, turn)
+        return bool(row["yes"]), self._turn(job, row["answers"])["step"] if row["answers"] else ""
+
+    def last(self, job: str, task: int) -> dict | None:
+        """The newest turn at a task as `told` has it, or None where no agent was at it."""
+        row = self.store._one(f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND u.task = ? "
+                              "ORDER BY u.id DESC LIMIT 1", (job, task))
+        return self._shown(job, row) if row else None
+
     def _shown(self, job: str, row) -> dict:
         """A turn as the person is shown it: its number and that of its task, who asked what and
         where, by which `way` it was handed over or answered, its chat by the `title` and the
-        `session` that Hermes has for it, how it stands, and what came of it, in the words of the
-        agent."""
+        `session` that Hermes has for it, how it stands, and what came of it.
+
+        `says` is a sentence about that, and `at` the time for its `{at}`. `details` has what there
+        is to read beside it, in the order in which it is shown: what each is `about`, in words of
+        JobOS, and the `words` of the agent or of the person, as a list of texts."""
         from jobos.server import asking      # which imports the plugin
 
         task = tasks._task(self.store.tasks._found(job, row["task"]))
-        says = ""
-        if row["lost_at"] is not None and row["state"] == "unknown":
-            says = "Nobody knows what came of this turn."
-        elif row["how"] == "failed":
+        says, at = _stands(row)
+        if row["how"] == "failed":
             says = asking.SAYS.get(row["fault"], asking.SAYS["nothing"])[0]
-        elif row["how"] in HOW:
-            says = f"{HOW[row['how']][0].upper()}{HOW[row['how']][1:]}."
         if row["how"] in ("stopped", "late") and row["unseen"] is not None \
                 and self.store.clock() - row["unseen"] < LONGEST:
             says += asking.GOES_ON
         return {"turn": row["id"], "task": row["task"], "chat": row["chat"], "title": row["title"],
                 "session": row["session"], "from": task["author"], "where": task["title"],
-                "asks": task["text"], "state": row["state"], "how": row["how"], "says": says,
+                "asks": task["text"], "state": row["state"], "how": row["how"],
+                "says": says, "at": at, "details": _details(row),
                 "asked_at": row["asked_at"], "way": row["way"],
                 "began": row["began"], "over_at": row["over_at"],
                 "held": row["held"] if row["state"] == "waits" else "",
@@ -1101,6 +1132,29 @@ class Autopilot:
                           "AND u.yes = 1 AND u.used_at IS NULL AND q.step != '' AND u.id > (SELECT "
                           "MAX(id) FROM autopilot_turns WHERE task = ?1 AND answers IS NULL) "
                           "ORDER BY u.id", (task,)).fetchall()
+
+
+def _stands(row) -> tuple[str, float | None]:
+    """How a turn stands, for the person, and the time that is written in the place of `{at}`."""
+    if row["state"] == "waits":
+        return f"It waits since {{at}}{': ' if row['held'] else ''}{row['held']}.", row["asked_at"]
+    if row["state"] == "running":
+        return "Your agent has it since {at}.", row["began"]
+    if row["state"] == "unknown" and row["lost_at"] is None:
+        return ("Your agent has it since {at}. JobOS does not see any more how that goes on, and "
+                "takes what comes of it."), row["began"]
+    says = SAYS.get(row["how"] or "unknown", "")
+    return says + (STEP_LEFT if row["yes"] and row["used_at"] is None else ""), row["over_at"]
+
+
+def _details(row) -> list[dict]:
+    """What the person and the agent said in a turn, each with what it is about."""
+    return [{"about": about, "words": words} for about, words in (
+        ("You answered" if row["answers"] is not None else "You said with it", [row["words"]]),
+        ("It did", [row["what"]]), ("Look at it in", json.loads(row["see"])),
+        ("Left over", json.loads(row["left_over"])), ("It asks", [row["question"]]),
+        ("What hangs on it", [row["hangs"]]), ("It asks for your yes to this step", [row["step"]]),
+        ("It says why", [row["reason"]]), ("The last that it said", [row["said"]])) if any(words)]
 
 
 def _at_work(row, now: float) -> bool:

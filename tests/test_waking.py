@@ -252,10 +252,10 @@ class Ending(WakingCase):
         self.assertEqual(len(self.chats()), 2)
         self.assertIn("before in another chat", self.calls()[1]["said"])
         [told] = self.autopilot.told("acme")["came"]
-        self.assertEqual(told["says"], "It was stopped." + waking.asking.GOES_ON)
+        self.assertEqual(told["says"], "It was stopped ({at})." + waking.asking.GOES_ON)
         self.clock.now += 2 * HOUR
         [told] = self.autopilot.told("acme")["came"]
-        self.assertEqual(told["says"], "It was stopped.")
+        self.assertEqual(told["says"], "It was stopped ({at}).")
 
     def test_nothing_goes_on_where_the_gateway_has_ended_too(self):
         with mock.patch.object(waking.asking, "SETTLES", 0.3):
@@ -265,7 +265,7 @@ class Ending(WakingCase):
             self.waking.look()
             self.ended(turn)
         [told] = self.autopilot.told("acme")["came"]
-        self.assertEqual(told["says"], "It was stopped.")
+        self.assertEqual(told["says"], "It was stopped ({at}).")
         self.does({"waits": True})
         self.clock.now += 1
         self.autopilot.hand_over("acme", task, None, "page")
@@ -281,7 +281,7 @@ class Ending(WakingCase):
         self.waking.look()
         self.ended(turn)
         [told] = self.autopilot.told("acme")["came"]
-        self.assertEqual(told["says"], "It was stopped." + waking.asking.GOES_ON)
+        self.assertEqual(told["says"], "It was stopped ({at})." + waking.asking.GOES_ON)
 
     def test_one_that_is_over_its_time_is_ended_and_the_task_is_the_persons(self):
         with mock.patch.object(autopilot, "LONGEST", 0.5):

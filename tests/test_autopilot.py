@@ -992,7 +992,55 @@ class Shown(AutopilotCase):
                          [[asked], [runs, waits], [done]], "each turn stands in one list")
         [needs] = told["needs"]
         self.assertEqual((needs["from"], needs["asks"], needs["says"]),
-                         ("Ben Sample", WORK, "It asked you something."))
+                         ("Ben Sample", WORK, "Your agent asks you something ({at})."))
+
+    def shows(self, turn):
+        """What the person reads of the newest turn at a task: the sentence, its time, and the
+        rest."""
+        one = self.autopilot.last("acme", self.turn(turn)["task"])
+        self.assertEqual(one["turn"], turn)
+        return one["says"], one["at"], [(part["about"], *part["words"]) for part in one["details"]]
+
+    def test_each_turn_has_a_sentence_with_its_time_and_what_was_said_in_it(self):
+        start = self.clock.now
+        _, turn = self.hand(words="Week 51.", outcome={**STEP, "hangs": "The day of the count."})
+        self.assertEqual(self.shows(turn),
+                         ("It waits since {at}.", start, [("You said with it", "Week 51.")]))
+        self.clock.now += 5
+        [one] = self.agent.begin()
+        self.assertEqual(self.shows(turn)[:2], ("Your agent has it since {at}.", start + 5))
+        self.clock.now += 60
+        self.agent.end(one)
+        self.assertEqual(self.shows(turn), ("Your agent asks you something ({at}).", start + 65, [
+            ("You said with it", "Week 51."), ("It asks", STEP["question"]),
+            ("What hangs on it", "The day of the count."),
+            ("It asks for your yes to this step", STEP["step"])]))
+        answered = self.autopilot.answer("acme", turn, "yes", "page")
+        self.agent.will(one.task, {**DONE, "see": ["/a", "/b"], "left": ["Week 52."]})
+        self.agent.work()
+        self.assertEqual(self.shows(answered), (
+            "Your agent did it ({at}). It did not say that it took the step to which you said yes.",
+            start + 65, [("You answered", "yes"), ("It did", DONE["what"]),
+                         ("Look at it in", "/a", "/b"), ("Left over", "Week 52.")]))
+
+    def test_a_turn_that_is_held_back_says_why(self):
+        self.autopilot.chat_of = lambda *_: NotYet("its workstream rests until Thursday")
+        _, turn = self.hand()
+        self.agent.begin()
+        self.assertEqual(self.shows(turn)[0],
+                         "It waits since {at}: its workstream rests until Thursday.")
+
+    def test_one_that_a_server_left_says_that_it_is_out_of_sight(self):
+        _, turn = self.hand()
+        self.agent.begin()
+        self.autopilot.restart()
+        self.assertEqual(self.shows(turn)[:2], (
+            "Your agent has it since {at}. JobOS does not see any more how that goes on, and takes "
+            "what comes of it.", self.clock.now))
+
+    def test_every_end_of_a_turn_has_a_sentence(self):
+        self.assertEqual({*autopilot.SAYS, "failed"}, {*autopilot.HOW})
+        self.assertIsNone(self.autopilot.last("acme", self.task()))
 
     def test_the_last_ten_are_told_the_newest_first(self):
         turns = [self.hand()[1] for _ in range(12)]
