@@ -159,8 +159,8 @@ and that a reply says nothing of what somebody else asked for. These are words t
 tried](#what-was-tried)).
 
 **Read each reply that comes out of a workstream with several conversations before you send it.** It
-can tell one colleague what another one wrote to you alone. The page and `jobos server task acme 12`
-say beside such a reply from which other conversations its chat has tasks.
+can tell one colleague what another one wrote to you alone. The page, `jobos server task acme 12` and
+the message that brings you such a reply say from which other conversations its chat has tasks.
 
 ## Later, again, and what is left over
 

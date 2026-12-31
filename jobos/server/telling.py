@@ -31,7 +31,7 @@ import unicodedata
 from datetime import date, timedelta
 
 from jobos import ring
-from jobos.server import clock, digest, meetings, promises, rests, telling_work
+from jobos.server import clock, digest, meetings, promises, rests, telling_work, workstreams
 from jobos.server.clock import Clock
 from jobos.server.tasks import FAILING
 
@@ -298,10 +298,14 @@ def _came_since(task: dict, reply: dict) -> int:
 def _to_know(task: dict, replies: list[dict], things: list[dict]) -> list[str]:
     """What to know of a reply before it is read."""
     loose = list(dict.fromkeys(word for reply in replies for word in reply["loose"]))
-    since = _came_since(task, replies[0])
+    since, others = _came_since(task, replies[0]), task.get("knows")
+    if others:
+        others = workstreams.named(others, lambda title: _quoted(title, LINE))
     return [line for line, holds in (
         (f"In none of these: {_line(', '.join(loose))}", loose),
         (f"{since} message{'s' if since != 1 else ''} came after this reply was written.", since),
+        (f"This reply was written in a chat that also has tasks from {others}. Look that nothing "
+         "of them is in it before you send it.", others),
         (_NOTHING, not things and len(replies) == 1)) if holds]
 
 
@@ -403,11 +407,12 @@ def _blocks(job: dict, tasks: list[dict], by: Clock, now: float, last: str) -> l
     times are those of the clock `by`, as somebody names them at the moment `now`. `last`, such as
     "20 of 20", says that no look of this day comes after the one that it is about.
 
-    A task can have two keys more than `Tasks.task` gives: `again`, the word with which the person
-    sent the reply before this one back, and `came`, what their agent did at the task before
-    (`telling_work.came`). A thing on which it rests can have two: `begins`, when its
-    meeting began, and beside that `promised`, where the person promised in it what is to be done.
-    Without them the message says less, and nothing that is wrong."""
+    A task can have three keys more than `Tasks.task` gives: `again`, the word with which the person
+    sent the reply before this one back, `came`, what their agent did at the task before
+    (`telling_work.came`), and `knows`, the other conversations from which the chat has tasks that
+    wrote the reply (`Workstreams.knows`). A thing on which it rests can have two: `begins`, when
+    its meeting began, and beside that `promised`, where the person promised in it what is to be
+    done. Without them the message says less, and nothing that is wrong."""
     _, *blocks = (block for task in tasks[:FEW]
                   for block in ([APART], *_whole(job, task, by, now)) if block)
     if len(tasks) > FEW or len(tasks) > 1 and _size(_joined(blocks)) > SHORT:
@@ -557,6 +562,8 @@ def _clean(store, job: str, task: dict) -> dict:
 def _with_more(store, job: str, task: dict) -> dict:
     """A task with the keys more that its message can use."""
     task["again"], task["came"] = _again(task), telling_work.came(store, job, task["id"])
+    task["knows"] = rests._cleaned(store.workstreams.knows(job, task["id"]),
+                                   rests.secrets(store, job))
     for one in (task, *task["drafts"]):
         for thing in one["rests_on"]:
             meeting = store._one("SELECT start FROM meetings WHERE job = ? AND client = ? "

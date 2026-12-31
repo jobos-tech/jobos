@@ -10,14 +10,11 @@ from __future__ import annotations
 import argparse
 import json
 
-from jobos.server import clock
+from jobos.server import clock, workstreams
 from jobos.server.tasks_cli import _line, _say, _say_whose, _when
 
 NEWEST = 10
 """How many of the tasks of a workstream are named, the newest."""
-
-KNOWS = 3
-"""How many conversations are named beside a reply, of those from which its chat has tasks."""
 
 
 def add_words(words: argparse._SubParsersAction, guarded, opened) -> None:
@@ -139,14 +136,10 @@ ALONE = {**SAYS, "you": "You said so.", "agent": "Your agent said so"}
 def say_knows(place: dict | None) -> None:
     """Print beside a reply from which other conversations the chat has tasks that wrote it. Nothing
     where it has none."""
-    titles = place["knows"] if place else []
-    if titles:
-        named = [f'"{_line(title)}"' if title else "a chat without a title" for title in titles]
-        if len(named) > KNOWS:
-            named[KNOWS:] = [f"{len(named) - KNOWS} more"]
-        _say("Your agent wrote this in a chat that also has tasks from "
-             f"{' and '.join(filter(None, (', '.join(named[:-1]), named[-1])))}. Look that nothing "
-             "of them is in it before you send it.")
+    if place and place["knows"]:
+        others = workstreams.named(place["knows"], lambda title: f'"{_line(title)}"')
+        _say(f"Your agent wrote this in a chat that also has tasks from {others}. Look that "
+             "nothing of them is in it before you send it.")
 
 
 def say_place(place: dict | None) -> None:

@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from jobos.server import autopilot, changes, clock
 from jobos.server.autopilot import NotYet
@@ -72,6 +72,9 @@ that it is the person's own and no work for an agent."""
 
 YOU, PAST, AGENT, NOBODY = "you", "past", "agent", "nobody"
 """Who has given a task its place. `nobody` stands for an agent that was asked and did not say."""
+
+NAMED = 3
+"""How many conversations are named beside a reply, of those from which its chat has tasks."""
 
 ASKED = "your agent is asked to which workstream it belongs"
 """Why a task waits of which nobody has said that yet."""
@@ -527,7 +530,8 @@ class Workstreams:
     def knows(self, job: str, task: int) -> list[str]:
         """The titles of the other conversations whose tasks were in the workstream when its chat
         wrote the reply that awaits the person, the last that came in first. What was asked there
-        can stand in the reply. Nothing where the reply was written elsewhere or awaits nobody."""
+        can stand in the reply, so whoever shows it says so beside it (`named`). Nothing where the
+        reply was written elsewhere or awaits nobody."""
         reply = self.store._one(
             "SELECT u.chat, u.over_at FROM drafts d JOIN autopilot_turns u ON u.task = d.task "
             "AND u.over_at = d.created_at WHERE d.task = ? AND d.state = 'ready' "
@@ -663,6 +667,15 @@ class Workstreams:
         if sum(one["state"] == "open" for one in self._listed(job)) >= OPEN:
             raise Refused(409, "too_many", f"{job} has {OPEN} open workstreams, and more are never "
                                            "open. Finish one of them first.")
+
+
+def named(titles: list[str], quoted: Callable[[str], str]) -> str:
+    """These conversations of `Workstreams.knows` as a sentence names them: the first `NAMED` by
+    their titles, each as `quoted` gives it, and how many there are more."""
+    names = [quoted(title) if title else "a chat without a title" for title in titles]
+    if len(names) > NAMED:
+        names[NAMED:] = [f"{len(names) - NAMED} more"]
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 def _goes_on(pilot, db: sqlite3.Connection, job: str, number: int, now: float) -> bool:

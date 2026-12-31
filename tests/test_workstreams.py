@@ -5,10 +5,11 @@ import json
 import random
 import unittest
 
-from jobos.server import autopilot, changes, clock, forgetting, workstreams
+from jobos.server import autopilot, changes, clock, forgetting, telling, workstreams
 from jobos.server.autopilot import QUOTE, own_chat
 from jobos.server.workstreams import Choice
 from tests.autopilot_case import DONE, HOUR, WORK
+from tests.test_rests_secrets import PASSWORD
 from tests.test_server_tasks import CHAT, said
 from tests.workstreams_case import ALONE, DAY, MOVE, OTHER, REPORT, WorkstreamsCase
 
@@ -642,6 +643,32 @@ class Knows(WorkstreamsCase):
                          "the chat did not know that one when it wrote the reply")
         self.tasks.close("acme", task, "done")
         self.assertEqual(self.knows(task), [], "that awaits nobody any more")
+
+    def test_the_message_and_the_bot_say_it_before_the_reply(self):
+        """There the person copies the reply without having seen the page."""
+        task, _ = self.given(self.there(1), outcome=self.DRAFT)
+        alone, _ = self.given(ALONE, outcome=self.DRAFT)
+        self.agent.work()
+        job, by = self.store.job("acme"), clock.of(self.store, "acme")
+        for one, names in ((task, '"Purchasing" and "Office move"'), (alone, None)):
+            with self.subTest(names):
+                told = telling.for_a_messenger(self.store, "acme", self.tasks.task("acme", one))
+                parts = telling.card(job, told, by, self.clock.now)
+                [at] = [at for at, part in enumerate(parts) if isinstance(part, telling.Reply)]
+                says = [part for part in parts[:at] if "also has tasks from" in part]
+                self.assertEqual(says, names and [
+                    f"This reply was written in a chat that also has tasks from {names}. Look that "
+                    "nothing of them is in it before you send it."] or [])
+                text = telling.message(job, [told], by, self.clock.now)["text"]
+                self.assertEqual("also has tasks from" in text, bool(names))
+
+    def test_what_is_secret_in_a_title_stays_out_of_the_message(self):
+        self.called({OTHER: f"The shop, password: {PASSWORD}"})
+        task, _ = self.given(self.there(1), outcome=self.DRAFT)
+        self.agent.work()
+        told = telling.for_a_messenger(self.store, "acme", self.tasks.task("acme", task))
+        self.assertTrue(told["knows"][1].startswith("The shop, password: "))
+        self.assertNotIn(PASSWORD, told["knows"][1])
 
     def test_a_task_that_was_moved_away_and_a_chat_that_is_gone_are_known_still(self):
         [moved] = self.store._all("SELECT id FROM tasks WHERE conversation = ?", (OTHER,))
