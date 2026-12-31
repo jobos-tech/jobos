@@ -22,6 +22,15 @@ def window(app, *, name=None, title="", box=(100, 100, 200, 200), solid=True, ah
     return front.Window(app, app.title() if name is None else name, title, box, solid, ahead)
 
 
+FOX = {"fox.exe": {"ends": ["Fox (Private)"], "first": ["", "Fox"]}}
+ORDINARY, PRIVATE = "Shelves - Fox", "Shelves - Fox (Private)"
+
+
+def fox(number, title="Fox", *, box=(100, 100, 200, 200), new=True, ahead=True):
+    """A window of a browser. By its first title nobody knows whether it is a private one."""
+    return front.Window("fox.exe", "Fox", title, box, False, ahead, new=new, number=number)
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -322,6 +331,123 @@ class Missed(Case):
         self.assertFalse(judge.missed(began))
         judge.see()
         self.assertFalse(judge.missed(began))
+
+
+class WithoutAWord(Case):
+    """A new window of a browser that has gone before it said whether it is a private one."""
+
+    def setUp(self):
+        super().setUp()
+        self.list("vault.exe", private=FOX)
+        self.windows = [fox(1)]
+        self.it, self.began = self.judge(), self.now
+        self.it.log = mock.Mock()
+
+    def after(self, seconds, *windows):
+        """What the feeder is told so much later, when these windows are there, of a picture that
+        was taken at the beginning: whether it may be written, whether it waits, and whether its
+        program is to be started anew."""
+        self.now, self.windows = self.now + seconds, list(windows)
+        return self.it.allows(self.began), self.it.holds(), self.it.missed(self.began)
+
+    WAITS, WRITTEN, ANEW = (True, True, False), (True, False, False), (False, False, True)
+
+    def test_what_was_taken_until_half_a_second_after_it_waits_and_is_never_written(self):
+        editor = window("editor.exe", ahead=True)
+        self.assertEqual(self.after(0, fox(1), editor), self.WAITS)
+        for seconds in (0.125, 0.25):
+            self.assertEqual(self.after(seconds, editor), self.WAITS)
+            self.assertEqual(self.it.wait(), front.LOOK_SECONDS)
+        self.assertEqual(self.after(0.125, editor), self.ANEW)
+        self.assertEqual(self.it.wait(), shared.REPEAT_SECONDS)
+        self.assertFalse(self.it.plain, "no plain picture takes its place")
+        self.assertEqual(self.it.told()["left_out"], [])
+        self.began = self.now       # the program is started anew
+        for seconds in (0, 0.125, 1.5):
+            self.assertEqual(self.after(seconds, editor), self.WRITTEN)
+
+    def test_the_log_waits_until_it_has_gone_and_no_longer(self):
+        """Also where another window is in front of it."""
+        editor = window("editor.exe", title="a.txt", box=(0, 0, 90, 90), ahead=True)
+        self.after(0, editor, fox(1, ahead=False))
+        self.assertEqual(self.it.log.look.call_args_list, [])
+        self.after(0.125, editor)
+        self.assertEqual([call.args[1] for call in self.it.log.look.call_args_list],
+                         [("editor.exe", "Editor.Exe", "a.txt")])
+
+    def test_each_of_two_new_windows_counts_by_itself(self):
+        """The one that stays says that it is an ordinary one, and that is no word of the other."""
+        for stays, goes in ((1, 2), (2, 1)):
+            with self.subTest(goes=goes):
+                self.it, self.began = self.judge(), self.now
+                self.assertEqual(self.after(0, fox(1), fox(2)), self.WAITS)
+                self.assertEqual(self.after(0.125, fox(stays)), self.WAITS)
+                self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.WAITS)
+                self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.WAITS)
+                self.assertEqual(self.after(0.125, fox(stays, ORDINARY)), self.ANEW)
+
+    def test_one_that_goes_while_another_has_yet_to_say_it(self):
+        """The program is started anew for the first one, and the pictures wait for the other."""
+        self.after(0, fox(1), fox(2))
+        self.after(0.125, fox(2))
+        self.assertEqual(self.after(0.375, fox(2)), (False, True, True))
+        self.began = self.now
+        self.assertEqual(self.after(0.125, fox(2)), self.WAITS)
+        self.assertEqual(self.after(0.125, fox(2, ORDINARY)), self.WRITTEN)
+
+    def test_an_ordinary_one_holds_nothing_back_from_the_moment_at_which_it_says_so(self):
+        """Also where the next look comes late, and where it closes right after that."""
+        for seconds in (0.125, 0.75):
+            with self.subTest(seconds):
+                self.it, self.began = self.judge(), self.now
+                self.assertEqual(self.after(0, fox(1)), self.WAITS)
+                self.assertEqual(self.after(seconds, fox(1, ORDINARY)), self.WRITTEN)
+                self.assertEqual(self.after(0.125), self.WRITTEN)
+                self.assertEqual(self.after(0.5), self.WRITTEN)
+
+    def test_one_that_has_said_nothing_for_a_second_counts_as_an_ordinary_one(self):
+        self.after(0, fox(1))
+        self.assertEqual(self.after(1, fox(1, new=False)), self.WRITTEN)
+        self.assertEqual(self.after(0.125), self.WRITTEN)
+
+    def test_one_that_was_in_no_picture_holds_nothing_back(self):
+        """It is on a screen that is not recorded, or behind another window."""
+        beside, over = fox(1, box=(1900, 100, 200, 200)), window("editor.exe")
+        for there in ([beside], [over, fox(1)]):
+            self.it, self.began = self.judge(), self.now
+            self.assertEqual(self.after(0, *there), self.WRITTEN)
+            self.assertEqual(self.after(0.125), self.WRITTEN)
+            self.assertEqual(self.after(0.5), self.WRITTEN)
+
+    def test_one_that_is_covered_before_it_has_said_anything_counts_from_then_on(self):
+        """It is in the pictures until then, whatever it says or does behind the other window."""
+        over = window("editor.exe")
+        for then in ([over, fox(1)], [over, fox(1, PRIVATE)], [over]):
+            with self.subTest(then):
+                self.it, self.began = self.judge(), self.now
+                self.assertEqual(self.after(0, fox(1)), self.WAITS)
+                self.assertEqual(self.after(0.125, over, fox(1)), self.WAITS)
+                self.assertEqual(self.after(0.25, *then), self.WAITS)
+                self.assertEqual(self.after(0.125, *then), self.ANEW)
+        self.it, self.began = self.judge(), self.now
+        self.after(0, fox(1))
+        self.after(0.125, over, fox(1))
+        self.assertEqual(self.after(0.125, over, fox(1, ORDINARY)), self.WRITTEN)
+
+    def test_a_private_one_that_stays_is_left_out_and_has_no_program_started_anew(self):
+        """Plain pictures are written for as long as it is there, and the program is of no use."""
+        self.assertEqual(self.after(0, fox(1)), self.WAITS)
+        for _ in range(8):
+            self.assertEqual(self.after(0.125, fox(1, PRIVATE)), (False, False, False))
+
+    def test_a_window_with_two_names_is_one_window(self):
+        """On X11 and on GNOME it has a row for each, and one alone has the name of the browser."""
+        def rows(title):
+            return [front.Window(app, "Fox", title, (100, 100, 200, 200), False, False, new=True,
+                                 number=1) for app in ("Navigator", "fox.exe")]
+        self.assertEqual(self.after(0, *rows("Fox")), self.WAITS)
+        self.assertEqual(self.after(0.125, window("editor.exe"), *rows("Fox")), self.WAITS)
+        self.assertEqual(self.after(0.125, *rows(ORDINARY)), self.WRITTEN)
 
 
 class CannotTell(Case):

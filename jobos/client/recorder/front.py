@@ -85,6 +85,10 @@ class Window:
     shows_more: bool = False
     """Whether it shows more than the windows of a look, such as cards of what was open earlier.
     Nobody can say what that is, so it is left out as soon as anything is."""
+    number: int = field(default=0, compare=False)
+    """By which the system tells it from every other window for as long as it is there. Where a look
+    has a row for each name of a window, all of them have the same. A row that stands for no window
+    of an application has 0."""
 
 
 def seen(windows: list[Window], screens: Sequence[Box]) -> list[Window]:
@@ -309,7 +313,9 @@ class Judge:
     **While a browser has yet to say whether its new window is a private one, the pictures wait**
     (`holds`). The film stands still then, for `HOLD_SECONDS` at the most with each window, and goes
     on with the newest picture or turns plain. So nothing is seen of a private window, and an
-    ordinary one makes no plain picture.
+    ordinary one makes no plain picture. Where such a window has gone before that, nobody learns
+    what it was. The pictures wait on until `gone_seconds` after the last look that had it, and none
+    that was taken by then is written (`missed`).
 
     **The log says no more than the film shows** (`note`). While that is plain, it says that
     something was left out and names no window, and of a time in which nobody could tell the windows
@@ -342,8 +348,8 @@ class Judge:
         self.words_at: dict[str, float] = {}    # when one of an application was so for its title
         self.plain = False                  # from then on until a picture may be written again
         self.unsure = False                 # whether that is because nobody could tell the windows
-        self.held = False                   # whether the last look saw a window that is undecided
-        self.holding = False                # and whether that was so when `allows` answered last
+        self.held: dict[int, float] = {}    # the windows for which the pictures wait (`awaited`)
+        self.holding = False                # whether there were any when `allows` answered last
         self.names: list[str] = []          # the applications that the last look saw
         self.since: float | None = None     # when that began, None while nothing is left out
         self.failing: float | None = None   # since when the windows cannot be told
@@ -368,9 +374,10 @@ class Judge:
         if self.listed != NOTHING:      # nobody pays for a look where nothing can be left out
             self.see()
         # The other thread can look at any moment, and learn that the window for which the pictures
-        # wait is a private one. `see` notes that it saw one before it lets the pictures go. Here it
-        # is the other way round, so one of the two always holds this picture back.
-        self.holding = self.held
+        # wait is a private one, or that nobody will learn it any more. `see` notes either before it
+        # lets the pictures go. Here it is the other way round, so one of the two always holds this
+        # picture back.
+        self.holding = bool(self.held)
         # A look that comes late has not seen what was there before it, so it allows no picture of
         # that time (`missed`).
         allowed = taken >= self.seen_at + self.gone_seconds and not self.missed(taken)
@@ -384,10 +391,14 @@ class Judge:
         return self.clock() >= self.seen_at + self.gone_seconds
 
     def missed(self, since: float) -> bool:
-        """Whether nobody looked for longer than `MISSED_SECONDS` at some time after the moment
-        `since`, where anything is to be left out. This process had no turn then. A window can have
-        come and gone meanwhile, and stand in a picture that the grabbing program took, which had
-        its turns. No look has seen that window, so nothing else holds the picture back."""
+        """Whether a picture that was taken after the moment `since` can show a window of which
+        nobody knows what it was, where anything is to be left out. Nothing else holds such a
+        picture back.
+
+        So it is where nobody looked for longer than `MISSED_SECONDS`. This process had no turn
+        then. A window can have come and gone meanwhile, and stand in a picture that the grabbing
+        program took, which had its turns. And so it is where a browser's new window has gone before
+        it said whether it is a private one (`see`)."""
         with self.lock:
             self.see_to_the_time(self.clock())
             return self.listed != NOTHING and self.missed_at > since
@@ -428,7 +439,7 @@ class Judge:
     def see(self) -> None:
         """Look at the windows once."""
         with self.lock:
-            names, front, error, windows, held = [], None, "", None, False
+            names, front, error, windows = [], None, "", None
             listed, out, after = self.listed or NOTHING, [], []
             try:
                 windows = self.look()
@@ -436,10 +447,10 @@ class Judge:
                 after = self.after_the_words(windows, out, listed)
                 names = list(dict.fromkeys([*(called(one, listed) for one in out),
                                             *map(by_title, after)]))
-                held = undecided(windows, self.screens, listed)
                 front = next(({"app": one.app, "name": one.name} for one in windows if one.front),
                              None)
             except Exception as failed:         # whatever it is, the windows cannot be told
+                windows = None
                 error = getattr(failed, "strerror", None) or str(failed) or type(failed).__name__
             if self.listed is None:
                 error = f"the list {self.directory / 'list.json'} cannot be read"
@@ -457,13 +468,36 @@ class Judge:
                 self.plain, self.unsure = True, not names
             self.since = None if not names else now if self.since is None else self.since
             self.failing = None if not error else now if self.failing is None else self.failing
-            self.names, self.error, self.held = names, error, held  # `held` last, for `allows`
+            held = self.awaited(windows or [], listed, now)
+            waits = {number: at for number, at in held.items() if now < at + self.gone_seconds}
+            if waits != held:
+                self.missed_at = now
+            self.names, self.error, self.held = names, error, waits  # `held` last, for `allows`
             if front:
                 self.front, self.front_at = front, now
             elif now - self.front_at > front_log.FRONT_SECONDS:
                 self.front = None
             if self.note(windows, now) or (self.names, self.front, self.error) != before:
                 self.changed.set()
+
+    def awaited(self, windows: list[Window], listed: dict, now: float) -> dict[int, float]:
+        """The windows that a picture can show and of which nobody knows whether they are private
+        ones: the number of each, and when a look last saw it so. `windows` are those of the look
+        that was made at the moment `now`.
+
+        One that says that it is an ordinary one is none of them from that look on. One that has
+        gone without a word still is, and so is one that is covered by now, unless it says just
+        that. Those from before something was left out are forgotten, because no picture of that
+        time is written anyway."""
+        held = {number: at for number, at in self.held.items() if at > self.seen_at}
+        if held:        # as a rule there is none, and then nothing is asked of the windows
+            ordinary = {one.number for one in windows} - {
+                one.number for one in windows
+                if has_yet_to_say(one, listed) or _is_listed(one, listed)}
+            held = {number: at for number, at in held.items() if number not in ordinary}
+        return held | {one.number: now for place, one in enumerate(windows)
+                       if has_yet_to_say(one, listed)
+                       and _shows(one, windows[:place], self.screens)}
 
     def after_the_words(self, windows: list[Window], out: list[Window],
                         listed: dict) -> list[Window]:
@@ -496,7 +530,8 @@ class Judge:
             return self.log.look(time.time(), front_log.LEFT_OUT, self.untouched())
         # So can one of a browser that has yet to say what it is, as on a screen that is not
         # recorded. Its title can be that of a private window.
-        if self.held or any(has_yet_to_say(one, self.listed) for one in same):
+        if undecided(windows, self.screens, self.listed) \
+                or any(has_yet_to_say(one, self.listed) for one in same):
             return False
         return self.log.look(time.time(), ahead and (
             ahead.app, ahead.name, ahead.title if self.keep_titles else None), self.untouched())

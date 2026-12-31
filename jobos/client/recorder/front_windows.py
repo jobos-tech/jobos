@@ -177,7 +177,7 @@ def look() -> list[front.Window]:
         found.append(front.Window(
             app, name, title, (left, top, right - left, bottom - top),
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
-            *says(handle, process, kind, app, title)))
+            *says(handle, process, kind, app, title), number=handle))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process).handle)
     return [MORE, *found] if task_view else found

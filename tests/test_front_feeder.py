@@ -198,6 +198,25 @@ class Program:
         pass
 
 
+def troubles(draw, last, gone):
+    """Late pictures, stalled programs and a slow encoder for a `Desk` whose last window goes at
+    `last`, at times that are drawn."""
+    stalls = [(draw.uniform(0, last), draw.uniform(0.5, 4)) for _ in range(3)]
+    busy = [(draw.uniform(0, last), draw.uniform(0.2, 1.5)) for _ in range(3)]
+
+    def late(taken):
+        """What was taken in a stall arrives at its end."""
+        return draw.uniform(0.05, 0.4) + max([begun + lasts - taken for begun, lasts in stalls
+                                              if begun <= taken < begun + lasts], default=0)
+
+    def slow(now):
+        return max([begun + lasts - now for begun, lasts in busy
+                    if begun <= now < begun + lasts], default=0.0)
+    ends = [draw.uniform(0.5, last)] if draw.random() < 0.3 else []
+    return {"until": last + 12, "fade": draw.uniform(0, gone - 0.1), "late": late, "slow": slow,
+            "startup": draw.uniform(0.1, 1.2), "changes": draw.random() < 0.4, "ends": ends}
+
+
 class Film(unittest.TestCase):
     def shows_nothing(self, desk):
         self.assertEqual([one.taken for one in desk.written if one.shows], [])
@@ -497,28 +516,129 @@ class Film(unittest.TestCase):
                 windows.append((at, at + there))
                 at += there + draw.choice((draw.uniform(0.02, 0.6), draw.uniform(0.6, 5)))
             last = windows[-1][1]
-            stalls = [(draw.uniform(0, last), draw.uniform(0.5, 4)) for _ in range(3)]
-            busy = [(draw.uniform(0, last), draw.uniform(0.2, 1.5)) for _ in range(3)]
-
-            def late(taken):
-                """What was taken in a stall arrives at its end."""
-                return draw.uniform(0.05, 0.4) + max(
-                    [begun + lasts - taken for begun, lasts in stalls
-                     if begun <= taken < begun + lasts], default=0)
-
-            def slow(now):
-                return max([begun + lasts - now for begun, lasts in busy
-                            if begun <= now < begun + lasts], default=0.0)
-            ends = [draw.uniform(0.5, last)] if draw.random() < 0.3 else []
-            desk = Desk(*windows, until=last + 12, fade=draw.uniform(0, gone - 0.1), late=late,
-                        slow=slow, startup=draw.uniform(0.1, 1.2), changes=draw.random() < 0.4,
-                        ends=ends, gone=gone)
+            desk = Desk(*windows, gone=gone, **troubles(draw, last, gone))
             with self.subTest(seed=seed):
                 self.assertEqual(desk.feed(still=["look"] if desk.changes else None), 0)
                 self.shows_nothing(desk)
                 self.assertGreater(len([one for one in desk.pictures() if one.at > last + 6]), 3)
                 # One start for each window at the most, beside the first and those after a loss.
-                self.assertLessEqual(len(desk.starts), 1 + len(windows) + 2 * len(ends))
+                self.assertLessEqual(len(desk.starts), 1 + len(windows) + 2 * len(desk.ends))
+
+
+FOX = {"fox.exe": {"ends": ["Fox (Private)"], "first": ["", "Fox"]}}
+ORDINARY, PRIVATE = "Shelves - Fox", "Shelves - Fox (Private)"
+NEVER = 99.0
+
+
+class Browser(Desk):
+    """A desk on which a browser opens windows, each `(come, go, says, title)`. A window has the
+    title of every new one at first, and its own `says` seconds after it came."""
+
+    def __init__(self, *opened, box=(0, 0, 100, 100), **options):
+        super().__init__(*(one[:2] for one in opened), **options)
+        self.opened, self.box, self.listed = opened, box, {"private": FOX}
+
+    def look(self):
+        super().look()
+        return [front.Window("fox.exe", "Fox", title if self.now >= come + says else "Fox",
+                             self.box, False, False, number=number,
+                             new=self.now < come + front.HOLD_SECONDS)
+                for number, (come, go, says, title) in enumerate(self.opened, 1)
+                if come <= self.now < go]
+
+    def showing(self, come, go, *_):
+        """The pictures of the film that show this window, by the moments when they were taken."""
+        return [one.taken for one in self.pictures() if come <= one.taken < go + self.fade]
+
+    def longest_stop(self):
+        """The longest time in which nothing was written, between two pictures."""
+        at = [one.at for one in self.written]
+        return max(other - one for one, other in zip(at, at[1:]))
+
+
+class WithoutAWord(unittest.TestCase):
+    """A browser's new window that is closed before anybody knows whether it is a private one."""
+
+    def test_it_is_in_no_picture_and_no_plain_one_takes_its_place(self):
+        for lives in (0.12, 0.4, 0.9):
+            for late in (0.05, 0.4):
+                for changes in (False, True):
+                    with self.subTest(lives=lives, late=late, changes=changes):
+                        desk = Browser((5.0, 5.0 + lives, NEVER, ""), changes=changes,
+                                       late=lambda taken: late)
+                        self.assertEqual(desk.feed(still=["look"] if changes else None), 0)
+                        self.assertEqual((desk.showing(*desk.opened[0]), desk.grays()), ([], []))
+                        # The last look that had it was a tenth of a second before the end of it.
+                        _, anew = desk.starts
+                        self.assertGreater(anew, 5.0 + lives + 0.5 - 0.11)
+                        self.assertLess(anew, 5.0 + lives + 0.5 + 0.11)
+                        self.assertGreater(max(one.at for one in desk.pictures()), 19)
+
+    def test_the_film_stands_still_for_no_longer_than_after_a_window_of_the_list(self):
+        """From the first look with it until the first picture of the new program."""
+        desk = Browser((5.0, 5.2, NEVER, ""))
+        desk.feed()
+        self.assertLess(desk.longest_stop(), 0.2 + 0.5 + desk.startup + 0.15 + 0.2)
+
+    def test_another_one_that_stays_brings_no_picture_of_it(self):
+        """Whichever of the two came first, and although that one says that it is an ordinary one
+        while the pictures of both are still in hand."""
+        goes, stays = (5.0, 5.2, NEVER, ""), (5.05, 12.0, 0.3, ORDINARY)
+        for opened in ((goes, stays), (stays, goes)):
+            with self.subTest(opened):
+                desk = Browser(*opened)
+                desk.feed()
+                self.assertEqual((desk.showing(*goes), desk.grays()), ([], []))
+                self.assertEqual(len(desk.starts), 2)
+                self.assertGreater(len(desk.showing(*stays)), 50)
+
+    def test_an_ordinary_one_costs_the_time_until_it_says_so_and_no_program(self):
+        desk = Browser((5.0, 12.0, 0.2, ORDINARY))
+        desk.feed()
+        self.assertEqual((len(desk.starts), desk.grays()), (1, []))
+        self.assertLess(desk.longest_stop(), 0.2 + 0.11 + 0.11)
+        self.assertLess(desk.showing(*desk.opened[0])[0], 5.2, "a picture that waited is written")
+
+    def test_one_on_a_screen_that_is_not_recorded_stops_nothing(self):
+        desk = Browser((5.0, 5.2, NEVER, ""), box=(700, 0, 100, 100))
+        desk.feed()
+        self.assertEqual((len(desk.starts), desk.grays()), (1, []))
+        self.assertLess(desk.longest_stop(), 0.11)
+
+    def test_a_private_one_has_the_program_started_anew_once_it_has_gone(self):
+        """And not while it is there, where the film is plain and a new program is of no use."""
+        desk = Browser((5.0, 9.0, 0.2, PRIVATE))
+        desk.feed()
+        self.assertEqual(desk.showing(*desk.opened[0]), [])
+        self.assertEqual(len(desk.starts), 2)
+        self.assertGreater(desk.starts[1], 9.0)
+
+    def test_whatever_the_times_are_none_is_in_a_picture_and_the_film_comes_back(self):
+        """Three hundred desks with windows that say what they are, or that go before they do, also
+        two and three at a time. Each is there for longer than two looks are apart."""
+        without = 0
+        for seed in range(300):
+            draw, gone = random.Random(seed), (0.5, 1.2)[seed % 2]
+            opened, at = [], draw.uniform(0, 4)
+            for _ in range(draw.randint(1, 5)):
+                there = draw.choice((draw.uniform(0.11, 0.5), draw.uniform(0.5, 3)))
+                opened.append((at, at + there, draw.choice((NEVER, draw.uniform(0, 0.9))),
+                               draw.choice((ORDINARY, PRIVATE))))
+                at += draw.choice((draw.uniform(0, 0.4), draw.uniform(0.5, 4)))
+            last = max(go for _, go, *_ in opened)
+            desk = Browser(*opened, gone=gone, **troubles(draw, last, gone))
+            with self.subTest(seed=seed):
+                self.assertEqual(desk.feed(still=["look"] if desk.changes else None), 0)
+                for come, go, says, title in opened:
+                    # One that says nothing for a second counts as an ordinary one from then on.
+                    silent = go - come <= min(says, front.HOLD_SECONDS)
+                    without += silent
+                    if silent or title == PRIVATE and says < front.HOLD_SECONDS:
+                        self.assertEqual(desk.showing(come, go), [], (come, go, says, title))
+                self.assertGreater(len([one for one in desk.pictures() if one.at > last + 6]), 3)
+                # One start for each window at the most, beside the first and those after a loss.
+                self.assertLessEqual(len(desk.starts), 1 + len(opened) + 2 * len(desk.ends))
+        self.assertGreater(without, 200)
 
 
 class AsBefore(unittest.TestCase):

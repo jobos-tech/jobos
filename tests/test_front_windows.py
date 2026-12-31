@@ -1079,6 +1079,13 @@ class Browsers(Case):
     def said(self, *windows):
         return [(one.mark, one.new) for one in self.look(*windows)]
 
+    def test_two_new_windows_of_one_browser_have_a_number_each(self):
+        """By it the judge tells them from each other."""
+        one, other = Made(30, "Fox"), Made(30, "Fox")
+        for _ in range(2):
+            self.assertEqual([row.number for row in self.look(one, other)],
+                             [one.handle, other.handle])
+
     def test_an_answer_counts_for_as_long_as_the_window_is_there(self):
         one, other = Made(30, "Shelves - Fox"), Made(30, "Shelves - Fox")
         self.answers = {one.handle: "PRIVATE"}

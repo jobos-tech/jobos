@@ -336,7 +336,8 @@ class Display:
                 box, parts = (0, 0, *extent(place)), []
             new = now - self.known[windows[number]] < front.HOLD_SECONDS
             found.append(Shown(front.Window(second, name_of_a_snap(second) or second,
-                                            title, box, False, ahead, new=new), first, parts))
+                                            title, box, False, ahead, new=new,
+                                            number=windows[number]), first, parts))
         return found
 
     def in_small(self, popups, came, name, screen) -> bool:

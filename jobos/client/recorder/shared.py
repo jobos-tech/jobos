@@ -1105,7 +1105,9 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     what was left out has gone, the grabbing program is ended and started anew, as at the feeder's
     own start, and the first picture of the new one is the next that is written. While the judge
     holds the pictures (`front.Judge.holds`) nothing is written, and the newest one after that.
-    Without a judge every picture is written, and so it is with one that finds nothing to leave out.
+    Where the window for which they waited has gone without a word, the program is started anew
+    instead (`front.Judge.missed`). Without a judge every picture is written, and so it is with one
+    that finds nothing to leave out.
 
     `steady` is for a program that goes on handing over pictures while nothing changes (`Steady`).
 

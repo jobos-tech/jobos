@@ -251,6 +251,16 @@ class Windows(Case):
                                            holds={"_NET_WM_NAME": title}))
         self.assertEqual(self.display().windows()[0].window.title, title)
 
+    def test_every_row_has_the_number_of_its_window(self):
+        """By it the judge tells two new windows of one browser from each other."""
+        one, other = (self.server.add("Navigator", "firefox") for _ in range(2))
+        self.server.manage(one, other)
+        display = self.display()
+        for _ in range(2):
+            self.assertEqual([(row.app, row.number) for row in display.look() if row.app],
+                             [("Navigator", other), ("firefox", other),
+                              ("Navigator", one), ("firefox", one)])
+
     def test_a_window_is_new_for_a_second_whatever_becomes_of_it(self):
         """From the first look that knows it on, also where that is one that did not show it."""
         old = self.server.add("Navigator", "firefox", holds={"_NET_WM_NAME": "Mozilla Firefox"})

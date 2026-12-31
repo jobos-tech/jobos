@@ -132,7 +132,7 @@ def shown(one: dict, new: bool) -> Shown:
     # The extension of an older JobOS runs until the next login. It leaves the name out for a window
     # without an application.
     return Shown(front.Window(app, one.get("name") or app, one["title"] or "", box, False,
-                              one["front"], new=new), tuple(others))
+                              one["front"], new=new, number=one["id"]), tuple(others))
 
 
 def there() -> bool | None:

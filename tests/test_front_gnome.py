@@ -93,6 +93,13 @@ class Windows(Case):
             self.assertEqual(self.left_out({"vault"}, window("vault", shows=False, copied=True),
                                            screens=screens), ["vault"])
 
+    def test_every_row_has_the_number_of_its_window(self):
+        """By it the judge tells two new windows of one browser from each other."""
+        for _ in range(2):
+            self.assertEqual([(row.app, row.number) for row in self.look(
+                window("firefox", "org.mozilla.firefox", number=7), window("firefox", number=8))],
+                [("org.mozilla.firefox", 7), ("firefox", 7), ("firefox", 8)])
+
     def test_a_window_is_new_for_a_second_whatever_becomes_of_it(self):
         now = time.monotonic()
         with mock.patch.object(front_gnome.time, "monotonic", side_effect=lambda: now):
