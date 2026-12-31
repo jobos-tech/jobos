@@ -1090,10 +1090,36 @@ up. Of the microphones it reads the one for calls alone: two in one room would b
 each at a moment of its own.
 
 A sound server can also let go of the streams of a program. ffmpeg takes that for the end of its
-input and ends as after a whole file. PipeWire 1.0.5 did it three times in seven hours on Ubuntu
-24.04. The recorder looks four times a second whether a writer has ended by itself, and starts it
-again in a pass that comes at once (`Writer.has_ended`). What is missing then is the time that a new
-ffmpeg takes to connect. With the passes alone it would be up to five seconds more.
+input and ends as after a whole file. The recorder looks four times a second whether a writer has
+ended by itself, and starts it again in a pass that comes at once (`Writer.has_ended`). What is
+missing then is the time that a new ffmpeg takes to connect, which was 0.3 to 1.3 seconds on Ubuntu
+24.04. With the passes alone it would be up to five seconds more.
+
+Where the server lets go of one stream alone, ffmpeg goes on with the other side. So the recorder
+looks at every pass for a side that is more than five seconds behind the other in the open file
+(`SoundFile.one_sided`), and tries another ffmpeg beside the present one, once in a minute at the
+most. The present one ends when the new one has its file. ffmpeg begins none before it has something
+of each side, and a microphone can be there and give nothing. The present one then goes on with the
+side that it has. ffmpeg holds back what it writes while a side gives nothing, for up to twenty
+seconds, so a side was away for about half a minute in the trials, and the other lost nothing.
+
+A disk can take nothing for ten seconds and more while other programs write to it. ffmpeg writes the
+file in a thread of its own, but unless it is told otherwise it reads no sound once eight packets
+wait for that thread. On Linux it gives each piece the time at which it reads it. What the sound
+server had kept meanwhile then came behind a leap of the clock, at which the filters end the file as
+after a sleep (`linux.ENDS_AT_A_LEAP`), and it was in no file. Now a minute of the sound can wait
+in memory (`supervisor.WAITING_PACKETS`). While the disk of a machine with Ubuntu 24.04 was stopped
+for 14 seconds, ten times, and for 40 seconds, three times, nothing of the sound was lost. ffmpeg
+names a file in the moment in which it writes its first packet. Where a change of files falls into
+such a time, the new file is named by the end of it, and what it holds stands too late by as much:
+by 8.9 seconds in the one trial.
+
+The clock of a computer can be set back while the recorder runs. Windows keeps the local time in it,
+so a Linux on the same computer begins hours ahead east of Greenwich until it has asked the network.
+The filters end the sound at a leap back as well, and the next file begins at once. The files from
+before have later names than those that follow until the clock has come to them again. The writer
+of the sound knows them by their names and by the time of their last write (`Writer.from_before`),
+so that the status names the file that is open and not the newest name.
 
 The microphone of Bluetooth headphones is open during calls alone on Linux (`calls.Headset`).
 WirePlumber, the session manager of PipeWire, has headphones sound like a telephone from its version
