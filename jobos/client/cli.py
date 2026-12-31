@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -62,6 +63,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                         help="with --from: where the stretch ends (default: now)")
     delete.add_argument("--yes", action="store_true", help="delete without asking")
     delete.set_defaults(run=_delete, refuse=delete.error)
+    delete.mistaken = _without("--last", delete)
 
     status = actions.add_parser("status", help="show the pairing and what waits to be sent")
     status.add_argument("--json", action="store_true")
@@ -73,6 +75,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                        help="record again by itself after this long, such as 30m, 90s or 2h "
                             "(default: not before `jobos client resume`)")
     pause.set_defaults(run=_pause)
+    pause.mistaken = _without("--for", pause)
     resume = actions.add_parser("resume", help="allow recording again")
     resume.set_defaults(run=_resume)
 
@@ -405,6 +408,24 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
     if last <= first:
         raise ValueError("--to has to be later than --from")
     return first, last
+
+
+def _without(option: str, command: argparse.ArgumentParser) -> Callable[[list[str]], str | None]:
+    """What a command says of a duration that was typed without its option: the line that has both,
+    for the person to type. Nothing is paused or deleted by a guess. A number alone is said as
+    minutes there."""
+    def says(typed: list[str]) -> str | None:
+        words = [word for word in typed if word != "--yes"]
+        if len(words) != 1:
+            return None
+        duration = words[0] + "m" if words[0].isdecimal() else words[0]
+        try:
+            _duration(duration)
+        except ValueError:
+            return None
+        return (f"{option} is missing before {words[0]} (try `{command.prog} {option} "
+                f"{duration}`)")
+    return says
 
 
 def _duration(words: str) -> int:

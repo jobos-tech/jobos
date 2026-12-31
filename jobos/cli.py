@@ -73,6 +73,7 @@ class _Parser(argparse.ArgumentParser):
     at_work = None      # the words that are being taken and what they gave so far, for `error`
     commands = None     # those below this one, where it has some
     others = ()         # the parsers in which somebody can mean a command that this one lacks
+    mistaken = None     # what the command itself says of words that it does not take, if anything
 
     def __init__(self, **more):
         super().__init__(**{**more, "allow_abbrev": False})
@@ -80,9 +81,18 @@ class _Parser(argparse.ArgumentParser):
     def parse_known_args(self, args=None, namespace=None):
         self.at_work = args, argparse.Namespace() if namespace is None else namespace
         try:
-            return super().parse_known_args(*self.at_work)
+            taken, left = super().parse_known_args(*self.at_work)
+            if left:
+                self._mistake()
+            return taken, left
         finally:
             self.at_work = None
+
+    def _mistake(self):
+        """End with what the command itself says of the words that were typed, where it knows what
+        is meant with them: in one line and with status 1, as it refuses a word that it takes."""
+        if self.mistaken and (says := self.mistaken(self.at_work[0])):
+            self.exit(1, f"jobos: {says}\n")
 
     def error(self, message):
         """As argparse ends with a line that it does not take. Where that lacks nothing but the
@@ -90,6 +100,7 @@ class _Parser(argparse.ArgumentParser):
         say of one that was typed that it is missing. Where nothing was typed and the parser has
         commands below it, its help lists them."""
         if self.at_work:
+            self._mistake()
             from jobos.server import which_job
             whole = which_job.missing(self, *self.at_work)
             if not whole and self.commands and not self.at_work[0]:

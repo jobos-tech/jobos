@@ -136,5 +136,47 @@ class Help(Words):
             self.assertEqual(self.helped("-v"), self.helped("--version"))
 
 
+class WithoutItsOption(Words):
+    """A duration that is typed as one says it, and a job where none belongs."""
+
+    def test_a_duration_is_answered_with_the_line_that_has_its_option(self):
+        """A number alone is said as minutes there."""
+        for typed, line in (("pause 10", "pause --for 10m"), ("pause 10m", "pause --for 10m"),
+                            ("pause 1h", "pause --for 1h"), ("delete 15m", "delete --last 15m"),
+                            ("delete 15", "delete --last 15m"),
+                            ("delete 90s --yes", "delete --last 90s"),
+                            ("delete --yes 90s", "delete --last 90s")):
+            with self.subTest(typed=typed):
+                [word] = re.findall(r"\b\d+[mhs]?\b", typed)
+                said = self.refused("client", *typed.split())
+                self.assertEqual(said, f"{line.split()[1]} is missing before {word} (try `jobos "
+                                       f"client {line}`)")
+                self.commands_in(said)
+        self.assertFalse((self.tmp / "jobos").exists(), "something was done")
+
+    def test_whatever_else_is_typed_there_is_answered_as_before(self):
+        for typed, wrong in (("pause now", "unrecognized arguments: now"),
+                             ("pause 0", "unrecognized arguments: 0"),
+                             ("pause 10 20", "unrecognized arguments: 10 20"),
+                             ("pause --for 5m 10", "unrecognized arguments: 10"),
+                             ("delete today", "is required"), ("delete 15m 20m", "is required"),
+                             ("delete --last 15m 20", "unrecognized arguments: 20")):
+            with self.subTest(typed=typed):
+                self.assertIn(wrong, self.wrong("client", *typed.split()))
+        self.assertFalse((self.tmp / "jobos").exists(), "something was done")
+
+    def test_the_page_names_its_line_without_the_job(self):
+        """It is the one command of the server that shows recordings and takes no job."""
+        self.has(BAKERY)
+        for options in ([], ["--open"], ["--read-only", "--open"]):
+            with self.subTest(options=options):
+                line = " ".join(["jobos server page", *options])
+                self.assertEqual(self.refused("server", "page", "acme-bakery", *options),
+                                 f"the page has every job, so it takes none (try `{line}`)")
+        for typed in (["acme", "bakery"], ["acme", "--nonsense"], ["--nonsense"]):
+            with self.subTest(typed=typed):
+                self.assertIn("unrecognized arguments", self.wrong("server", "page", *typed))
+
+
 if __name__ == "__main__":
     unittest.main()

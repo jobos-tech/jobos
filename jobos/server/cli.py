@@ -165,6 +165,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                        help="sign the browser in to look only, so that nothing can be changed "
                             "with it")
     shown.set_defaults(run=_page)
+    shown.mistaken = _names_a_job
 
 
 def _store() -> Store:
@@ -477,6 +478,17 @@ def _ago(seconds: float) -> str:
         if seconds >= size:
             return f"{seconds // size} {unit}"
     return f"{seconds} s"
+
+
+def _names_a_job(typed: list[str]) -> str | None:
+    """What the page says to somebody who names a job, as the other commands that show recordings
+    take one: its line without the job."""
+    options = [word for word in typed if word in ("--open", "--read-only")]
+    others = [word for word in typed if word not in options]
+    if len(others) != 1 or others[0].startswith("-"):
+        return None
+    line = " ".join(["jobos server page", *options])
+    return f"the page has every job, so it takes none (try `{line}`)"
 
 
 @_guarded
