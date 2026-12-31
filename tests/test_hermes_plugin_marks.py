@@ -67,6 +67,41 @@ class Home:
         self.assertNotIn(seen, answer)
 
 
+QUOTED = r'(?:`[^`\n]+`|"[^"\n]+"|\'[^\'\n]+\')'
+REFERENCES = (
+    re.compile(r"(?<![\w/])@(?:(?P<simple>diff|staged)\b|(?P<kind>file|folder|git|url):"
+               rf"(?P<value>{QUOTED}(?::\d+(?:-\d+)?)?|\S+))"),
+    re.compile(r"(?<![\w/])@(?P<kind>[a-zA-Z][a-zA-Z0-9_-]*):"
+               rf"(?P<value>{QUOTED}(?::\d+(?:-\d+)?)?|\S+)"))
+"""Where Hermes puts something of the computer into a prompt: `REFERENCE_PATTERN` and
+`_PLUGIN_REFERENCE_PATTERN` of `agent/context_references.py`, Hermes Agent 1.1.2."""
+
+
+def put_in(prompt):
+    """What Hermes would replace in a prompt."""
+    return [found[0] for rule in REFERENCES for found in rule.finditer(prompt)]
+
+
+class Inert(unittest.TestCase):
+    HOSTILE = ("@file:secret.txt", "@file:`my secret.txt`", '@file:"secret.txt":3-9', "@folder:.",
+               "@git:3", "@url:https://example.com/seen", "@diff", "@staged", "(@diff)",
+               "see:@file:secret.txt", "@file:@file:secret.txt", "@issue:12", "@Doc-2:plan",
+               "\n@file:secret.txt\n", "@file:\u00e4.txt", "@@file:secret.txt")
+
+    def test_hermes_puts_nothing_into_a_prompt(self):
+        for words in self.HOSTILE:
+            with self.subTest(words=words):
+                self.assertTrue(put_in(words), "the copy of the rules does not know this one")
+                self.assertEqual(put_in(marks.inert(words)), [])
+                self.assertEqual(marks.inert(words).replace("\uff20", "@"), words)
+
+    def test_every_other_word_stays_as_it_is(self):
+        for words in ("ben@example.com", "deploy@host:/srv", "@Ben", "@Ben: can you look?",
+                      "at 5 @ the till", "@different", "git@example.com:a/b.git", "a/@file:b", ""):
+            with self.subTest(words=words):
+                self.assertEqual(marks.inert(words), words)
+
+
 class Breaking(Home, unittest.TestCase):
     def setUp(self):
         self.with_a_file()

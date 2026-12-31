@@ -50,6 +50,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
+from jobos.hermes_plugin import marks
 from jobos.server import clock
 from jobos.server.notes import BODY_BYTES
 from jobos.server.refused import Refused
@@ -255,7 +256,8 @@ def for_chat(store: Store, job: str, identifiers: list[str], unread: bool,
 
     Whoever reads the text has nothing but its lines to tell what JobOS says from what a meeting or
     a document says. So a quote stands on one line, whatever line breaks it has, and nothing in it
-    can begin a line that looks like another statement."""
+    can begin a line that looks like another statement. Nor does any word of it have Hermes put a
+    file or a page into the chat (`marks.inert`)."""
     entries, withdrawn = [], 0
     for identifier in dict.fromkeys(identifiers):
         one = store.statements.one(job, identifier)
@@ -278,7 +280,7 @@ def for_chat(store: Store, job: str, identifiers: list[str], unread: bool,
     elif withdrawn:
         lines.append(f"{withdrawn} statements were withdrawn since they were chosen, and are left "
                      "out.")
-    return "\n".join([*lines, *filter(None, [when.said()])])
+    return marks.inert("\n".join([*lines, *filter(None, [when.said()])]))
 
 
 def _entry(one: dict, when: clock.Clock) -> list[str]:

@@ -16,6 +16,8 @@ does not see.
 
 The rules of Hermes are `extract_media`, `extract_images` and `extract_local_files` of
 `BasePlatformAdapter` in `gateway/platforms/base.py`, read in its source of 30 December 2026.
+
+In a prompt Hermes replaces some words before any model reads it. `inert` keeps it from that.
 """
 
 from __future__ import annotations
@@ -43,6 +45,13 @@ ENDING = re.compile(r".*[\w.-]\.\w")
 """A run up to the last ending of a file in it. Hermes has a list of the endings that it sends, and
 every one counts here, because that list grows."""
 
+PUTS_IN = re.compile(r"(?<![\w/])@(?=[a-z][\w-]*:\S|(?:diff|staged)\b)", re.IGNORECASE)
+"""Where Hermes puts something of the computer into a prompt: at `@file:NAME` that file of the
+folder in which the chat works, at `@url:ADDRESS` what it fetches from there, and likewise at
+`@folder:`, `@git:`, `@diff`, `@staged` and the words that a plugin adds. It stands at the end of
+the prompt then, so a quotation does not hold it. (`agent/context_references.py` in Hermes Agent
+1.1.2, tried there with a file.)"""
+
 UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
                     "\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
                     "\U000e0000-\U000e0fff]")
@@ -62,6 +71,12 @@ def broken(given: Any) -> Any:
     seen = UNSEEN.sub("", given)
     apart = RUN.sub(_apart, HIDES.sub(_with_a_blank, FORMS.sub(_with_a_blank, seen)))
     return given if apart == seen else apart
+
+
+def inert(prompt: str) -> str:
+    """A prompt in which Hermes replaces nothing. The `@` of such a word becomes the wide one, as
+    Hermes itself does it with words that the person did not write, and a model reads on."""
+    return PUTS_IN.sub("\uff20", prompt)
 
 
 def _with_a_blank(mark: re.Match) -> str:
