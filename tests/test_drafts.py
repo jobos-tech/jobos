@@ -661,7 +661,7 @@ class WhoStores(RepliesCase):
         self.assertEqual(drafts.WRITERS, {
             "look": ("reply", "missing", "nothing", "to_do"), "pass": ("done", "to_do", "open"),
             "chat": drafts.OUTCOMES, "mcp": drafts.OUTCOMES,
-            "package": ("reply", "missing", "done"), "unattended": ()})
+            "package": ("reply", "missing", "done"), "autopilot": ("reply",), "unattended": ()})
         number = 0
         for writer, may in drafts.WRITERS.items():
             for outcome in drafts.OUTCOMES if writer not in ("look", "unattended") else ():

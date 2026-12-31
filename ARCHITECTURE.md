@@ -5826,6 +5826,7 @@ call and never by what a model says of itself:
 | an agent over MCP | `mcp` | every result, also where nobody is there |
 | the daily pass | `pass` | `done`, `open` and `to_do`, for tasks that were set aside by a guess |
 | a look | `look` | `reply`, `missing`, `nothing` and `to_do`, for the tasks of that look |
+| a turn of the autopilot, with what came of its task | `autopilot` | `reply` |
 | every other run, and a call of which Hermes does not say whose it is | `unattended` | nothing |
 
 The server answers the last with a status that a wrong token has too, and so it does where the pass

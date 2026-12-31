@@ -33,6 +33,7 @@ from jobos.server import forgetting
 from jobos.server import looks
 from jobos.server import front
 from jobos.server import calendar_weeks
+from jobos.server import autopilot
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -377,6 +378,9 @@ _STEPS = {
     # The bots in Telegram, whose tables are new. A JobOS that does not know them would leave the
     # words of the messages that wait there, which can be those of a stretch that it deletes.
     19: [],
+    # The tasks that an agent works, whose tables are new. A JobOS that does not know them would
+    # leave the words of an agent there that a deletion takes from its task.
+    20: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -567,8 +571,7 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered,
-                                 self._person, lambda *moved: self.looks.moved(*moved),
-                                 self._began)
+                                 self._person, self._moved, self._began)
         self.variables = variables.Variables(self)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock, self.variables)
         self.heard = hearing.Heard(self)
@@ -581,6 +584,7 @@ class Store:
         self.work = _work().Work(self)
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
+        self.autopilot = autopilot.Autopilot(self)
         self.front = front.Front(self)
         self.calendar = calendar_weeks.Weeks(self)
         self.people = people.People(self)
@@ -592,6 +596,12 @@ class Store:
         """The names by which the settings of a job know the person."""
         kept = self.job_settings.all(job)
         return [kept["person"], *kept["others"]]
+
+    def _moved(self, db, task: int, at: float, state: str | None = None) -> bool:
+        """Take a task that is brought somewhere from the look that has it, and stop the turn that
+        works it. -> whether an agent was at it."""
+        looked = self.looks.moved(db, task, at)
+        return self.autopilot.moved(db, task, at, state) or looked
 
     def _began(self, client: str, start: int) -> int:
         """When the meeting began, as it is told, that this pairing has from `start` on."""
@@ -652,6 +662,7 @@ class Store:
             calendar_weeks.install(db)
             people.install(db)
             desk.install(db)
+            autopilot.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

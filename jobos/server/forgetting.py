@@ -10,7 +10,8 @@ and their time, a note and a statement have their identifier, and there is no ot
 deletion would pass over one that it does not know.
 
 What goes are the words: those of the reply, what it rests on, what the person said when they sent
-it back, and what was said of its task. A later round of the drafts of a task goes with an earlier
+it back, what was said of its task, and what the turns of an agent that worked the task have
+(`jobos.server.autopilot`). A later round of the drafts of a task goes with an earlier
 one, because it was written from that one and can hold its words without naming what they rest on.
 That there was a reply stays, with how and when it was sent. The task stays, and so does the
 message of the colleague. A task whose reply awaited the person is the person's then.
@@ -35,7 +36,7 @@ from operator import itemgetter
 from typing import Any, Callable, Iterable
 
 from jobos import ring
-from jobos.server import changes, promises, statements
+from jobos.server import autopilot, changes, promises, statements
 from jobos.server.refused import Refused
 
 # Times are seconds since 1970. `at` and `until` are those of the words in a meeting
@@ -74,10 +75,14 @@ CREATE TABLE IF NOT EXISTS draft_sources (
 KEEP_DAYS = 90
 """How many days after its task was closed the words of a reply go by themselves."""
 
-_SAID = "what || missing || to_do || note != ''"
+_TURNS = f"EXISTS (SELECT 1 FROM autopilot_turns u WHERE u.task = t.id AND ({autopilot.HELD}))"
+"""Whether a turn of an agent at the task `t` has words of it."""
+
+_SAID = f"what || missing || to_do || note != '' OR {_TURNS}"
 """Whether something was said of a task in words. An agent alone fills the first three
 (`jobos.server.tasks`). The note can also be the person's, from when they closed the task, and
-nothing in the records tells whose it is."""
+nothing in the records tells whose it is. What a turn of an agent has is the agent's, and what the
+person said to it."""
 
 SETTLE_SECONDS = 2
 """How long a request waits for another program that is reading the records, whose log cannot be
@@ -238,10 +243,12 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
         db.execute("DELETE FROM draft_sources WHERE task = ?1 AND round >= ?2 OR round = 0 "
                    "AND task IN (SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)",
                    (task, first))
-        # A look that is at work was given these words, and could store them once more.
+        # A look or a turn that is at work was given these words, and could store them once more.
         [state] = db.execute("SELECT state FROM tasks WHERE id = ?", (task,)).fetchone()
-        if store.looks.moved(db, task, at) or state == "ready":
+        at_work = store.looks.moved(db, task, at)
+        if store.autopilot.moved(db, task, at) or at_work or state == "ready":
             store.tasks.put(db, task, "yours", at)
+        store.autopilot.forget(db, task, at)
         # A task that was off the list can come back to where it stood (`was`), and there is no
         # reply any more that could await the person there.
         db.execute("UPDATE tasks SET what = '', missing = '', to_do = '', deadline = NULL, "
@@ -252,7 +259,7 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
     if gone["rounds"]:
         # The tables refer to each other, and each is empty for a moment.
         db.execute("PRAGMA defer_foreign_keys = ON")
-        statements.write_anew(db, ("tasks", "drafts", "draft_sources"))
+        statements.write_anew(db, ("tasks", "drafts", "draft_sources", "autopilot_turns"))
 
 
 def removed(store: Any, db: sqlite3.Connection, job: str, stated: Iterable[str] = (),
@@ -301,7 +308,7 @@ def age(store: Any, now: float) -> int:
                 "SELECT id, job FROM tasks t WHERE state = 'closed' AND closed_at <= ? AND "
                 "(what || missing || to_do || note || whom != '' OR deadline IS NOT NULL "
                 "OR EXISTS (SELECT 1 FROM drafts d WHERE d.task = t.id AND gone_at IS NULL) "
-                "OR EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id))",
+                f"OR EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id) OR {_TURNS})",
                 (now - KEEP_DAYS * 24 * 3600,)):
             due.setdefault(job, {})[task] = 0
         # A task that leads one of them can still be open, and keeps its reply.

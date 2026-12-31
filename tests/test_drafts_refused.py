@@ -24,7 +24,7 @@ class TheRequest(RepliesCase):
         choices = [{"label": "Yes", "text": "Yes."}, {"label": "No", "text": "No."}]
         for more, says in (
                 ({"writer": "somebody"}, "`writer` is one of look, pass, chat, mcp, package, "
-                                         "unattended"),
+                                         "autopilot, unattended"),
                 ({"writer": None}, "`writer` is one of"), ({"writer": ["chat"]}, "`writer` is"),
                 ({"outcome": "answer"}, "`outcome` is one of reply, missing, nothing, to_do, "
                                         "waiting, taken, done, open"),

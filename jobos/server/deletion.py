@@ -146,6 +146,8 @@ REMOVED = {
     "tasks": "what was said of a task goes with the words of its reply; the task stays, with the "
              "message of the colleague, and that of a promise is closed with its statement, whose "
              "words it has nowhere else",
+    "autopilot_turns": "what an agent and the person said in the turns at a task goes with what "
+                       "was said of the task; that there were turns stays",
     "front": "which windows were in front in the time of the removed recordings goes with them",
     "touches": "when nobody touched the computer goes with the windows of that time",
     "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",
@@ -158,7 +160,8 @@ REMOVED = {
 KEPT = {
     "meta": "the form of the records, how many deliveries there were, when an agent last asked for "
             "work, how the reading of the screens stands, which holds no word that was read, and "
-            "when a calendar was last read by itself",
+            "what the person set for the tasks that their agent works, and when a calendar was "
+            "last read by itself",
     "jobs": "a job is not made of its recordings",
     "clients": "who is paired; the last report of a computer counts what its ring holds and says "
                "when its last call was, and the next one replaces it",
@@ -169,6 +172,9 @@ KEPT = {
     "reader_events": "as `readers`",
     "reader_since": "as `readers`",
     "looks": "when an agent looked at a chat and what came of it, in numbers and times",
+    "autopilot_chats": "in which folder an agent works its tasks, and by which name Hermes keeps "
+                       "the chat",
+    "autopilot_log": "when a task was given to an agent and why, in words of JobOS alone",
     "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "
                "recording",
     "deletions": "what was deleted, when and at whose word",

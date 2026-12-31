@@ -42,7 +42,7 @@ import re
 import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Collection
+from typing import Any, Callable, Collection
 
 from jobos.server import addressing, changes, forgetting, promises, rests, tasks
 from jobos.server.clock import Clock
@@ -76,15 +76,19 @@ WRITERS = {
     "chat": OUTCOMES,
     "mcp": OUTCOMES,
     "package": ("reply", "missing", "done"),
+    "autopilot": ("reply",),
     "unattended": (),
 }
 """Who can write, each with what it may store: a run that looks at one conversation, the daily pass,
-an agent in a chat with the person, one that asks over MCP, a pass of another maker, and any other
-run, which nobody watches."""
+an agent in a chat with the person, one that asks over MCP, a pass of another maker, the agent that
+works a task (`jobos.server.autopilot`), and any other run, which nobody watches."""
 
 WITH_THEM = ("chat", "mcp")
 """Who writes while the person is there. What they say of a reply (`word`) is taken from these
 alone: any other run reads what others wrote, and could take that for the person's own word."""
+
+IN_A_CHAT = (*WITH_THEM, "autopilot")
+"""Whose reply is no look's, so that a row is made by which the person is told of it."""
 
 GUESSES = ("own_words", "short")
 """Why a task was set aside where the daily pass says whether that was right."""
@@ -519,7 +523,8 @@ def _called(store, job: str, row: dict) -> str | None:
 
 # Storing.
 
-def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> dict:
+def settle(store, root: Path, job: str, body: dict, by: Clock, now: float,
+           within: Callable[[Any], None] | None = None) -> dict:
     """Store what came of one task, or of several that one reply answers.
 
     `body` has
@@ -549,6 +554,9 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     the person: `message`, from JobOS in their messenger, `page`, on the page of JobOS, and None
     where there is none, and `to_send`, as `_to_send` gives it where an agent has `taken` a task.
 
+    `within` is called with the connection once the result is written, in the same transaction: what
+    it writes is there with the result or not at all.
+
     `root` is the server's data directory, `by` the clock of the job and `now` the moment. Refused
     are, with nothing stored: 400 `bad_request`; 403 `unattended`; 403 `not_here`, for an outcome
     that this writer may not store; 404 `no_look`; 404 `no_task`; and what the six checks find: 409
@@ -557,7 +565,7 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     `not_there`; 400 `too_long`; 400 `secret`; 400 `bad_day`.
     """
     asked = _request(body)
-    here = asked["outcome"] == "reply" and asked["writer"] in WITH_THEM
+    here = asked["outcome"] == "reply" and asked["writer"] in IN_A_CHAT
     try:
         with store.transaction() as db:
             first = _hold(store, db, job, asked)[0]
@@ -577,13 +585,11 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
                  for _, text in asked["replies"]]
         with store.transaction() as db:
             found = _hold(store, db, job, asked)
-            gone = forgetting.gone(db, job, rows, newest)
-            if gone is not None:
-                raise Refused(400, "not_there", f"The {rests._ORDER[gone - 1]} thing that it rests "
-                                                "on is not there any more: it was deleted "
-                                                "meanwhile.", number=gone)
+            _still_there(db, job, rows, newest)
             with store.looks.storing(db, job, asked["look"], now) as left:
                 _store(store, db, asked, found, rows, loose, day, now)
+                if within is not None:
+                    within(db)
             if here:
                 store.looks.in_a_chat(db, found[0], asked["tasks"], now)
             elif left and asked["outcome"] == "reply":
@@ -597,6 +603,16 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]],
             "left": left, "comes": store.looks.way(job, now) if here else None,
             "to_send": to_send}
+
+
+def _still_there(db, job: str, rows: list[dict], since: int) -> None:
+    """Refuse what rests on something that was deleted after it was looked up. `since` is what
+    `forgetting.newest` gave before that."""
+    gone = forgetting.gone(db, job, rows, since)
+    if gone is not None:
+        raise Refused(400, "not_there", f"The {rests._ORDER[gone - 1]} thing that it rests on is "
+                                        "not there any more: it was deleted meanwhile.",
+                      number=gone)
 
 
 def _to_send(store, job: str, found: list) -> list[dict] | None:

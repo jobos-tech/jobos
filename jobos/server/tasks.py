@@ -479,8 +479,10 @@ class Tasks:
     `names(job)` gives the names by which the settings of a job know the person. They count
     beside those that a delivery gives, where a message is held against who it is meant for.
 
-    `moved(db, task, at)` is called with each task that is to be brought into a state. It says
-    whether an agent was at a look at the task, which loses it with this (`jobos.server.looks`).
+    `moved(db, task, at, state)` is called with each task that is to be brought into a state, or
+    without the state where it is joined to another one or parted from it. It says whether an agent
+    was at the task: at a look, which loses it with this (`jobos.server.looks`), or at a turn that
+    works it (`jobos.server.autopilot`).
 
     `began(client, start)` says when a meeting began by the time that is told of it, which the
     records know by the pairing and this start (`jobos.server.meetings.told`).
@@ -1211,7 +1213,7 @@ class Tasks:
         brings a task back, and what they write in its chat can take it off the list again."""
         _still_promised(task)
         if (task["state"] != "yours" or task["part_of"] is not None
-                or self._moved(db, task["id"], at)):
+                or self._moved(db, task["id"], at, "yours")):
             self.put(db, task["id"], "yours", at, **brought_back(task, keep))
             changes.made(db, at, way, "task_taken", task["job"], str(task["id"]))
 
@@ -1222,7 +1224,7 @@ class Tasks:
         A task that waits for the same one already stays as it is and leaves none."""
         _still_promised(task)
         if ((task["state"], task["whom"]) != ("waiting", whom) or task["part_of"] is not None
-                or self._moved(db, task["id"], at)):
+                or self._moved(db, task["id"], at, "waiting")):
             self.put(db, task["id"], "waiting", at, whom=whom, **brought_back(task))
             changes.made(db, at, way, "task_waiting", task["job"], str(task["id"]))
 
@@ -1335,7 +1337,8 @@ class Tasks:
         if state == "closed":
             columns = {"part_of": None, **columns}
         # One that waits is looked at by whoever has it to look at, also with the words of an edit.
-        if state != "new" and self._moved(db, identifier, at) and columns.get("was") == "working":
+        if state != "new" and self._moved(db, identifier, at, state) \
+                and columns.get("was") == "working":
             columns["was"] = "new"      # nobody is at it any more when it comes back
         if state != "ready":
             self._retire(db, identifier, at)

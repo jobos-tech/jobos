@@ -39,9 +39,9 @@ from jobos import ring
 from jobos.server import addressing, looks, tasks
 from jobos.server.clock import Clock
 
-WRITERS = ("look", "chat", "mcp")
-"""Who writes the replies that are counted: a look, and an agent in a chat with the person. What a
-pass of another maker stores says nothing of this agent."""
+WRITERS = ("look", "chat", "mcp", "autopilot")
+"""Who writes the replies that are counted: a look, and an agent in a chat, with the person or at a
+task that they handed to it. What a pass of another maker stores says nothing of this agent."""
 
 GLANCE, LETTERS = 2, 25
 """Nobody has read a reply that they send within `GLANCE` seconds and one more for each `LETTERS`
