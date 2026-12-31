@@ -791,6 +791,9 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
                            for meeting in plan["meetings"]])
         if args.keep_notes:
             lines.append("What was written about these meetings is kept.")
+    if going := plan.get("so_far"):     # which an older server does not name either
+        lines.append("The words that were heard in these recordings of "
+                     f"{_going_on(len(going))} are deleted.")
     if sure := [note for note in plan["notes"] if not note.get("unsure")]:
         lines.append("These records of the meetings are deleted:")
         lines += _columns([(note["id"], note["title"]) for note in sure])
@@ -834,6 +837,11 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
             "A recording of that time that a computer has not delivered yet is turned away when it "
             "comes. It can hold up to five minutes before or after the time you asked for as well.",
             *filter(None, [by.said()])]
+
+
+def _going_on(count: int) -> str:
+    """So many meetings of which nobody has a transcript yet, because they may go on."""
+    return f"{'a meeting' if count == 1 else f'{count} meetings'} that may still be going on"
 
 
 def _promises_leave(numbers: list[int]) -> str:
@@ -930,6 +938,9 @@ def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
     if answer["meetings"]:
         said.append("1 meeting loses the words of that time" if answer["meetings"] == 1 else
                     f"{answer['meetings']} meetings lose the words of that time")
+    if going := len(answer["plan"].get("so_far", ())):
+        said.append(f"{_going_on(going)} {'loses' if going == 1 else 'lose'} the words of that "
+                    "time")
     unsure = [note["id"] for note in answer["plan"].get("notes", ()) if note.get("unsure")]
     if records := answer["notes"] - len(unsure):
         said.append(f"{_counted(records, 'record')} {'is' if records == 1 else 'are'} deleted")

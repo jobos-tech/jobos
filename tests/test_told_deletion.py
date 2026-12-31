@@ -22,9 +22,10 @@ LOG = "The log of the windows of that time is deleted."
 LOG_HERE = "What this computer still has of the log of the windows of that time is deleted."
 PLAN = {**CREW, "text": "Send Ada the plan of the yards."}
 KNOWN = pairing.Pairing("http://127.0.0.1:1", "c_0123456789ab", "", {"slug": "acme"})
-COUNTS = ("meetings", "notes", "statements", "downloads", "work", "replies", "windows",
+COUNTS = ("so_far", "meetings", "notes", "statements", "downloads", "work", "replies", "windows",
           "promises", "tasks", "with_words")
 READ = "the words read from them"
+HEARD = "the words heard in them of a meeting that may still be going on"
 
 
 class Told(Promises, Replies, Log):
@@ -45,6 +46,18 @@ class Told(Promises, Replies, Log):
             chosen=[[0, 0, 300_000, 1]],
             read=[[0, [{"text": text, "left": 1, "top": 40 * row, "width": 90, "height": 20}
                        for row, text in enumerate(shows)]]]))
+
+    def goes_on(self, client=None) -> list[dict]:
+        """A call that may still be going on: the next recording would belong to it. The last two
+        of its recordings are what is deleted. All of them, of which nothing was heard yet."""
+        start = T0 + 40 * P
+        self.day(client or self.client, start, "qqqLLLL")
+        self.now = start + 7 * P + 5
+        [identifier] = self.watch.once()["added"]
+        meeting = self.store.meeting("acme", identifier)
+        self.assertTrue(meeting["open"])
+        self.first, self.last = start + 5 * P, start + 7 * P
+        return self.recordings(meeting)
 
     def noted_of_it(self) -> int:
         """How many windows and times without a touch the records have."""
@@ -92,6 +105,50 @@ class AtTheServer(CommandCase, Told):
                                r"windows of that time is deleted; 1 meeting loses ")
         self.assertIn("; 2 statements are deleted; 2 promises leave the list of tasks with their "
                       f"statements: {first} and {second}.\n", said)
+
+    def test_the_words_of_a_meeting_that_may_still_be_going_on_are_named_too(self):
+        """Its words so far go with the recordings that they were heard in."""
+        *_, before, one, other = self.goes_on()
+        words = ("\nThe words that were heard in these recordings of a meeting that may still be "
+                 "going on are deleted.\n")
+        self.hear(before, [(1, 2, "me", "Good morning.")])
+        self.hear(one, [])
+        self.assertNotIn("still be going on", self.shown(), "none was heard in what goes")
+        self.hear(other, [(1, 2, "me", "See you on Monday.")])
+        self.assertIn(words, self.shown())
+        self.assertIn(words, self.shown("--keep-notes"))
+        self.assertIn("; a meeting that may still be going on loses the words of that time.\n",
+                      self.after())
+        self.assertNotIn("still be going on", self.after(), "once they are gone")
+
+    def test_those_of_two_computers_are_counted(self):
+        for client in (self.client, self.paired("desktop")):
+            self.hear(self.goes_on(client)[-1], [(1, 2, "me", "See you on Monday.")])
+        self.assertIn(" of 2 meetings that may still be going on are deleted.\n", self.shown())
+        self.assertIn("; 2 meetings that may still be going on lose the words of that time.\n",
+                      self.after())
+
+    def test_once_it_is_over_it_is_a_meeting_as_any_other(self):
+        for file in self.goes_on():
+            self.hear(file, [(1, 2, "me", "See you on Monday.")])
+        self.now += 3600
+        self.watch.once()
+        said = self.shown()
+        self.assertIn("\nThe transcripts of these meetings are deleted:\n", said)
+        self.assertNotIn("still be going on", said)
+
+    def test_of_an_application_it_is_named_once_for_all_its_times(self):
+        """Of which the server is asked for each, and names the same meeting for each."""
+        *_, one, _, _, other = self.goes_on()
+        self.hear(one, [(1, 2, "me", "Good morning.")])
+        self.hear(other, [(1, 2, "me", "See you on Monday.")])
+        first, second = (file["start"] - T0 + 20 for file in (one, other))
+        self.noted((first, NOTES), (first + 10, SHEET), (second, NOTES), (second + 10, SHEET),
+                   end=second + 60)
+        words = ("The words that were heard in these recordings of a meeting that may still be "
+                 "going on are deleted.")
+        status, out, _ = self.deletes("--app", NOTES[1], keyboard=Keyboard("n"))
+        self.assertEqual((status, out.count(words)), (1, 1), out)
 
     def test_afterward_it_names_nothing_of_which_there_was_none(self):
         said = self.after()
@@ -349,6 +406,28 @@ class AtTheComputer(beforehand.Case, Told):
         self.assertIn(f" 4 recordings (400 bytes) of that time and {READ}. It cannot be undone. ",
                       self.question())
 
+    def test_the_words_so_far_of_a_meeting_are_named_where_some_were_heard(self):
+        """Whoever deletes the last minutes during a call, or right after it, has no transcript of
+        it yet, and its words so far go all the same."""
+        *_, before, one, other = self.goes_on()
+        self.hear(before, [(1, 2, "me", "Good morning.")])
+        self.hear(one, [])
+        self.assertEqual(self.would_lose(), 0)
+        self.assertIn(" 2 recordings (200 bytes) of that time. It cannot be undone. ",
+                      self.question())
+        self.hear(other, [(1, 2, "me", "See you on Monday.")])
+        self.assertEqual(self.would_lose(), 1)
+        self.assertIn(f" 2 recordings (200 bytes) of that time and {HEARD}. It cannot be undone. ",
+                      self.question())
+        self.assertRegex(self.after()[1], r"\ADeleted on the server: 2 recordings from [^;]*; "
+                                          "a meeting that may still be going on loses the words "
+                                          r"of that time\.\Z")
+        self.assertEqual(self.would_lose(), 0)
+
+    def would_lose(self) -> int:
+        """How many meetings the server says lose words that are there so far."""
+        return self.api().would_delete(int(self.first), int(self.last))["so_far"]
+
     def test_everything_that_goes_is_named(self):
         self.meets()
         self.log_of_it()
@@ -475,6 +554,8 @@ class TheWords(unittest.TestCase):
         for counts, words in (
                 ({}, f"{begins}. It cannot"),
                 ({"with_words": 1}, f"{begins} and {READ}. It "),
+                ({"so_far": 1}, f"{begins} and {HEARD}. It "),
+                ({"with_words": 1, "so_far": 1}, f"{begins}, {READ}, and {HEARD}. It "),
                 ({"downloads": 1}, f"{begins} and the downloads made from them. It "),
                 ({"with_words": 2, "downloads": 1}, f"{begins}, {READ}, and the downloads made "
                                                     "from them. It "),
@@ -503,6 +584,8 @@ class TheWords(unittest.TestCase):
                 ({}, f"{begins} {when}."),
                 ({"with_words": 1}, f"{begins} and {READ}, {when}."),
                 ({"windows": 4}, f"{begins} and {log}, {when}."),
+                ({"so_far": 1}, f"{begins} {when}; a meeting that may still be going on loses the "
+                                "words of that time."),
                 ({"with_words": 2, "windows": 1}, f"{begins}, {READ} and {log}, {when}."),
                 ({"promises": 1}, f"{begins} {when}; 1 promise leaves the list of tasks."),
                 ({"promises": 3}, f"{begins} {when}; 3 promises leave the list of tasks."),
@@ -527,9 +610,9 @@ class TheWords(unittest.TestCase):
 
     def test_what_nobody_has_counted_is_named(self):
         """By the server of an older JobOS, or by one that does not answer."""
-        everything = ("the words read from them, the downloads made from them, the transcripts of "
-                      "the meetings in it, the records and the statements about those meetings, "
-                      "and the hours of that time in the pieces of work. ")
+        everything = (f"the words read from them, {HEARD}, the downloads made from them, the "
+                      "transcripts of the meetings in it, the records and the statements about "
+                      "those meetings, and the hours of that time in the pieces of work. ")
         rest = ("A promise leaves the list of tasks with its statement. ", LOG,
                 "loses its words there. ", "What was said of a task goes ")
         for asked in (deletions.Beforehand(), deletions.Beforehand(

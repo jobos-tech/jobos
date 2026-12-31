@@ -500,6 +500,8 @@ def _what_goes_there(known: pairing.Pairing | None, asked: deletions.Beforehand)
         kinds = [f"{_counted(count, size)} of that time"]
     if _may_go(asked, "with_words"):
         kinds.append("the words read from them")
+    if _may_go(asked, "so_far"):        # a computer has one of them at a time
+        kinds.append("the words heard in them of a meeting that may still be going on")
     if _may_go(asked, "downloads"):
         kinds.append("the downloads made from them")
     if meetings := _may_go(asked, "meetings"):
@@ -795,6 +797,8 @@ def _what_went_there(answer: dict, now: float, job: str = "JOB", stays: str = ""
     if meetings:
         said.append("1 meeting loses the words of that time" if meetings == 1 else
                     f"{meetings} meetings lose the words of that time")
+    if answer.get("so_far"):
+        said.append("a meeting that may still be going on loses the words of that time")
     if notes:
         said.append("1 record of a meeting is deleted" if notes == 1 else
                     f"{notes} records of meetings are deleted")

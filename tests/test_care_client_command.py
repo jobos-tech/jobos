@@ -645,9 +645,10 @@ class TheQuestion(Deletes):
         self.assertEqual(self.question, (
             f"This deletes what this computer recorded from {self.at(FIRST)} to now: 6 "
             "recordings here (12.0 KB), and on its server (Acme Ltd) 4 recordings (8.0 KB) of "
-            "that time, the words read from them, the downloads made from them, the transcripts "
-            "of the meetings in it, the records and the statements about those meetings, and the "
-            "hours of that time in the pieces of work. Where enough of a meeting is left, it has "
+            "that time, the words read from them, the words heard in them of a meeting that may "
+            "still be going on, the downloads made from them, the transcripts of the meetings in "
+            "it, the records and the statements about those meetings, and the hours of that time "
+            "in the pieces of work. Where enough of a meeting is left, it has "
             "a new transcript with the words of the recordings that are left. A promise leaves "
             "the list of tasks with its statement. A reply to a colleague that names something of "
             "that time as what it rests on loses its words there. What was said of a task goes "

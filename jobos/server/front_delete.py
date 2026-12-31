@@ -330,6 +330,8 @@ def _as_one(answers: list[dict]) -> dict:
                      "calendars": sorted({week for answer in answers
                                           for week in answer["plan"].get("calendars", ())}),
                      "with_words": None if None in read else sum(read),
+                     "so_far": sorted({meeting for answer in answers
+                                       for meeting in answer["plan"].get("so_far", ())}),
                      "promises": sorted({line for answer in answers
                                          for line in answer["plan"].get("promises", ())}),
                      "read": _read([answer["plan"]["read"] for answer in answers]),

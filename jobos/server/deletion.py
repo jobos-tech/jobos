@@ -491,6 +491,10 @@ class _Plan:
 
     copies: list[str]
 
+    so_far: list[str]
+    """Those of the `meetings` that may still be going on and of which words were heard in one of
+    these recordings. Their words are there before anybody is given a transcript of them, and go."""
+
     left: list[dict]
     """The meetings that are found in the sound which stays, in the time of the others."""
 
@@ -516,7 +520,8 @@ class _Plan:
     @property
     def told(self) -> list[dict]:
         """Those of the meetings that the owner is told of. One that may still be going on is not:
-        nobody who did not ask for such meetings has been given it."""
+        nobody who did not ask for such meetings has been given it. That its words go is said by
+        itself (`so_far`)."""
         return [meeting for meeting in self.meetings if not meeting["open"]]
 
     @property
@@ -560,7 +565,7 @@ class _Plan:
                             for key in ("each", "of", "tasks", "unnamed", "unnamed_tasks")},
                 "promises": self.replied["promises"], "windows": self.windows,
                 "calendars": self.calendars, "preparations": self.preparations,
-                "with_words": self.with_words,
+                "with_words": self.with_words, "so_far": self.so_far,
                 "copies": self.copies}
 
 
@@ -822,6 +827,9 @@ class Deletions:
             preparations=[] if keep_notes else self.store.preparations.would_go(
                 db, job, min(first, goes["from"]) - AHEAD_SECONDS),
             with_words=self.store.screen_text.with_words(db, rows),
+            so_far=[meeting["id"] for meeting in noted if meeting["open"] and not {
+                row["start"] for row in sound[meeting["client"]]}.isdisjoint(
+                    self.store.heard.spoken(meeting, 0, 0))],
             copies=copies(self.store.path), left=found, being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,
@@ -1231,7 +1239,8 @@ def _beside(plan: _Plan) -> dict:
     """What a deletion takes beside what its entry counts, in numbers alone."""
     return {"windows": plan.windows, "promises": len(plan.replied["promises"]),
             "tasks": len(plan.replied["tasks"]), "with_words": plan.with_words,
-            "calendars": len(plan.calendars), "preparations": len(plan.preparations)}
+            "calendars": len(plan.calendars), "preparations": len(plan.preparations),
+            "so_far": len(plan.so_far)}
 
 
 def _went_beside(plan: _Plan | None) -> dict:

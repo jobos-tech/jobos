@@ -329,9 +329,10 @@ class WhatAPersonIsTold(Reading):
         known = pairing.Pairing("http://127.0.0.1:1", self.studio.id, "", {"slug": "acme"})
         said = client_cli._what_goes([], T0, None, known, T0 + 2 * P)
         self.assertIn("no recordings here, and on its server (acme) the recordings of that time, "
-                      "the words read from them, the downloads made from them, the transcripts of "
-                      "the meetings in it, the records and the statements about those meetings, "
-                      "and the hours of that time in the pieces of work.", said)
+                      "the words read from them, the words heard in them of a meeting that may "
+                      "still be going on, the downloads made from them, the transcripts of the "
+                      "meetings in it, the records and the statements about those meetings, and "
+                      "the hours of that time in the pieces of work.", said)
 
     def test_the_answers_have_no_field_more(self):
         self.assertEqual(sorted(self.answer(1, 100)), [
