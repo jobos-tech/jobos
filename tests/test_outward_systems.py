@@ -571,11 +571,12 @@ ConvertTo-Json -Compress -Depth 4 -InputObject @($all)
         text = "'se' + 'en'"
         coded = base64.b64encode(text.encode("utf-16-le")).decode()
         ways = [(*given.split(), text) for given in (
-            "-c", "--Comm", "\u2013command",
-            "-ex Bypass -o Text -inp Text -ep Bypass -of Text -co")]
+            "-c", "\u2013command", "-ex Bypass -o Text -inp Text -ep Bypass -of Text -co")]
         ways += [(given, coded) for given in ("-e", "-ec", "-Enco")]
         for one in POWERSHELLS:
-            for way in ways:        # one behind the other: each of them takes many threads
+            # Windows PowerShell knows no switch with two dashes.
+            newer = [("--Comm", text)] if Path(one).stem.lower() == "pwsh" else []
+            for way in ways + newer:    # one behind the other: each of them takes many threads
                 with self.subTest(powershell=one, way=way):
                     self.assertEqual(self.said(one, *way), "seen")
 
@@ -605,8 +606,15 @@ foreach ($name in 'Invoke-RestMethod', 'Invoke-WebRequest', 'Invoke-Command', 'S
                 one, "-Command", self.PARAMETERS).splitlines()}
             self.assertGreater(len(told), 400)
             for name, short, found, alone in sorted(told):
+                sends = self.SENDS.get(name, set())
+                # Windows PowerShell does not have all of these, and a short name that it takes for
+                # another parameter can be one of them in a newer one.
+                others = sends - {row[2] for row in told if row[0] == name}
+                if found not in sends and any(
+                        other.lower().startswith(short.lower()) for other in others):
+                    continue
                 with self.subTest(powershell=one, name=name, short=short, found=found):
-                    if sends := self.SENDS.get(name):
+                    if sends:
                         text = f"{name} -{short} Post https://a.example"
                         self.assertEqual(outward.sends(powershell(text)),
                                          name if found in sends else "")
