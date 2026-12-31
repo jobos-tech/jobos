@@ -26,7 +26,7 @@ import json
 import sqlite3
 from typing import Iterable
 
-from jobos.server import autopilot, clock, telling
+from jobos.server import autopilot, clock, rests, telling
 from jobos.server.clock import Clock
 
 MESSAGES = 3
@@ -135,7 +135,15 @@ def came(store, job: str, task: int) -> dict | None:
 def _of(store, job: str, turn: sqlite3.Row) -> dict:
     shown = store.autopilot.shown(job, turn["id"])
     return {"turn": turn["id"], "says": shown["says"], "at": shown["at"],
-            "words": autopilot._its(turn)}
+            "words": _said(store, job, turn)}
+
+
+def _said(store, job: str, turn: sqlite3.Row) -> list[tuple[str, list[str]]]:
+    """The words of the agent in a turn, each with what it is about, without what is secret in
+    them. An outcome was held against that before it was stored. The last words of an agent that
+    ended without one were not."""
+    known = rests.secrets(store, job)
+    return [(about, rests._cleaned(words, known)) for about, words in autopilot._its(turn)]
 
 
 def lines(came: dict, by: Clock, now: float) -> list[str]:

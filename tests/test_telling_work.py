@@ -302,6 +302,14 @@ Since the last message:
                       'that it said: "It takes long."', said)
         self.assertTrue(said[1].startswith(f"{failed}  Ben Sample: "), said)
 
+    def test_the_last_words_of_an_agent_go_without_what_is_secret_in_them(self):
+        """What it stores is refused with a secret in it. These words it did not store."""
+        self.comes(None, how="late", said="It took password: hunter2horse and hung.")
+        self.comes(ASKS)
+        text = self.text()
+        self.assertIn('The last that it said: "It took password: ', text)
+        self.assertNotIn("hunter2horse", text)
+
     def test_what_a_message_about_a_look_or_a_reply_is_to_tell_is_told_there_alone(self):
         """That one waits: a question goes first, and a reply before what a look found."""
         self.comes(None, told=False, how="late", said="It takes long.")
