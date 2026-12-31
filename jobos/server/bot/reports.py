@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from jobos import hermes_plugin
 from jobos.server.bot import times
 from jobos.server.clock import Clock
 
@@ -33,7 +32,7 @@ HEADS = {PAST: ("Done", "Worked on", "Open"),
 DAY = 86400
 
 CALENDAR = "jobos_calendar"
-"""The tool with the meetings to come. A server without it has no such part in the report."""
+"""The tool with the meetings to come."""
 
 UNCHECKED = "The agent wrote this, and nobody has checked it."
 
@@ -112,14 +111,15 @@ def begins(what: str, by: Clock, now: float) -> float:
     return now - DAY if today.weekday() else by.moment(f"{today - timedelta(days=3)}T12:00")
 
 
-def asks(what: str, by: Clock, now: float) -> str:
-    """The text that asks the agent for the report."""
+def asks(what: str, by: Clock, now: float, has_calendar: bool = False) -> str:
+    """The text that asks the agent for the report. `has_calendar` says whether a week of the job's
+    calendar was ever read. Whoever has none read gets no such part, and no line on that each
+    time."""
     first = begins(what, by, now)
     days = (by.date(now) - by.date(first)).days + 1
     if what == PAST:
         return _PAST.format(first=_typed(by, first), last=_typed(by, now), days=days,
                             first_head=HEADS[PAST][0])
-    has_calendar = any(schema["name"] == CALENDAR for schema, _ in hermes_plugin.TOOLS)
     return _NEXT.format(
         now=_typed(by, now), weekday=f"{by.date(now):%A}", last=_typed(by, now + DAY),
         look=(f"`{CALENDAR}`, for the meetings until then." if has_calendar else

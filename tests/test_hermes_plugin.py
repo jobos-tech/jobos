@@ -69,7 +69,9 @@ EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity"
               ("jobos_add_statements", {"day": "today", "statements": [
                   {"kind": "fact", "text": "It holds."}]}), ("jobos_work", {}),
               ("jobos_name_work", {"day": "2026-03-14"}), ("jobos_tasks", {}),
-              ("jobos_settle", {"tasks": [12], "outcome": "done"}))
+              ("jobos_settle", {"tasks": [12], "outcome": "done"}), ("jobos_calendar", {}),
+              ("jobos_keep_week", {"moment": "2026-03-14T10:17:30",
+                                   "unreadable": "It is too small."}))
 """Every tool of the plugin, each with arguments that it takes."""
 
 

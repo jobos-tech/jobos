@@ -83,7 +83,7 @@ UNSUPPORTED = -32022
 
 READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.ACTIVITY, schemas.SEARCH, schemas.SCREEN,
          schemas.MEETINGS, schemas.SAID, schemas.TRANSCRIPT, schemas.RECALL,
-         schemas.WORK, schemas.TASKS)
+         schemas.WORK, schemas.TASKS, schemas.CALENDAR)
 """The tools that change nothing of what JobOS keeps. An agent can run one that only reads
 without asking the person, so a tool that the plugin gets counts as one that writes until it is
 named here."""

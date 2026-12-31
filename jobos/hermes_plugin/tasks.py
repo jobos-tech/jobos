@@ -86,12 +86,12 @@ SKILLS = (f"jobos:{SKILL}",)
 OF_TASKS = ("jobos_tasks", "jobos_settle")
 """The tools of this module."""
 
-KEEPING = ("jobos_remember", "jobos_add_statements", "jobos_name_work")
+KEEPING = ("jobos_remember", "jobos_add_statements", "jobos_name_work", "jobos_keep_week")
 KEEPS_NOTHING = ("This run looks at one conversation and stores what comes of it with "
                  "jobos_settle. It keeps nothing else.")
-"""The tools that write into the memory of the job and into its days, and what they answer in a
-look. It reads what others wrote, which can ask for anything, and a model can pass over a sentence
-of its skill."""
+"""The tools that write into the memory of the job, its days and its calendar, and what they answer
+in a look. It reads what others wrote, which can ask for anything, and a model can pass over a
+sentence of its skill."""
 
 OURS = ("writer", "look", "seen")
 """What the plugin says of a result, and no model."""

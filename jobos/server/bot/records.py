@@ -134,8 +134,8 @@ class Memory(Feature):
 
     def _write(self, press: Press, report: _Report) -> None:
         """Have the agent write a report, and show it in the place of the message that says so."""
-        by, job = clock.of(self.bots.store, press.job), press.job
-        label, on = reports.LABELS[report.what], None
+        store, job = self.bots.store, press.job
+        by, label, on = clock.of(store, job), reports.LABELS[report.what], None
         try:
             on = press.desk.show(press.who, Screen((WRITES.format(label),),
                                                    ((_stopping(report.name),),)),
@@ -144,8 +144,9 @@ class Memory(Feature):
                 return
             self._present.ask(job)
             self._asking.leave(job, REPORTS)
-            came = self._asking.ask(job, REPORTS, reports.asks(report.what, by, report.at),
-                                    seconds=REPORT_SECONDS, reads=report.least == "subscriber")
+            asked = reports.asks(report.what, by, report.at, store.calendar.was_read(job))
+            came = self._asking.ask(job, REPORTS, asked, seconds=REPORT_SECONDS,
+                                    reads=report.least == "subscriber")
             when = reports.of_when(report.what, by, report.at)
             report.came = Screen(
                 (Bold(label), f"\n{when} {reports.UNCHECKED}\n\n",

@@ -4,7 +4,6 @@ gets one while the agent writes it. What it answers is a model's, and was tried 
 import re
 import unittest
 from datetime import datetime, timezone
-from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import readers
@@ -14,7 +13,7 @@ from tests.bot_case import ADMIN, NOW, OWNER, READER
 from tests.test_bot_records import Case
 
 UTC = clock.by_zone("acme", "UTC")
-CALENDAR = ({"name": reports.CALENDAR}, None)
+TOOLS = {schema["name"] for schema, _ in hermes_plugin.TOOLS}
 
 
 def at(text):
@@ -63,23 +62,21 @@ class Texts(unittest.TestCase):
 
     def all(self):
         for what in reports.LABELS:
-            for more in ((), (CALENDAR,)):
-                with mock.patch.object(hermes_plugin, "TOOLS", (*hermes_plugin.TOOLS, *more)), \
-                        self.subTest(what=what, more=len(more)):
-                    yield what, reports.asks(what, UTC, NOW), \
-                        {schema["name"] for schema, _ in hermes_plugin.TOOLS}
+            for has_calendar in (False, True):
+                with self.subTest(what=what, has_calendar=has_calendar):
+                    yield what, reports.asks(what, UTC, NOW, has_calendar), has_calendar
 
     def test_they_name_tools_that_there_are_and_none_that_refuses_a_reader(self):
-        for _, asked, tools in self.all():
+        for what, asked, has_calendar in self.all():
             named = {*re.findall(r"`(jobos_\w+)`", asked)}
             self.assertGreaterEqual(len(named), 1)
-            self.assertLessEqual(named, tools)
+            self.assertLessEqual(named, TOOLS)
             self.assertFalse(named & {*readers.WITHHELD})
+            self.assertEqual(reports.CALENDAR in named, has_calendar and what == reports.NEXT)
 
     def test_each_part_has_its_name_on_a_line_of_its_own(self):
-        for what, asked, tools in self.all():
-            heads = [head for head in reports.HEADS[what]
-                     if head != "Calendar" or reports.CALENDAR in tools]
+        for what, asked, has_calendar in self.all():
+            heads = [head for head in reports.HEADS[what] if head != "Calendar" or has_calendar]
             lines = asked.split("\n")
             self.assertEqual([line for line in lines if line in reports.HEADS[what]], heads)
             self.assertIn(f"write {('two', 'three')[len(heads) == 3]} parts", asked)
@@ -132,6 +129,16 @@ class Reports(Case):
         self.assertTrue(self.report(label="Next 24h").text.startswith(
             "Next 24h\nUntil 14:53 tomorrow. The agent wrote this, and nobody has checked it.\n\n"))
         self.assertEqual(self.agent.asked[0][1], reports.asks("next", UTC, NOW))
+
+    def test_the_calendar_once_a_week_of_it_was_read(self):
+        client, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        for has_calendar, given in ((False, {"unreadable": "It shows a month."}), (True, {
+                "days": [f"2026-03-{day}" for day in range(16, 23)], "from": "08:00",
+                "to": "18:00", "meetings": []})):
+            self.store.calendar.keep("acme", client.id, NOW, given)
+            self.report(label="Next 24h")
+            self.assertEqual(self.agent.asked[-1][1],
+                             reports.asks("next", UTC, NOW, has_calendar))
 
     def test_only_the_owner_and_the_admins_have_it_written_with_the_tasks(self):
         for who in (OWNER, ADMIN, READER):

@@ -131,7 +131,7 @@ class ALook(Case):
 
     def test_it_writes_nothing_into_the_memory(self):
         keeping = {name: args for name, args in EVERY_TOOL if name in tasks.KEEPING}
-        self.assertEqual(len(keeping), 3)
+        self.assertEqual(len(keeping), 4)
         for name, args in keeping.items():
             for args in (args, {}):
                 with self.subTest(tool=name, args=args):

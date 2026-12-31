@@ -156,8 +156,18 @@ def _tasks(store, job: str, query: dict, body: dict) -> tuple | None:
     return ("tasks", None, None, None) if body.get("tasks", True) else None
 
 
+def _calendar(store, job: str, query: dict, body: dict) -> tuple | None:
+    """The meetings stood on the screen at the moment of the picture from which they were read. Of
+    several pictures it is the latest."""
+    shown = [day["picture"] for day in body["week"]["days"]
+             if day["meetings"] or day["all_day"] or day["left_out"]]
+    shown += [one["picture"] for one in body["coming"]]
+    return ("calendar", max(shown), max(shown), None) if shown else None
+
+
 GIVES = {
     "activity": _activity,
+    "calendar": _calendar,
     "frame": _frame,
     "looks": _tasks,
     "meetings": _meetings,

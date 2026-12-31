@@ -20,7 +20,8 @@ from jobos.hermes_plugin.tools import Failed
 from tests.test_hermes_plugin import EVERY_TOOL, Context
 
 READS = {"jobos_computers", "jobos_timeline", "jobos_activity", "jobos_search", "jobos_screen",
-         "jobos_meetings", "jobos_said", "jobos_transcript", "jobos_recall", "jobos_work"}
+         "jobos_meetings", "jobos_said", "jobos_transcript", "jobos_recall", "jobos_work",
+         "jobos_calendar"}
 """The tools that give what was recorded, or what was made of it, and store nothing."""
 
 
@@ -112,7 +113,7 @@ class Refuses(Case):
         self.assertEqual({*reached}, READS)
         self.assertEqual(refused, dict.fromkeys(
             ("jobos_remember", "jobos_add_statements", "jobos_name_work", "jobos_tasks",
-             "jobos_settle"), readers.REFUSED))
+             "jobos_settle", "jobos_keep_week"), readers.REFUSED))
 
     def test_every_tool_of_the_plugin_is_one_of_the_two(self):
         """A new one has to be put on one side."""
@@ -129,7 +130,7 @@ class Refuses(Case):
 
     def test_the_directory_can_be_written_in_another_way(self):
         where = f"{self.state / 'ask-bot'}{os.sep}..{os.sep}ask-read"
-        self.assertEqual(len(self.called(where)[1]), 5)
+        self.assertEqual(len(self.called(where)[1]), 6)
 
     def test_where_hermes_fails_to_say_which_chat_it_is(self):
         """It can be one of them. The run of a scheduled job is none, whatever fails."""

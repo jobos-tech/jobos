@@ -178,6 +178,17 @@ class ReadEmptyFailedAndNeverRead(Case):
             self.assertEqual((self.week()["state"], self.week()["failed"]), ("read", None))
 
 
+class WhetherOneWasRead(Case):
+    def test_only_a_week_of_this_job_that_was_read_counts(self):
+        self.store.add_job("globex")
+        self.assertFalse(self.calendar.was_read("acme"))
+        self.keeps({"unreadable": "It shows a month."})
+        self.assertFalse(self.calendar.was_read("acme"))
+        self.keeps(said())
+        self.assertEqual([self.calendar.was_read(job) for job in ("acme", "globex")],
+                         [True, False])
+
+
 class ANewReading(Case):
     def test_it_takes_the_place_of_the_whole_week(self):
         """A meeting that was moved is not there twice, and one that was called off is gone."""

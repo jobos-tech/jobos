@@ -44,7 +44,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has fifteen tools:
+its own. A session started afterward has seventeen tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -63,6 +63,8 @@ its own. A session started afterward has fifteen tools:
 | `jobos_name_work` | gives the time of a day that has no name yet to pieces of work, and in a chat changes what an agent has named, as you ask for it |
 | `jobos_tasks` | what others ask of you in your work chats and what you promised in meetings: the open ones, those that are yours to do first, or one of them with the talk around it, the reply that is there, and what is known of the matter |
 | `jobos_settle` | stores what comes of such a message: a reply for you to send, what has to be known for one, that none is needed, or what is to be done; it sends nothing |
+| `jobos_calendar` | which meetings are to come, and what stands in a week of your calendar, as an agent last read it off the screen |
+| `jobos_keep_week` | keeps the week that the agent has read off a picture of your calendar; it changes nothing in the calendar itself |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
@@ -133,13 +135,14 @@ writes a short name such as `007` or `off` into the agent's settings in double q
 plugin reads it without them. Where the setting holds a number or a switch all the same, a tool
 says so and names that command, which writes the name so that it stays text.
 
-Eleven of the tools read what the server has and change nothing there. `jobos_remember` writes notes
+Twelve of the tools read what the server has and change nothing there. `jobos_remember` writes notes
 of the job and nothing else, `jobos_add_statements` adds statements
 ([What was decided and promised](memory.md)) and changes none that is there, and `jobos_name_work`
 says what the time of a day went to ([What the time went to](work.md)) and changes nothing that you
 have named without an agent. `jobos_settle` stores what comes of a message that asks something of
 you, also the day by which something is to be done, and takes that day away again when you tell the
-agent to forget it. All of the tools ask the server on this computer and no other: the
+agent to forget it. `jobos_keep_week` puts the week that the agent has read in the place of the one
+that JobOS had read before. All of the tools ask the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([What is recorded, and where it
 goes](privacy.md#what-is-recorded-and-where-it-goes)). It reads where the server listens from the file that a
@@ -1094,7 +1097,7 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same fifteen tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same seventeen tools, if it takes tools by the Model Context
 Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
 Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
 account that runs it:

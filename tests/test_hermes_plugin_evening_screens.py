@@ -343,13 +343,15 @@ class Written:
 
 
 NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "said", "notes",
-             "statements"}
+             "statements", "calendar"}
 """What the server is asked for that gives nothing of a screen: names, times, what was said, what
 was written down, and the time that it is by the clock of the job. `said` finds words in the
 transcripts of the meetings and nowhere else, which `test_hermes_plugin_words_said` holds with the
 same words on a screen. A statement rests on words of a meeting or of a document, or on what the
-person said. The tasks are not among these: the reply to a message can rest on a passage of a
-screen, and the refusal of a quote says what stood there."""
+person said. The calendar gives the titles and times of meetings and nothing else of a screen: an
+agent read them off a picture before, because the person had it do so. The tasks are not among
+these: the reply to a message can rest on a passage of a screen, and the refusal of a quote says
+what stood there."""
 
 
 class TheList(unittest.TestCase):
@@ -395,7 +397,8 @@ class TheList(unittest.TestCase):
                 "jobos_work": {"work", "clients", "settings", "text"},
                 "jobos_name_work": {"work", "clients", "settings", "text"},
                 "jobos_tasks": {"tasks", "meetings", "looks"},
-                "jobos_settle": {"tasks"}}.items():
+                "jobos_settle": {"tasks"}, "jobos_calendar": {"calendar"},
+                "jobos_keep_week": {"calendar", "clients"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

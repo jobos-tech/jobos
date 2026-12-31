@@ -87,6 +87,24 @@ def of_day(case, day):
     return {"start": [str(begins)], "end": [str(ends)]}
 
 
+def read_week(case, day):
+    """A week of a calendar with one meeting on this day, as the server gives it and as the tools
+    tell it."""
+    meeting = {"title": "A meeting", "start": AT, "end": AT + HOUR}
+    [begins], [ends] = of_day(case, day).values()
+    gives = {"days": [{"day": day, "seen": [[int(begins), int(ends)]], "picture": AT, "all_day": [],
+                       "meetings": [meeting | {"picture": AT}], "left_out": []}],
+             "week": day, "state": "read", "picture": AT, "read_at": AT, "client": "c_1",
+             "zone": None, "moved": False, "left_out": [],
+             "failed": {"picture": AT + HOUR, "tried_at": AT + HOUR, "reason": "It is a month."}}
+    told = {"title": "A meeting", "begin": shown(case, AT), "end": shown(case, AT + HOUR)}
+    return gives, meeting, told, {
+        "from": day, "to": day, "state": "read", "as_of": shown(case, AT), "days": [{
+            "day": day, "weekday": f"{date.fromisoformat(day):%A}", "seen": "the whole day",
+            "meetings": [told]}],
+        "failed": {"at": shown(case, AT + HOUR), "why": "It is a month."}}
+
+
 def each_tool(case, now):
     """For each tool its arguments, what the server answers, what it is asked with a time in it, and
     what the tool answers beside `clock`, all by the clock of a case at the moment `now`."""
@@ -98,6 +116,7 @@ def each_tool(case, now):
     meeting = MEETING | {"start": AT, "end": AT + 1800}
     fact, day = NOTE | {"changed": AT + 0.5}, NOTE | {"kind": "day", "day": today, "changed": NOW}
     days = {"today": today, "job": "acme", "from_day": today, "to_day": today}
+    week, meeting_read, meeting_told, week_told = read_week(case, today)
     between = {"from": at(AT), "to": at(AT + HOUR)}
     asked = {"start": [str(AT)], "end": [str(AT + HOUR)]}
     listed = (f"{date.fromisoformat(today):%A %Y-%m-%d}, acme: 1 h without a name.\n\n"
@@ -199,7 +218,18 @@ def each_tool(case, now):
             {"written": {"tasks": [12], "outcome": "to_do", "to_do": "count again",
                          "writer": "unattended", "rests_on": [
                              {"from": "screen", "at": f"{AT}.204", "quote": "Shelf 4 of 12"}]}},
-            {"today": today, "job": "acme", "stored": [12], "left": []})}
+            {"today": today, "job": "acme", "stored": [12], "left": []}),
+        "jobos_calendar": (
+            {"week": today}, {JOB + "/calendar": (200, {
+                "now": NOW, "week": week, "coming": [meeting_read | {"picture": AT}]})},
+            {"calendar": {"week": [today]}},
+            {"today": today, "job": "acme", "now": at(NOW), "week": week_told,
+             "coming": [meeting_told | {"as_of": at(AT)}]}),
+        "jobos_keep_week": (
+            {"moment": at(AT) + ".204", "days": [today], "from": "08:00", "to": "20:00"},
+            {("POST", JOB + "/calendar"): (200, {"week": week})},
+            {"written": {"moment": AT + 0.204, "days": [today], "from": "08:00", "to": "20:00"}},
+            {"today": today, "job": "acme", "week": week_told})}
 
 
 class Clocks(Noting, Beside):
@@ -356,10 +386,12 @@ class TheHourThatComesTwice(Clocks):
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
                 if name in ("jobos_add_statements", "jobos_settle", "jobos_work",
-                            "jobos_name_work", "jobos_tasks"):
+                            "jobos_name_work", "jobos_tasks", "jobos_calendar",
+                            "jobos_keep_week"):
                     # The first two answer with a day and with no time. The next two write their
-                    # times into a text, which `tests/test_work_plugin.py` holds, and the last one
-                    # with the day of the week.
+                    # times into a text, which `tests/test_work_plugin.py` holds, and the fifth
+                    # with the day of the week. The last two have them within a week, which the
+                    # test after the next has.
                     continue
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))
@@ -384,6 +416,23 @@ class TheHourThatComesTwice(Clocks):
         self.assertEqual([one["sent"], one["wrote"]["sent"]],
                          [JOBS.written(moment, WEEKDAY + " ") for moment in TWICE])
 
+    def test_a_meeting_in_it_has_its_offset(self):
+        first, second = TWICE
+        week, meeting, *_ = read_week(JOBS, JOBS.day)
+        meeting |= {"start": first, "end": second, "picture": first}
+        week["days"][0]["meetings"], week["picture"] = [meeting], second
+        self.anew({("GET", JOB + "/calendar"): (200, {"now": first, "coming": [meeting],
+                                                      "week": week}),
+                   ("POST", JOB + "/calendar"): (200, {"week": week})})
+        begin, end = (JOBS.written(moment, ISO) for moment in TWICE)
+        told = {"title": "A meeting", "begin": begin, "end": end}
+        given = self.by_the_plugin("jobos_calendar", {})
+        self.assertEqual((given["now"], given["coming"]), (begin, [told | {"as_of": begin}]))
+        for given in (given, self.by_the_plugin("jobos_keep_week", {"moment": end})):
+            self.assertEqual((given["week"]["as_of"], given["week"]["days"][0]["meetings"]),
+                             (end, [told]))
+        self.assertEqual(self.written, [{"moment": second}])
+
     def test_an_argument_in_it_is_refused_without_its_offset_and_with_both_ways_to_write_it(self):
         time, day = shown(JOBS, TWICE[0], "%H:%M"), JOBS.day
         ways = [JOBS.written(moment, "%Y-%m-%dT%H:%M") for moment in TWICE]
@@ -391,17 +440,20 @@ class TheHourThatComesTwice(Clocks):
                 ("jobos_screen", "at", {}), ("jobos_search", "from", {"words": "qf"}),
                 ("jobos_search", "to", {"words": "qf"}), ("jobos_said", "from", {"words": "qf"}),
                 ("jobos_said", "to", {"words": "qf"}), ("jobos_activity", "from", {}),
+                ("jobos_keep_week", "moment", {}),
                 ("jobos_activity", "to", {"from": shown(JOBS, TWICE[0] - DAY / 2)})):
             for text in (f"{day}T{time}", f" {day} {time}:00 "):
                 with self.subTest(tool=name, argument=argument, text=text):
                     self.anew({})
-                    self.assertEqual(self.by_the_plugin(name, {argument: text} | more), {
+                    given = self.by_the_plugin(name, {argument: text} | more)
+                    given.pop("today", None)        # the tools of a day have it as well
+                    self.assertEqual(given, {
                         "error": f"`{argument}` is {text!r}, and {time} comes twice on {day} by "
                                  f"acme's clock: write {ways[0]} for the first or {ways[1]} for "
                                  "the second.",
                         "clock": BY_THE_JOBS})
-                    self.assertEqual([self.asked(what) for what in ("frame", "search", "said",
-                                                                    "activity")], [[], [], [], []])
+                    self.assertEqual([self.asked(what) for what in (
+                        "frame", "search", "said", "activity", "calendar")], [[], [], [], [], []])
 
     def test_each_of_the_two_ways_leads_to_its_moment(self):
         self.anew({JOB + "/frame": (200, b"a picture")})

@@ -19,7 +19,7 @@ import json
 import logging
 
 from . import (evening, following, memory, readers, replies, schemas, section, statements, tasks,
-               tools, usage, words, work)
+               tools, usage, weeks, words, work)
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +35,8 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
          (schemas.ADD_STATEMENTS, statements.add),
          (schemas.WORK, work.tell), (schemas.NAME_WORK, work.name),
-         (schemas.TASKS, tasks.tell), (schemas.SETTLE, tasks.settle))
+         (schemas.TASKS, tasks.tell), (schemas.SETTLE, tasks.settle),
+         (schemas.CALENDAR, weeks.tell), (schemas.KEEP_WEEK, weeks.keep))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled`, `writer`, `follows`, `look`, `chat` and `agent` beside them,
 and the arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS

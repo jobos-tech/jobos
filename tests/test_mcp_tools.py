@@ -157,7 +157,10 @@ class Calls(Served):
                  "jobos_transcript": ({"meeting": meeting}, "text"),
                  "jobos_recall": ({"words": "recorded"}, "notes"),
                  "jobos_remember": (record, "replaced"),
-                 "jobos_tasks": ({"list": "answered"}, "note")}
+                 "jobos_tasks": ({"list": "answered"}, "note"),
+                 "jobos_keep_week": ({"moment": plugin.local(self.t0 + 60),
+                                      "unreadable": "It shows a month."}, "week"),
+                 "jobos_calendar": ({}, "week")}
         # An agent over MCP can name the time of a day, and a tool of Hermes that does not say who
         # calls it cannot. So these two differ, as `tests/test_work_plugin.py` and
         # `tests/test_work_plugin_names.py` have it. The same is so of a reply, which

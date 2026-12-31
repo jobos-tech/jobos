@@ -311,6 +311,10 @@ class Weeks:
         """What is known of one day (`_of_day`)."""
         return _of_day(clock.of(self._store, job), self._readings(job, day, day), day)
 
+    def was_read(self, job: str) -> bool:
+        """Whether any week of the job was read, as far as the records still have it."""
+        return self._store._one("SELECT 1 FROM calendar_weeks WHERE job = ?", (job,)) is not None
+
     def current(self, job: str, now: float) -> date:
         """The Monday of the week that is shown where nobody names one: that of today, and on a
         weekend the coming one once it was read."""

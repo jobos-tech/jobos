@@ -40,9 +40,9 @@ def shifted(week: dict, days: int) -> dict:
     def later(day: str) -> str:
         return str(date.fromisoformat(day) + timedelta(days=days))
 
-    def moved(one: dict) -> dict:
-        return {key: later(value) if key in ("day", "end_day") else value
-                for key, value in one.items()}
+    def moved(one: dict | str) -> dict | str:
+        return one if isinstance(one, str) else {
+            key: later(value) if key in ("day", "end_day") else value for key, value in one.items()}
 
     return {**week, "days": [later(day) for day in week["days"]],
             **{key: [moved(one) for one in week[key]] for key in ("meetings", "left_out")}}

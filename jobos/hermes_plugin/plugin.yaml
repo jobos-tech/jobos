@@ -22,6 +22,8 @@ provides_tools:
   - jobos_name_work
   - jobos_tasks
   - jobos_settle
+  - jobos_calendar
+  - jobos_keep_week
 config_schema:
   job:
     type: str
