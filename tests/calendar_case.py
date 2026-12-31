@@ -2,6 +2,7 @@
 the week over the turn of a year as an agent says it from a picture of the screen."""
 
 import copy
+import re
 from datetime import date, datetime, timedelta
 
 from jobos.server.refused import Refused
@@ -18,8 +19,21 @@ PARTY = {"title": "New Year at the lake", "day": "2026-12-31", "begin": "19:00",
 CLOSED = {"title": "Office closed", "day": "2027-01-01", "all_day": True}
 BLURRED = {"what": "a block whose title is too small to read", "day": "2027-01-02"}
 
-WEEK = {"days": DAYS, "from": "07:00", "to": "20:00",
-        "meetings": [STAND_UP, COUNT, REVIEW, PARTY, CLOSED], "left_out": [BLURRED]}
+LINES = [{"hour": "07:00", "y": 100.0}, {"hour": "20:00", "y": 880.0}]
+"""Where two hours of the grid lie on every picture here: a minute takes one of a thousand."""
+
+
+def placed(meeting: dict) -> dict:
+    """A meeting with the place of its block on such a picture, where it has none and begins at a
+    time."""
+    begin = re.fullmatch("([0-9]+):([0-9]+)", str(meeting.get("begin")))
+    if begin is None:
+        return meeting
+    return {"top": 100.0 + int(begin[1]) * 60 + int(begin[2]) - 7 * 60, **meeting}
+
+
+WEEK = {"days": DAYS, "from": "07:00", "to": "20:00", "lines": LINES,
+        "meetings": [*map(placed, (STAND_UP, COUNT, REVIEW, PARTY, CLOSED))], "left_out": [BLURRED]}
 """A picture of a whole week, with a meeting of every kind: one with an end, one without, one over
 midnight and one for a whole day."""
 
@@ -32,7 +46,8 @@ def at(text: str) -> int:
 def said(*meetings: dict, **more) -> dict:
     """What an agent says of a picture that shows these meetings, by default in the days and the
     hours of `WEEK`."""
-    return copy.deepcopy({**WEEK, "meetings": list(meetings), "left_out": [], **more})
+    return copy.deepcopy({**WEEK, "meetings": [placed(one) if isinstance(one, dict) else one
+                                               for one in meetings], "left_out": [], **more})
 
 
 def shifted(week: dict, days: int) -> dict:

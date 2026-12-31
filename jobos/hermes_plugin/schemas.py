@@ -844,11 +844,18 @@ KEEP_WEEK = {
         "at which line of the grid the label of an hour belongs to: in most calendars the label "
         "stands at its line or a little below it. A meeting begins where the upper edge of its "
         "block is, and ends where the lower edge is. Where its times stand in writing, take those. "
-        "Calendars draw a short meeting higher than it lasts, so leave its `end` out where only "
-        "the height of the block would tell it. Give an entry in the row above the grid as "
-        "`all_day`. Look for blocks side by side in one column: each is a meeting. Leave out a "
-        "block whose beginning is cut off at the upper edge, one that is struck through, and what "
-        "a list beside the calendar repeats.\n"
+        "Where they do not, measure how far below the line of an hour the edge is, as a part of "
+        "the way to the next one: a quarter of the way is 15 minutes. Round nothing to the full or "
+        "the half hour. A block is drawn on its line or up to four minutes below it, and meetings "
+        "begin at a multiple of five minutes: a place at 15:33 is 15:30, one at 11:53 is 11:50, "
+        "and one at 08:59 is 09:00. JobOS holds each `begin` against the place of its block, so "
+        "give `lines` and each `top` as you see them. Calendars draw a short meeting higher than "
+        "it lasts, so leave its `end` out where only the height of the block would tell it. Give "
+        "an entry in the row above the grid as `all_day`. Look for blocks side by side in one "
+        "column: each is a meeting. A block at the upper edge of the grid can have begun before "
+        "the hours that the picture shows: leave it out where its title or its beginning is cut "
+        "off there. Leave out one that is struck through as well. A list beside the calendar shows "
+        "the same meetings once more, so take none from it.\n"
         "Where the picture shows no calendar, fewer than four days of a week, a month without "
         "times, or nothing that can be read, give `moment` and `unreadable` alone. The answer has "
         "the week as it is kept. Hold it against the picture. Call again only where something in "
@@ -883,6 +890,25 @@ KEEP_WEEK = {
                 "description": ("Where the grid ends at the lower edge of the picture, in the same "
                                 "form. 24:00 for a list without a grid."),
             },
+            "lines": {
+                "type": "array",
+                "description": (
+                    "Two lines of the grid that lie far apart, such as those of the first and the "
+                    "last full hour. The line counts, and not the label beside it. Leave it out "
+                    "only for a list without a grid."),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "hour": {"type": "string", "description": "Its hour, as HH:MM."},
+                        "y": {
+                            "type": "number",
+                            "description": ("Where it lies, from 0 at the upper edge of the whole "
+                                            "picture to 1000 at the lower one."),
+                        },
+                    },
+                    "required": ["hour", "y"],
+                },
+            },
             "meetings": {
                 "type": "array",
                 "description": "Every meeting that can be read. Empty where the week has none.",
@@ -902,6 +928,12 @@ KEEP_WEEK = {
                         "begin": {
                             "type": "string",
                             "description": "When it begins, as HH:MM with 24 hours.",
+                        },
+                        "top": {
+                            "type": "number",
+                            "description": (
+                                "Where the upper edge of its block lies, as `y` in `lines`. Give "
+                                "what you see, and do not work it out from `begin`."),
                         },
                         "end": {
                             "type": "string",

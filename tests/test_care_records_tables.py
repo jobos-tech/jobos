@@ -104,7 +104,7 @@ class Tables(Case):
         self.store.front.take(self.client.id, [Stretch(
             T0, T0 + P, [(T0, "app", "App", "Title")], [(T0 + 60, T0 + P)])])
         days = [f"2026-03-{day:02}" for day in range(9, 16)]
-        for given in ({"days": days, "from": "08:00", "to": "18:00", "meetings": [
+        for given in ({"days": days, "from": "00:00", "to": "24:00", "meetings": [
                            {"title": "The plan", "day": days[0], "begin": "09:00"}]},
                       {"days": [f"2026-03-{day}" for day in range(16, 23)],
                        "unreadable": "It is too small."}):

@@ -5,6 +5,7 @@ read, that could not be read, and that nobody read."""
 import contextlib
 import copy
 import dataclasses
+import math
 import time
 import unittest
 from datetime import date, timedelta
@@ -334,6 +335,19 @@ class WhatIsRefused(Case):
             self.refused("meeting 2 is none", said(COUNT, one))
         self.refused("meetings is a list", {**said(), "meetings": None})
 
+    def test_the_second_line_of_a_block_is_no_title(self):
+        """That is all that a picture has of a block which is cut off at the upper edge."""
+        for title in ("8am, https://meet.example/x", "8am, h...", "8 - 9a...", "8 \u2013 9am",
+                      "10:30am, Room 4", "11am \u2013 12pm", "14:00\u2026", "9:00 - 9:30",
+                      "8 A.M."):
+            with self.subTest(title=title):
+                self.refused(f"\"{title}\" is a time and no title",
+                             said(COUNT, {**STAND_UP, "title": title}))
+        titles = ["7-8 Huskies / Spartans", "1:1", "1:1 with Ada", "2027", "5 a day", "9-10 Year",
+                  "10:30 Coffee", "3 am shift", "24", "8D review", "12 apostles, Friday"]
+        self.keeps(said(*({**STAND_UP, "title": title} for title in titles)))
+        self.assertEqual(sorted(self.titles()["2026-12-28"]), sorted(titles))
+
     def test_no_meeting_is_there_twice(self):
         """A list beside the grid repeats what stands in it, and the end is what is read worst."""
         for again in (STAND_UP, {**STAND_UP, "end": None}, {**STAND_UP, "title": "STAND-UP "}):
@@ -381,6 +395,101 @@ class WhatIsRefused(Case):
         self.refused("at most", said(*many))
         self.keeps(said(*many[1:]))
         self.refused("at most", said(left_out=["x"] * (calendar_weeks.MOST + 1)))
+
+
+class WhereItLies(Case):
+    """The place of a block on the picture is held against its time."""
+
+    LINES = [{"hour": "08:00", "y": 354.0}, {"hour": "18:00", "y": 909.0}]     # 55.5 for an hour
+
+    def of(self, *blocks: tuple[str, float | None], **more) -> dict:
+        """A reading of meetings on Saturday, each given with its begin and its place."""
+        return said(*({"title": f"Match {number}", "day": "2027-01-02", "begin": begin, "top": top}
+                      for number, (begin, top) in enumerate(blocks, 1)), **{"lines": self.LINES,
+                                                                            **more})
+
+    def test_a_time_that_was_counted_on_from_the_block_above(self):
+        """Each lasts fifty minutes, and a model took them for an hour each."""
+        self.keeps(self.of(("11:00", 520.5), ("11:50", 566.8), ("12:40", 613.0), ("13:30", 659.3)))
+        self.assertEqual(len(self.titles()["2027-01-02"]), 4)
+        self.refused(
+            "\"Match 3\" on 2027-01-02 is said to begin at 13:00, and its block lies at 12:40; "
+            "\"Match 4\" on 2027-01-02 is said to begin at 14:00, and its block lies at 13:30. "
+            "Look at each block",
+            self.of(("11:00", 520.5), ("11:55", 566.8), ("13:00", 613.0), ("14:00", 659.3)))
+        self.assertEqual(self.week()["picture"], self.now - 60)
+        self.assertEqual([one["start"] for one in self.week()["days"][5]["meetings"]], [
+            at(f"2027-01-02T{begin}") for begin in ("11:00", "11:50", "12:40", "13:30")])
+
+    def test_a_refusal_names_the_five_minutes_that_fit(self):
+        """A model rounds what it is told: from 11:53 it made 11:55, and the meeting was at
+        11:50."""
+        a_minute = 55.5 / 60
+        for minutes, fits in ((232.6, "11:50"), (233.6, "11:50"), (233.8, "11:55"),
+                              (238.8, "12:00"), (240.0, "12:00"), (243.6, "12:00")):
+            with self.subTest(minutes=minutes):
+                self.refused(f"is said to begin at 10:00, and its block lies at {fits}. Look",
+                             self.of(("10:00", 354 + minutes * a_minute)))
+
+    def test_how_far_the_two_may_lie_apart(self):
+        a_minute = 55.5 / 60
+        for minutes in (-3.9, 0, 3, 7.9):
+            self.keeps(self.of(("08:00", 354 + minutes * a_minute)))
+        for minutes in (-60, -4.1, 8.1, 15):
+            self.refused("\"Match 1\" on 2027-01-02 is said to begin at 08:00, and its block lies "
+                         "at ", self.of(("08:00", 354 + minutes * a_minute)))
+
+    def test_the_unit_and_the_order_of_the_lines_are_free(self):
+        for factor in (0.001, 1, 7.5):
+            lines = [{**one, "y": one["y"] * factor} for one in reversed(self.LINES)]
+            self.keeps(self.of(("12:00", 576 * factor), lines=lines))
+            self.refused("said to begin at 12:15, and its block lies at 12:00",
+                         self.of(("12:15", 576 * factor), lines=lines))
+
+    def test_no_more_are_named_than_can_be_looked_at(self):
+        there = [("09:00", 354.0)] * 5
+        for more, says in ((0, " lies at 08:00. Look"), (2, " lies at 08:00; and 2 more. Look")):
+            refusal = str(self.refused(says, self.of(*there, *there[:more])))
+            self.assertEqual(refusal.count("is said to begin"), 5)
+
+    def test_a_place_outside_of_the_day(self):
+        self.refused("its block lies at 00:00", self.of(("08:00", -900.0)))
+        self.refused("its block lies at 24:00", self.of(("08:00", 1900.0)))
+
+    def test_what_the_lines_have_to_be(self):
+        ten = {"hour": "10:00", "y": 465}
+        for lines in ([ten], [ten, ten], [ten, {"hour": "11:00", "y": 465}],
+                      [ten, {"hour": "11:00", "y": 400}], [ten, {"hour": "11:00"}],
+                      [ten, {"hour": "11:00", "y": "520"}], [ten, {"hour": "11:00", "y": True}],
+                      [ten, {"hour": "11:00", "y": math.nan}], [ten, "11:00"],
+                      [*self.LINES, ten]):
+            with self.subTest(lines=lines):
+                self.refused("lines has two lines of the grid",
+                             self.of(("10:00", 465), lines=lines))
+        for none in (None, "08:00", {"hour": "10:00", "y": 465}):
+            self.refused("lines has two lines of the grid", self.of(("10:00", 465), lines=none))
+        self.refused("hour in lines is a time", self.of(("10:00", 465), lines=[ten, {"y": 500}]))
+        self.keeps(self.of(("10:00", 465), lines=[ten, {"hour": "24:00", "y": 1242}]))
+
+    def test_every_meeting_with_a_time_has_its_place(self):
+        for top in (None, "465", True, math.inf, math.nan, 10 ** 400, -(10 ** 7)):
+            self.refused("\"Match 2\": top is a number", self.of(("10:00", 465), ("10:00", top)))
+
+    def test_two_lines_that_lie_almost_at_the_same_place(self):
+        """The place that follows from them is farther away than a number can say."""
+        lines = [{"hour": "08:00", "y": 0.0}, {"hour": "18:00", "y": 5e-324}]
+        self.refused("its block lies at 24:00", self.of(("08:00", 10 ** 6), lines=lines))
+        self.refused("its block lies at 00:00", self.of(("08:00", -(10 ** 6)), lines=lines))
+
+    def test_where_there_is_no_grid_there_is_no_place(self):
+        """An entry for a whole day has none, and neither has a list."""
+        self.keeps(said(CLOSED, lines=None))
+        self.keeps(said(lines=None))
+        whole = {"from": "00:00", "to": "24:00"}
+        self.keeps(self.of(("10:00", None), lines=None, **whole))
+        self.refused("lies at 08:00", self.of(("10:00", 354.0), **whole))
+        self.refused("lines has two lines of the grid",
+                     self.of(("10:00", None), lines=None, **{**whole, "to": "23:59"}))
 
 
 class TheTimesOfAMeeting(Case):

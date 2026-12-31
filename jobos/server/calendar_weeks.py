@@ -15,6 +15,9 @@ Sunday can be in two readings, and then the later picture counts.
 read and has nothing in it, one that could not be read, with the reason, and one that nobody has
 read. The last try that failed is kept beside what was read before, which it leaves as it is.
 
+**A time is held against the place of its block** (`_placed`). Many calendars write no time into a
+meeting, and then its height on the grid alone tells it.
+
 **What the picture did not show is said, and not guessed.** A week view shows some hours of a day,
 and nothing on it hints at a meeting at another hour, so each day says which hours of it were seen.
 An end that cannot be seen is not known. A meeting whose time the clock shows twice on its day, or
@@ -66,6 +69,21 @@ COMING_DAYS = 7
 OPEN_SECONDS = HOUR
 """For how long a meeting whose end is not known counts as one that goes on."""
 
+ABOVE, BELOW = 4, 8
+"""How many minutes above its time on the grid a meeting can lie on a picture, and how many below
+it. A calendar draws a block on its line or some minutes below it, and a model sees where that is to
+within about two. So a time that is ten minutes off does not pass."""
+
+LIFTED = 1.3
+"""How many minutes above a mark of five minutes a block can be seen and still begins at that mark.
+It is drawn at the mark or below it, so most of the room is on the other side."""
+
+FARTHEST = 1_000_000
+"""The largest number that is a place on a picture, in whichever unit."""
+
+NAMED = 5
+"""How many of the meetings a refusal names whose place is another one."""
+
 LONGEST = 300
 """How many characters are kept of a title and of a sentence."""
 
@@ -105,6 +123,13 @@ CREATE TABLE IF NOT EXISTS calendar_failures (
 """
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+_CLOCK = r"[0-9]{1,2}(?:[:.][0-5][0-9])? ?"
+_ONLY_A_TIME = re.compile(
+    rf"(?:{_CLOCK}(?:[ap]\.?m?\.?)? ?[-\u2013] ?{_CLOCK}(?:[ap]\.?m?\.?)?|{_CLOCK}[ap]\.?m?\.?"
+    r"|[0-9]{1,2}[:.][0-5][0-9]) ?(?:,|\.\.\.|\u2026|$)", re.IGNORECASE)
+"""The second line of a block, such as "8am, https://...", which is all that is left of one whose
+first line is cut off. A model can take it for the title."""
 
 _EPOCH = date(1970, 1, 1)
 
@@ -177,6 +202,10 @@ class Weeks:
         - `meetings`: each with a `title`, a `day` and a `begin`, and with an `end` where the
           picture shows it. `end_day` is the day of the end where that is another one. An entry for
           whole days has `all_day` in the place of the times, and `end_day` for the last of several;
+        - `lines`: two lines of the grid, each with its `hour` and its `y`, and with them the `top`
+          of each meeting that has a time: where its block begins, in the unit of `y`. They are
+          held against the times and not kept (`_placed`). A list from 00:00 to 24:00 has no grid,
+          and needs neither;
         - `left_out`: what the picture shows and nobody could read, each a sentence, or `what` with
           the `day` on which it stands. It can be missing;
         - `zone`: the clock of these times, only where the picture names one.
@@ -196,8 +225,11 @@ class Weeks:
         zone, screen = _zone(said.get("zone"), by, picture, days)
         clean = _Texts(self._store.variables.secret(client))
         meetings, all_day, left_out = [], [], clean.left_out(said.get("left_out"), days)
-        for number, one in enumerate(_listed(said.get("meetings"), "meetings"), 1):
-            entry = _Entry(number, one, clean, days, (begins, ends))
+        entries = [_Entry(number, one, clean, days, (begins, ends))
+                   for number, one in enumerate(_listed(said.get("meetings"), "meetings"), 1)]
+        if said.get("lines") is not None or (begins, ends) != (0, DAY // 60):
+            _placed(said.get("lines"), [one for one in entries if not one.all_day])
+        for entry in entries:
             if entry.all_day:
                 all_day.append(entry.whole())
             elif (start := screen.moments(_wall(entry.day, entry.begin))) and len(start) == 1:
@@ -438,6 +470,12 @@ def _days(given: Any, taken: date) -> list[date]:
     return days
 
 
+def _place(given: Any) -> float | None:
+    """A place on the picture, None for what is none."""
+    is_number = isinstance(given, int | float) and not isinstance(given, bool)
+    return given if is_number and abs(given) <= FARTHEST else None
+
+
 def _minutes(given: Any, whose: str, last: bool = False) -> int:
     """A time of day in minutes. `24:00` is one for a `last` time alone."""
     found = _TIME.fullmatch(given.strip()) if isinstance(given, str) else None
@@ -538,6 +576,9 @@ class _Entry:
             raise _bad(f"meeting {number} has no title. What cannot be read is left out, and said "
                        "in left_out")
         name = f"\"{self.title}\""
+        if _ONLY_A_TIME.match(self.title):
+            raise _bad(f"{name} is a time and no title. Where the title of a block is cut off, "
+                       "leave the block out, and say so in left_out")
         self.day = _day(given.get("day"), f"{name}: day")
         if self.day not in days:
             raise _bad(f"{name} on {self.day}: that is none of the days that the picture shows")
@@ -553,6 +594,7 @@ class _Entry:
             if given.get("begin") is not None or given.get("end") is not None:
                 raise _bad(f"{name} is said to last all day, and has a time")
             return
+        self.top = given.get("top")
         self.begin = _minutes(given.get("begin"), f"{name}: begin")
         if not hours[0] <= self.begin < hours[1]:
             raise _bad(f"{name} begins at {_shown(self.begin)}, and the picture shows the hours "
@@ -576,6 +618,37 @@ class _Entry:
         clock shows its time twice or not at all."""
         found = [] if self.end is None else by.moments(_wall(self.end_day, self.end))
         return found[0] if len(found) == 1 else None
+
+
+def _placed(lines: Any, entries: list[_Entry]) -> None:
+    """Refuse a reading in which a meeting does not lie where its time is on the grid.
+
+    A model that sees very well where a block lies can still take its time for a rounder one, or
+    count on from the block above it. So it says both, each for itself."""
+    if not entries:
+        return
+    given = [(_minutes(one.get("hour"), "hour in lines", True), _place(one.get("y")))
+             for one in (lines if isinstance(lines, list) else []) if isinstance(one, dict)]
+    (first, above), (last, below) = sorted(given) if len(given) == 2 else ((0, None), (0, None))
+    if above is None or below is None or first == last or above >= below:
+        raise _bad("lines has two lines of the grid at two hours, each with its hour and its y. "
+                   "The later one lies further down and has the larger y")
+    away = []
+    for one in entries:
+        top = _place(one.top)
+        if top is None:
+            raise _bad(f"\"{one.title}\": top is a number. It says where the block begins, in the "
+                       "unit of y in lines")
+        lies = min(max(first + (top - above) * (last - first) / (below - above), 0), DAY // 60)
+        if not -ABOVE <= lies - one.begin <= BELOW:
+            # A model rounds what stands here to the nearest five minutes, so they are named.
+            fits = int((lies + LIFTED) // 5) * 5
+            away.append(f"\"{one.title}\" on {one.day} is said to begin at {_shown(one.begin)}, "
+                        f"and its block lies at {_shown(fits)}")
+    if away:
+        more = f"; and {len(away) - NAMED} more" if len(away) > NAMED else ""
+        raise _bad(f"{'; '.join(away[:NAMED])}{more}. Look at each block and at its time again. "
+                   "Leave out what you cannot settle, and say so in left_out")
 
 
 def _once(meetings: list[dict], all_day: list[dict], by: clock.Clock) -> None:
