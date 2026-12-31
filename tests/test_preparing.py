@@ -195,6 +195,13 @@ class WhatIsKept(Case):
         self.assertIn("- The key is ", text)
         self.assertNotIn(key, self.store.preparations.every("acme")[0]["text"])
 
+    def test_nor_does_the_title_of_a_note_tell_it(self):
+        note = self.note("The count is over.", "Yard door, password: Kiln-4417-Bark")
+        text = self.text(answer(say=[self.entry("The count is over", **{"from": "note",
+                                                                        "id": note})]))
+        self.assertIn('  (note "Yard door, password: [password left out]": "The count is over")',
+                      text.split("\n"))
+
 
 class WhatIsWrong(Case):
     def test_a_quote_that_stands_nowhere_is_asked_for_again(self):
@@ -358,6 +365,15 @@ class WithoutAnAgent(Case):
                                                  "empty.", "The count: The north shelves are "
                                                  "counted.", "Shelves: Nobody has counted them."],
                                                 False))
+
+    def test_what_is_secret_is_left_out(self):
+        """Also what is so long that the beginning which is shown has a part of it alone."""
+        self.store.variables.set("acme", "default", "GATE_PASSWORD", "command", 0,
+                                 "north " * 90 + "Kiln")
+        self.note(f"It opens with {'north ' * 90}Kiln.", "The gate, password: Kiln-4417-Bark")
+        self.assertEqual(self.fits("Gate"), ([
+            "The gate, password: [password left out]: It opens with [variable left out]."], True))
+        self.assertEqual(self.fits(""), (self.fits("Gate")[0], False))
 
     def test_words_that_say_nothing_of_a_meeting_find_nothing(self):
         self.note("A meeting about the team.", "The daily call")

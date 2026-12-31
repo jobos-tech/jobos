@@ -25,7 +25,7 @@ import re
 import threading
 import time
 from collections import Counter
-from typing import Iterable, NamedTuple
+from typing import Collection, Iterable, NamedTuple
 
 from jobos.server import asking, calendar_weeks, clock, forgetting, preparations, rests, statements
 from jobos.server.clock import Clock
@@ -262,7 +262,7 @@ def checked(store, job: str, answer: str, about: str, size: Size, by: Clock) -> 
     known, wrong, parts, rests_on = rests.secrets(store, job), [], [], []
 
     def clean(text: str) -> str:
-        return " ".join(rests._cleaned([text], known)[0].split())
+        return _clean(text, known)
 
     if isinstance(said.get("nothing"), str) and said["nothing"].strip():
         raise Nothing(clean(said["nothing"])[:LONGEST])
@@ -285,7 +285,7 @@ def checked(store, job: str, answer: str, about: str, size: Size, by: Clock) -> 
             rests_on += [row[key] for key in ("note", "statement") if row[key]]
             first, *answers = [clean(text)[:LONGEST] for text in texts]
             lines += [f"- {first}", *(f"  You can say: {one}" for one in answers),
-                      f"  ({_where(store, job, row, by)}: "
+                      f"  ({clean(_where(store, job, row, by))}: "
                       f"\"{_cut(clean(row['quote']), QUOTED)}\")"]
         parts += ["", heading, *lines] if lines else []
     if wrong:
@@ -295,6 +295,11 @@ def checked(store, job: str, answer: str, about: str, size: Size, by: Clock) -> 
         raise Wrong("it has no entry under `say`, `asked` or `open`")
     head = [f"It is about: {clean(about)}"] if about else []
     return Draft("\n".join([*head, *parts]).strip(), rests_on)
+
+
+def _clean(text: str, known: Collection[str]) -> str:
+    """A text on one line and without what is secret in it. `known` is what `rests.secrets` gave."""
+    return " ".join(rests._cleaned([text], known)[0].split())
 
 
 def _read(answer: str) -> dict:
@@ -349,6 +354,10 @@ LETTERS = 4
 SHOWN = 8
 """How many records are shown."""
 
+BOUND = 4000
+"""How many characters of a note are looked at for what is secret in it. That is more than are
+shown, because nobody can tell a part of a key."""
+
 
 class Record(NamedTuple):
     """Something in the records that can be of use in a meeting."""
@@ -356,12 +365,15 @@ class Record(NamedTuple):
     text: str
     where: str
     at: float
+    title: str = ""
+    """That of a note. `fitting` gives it as the beginning of the text."""
 
 
 def fitting(store, job: str, title: str, by: Clock) -> tuple[list[Record], bool]:
     """The records in which a word of the title of a meeting stands, those with the most of its
     words first and of several with as many the newest, and whether there are any. Where there are
-    none, the newest records are given."""
+    none, the newest records are given. What is secret in them is left out."""
+    known = rests.secrets(store, job)
     found: dict[str, Record] = {}
     times: Counter[str] = Counter()
     for word in dict.fromkeys(statements.words(title)):
@@ -372,9 +384,15 @@ def fitting(store, job: str, title: str, by: Clock) -> tuple[list[Record], bool]
             found[identifier] = record
     if found:
         first = sorted(found, key=lambda one: (-times[one], -found[one].at))
-        return [found[one] for one in first[:SHOWN]], True
+        return [_shown(found[one], known) for one in first[:SHOWN]], True
     newest = sorted((record for _, record in _records(store, job, by)), key=lambda one: -one.at)
-    return newest[:SHOWN], False
+    return [_shown(one, known) for one in newest[:SHOWN]], False
+
+
+def _shown(record: Record, known: Collection[str]) -> Record:
+    """A record as the person is shown it, a note with its title and its beginning."""
+    text, title = _clean(record.text, known), _clean(record.title, known)
+    return Record(f"{title}: {_cut(text)}" if title else text, record.where, record.at)
 
 
 def _records(store, job: str, by: Clock,
@@ -384,11 +402,11 @@ def _records(store, job: str, by: Clock,
     words = list(words)
     for one in store.statements.listed(job, words, limit=50)["statements"]:
         yield one["id"], Record(one["text"], f"{one['kind']}, {_day(by, one['at'])}", one["at"])
-    for note in store.notes.listed(job, words, limit=50)[0]:
+    for note in store.notes.listed(job, words, limit=50, whole=True)[0]:
         if note["kind"] not in ("brief", preparations.KIND):
-            yield note["id"], Record(f"{note['title']}: {_cut(note['excerpt'])}",
+            yield note["id"], Record(note["text"][:BOUND],
                                      f"{note['kind']}, {_day(by, note['changed'])}",
-                                     note["changed"])
+                                     note["changed"], note["title"])
 
 
 def _cut(text: str, most: int = 160) -> str:
