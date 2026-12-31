@@ -17,7 +17,7 @@ It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayla
 
 | System | What becomes of an application on the list |
 |---|---|
-| macOS | its windows are in no picture, and what it plays is left out. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
+| macOS | its windows are in no picture, and what it plays is left out. A program without any window, such as one that only runs in the background, is not known to macOS there, and is heard. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
 | Windows | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with X11 | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | GNOME with Wayland | with the extension as on Linux with X11. Without it, it is recorded like everything else |
