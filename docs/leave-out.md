@@ -428,12 +428,13 @@ window that is see-through does. The picture is gray as well while GNOME draws t
 time: in the overview, among the small pictures that Alt+Tab has of several windows, and while one
 workspace slides away for another.
 
-A window at the top bar or at the dock is a case of its own, and GNOME puts the first one that you
-open there. Its shadow reaches under the bar, so for GNOME it can be seen whatever lies in front of
-it. JobOS takes it for hidden where one single window in front covers all of it and is opaque.
-Behind two windows that cover it only together, the picture is gray. JobOS looks once a second
-whether the one in front is opaque. If that one becomes see-through where it stands, such as a
-terminal whose settings you change, up to a second of the recording can show what shines through.
+A window at the top bar or at the dock is a case of its own. GNOME up to 47 puts the first one that
+you open there, and a newer GNOME opens it in the middle. Its shadow reaches under the bar, so for
+GNOME it can be seen whatever lies in front of it. JobOS takes it for hidden where one single window
+in front covers all of it and is opaque. Behind two windows that cover it only together, the picture
+is gray. JobOS looks once a second whether the one in front is opaque. If that one becomes
+see-through where it stands, such as a terminal whose settings you change, up to a second of the
+recording can show what shines through.
 
 What GNOME itself shows of the application is recorded: its name and its icon in the dash and with
 Alt+Tab, the menu under its icon in the top bar, and its notifications.
