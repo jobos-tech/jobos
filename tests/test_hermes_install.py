@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, hermes, hermes_plugin, paths
+from jobos import cli, hermes, hermes_plugin, hermes_records, paths
 from jobos.server import run, running
 from jobos.server.store import SCHEMA, Store, StoreError
 from tests.test_hermes_plugin_evening import Context as Loaded
@@ -149,6 +149,12 @@ def about_meetings(lines):
     return [line for line in lines if line.startswith(MEETINGS)]
 
 
+def as_on(system):
+    """Have an install start Hermes in the background as on this system, whichever runs the tests.
+    What it prints of that differs by system."""
+    return mock.patch.object(hermes_records.Meetings.start, "__defaults__", (system,))
+
+
 def without_meetings(out):
     """What an install prints of everything else."""
     return "".join(line for line in out.splitlines(True) if not line.startswith(MEETINGS))
@@ -167,6 +173,7 @@ class Install(unittest.TestCase):
                 mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "jobos"),
                                              "FAKE_HERMES_ROOT": str(self.root)}),
                 mock.patch.object(hermes, "LAUNCHED", self.tmp / "launched.plist"),
+                as_on("linux"),
                 mock.patch.object(hermes, "program", lambda: [sys.executable, str(fake)])):
             patch.start()
             self.addCleanup(patch.stop)

@@ -106,6 +106,8 @@ class Direct(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
+        # Else a Hermes of the person who runs the tests is looked at.
+        self.enterContext(mock.patch.object(hermes, "LAUNCHED", self.home / "launched.plist"))
 
     def looks(self, seconds=0):
         """Have a scheduler of Hermes have looked at the jobs of the agent so long ago."""

@@ -23,6 +23,7 @@ from jobos.client.recorder import macos_build, needs
 from jobos.server import run
 from jobos.server.store import Store
 from tests import connect_support, test_setup
+from tests.test_hermes_install import as_on
 
 ABLE = connect.able     # which agents JobOS can serve, unreplaced
 INSTALLS = setup.Setup.hermes_installed     # how one is offered where there is none, unreplaced
@@ -198,9 +199,10 @@ class WithHermes(Case):
     def setUp(self):
         super().setUp()
         self.root = self.hermes_is_installed()
-        patch = mock.patch.object(hermes_records, "somebody_there", lambda: self.person)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(hermes_records, "somebody_there", lambda: self.person),
+                      as_on("linux")):
+            patch.start()
+            self.addCleanup(patch.stop)
 
 
 class ASecondJob(WithHermes):
