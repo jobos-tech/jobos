@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timezone
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import readers
+from jobos.hermes_plugin import readers, statements
 from jobos.server import asking, clock
 from jobos.server.bot import records, reports
 from tests.bot_case import ADMIN, NOW, OWNER, READER
@@ -65,6 +65,18 @@ class Times(unittest.TestCase):
                 self.assertIn(f"`jobos_meetings` with `days` {days}. Of each meeting that has no "
                               "record yet read the words, with `jobos_transcript`: ", asked)
                 self.assertEqual(re.findall(r"`days` ([0-9]+)", asked), [str(days), "7", "7"])
+
+    def test_what_has_no_room_in_the_answer_of_a_tool_is_counted(self):
+        """The tool gives the newest and no way to the rest, so a report could look whole."""
+        said = statements.how_many({"accepted": [], "unread": [{}] * 10, "more": 4})
+        self.assertIn("4 more statements match", said)
+        for what in reports.LABELS:
+            with self.subTest(what=what):
+                self.assertIn(
+                    "Where `jobos_recall` says that more statements match than it gives, the part "
+                    "for which you asked it ends with one line more: how many older ones there "
+                    "are, and that they stand under Memory on JobOS's page.",
+                    reports.asks(what, UTC, NOW))
 
     def test_both_name_who_said_a_thing_and_when(self):
         """Whoever tells it in front of others can be asked for that."""
