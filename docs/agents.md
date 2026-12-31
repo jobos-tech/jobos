@@ -1053,14 +1053,18 @@ Each sentence under the sums is one line, and is broken here where the page ends
 
 The first lines say what the requests were for. Your chats are what you asked in the agent's chats,
 with what its helpers asked for it. The daily pass is the one in which the agent makes the job's
-records once a day ([The daily pass](#the-daily-pass)). The replies are its looks at your work
-chats, and have a line once there was one ([Replies that come by
-themselves](#replies-that-come-by-themselves)). Other scheduled jobs are what else runs in Hermes at
-a time that somebody set. New input is what the provider did not read from its cache, cached input
-is what it read from there, and output is what the model wrote. The days are compared by new input
-and output together. JobOS knows no prices, so nothing here is a sum of money or a share of a plan:
-`jobos hermes account` says how much of a plan is used, where the provider tells Hermes ([Signing
-the agent in to your plan](#signing-the-agent-in-to-your-plan)).
+records once a day ([The daily pass](#the-daily-pass)). The records of meetings are the runs in which
+it writes the record of one meeting a few minutes after its end ([The record of each
+meeting](#the-record-of-each-meeting)), and the replies are its looks at your work chats ([Replies
+that come by themselves](#replies-that-come-by-themselves)). Either has a line once there was one.
+Other scheduled jobs are what else runs in Hermes at a time that somebody set. The runs for records
+of meetings that were counted before they had a line of their own stay among these.
+
+New input is what the provider did not read from its cache, cached input is what it read from there,
+and output is what the model wrote. The days are compared by new input and output together. JobOS
+knows no prices, so nothing here is a sum of money or a share of a plan: `jobos hermes account` says
+how much of a plan is used, where the provider tells Hermes ([Signing the agent in to your
+plan](#signing-the-agent-in-to-your-plan)).
 
 The sentences under the sums are there only where there is something to say:
 

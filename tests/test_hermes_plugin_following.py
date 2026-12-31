@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import evening, following, tools
+from jobos.hermes_plugin import clock, evening, following, tools, usage
 from jobos.server import meetings
 from tests.test_fast_records_next import FIRST, LAST, TOKEN, Handed
 from tests.test_hermes_plugin_evening import SKILL as THE_DAY
@@ -340,6 +340,19 @@ class OneMeeting(Agent):
         name, prompt = self.prompt(so_far=True)
         self.assertEqual(name, "Meeting of 11:30 to 12:00, so far")
         self.assertIn("as the skill above says. It may still be going on. If no skill", prompt)
+
+    def test_every_name_is_one_by_which_the_requests_of_the_run_are_counted(self):
+        """Also in the night in which the clock is put back, where a time comes twice."""
+        back = CLOCK | {"offsets": [[0, 7200], [MEETING["began"] + 900, 3600]]}
+        named = [following.words_for(DUE | {"meeting": MEETING | {"so_far": so_far}},
+                                     clock.given("acme", by))[0]
+                 for by in (CLOCK, back) for so_far in (False, True)]
+        self.assertEqual(named[1:3], ["Meeting of 11:30 to 12:00, so far",
+                                      "Meeting of 12:30 +02:00 to 12:00 +01:00"])
+        run = mock.Mock()
+        for run.job_name in named:
+            self.assertEqual(usage.what(mock.Mock(current_cron_execution=lambda: run)), "meetings",
+                             run.job_name)
 
     def test_the_run_is_told_of_the_record_that_was_there(self):
         """Also of a meeting that goes on. How many messages one gets is the server's to say."""

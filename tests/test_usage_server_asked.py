@@ -139,7 +139,22 @@ class Answering(Records):
         self.assertEqual(answer["bars"], [{"from": D0, "to": D1, "what": {}},
                                           {"from": D1, "to": D2, "what": {}}])
         self.assertEqual(list(usage.WHAT),
-                         ["chats", "daily_pass", "replies", "scheduled", "sorting", "autopilot"])
+                         ["chats", "daily_pass", "meetings", "replies", "scheduled", "sorting",
+                          "autopilot"])
+
+    def test_the_records_of_meetings_have_a_line_once_there_was_a_request_for_one(self):
+        """Beside the daily pass. What was counted before among the scheduled jobs stays there."""
+        self.took(line(at=D0 + 1, what="scheduled", new=7, written=0))
+        self.assertNotIn("meetings", [entry["what"] for entry in self.asked()["what"]])
+        self.took(line(at=D0 + 2, what="meetings", new=9, written=0))
+        found = {entry["what"]: entry for entry in self.asked()["what"]}
+        self.assertEqual({word: (entry["name"], entry["requests"], entry["new"])
+                          for word, entry in found.items() if word != "chats"},
+                         {"daily_pass": ("The daily pass", 0, 0),
+                          "meetings": ("The records of meetings", 1, 9),
+                          "scheduled": ("Other scheduled jobs", 1, 7)})
+        self.assertEqual(found["meetings"]["does"], "A few minutes after a meeting in which you "
+                                                    "spoke the agent writes its record.")
 
     def test_the_replies_are_told_once_there_was_a_request_for_them(self):
         """Whoever has not switched them on is not shown what they could take. A request from before

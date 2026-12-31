@@ -259,6 +259,11 @@ class For(Case):
         self.assertEqual((evening.NAME, replies.NAMED), ("jobos-evening", "jobos-reply-{}"))
         for run, word in ((None, "chats"), (Run(), "daily_pass"),
                           (Run(source="direct", scheduled_instant=None), "daily_pass"),
+                          (Run(job_name="Meeting of 11:30 to 12:00"), "meetings"),
+                          (Run(job_name="Meeting of 11:30 to 12:00, so far"), "meetings"),
+                          (Run(job_name="Meeting of 11:30 to 12:00 with Ana"), "scheduled"),
+                          (Run(job_name="My Meeting of 11:30 to 12:00"), "scheduled"),
+                          (Run(job_name="Meeting of the team to plan"), "scheduled"),
                           (Run(job_name="jobos-reply-57"), "replies"),
                           (Run(job_name="jobos-reply-"), "scheduled"),
                           (Run(job_name="my-jobos-reply-57"), "scheduled"),

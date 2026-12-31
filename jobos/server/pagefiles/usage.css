@@ -75,7 +75,8 @@
 }
 
 /* The parts of a bar are told apart by how dark they are, and the lightest ones by their outline,
-   which stays as thin however far the drawing is stretched. */
+   which stays as thin however far the drawing is stretched. The two kinds of records are as dark as
+   each other, and those of meetings have an outline. */
 .fill {
   fill: none;
   stroke: var(--muted);
@@ -91,6 +92,11 @@
 .fill.daily_pass {
   fill: var(--muted);
   stroke: none;
+}
+
+.fill.meetings {
+  fill: var(--muted);
+  stroke: var(--ink);
 }
 
 .fill.replies {

@@ -100,6 +100,12 @@ takes one of this age for a scheduler that runs."""
 NAMED, SO_FAR = "Meeting of {first} to {last}", ", so far"
 """The name of a job, and what follows it while the meeting may still be going on."""
 
+_TIME = r"\d\d:\d\d(?: [+-]\d\d:\d\d(?::\d\d)?)?"
+"""A time in such a name. One that comes twice has its offset behind it."""
+
+NAME_FORM = re.compile(f"{NAMED.format(first=_TIME, last=_TIME)}(?:{SO_FAR})?")
+"""The form of these names, by which a run of such a job is known (`usage.what`)."""
+
 ASKED = "Write the record of the meeting {id}, {first} to {last}, as the skill above says."
 GOES_ON = "It may still be going on."
 WHOLE = "This is the whole meeting."

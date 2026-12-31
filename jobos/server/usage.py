@@ -142,6 +142,8 @@ WHAT = {
               "What you asked in the agent's chats, with what its helpers asked for it."),
     "daily_pass": ("The daily pass",
                    "Once a day the agent makes the records of the job's meetings and of the day."),
+    "meetings": ("The records of meetings",
+                 "A few minutes after a meeting in which you spoke the agent writes its record."),
     "replies": ("The replies",
                 "What colleagues asked you, looked at one chat at a time, and the replies to it."),
     "scheduled": ("Other scheduled jobs",
@@ -156,7 +158,7 @@ have another word, which a later plugin wrote: it is kept, and shown as it is. N
 one: the plugin knows a chat and not what it is for, and the server knows the chats in which it had
 a task worked (`jobos.server.autopilot`)."""
 
-SWITCHED_ON = ("replies", "sorting", "autopilot")
+SWITCHED_ON = ("meetings", "replies", "sorting", "autopilot")
 """Of these words the ones that are told only of a job that has had such a request. The person has
 to switch on what asks, and is not shown before that what it could take."""
 

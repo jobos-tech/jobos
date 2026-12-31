@@ -45,7 +45,7 @@ import threading
 import time
 from collections.abc import Mapping
 
-from . import evening, tasks
+from . import evening, following, tasks
 
 log = logging.getLogger(__name__)
 
@@ -81,10 +81,10 @@ call the same count. Hermes's `prompt_tokens` is not among the names of `new`: i
 input, with the cached and the written part."""
 
 CHATS, PASS, REPLIES, SCHEDULED = "chats", "daily_pass", "replies", "scheduled"
-SORTING = "sorting"
+MEETINGS, SORTING = "meetings", "sorting"
 """What a request was for: a chat of the person, with the helpers that it sends off; the daily
-pass; a look at what a colleague asked, for a reply; another scheduled run; the question to which
-workstream a task belongs."""
+pass; a look at what a colleague asked, for a reply; another scheduled run; the record of a meeting
+soon after its end; the question to which workstream a task belongs."""
 
 NOTED = 100
 """How many chats are kept in mind at the most that were begun for a purpose of their own
@@ -156,16 +156,18 @@ def job(setting) -> str:
 
 def what(ctx) -> str:
     """What a request is for that is made where this is called. Hermes says which run of a cron
-    job executes there: none is a chat, the runs of the plugin's own jobs for the daily pass and
-    for a look are known by their names, and every other run is a scheduled one. So is a run that
-    Hermes cannot be asked for, or whose name it does not give: nobody watches such a request
-    either."""
+    job executes there: none is a chat, the runs of the plugin's own jobs for the daily pass, for
+    the record of a meeting and for a look are known by their names, and every other run is a
+    scheduled one. So is a run that Hermes cannot be asked for, or whose name it does not give:
+    nobody watches such a request either."""
     try:
         run = ctx.current_cron_execution()
         if run is None:
             return CHATS
         if run.job_name == evening.NAME:
             return PASS
+        if following.NAME_FORM.fullmatch(run.job_name):
+            return MEETINGS
         return REPLIES if tasks.LOOK.fullmatch(run.job_name) else SCHEDULED
     except Exception:
         return SCHEDULED
