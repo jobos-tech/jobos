@@ -189,6 +189,37 @@ class WhileItIsRecorded(Passes):
                         self.encoders[:1])))
         self.assertEqual(found, [True])
 
+    def begins_after_a_pass(self, track):
+        """A file of this track begins after a pass, and what has not been written since is due
+        before the next one. Which files the disk was given then, in their order."""
+        new, given = Path(self.root, ring.segment_name(track, self.moment + 2)), []
+
+        def begins():
+            self.disk.written.clear()
+            new.write_bytes(recordings.BEGINNING)
+            self.moment += 5
+
+        self.record(lambda: None, begins, lambda: given.extend(self.disk.written))
+        return new.name, given
+
+    def test_so_is_a_sound_that_ffmpeg_has_begun_since_the_last_pass(self):
+        """ffmpeg cuts the files of the sound itself. The next pass is the first that knows of the
+        new one, and the write-out after that can come ten seconds after its beginning."""
+        name, given = self.begins_after_a_pass(ring.AUDIO)
+        self.assertEqual((given[0], len(given)), (name, 3), "the newest comes first")
+
+    def test_so_is_a_film_that_has_its_first_picture_since_then(self):
+        name, given = self.begins_after_a_pass(ring.VIDEO)
+        self.assertEqual((given[0], len(given)), (name, 3), "the newest comes first")
+
+    def test_what_is_known_is_written_out_where_the_ring_cannot_be_listed(self):
+        self.record(lambda: self.goes_on(1))
+        name = self.encoders[0].path.name
+        self.disk.written.clear()
+        with mock.patch.object(files, "names", side_effect=PermissionError(errno.EACCES, "no")):
+            self.made.have_written({name})
+        self.assertEqual(self.disk.written, [name])
+
     def test_nothing_is_missing_once_the_recorder_has_ended(self):
         self.record(lambda: self.goes_on(5), lambda: self.goes_on(1))
         self.assertEqual([encoder.code for encoder in self.encoders], [255] * 2)

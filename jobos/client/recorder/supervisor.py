@@ -1872,21 +1872,28 @@ class Ring:
         pauses."""
         if self.writing_out and self.writing_out.is_alive():
             return
-        # The newest first, by the time behind the letter of the track. An older one is closed and
-        # loses no more while it waits.
-        these = sorted(self.unwritten, key=lambda name: name[1:], reverse=True)
+        these = self.unwritten
         self.unwritten, self.written_out_at = set(self.open_files), now()
         if these:
             self.writing_out = threading.Thread(target=self.have_written, args=(these,),
                                                 daemon=True)
             self.writing_out.start()
 
-    def have_written(self, names: list[str]) -> None:
-        """What the thread of `write_out` does. That the disk refuses is said once, until it has
-        taken everything again. The uploader does not go by any of this and has each file written
-        out itself before it is sent."""
+    def have_written(self, names: set[str]) -> None:
+        """What the thread of `write_out` does with these files, and with the newest of each track.
+        ffmpeg can have begun that one since the last pass, and no pass knows of it before the next:
+        written out only after that, up to ten seconds of the sound would be missing.
+
+        That the disk refuses is said once, until it has taken everything again. The uploader does
+        not go by any of this and has each file written out itself before it is sent."""
+        with contextlib.suppress(OSError):
+            there = sorted(files.names(self.cfg["root"]))
+            for track in (ring.VIDEO, ring.AUDIO):
+                names = names.union([name for name in there if name.startswith(track + "-")][-1:])
         refusal = None
-        for name in names:
+        # The newest first, by the time behind the letter of the track. An older one is closed and
+        # loses no more while it waits.
+        for name in sorted(names, key=lambda name: name[1:], reverse=True):
             try:
                 files.patiently(files.write_out, os.path.join(self.cfg["root"], name))
             except FileNotFoundError:
