@@ -139,6 +139,10 @@ BROKEN_OFF = re.compile(
 """The beginning of a description, or of a unit that can turn out to be one, at the end of what
 has been read. The rest comes with the next read."""
 
+CUT_AT_THE_WAKE_SECONDS = 2
+"""How long after the second in its name a file can have its last write that ffmpeg cut when the
+computer woke. Its writer ends right after that (`Capture._after_a_sleep`)."""
+
 OPEN_SECONDS = 5
 """How long after its start the ffmpeg of the sound may take to open both sides in the sound server,
 one after the other. Until then a side that the server does not list says nothing."""
@@ -1265,18 +1269,25 @@ class Capture:
         ffmpeg cuts the files of a writer that lasts by the clock. Where the end of a period passed
         asleep, it begins a file at the wake and puts into it what it had left from before the
         sleep. All that would follow stands behind that by the time asleep. Such a file holds less
-        than a tenth of a second of sound, or one picture, and is removed. It is the newest one of
-        its track. Others can have a later name than the sleep where the clock was set back before
-        it, and they stay.
+        than a tenth of a second of sound, or one picture, and is removed.
+
+        Where the clock was set back before the sleep, whole recordings can have a later name than
+        that, and they stay. So what is removed is the newest file of a track whose writer ran, and
+        its last write is right behind the second in its name (`CUT_AT_THE_WAKE_SECONDS`). That of a
+        recording which was under way when the clock was set back can even be before that second.
 
         A new reader of the old share would wait for the screen to change, so it is opened anew."""
-        for writer in (self.video, self.audio):
-            writer.stop("the computer slept")
-        newest = {segment.track: segment.name for segment in ring.list_segments(self.cfg["root"])
+        # A program that has ended by itself since is still there, until the writer is told of it.
+        ran = [track for track, writer in ((ring.VIDEO, self.video), (ring.AUDIO, self.audio))
+               if writer.proc]
+        # In one call, so that the last write of the sound does not wait for the film to be closed.
+        self.video.stop("the computer slept", [self.audio])
+        newest = {segment.track: segment for segment in ring.list_segments(self.cfg["root"])
                   if self.slept_from < segment.start <= time.time()}
-        for name in newest.values():
-            with contextlib.suppress(OSError):
-                os.unlink(os.path.join(self.cfg["root"], name))
+        for file in map(newest.get, ran):
+            if file and 0 <= file.mtime - file.start <= CUT_AT_THE_WAKE_SECONDS:
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(self.cfg["root"], file.name))
         self.slept_from = 0.0
         if self.portal == "open":
             self._renew_share()

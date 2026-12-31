@@ -215,9 +215,11 @@ class Asleep(recorders.Recording):
     def programs(self):
         return [writer.proc for writer in self.writers]
 
-    def put(self, track, start):
+    def put(self, track, start, lasts=300.0):
+        """A file of the ring that was begun then, with its last write so many seconds later."""
         path = self.root / ring.segment_name(track, start)
         path.write_bytes(ring.CLUSTER)
+        os.utime(path, (start + lasts, start + lasts))
         return path
 
 
@@ -268,7 +270,7 @@ class AfterTheWake(Asleep):
         asleep_at = int(self.now())
         old, late = self.put("a", asleep_at - 100), self.put("a", asleep_at)
         self.sleeps(120, ran=0.5)
-        rest, picture = self.put("a", int(self.now())), self.put("v", int(self.now()))
+        rest, picture = (self.put(track, int(self.now()), 0.7) for track in "av")
         self.tick()
         self.assertEqual([path.exists() for path in (old, late, rest, picture)],
                          [True, True, False, False])
@@ -279,13 +281,62 @@ class AfterTheWake(Asleep):
         kept = [self.put(track, int(self.now()) + later) for track in "va"
                 for later in (10, 40, 900, 1200)]
         self.sleeps(120)
-        cut = [self.put(track, int(self.now())) for track in "va"]
+        cut = [self.put(track, int(self.now()), 0.7) for track in "va"]
         self.tick()
         self.assertEqual([path.exists() for path in cut + kept], [False] * 2 + [True] * 8)
 
+    def test_it_is_removed_where_its_program_has_ended_by_itself(self):
+        """The filters of the sound end it at the leap of the clock (`linux.ENDS_AT_A_LEAP`)."""
+        self.tick()
+        self.sleeps(120)
+        rest = self.put("a", int(self.now()), 0.2)
+        self.audio.proc.returncode = 0
+        self.tick()
+        self.assertFalse(rest.exists())
+
+    def test_no_recording_of_a_writer_goes_that_did_not_run_when_the_computer_fell_asleep(self):
+        """After a clock that was set back the ring can have recordings within the time asleep. None
+        was cut at the wake where nothing was being recorded, also not one that is as short."""
+        self.tick()
+        self.video.stop()
+        self.video.next_start_at = math.inf     # it waits, and the sound is recorded
+        there = {track: [self.put(track, int(self.now()) + later, lasts)
+                         for later, lasts in ((40, 300), (60, 1.5))] for track in "va"}
+        self.sleeps(120)
+        self.tick()
+        self.assertEqual([path.exists() for path in there["v"] + there["a"]],
+                         [True, True, True, False])
+        self.capture.pause.touch()
+        self.tick()
+        there = [self.put(track, int(self.now()) + later, lasts) for track in "va"
+                 for later, lasts in ((40, 300), (60, 1.5))]
+        self.sleeps(120)
+        self.tick()
+        self.assertTrue(all(path.exists() for path in there))
+
+    def test_a_recording_stays_where_nothing_was_cut_at_the_wake(self):
+        """Its last write tells it from what is cut there. That of a recording which was under way
+        while the clock was set back can be earlier than its name says it was begun."""
+        for lasts in (300, 2.5, -100):
+            with self.subTest(lasts=lasts):
+                self.tick()
+                there = [self.put(track, int(self.now()) + 40, lasts) for track in "va"]
+                self.sleeps(120)
+                self.tick()
+                self.assertTrue(all(path.exists() for path in there))
+
+    def test_the_sound_is_ended_beside_the_film(self):
+        """A film can take seconds to be closed. The last write of the sound would wait for it."""
+        self.tick()
+        before = self.programs()
+        self.sleeps(120)
+        with mock.patch.object(recorders.Writer, "end", side_effect=recorders.Writer.end) as end:
+            self.tick()
+        self.assertEqual(list(end.call_args_list[0].args[::2]), before)
+
     def test_no_file_from_before_a_short_sleep_goes_however_late_it_is_noticed(self):
         self.tick()
-        late = self.put("a", int(self.now()) + 3)
+        late = self.put("a", int(self.now()) + 3, 0.7)
         self.sleeps(6, ran=8)
         self.tick()
         self.assertTrue(late.exists())
