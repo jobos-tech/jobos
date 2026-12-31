@@ -14,13 +14,15 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const INTERFACE = `<node><interface name="tech.jobos.Windows1">
   <method name="List"><arg type="s" direction="out"/></method>
+  <method name="Look"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
 </interface></node>`;
 
-// A look at a window in front (`Look`) goes along so many lines each way, in so many goes.
+// A first look at a window in front (`Look`) goes along so many lines each way, in so many goes.
 const LINES = 17, GOES = 6;
-// In milliseconds: from one go to the next in a first look, so that no two of them come in the same
-// picture of the screen, from one to the next after that, and until one without an answer failed.
-const FRAME = 16, HOLDS = 1000, LATE = 500;
+// In milliseconds: from one of these goes to the next, so that no two of them come in the same
+// picture of the screen, from one line to the next after them, for how long a line that was opaque
+// tells that the window is, and until a go without an answer has failed.
+const FRAME = 16, TURN = 1000 / 6, HOLDS = 500, LATE = 500;
 // So many pixels at each edge of a frame are left out. A scale such as 125 percent mixes them with
 // what lies beside the window.
 const EDGE = 2;
@@ -81,15 +83,18 @@ function isOpaqueAlong(actor, [x, y, width, height]) {
         }));
 }
 
-// The lines over a frame along which one go looks: three each way, and other ones in the next go.
-function linesOf([x, y, width, height], go) {
+// The lines over a frame along which a look goes, one down and one across in turn. Those that
+// follow each other lie far apart.
+function linesOf([x, y, width, height]) {
     const [wide, high] = [width - 2 * EDGE, height - 2 * EDGE];
     if (wide < 1 || high < 1)
         return [];
     const lines = [];
-    for (let at = go % GOES; at < LINES; at += GOES) {
-        const place = length => EDGE + Math.floor((length - 1) * at / (LINES - 1));
-        lines.push([x + place(wide), y + EDGE, 1, high], [x + EDGE, y + place(high), wide, 1]);
+    for (let go = 0; go < GOES; go++) {
+        for (let at = go; at < LINES; at += GOES) {
+            const place = length => EDGE + Math.floor((length - 1) * at / (LINES - 1));
+            lines.push([x + place(wide), y + EDGE, 1, high], [x + EDGE, y + place(high), wide, 1]);
+        }
     }
     return lines;
 }
@@ -104,28 +109,64 @@ class Look {
 
     constructor(actor, frame) {
         this._actor = actor;
-        this._frame = frame;
-        this._goes = 0;
+        this._lines = linesOf(frame);
+        this._next = 0;
+        this._due = Infinity;       // when the next line has its turn
+        this.until = Infinity;      // for how long that holds which is known
         this.isOpaque = null;       // until it has gone along every line once
-        this.first = this._begin();
+        this.going = this._first();
     }
 
-    async _begin() {
-        while (this._goes < GOES && this.isOpaque === null)
-            await this.go();
-        this.isOpaque ??= true;
+    async _first() {
+        let seen = null;
+        for (let go = 0; go < GOES && this.isOpaque === null; go++) {
+            seen = await this._go(Math.ceil(this._lines.length / GOES));
+            if (seen === null)
+                this.isOpaque = false;
+        }
+        if (this.isOpaque === null) {
+            this.isOpaque = true;
+            this.until = seen + HOLDS;
+        }
+        this._due = now() + TURN;
     }
 
-    // One line that is not opaque is enough. So is a go that fails or that gives no answer in time.
-    async go() {
-        this.at = now();
-        const lines = linesOf(this._frame, this._goes++);
-        const seen = Look.turn.then(() => Promise.race([after(LATE, []),
-            Promise.all(lines.map(line => isOpaqueAlong(this._actor, line)))])).catch(() => []);
+    // One line more, if it has its turn. A turn that passes while one is under way is left out.
+    goOn() {
+        if (now() >= this._due)
+            this.going = this._line();
+    }
+
+    async _line() {
+        const due = this._due;
+        this._due = Infinity;
+        const seen = await this._go(1);
+        if (seen === null) {
+            this.isOpaque = false;
+            this.until = Infinity;
+        } else {
+            // Of a window that was see-through nothing holds any more. A first look follows.
+            this.until = this.isOpaque ? seen + HOLDS : -Infinity;
+        }
+        this._due = due + TURN * (Math.floor((now() - due) / TURN) + 1);
+    }
+
+    // The next lines, so many of them. Returns when it began to look at them if all are opaque.
+    // Otherwise null, and the one that is not is the next again. A go that fails, or that gives no
+    // answer in time, has seen nothing opaque.
+    async _go(count) {
+        const lines = this._lines.slice(this._next, this._next + count);
+        let begun = 0;
+        const seen = Look.turn.then(() => {
+            begun = now();
+            return Promise.race([after(LATE, []),
+                Promise.all(lines.map(line => isOpaqueAlong(this._actor, line)))]);
+        }).catch(() => []);
         Look.turn = seen.then(() => after(FRAME));
         const all = await seen;
-        if (!all.length || !all.every(Boolean))
-            this.isOpaque = false;
+        const open = all.length ? all.indexOf(false) : 0;
+        this._next = (this._next + (open < 0 ? lines.length : open)) % this._lines.length;
+        return open < 0 ? begun : null;
     }
 }
 
@@ -173,9 +214,20 @@ export default class JobOS extends Extension {
     }
 
     ListAsync(_none, call) {
+        this._ask(call, '[]');
+    }
+
+    // The same list, for a program that names the windows of which it matters whether they can be
+    // seen: their numbers, in JSON. Where the compositor cannot know it of one of them, the picture
+    // of the window in front is looked at. For the others that stays as it is.
+    LookAsync([numbers], call) {
+        this._ask(call, numbers);
+    }
+
+    _ask(call, numbers) {
         const known = this._programs.get(call.get_sender());
         if (known !== undefined) {
-            this._answer(call, known);
+            this._answer(call, known, numbers);
             return;
         }
         Gio.DBus.session.call('org.freedesktop.DBus', '/org/freedesktop/DBus',
@@ -190,7 +242,7 @@ export default class JobOS extends Extension {
                 } catch {
                     // It has gone by now.
                 }
-                this._answer(call, isJobOS);
+                this._answer(call, isJobOS, numbers);
             });
     }
 
@@ -228,27 +280,26 @@ export default class JobOS extends Extension {
     }
 
     // Whether one of them is opaque. The next one is looked at where the one in front of it is not.
-    // `answer` waits for a first look, for half a second at the most.
+    // `answer` waits for a look that is under way, for half a second at the most.
     async _isHidden(hiding, answer) {
         for (const {how, actor, frame} of hiding) {
             let look = this._looks.get(how);
-            const age = now() - look?.at;
-            if (!look || age >= (look.isOpaque ? HOLDS + LATE : HOLDS))
+            if (!look || now() >= look.until + HOLDS)       // or nobody has asked for a second
                 this._looks.set(how, look = new Look(actor, frame));
-            else if (look.isOpaque && age >= HOLDS)
-                look.go();          // until it has its answer the last one holds
-            if (look.isOpaque === null)
-                await answer(look.first);
+            look.goOn();
+            if (look.isOpaque === null || now() >= look.until)
+                await answer(look.going);
             if (look.isOpaque !== false)
-                return look.isOpaque === true;
+                return look.isOpaque && now() < look.until;
         }
         return false;
     }
 
-    async _answer(call, isJobOS) {
+    async _answer(call, isJobOS, numbers) {
         try {
             if (!isJobOS)
                 throw new Error('this list is for JobOS alone');
+            const asked = new Set(JSON.parse(numbers));
             const actors = global.get_window_actors().reverse();
             const windows = actors.map(tell);
             // Where a copy of a window is on the screen, nobody asks whether it shows.
@@ -262,7 +313,8 @@ export default class JobOS extends Extension {
             }
             let late;       // JobOS waits for a second, for all windows together
             const answer = first => Promise.race([first, late ??= after(LATE)]);
-            const hidden = await Promise.all(hiding.map(one => this._isHidden(one, answer)));
+            const hidden = await Promise.all(hiding.map((one, at) =>
+                asked.has(windows[at].id) && this._isHidden(one, answer)));
             windows.forEach((one, at) => { one.shows &&= !hidden[at]; });
             const told = JSON.stringify({windows, idle: idle()});
             call.return_value(new GLib.Variant('(s)', [told]));

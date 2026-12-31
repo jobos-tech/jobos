@@ -1540,13 +1540,26 @@ holds its whole frame, which is without the shadow, and is opaque there. That on
 whole, in its place and without an effect: while GNOME minimizes, fades or moves it, its frame stays
 as it was. No interface of GNOME tells where a window is see-through. So the extension paints lines
 of the one in front into pictures of their own, seventeen across the frame and seventeen down, and
-reads how opaque they are. That holds the shell up. On a computer without a graphics card six lines
-took from 3 to 15 milliseconds, by what else it did (the medians of nine measurements), and at times
-up to 30. With a graphics card nothing was measured. A first look therefore takes six goes, with a
-picture of the screen between two of them, and one go a second follows while the two windows lie as
-they do. A question that comes during a first look waits for it, for half a second at the most, and
-what is not known by then counts as seen. The judge allows a picture only after a look that began
-when the picture had arrived. So a slow answer delays a picture and lets none through.
+reads how opaque they are. A gap that is less than a sixteenth of the frame each way can lie between
+them and is not found. Reading the lines holds the shell up. On a computer without a graphics card
+six lines took from 3 to 15 milliseconds, by what else it did (the medians of nine measurements),
+and at times up to 30. With a graphics card nothing was measured. A first look therefore takes six
+goes, with a picture of the screen between two of them. While the two windows lie as they do, one
+line follows six times a second, so that each has its turn again within six seconds. It took 0.9
+milliseconds there (the median of 473), and 5 at the most. A turn that passes while a line is under
+way is left out. A line counts for half a second. So a window that becomes see-through where it
+stands is noticed by then, and where the next line takes longer than that, the one behind counts as
+seen. A question waits for a look that is under way, for half a second at the most, and what is not
+known by then counts as seen. The judge allows a picture only after a look that began when the
+picture had arrived. So a slow answer delays a picture and lets none through.
+
+Lines are looked at only for the windows that a question names (`front_gnome.LOOK`). The judge names
+those by which a picture goes (`Judge.concerns`): what the list names, a window of a browser that
+has yet to say whether it is a private one, and one whose title has just lost the words of the list.
+So with none of these on the desktop no line is read. The number of a window comes with the answer
+that tells of it, so where one appears that matters, the same look asks a second time. The extension
+of an older JobOS, which runs until the next login, does not have that question. It is asked for the
+plain list.
 
 The extension answers a process whose command
 line is that of JobOS. That keeps the list from a program that asks for it in passing, and not from

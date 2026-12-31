@@ -50,11 +50,11 @@ class Case(unittest.TestCase):
             raise self.windows
         return self.windows
 
-    def judge(self, screens=((0, 0, *SCREEN),), gone_seconds=0.5):
+    def judge(self, screens=((0, 0, *SCREEN),), gone_seconds=0.5, **more):
         """A judge whose threads do nothing."""
         with mock.patch.object(front.threading, "Thread"):
             return front.Judge(self.look, screens, self.directory, lambda: self.now,
-                               gone_seconds=gone_seconds)
+                               gone_seconds=gone_seconds, **more)
 
     def said(self):
         return json.loads((self.directory / "now.json").read_text(encoding="utf-8"))
@@ -94,6 +94,24 @@ class Rule(Case):
         self.assertFalse(judge.allows(self.now))
         looking.join(10)
         self.assertEqual(self.looks, 1)         # a second one, by itself
+
+    def test_a_look_that_costs_something_is_told_by_which_windows_a_picture_goes(self):
+        """Those that can be left out, whatever is in front of them, and no others."""
+        self.list("vault.exe", titles=["Payroll"], private=FOX)
+        given = []
+        judge = self.judge(closer=True)
+        judge.look = lambda *concerns: given.append(concerns) or self.look()
+        self.windows = [window("mail.exe", title="Payroll"), window("mail.exe", title="Lunch"),
+                        window("editor.exe"), window("vault.exe"), fox(1), fox(2, ORDINARY),
+                        fox(3, PRIVATE), fox(4, new=False)]
+        judge.see()
+        [[concerns]] = given
+        self.assertEqual([concerns(one) for one in self.windows],
+                         [True, True, False, True, True, False, True, False])
+        self.now += front.TITLE_SECONDS     # for so long the words count that were in a title
+        self.windows = [window("mail.exe", title="Lunch"), window("vault.exe")]
+        judge.see()
+        self.assertEqual([concerns(one) for one in self.windows], [False, True])
 
     def test_after_the_window_a_picture_has_to_be_taken_half_a_second_later(self):
         """However long ago the window has gone when the picture arrives."""

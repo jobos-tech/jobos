@@ -122,14 +122,19 @@ function opened(known = {}) {
             return {get_texture: () => texture};
         }};
 }
-// The answer to JobOS, and time passes until it is there.
-async function ask(sender) {
+// The answer to JobOS, and time passes until it is there. With numbers of windows the question is
+// the one that names them.
+async function ask(sender, ...numbers) {
     let got = null;
-    exported.object.ListAsync([], {
+    const call = {
         get_sender: () => sender,
         return_value: ({type, value}) => { got = {type, ...JSON.parse(value[0])}; },
         return_dbus_error: (name, error) => { got = {name, error}; },
-    });
+    };
+    if (numbers.length)
+        exported.object.LookAsync([JSON.stringify(numbers)], call);
+    else
+        exported.object.ListAsync([], call);
     for (let waited = 0; !got && waited < 3000; waited++)
         await pass(waited ? 1 : 0);
     return got ?? {error: 'no answer'};
@@ -147,7 +152,8 @@ const jobos = runs('/usr/bin/python3', '-B', '-m', 'jobos.client.recorder.linux'
 
 said.asked = {};
 for (const [what, words] of Object.entries(PROGRAMS))
-    said.asked[what] = (await ask(runs(...words))).error ?? 'told';
+    for (const [which, ...numbers] of [[''], [', of a window', 5]])
+        said.asked[what + which] = (await ask(runs(...words), ...numbers)).error ?? 'told';
 said.gone = (await ask(':1.7')).error;
 asks = [];
 await ask(jobos); await ask(jobos);
@@ -204,11 +210,13 @@ const vault = known => opened({...corner, ...known});
 const browser = known => opened({id: 8, frame: full, ...known});
 const terminal = known => browser({id: 9, alpha: () => 254, ...known});
 const forget = async () => { windows = []; await ask(jobos); await pass(600); painted = []; };
-const isSeen = async () => (await ask(jobos)).windows.find(one => one.id === 5).shows;
+const isSeen = async (...asked) => (await ask(jobos, ...asked)).windows
+    .find(one => one.id === 5).shows;
+const isThere = () => isSeen(5);
 const lying = async (...all) => {
     await forget();
     windows = all;
-    const seen = await isSeen();
+    const seen = await isThere();
     return [seen, [...new Set(painted.map(one => one.id))]];
 };
 const hole = (left, top, wide, high) => (x, y) =>
@@ -265,21 +273,38 @@ const lines = begun => painted.map(({at, line}) => [at - begun, ...line]);
 await forget();
 windows = [browser(), vault()];
 let begun = clock;
-said.first = {seen: await isSeen(), after: clock - begun, lines: lines(begun)};
-painted = [];
-begun = clock;
-while (clock < begun + 6100) {
-    await pass(50);
-    await isSeen();
-}
-said.later = lines(begun);
+said.first = {seen: await isThere(), after: clock - begun, lines: lines(begun)};
+// JobOS asks every 50 milliseconds from here on.
+const asking = async (time, what = isThere) => {
+    painted = [];
+    const from = clock, seen = [];
+    while (clock < from + time) {
+        await pass(50);
+        seen.push(await what());
+    }
+    return {seen: seen.filter(Boolean).length, lines: lines(from)};
+};
+said.later = await asking(6000);
+
+// Who asks for no window, or for others, has the word of the compositor, and nothing is looked at.
+await forget();
+windows = [browser(), vault(), vault({id: 6})];
+said.unasked = {
+    'for none': await asking(1000, () => isSeen()),
+    'for the one in front': await asking(1000, () => isSeen(8)),
+    'for one that has gone': await asking(1000, () => isSeen(77)),
+};
+said.other = (await ask(jobos, 6)).windows.map(one => one.shows);
+said.stopped = await asking(1000, () => isSeen());
+const newcomer = runs('/usr/bin/python3', '-m', 'jobos', 'client', 'leave-out', 'windows');
+said.newcomer = (await ask(newcomer, 5)).windows.map(one => one.shows);
 
 // From a change on until it is told: how long that takes, and how many lines are looked at.
 const front = {id: 8, frame: [...full]}, behind = {...corner};
 const until = async answer => {
     painted = [];
     const from = clock;
-    while (await isSeen() !== answer && clock < from + 5000)
+    while (await isThere() !== answer && clock < from + 9000)
         await pass(50);
     const took = [clock - from, painted.length];
     await pass(20);
@@ -292,15 +317,51 @@ Object.assign(said, {leaves: {}, returns: {}});
 said.turns = {'at first': await until(false), 'nothing': await until(false)};
 front.alpha = () => 254;
 said.turns['see-through'] = await until(true);
-painted = [];
-begun = clock;
-while (clock < begun + 3000) {
-    await isSeen();
-    await pass(50);
-}
-said.turns['three seconds of it'] = painted.length;
+said.stays = await asking(3000);
 front.alpha = () => 255;
-said.turns['opaque again'] = (await until(false))[1];
+said.turns['opaque again'] = await until(false);
+said.parts = {};
+for (const [what, alpha] of Object.entries({
+    'a stripe across it': hole(66, 500, 1854, 20), 'a stripe down it': hole(400, 32, 20, 1048),
+    'a place of its own': hole(300, 400, 60, 50)})) {
+    front.alpha = alpha;
+    said.parts[what] = (await until(true))[0];
+    front.alpha = () => 255;
+    await until(false);
+}
+// It becomes see-through at some moment, while a line of these windows takes so long: when the last
+// question comes whose answer hides the one behind it. The judge goes by that: it lets pictures
+// through that were there before the question. Two more pairs of windows lie in front of all this.
+const pairs = [32, 432].map((y, at) => ({id: 10 + at, frame: [1040, y, 410, 310]}));
+windows = [...pairs.map(opened), ...pairs.map(({frame: [x, y]}, at) =>
+    vault({id: 6 + at, frame: [x, y, 400, 300], whole: [x - 16, y - 10, 432, 342]})), ...both];
+const all = () => isSeen(5, 6, 7);
+const last = async (slow, takes) => {
+    const found = [];
+    for (let wait = 0; wait < 500; wait += 70) {
+        await asking(1000, all);
+        slow.forEach(one => { one.takes = takes; });
+        await asking(1000 + wait, all);
+        front.alpha = () => 254;
+        const from = clock;
+        let hides = null;
+        while (clock < from + 2500) {
+            const asked = clock - from;
+            if (!await all())
+                hides = asked;
+            await pass(50);
+        }
+        found.push(hides);
+        front.alpha = () => 255;
+        slow.forEach(one => { one.takes = 0; });
+    }
+    return found;
+};
+said.last = {'its own, 490': await last([front], 490), 'the others, 490': await last(pairs, 490)};
+for (const takes of [0, 100, 300])
+    said.last[`its own, ${takes}`] = await last([front], takes);
+windows = both;
+await until(false);
 for (const [what, [change, back]] of Object.entries({
     'is minimized': [{minimized: true}, {minimized: false}],
     'fades': [{opacity: 254}, {opacity: 255}],
@@ -321,10 +382,24 @@ for (const [what, all] of Object.entries({
     windows = both;
     said.returns[what] = await until(false);
 }
-await pass(1400);
+for (const [what, frame] of Object.entries({
+    'the other is moved out': [40, 60, 950, 790], 'the other grows out': [66, 32, 1860, 790]})) {
+    behind.frame = frame;
+    said.leaves[what] = await until(true);
+    behind.frame = corner.frame;
+    said.returns[what] = await until(false);
+}
+await pass(400);
 said.turns['a pause'] = await until(false);
-await pass(1500);
-said.turns['a long pause'] = await until(false);
+await pass(700);
+said.turns['a longer one'] = await until(false);
+await pass(700);
+front.alpha = () => 254;
+said.turns['one in which it becomes see-through'] = await until(true);
+front.alpha = () => 255;
+await until(false);
+await pass(1000);
+said.turns['a second'] = await until(false);
 for (const [what, change] of Object.entries({
     'its place': () => { behind.frame = [67, 32, 949, 790]; },
     'the place of the one in front': () => { front.frame = [66, 32, 1853, 1048]; },
@@ -339,18 +414,37 @@ await forget();
 windows = [browser(), vault(),
     vault({id: 6, frame: [66, 32, 600, 500], whole: [50, 22, 632, 542]})];
 begun = clock;
-said.two = [(await ask(jobos)).windows.map(one => one.shows), lines(begun).map(([at]) => at)];
+said.two = [(await ask(jobos, 5, 6)).windows.map(one => one.shows), lines(begun)];
+said.two.push((await asking(3000, () => ask(jobos, 5, 6))).lines);
+// Seven windows lie there, for which a first look takes longer than a question waits.
+const seven = [21, 22, 23, 24, 25, 26, 27];
+await forget();
+windows = [browser(), ...seven.map(id => vault({id, frame: [66, 32, 900 + id, 790]}))];
+said.seven = [];
+for (const _question of [1, 2])
+    said.seven.push((await ask(jobos, ...seven)).windows.filter(one => one.shows).length);
 await forget();
 windows = [browser({takes: 10000}), vault()];
 begun = clock;
-said.late = [await isSeen(), clock - begun];
+said.late = [await isThere(), clock - begun];
 await forget();
 windows = [browser({takes: 90}), vault()];
 begun = clock;
-said.slow = [await isSeen(), clock - begun, await isSeen(), clock - begun];
+said.slow = [await isThere(), clock - begun, await isThere(), clock - begun];
+// Lines that take longer than their turn, and then quick ones again.
+const slow = {id: 8, frame: full};
+await forget();
+windows = [opened(slow), vault()];
+await isThere();
+slow.takes = 400;
+said.behind = [await asking(4000)];
+slow.takes = 0;
+await pass(300);
+await until(false);
+said.behind.push(await asking(2000));
 await forget();
 windows = [browser({takes: 90}), vault()];
-await isSeen();
+await isThere();
 windows = [];
 await ask(jobos);
 painted = [];
@@ -359,10 +453,10 @@ said.over = painted.length;
 await forget();
 windows = [terminal({takes: 400}), browser({takes: 400, surface: {obscured: true}}), vault()];
 begun = clock;
-said.slow.push(await isSeen(), clock - begun);
+said.slow.push(await isThere(), clock - begun);
 await forget();
 windows = [browser({id: 9, takes: 90}), browser({surface: {obscured: true}}), vault()];
-await isSeen();
+await isThere();
 await pass(1000);
 said.next = [...new Set(painted.map(one => one.id))];
 """
@@ -396,11 +490,12 @@ class Files(unittest.TestCase):
 
     def test_the_look_asks_for_what_the_extension_has(self):
         code = (SOURCE / "extension.js").read_text(encoding="utf-8")
-        _owner, path, interface, method = front_gnome.LIST
-        self.assertIn(f"'{path}'", code)
-        self.assertIn(f'<interface name="{interface}">', code)
-        self.assertIn(f'<method name="{method}">', code)
-        self.assertIn(f"    {method}Async(", code)
+        for (_owner, path, interface, method), takes in (
+                (front_gnome.LIST, ""), (front_gnome.LOOK, '<arg type="s" direction="in"/>')):
+            self.assertIn(f"'{path}'", code)
+            self.assertIn(f'<interface name="{interface}">', code)
+            self.assertIn(f'<method name="{method}">{takes}<arg type="s" direction="out"/>', code)
+            self.assertIn(f"    {method}Async(", code)
 
     def test_it_is_for_gnome_45_and_later_whose_extensions_are_modules(self):
         about = json.loads((SOURCE / "metadata.json").read_text(encoding="utf-8"))
@@ -443,7 +538,8 @@ class Answers(unittest.TestCase):
 
     def test_a_program_of_jobos_is_told_and_no_other(self):
         told = {what for what, answer in self.said["asked"].items() if answer == "told"}
-        self.assertEqual(told, {"the feeder", "the command", "the command as a module"})
+        self.assertEqual(told, {one + which for which in ("", ", of a window") for one in (
+            "the feeder", "the command", "the command as a module")})
         self.assertEqual({answer for answer in self.said["asked"].values()} - {"told"},
                          {"this list is for JobOS alone"})
         self.assertEqual(self.said["gone"], "this list is for JobOS alone")
@@ -507,12 +603,29 @@ class Answers(unittest.TestCase):
         self.assertEqual(sorted(x for at, x, _y, wide, _high in first["lines"]
                                 if at == 0 and wide == 1), [68, 422, 776])
 
-    def test_later_it_takes_six_lines_a_second_and_all_of_them_in_six(self):
-        goes = [at for at, *_line in self.said["later"]]
-        self.assertEqual({at: goes.count(at) for at in goes},
-                         {1000: 6, 2000: 6, 3000: 6, 4000: 6, 5000: 6, 6000: 4})
-        self.assertEqual({tuple(line) for _at, *line in self.said["later"]},
+    def test_later_it_takes_one_line_six_times_a_second_and_all_of_them_in_six(self):
+        later = self.said["later"]
+        self.assertEqual(later["seen"], 0)
+        times = [at for at, *_line in later["lines"]]
+        self.assertEqual(len(set(times)), len(times))       # no two at once
+        self.assertEqual([sum(second <= at / 1000 < second + 1 for at in times)
+                          for second in range(6)], [5, 6, 6, 6, 6, 6])
+        self.assertEqual({tuple(line) for _at, *line in later["lines"]},
                          {tuple(line) for _at, *line in self.said["first"]["lines"]})
+        # Down and across in turn, so two of them meet whatever goes from edge to edge.
+        self.assertEqual({wide == 1 for _at, _x, _y, wide, _high in later["lines"][::2]}, {True})
+        self.assertEqual({high == 1 for _at, _x, _y, _wide, high in later["lines"][1::2]}, {True})
+
+    def test_nothing_is_looked_at_for_a_window_that_nobody_has_named(self):
+        """As a rule nothing is on the list, and nobody pays for a look then."""
+        self.assertEqual(self.said["unasked"], dict.fromkeys(
+            ("for none", "for the one in front", "for one that has gone"),
+            {"seen": 20, "lines": []}))
+        # Two windows lie alike behind the browser, and the second one alone was named.
+        self.assertEqual(self.said["other"], [True, True, False])
+        # A program that asks for the first time has the same answer as one that is known.
+        self.assertEqual(self.said["newcomer"], [True, False, True])
+        self.assertEqual(self.said["stopped"], {"seen": 20, "lines": []})
 
     # For each change of the two windows: how many milliseconds pass until it is told, and how many
     # lines are looked at in that time. The question comes every 50 milliseconds.
@@ -524,24 +637,62 @@ class Answers(unittest.TestCase):
         leaves = self.said["leaves"]
         self.assertEqual(leaves, dict.fromkeys((
             "is minimized", "fades", "is drawn small and elsewhere", "gets an effect",
-            "is made small", "stays on another workspace", "is closed", "goes behind"), [0, 0]))
+            "is made small", "stays on another workspace", "is closed", "goes behind",
+            "the other is moved out", "the other grows out"), [0, 0]))
         self.assertEqual(self.said["returns"], dict.fromkeys(leaves, self.ANEW))
 
     def test_what_was_seen_holds_as_long_as_the_two_windows_lie_as_they_do(self):
-        turns = dict(self.said["turns"])
-        self.assertEqual(turns.pop("see-through"), [1000, 6])
-        self.assertEqual(turns.pop("three seconds of it"), 18)      # six a second, and no more
-        self.assertEqual(turns, {
-            "at first": self.ANEW, "nothing": [0, 0], "opaque again": 34, "a pause": [0, 6],
-            "a long pause": self.ANEW, "its place": self.ANEW, "the one in front": self.ANEW,
-            "the place of the one in front": self.ANEW, "the workspace": self.ANEW})
+        turns = self.said["turns"]
+        self.assertEqual({what: took for what, took in turns.items() if "through" not in what}, {
+            "at first": self.ANEW, "nothing": [0, 0], "a pause": [0, 1], "a longer one": [0, 1],
+            "a second": self.ANEW, "its place": self.ANEW, "the one in front": self.ANEW,
+            "the place of the one in front": self.ANEW, "the workspace": self.ANEW,
+            "opaque again": [230, 35]})     # the line that was not, and then every one
+
+    def test_a_window_that_becomes_see_through_where_it_stands_is_noticed_in_half_a_second(self):
+        """Nothing else about it changes. So nobody is told that it hides the other one by a line
+        that is older than that, however long a line takes."""
+        self.assertEqual(self.said["turns"]["see-through"], [200, 1])
+        # Nobody had looked for longer than half a second: the question waits for a line.
+        self.assertEqual(self.said["turns"]["one in which it becomes see-through"], [0, 1])
+        for slow, last in self.said["last"].items():
+            with self.subTest(slow):
+                hidden = [asked for asked in last if asked is not None]
+                self.assertEqual(len(last), 8)
+                self.assertGreaterEqual(len(hidden), 5)     # else there was nothing to notice
+                self.assertLess(max(hidden), 500)
+        # What goes from edge to edge takes two lines at the most, and any other place six seconds.
+        parts = self.said["parts"]
+        self.assertLess(max(parts["a stripe across it"], parts["a stripe down it"]), 500)
+        self.assertLessEqual(parts["a place of its own"], 6000)
+
+    def test_while_a_window_is_see_through_the_line_that_shows_it_is_looked_at_again(self):
+        stays = self.said["stays"]
+        self.assertEqual((stays["seen"], len(stays["lines"])), (60, 18))
+        self.assertEqual(len({tuple(line) for _at, *line in stays["lines"]}), 1)
+
+    def test_a_line_that_takes_longer_than_its_turn_leaves_the_next_ones_out(self):
+        """Each took 400 milliseconds here. None waits for another, and none is made up for."""
+        slow, quick = self.said["behind"]
+        times = [at for at, *_line in slow["lines"]]
+        self.assertEqual({b - a for a, b in zip(times, times[1:])}, {500})
+        times = [at for at, *_line in quick["lines"]]
+        self.assertEqual(len(set(times)), 12)
+        self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 150)
+
+    def test_what_one_question_leaves_open_the_next_one_is_told(self):
+        """A command asks for every window, and asks twice. The browser in front shows."""
+        first, second = self.said["seven"]
+        self.assertGreater(first, 1)
+        self.assertEqual(second, 1)
 
     def test_the_looks_for_two_windows_never_come_in_the_same_picture_of_the_screen(self):
-        shows, goes = self.said["two"]
+        shows, *looks = self.said["two"]
         self.assertEqual(shows, [True, False, False])
-        times = sorted(set(goes))
-        self.assertEqual((len(goes), len(times)), (68, 12))
-        self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 16)
+        for lines, goes in zip(looks, (12, 35)):
+            times = sorted({at for at, *_line in lines})
+            self.assertEqual(len(times), goes)
+            self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 16)
 
     def test_a_question_waits_for_half_a_second_at_the_most(self):
         """A look that takes longer goes on, and the next question has its answer."""

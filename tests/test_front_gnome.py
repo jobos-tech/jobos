@@ -276,6 +276,64 @@ class Idle(Case):
             self.look(idle=3)
 
 
+class Named(Case):
+    """The windows for which the extension looks whether one in front hides them."""
+
+    VAULT, EDITOR = window("vault", "org.example.Vault", number=5), window("editor", number=6)
+
+    def asked(self, *windows, of=("vault",)):
+        """What a look asks while these windows are there, if those applications matter: for each
+        question the numbers of the windows that it names, and None for the plain list."""
+        self.bus.asked.clear()
+        self.bus.windows = told(*windows)
+        found = self.desktop.look(lambda row: row.app in of)
+        self.assertEqual({row.number for row in found}, {one["id"] for one in windows})
+        self.assertEqual({one[:2] for one in self.bus.asked},
+                         {("org.gnome.Shell", "/tech/jobos/Windows")})
+        return [json.loads(one[2]) if len(one) > 2 else None for one in self.bus.asked]
+
+    def test_none_is_named_where_none_matters(self):
+        self.assertEqual(self.asked(self.EDITOR), [None])
+        self.assertEqual(self.asked(self.EDITOR, self.VAULT, of=()), [None])
+        self.look(self.VAULT)       # and where nobody says what matters
+        self.assertEqual(len(self.bus.asked), 2)
+
+    def test_one_that_matters_is_named_in_the_same_look_and_asked_for_once_from_then_on(self):
+        self.assertEqual(self.asked(self.EDITOR, self.VAULT), [None, [5]])
+        self.assertEqual(self.asked(self.EDITOR, self.VAULT), [[5]])
+        second = window("vault", number=7)
+        self.assertEqual(self.asked(self.VAULT, second), [[5], [5, 7]])
+        self.assertEqual(self.asked(self.VAULT, second), [[5, 7]])
+        self.assertEqual(self.asked(second), [[5, 7]])
+        self.assertEqual(self.asked(self.EDITOR), [[7]])        # that one has gone as well
+        self.assertEqual(self.asked(self.EDITOR), [None])
+
+    def test_every_name_of_it_counts(self):
+        self.assertEqual(self.asked(self.VAULT, of=("org.example.Vault",)), [None, [5]])
+
+    def test_the_answer_that_names_it_is_the_one_that_counts(self):
+        """The first one has the word of the compositor alone."""
+        answers = [told(window("vault", number=5), idle=1),
+                   told(window("vault", number=5, shows=False), idle=2)]
+        with mock.patch.object(self.desktop, "ask", lambda: json.loads(answers.pop(0))):
+            [found] = self.desktop.look(lambda row: True)
+        self.assertEqual((found.box, self.desktop.idle), (front_gnome.NOWHERE, 2))
+
+    def test_the_extension_of_an_older_jobos_is_asked_for_the_plain_list(self):
+        """It runs until the next login, and must not cost the person the list until then."""
+        self.bus.older = True
+        self.assertEqual(self.asked(self.VAULT), [None, [5], None])
+        self.assertEqual(self.asked(self.VAULT), [[5], None])
+        self.assertEqual(self.left_out({"vault"}, self.VAULT), ["vault"])
+
+    def test_one_that_has_failed_is_known_for_that(self):
+        self.asked(self.VAULT)
+        self.bus.windows = OSError("it broke")
+        with self.assertRaisesRegex(OSError, "it broke"):
+            self.desktop.look(lambda row: True)
+        self.assertIs(front_gnome.there(), False)
+
+
 class NoAnswer(Case):
     def fails(self, there=None):
         """What a look says that fails. `there` is what this tells of the extension."""
@@ -361,6 +419,14 @@ class WithTheJudge(Case):
             while not judge.allows(time.monotonic()) and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertTrue(judge.allows(time.monotonic()))
+
+    def test_it_names_the_windows_by_which_a_picture_goes(self):
+        self.bus.windows = told(window("editor", number=6), window("vault", number=5))
+        with mock.patch.object(front.threading, "Thread"):
+            judge = front.Judge(self.desktop.look, SCREEN, self.directory, closer=True,
+                                gone_seconds=front_gnome.GONE_SECONDS)
+        judge.see()
+        self.assertEqual([one[2:] for one in self.bus.asked], [(), ("[5]",)])
 
 
 if __name__ == "__main__":

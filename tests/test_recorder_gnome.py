@@ -851,6 +851,7 @@ class Ends(Program):
                 self.assertEqual(self.run_it(), linux.NEW_FILE)
             judge = feeds.call_args.kwargs["judge"]
             self.assertIsInstance(judge.look.__self__, front_gnome.Desktop)
+            self.assertTrue(judge.closer)
             self.assertEqual((judge.screens, judge.directory, judge.clock, judge.gone_seconds),
                              ([SCREEN], self.front, linux.awake, front_gnome.GONE_SECONDS))
             self.assertEqual(feeds.call_args.kwargs["plain"], PLAIN)

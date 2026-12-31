@@ -439,9 +439,11 @@ A window at the top bar or at the dock is a case of its own. GNOME up to 47 puts
 you open there, and a newer GNOME opens it in the middle. Its shadow reaches under the bar, so for
 GNOME it can be seen whatever lies in front of it. JobOS takes it for hidden where one single window
 in front covers all of it and is opaque. Behind two windows that cover it only together, the picture
-is gray. JobOS looks once a second whether the one in front is opaque. If that one becomes
-see-through where it stands, such as a terminal whose settings you change, up to a second of the
-recording can show what shines through.
+is gray. JobOS looks six times a second whether the one in front is opaque, each time in another
+place. If that one becomes see-through where it stands, such as a terminal whose settings you
+change, up to half a second of the recording can show what shines through. Where only a part of it
+becomes so, it can be six seconds, and a gap much smaller than the window behind it can go
+unnoticed.
 
 What GNOME itself shows of the application is recorded: its name and its icon in the dash and with
 Alt+Tab, the menu under its icon in the top bar, and its notifications. JobOS looks at the windows
@@ -453,11 +455,13 @@ records each screen that you choose in GNOME's dialog ([What is recorded](privac
 
 The extension tells JobOS of each open window what the system calls its application, the title, the
 place, whether some of it can be seen and whether it is in front. It also tells for how many seconds
-nobody has touched the keys or the mouse. For a window at the top bar or at the dock it looks at the
-picture of the one in front, and at nothing in it but how opaque it is. It keeps none of this and
-sends nothing anywhere. It answers a program that was started as JobOS is, and every other one gets
-an error. Another program that runs under your account can have itself started in that way too, and
-could then read the titles of your windows. Without the extension GNOME tells them to no program.
+nobody has touched the keys or the mouse. Where a window that you leave out stands at the top bar or
+at the dock, it looks at the picture of the one in front, and at nothing in it but how opaque it is.
+For every other window there it does so only when a command such as `jobos client leave-out windows`
+asks for all of them. It keeps none of this and sends nothing anywhere. It answers a program that
+was started as JobOS is, and every other one gets an error. Another program that runs under your
+account can have itself started in that way too, and could then read the titles of your windows.
+Without the extension GNOME tells them to no program.
 
 A computer that is very busy can be too slow for the extension's answer, as in the first seconds
 after a login or an unlock. The pictures are plain gray then until the answer comes. If none comes

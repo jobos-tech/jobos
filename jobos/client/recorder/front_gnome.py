@@ -10,6 +10,10 @@ whether some of it is drawn where no other window covers it, and whether a copy 
 screen, as in the overview, with Alt+Tab or while one workspace slides away for another. So no
 window hides another in this look, and one of which nothing can be seen has no place.
 
+A window at the top bar or at the dock is one that the compositor takes for seen whatever lies in
+front of it. There the extension looks at the picture of the window in front, which costs the
+desktop some work. So it does that only for the windows that JobOS names (`LOOK`).
+
 Without the extension, with one that GNOME has switched off or that has failed, and on every other
 desktop, the look raises `OSError`. It is a `TimeoutError` where no answer came in time.
 """
@@ -29,6 +33,10 @@ LIST = "org.gnome.Shell", "/tech/jobos/Windows", "tech.jobos.Windows1", "List"
 """Whom the question goes to, the object, its interface and the method, as the extension has them.
 Its answer is a text in JSON: under `windows` a list of them from front to back, and under `idle`
 for how many seconds nobody has touched a key or the mouse, where the desktop knows that."""
+
+LOOK = (*LIST[:3], "Look")
+"""The same question with the numbers of some windows, a list in JSON. Of these the answer says also
+where the compositor does not know it that a window in front hides them."""
 
 VERSION = ("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Get",
            "org.gnome.Shell", "ShellVersion")
@@ -62,6 +70,11 @@ class Shown:
     names: tuple[str, ...]
     """The other names, each once and without regard to case."""
 
+    def rows(self) -> list[front.Window]:
+        """The window once for each name, because a list can name it by any of them. One row alone
+        says that it is in front."""
+        return [*(replace(self.window, app=name, front=False) for name in self.names), self.window]
+
 
 class Desktop:
     """A GNOME desktop with the extension of JobOS. Several threads may use it."""
@@ -69,6 +82,7 @@ class Desktop:
     def __init__(self) -> None:
         self.bus = Bus(ANSWER_SECONDS)
         self.known: dict[int, float] = {}       # since when a look knows each window, seen or not
+        self.numbers: set[int] = set()          # the windows for which `LOOK` is asked
         self.idle: float | None = None
         """For how many seconds nobody had touched a key or the mouse at the last look. None where
         the desktop did not tell it."""
@@ -76,36 +90,49 @@ class Desktop:
     def close(self) -> None:
         self.bus.close()
 
-    def look(self) -> list[front.Window]:
-        """The windows that are on the desktop at this moment, from front to back. One with several
-        names has a row for each, because a list can name it by any of them, and one row alone says
-        that it is in front. Raises OSError where the extension does not tell them."""
-        return [row for one in self.windows() for row in (
-            *(replace(one.window, app=name, front=False) for name in one.names), one.window)]
+    def look(self, concerns=lambda row: False) -> list[front.Window]:
+        """The windows that are on the desktop at this moment, from front to back, with a row for
+        each name (`Shown.rows`). Raises OSError where the extension does not tell them."""
+        return [row for one in self.windows(concerns) for row in one.rows()]
 
-    def windows(self) -> list[Shown]:
-        """What is known of each window, once each."""
+    def windows(self, concerns=lambda row: False) -> list[Shown]:
+        """What is known of each window, once each. `concerns` says of a row whether it matters that
+        its window can be seen."""
         with self.bus.lock:
-            self.idle = None
-            said = self.ask()
-            now = time.monotonic()
-            try:
-                there = said["windows"]
-                self.known = {one["id"]: self.known.get(one["id"], now) for one in there}
-                found = [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS
-                               and not is_a_menu(one)) for one in there]
-                idle = said.get("idle")
-            except (LookupError, TypeError, ValueError, AttributeError) as error:
-                raise OSError(f"{ABSENT} that can be read") from error
-            self.idle = idle if isinstance(idle, (int, float)) else None
+            found = self.told()
+            numbers = {one.window.number for one in found if any(map(concerns, one.rows()))}
+            if not numbers <= self.numbers:     # nobody has asked for one of these yet
+                self.numbers = numbers
+                found = self.told()
+            self.numbers = numbers
             return found
+
+    def told(self) -> list[Shown]:
+        """The answer of the extension, window by window."""
+        self.idle = None
+        said = self.ask()
+        now = time.monotonic()
+        try:
+            there = said["windows"]
+            self.known = {one["id"]: self.known.get(one["id"], now) for one in there}
+            found = [shown(one, now - self.known[one["id"]] < front.HOLD_SECONDS
+                           and not is_a_menu(one)) for one in there]
+            idle = said.get("idle")
+        except (LookupError, TypeError, ValueError, AttributeError) as error:
+            raise OSError(f"{ABSENT} that can be read") from error
+        self.idle = idle if isinstance(idle, (int, float)) else None
+        return found
 
     def ask(self) -> dict:
         """The answer of the extension."""
         try:
             if self.bus.socket is None:
                 self.bus.connect()
-            [said] = self.bus.ask([LIST])
+            [said] = self.bus.ask([(*LOOK, json.dumps(sorted(self.numbers))) if self.numbers
+                                   else LIST])
+            if self.bus.refused and self.numbers:
+                # The extension of an older JobOS runs until the next login, and has `LIST` alone.
+                [said] = self.bus.ask([LIST])
             [length] = struct.unpack_from("=I", said)
             text = said[4:4 + length].decode("utf-8", "replace")
             if self.bus.refused:

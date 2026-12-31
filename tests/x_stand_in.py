@@ -344,7 +344,8 @@ class Bus:
     is `silent`, nobody gets an answer. With `leaves` it ends the connection at a question.
 
     `windows` is what JobOS's extension of GNOME's shell gives (`gnome_shell`), a text, or an
-    `Exception` whose text it answers as an error. Without it nobody has such an object.
+    `Exception` whose text it answers as an error. Without it nobody has such an object. The one of
+    an `older` JobOS refuses a question in which windows are named.
 
     It takes only what is in the form of the protocol, and closes the connection otherwise, as a
     real one does."""
@@ -353,7 +354,7 @@ class Bus:
 
     def __init__(self):
         self.says, self.asked, self.clients = {}, [], []
-        self.silent = self.leaves = False
+        self.silent = self.leaves = self.older = False
         self.windows = OSError("No such object")
         self.listening = socket.socket(socket.AF_UNIX)
         self.listening.bind("")             # The system gives it a name, and there is no file.
@@ -394,8 +395,10 @@ class Bus:
                     client.sendall(self.message(2, serial, b"s", self.held(":1.5"))
                                    + self.message(4, 0, b"s", self.held(":1.5")))
                     continue
-                listed = (fields[2], fields[3]) == ("tech.jobos.Windows1", "List") and not words
-                if not listed and (fields[2], fields[3], fields[8]) not in (
+                question = fields[2], fields[3], fields.get(8, "")
+                listed = question in (("tech.jobos.Windows1", "List", ""),
+                                      ("tech.jobos.Windows1", "Look", "s"))
+                if not listed and question not in (
                         ("org.freedesktop.DBus.Properties", "Get", "ss"),
                         ("org.xfce.Xfconf", "GetProperty", "ss")):
                     raise ConnectionError
@@ -403,10 +406,11 @@ class Bus:
                 if self.leaves:
                     raise ConnectionError
                 if listed:
+                    said = (OSError(f"No such method “{fields[3]}”") if self.older and words
+                            else self.windows)
                     if not self.silent:
-                        client.sendall(self.message(
-                            3 if isinstance(self.windows, Exception) else 2, serial, b"s",
-                            self.held(str(self.windows))))
+                        client.sendall(self.message(3 if isinstance(said, Exception) else 2,
+                                                    serial, b"s", self.held(str(said))))
                     continue
                 has, kind, form = self.says.get(words[1]), 2, b"v"
                 if has is None:
@@ -422,7 +426,7 @@ class Bus:
 
     @staticmethod
     def held(text):
-        return struct.pack("=I", len(text)) + text.encode() + b"\0"
+        return struct.pack("=I", len(text.encode())) + text.encode() + b"\0"
 
     def message(self, kind, answers, signature, body):
         """A message of the bus: 2 for what a call returns, 3 for an error, 4 for a signal."""

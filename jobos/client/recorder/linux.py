@@ -507,7 +507,10 @@ def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
     if local_session()[1] == "wayland":
         desktop = front_gnome.Desktop()
         try:
-            there = desktop.windows()
+            # What the extension cannot tell within half a second it goes on looking at. A person
+            # asks for every window, and the second answer has the rest.
+            for _question in range(2):
+                there = desktop.windows(lambda row: True)
         except OSError as error:
             raise OSError(f"GNOME did not tell which windows are open: {error}") from error
         finally:

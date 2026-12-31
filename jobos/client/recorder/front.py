@@ -323,7 +323,8 @@ class Judge:
     """
 
     def __init__(self, look, screens: Sequence[Box], directory: Path, clock=time.monotonic, *,
-                 gone_seconds: float, idle: Callable[[], float | None] = lambda: None):
+                 gone_seconds: float, idle: Callable[[], float | None] = lambda: None,
+                 closer: bool = False):
         """`look()` gives the windows that are on the desktop, from front to back, as a list of
         `Window`. No two threads are in it at once. `screens` are the places of the recorded ones
         there, and `directory` is the one that is called `front`. `clock` is the one by which
@@ -336,9 +337,12 @@ class Judge:
         so the module that has the look says it.
 
         `idle()` says for how many seconds nobody has touched a key or the mouse in this session,
-        and None where the system does not tell it. It is asked with each look, for the log."""
+        and None where the system does not tell it. It is asked with each look, for the log.
+
+        With `closer` the look is given `concerns`. It is for a system on which it costs something
+        to know of a window whether it can be seen."""
         self.look, self.screens, self.directory = look, screens, Path(directory)
-        self.idle = idle
+        self.idle, self.closer = idle, closer
         self.clock, self.gone_seconds = clock, gone_seconds
         self.lock = threading.Lock()        # around a look and what it leaves in this object
         self.log = front_log.Log(self.directory)
@@ -442,7 +446,7 @@ class Judge:
             names, front, error, windows = [], None, "", None
             listed, out, after = self.listed or NOTHING, [], []
             try:
-                windows = self.look()
+                windows = self.look(self.concerns) if self.closer else self.look()
                 out = left_out(windows, self.screens, listed)
                 after = self.after_the_words(windows, out, listed)
                 names = list(dict.fromkeys([*(called(one, listed) for one in out),
@@ -479,6 +483,14 @@ class Judge:
                 self.front = None
             if self.note(windows, now) or (self.names, self.front, self.error) != before:
                 self.changed.set()
+
+    def concerns(self, window: Window) -> bool:
+        """Whether a picture goes by it that this window can be seen: the list names it, its browser
+        has yet to say whether it is a private one, or its application had a window left out for its
+        title a moment ago."""
+        listed = self.listed or NOTHING
+        return (_is_listed(window, listed) or has_yet_to_say(window, listed)
+                or window.app.lower() in self.words_at)
 
     def awaited(self, windows: list[Window], listed: dict, now: float) -> dict[int, float]:
         """The windows that a picture can show and of which nobody knows whether they are private

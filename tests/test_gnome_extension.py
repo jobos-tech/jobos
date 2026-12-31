@@ -378,6 +378,9 @@ class TheWindows(Gnome, commands.Computer):
         self.assertEqual(places, [front_gnome.EVERYWHERE])
         self.assertIn("  Firefox (firefox_firefox): can be seen\n"
                       "  KeePassXC (keepassxc): cannot be seen\n", self.says("windows"))
+        # Each window is named to the extension, so that it says it of those at the top bar too.
+        self.assertEqual([one[2:] for one in self.bus.asked][-3:],
+                         [(), ("[1, 2]",), ("[1, 2]",)])
 
     def test_an_application_with_a_window_can_be_added_by_its_name(self):
         self.assertIn("Firefox (firefox_firefox) is left out from now on.",

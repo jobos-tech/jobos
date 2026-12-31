@@ -354,7 +354,7 @@ def desktop(address, directory, fps, patience=None) -> int:
     try:
         session = Session(address, fps, patience and float(patience))
         look = front_gnome.Desktop()
-        judge = front.Judge(look.look, session.boxes, Path(directory), linux.awake,
+        judge = front.Judge(look.look, session.boxes, Path(directory), linux.awake, closer=True,
                             gone_seconds=front_gnome.GONE_SECONDS, idle=lambda: look.idle)
         judge.see()     # a window that closes from now on is not missed in the first picture
         if missing := session.measure():
