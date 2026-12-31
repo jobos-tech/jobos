@@ -135,6 +135,9 @@ class Meeting(Feature):
     def holds(self, press: Press) -> bool:
         return self._of(press) is not None
 
+    def is_key(self, text: str) -> bool:
+        return text in (SUGGEST, WITH_SCREEN, TRANSCRIPT, END, BRIEF if self._brief else END)
+
     def pressed(self, press: Press) -> Screen | str | None:
         """Open the chat. The button under a name asks for a reply as well."""
         word, _, since = press.data.partition(":")

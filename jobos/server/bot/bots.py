@@ -349,9 +349,11 @@ class Reception:
             word = text[1:].split(maxsplit=1)[0] if text[1:].strip() else ""
             data = menu.COMMANDS.get(word.partition("@")[0].lower(), f"{MENU.of}:")
             return self._do(who, lambda: self._button(who, data, None))
-        if asked and (asked.part not in self.line.features or not who.may(asked.least)):
+        holder = self._holder(who)
+        if asked and (asked.part not in self.line.features or not who.may(asked.least)
+                      or holder and self.line.features[holder].is_key(text)):
             asked = None
-        name = asked.part if asked and not asked.late else self._holder(who)
+        name = asked.part if asked and not asked.late else holder
         if name is None:
             return self._do(who, lambda: (MENU.of, TOO_LATE) if asked else
                             self._button(who, f"{MENU.of}:", None))

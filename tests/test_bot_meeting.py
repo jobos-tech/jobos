@@ -434,6 +434,23 @@ class Written(Meets):
         self.assertIn("- number 5 ", text)
         self.assertNotIn("x" * 500, text)
 
+    def test_its_keys_are_for_it_also_while_another_part_waits_for_words(self):
+        """Somebody presses Answer under a message that comes in the middle of the call, and then a
+        key of the chat."""
+        self.write(OWNER, "/menu")
+        self.press(OWNER, "Ask")
+        self.write(OWNER, "Suggest reply")
+        self.assertEqual((self.other.heard, len(self.asks.asked)), ([], 1))
+        self.write(OWNER, "What did we promise?")
+        self.assertEqual((self.other.heard, len(self.asks.asked)), ([], 2), "and what follows")
+
+    def test_other_words_are_for_the_part_that_has_just_asked_for_them(self):
+        for words in ("What is open?", "Brief"):        # which is no key here
+            self.write(OWNER, "/menu")
+            self.press(OWNER, "Ask")
+            self.write(OWNER, words)
+        self.assertEqual((self.other.heard, self.asks.asked), (["What is open?", "Brief"], []))
+
     def test_the_transcript_leaves_the_keys_where_they_are(self):
         self.write(OWNER, "Transcript")
         shown = self.last(OWNER)
@@ -476,6 +493,14 @@ class WithABrief(Meets):
         self.assertIn("What was prepared for this meeting:\nSay that the pilot goes on.", first)
         self.assertNotIn("@file:", first)
         self.assertNotIn("pilot goes on", second)
+
+    def test_the_key_is_one_of_the_chat_whatever_else_waits_for_words(self):
+        self.prepared = "Say that the pilot goes on."
+        self.open()
+        self.write(OWNER, "/menu")
+        self.press(OWNER, "Ask")
+        self.write(OWNER, "Brief")
+        self.assertEqual((self.other.heard, self.last(OWNER).text), ([], self.prepared))
 
     def test_there_is_none(self):
         self.open()

@@ -221,6 +221,12 @@ class Feature:
         """Whether whatever this person writes now is for this part, as in a chat of a meeting."""
         return False
 
+    def is_key(self, text: str) -> bool:
+        """Whether a text is what one of this part's keys under the input field writes. While
+        `holds` is true it is for this part, and a question of another one that waits for words is
+        dropped: they would go to that one as the answer."""
+        return False
+
     def settings(self, job: str) -> tuple[tuple[str, str, bool], ...]:
         """Its switches in Settings, which admins see: for each a key, the words on its button and
         whether it is on."""
