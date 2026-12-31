@@ -1194,13 +1194,13 @@ class Forgotten(AutopilotCase):
                                              '["b"]'])
         self.assertEqual(self.state(task), "yours")
 
-    LENGTHS = (194, 306, 143, 375, 213, 67, 461, 456, 116, 145, 168, 366, 525, 500, 461, 253, 244,
-               364, 383, 376, 477, 134, 570, 543, 454, 123, 251, 288, 75, 246)
+    LENGTHS = (413, 387, 382, 154, 308, 393, 331, 184, 283, 75, 459, 574, 371, 570, 182, 418, 312,
+               66, 246, 530, 382, 240, 535, 241, 238, 390, 62, 513, 74, 530)
     """The lengths of what thirty turns asked and did, and half of those of the answers."""
 
     def test_no_copy_of_them_stays_in_the_file_of_the_records(self):
         """SQLite overwrites the words that are taken out. It also moves rows when others grow, and
-        with these lengths it leaves one there, unless the table is written anew."""
+        with these lengths it leaves one of them there, unless the table is written anew."""
         turns = []
         for number, length in enumerate(self.LENGTHS):
             turns.append(self.hand(outcome={
@@ -1213,11 +1213,25 @@ class Forgotten(AutopilotCase):
             self.autopilot.answer("acme", turn, f"({number:02})".ljust(
                 min(900, 2 * self.LENGTHS[number]), "z"), "page")
         self.agent.work()
-        for number in (3, 2, 6, 8, 22, 24, 9, 23, 26, 5, 19, 29):
-            forgetting.forget_words(self.store, "acme", turns[number][0], self.clock.now, "page")
-            held = b"".join(path.read_bytes() for path in self.root.glob("server.db*"))
-            for mark in (f"[{number:02}]", f"<{number:02}>", f"({number:02})"):
-                self.assertNotIn(mark.encode(), held)
+        forgetting.forget_words(self.store, "acme", turns[23][0], self.clock.now, "page")
+        held = b"".join(path.read_bytes() for path in self.root.glob("server.db*"))
+        for mark in ("[23]", "<23>", "(23)"):
+            self.assertNotIn(mark.encode(), held)
+
+    def test_each_turn_is_written_anew_when_words_are_taken_out(self):
+        """Whether SQLite leaves a copy hangs on the lengths of all rows and on the columns that the
+        table has. That it is written anew does not."""
+        task, turn = self.hand(outcome=DONE)
+        _, stays = self.hand(outcome=DONE)
+        self.agent.work()
+        with self.store.transaction() as db:
+            db.execute("CREATE TEMP TABLE written (id)")
+            db.execute("CREATE TEMP TRIGGER notes AFTER INSERT ON main.autopilot_turns "
+                       "BEGIN INSERT INTO written VALUES (NEW.id); END")
+        forgetting.forget_words(self.store, "acme", task, self.clock.now, "page")
+        with self.store.transaction() as db:
+            self.assertEqual([row[0] for row in db.execute("SELECT id FROM written")],
+                             [turn, stays])
 
     def test_they_go_ninety_days_after_the_task_was_closed(self):
         _, turn = self.hand(outcome={**DONE, "left": ["Week 52."]})
