@@ -413,7 +413,8 @@ and takes no other step of a first run. With `--join`, and with `--job` and anot
 the pairing, it starts nothing, because the screen would be recorded for the wrong one, and says
 that `jobos client leave` ends the pairing first. At its end it names what is missing, with the
 words of the commands that bring it: what the recorder needs, also beside one that runs, and on the
-server's computer what reads the words and an agent for the job. It asks nothing about them.
+server's computer what reads the words and an agent for the job. It asks nothing about them, except
+where there is no agent at all: there it offers one each time, as a first run does.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that

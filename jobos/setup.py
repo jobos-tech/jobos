@@ -3,7 +3,8 @@
 One command takes a person from an installed JobOS to a computer that records: it says what
 JobOS does here, asks where the recordings go, pairs this computer, starts the recorder and,
 where the recordings stay on this computer, shows the first one as a picture of the screen. On a
-computer that is paired already it starts the recorder where none runs, and names what is missing.
+computer that is paired already it starts the recorder where none runs, names what is missing, and
+offers an AI agent again where there is none.
 
 The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
 everything it talks to: the terminal, what starts a role at login, the clock and the system's
@@ -619,7 +620,8 @@ class Setup:
         for the other.
 
         At its end it names what is missing on this computer, and says that there is
-        nothing to set up only where that is nothing."""
+        nothing to set up only where that is nothing. One thing it offers instead of naming it: an
+        AI agent where there is none (`missing_beside`)."""
         self.known, self.slug = known, known.job["slug"]
         self.terminal.say("This computer is already paired: what it records is for "
                           f"{client_cli._job(known)} and goes to {known.server}.")
@@ -654,7 +656,7 @@ class Setup:
         lacks = self.missing_needs()
         if lacks is None:
             return 1
-        lacks = self.missing_beside() or lacks or leave_out.extension_is_off(self.dirs)
+        lacks = self.missing_beside(not another) or lacks or leave_out.extension_is_off(self.dirs)
         other = another and (", and `jobos client leave` ends this pairing first where this "
                              f"computer is to record for another {another}")
         nothing = "" if lacks else f"There is nothing{more} to set up. "
@@ -692,11 +694,16 @@ class Setup:
                 self.terminal.say(row)
         return True
 
-    def missing_beside(self) -> bool:
+    def missing_beside(self, offers: bool = True) -> bool:
         """Name what is missing beside the recorder on a computer that is set up, each with its
         command: what reads the words, unless this setup installs that, and an AI agent that has
         the recordings of the job. Both belong on the server's computer, and nothing is said of them
-        on another one. Nobody is asked. Returns whether anything is missing."""
+        on another one.
+
+        Where there is no agent at all, the step of a first run is taken again (`agent`), which
+        offers to install one. Its commands work only once there is one, and whoever left it for
+        later comes back to the setup for it. Without `offers` they are named all the same: that is
+        for a person who wants to leave this pairing. Returns whether anything was missing."""
         if not run.reaches_only_this_computer(self.known.server):
             return False
         settings = run.settings(self.dirs)
@@ -719,6 +726,8 @@ class Setup:
         here += [agent.word for agent in connect.able()]
         if here:
             self.agents_for_later(here)
+        elif offers:
+            self.agent(True)
         else:
             self.agents_to_get()
         return True

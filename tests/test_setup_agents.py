@@ -247,6 +247,7 @@ WAYS = (f"Once Hermes Agent is installed on this computer ({PAGE}), this gives i
         "This does it for Claude Code, the Claude application, Codex, Cursor (Grok Build), VS Code "
         "or Gemini CLI: jobos connect acme-ltd\n")
 SIGN_IN_LATER = "\nTo sign it in to your plan later: jobos hermes sign-in\n"
+NONE_YET = "No AI agent looks into the recordings of Acme Ltd yet.\n"
 GIVE_LATER = "\nTo give a Hermes agent the recordings later: jobos hermes install acme-ltd\n"
 
 
@@ -442,6 +443,38 @@ class WhereThereIsNone(Case):
                 self.fresh(0, 0)
                 out = self.at_the_step(*answers, leaves)
                 self.assertTrue(out.endswith(named), out)
+
+    def test_a_setup_that_is_run_again_makes_the_offer_again(self):
+        """Whoever answered "not now" on the first day comes back to the setup for it."""
+        self.setup(None)
+        _, out, _ = self.first_run([None])
+        self.assertEqual((self.ran, self.person.questions), ([], [INSTALL]))
+        self.assertInOrder(out, [NONE_YET, "it found none on this computer", INSTALL, f"\n{WAYS}"])
+        code, out, err = self.first_run(["Yes.", "Yes.", "Yes."])
+        self.assertEqual((code, err, self.person.questions), (0, "", [INSTALL, SIGN_IN, LETS_LOOK]))
+        self.assertEqual(self.ran[0], ["bash", "-c", LINE])
+        self.assertTrue(self.has_the_job())
+        self.assertInOrder(out, [NONE_YET, INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at ",
+                                 "`jobos client status` says what the recorder is doing."])
+        self.assertNotIn("recordings later", out)
+        self.assertNotIn(WAYS, out)
+
+    def test_it_is_offered_again_too_where_the_recorder_had_to_be_started_first(self):
+        self.setup(None)
+        self.recorder(state="stopped")
+        code, out, _ = self.first_run([None, None])
+        self.assertEqual((code, self.person.questions[1:]), (0, [INSTALL]))
+        self.assertInOrder(out, ["The recorder is recording", NONE_YET, INSTALL, f"\n{WAYS}"])
+
+    def test_nothing_is_offered_again_where_nobody_can_answer_or_another_job_is_wanted(self):
+        """Whoever names another job wants to leave the one that Hermes would get."""
+        self.setup(None)
+        for options in ({"yes": True}, {"terminal": False}, {"job": "Globex"}):
+            with self.subTest(**options):
+                code, out, _ = self.first_run(**options)
+                self.assertEqual((code, self.ran, self.person.questions), (0, [], []))
+                self.assertIn(f"\n{NONE_YET}{WAYS}", out)
+                self.assertNotIn(LINE, out)
 
     def test_on_windows_powershell_runs_its_line_and_the_claude_application_is_not_named(self):
         self.of = "win32"

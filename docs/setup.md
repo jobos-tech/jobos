@@ -199,8 +199,9 @@ asks. With `--yes`, or where nobody can answer, it stays off, and the setup name
 switches it on. With `--join`, and with `--job` and the name of another job, nothing is started, and
 the setup says that `jobos client leave` ends that pairing first.
 
-On such a computer the setup also names what is missing, each with the command that brings it, and
-asks nothing about it. What the recorder needs is looked for while it runs as well: one that runs
+On such a computer the setup also names what is missing, each with the command that brings it. It
+asks about one thing: where there is no AI agent, it offers each time to install Hermes Agent, as in
+a first run, so an answer of "No" or "Not now" is not for good. What the recorder needs is looked for while it runs as well: one that runs
 goes on with a program that was removed, and fails at its next start. Where the server is this
 computer, the setup looks for what reads the words on your screens and in calls, and for an AI agent
 that has the recordings. On GNOME it names the command for [JobOS's
