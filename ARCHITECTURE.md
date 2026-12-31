@@ -1721,10 +1721,11 @@ way of the daily look for a newer JobOS (`network.connection`). Where the connec
 new one is asked for the rest, and this is given up after five tries in a row that brought nothing
 more. Python reads the root certificates that the store of Windows has, and Windows fetches one into
 it only when it has to check a certificate that needs it. So where Python refuses a server, `curl`
-of Windows is had to connect to it, and Python tries once more (`network.have_windows_ask`). Two
-programs and their license are taken out, under names that JobOS gives. `ffmpeg.exe` gets its name
-last, so nothing that a fetch left halfway is taken for an ffmpeg, and the next fetch removes it.
-The directory is in the state directory, with all else that can be brought again.
+of Windows is had to connect to it, and Python makes a new connection, for which it reads the store
+again (`network.standing`). Two programs and their license are taken out, under names that JobOS
+gives. `ffmpeg.exe` gets its name last, so nothing that a fetch left halfway is taken for an ffmpeg,
+and the next fetch removes it. The directory is in the state directory, with all else that can be
+brought again.
 
 ### The reader
 

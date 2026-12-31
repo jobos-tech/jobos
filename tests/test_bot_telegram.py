@@ -10,12 +10,14 @@ import traceback
 import unittest
 from unittest import mock
 
+from jobos import network
 from jobos.server.bot import telegram
 from jobos.server.bot.telegram import Telegram, TelegramError
 from tests import telegram_stand_in
 from tests.telegram_stand_in import SILENT, TOKEN, StandIn, refusal
 
 SECRET = TOKEN.partition(":")[2]
+ASKS = network.have_windows_ask     # unreplaced
 
 
 class Case(unittest.TestCase):
@@ -203,6 +205,91 @@ class Away(Case):
         self.refused("getMe")
         self.there.start()
         self.assertEqual(self.telegram.call("getMe")["username"], telegram_stand_in.NAME)
+
+
+class OnANewWindows(Case):
+    """The store there can lack the authority of Telegram. `refusals` says how many connections
+    refuse its certificate, each of them for good, and `made` has all of them."""
+
+    def setUp(self):
+        super().setUp()
+        self.refusals, self.made, self.asked = 1, [], []
+        real = self.telegram._connection
+
+        def made():
+            self.made.append(real())
+            if self.refusals:
+                self.refusals -= 1
+                refused = ssl.SSLCertVerificationError(1, "and more")
+                refused.verify_message = "unable to get local issuer certificate"
+                self.made[-1].connect = mock.Mock(side_effect=refused)
+            return self.made[-1]
+
+        self.enterContext(mock.patch.object(self.telegram, "_connection", made))
+        self.enterContext(mock.patch.object(network, "have_windows_ask", self.windows))
+
+    def windows(self, address, seconds, over):
+        self.asked.append((address, seconds))
+        return True
+
+    def test_windows_is_had_to_ask_and_a_new_connection_goes_through(self):
+        self.assertEqual(self.telegram.call("getMe")["username"], telegram_stand_in.NAME)
+        self.assertEqual((len(self.made), self.asked),
+                         (2, [(self.there.address.removeprefix("http://"), telegram.SECONDS)]))
+        self.telegram.call("getMe")
+        self.assertEqual(len(self.made), 2, "that one is used again")
+        self.assertEqual(self.telegram._waiting, set())
+
+    def test_one_that_is_refused_after_that_too_is_refused_in_the_same_words(self):
+        self.refusals = 2
+        error = self.refused("sendMessage")
+        self.assertEqual((error.said, error.maybe), (
+            "Telegram cannot be reached: its certificate was refused: unable to get local issuer "
+            "certificate", False))
+        self.assertEqual((len(self.made), len(self.asked)), (2, 1))
+
+    def test_it_is_not_asked_at_every_try(self):
+        """The bot tries again every few seconds, also behind a proxy whose certificate is refused
+        for good."""
+        self.refusals = 9
+        curl = mock.MagicMock()
+        curl.return_value.__enter__.return_value.poll.return_value = 0
+        with mock.patch.object(network, "have_windows_ask", ASKS), \
+                mock.patch.dict(network._asked, clear=True), \
+                mock.patch.object(network.sys, "platform", "win32"), \
+                mock.patch.object(network.subprocess, "Popen", curl):
+            for _ in range(3):
+                self.refused("getMe")
+        self.assertEqual((curl.call_count, len(self.made)), (1, 4))
+
+    def test_the_wait_for_messages_can_be_ended_after_it_as_ever(self):
+        waits = threading.Thread(target=lambda: self.refused("getUpdates", 60, timeout=60))
+        waits.start()
+        until = time.monotonic() + 20
+        while not self.there.given and time.monotonic() < until:
+            time.sleep(0.01)
+        self.telegram.close()
+        waits.join(20)
+        self.assertFalse(waits.is_alive())
+
+    def test_an_end_does_not_wait_for_windows(self):
+        began, ended = threading.Event(), []
+
+        def asks(address, seconds, over):
+            began.set()
+            until = time.monotonic() + 20
+            while not over() and time.monotonic() < until:
+                time.sleep(0.01)
+            return True
+
+        with mock.patch.object(network, "have_windows_ask", asks):
+            waits = threading.Thread(target=lambda: ended.append(self.refused("getUpdates").said))
+            waits.start()
+            self.assertTrue(began.wait(20))
+            self.telegram.close()
+            waits.join(10)
+        self.assertEqual(ended, ["Telegram cannot be reached: the bot was ended"])
+        self.assertEqual(len(self.made), 1, "and nothing is begun after it")
 
 
 class Token(Case):

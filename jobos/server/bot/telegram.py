@@ -160,7 +160,9 @@ class Telegram:
         `most` of it. One that `waits` is ended by `close`."""
         asked, failed, connection = False, "", None
         try:
-            connection = self._taken(seconds, waits)
+            connection = network.standing(
+                lambda: self._taken(seconds, waits), self._address.netloc, SECONDS,
+                lambda: self._closed)
             asked = True
             connection.request(verb, path, body, {"Content-Type": "application/json"}
                                if body is not None else {})

@@ -1,11 +1,13 @@
 """What JobOS trusts, and what it has uv and the package of the models trust (`jobos.network`)."""
 
 import json
+import math
 import os
 import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -136,52 +138,163 @@ class Connection(Case):
                              "Python cannot speak to the proxy that is set here")
 
 
-class HavingWindowsAsk(Case):
-    """`curl` of Windows is had to connect, which has Windows check the certificate."""
+class Standing(Case):
+    """A connection that stands, to a server whose authority the store does not have. Windows puts
+    it there once it is had to ask."""
 
     def setUp(self):
         super().setUp()
+        self.authority, self.asked, self.made = Authority(), [], []
+        self.proxy = company.Proxy(self, self.tmp, self.authority, answer=b"here")
+        os.environ["HTTPS_PROXY"] = self.proxy.address
+        self.trusts(Authority())
+
+    def make(self):
+        self.made.append(network.connection("github.com", 7))
+        self.addCleanup(self.made[-1].close)
+        return self.made[-1]
+
+    def stands(self, make=None, learns=True, windows=True, over=lambda: False):
+        def asks(address, seconds, until):
+            self.asked.append((address, seconds, until))
+            if learns:
+                self.trusts(self.authority)
+            return windows
+
+        with mock.patch.object(network, "have_windows_ask", asks):
+            return network.standing(make or self.make, "github.com", 7, over)
+
+    def test_what_windows_has_learned_counts_for_a_connection_that_is_made_anew(self):
+        """And not for the first one, which goes by the store as it was."""
+        def over():
+            return False
+
+        stands = self.stands(over=over)
+        stands.request("GET", "/there")
+        self.assertEqual(stands.getresponse().read(), b"here")
+        self.assertEqual((self.asked, len(self.proxy.told)), ([("github.com", 7, over)], 2))
+        self.assertEqual(self.proxy.asked, ["github.com GET /there HTTP/1.1"])
+        self.assertIs(stands, self.made[1])
+        self.assertIsNone(self.made[0].sock, "the first one is closed")
+
+    def test_a_second_refusal_is_raised(self):
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            self.stands(learns=False)
+        self.assertEqual((len(self.asked), len(self.proxy.told)), (1, 2))
+
+    def test_where_windows_is_not_asked_the_first_one_is(self):
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            self.stands(windows=False)
+        self.assertEqual(len(self.proxy.told), 1)
+
+    def test_nobody_is_asked_about_a_certificate_that_is_known_or_another_error(self):
+        self.trusts(self.authority)
+        self.stands()
+        os.environ["HTTPS_PROXY"] = "socks5://192.0.2.20:1080"
+        with self.assertRaisesRegex(OSError, "Python cannot speak to the proxy"):
+            self.stands()
+        self.assertEqual(self.asked, [])
+
+    def test_one_that_is_connected_already_is_left_as_it_is(self):
+        self.trusts(self.authority)
+        there = self.make()
+        there.connect()
+        self.assertIs(self.stands(lambda: there), there)
+        self.assertEqual(len(self.proxy.told), 1)
+
+
+class HavingWindowsAsk(Case):
+    """`curl` of Windows is had to connect, which has Windows check the certificate. A Python that
+    does what `does` says is started in its place, or `fails` is raised."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls, self.does, self.fails, self.now = [], "", None, float(
+            math.ceil(time.monotonic()))
+        before, start = dict(os.environ), subprocess.Popen
         root = self.tmp / "Windows"
         (root / "System32").mkdir(parents=True)
         self.curl = root / "System32" / "curl.exe"
         self.curl.write_bytes(b"")
         os.environ["SystemRoot"] = str(root)
-        self.run = self.enterContext(mock.patch.object(network.subprocess, "run"))
 
-    def asks(self, system="win32"):
+        def popen(command, creationflags=0, env=None, **more):
+            self.calls.append((command, creationflags, env))
+            if self.fails:
+                raise self.fails
+            self.process = start([sys.executable, "-c", self.does], env=before, **more)
+            return self.process
+
+        self.enterContext(mock.patch.object(network.subprocess, "Popen", popen))
+        self.enterContext(mock.patch.dict(network._asked, clear=True))
+
+    def asks(self, address="github.com", system="win32", seconds=7, **more):
         with mock.patch.object(network.sys, "platform", system):
-            return network.have_windows_ask("github.com", 7)
+            return network.have_windows_ask(address, seconds, **more)
 
     def test_it_is_the_one_of_windows_and_asks_for_nothing_but_the_connection(self):
         self.assertTrue(self.asks())
-        [call] = self.run.call_args_list
-        self.assertEqual(call.args[0], [str(self.curl), "--silent", "--head", "--max-time", "7",
-                                        "https://github.com/"])
-        self.assertEqual(call.kwargs["creationflags"], 0x08000000, "no window opens for it")
-        self.assertNotIn("HTTPS_PROXY", call.kwargs["env"])
+        [(command, flags, variables)] = self.calls
+        self.assertEqual(command, [str(self.curl), "--silent", "--head", "--max-time", "7",
+                                   "https://github.com/"])
+        self.assertEqual(flags, 0x08000000, "no window opens for it")
+        self.assertNotIn("HTTPS_PROXY", variables)
+        self.assertEqual(self.process.returncode, 0, "it is waited for")
 
     def test_it_takes_the_proxy_that_the_settings_of_windows_name(self):
         """It knows the variables alone."""
         with mock.patch("urllib.request.getproxies", lambda: {"https": "http://192.0.2.20:3128"}), \
                 mock.patch("urllib.request.proxy_bypass", lambda host: False):
             self.asks()
-        self.assertEqual(self.run.call_args.kwargs["env"]["HTTPS_PROXY"], "http://192.0.2.20:3128")
+        self.assertEqual(self.calls[0][2]["HTTPS_PROXY"], "http://192.0.2.20:3128")
 
-    def test_one_that_does_not_start_or_does_not_end_holds_nothing_up(self):
-        for error in (FileNotFoundError(2, "not there"), subprocess.TimeoutExpired("curl", 60)):
-            with self.subTest(error):
-                self.run.side_effect = error
-                self.assertTrue(self.asks())
-        self.assertLessEqual(self.run.call_args.kwargs["timeout"], 60)
+    def test_a_server_can_stand_at_another_port(self):
+        with mock.patch("urllib.request.getproxies", lambda: {"https": "http://192.0.2.20:3128"}):
+            os.environ["NO_PROXY"] = "tower.example.com"
+            self.asks("tower.example.com:8443")
+        [(command, _, variables)] = self.calls
+        self.assertEqual(command[-1], "https://tower.example.com:8443/")
+        self.assertNotIn("HTTPS_PROXY", variables, "an exception holds for each port of it")
+
+    def test_one_that_does_not_start_holds_nothing_up(self):
+        self.fails = FileNotFoundError(2, "not there")
+        self.assertTrue(self.asks())
+
+    def test_one_that_does_not_end_is_ended_with_the_time_or_with_whoever_waits_for_it(self):
+        self.does, began = "import time; time.sleep(60)", time.monotonic()
+        for more in ({"seconds": 60, "over": lambda: True}, {"seconds": 0.25}):
+            with self.subTest(more):
+                network._asked.clear()
+                self.assertTrue(self.asks(**more))
+                self.assertIsNotNone(self.process.returncode)
+        self.assertLess(time.monotonic() - began, 30)
+
+    def test_a_server_is_asked_once_in_ten_minutes(self):
+        """However often somebody tries in which the certificate is refused for good."""
+        clock = types.SimpleNamespace(monotonic=lambda: self.now, sleep=time.sleep)
+        with mock.patch.object(network, "time", clock):
+            self.assertEqual([self.asks(), self.asks()], [True, False])
+            self.assertTrue(self.asks("api.github.com"), "another one is asked all the same")
+            self.now += 599.875
+            self.assertFalse(self.asks())
+            self.now += 0.125
+            self.assertTrue(self.asks())
+        self.assertEqual(len(self.calls), 3)
 
     def test_no_other_system_has_one(self):
         for system in ("linux", "darwin"):
-            self.assertFalse(self.asks(system))
-        self.run.assert_not_called()
+            self.assertFalse(self.asks(system=system))
+        self.assertEqual((self.calls, network._asked), ([], {}))
 
 
 class Requests(Case):
     """Each https request that JobOS makes itself, with an authority of the older kind."""
+
+    def setUp(self):
+        super().setUp()
+        # On a Windows that runs the tests, `curl` would ask for these as well.
+        self.windows = self.enterContext(mock.patch.object(network, "have_windows_ask",
+                                                           return_value=False))
 
     def test_the_look_of_each_day_goes_through_a_proxy_that_opens_connections(self):
         commit = "0123456789abcdef0123456789abcdef01234567"

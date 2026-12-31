@@ -139,7 +139,10 @@ class Looking(unittest.TestCase):
                                                for name in ("config", "data", "state"))))
         self.now = NOW
         self.github = GitHub(self)
+        # On a Windows that runs the tests, `curl` would ask the real GitHub.
+        self.windows = mock.Mock(return_value=False)
         for patch in (mock.patch.object(newer, "_now", lambda: self.now),
+                      mock.patch.object(newer.network, "have_windows_ask", self.windows),
                       mock.patch.object(newer, "_connection", self.github.connection)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -409,6 +412,23 @@ class WhateverComes(Looking):
             self.look()
         self.assertLess(time.monotonic() - began, 5)
         self.assertEqual(newer.last(self.dirs).silent_since, NOW)
+
+    def test_a_new_windows_that_lacks_the_authority_of_github(self):
+        """Windows is had to fetch it, and only a connection that is made after that knows it."""
+        made = []
+
+        def connection():
+            made.append(self.github.connection())
+            if len(made) == 1:
+                made[0].connect = mock.Mock(side_effect=ssl.SSLCertVerificationError("refused"))
+            return made[-1]
+
+        self.windows.return_value = True
+        with mock.patch.object(newer, "_connection", connection):
+            self.look()
+        self.assertEqual((len(made), len(self.github.requests)), (2, 1))
+        self.assertEqual(self.windows.call_args.args[:2], ("api.github.com", newer.SECONDS))
+        self.assertIsNone(newer.last(self.dirs).silent_since)
 
     def test_a_computer_without_a_network(self):
         for error in (socket.gaierror(-2, "Name or service not known"),

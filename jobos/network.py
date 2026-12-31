@@ -15,6 +15,8 @@ import os
 import ssl
 import subprocess
 import sys
+import time
+from typing import Callable
 
 from jobos import programs
 
@@ -86,29 +88,68 @@ def connection(host: str, seconds: float) -> http.client.HTTPSConnection:
     return made
 
 
-ASK_SECONDS = 60
-"""How long Windows may take to check a certificate, which it may have to fetch another one for."""
+def standing(make: Callable[[], http.client.HTTPConnection], address: str, seconds: float,
+             over: Callable[[], bool] = lambda: False) -> http.client.HTTPConnection:
+    """A connection to a server that stands. `make` gives a new one each time, connected or not.
+    Where Python refuses the certificate that the server shows, Windows is had to ask there, with
+    `address`, `seconds` and `over` as `have_windows_ask` has them. A second refusal is raised.
+
+    What is tried then is another connection. Python reads the store of Windows when it makes one,
+    so the first goes on to refuse what Windows has learned in the meantime."""
+    def stands() -> http.client.HTTPConnection:
+        made = make()
+        try:
+            if made.sock is None:
+                made.connect()
+        except BaseException:
+            made.close()
+            raise
+        return made
+
+    try:
+        return stands()
+    except ssl.SSLCertVerificationError:
+        if not have_windows_ask(address, seconds, over):
+            raise
+    return stands()
 
 
-def have_windows_ask(host: str, seconds: float) -> bool:
-    """Have a program of Windows itself connect to `host`, once Python has refused the certificate
-    that it shows. Returns whether that was done, which it is on Windows alone. The caller connects
-    once more then.
+ASK_AGAIN = 600
+"""After how many seconds Windows is had to ask the same server once more. A bot tries again every
+few seconds, also where the certificate is refused for good, as by a clock that is wrong."""
+
+_asked: dict[str, float] = {}
+"""When Windows was last had to ask a server, by the address of that."""
+
+
+def have_windows_ask(address: str, seconds: float,
+                     over: Callable[[], bool] = lambda: False) -> bool:
+    """Have a program of Windows itself connect to the server at `address`, once Python has refused
+    the certificate that it shows. That is the server's name, with its port where it is not 443.
+    Returns whether this was done, which it is on Windows alone, and once in `ASK_AGAIN` seconds for
+    each address. It takes no longer than `seconds`, and ends once `over` says that nobody waits for
+    it any more.
 
     Windows trusts more authorities than its store has. It fetches the certificate of one when
     Windows itself has to check what that one has signed. Python reads the store as it is, so on a
     new Windows it can refuse a server that every browser there takes. `curl` has Windows check.
-    What comes of that decides nothing here: Python checks the certificate again, by the store as
-    it is then."""
-    if sys.platform != "win32":
+    What comes of that decides nothing here: Python checks the certificate by the store as it is
+    then, in whatever is made after this."""
+    last, now = _asked.get(address), time.monotonic()
+    if sys.platform != "win32" or last is not None and now - last < ASK_AGAIN:
         return False
-    address = _proxy(host)
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run([programs.of_windows("curl"), "--silent", "--head", "--max-time",
-                        str(seconds), f"https://{host}/"], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=ASK_SECONDS,
-                       env={**os.environ, **({"HTTPS_PROXY": address} if address else {})},
-                       **programs.quiet())
+    _asked[address], proxy = now, _proxy(address)
+    with contextlib.suppress(OSError), subprocess.Popen(
+            [programs.of_windows("curl"), "--silent", "--head", "--max-time", str(seconds),
+             f"https://{address}/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, **({"HTTPS_PROXY": proxy} if proxy else {})},
+            **programs.quiet()) as curl:
+        try:
+            while curl.poll() is None and time.monotonic() - now < seconds and not over():
+                time.sleep(0.1)
+        finally:
+            curl.kill()
     return True
 
 

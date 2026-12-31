@@ -222,13 +222,9 @@ class _Fetch:
         for _ in range(HOPS):
             url = parse.urlsplit(address)
             self.host = url.hostname or ""
-            with contextlib.closing(network.connection(self.host, SECONDS)) as connection:
-                try:
-                    connection.connect()
-                except ssl.SSLCertVerificationError:
-                    if not network.have_windows_ask(self.host, SECONDS):
-                        raise
-                    connection.connect()
+            connection = network.standing(lambda: network.connection(self.host, SECONDS), self.host,
+                                          SECONDS)
+            with contextlib.closing(connection):
                 connection.request("GET", parse.urlunsplit(("", "", url.path, url.query, "")),
                                    headers=headers)
                 answer = connection.getresponse()

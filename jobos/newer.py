@@ -295,7 +295,7 @@ def _newest() -> tuple[str, float] | None:
     The request has a line that names what is asked for, the name of the host, `HEADERS`, and one
     that says that the answer is to come as it is, which Python adds to every request."""
     try:
-        with contextlib.closing(_connection()) as connection:
+        with contextlib.closing(network.standing(_connection, HOST, SECONDS)) as connection:
             connection.request("GET", NEWEST, headers=HEADERS)
             response = connection.getresponse()
             said = response.read(MOST_BYTES + 1)

@@ -93,6 +93,8 @@ class Case(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
         self.enterContext(mock.patch.object(network, "connection", self.connection))
+        # On a Windows that runs the tests, `curl` would ask the real GitHub.
+        self.enterContext(mock.patch.object(network, "have_windows_ask", return_value=False))
         self.enterContext(mock.patch.object(own_ffmpeg.time, "sleep", self.waited.append))
 
     def knows(self, archive):
@@ -306,7 +308,7 @@ class NoWay(Case):
     """Why nothing comes, as a person reads it."""
 
     def why(self, error):
-        made = mock.Mock(**{"connect.side_effect": error})
+        made = mock.Mock(sock=None, **{"connect.side_effect": error})
         with mock.patch.object(network, "connection", return_value=made):
             said = self.fails()
         made.close.assert_called()
@@ -420,9 +422,12 @@ class ThroughAProxy(unittest.TestCase):
 
 
 class OnANewWindows(Case):
-    """Python knows an authority there once Windows itself has needed it."""
+    """Python knows an authority there once Windows itself has needed it, and only in a connection
+    that is made after that."""
 
     def bring_there(self, refusals, windows=True):
+        """`refusals` has a host for each connection to it that refuses the certificate, and does so
+        however often it is tried."""
         refused = ssl.SSLCertVerificationError(1, "and more")
         refused.verify_message = "unable to get local issuer certificate"
         self.had_asked, connection = [], self.connection
@@ -430,19 +435,13 @@ class OnANewWindows(Case):
 
         def made(host, seconds):
             one = connection(host, seconds)
-            connect = one.connect
-
-            def tried():
-                if left and left[0] == host:
-                    left.pop(0)
-                    raise refused
-                connect()
-
-            one.connect = tried
+            if host in left:
+                left.remove(host)
+                one.connect = mock.Mock(side_effect=refused)
             return one
 
-        def asks(host, seconds):
-            self.had_asked.append(host)
+        def asks(address, seconds, over):
+            self.had_asked.append(address)
             return windows
 
         with mock.patch.object(network, "connection", made), \
