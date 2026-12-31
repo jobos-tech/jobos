@@ -385,6 +385,6 @@ the proxy, while `jobos update` works, since uv can use one. This was tried with
 proxy and with no real one. [In a company's network](install.md#in-a-companys-network) has the
 addresses that both ask.
 
-On Windows there can be another reason: Windows fetches the root certificate that it takes for
-GitHub's when one of its own programs first needs it, as `winget` does when it installs ffmpeg.
-Until then the look gets no answer.
+A new Windows does not know the authority behind GitHub's certificate until one of its own programs
+first needs it. JobOS then has `curl`, which is such a program, ask GitHub first, and Windows
+fetches that authority.

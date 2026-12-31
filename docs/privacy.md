@@ -995,6 +995,12 @@ is the network address that the request comes from and the time, and that a prog
 asks. Your computer compares the answer with the JobOS that is installed there, and tells nobody
 what came of it.
 
+A new Windows does not know the authority behind GitHub's certificate yet. JobOS then first has
+`curl`, a program of Windows, ask `api.github.com` for nothing but the head of its first page, and
+Windows fetches that authority from Microsoft. GitHub learns no more from it than that `curl` asks.
+JobOS does the same before it speaks to Telegram, if you connect a bot, and to a server of yours at
+an `https://` address.
+
 Where a proxy is set for such an address, the request goes through it, encrypted like without one.
 The proxy is told that the connection is for `api.github.com`, and the name and the password for
 the proxy itself where its address has them. GitHub is sent the same five lines. Where the proxy is
@@ -1005,4 +1011,5 @@ JobOS](update.md#being-told-of-a-newer-jobos)).
 last did ([Being told of a newer JobOS](update.md#being-told-of-a-newer-jobos)). The install line
 and `jobos update` fetch JobOS from GitHub as well, each time that you run one of them. On a Mac
 without Homebrew, `jobos setup` fetches Homebrew's installer from GitHub with `curl`, once you have
-told it to run the line that installs Homebrew.
+told it to run the line that installs Homebrew. On a Windows without `winget` it fetches ffmpeg from
+GitHub, once you have said yes or have started it with `--yes`.

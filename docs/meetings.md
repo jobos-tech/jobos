@@ -210,10 +210,10 @@ On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, for which
 install` asks. Where it is missing all the same, as after an install by hand, the first transcript
 fails, and `jobos server meetings` says why in its place: that the speech recognition is installed
 and could not be loaded, the words of the error, that Microsoft's Visual C++ runtime is usually what
-is missing, and the line that installs it. After the install, `jobos server transcribe JOB MEETING`
-has the transcript made, and the server does not have to be started again. Where the recognizer
-cannot be loaded for another reason, the runtime is not named, and the words of the error are what
-says why.
+is missing, and what installs it: the line for `winget`, or the address of Microsoft's installer on
+a Windows without `winget`. After the install, `jobos server transcribe JOB MEETING` has the
+transcript made, and the server does not have to be started again. Where the recognizer cannot be
+loaded for another reason, the runtime is not named, and the words of the error are what says why.
 
 ## The settings of the recognizer
 
