@@ -4,14 +4,17 @@ gets one while the agent writes it. What it answers is a model's, and was tried 
 import re
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import readers, statements
 from jobos.server import asking, clock
 from jobos.server.bot import desk, records, reports
+from tests import live_case
 from tests.bot_case import ADMIN, NOW, OWNER, READER
-from tests.test_bot_records import Case
+from tests.live_case import SINCE
+from tests.test_bot_records import Agent, Case
 
 UTC = clock.by_zone("acme", "UTC")
 TOOLS = {schema["name"] for schema, _ in hermes_plugin.TOOLS}
@@ -303,6 +306,135 @@ class Reports(Case):
         self.assertEqual((shown.text, shown.rows),
                          ("Nobody has it. This gives it: jobos x", [["Memory", "Menu"]]))
         self.assertEqual(self.agent.asked, [])
+
+
+class Lacks(live_case.Case):
+    """The recordings of a call come some minutes after it, and until then the agent finds nothing
+    of it. The person has just been told of that call by the same bot. It is 14:53:20."""
+
+    def features(self):
+        self.agent = Agent()
+        return (*super().features(),
+                records.Memory(self.agent, SimpleNamespace(ask=lambda job: None)))
+
+    def lacks(self, label="Next 24h", who=OWNER):
+        """What stands under the words of the agent."""
+        self.write(who, "/menu")
+        self.press(who, "Memory")
+        self.press(who, label)
+        text = self.last(who).text
+        self.assertIn("An answer.", text)
+        return text.partition("An answer.")[2]
+
+    def goes_on(self, client=None, since=SINCE, ended=None):
+        """The computer says so, as it does once a minute."""
+        self.store.report((client or self.studio).id, {"call": {"since": since, "ended": ended}})
+
+    def over(self, at):
+        self.now = max(self.now, at + 5)
+        self.ends(at)
+        self.goes_on(ended=at)
+
+    def test_a_call_that_goes_on_and_one_that_has_just_ended(self):
+        self.assertEqual(self.lacks(), "")
+        self.begins()
+        self.goes_on()
+        for label in reports.LABELS.values():
+            for who in (OWNER, READER):
+                self.assertEqual(self.lacks(label, who),
+                                 "\n\nThe call since 14:43 is not in it yet.")
+        self.over(SINCE + 700)
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:55 is not in it yet.")
+        self.recorded(self.studio, SINCE, (5, "them", "Shall we start?"), seconds=300.0)
+        self.meets(self.studio, (SINCE, SINCE + 900, True))
+        self.assertEqual(self.lacks(), "\n\nOf the call that ended at 14:55, what was said after "
+                                       "14:48 is not in it yet.")
+        self.recorded(self.studio, SINCE + 300, (5, "them", "And the date?"))
+        self.recorded(self.studio, SINCE + 600, heard=False, seconds=200.0)
+        self.store.heard.work_out(self.studio.id, SINCE, SINCE + 900)
+        self.assertEqual(self.lacks(), "\n\nOf the call that ended at 14:55, what was said after "
+                                       "14:53 is not in it yet.")
+        self.recorded(self.studio, SINCE + 600, (5, "them", "Goodbye."), seconds=200.0)
+        self.store.heard.work_out(self.studio.id, SINCE, SINCE + 900)
+        self.assertEqual(self.lacks(), "")
+
+    def test_one_whose_words_come_while_the_agent_writes(self):
+        """Nobody can say then whether it has seen them."""
+        self.begins()
+        self.over(SINCE + 200)
+
+        def comes():
+            self.recorded(self.studio, SINCE, (5, "them", "Shall we start?"))
+            self.meets(self.studio, (SINCE, SINCE + 600, True))
+            return "An answer."
+        self.agent.answers = [comes]
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:46 is not in it yet.")
+        self.assertEqual(self.lacks(), "")
+
+    def test_one_that_goes_on_for_long(self):
+        self.begins()
+        self.goes_on()
+        self.recorded(self.studio, SINCE, (5, "them", "Shall we start?"))
+        self.meets(self.studio, (SINCE, SINCE + 600, True))
+        self.assertEqual(self.lacks(), "\n\nOf the call since 14:43, what was said after 14:48 is "
+                                       "not in it yet.")
+
+    def test_one_after_the_other_and_each_at_its_computer(self):
+        laptop = self.pairs("laptop")
+        self.now = SINCE - 880
+        self.begins(SINCE - 900)
+        self.now = SINCE - 5
+        self.ends(SINCE - 10)
+        self.now = NOW
+        self.begins(client=laptop)
+        self.goes_on(laptop)
+        self.assertEqual(self.lacks(), (
+            "\n\nThe call that ended at 14:43 on studio is not in it yet. The call since 14:43 on "
+            "laptop is not in it yet."))
+
+    def test_nothing_of_what_can_come_no_more(self):
+        """A call of which there is no meeting, and one that the person has deleted."""
+        self.begins()
+        self.over(SINCE + 500)
+        self.assertIn("is not in it yet", self.lacks())
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO deletions (job, clients, first, last, keep_notes, day_notes, "
+                       "asked_at, state, removed, recordings, bytes, meetings, notes, statements, "
+                       "work, replies) VALUES ('acme', '[\"another\"]', ?, ?, 0, '[]', 0, 'done', "
+                       "'{}', 0, 0, 0, 0, 0, 0, 0)", (SINCE, int(self.now)))
+        self.assertIn("is not in it yet", self.lacks(), "that was another computer")
+        with self.store.transaction() as db:
+            db.execute("UPDATE deletions SET clients = NULL")
+        self.assertEqual(self.lacks(), "")
+        with self.store.transaction() as db:
+            db.execute("DELETE FROM deletions")
+        self.recorded(self.studio, SINCE + 300, heard=False)
+        self.assertEqual(self.lacks(), "")
+
+    def test_nor_of_one_whose_end_nobody_knows(self):
+        """The recorder was stopped in the middle of it, or the computer went away."""
+        self.begins()
+        self.assertEqual(self.lacks(), "")
+        self.goes_on()
+        self.now += 600
+        self.assertEqual(self.lacks(), "")
+
+    def test_nor_of_one_before_the_time_of_the_report(self):
+        self.begins()
+        self.over(SINCE + 500)
+        self.now += 86400
+        self.assertIn("The call that ended at 14:51 yesterday is not", self.lacks())
+        self.now += 600
+        self.assertEqual(self.lacks(), "")
+
+    def test_a_failure_says_why_and_nothing_else(self):
+        self.begins()
+        self.goes_on()
+        self.agent.answers = [asking.Answer("failed", "", "The agent does not answer.")]
+        self.write(OWNER, "/menu")
+        self.press(OWNER, "Memory")
+        self.press(OWNER, "Next 24h")
+        self.assertEqual(self.last(OWNER).text, "The agent does not answer.")
 
 
 if __name__ == "__main__":

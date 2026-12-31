@@ -146,12 +146,14 @@ class Memory(Feature):
             self._present.ask(job)
             self._asking.leave(job, REPORTS)
             asked = reports.asks(report.what, by, report.at, store.calendar.was_read(job))
+            lacks = reports.lacks(store, job, by, store.clock())    # what comes later is too late
             came = self._asking.ask(job, REPORTS, asked, seconds=REPORT_SECONDS,
                                     reads=report.least == "subscriber")
             when = reports.of_when(report.what, by, report.at)
             report.came = Screen(
                 (Bold(label), f"\n{when} {reports.UNCHECKED}\n\n",
-                 *marked(came.answer, reports.HEADS[report.what])) if came.answer else
+                 *marked(came.answer, reports.HEADS[report.what]),
+                 *([f"\n\n{lacks}"] if lacks else [])) if came.answer else
                 (came.sentence.replace(asking.SAYS[asking.STOPPED][0], f"{label} was stopped."),),
                 (BACK,))
         finally:

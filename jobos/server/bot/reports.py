@@ -12,6 +12,9 @@ it, and never that it is finished.
 What was said in a meeting is in no statement and in no record before the daily pass, which is off
 at first. So both texts have the agent read the words of the newest meetings.
 
+The recordings of a call come some minutes after it, and until then the agent finds nothing of it.
+Its report would look whole, so the bot writes under it which calls are not in it (`lacks`).
+
 Both texts are for whoever asks. They name no tool that shows a task or a draft, so a report for an
 admin and one for somebody who reads along are made of the same.
 """
@@ -19,9 +22,12 @@ admin and one for somebody who reads along are made of the same.
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Iterator
 
-from jobos.server.bot import times
+from jobos import ring
+from jobos.server.bot import live, times
 from jobos.server.clock import Clock
+from jobos.server.live import Call
 
 PAST, NEXT = "past", "next"
 
@@ -38,6 +44,9 @@ CALENDAR = "jobos_calendar"
 """The tool with the meetings to come."""
 
 UNCHECKED = "The agent wrote this, and nobody has checked it."
+
+HEARS = 60
+"""The bot hears of the end of a call up to so many seconds after it."""
 
 _FORM = """
 Write at most five lines in a part, each beginning with a hyphen, and about 150 words in all. \
@@ -143,6 +152,58 @@ def of_when(what: str, by: Clock, now: float) -> str:
         return f"Until {times.written(by, now + DAY, now)}."
     return (f"From {times.written(by, begins(what, by, now), now)} to "
             f"{times.written(by, now, now)}.")
+
+
+def lacks(store, job: str, by: Clock, now: float) -> str:
+    """Which calls an agent cannot have read to their end that is asked for a report now, in a
+    sentence for each. Empty where there is none."""
+    said = []
+    for call, upto in _unread(store, job, begins(PAST, by, now), now):
+        name = (f"call that ended at {times.written(by, call.ended, now)}" if call.is_over else
+                f"call since {times.written(by, call.since, now)}")
+        name += live.where(store, job, call.client)
+        said.append(f"The {name} is not in it yet." if upto is None else
+                    f"Of the {name}, what was said after {times.written(by, upto, now)} is not in "
+                    "it yet.")
+    return " ".join(said)
+
+
+def _unread(store, job: str, since: float, now: float) -> Iterator[tuple[Call, int | None]]:
+    """The calls that the bot told of since a moment and whose words are not all in the records
+    yet, each with the moment up to which they are, None where none is. It tells of those in which
+    somebody else was heard."""
+    told = {row["key"]: row["made_at"] for row in store._all(
+        "SELECT key, made_at FROM bot_messages WHERE job = ? AND kind = ? AND made_at >= ? "
+        "ORDER BY number", (job, live.MEETINGS, since))}
+    for key in told:
+        client, _, began = key.partition(":")
+        if not began.isdecimal():       # the message that one is over
+            continue
+        call = Call(job, client, int(began), told.get(f"{key}:over"))
+        last = live.last_call(store, job, client)
+        if call.is_same(last) and last.is_over:
+            call = last                 # with its end, and not the moment of that message
+        if not call.is_over and call != last:
+            continue                    # nobody knows how it goes on, or when it ended
+        until = call.ended or now
+        there = [one for one in store.meetings(job, call.since - DAY, int(until), open=True)
+                 if one["client"] == client and one["end"] > call.since]
+        upto = max((store.heard.said_until(one) or 0 for one in there), default=0)
+        if not call.is_over or upto < until - HEARS and not _is_settled(store, call, there):
+            yield call, upto if upto > call.since else None
+
+
+def _is_settled(store, call: Call, there: list[dict]) -> bool:
+    """Whether no more words come of a call that is over: its sound is here or was deleted, and
+    none of it waits to be made into words. `there` is its meetings."""
+    if any(one["state"] in ("waiting", "running") for one in there):
+        return False
+    newest = store._one("SELECT MAX(start) FROM segments WHERE client = ? AND track = ?",
+                        (call.client, ring.AUDIO))[0]
+    return newest is not None and newest + ring.PERIOD > call.ended or any(
+        one["first"] <= call.ended <= one["last"] and (
+            one["clients"] is None or call.client in one["clients"])
+        for one in store.deletions(call.job))
 
 
 def _typed(by: Clock, moment: float) -> str:
