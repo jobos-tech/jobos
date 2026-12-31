@@ -101,8 +101,10 @@ also where the recording was paused for most of the five minutes around it.
 
 A call on the recorded computer needs less, because JobOS knows it by the program in which you talk.
 One of a minute or longer is listed where the others were heard for some ten seconds, and stays one
-meeting through a pause of a quarter of an hour. A shorter one is listed only where any other sound
-would be, so what was said in it is mostly in no transcript.
+meeting through a pause of a quarter of an hour. Calls that follow each other closely are one
+meeting as well, and its [record](agents.md#the-record-of-each-meeting) has a part for each of them.
+A call of less than a minute is listed only where any other sound would be, so what was said in it
+is mostly in no transcript.
 
 The server cannot tell whether somebody speaks again. So a meeting is listed with `so far` behind
 its times, which says that it may still be going on, until two periods without sound have followed

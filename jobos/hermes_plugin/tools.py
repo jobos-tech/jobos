@@ -1378,6 +1378,16 @@ def _until(meeting: dict, missing: list[dict], clock: Clock) -> str:
             + " If another call follows soon, it becomes a part of this meeting.")
 
 
+def _calls(meeting: dict) -> list[tuple[int, int]]:
+    """When each call of a meeting began and the minute by which its end is told, where the server
+    tells of several, and an empty list for any other. One that began behind the words that are
+    there is left out: nothing can be written of it yet."""
+    up_to = meeting.get("said_until")
+    calls = [(call["began"], call["until"]) for call in meeting.get("calls") or ()
+             if up_to is None or call["began"] < up_to]
+    return calls if len(calls) > 1 else []
+
+
 def _same_words(read: Reading, meeting: dict) -> bool:
     """Whether a meeting still has the words that were read. A server from before it said the
     `wording` is taken by the sound, which more than the words changes."""
@@ -1427,9 +1437,14 @@ def transcript(settings: dict, args: dict) -> dict:
             "the others in the meeting.")
     if part < len(cut):
         note += f" Ask for part {part + 1} for what follows."
+    calls = _calls(meeting) if found["turns"] else []
     if not found["turns"]:
         note = "Nothing was said in this meeting that the recognizer made out."
-    # Both in the note of every part, because a run can begin with a later one.
+    # All of it in the note of every part, because a run can begin with a later one.
+    if calls:
+        *others, last_one = (_between(*call, clock) for call in calls)
+        note = (f"This meeting was {len(calls)} calls, {', '.join(others)} and {last_one}. Its "
+                f"record has a part for each of them. {note}")
     if so_far:
         note = f"{_until(meeting, missing, clock)} {note}"
     lost = [hole for hole in missing if hole["reason"] != BEING_MADE]
@@ -1438,4 +1453,6 @@ def transcript(settings: dict, args: dict) -> dict:
     return {"meeting": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
             "from": _local(began, clock), "to": _local(until, clock), **so_far,
+            **({"calls": [{"from": _local(first, clock), "to": _local(after, clock)}
+                          for first, after in calls]} if calls else {}),
             "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

@@ -50,6 +50,7 @@ from jobos import programs, ring
 from jobos.client.recorder import listening
 from jobos.server import engines, timeline
 from jobos.server.archive import Archive, ffmpeg_input
+from jobos.server.front import without
 from jobos.server.store import Store
 
 log = logging.getLogger("jobos.server")
@@ -111,6 +112,10 @@ CALL_GAP_PERIODS = 3
 """How many periods without sound a run may hold in a row while one call goes on. That is a pause
 of a quarter of an hour. There is an end to it because some programs hold the microphone all day,
 and two talks of such a day are two meetings."""
+
+CALL_PAUSE = 120
+"""Two calls of a meeting with fewer seconds than this between them are one for whoever writes of
+each: a person takes another headset, or is cut off and comes back."""
 
 PAD_PERIODS = 1
 """A meeting is its run and this many periods before and after it: people greet each other
@@ -606,6 +611,33 @@ def hung_up(store: Store, meeting: dict) -> int | None:
         return None
     calls = _calls(store, meeting)
     return calls[-1][1] if calls else None
+
+
+def several(store: Store, meeting: dict, began: int, ended: int) -> list[dict]:
+    """The calls of a meeting of the records that is two or more of them, for whoever writes of each
+    by itself: when each `began` and `ended`, in whole seconds, and `until`, the minute by which its
+    end is told. None for any other. Calls that follow each other closely are one meeting
+    (`GAP_PERIODS`), and those in it can have been with other people and about something else.
+
+    They are those by which its time is told (`_calls`), which goes from `began` to `ended`: what a
+    call has beyond that is not told, and what is left of it has to last `CALL_SECONDS` as well. Two
+    with less than `CALL_PAUSE` between them are one. So are the two ends of a call out of whose
+    middle something was deleted, because the time that a deletion took is no pause."""
+    from jobos.server import deletion       # which imports this module
+
+    gone = deletion.taken(store, meeting["client"])
+    calls: list[list[int]] = []
+    for since, over in _calls(store, meeting):
+        since, over = max(since, began), min(over, ended)
+        if over - since < CALL_SECONDS:
+            continue
+        if calls and sum(last - first for first, last in without(calls[-1][1], since, gone)) \
+                < CALL_PAUSE:
+            calls[-1][1] = over
+        else:
+            calls.append([since, over])
+    return [{"began": since, "ended": over, "until": until(since, over)}
+            for since, over in calls] if len(calls) > 1 else []
 
 
 def nearest(moment: float) -> int:
