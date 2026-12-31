@@ -364,6 +364,73 @@ HERE = (
 those that stay on this one or only fetch something."""
 
 
+DESKTOP = (
+    # What tells a program of a Mac to do something
+    ("osascript -e 'tell application \"Mail\" to send theLetter'", "osascript"),
+    ("osascript -e 'tell application \"Mail\"' -e 'set a to make new outgoing message' "
+     "-e 'Send a' -e 'end tell'", "osascript"),
+    ("osascript <<'END'\ntell application \"Messages\"\n  send \"I'm late\" to buddy \"ada\"\nend "
+     "tell\nEND",
+     "osascript"), ("osascript - <<END\ntell application \"Skype\" to send command \"a\"\nEND",
+     "osascript"),
+    ("osascript -l JavaScript -e 'Application(\"Messages\").send(\"a\", {to: ada})'", "osascript"),
+    ("osascript -l JavaScript -e 'for (i = 2; i--;) mail.send(a[i])'", "osascript"),
+    ("osascript -e'tell application \"Mail\" to send a'", "osascript"),
+    ("osascript -e 'post a' b.txt", "osascript"),
+    ("osascript -e '-- it\"s late' -e 'send a'", "osascript"),
+    ("osascript -e '(* a \" *) send a'", "osascript"),
+    ("osascript -e 'set a to \"b \\\" c\"' -e 'send a' -e 'set a to \"b\"'", "osascript"),
+    ("osascript -e 'open location \"mailto:ada@example.com\"'", "osascript"),
+    ("osascript -l JavaScript -e 'a.openLocation(\"sms:ada\")'", "osascript"),
+    ("osascript -e 'do shell script \"mail ada < week.csv\"'", "mail"),
+    ("osascript -e 'do shell script \"git -C \\\"a b\\\" push\" with administrator privileges'",
+     "git"),
+    ("osascript -e 'tell application \"Terminal\" to do script \"cd acme; git push\"'", "git"),
+    ("osascript -l JavaScript -e \"app.doShellScript('git push')\"", "git"),
+    ("shortcuts run 'Send the returns'", "shortcuts"),
+    ("/usr/bin/shortcuts run Returns -i week.csv", "shortcuts"),
+    ("caffeinate -i mail ada", "mail"), ("caffeinate -t 60 -w 5 git push", "git"),
+    # What opens a letter, a message or a call
+    ("open mailto:ada@example.com", "open"), ("open -g 'MAILTO:ada?subject=a'", "open"),
+    ("open sms:ada", "open"),
+    ("open -a Messages imessage://ada", "open"), ("open tel:911", "open"),
+    ("open facetime://ada", "open"),
+    ("open facetime-audio:ada", "open"), ("open 'whatsapp://send?text=a'", "open"),
+    ("open sip:ada", "open"),
+    ("open 'tg://msg?text=a'", "open"), ("open xmpp:ada", "open"), ("open skype:ada", "open"),
+    ("xdg-open mailto:ada@example.com", "xdg-open"), ("gio open mailto:ada@example.com", "gio"),
+    ("xdg-email ada@example.com", "xdg-email"), ("xdg-open callto:ada", "xdg-open"),
+    ("xdg-open sips:ada", "xdg-open"), ("explorer mailto:ada@example.com", "explorer"),
+    ("powershell -c 'saps mailto:ada'", "saps"),
+    ("start 'msteams:/l/chat/0/0?users=ada&message=a'", "start"), ("start smsto:ada", "start"),
+)
+DESKTOP_QUIET = (
+    "osascript -e 'display notification \"Mail sent\" with title \"Send\"'", "osascript send.scpt",
+    "osascript",
+    "osascript -e 'tell application \"Mail\" to count messages of inbox'",
+    "osascript -e 'beep' send",
+    "osascript - send <<'END'\nbeep\nEND",
+    "osascript -e 'tell application \"Mail\" to get sender of message 1 of inbox whose was sent "
+    "is true'",
+    "osascript -e 'display dialog \"Say \\\"send it\\\" now?\"'", "osascript -e 'beep -- send it'",
+    "osascript -e 'beep (* send\n it *)' -e 'beep'", "osascript -e 'beep # post it'",
+    "osascript -e",
+    "osascript -e 'do shell script \"ls mail\"'",
+    "osascript -e 'open location \"https://example.com\"'",
+    "osascript -l JavaScript -e \"console.log('send') // send\"",
+    "cat > a.scpt <<'END'\nsend a\nEND",
+    "open report.pdf", "open -a Mail", "open -a Mail week.csv",
+    "open https://example.com/?a=mailto:ada", "open .",
+    "shortcuts list", "shortcuts view 'Send the returns'", "shortcuts", "caffeinate -t 60",
+    "caffeinate -i make",
+    "xdg-open week.csv", "gio open week.csv", "gio mime x-scheme-handler/mailto",
+    "xdg-open tel.txt",
+    "xdg-mime query default x-scheme-handler/mailto", "explorer .", "echo mailto:ada",
+)
+"""Command lines with what macOS and a Linux desktop have to reach somebody, each with the name that
+a refusal gives, and those with the same programs that reach nobody."""
+
+
 def powershell(text):
     """The command line by which bash has PowerShell run a text."""
     return f"powershell -NoProfile -Command {shlex.quote(text)}"
@@ -468,6 +535,12 @@ class Windows(Case):
     def test_what_cmd_is_given_to_run_is_looked_at(self):
         self.refused(CMD)
         self.let_through(CMD_QUIET)
+
+
+class Desktop(Case):
+    def test_what_a_mac_or_a_linux_desktop_sends_with_is_refused(self):
+        self.refused(DESKTOP)
+        self.let_through(DESKTOP_QUIET)
 
 
 @unittest.skipUnless(POWERSHELLS, "needs a PowerShell")

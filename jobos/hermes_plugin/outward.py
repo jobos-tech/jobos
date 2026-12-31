@@ -70,21 +70,22 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 SENDERS = frozenset(("mail", "mailx", "msmtp", "mutt", "neomutt", "s-nail", "sendmail", "ssmtp",
                      "swaks", "xurl", "scp", "sftp", "ssh", "hermes", "hermes_cli", "jobos",
-                     "ftp", "plink", "pscp", "psftp", "winrs", "winscp",
+                     "ftp", "plink", "pscp", "psftp", "winrs", "winscp", "xdg-email",
                      "send-mailmessage", "enter-pssession", "etsn", "new-pssession", "nsn",
                      "connect-pssession", "cnsn", "new-cimsession", "ncms"))
 """Programs that reach somebody or another computer however they are called. `hermes`, whose module
 is `hermes_cli`, sends to messengers and begins chats that belong to no turn, and with `jobos` an
 agent could say yes in the person's place. In the fourth line stand those that Windows has for ssh
-and its like, and then PowerShell's own, for a letter and for a session on another computer, with
-their short names."""
+and its like and the one of a Linux desktop that begins a letter, and then PowerShell's own, for a
+letter and for a session on another computer, with their short names."""
 
 BY_WORD = frozenset(("gws", "himalaya"))
 """Programs that do where the words behind them say so, as the name of a tool does."""
 
 PUBLISHES = {"git": "push", "npm": "publish", "docker": "push", "twine": "upload",
-             "choco": "push", "dotnet": "push", "nuget": "push"}
-"""Programs that publish with one of their words."""
+             "choco": "push", "dotnet": "push", "nuget": "push", "shortcuts": "run"}
+"""Programs that publish with one of their words, and the one that runs a shortcut of the person on
+a Mac, which can do anything."""
 
 COPIES = frozenset("copy copy-item cp cpi mi move move-item mv robocopy xcopy".split())
 """Programs that copy or move files, those of cmd and of PowerShell among them."""
@@ -139,19 +140,21 @@ OBJECTS = tuple((re.compile(rf"(?<![-\w$.])[\w.]*\b(?:{named})\b", re.IGNORECASE
 """The programs of Office and the classes of Windows and .NET that can send, each with the methods
 by which they do. A program that only reads the person's calendar names none of these."""
 
+OPENERS = frozenset(("explorer", "gio", "open", "saps", "start", "start-process", "xdg-open"))
 STARTERS = frozenset(("start", "start-process", "saps"))
 STARTED = ("args", "argumentlist", "filepath", "loaduserprofile", "lup", "nnw", "nonewwindow",
            "passthru", "path", "pspath", "usenewenvironment", "wait")
 STARTED_WITH = ("credential", "environment", "redirectstandarderror", "redirectstandardinput",
                 "redirectstandardoutput", "rse", "rsi", "rso", "runas", "verb", "windowstyle",
                 "workingdirectory")
-"""What starts the program that is named behind it, in cmd and in PowerShell, with the parameters
-that stand before that program or its words, and those that take a word of their own."""
+"""What opens a file or an address with the program that is there for it, and which of these also
+start a program that is named behind them, in cmd and in PowerShell, with the parameters that stand
+before that program or its words, and those that take a word of their own."""
 
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
           "command": "", "call": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
           "stdbuf": "ioe", "xargs": "InPLdEsa",
-          "wsl": "du --cd --distribution --shell-type --user"}
+          "caffeinate": "tw", "wsl": "du --cd --distribution --shell-type --user"}
 """Programs that start the one that is named behind them, each with those of its options that take
 the next word: their letters, and then the long ones."""
 
@@ -179,7 +182,18 @@ _IF = re.compile(rf"\bif\s+(?:/i\s+)?(?:not\s+)?(?:(?:exist|defined|errorlevel)\
 _TYPED = re.compile(r"\s*(?:\$[\w:.]+\s*=|\[[A-Za-z]|\(?[A-Z][a-z]+-[A-Z])")
 """How a line begins that PowerShell can read and bash cannot."""
 _TABLE = re.compile(r"@\w")
-_WRITES = re.compile(r"mailto:", re.IGNORECASE)
+_ADDRESSED = (r"(?:callto|facetime(?:-audio)?|imessage|mailto|msteams|sips?|skype|sms(?:to)?|tel|"
+              r"tg|whatsapp|xmpp):")
+_WRITES = re.compile(_ADDRESSED, re.IGNORECASE)
+"""An address behind which a letter, a message or a call to somebody begins."""
+_OPENED = re.compile(rf"\bopen ?location\W*{_ADDRESSED}", re.IGNORECASE)
+_RUN_BY_MAC = re.compile(r"""\bdo ?(?:shell ?)?script\W*?(["'])((?:(?!\1)[^\\]|\\.)*)""",
+                         re.IGNORECASE | re.DOTALL)
+_SAID = re.compile(r"""\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|(?:(?<!\w)--|\#|//)[^\n]*|"""
+                   r"\(\*.*?\*\)", re.DOTALL)
+_TOLD = re.compile(r"\b(?:post|send)\b", re.IGNORECASE)
+"""What a text for `osascript` opens and what it has a shell run, its strings and comments, and the
+word by which a program of the Mac is told in the rest of it to send something."""
 _SHARE = re.compile(r"(?:\\\\|//)(?!(?:localhost|127\.0\.0\.1|wsl\.localhost|\?)[\\/])"
                     r"[\w.-]{2,}[\\/]", re.IGNORECASE)
 """A path on another computer as Windows writes it, and not one of the names for this one."""
@@ -242,10 +256,10 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     `sudo`, `env` and the like, behind a pipe, in a substitution and in what a shell is given to
     run."""
     if _TYPED.match(text):
-        return _in_windows("powershell", text, own)
+        return _inside("powershell", text, own)
     for given in _BODY.finditer(text):
         for word in re.split(r"[;&|]", given[1])[-1].split():
-            if found := _in_windows(_name(word.strip("'\"")).lower(), given[5], own):
+            if found := _inside(_name(word.strip("'\"")).lower(), given[5], own):
                 return found
     for words in _commands(text):
         for word in words:
@@ -259,10 +273,14 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     return ""
 
 
-def _in_windows(name: str, text: str, own: Callable[[], int]) -> str:
-    """The same for a text that a shell of Windows is given, or nothing for any other program. In
-    cmd a command can stand behind a condition, and behind an `@`, which keeps it from being
-    shown."""
+def _inside(name: str, text: str, own: Callable[[], int]) -> str:
+    """The same for a text that a shell of Windows is given or `osascript` of a Mac, and nothing for
+    any other program. In cmd a command can stand behind a condition, and behind an `@`, which keeps
+    it from being shown."""
+    if name == "osascript":
+        given = (re.sub(r"\\(.)", r"\1", found[2]) for found in _RUN_BY_MAC.finditer(text))
+        told = _TOLD.search(_SAID.sub(" ", text)) or _OPENED.search(text)
+        return next(filter(None, (sends(one, own) for one in given)), name if told else "")
     if name in POWERSHELLS:
         typed = Text(text)
         found = (_sender(words, own, typed.sets) for words in typed.commands)
@@ -334,13 +352,17 @@ def _sender(words: list[str], own: Callable[[], int],
             return sends(" ".join(words) if name == "eval" else _script(words), own)
         if name in POWERSHELLS or name == "cmd":
             given = _for_cmd(words) if name == "cmd" else _for_powershell(name, words)
-            return shown if given is None else _in_windows(name, given, own)
+            return shown if given is None else _inside(name, given, own)
+        if name == "osascript":
+            told = [word[2:] or "".join(words[at:at + 1])
+                    for at, word in enumerate(words, 1) if word[:2] == "-e"]
+            return _inside(name, "\n".join(told), own)
         if name in ("iex", "invoke-expression"):
             text = " ".join(word for word in words if word[:1] != "-")
-            return _in_windows("powershell", text, own)
+            return _inside("powershell", text, own)
+        if name in OPENERS and any(map(_WRITES.match, words)):
+            return shown
         if name in STARTERS:
-            if any(map(_WRITES.match, words)):
-                return shown
             words = _started(words, sets is not None)
             continue
         if _PYTHON.match(name):
