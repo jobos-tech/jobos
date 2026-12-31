@@ -19,7 +19,10 @@ have 23 or 25 hours, and a time on the clock can be no moment or two:
 
 from __future__ import annotations
 
+import contextlib
+import os
 import time
+import zoneinfo
 from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -32,6 +35,9 @@ offsets this long before and after a date and time, read as if it were UTC, are 
 which it can be shown."""
 
 OWN = "this computer's clock"
+
+LOCALTIME = "/etc/localtime"
+"""The rules of this computer's own time zone on Linux and macOS. They need no database."""
 
 _1970 = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _DAY, _SECOND = timedelta(days=1), timedelta(seconds=1)
@@ -47,26 +53,42 @@ def given(job: str, answer: dict | None) -> Clock:
     None where the server is older than that question: the time now is then this computer's too."""
     if answer is None:
         return Clock(job, False, f"{OWN}: the JobOS server is older than these tools",
-                     time.time(), _own)
+                     time.time(), _own())
     zone, now, offsets = answer["zone"], answer["now"], answer["offsets"]
     if zone is None:
-        return Clock(job, False, f"{OWN}: the job has no time zone", now, _own)
+        return Clock(job, False, f"{OWN}: the job has no time zone", now, _own())
     if not answer["known"]:
         return Clock(job, False, f"{OWN}: the JobOS server does not know the rules of {zone}",
-                     now, _own)
+                     now, _own())
     moments = [moment for moment, _ in offsets]
     # The first of the offsets holds before its moment too.
     return Clock(job, True, f"the job's clock, {zone}", now,
                  lambda seconds: offsets[max(bisect_right(moments, seconds) - 1, 0)][1])
 
 
-def _own(seconds: float) -> int:
-    """The offset of this computer's own clock at a moment. For a moment of which the system gives
-    no local time, as Windows for those before 1970, it is that of the first with one."""
-    try:
-        return time.localtime(seconds).tm_gmtoff
-    except (OSError, OverflowError, ValueError):
-        return time.localtime(0).tm_gmtoff
+def _own() -> Callable[[float], int]:
+    """The offset of this computer's own clock at a moment, by the zone that the computer has now.
+
+    Python knows the one of the start of its process, which is Hermes's and can run for days. It is
+    not told of another, because all that Hermes does goes by it. So the zone is read here. Python's
+    own counts where `TZ` is set, and on Windows. For a moment of which there is no local time, as
+    on Windows for those before 1970, the offset is that of the first with one."""
+    zone = None
+    if os.name == "posix" and "TZ" not in os.environ:
+        with contextlib.suppress(OSError, ValueError), open(LOCALTIME, "rb") as rules:
+            zone = zoneinfo.ZoneInfo.from_file(rules)
+
+    def at(seconds: float) -> int:
+        return time.localtime(seconds).tm_gmtoff if zone is None else \
+            int(datetime.fromtimestamp(seconds, zone).utcoffset().total_seconds())
+
+    def offset(seconds: float) -> int:
+        try:
+            return at(seconds)
+        except (OSError, OverflowError, ValueError):
+            return at(0)
+
+    return offset
 
 
 def signed(offset: int) -> str:

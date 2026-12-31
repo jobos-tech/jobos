@@ -22,7 +22,8 @@ class Case(test_statements_commands.Case):
     def setUp(self):
         super().setUp()
         # A time within a meeting is read by the clock of the agent's tools.
-        self.enterContext(mock.patch.object(plugin_clock, "_own", lambda seconds: 0))
+        self.enterContext(mock.patch.object(
+            plugin_clock, "_own", lambda: lambda seconds: 0))
 
     def add(self, *words: str) -> dict:
         """The statement that `jobos server statement add acme` writes, which prints its
@@ -165,7 +166,7 @@ class Adding(Case):
         def offset(seconds: float) -> int:
             return 600 if seconds < T0 + 900 else 0
 
-        with mock.patch.object(plugin_clock, "_own", offset), \
+        with mock.patch.object(plugin_clock, "_own", lambda: offset), \
                 mock.patch.object(clock, "_own", offset):
             self.assertEqual(
                 self.refused("add", "acme", *words, "10:35:00", "It is so."),

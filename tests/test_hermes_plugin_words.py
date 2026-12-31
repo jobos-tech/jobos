@@ -78,8 +78,10 @@ class Noting:
         return [query for path, query in self.queries if path == f"{JOB}/{what}"]
 
 
-OWN = plugin_clock.given("acme", None)
-"""This computer's own clock, by which the tools go where the job has none."""
+OWN = plugin_clock.Clock("acme", False, plugin_clock.OWN, time.time(),
+                         lambda seconds: time.localtime(seconds).tm_gmtoff)
+"""This computer's own clock, by which the tools go where the job has none. It goes along with a
+test that puts the computer into another zone, as one that `given` has made does not."""
 
 
 class BesideTheServer(Served):

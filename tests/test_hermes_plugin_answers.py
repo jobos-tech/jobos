@@ -488,8 +488,9 @@ class WhichOfTheTwo(BothWays):
                 ("jobos_screen", {"at": "1960-01-01T10:00:00"}, {"recorded": False}),
                 ("jobos_timeline", {"day": "1960-01-01"}, {"to_day": "1960-01-01"}),
                 ("jobos_meetings", {"day": "1960-01-01"}, {"to_day": "1960-01-01"})):
-            with self.subTest(tool=name), mock.patch.object(clock, "time", types.SimpleNamespace(
-                    time=time.time, localtime=on_windows)):
+            with self.subTest(tool=name), mock.patch.multiple(
+                    clock, LOCALTIME=os.devnull,
+                    time=types.SimpleNamespace(time=time.time, localtime=on_windows)):
                 answer = self.by_the_plugin(name, args)
                 self.assertEqual(answer | told, answer)
 

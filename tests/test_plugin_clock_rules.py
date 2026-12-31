@@ -5,16 +5,20 @@ of `clock_changes.json` and, on clocks of this module's own, to the server's clo
 A text with an offset is built from numbers. No test asks which zone the machine has that runs
 it."""
 
+import os
+import tempfile
 import time
 import types
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from jobos.hermes_plugin import clock as plugin
 from jobos.server import clock as server
 from jobos.server import timeline
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
+from tests.test_clock import zone_file
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
 NOW = 1773484268.25     # 2026-03-14 10:31:08 UTC
@@ -45,11 +49,12 @@ def as_text(seconds):
 
 
 def own(offset, now=NOW):
-    """This computer with a clock that goes by the function `offset`, at the moment `now`."""
+    """This computer with a clock that goes by the function `offset`, at the moment `now`. Its zone
+    lies in no file, as on Windows."""
     def localtime(seconds):
         return types.SimpleNamespace(tm_gmtoff=offset(seconds))
 
-    return mock.patch.object(plugin, "time", types.SimpleNamespace(
+    return mock.patch.multiple(plugin, LOCALTIME=os.devnull, time=types.SimpleNamespace(
         time=lambda: now, localtime=localtime))
 
 
@@ -242,6 +247,31 @@ class WhoseClock(unittest.TestCase):
                 by = plugin.given("acme", None)
                 self.assertEqual((by.offset(-1), by.offset(0), by.offset(1)),
                                  (FORWARD.before, FORWARD.before, FORWARD.before + 1))
+
+    @unittest.skipUnless(os.name == "posix", "Windows keeps its zone elsewhere")
+    def test_its_own_clock_goes_by_the_zone_that_the_computer_has_by_now(self):
+        """The process is Hermes's and runs for days. What Python knows of the zone stays as it was
+        at the start of that process, for all else that it does."""
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(os.environ), own(lambda seconds: 1234), \
+                mock.patch.object(plugin, "LOCALTIME", str(Path(directory, "localtime"))):
+            os.environ.pop("TZ", None)
+            made = []
+            for case in (BACK, FORWARD):
+                Path(plugin.LOCALTIME).write_bytes(zone_file(case))
+                made.append((case, plugin.given("acme", None)))
+            Path(plugin.LOCALTIME).unlink()
+            for case, by in made:
+                for moment in (0, case.change - 1, case.change, case.change + 0.5):
+                    self.assertEqual(by.offset(moment), case.offset(moment))
+                self.assertEqual(by.offset(1e18), case.offset(0), "no calendar has it")
+            for damaged in (None, b"", b"TZif"):
+                if damaged is not None:
+                    Path(plugin.LOCALTIME).write_bytes(damaged)
+                self.assertEqual(plugin.given("acme", None).offset(NOW), 1234, damaged)
+            Path(plugin.LOCALTIME).write_bytes(zone_file(BACK))
+            os.environ["TZ"] = "XXX+8"
+            self.assertEqual(plugin.given("acme", None).offset(NOW), 1234, "somebody means it")
 
     def test_this_computers_own_offset_is_what_the_system_says(self):
         by = plugin.given("acme", None)
