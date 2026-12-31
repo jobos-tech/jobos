@@ -52,6 +52,7 @@ WORKING = {
         "the first picture that the setup shows": "acme-20260314T101500.jpg",
         "the flag of a paired computer": "paired",
         "the flag of a pause": "paused",
+        "when the person has resumed last": "resumed",
         "whom the ring was recorded for": "recorded-for.json",
         "which ring the recorder has claimed": "recorder-ring.json",
         "what the uploader has delivered": "uploaded.json",
@@ -158,8 +159,8 @@ OWN = {Class.WORKING: WORKING, Class.PAIRING: PAIRING, Class.SETTINGS: SETTINGS,
 
 WRITTEN_ANEW = {
     "state": ("server.json", "server.log.pid", "client.log.pid", "acme-20260314T101500.jpg",
-              "paired", "paused", "recorded-for.json", "recorder-ring.json", "uploaded.json",
-              "unanswered.json", "untaken.json", "deliver-now.request", "reader-status.json",
+              "paired", "paused", "resumed", "recorded-for.json", "recorder-ring.json",
+              "uploaded.json", "unanswered.json", "untaken.json", "deliver-now.request", "reader-status.json",
               "close-film.request",
               "capture.json", "front/list.json", "front/now.json", "front/sound.json",
               "front/screens.json", "several-screens.json",
@@ -400,6 +401,7 @@ class Table(Walk):
         keychain = self.dirs.config / macos_sign.DIRECTORY / macos_sign.KEYCHAIN
         for place, path in (
                 (self.dirs.state, maker._work(CLIENT, "a-20260314T101500.mkv")),
+                (self.dirs.state, pairing.resumed_note(pairing.paused_flag(self.dirs))),
                 (self.dirs.config, keychain),
                 (self.dirs.config, keychain.with_name(macos_sign.PASSWORD)),
                 (self.dirs.config, macos_sign.Identity("", keychain).home)):

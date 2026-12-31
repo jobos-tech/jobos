@@ -42,6 +42,7 @@ STATE = {
         "play/jobos-play-acme-1773483300-ab_9xy01.mp4",
     "the flag of a paired computer": "paired",
     "the flag of a pause": "paused",
+    "when the person has resumed last": "resumed",
     "whom the ring was recorded for": "recorded-for.json",
     "which ring the recorder has claimed": "recorder-ring.json",
     "what the uploader has delivered": "uploaded.json",

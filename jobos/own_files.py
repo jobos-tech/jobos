@@ -197,7 +197,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _directory("play", Class.WORKING,
                    Row(rf"jobos-play-{_JOB}-[0-9]+-[a-z0-9_]{{8}}\.mp4", Class.WORKING)),
         _replaced(rf"{_JOB}-{_SECOND}\.jpg", Class.WORKING),
-        _replaced("(?:paired|paused)", Class.WORKING),
+        _replaced("(?:paired|paused|resumed)", Class.WORKING),
         _replaced(r"(?:recorded-for|recorder-ring|uploaded|unanswered|untaken)\.json",
                   Class.WORKING),
         _replaced(r"(?:deliver-now|close-film|first-film)\.request", Class.WORKING),
