@@ -344,9 +344,11 @@ is `false`, nothing is made into words in a call, so nobody is told of a name.
 
 These words are for the moment. They lie in the memory of the server and in no file. They go when
 the recording of that time was made into words, when you delete the time, when the next call begins,
-and three hours after the call at the latest. The transcript that stays is made of the whole
-recordings as before, as a rule with a larger model. While a call is heard at once its recordings
-wait for that, until the call is over or for half an hour.
+and three hours after the call at the latest. The questions of a [meeting chat](#the-meeting-chat)
+are the exception: each has the words in it that were said since the last one, and Hermes keeps them
+in its chat until you delete that there. The transcript that stays is made of the whole recordings
+as before, as a rule with a larger model. While a call is heard at once its recordings wait for
+that, until the call is over or for half an hour.
 
 ## The meeting chat
 
