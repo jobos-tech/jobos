@@ -4241,7 +4241,8 @@ when it goes out. Data of a button that no part has does nothing.
 handling began, and after it which one is the next (`bots.py`). An update whose handling had begun
 when the server ended is not handled again: nobody can say how far it came, and the person is told
 that. Each press has a thread, and is answered after two seconds even where its work goes on, which
-stops the wheel on the button.
+stops the wheel on the button. Work that goes on is written down with the person who waits for it,
+so they are told as well when the server ended before it was done.
 
 **What goes out waits in the records** (`desk.Outbox`) with a key, the role that it takes and the
 moment from which nobody needs it. A key that is there is not told again, so a server that starts

@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS bot_asked (
     until   REAL NOT NULL,
     PRIMARY KEY (job, person)
 );
+CREATE TABLE IF NOT EXISTS bot_work (        -- what the bot is at while somebody waits for it
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    job    TEXT NOT NULL REFERENCES bots(job) ON DELETE CASCADE,
+    person INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bot_switches (
     job  TEXT NOT NULL REFERENCES bots(job) ON DELETE CASCADE,
     kind TEXT NOT NULL,                      -- a word of `desk.KINDS`
@@ -238,6 +243,29 @@ class Outbox:
         db.execute("DELETE FROM bot_words WHERE message = ?", (number,))
         db.execute("DELETE FROM bot_sent WHERE message = ?", (number,))
 
+    # The work that somebody waits for
+
+    def at_work(self, job: str, person: int) -> int:
+        """Somebody waits for work from now on. Returns its number, for `done`."""
+        with self._store.transaction() as db:
+            return db.execute("INSERT INTO bot_work (job, person) VALUES (?, ?)",
+                              (job, person)).lastrowid
+
+    def done(self, work: int) -> None:
+        with self._store.transaction() as db:
+            db.execute("DELETE FROM bot_work WHERE number = ?", (work,))
+
+    def cut_off(self, job: str, screen: Screen) -> None:
+        """Tell whoever waits for work of a server that ended before it was done. Each gets `screen`
+        once, whatever number of things they wait for."""
+        for person, work in self._store._all("SELECT person, MAX(number) FROM bot_work "
+                                             "WHERE job = ? GROUP BY person", (job,)):
+            self.add(job, PEOPLE, f"cut off {work}", MENU.of, "maintenance", False, None, screen,
+                     person)
+            with self._store.transaction() as db:
+                db.execute("DELETE FROM bot_work WHERE job = ? AND person = ? AND number <= ?",
+                           (job, person, work))
+
     # The switches of the kinds
 
     def is_on(self, job: str, kind: str) -> bool:
@@ -297,6 +325,7 @@ class Line:
         self._rest = 0.0                        # until when Telegram wants nothing of this bot
         self._at_once = threading.Semaphore(AT_ONCE)
         self._threads: set[threading.Thread] = set()    # at a press or at work
+        self._waited: dict[threading.Thread, int] = {}  # those that somebody waits for
 
     # To whom
 
@@ -471,12 +500,26 @@ class Line:
             finally:
                 with self._lock:
                     self._threads.discard(thread)
+                    waited = self._waited.pop(thread, None)
+                # What was done after the end of the bot was shown to nobody, and they are told.
+                if waited is not None and not self.stop.is_set():
+                    self.store.outbox.done(waited)
 
         thread = threading.Thread(target=run, name=f"jobos-bot-{self.job}-{what}", daemon=True)
         with self._lock:
             self._threads.add(thread)
         thread.start()
         return thread
+
+    def waits(self, who: int, thread: threading.Thread) -> None:
+        """Somebody waits for what a thread of `begin` does. Where the server ends before that is
+        done, they are told so when it is back."""
+        work = self.store.outbox.at_work(self.job, who)
+        with self._lock:
+            if thread in self._threads:
+                self._waited[thread] = work
+                return
+        self.store.outbox.done(work)
 
     def join(self, seconds: float) -> None:
         """Wait for those threads, `seconds` at most for all of them together."""
@@ -486,9 +529,11 @@ class Line:
         for thread in threads:
             thread.join(max(0.0, until - time.monotonic()))
 
-    def later(self, work: Callable[[], object]) -> None:
+    def later(self, work: Callable[[], object], who: int | None = None) -> None:
         """Do what takes longer, `AT_ONCE` pieces of it at the same time."""
-        self.begin(lambda: self._worked(work), "work")
+        thread = self.begin(lambda: self._worked(work), "work")
+        if who is not None:
+            self.waits(who, thread)
 
     def _worked(self, work: Callable[[], object]) -> None:
         with self._at_once:
@@ -577,10 +622,12 @@ class Desk:
         """Wait for no answer of this person any more."""
         self._line.store.outbox.asked(self.job, _number(who))
 
-    def later(self, work: Callable[[], object]) -> None:
+    def later(self, work: Callable[[], object], who: Person | int | None = None) -> None:
         """Have `work` done in a thread of the bot. What it raises goes to the log without its
-        words, and nobody is told of it, so a part catches what it can say something about."""
-        self._line.later(work)
+        words, and nobody is told of it, so a part catches what it can say something about. `who` is
+        the person who waits for it, as after a press: where the server ends before it is done, they
+        are told so when it is back."""
+        self._line.later(work, None if who is None else _number(who))
 
 
 CANCEL = Button("Cancel", "cancel", of=MENU.of)

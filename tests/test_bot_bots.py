@@ -247,6 +247,22 @@ class Restart(Case):
         self.once()
         self.assertEqual(len(self.there.of("sendMessage")), 1)
 
+    def test_one_during_which_the_server_ended_is_told_too(self):
+        self.part.gives = lambda press: self.line.stop.set()
+        self.press_data(READER, "part:x")
+        self.bots.end()
+        self.once()
+        self.assertEqual((len(self.part.got), self.texts(READER)), (1, [bots.CUT_OFF.parts[0]]))
+
+    def test_who_waits_for_several_things_is_told_once(self):
+        outbox = self.store.outbox
+        for who in (READER, OWNER, READER):
+            outbox.at_work("acme", who)
+        for _ in range(2):
+            outbox.cut_off("acme", bots.CUT_OFF)
+            self.deliver()
+        self.assertEqual(self.got(), {who: [bots.CUT_OFF.parts[0]] for who in (OWNER, READER)})
+
     def test_an_update_that_nobody_can_read_does_not_come_for_ever(self):
         self.there._put({"message": {"nothing": "of a message"}})
         with self.assertLogs("jobos.server.bot", "ERROR"):
@@ -308,6 +324,64 @@ class Served(Case):
         self.stop.set()
         self.serving.join(20)
         self.until(lambda: not self.threads())
+
+    def waited(self):
+        """For whom the records say that the bot is at something."""
+        return [who for who, in self.store._all("SELECT person FROM bot_work ORDER BY number")]
+
+    def test_who_waits_for_what_the_end_of_the_server_cut_off_is_told(self):
+        for left_for_later in (False, True):
+            with self.subTest(left_for_later=left_for_later):
+                go_on, done = threading.Event(), []
+
+                def slow():
+                    go_on.wait(20)
+                    done.append(True)
+                    return "Done after all."
+
+                self.addCleanup(go_on.set)
+                self.part.gives = (lambda press: press.desk.later(slow, press.who)) \
+                    if left_for_later else lambda press: slow()
+                self.there.shown.clear()
+                first = self.store.people.first("acme")
+                with mock.patch.object(bots, "QUICK", 0.01), \
+                        mock.patch.object(bots, "ENDING", 0.05):
+                    self.stop.clear()
+                    self.serve()
+                    self.there.presses(READER, "part:x", 1, *NAMES[READER])
+                    self.until(lambda: self.waited() and
+                               self.store.people.first("acme") > first)
+                    self.stop.set()
+                    self.serving.join(20)
+                go_on.set()
+                self.until(lambda: done and not self.threads())
+                self.assertEqual(({*self.waited()}, self.texts(READER)), ({READER}, []))
+                self.stop.clear()
+                self.serve()
+                self.until(lambda: self.chat(READER))
+                self.stop.set()
+                self.serving.join(20)
+                self.assertEqual((self.waited(), self.got()),
+                                 ([], {READER: [bots.CUT_OFF.parts[0]]}))
+
+    def test_nobody_waits_for_what_is_done(self):
+        seen, go_on = [], threading.Event()
+
+        def slow():
+            go_on.wait(20)
+            seen.append(self.waited())
+
+        self.desk.later(slow)
+        self.assertEqual(self.waited(), [])
+        self.desk.later(slow, READER)
+        self.desk.later(slow, self.store.people.person("acme", OWNER))
+        self.assertEqual(self.waited(), [READER, OWNER])
+        go_on.set()
+        self.until(lambda: len(seen) == 3 and not self.waited())
+        ended = self.line.begin(lambda: None, "work")
+        ended.join(20)
+        self.line.waits(READER, ended)
+        self.assertEqual(self.waited(), [])
 
     def test_each_part_looks_by_itself_now_and_then(self):
         class Fails(Feature):

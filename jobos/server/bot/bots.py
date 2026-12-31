@@ -54,8 +54,8 @@ ANOTHER = "This button is from another version of JobOS. Send /menu for the ones
 
 FAILED = "That did not work. The server's log says where it failed."
 
-CUT_OFF = Screen(("JobOS was started anew while it was at what you sent last. See whether it has "
-                  "happened, and send it again if it has not.",), ((MENU,),))
+CUT_OFF = Screen(("JobOS was started anew while it was at something for you. See whether it has "
+                  "happened, and ask for it again if it has not.",), ((MENU,),))
 
 TOO_LATE = Screen(("That came too late, so nothing was done with it. Begin again from the menu.",),
                   ((MENU,),))
@@ -202,6 +202,9 @@ class Reception:
 
     def run(self) -> None:
         """Take what comes until the bot is ended."""
+        attempted(lambda: self.line.store.outbox.cut_off(self.job, CUT_OFF),
+                  f"the bot of {self.job}")
+        self.line.woken.set()
         pause = PAUSES[0]
         while not self.line.stop.is_set():
             try:
@@ -248,11 +251,13 @@ class Reception:
         attempted(lambda: self.people.failed(self.job, why), f"the bot of {self.job}")
 
     def take(self, update: dict) -> None:
-        """Handle one update, and keep the number of the next one."""
+        """Handle one update, and keep the number of the next one. Where the bot was ended meanwhile
+        nobody can say what the person saw, so the update counts as one that was cut off."""
         number = update["update_id"]
         handle = self._handle if self.people.begin(self.job, number) else self._cut_off
         attempted(lambda: handle(update), f"an update for the bot of {self.job}")
-        self.people.handled(self.job, number)
+        if not self.line.stop.is_set():
+            self.people.handled(self.job, number)
 
     def _handle(self, update: dict) -> None:
         if "callback_query" in update:
@@ -389,6 +394,7 @@ class Reception:
         thread.join(QUICK)
         if thread.is_alive():
             answer()
+            self.line.waits(who.number, thread)
 
 
 def start(bots: Bots, stop: threading.Event) -> threading.Thread:

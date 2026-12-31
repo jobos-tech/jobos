@@ -71,7 +71,7 @@ class BotCase(unittest.TestCase):
         self._work = []
         for name, value in (("APART", 0.0), ("PAUSES", (0.01, 0.02))):
             self.patched(desk, name, value)
-        self.patched(desk.Line, "later", lambda line, work: self._work.append(work))
+        self.patched(desk.Line, "later", lambda line, work, who=None: self._work.append(work))
         self.bots = Bots(self.store, self.dirs, self.there.address)
         self.addCleanup(self.bots.end)
         self.bots.add(*self.features())

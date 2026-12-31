@@ -182,6 +182,7 @@ KEPT = {
     "bot_messages": "that the bot had something to say, by its kind and a key, without the words",
     "bot_sent": "who has got a message that others are still to get",
     "bot_asked": "to whom the bot put a question, and about which thing, without the words",
+    "bot_work": "for whom the bot is at something, without what that is",
     "bot_switches": "which kinds of message the bot sends",
     "bot_outages": "since when a computer records nothing, and no recording",
 }
