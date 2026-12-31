@@ -245,5 +245,19 @@ def say_turn(turn: dict, by: clock.Clock) -> None:
         _say(f"    Its chat in Hermes: {_line(turn['title'])}")
 
 
+def say_task(job: str, task: int, pilot: dict, by: clock.Clock) -> None:
+    """Print what `Autopilot.at` has of a task: the newest turn at it, and what can be done."""
+    turn, command = pilot["turn"], f"`jobos server autopilot {job}"
+    _say()
+    if turn:
+        say_turn(turn, by)
+    number = turn["turn"] if turn else ""
+    for can, says in (("answer", f"{command} answer {number} WORDS` answers it."),
+                      ("stop", f"{command} stop {number}` takes it from your agent."),
+                      ("work", f"{command} work {task}` has your agent work it.")):
+        if can in pilot["can"]:
+            _say(says)
+
+
 def _timed(says: str, at: float | None, by: clock.Clock) -> str:
     return says if at is None else says.replace("{at}", _when(at, by))

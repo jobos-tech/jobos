@@ -320,5 +320,6 @@ export function sentence(found) {
   if (SAYS[word]) {
     return SAYS[word];
   }
-  return "The server answered: " + (found.message || found.error) + ".";
+  const says = found.message || found.error;
+  return "The server answered: " + says + (says.endsWith(".") ? "" : ".");
 }

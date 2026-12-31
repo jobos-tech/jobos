@@ -939,11 +939,24 @@ class Autopilot:
         row = self._turn(job, turn)
         return bool(row["yes"]), self._turn(job, row["answers"])["step"] if row["answers"] else ""
 
-    def last(self, job: str, task: int) -> dict | None:
-        """The newest turn at a task as `told` has it, or None where no agent was at it."""
-        row = self.store._one(f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND u.task = ? "
-                              "ORDER BY u.id DESC LIMIT 1", (job, task))
-        return self._shown(job, row) if row else None
+    def at(self, job: str, task: dict) -> dict | None:
+        """What is told with a task, which is as `Tasks.task` gives it: the newest `turn` at it, as
+        `told` has one, and what the person `can` do about that now, of `answer`, `work` and `stop`.
+        None where no agent was at the task and none can be given it."""
+        row, on = self.store._one(f"SELECT {_WITH_ITS_CHAT} WHERE u.job = ? AND u.task = ? "
+                                  "ORDER BY u.id DESC LIMIT 1", (job, task["id"])), self.is_on(job)
+        asks = row is not None and row["how"] == "needs" and row["settled_at"] is None
+        goes = row is not None and row["state"] != "over" and row["lost_at"] is None
+        there = task["state"] not in ("aside", "closed") and task["part_of"] is None
+        can = [what for what, may in (("answer", on and asks), ("stop", goes),
+                                      ("work", on and there and not asks and not goes)) if may]
+        if row is None and not can:
+            return None
+        return {"turn": self._shown(job, row) if row else None, "can": can}
+
+    def shown(self, job: str, turn: int | str) -> dict:
+        """A turn as `told` has it."""
+        return self._shown(job, self._turn(job, turn))
 
     def _shown(self, job: str, row) -> dict:
         """A turn as the person is shown it: its number and that of its task, who asked what and

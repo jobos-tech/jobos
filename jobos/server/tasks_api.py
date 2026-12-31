@@ -177,7 +177,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             if not _for_chat(query):
                 task = kept.task(job, match.group(2))
                 standing = store.looks.standing(job, task["id"], store.clock())
-                return 200, {"task": {**task, "standing": standing}}
+                pilot = store.autopilot.at(job, task)
+                return 200, {"task": {**task, "standing": standing,
+                                      **({"autopilot": pilot} if pilot else {})}}
             return 200, drafts.for_chat(store, handler.service.archive.root, job, match.group(2),
                                         clock.of(store, job))
         match = _READER.fullmatch(path)

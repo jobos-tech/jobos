@@ -159,6 +159,10 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/bot/disconnect  take it away, with its people and its token
     GET  /v1/owner/jobs/<job>/autopilot       the tasks that were handed to the job's agent: what
                                               needs the person, what is worked and what came of it
+    POST /v1/owner/jobs/<job>/autopilot/work  hand a task to the agent
+    POST /v1/owner/jobs/<job>/autopilot/answer
+                                              answer what it asked in a turn
+    POST /v1/owner/jobs/<job>/autopilot/stop  take the task of a turn from it
     POST /v1/owner/jobs/<job>/autopilot/outcome
                                               store what came of a task that was handed to the
                                               job's agent (`jobos.server.autopilot`)

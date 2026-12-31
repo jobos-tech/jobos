@@ -2,13 +2,18 @@
 records and every rule of them.
 
     GET  /v1/owner/jobs/<job>/autopilot          what the person sees of it (`Autopilot.told`)
+    POST /v1/owner/jobs/<job>/autopilot/work     hand a `task` to the agent, with what the person
+                                                 adds as `words`
+    POST /v1/owner/jobs/<job>/autopilot/answer   answer the question of a `turn` with `words`
+    POST /v1/owner/jobs/<job>/autopilot/stop     take the task of a `turn` from the agent
     POST /v1/owner/jobs/<job>/autopilot/outcome  store what came of a turn, as the agent says it
                                                  with its tool: the number of the `turn`, the
                                                  `chat` from which it comes, and what
                                                  `Autopilot.outcome` takes
 
-The switch, the instructions and the folder of a job have no address here: a command alone sets them
-(`jobos.server.autopilot_cli`).
+The first three changes answer with the `turn` as the person is shown it. The page may make them,
+and all of them but the stop are refused while the switch is off. The switch, the instructions and
+the folder of a job have no address here: a command alone sets them (`jobos.server.autopilot_cli`).
 """
 
 from __future__ import annotations
@@ -16,22 +21,41 @@ from __future__ import annotations
 import re
 
 from jobos.server.refused import Refused
+from jobos.server.tasks_api import _body
 
-_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/autopilot(/outcome)?")
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/autopilot(?:/(work|answer|stop|outcome))?")
+
+_KEYS = {"work": ("task", "words"), "answer": ("turn", "words"), "stop": ("turn",)}
+"""What the body of each change may have."""
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
     """Answer a request to one of the owner's addresses of the autopilot, and None for any other.
-    The listener has let the request through its gate for them before."""
+    The listener has let the request through its gate for them before, and a page key through to
+    what `jobos.server.page` lets it change."""
     match = _ADDRESS.fullmatch(path)
     if not match or method != ("POST" if match[2] else "GET"):
         return None
-    store = handler.service.store
-    job = store.job(match[1])["slug"]
-    if not match[2]:
-        return 200, store.autopilot.told(job)
-    body = handler._json()
-    turn, chat = body.pop("turn", None), body.pop("chat", "")
-    if not isinstance(chat, str):
-        raise Refused(400, "bad_request", "`chat` is the identifier of a chat.")
-    return 200, store.autopilot.outcome(job, turn, body, handler.service.archive.root, chat)
+    store, what = handler.service.store, match[2]
+    job, pilot = store.job(match[1])["slug"], store.autopilot
+    if not what:
+        return 200, pilot.told(job)
+    if what == "outcome":
+        body = handler._json()
+        turn, chat = body.pop("turn", None), body.pop("chat", "")
+        if not isinstance(chat, str):
+            raise Refused(400, "bad_request", "`chat` is the identifier of a chat.")
+        return 200, pilot.outcome(job, turn, body, handler.service.archive.root, chat)
+    body = _body(handler, _KEYS[what])
+    if what == "work":
+        if type(body.get("task")) is not int:
+            raise Refused(400, "bad_request", "`task` is the number of a task.")
+        turn = pilot.hand_over(job, body["task"], body.get("words"), handler.way)
+    elif what == "answer":
+        turn = pilot.answer(job, body.get("turn"), body.get("words"), handler.way)
+    else:
+        turn = body.get("turn")
+        pilot.stop(job, turn, handler.way)
+    if handler.service.waking is not None:      # else its next look sees that
+        handler.service.waking.wake()
+    return 200, {"turn": pilot.shown(job, turn)}

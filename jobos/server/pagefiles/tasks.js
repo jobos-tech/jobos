@@ -1628,6 +1628,7 @@ function told(row, task) {
   if (asking() !== null && !promise) {
     unlooked(row, task);
   }
+  worked(row, task);
 }
 
 /* Say why the open task has no reply yet, and let the person ask for one, if they have not. Only
@@ -1658,6 +1659,114 @@ function asksOf(number) {
     part.button = pressed("Draft a reply", function () { return asked(part, number, {}); });
     part.block.append(joined(make("p", "controls"), [part.button]), part.denied);
   }
+  return part;
+}
+
+/* A task that is handed to the agent */
+
+/* Say how the newest turn of the agent at the open task stands and what was said in it, in the
+   words of the server, and offer what the person can do about that, which the server says as well
+   (`can`). None of this is there where no agent was at the task and none can be given it. */
+function worked(row, task) {
+  const view = row.whole;
+  if (!task.autopilot && !view.turns) {
+    return;
+  }
+  const pilot = task.autopilot || { turn: null, can: [] };
+  const part = view.turns = view.turns || turnsOf(view, String(task.id));
+  const turn = part.turn = pilot.turn;
+  function can(what) {
+    return pilot.can.indexOf(what) >= 0;
+  }
+  anew(row, part.says, turn && [turn.says, turn.at, turn.details, turn.title, dayOf()],
+    function () { return turn ? turnOf(turn) : []; });
+  offers(row, part.answer, can("answer"));
+  offers(row, part.step, can("answer") && turn.step !== "");
+  offers(row, part.stop, can("stop"));
+  offers(row, part.work, can("work"));
+  if (part.form && !can("work")) {
+    offers(row, part.form, false);
+  }
+}
+
+/* A turn: how it stands, with the time in its place, each thing that was said in it under what it
+   is about, and the name by which the person finds the chat in Hermes. */
+function turnOf(turn) {
+  const day = turn.at === null ? null : dayOf(turn.at);
+  const time = day === null ? "" : (day === dayOf() ? "" : nearDay(day) + " ") + minute(turn.at);
+  const parts = [make("p", "", turn.says.split("{at}").join(time))];
+  turn.details.forEach(function (detail) {
+    parts.push(make("p", "label", detail.about + ":"));
+    detail.words.forEach(function (words) { parts.push(passage("words", words)); });
+  });
+  return parts.concat(turn.title
+    ? [worded("p", "hint", ["Its chat in Hermes: ", { quoted: turn.title }])] : []);
+}
+
+/* The place of it in the view of a task, and where this sign-in may change something the ways in
+   which the person hands the task over, answers what the agent asks, and stops it. `turn` is what
+   the server said last. */
+function turnsOf(view, number) {
+  const part = { block: make("div", "turns"), says: make("div"), answer: null, step: null,
+                 stop: null, work: null, form: null, turn: null, denied: troubled(), sent: null };
+  view.word.block.before(part.block);
+  part.block.append(make("h3", "", "Your agent at this task"), part.says);
+  if (!page.changes()) {
+    return part;
+  }
+  const [asks, answer] = typedIn("answer-" + number, "Your answer", 1000);
+  const [adds, words] = typedIn("adds-" + number, "What you want to say with it, if anything",
+    1000);
+
+  async function says(text) {
+    if (part.sent !== left && await answered(part, page.change("answerTurn",
+      { job: page.job().slug }, { turn: part.turn.turn, words: text }))) {
+      answer.value = "";
+      page.aloud("Your answer goes to your agent.");
+    }
+  }
+  function opens(whether) {
+    part.form.hidden = !whether;
+    part.open.setAttribute("aria-expanded", String(whether));
+    part.denied.textContent = "";
+    page.focus(whether ? words : part.open);
+  }
+
+  part.step = joined(make("p", "controls"), [
+    surely(part, "Yes, to this step", function () { return says("yes"); }),
+    pressed("No", function () { return says("no"); })]);
+  part.answer = make("form", "field");
+  part.answer.append(asks, answer, make("p", "hint",
+    "Your agent goes on with it in the same chat."),
+  joined(make("p", "controls"), [make("button", "quiet", "Answer")]), part.step);
+  part.answer.addEventListener("submit", function (event) {
+    event.preventDefault();
+    says(answer.value);
+  });
+  part.stop = joined(make("p", "controls"), [surely(part, "Stop", async function () {
+    if (await answered(part, page.change("stopTurn", { job: page.job().slug },
+      { turn: part.turn.turn }))) {
+      page.aloud("Task " + number + " is yours again.");
+    }
+  })]);
+  part.open = pressed("Have it worked", function () { opens(part.form.hidden); });
+  part.open.setAttribute("aria-expanded", "false");
+  part.work = joined(make("p", "controls"), [part.open]);
+  part.form = make("form", "field");
+  part.form.hidden = true;
+  part.form.append(adds, words, make("p", "hint", "Your agent works it with all of its tools. " +
+    "What you say here goes to it in your words."), joined(make("p", "controls"), [
+    make("button", "quiet", "Hand it over"), pressed("Cancel", function () { opens(false); })]));
+  part.form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (part.sent !== left && await answered(part, page.change("workTask",
+      { job: page.job().slug }, { task: Number(number), words: words.value }))) {
+      words.value = "";
+      opens(false);
+      page.aloud("Your agent has task " + number + " now.");
+    }
+  });
+  part.block.append(part.answer, part.stop, part.work, part.form, part.denied);
   return part;
 }
 

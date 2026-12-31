@@ -315,8 +315,9 @@ def _task(args: argparse.Namespace) -> int:
         looks = store.looks.today(args.job, now)
         if looks["asked_at"] is not None:
             task["standing"] = store.looks.standing(args.job, task["id"], now)
-        if turn := store.autopilot.last(args.job, task["id"]):
-            task["turn"] = turn
+        pilot = store.autopilot.at(args.job, task)
+        if pilot:
+            task["autopilot"] = pilot
     if args.json:
         print(json.dumps(task, indent=2))
         return 0
@@ -343,10 +344,9 @@ def _task(args: argparse.Namespace) -> int:
         _say(f"This is part of task {task['part_of']} and goes where that one goes. "
              f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
     _say_drafts(task, by)
-    if turn:
+    if pilot:
         from jobos.server import autopilot_cli      # which prints as this module does
-        _say()
-        autopilot_cli.say_turn(turn, by)
+        autopilot_cli.say_task(args.job, task["id"], pilot, by)
     if looks["asked_at"] is not None and task["part_of"] is None and not promised:
         _say_looks(task, _stopped(looks, by), f"`jobos server task {args.job} {task['id']}")
     _say_whose(by)

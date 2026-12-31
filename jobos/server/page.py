@@ -196,6 +196,9 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/cancel"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/role"), ("number", "role")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/bot/disconnect"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/work"), ("task", "words")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/answer"), ("turn", "words")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/stop"), ("turn",)),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed, is
 done, is made the person's own or waits for somebody, a reply to it is asked for or is called wrong,
@@ -208,9 +211,11 @@ and out of them. Who does so is the person: no body here may name a writer, and 
 the time of a day is not taken from the page. The value of a variable and the pass for a file are
 asked for here too, although they change nothing: a key that only looks is given to a page which
 others see, and is given no value and no file. So is a question to the job's agent, which takes from
-the person's plan, and its end. A bot in Telegram is connected and taken away, and its people get
-their roles. No answer has its token. This is the whole list, and the one place where it is held. An
-address or a body that is not here is refused."""
+the person's plan, and its end. A task is handed to that agent, what it asks is answered and its
+turn is stopped. It works with every tool that it has, so the records refuse the first two until the
+person has switched that on with a command (`jobos.server.autopilot`). A bot in Telegram is
+connected and taken away, and its people get their roles. No answer has its token. This is the whole
+list, and the one place where it is held. An address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

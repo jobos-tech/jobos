@@ -994,10 +994,45 @@ class Shown(AutopilotCase):
         self.assertEqual((needs["from"], needs["asks"], needs["says"]),
                          ("Ben Sample", WORK, "Your agent asks you something ({at})."))
 
+    def at(self, task):
+        return self.autopilot.at("acme", self.tasks.task("acme", task))
+
+    def test_what_the_person_can_do_at_a_task_is_told_with_it(self):
+        def can(task):
+            return self.at(task)["can"]
+        task, turn = self.hand(outcome=NEEDS)
+        self.assertEqual(can(task), ["stop"])
+        [one] = self.agent.begin()
+        self.autopilot.restart()
+        self.assertEqual(can(task), ["stop"], "it can be at work still")
+        self.clock.now += 2 * HOUR
+        self.autopilot.give_up()
+        self.assertEqual(can(task), ["work"], "nobody knows, and it can be handed over again")
+        self.agent.store_it(one)
+        self.assertEqual(can(task), ["answer"])
+        self.autopilot.set("acme", on=False)
+        self.assertEqual(can(task), [])
+        self.autopilot.set("acme", on=True)
+        self.agent.will(task, DONE)
+        self.autopilot.answer("acme", turn, "The newest one.", "page")
+        self.agent.work()
+        self.assertEqual(can(task), [], "it is closed")
+        self.tasks.mine("acme", task, "page")
+        self.assertEqual(can(task), ["work"])
+
+    def test_a_task_at_which_no_agent_was_says_that_one_can_be_given_it_while_that_is_on(self):
+        task = self.task()
+        self.assertEqual(self.at(task), {"turn": None, "can": ["work"]})
+        self.autopilot.set("acme", on=False)
+        self.assertIsNone(self.at(task))
+        self.autopilot.set("acme", on=True)
+        self.tasks.close("acme", task, "done")
+        self.assertIsNone(self.at(task))
+
     def shows(self, turn):
         """What the person reads of the newest turn at a task: the sentence, its time, and the
         rest."""
-        one = self.autopilot.last("acme", self.turn(turn)["task"])
+        one = self.at(self.turn(turn)["task"])["turn"]
         self.assertEqual(one["turn"], turn)
         return one["says"], one["at"], [(part["about"], *part["words"]) for part in one["details"]]
 
@@ -1040,7 +1075,6 @@ class Shown(AutopilotCase):
 
     def test_every_end_of_a_turn_has_a_sentence(self):
         self.assertEqual({*autopilot.SAYS, "failed"}, {*autopilot.HOW})
-        self.assertIsNone(self.autopilot.last("acme", self.task()))
 
     def test_the_last_ten_are_told_the_newest_first(self):
         turns = [self.hand()[1] for _ in range(12)]

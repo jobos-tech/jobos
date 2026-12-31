@@ -568,6 +568,7 @@ class EveryAddress(PageCase):
         "/v1/owner/jobs/acme/questions", "/v1/owner/jobs/acme/questions/stop",
         *(f"/v1/owner/jobs/acme/bot/{what}" for what in ("connect", "wrote", "owner", "cancel",
                                                          "role", "disconnect")),
+        *(f"/v1/owner/jobs/acme/autopilot/{what}" for what in ("work", "answer", "stop")),
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""
