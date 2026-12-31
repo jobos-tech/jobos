@@ -678,7 +678,7 @@ class WhatTheRecorderDoes(recorders.Case):
         heard = []
         self.made.listening = SimpleNamespace(
             hear=lambda paths: heard.append([os.path.basename(path) for path in paths]),
-            close_now=lambda t: t == T0 + 150, report=lambda t: {}, ended="")
+            close_now=lambda t: t == T0 + 150, report=lambda t: {}, ended="", file=None)
         self.t += 45
         self.one_pass()
         self.assertIs(audio.proc, encoder)
@@ -939,6 +939,57 @@ class WhatTheRecorderDoes(recorders.Case):
         self.assertEqual(self.anew(audio, 2), [])
         self.begins(300)
         self.assertEqual(self.anew(audio, 1), [])
+
+    def test_a_file_from_before_the_clock_was_set_back_is_not_the_open_one(self):
+        """Its name is later than that of the file that follows. The uploader would take that one
+        for finished while it is written."""
+        recorders.put(self.root, "a", T0 + 3700, mtime=T0 + 3800)
+        audio = self.made.writers[1]
+        self.assertIsNone(self.one_pass()["writing"]["a"])
+        self.assertFalse(audio.begun())
+        self.begins(100)
+        self.t += 5
+        self.assertEqual(self.one_pass()["writing"]["a"], ring.segment_name("a", T0 + 100))
+        self.assertTrue(audio.begun())
+        self.assertNotIn(100, self.finished())
+
+    def test_nor_do_such_files_hide_that_the_open_one_grows(self):
+        """The two newest names are counted for it. The writer would begin anew every few minutes
+        for as long as the clock takes to come to those names again."""
+        for start in (3700, 4000):
+            recorders.put(self.root, "a", T0 + start, mtime=T0 + start + 100)
+        audio = self.made.writers[1]
+        self.one_pass()
+        self.begins(100)
+        name, encoder = Path(self.root, ring.segment_name("a", T0 + 100)), audio.proc
+        for _ in range(int(self.made.cfg["stall_seconds"]) // 5 + 4):
+            with open(name, "ab") as out:
+                out.write(b"more")
+            self.t += 5
+            self.one_pass()
+        self.assertIs(audio.proc, encoder)
+        self.assertNotIn("audio: no output", self.log_text())
+
+    def test_the_sound_is_listened_to_after_the_clock_was_set_back(self):
+        """What was heard has seconds that lie ahead then, and the present ones would count for
+        nothing until the clock has come to them."""
+        audio = self.made.writers[1]
+        self.t = T0 + 3700.0
+        self.one_pass()
+        Path(self.root, ring.segment_name("a", T0 + 3700)).write_bytes(
+            head() + b"".join(cluster(n, TALK, TALK) for n in range(20)))
+        self.t += 20
+        self.one_pass()
+        self.assertGreater(self.made.listening.end, T0 + 3700)
+        self.t = T0 + 100.0
+        audio.proc.poll.return_value = 0        # the filters have ended it
+        self.one_pass()
+        Path(self.root, ring.segment_name("a", T0 + 100)).write_bytes(
+            head() + b"".join(cluster(n, TALK, TALK) for n in range(20)))
+        self.t += 20
+        self.one_pass()
+        self.assertEqual(self.made.listening.file.name, ring.segment_name("a", T0 + 100))
+        self.assertTrue(T0 + 100 < self.made.listening.end <= self.t)
 
     def test_a_pause_and_a_lock_close_the_files_as_before(self):
         self.one_pass()

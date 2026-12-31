@@ -397,7 +397,8 @@ class TheSoundAroundASleep(unittest.TestCase):
         """The stretches of the file in which each side has packets, where its clock leaps by so
         many seconds after three seconds of it, and nine seconds of it follow. `begins` is what the
         clock of each side shows at first, and `devices` are the default output and input.
-        `self.loudest` is the highest sample of each side then."""
+        `self.loudest` is the highest sample of each side then, and `self.lasts` how many seconds
+        of sound it has, whatever their times are."""
         with tempfile.TemporaryDirectory() as tmp:
             capture, _ = recorders.recorder_of(recorders.settings(Path(tmp)))
             with mock.patch.object(linux, "defaults", return_value=[(one, "1") for one in devices]):
@@ -419,6 +420,8 @@ class TheSoundAroundASleep(unittest.TestCase):
             self.loudest = [max(memoryview(subprocess.check_output([
                 FFMPEG, "-v", "error", "-nostdin", "-i", str(path), "-map", f"0:{side}", "-f",
                 "s16le", "-"])).cast("h")) for side in (0, 1)]
+        self.lasts = [round(sum(packet["stream_index"] == side for packet in packets) * 0.02)
+                      for side in (0, 1)]
         sides = [], []
         for side, at in sorted((packet["stream_index"], float(packet["pts_time"]))
                                for packet in packets):
@@ -430,6 +433,22 @@ class TheSoundAroundASleep(unittest.TestCase):
 
     def test_nothing_that_comes_after_a_sleep_is_put_into_the_file_from_before_it(self):
         self.assertEqual(self.heard(120, 120), ([[0, 3]], [[0, 3]]))
+
+    def test_nothing_that_comes_after_the_clock_was_set_back_is_put_into_the_file(self):
+        """By twenty seconds, or by an hour as on a computer that also runs Windows, which keeps the
+        local time in its clock: Linux begins hours ahead there until it has asked the network."""
+        for back in (-3600, -20):
+            with self.subTest(back=back):
+                self.assertEqual(self.heard(back, back), ([[0, 3]], [[0, 3]]))
+                self.assertEqual(self.lasts, [3, 3], "the rest stands at the end of the file")
+
+    def test_an_ordinary_correction_of_the_clock_ends_nothing(self):
+        for by in (-0.4, 0.4):
+            with self.subTest(by=by):
+                far, near = self.heard(by, by)
+                self.assertEqual((far[0][0], far[-1][1]), (0, 12))
+                self.assertEqual((near[0][0], near[-1][1]), (0, 12))
+                self.assertEqual(self.lasts, [12, 12])
 
     def test_a_side_goes_on_where_the_other_has_ended(self):
         self.assertEqual(self.heard(120, 0), ([[0, 3]], [[0, 12]]))

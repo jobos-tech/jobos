@@ -65,6 +65,7 @@ import ast
 import contextlib
 import ctypes
 import json
+import math
 import os
 import re
 import select
@@ -117,17 +118,22 @@ SLEPT_SECONDS = 5
 When none arrive for this long, the stream has stopped, as it can when the screen changes its size.
 How long the computer may sleep in between is said by `shared.SLEPT_SECONDS`."""
 
-ENDS_AT_A_LEAP = ("asetpts='st(1,ld(1)+ld(2)*gt(T-ld(0),{seconds}));st(0,T);st(2,1);"
+ENDS_AT_A_LEAP = ("asetpts='st(1,ld(1)+ld(2)*gt(abs(T-ld(0)),{seconds}));st(0,T);st(2,1);"
                   "PTS+ld(1)*10000000000/TB',atrim=end=5000000000")
-"""The filters that each side of the sound goes through in ffmpeg. They end it where its time leaps by
-more than so many seconds, as after a sleep of the computer.
+"""The filters that each side of the sound goes through in ffmpeg. They end it where its time leaps
+by more than so many seconds, forward as after a sleep of the computer, or back.
 
 The samples have the time of the clock, and ffmpeg would go on with them in the file that was open,
-which would then reach to the wake. The first filter compares the time of each piece with that of
-the one before it. From a leap on it moves all of them behind the end that the second filter has,
-which no clock shows before the year 2128, so the side ends with the last piece from before the
-leap. Once both sides have ended, ffmpeg closes the file and ends as well. The recorder begins a new
-one: at once after a sleep (`Capture._after_a_sleep`), and in its next pass where the clock was set.
+which would then reach to the wake. A file goes only forward, so where the clock is set back it
+would hold what follows at one moment, or get nothing for minutes. That is no rare case: Windows
+keeps the local time in the clock of a computer, and a Linux beside it begins hours ahead east of
+Greenwich until it has asked the network.
+
+The first filter compares the time of each piece with that of the one before it. From a leap on it
+moves all of them behind the end that the second filter has, which no clock shows before the year
+2128, so the side ends with the last piece from before the leap. Once both sides have ended, ffmpeg
+closes the file and ends as well. The recorder begins a new one: at once after a sleep
+(`Capture._after_a_sleep`), and in its next pass where the clock was set.
 
 `aselect` is made to leave pieces out, but in ffmpeg 8.0.1 it lets all of them through."""
 
@@ -966,15 +972,18 @@ class Capture:
         The filters of the sound end it at a leap of its clock (`ENDS_AT_A_LEAP`), which is a good
         end for ffmpeg like any other. It comes with the first piece behind the leap, and ffmpeg
         writes the length of the file into it at once. So the leap is what lies between the end by
-        that length and the last write. A file is named by a whole second, so up to one more is
-        counted with it."""
+        that length and the last write, which is before that end where the clock was set back. A
+        file is named by a whole second, so up to one more is counted with it."""
         if writer is not self.audio or writer.proc.poll() != 0:
             return ""
-        newest = {file.track: file for file in ring.list_segments(self.cfg["root"])}.get(ring.AUDIO)
+        newest = {file.track: file for file in ring.list_segments(self.cfg["root"])
+                  if file.name not in writer.from_before}.get(ring.AUDIO)
         lasts = newest and listening.length(os.path.join(self.cfg["root"], newest.name))
         leapt = 0 if lasts is None else newest.mtime - newest.start - lasts
-        return (f"JobOS ended it, because the clock of the sound had leapt by {int(leapt)} s"
-                if leapt > shared.SLEPT_SECONDS else "")
+        if abs(leapt) <= shared.SLEPT_SECONDS:
+            return ""
+        return ("JobOS ended it, because the clock of the sound had leapt "
+                f"{'back ' if leapt < 0 else ''}by {abs(math.floor(leapt))} s")
 
     def _renew_share(self) -> None:
         """Have the holder stay and replace its session: the next reader of the present one would

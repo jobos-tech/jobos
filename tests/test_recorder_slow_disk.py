@@ -127,12 +127,14 @@ class WhatTheLogSaysOfTheEnd(unittest.TestCase):
         for writer in self.writers.values():
             writer.capture = capture
 
-    def why(self, lasts, written, status=0, writer="audio"):
+    def why(self, lasts, written, status=0, writer="audio", older=None):
         """What the next start is told of a writer that has ended with this status, over a file of
         the sound that lasts so long and was last written so long after its name says it began.
         Without `written` there is no file."""
         for path in self.root.iterdir():
             path.unlink()
+        if older:
+            (self.root / older).write_bytes(asleep.recording(10.0))
         if written:
             path = self.root / ring.segment_name(ring.AUDIO, T0)
             path.write_bytes(asleep.recording(lasts))
@@ -147,6 +149,20 @@ class WhatTheLogSaysOfTheEnd(unittest.TestCase):
         self.assertEqual(self.why(72.5, 82.75), said.format(10))
         self.assertEqual(self.why(72.5, 77.75), said.format(5))
         self.assertEqual(self.why(200.0, 3800.5), said.format(3600))
+
+    def test_so_is_one_where_the_clock_was_set_back(self):
+        """The last write is before the end of the sound then, or even before the beginning."""
+        said = "JobOS ended it, because the clock of the sound had leapt back by {} s"
+        self.assertEqual(self.why(72.5, 72.75 - 3600), said.format(3600))
+        self.assertEqual(self.why(72.5, 72.5 - 20), said.format(20))
+        self.assertEqual(self.why(72.5, 72.5 - 5), "by itself, ffmpeg with status 0")
+
+    def test_a_file_from_before_the_clock_was_set_back_is_not_measured(self):
+        """It stays the newest by its name until the clock has come to it again."""
+        name = ring.segment_name(ring.AUDIO, T0 + 3600)
+        self.writers["audio"].from_before = {name}
+        self.assertEqual(self.why(72.5, 82.75, older=name),
+                         "JobOS ended it, because the clock of the sound had leapt by 10 s")
 
     def test_any_other_end_is_its_own(self):
         """The time in the name of a file is a whole second, so one more can lie between its end

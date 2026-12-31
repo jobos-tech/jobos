@@ -1046,6 +1046,9 @@ class Writer:
         # The encoder whose film is not there yet, with the files of the track that were there
         # when it was started.
         self.unnamed: tuple[subprocess.Popen, set[str]] | None = None
+        # The files of the track that had a later name than its own when the present encoder was
+        # started. The clock was set back since, and they are none of its files.
+        self.from_before: set[str] = set()
 
     # -- commands --------------------------------------------------------------------------
 
@@ -1242,8 +1245,9 @@ class Writer:
         names = self.names_its_film()
         if names:
             self._await_a_name()
-        there = set(self._track()) if names else set()
+        there = set(self._track())
         target = self.target()
+        self.from_before = {name for name in there if name > os.path.basename(target)}
         command = self.video_command() if self.name == "video" else self.audio_command(target)
         feed = None if feeder else self.feeder_command()
         self.feeder = feeder
@@ -1450,6 +1454,12 @@ class Writer:
         self.lookout.look()
         return bool(self.capture) and (self.lookout.locked or person_paused(self.cfg))
 
+    def own(self, listing: Listing) -> list[tuple[str, int, float]]:
+        """The files of this track as `listing` has them, without those from before the clock was
+        set back (`from_before`)."""
+        return [entry for entry in listing.segments(self.prefix)
+                if os.path.basename(entry[0]) not in self.from_before]
+
     def output_bytes(self, listing: Listing | None = None) -> int:
         """The size of this track's two newest segments together, or -1 when it has none.
 
@@ -1458,8 +1468,7 @@ class Writer:
         last at that moment, their sum has changed. Without `listing`, the pass's shared read
         of the ring, the directory is read here.
         """
-        found = (listing.segments(self.prefix) if listing is not None
-                 else segments(self.cfg["root"], self.prefix))
+        found = self.own(listing or Listing(self.cfg["root"], (self.prefix,)))
         if not found:
             return -1
         return sum(size for _path, size, _mtime in found[-2:])
@@ -1477,7 +1486,7 @@ class Writer:
         can have begun. `listing` is the pass's read of the ring.
         """
         self.encoders = [one for one in self.encoders if one[0].poll() is None]
-        begun = [os.path.basename(path) for path, *_ in listing.segments(self.prefix)]
+        begun = [os.path.basename(path) for path, *_ in self.own(listing)]
         self._find_film(begun)
         if not self.encoders:
             return None
@@ -1496,7 +1505,7 @@ class Writer:
         if self.names_its_film():
             self._find_film(there)
             return not self._waits(encoder)
-        return any(one >= name for one in there)
+        return any(one >= name and one not in self.from_before for one in there)
 
     def names_its_film(self) -> bool:
         """Whether each encoder of this writer writes one film and names it itself (`NAMED`)."""
@@ -2372,8 +2381,11 @@ class Ring:
         call is over, where the others in it have fallen silent, or where silence costs too much
         (`listening`)."""
         sound = self.writers[1]
+        if self.listening.file and self.listening.file.name in sound.from_before:
+            self.listening.close()
+            self.listening = Listening(self.cfg["segment_seconds"], keeps=True)
         self.listening.call_ended = self.calls.ended
-        self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
+        self.listening.hear(path for path, *_ in sound.own(listing))
         ended, self.listening.ended = self.listening.ended, ""
         name, tried_at = self.tried
         if (ended and sound.alive() and sound.encoders[-1][1] <= ended
