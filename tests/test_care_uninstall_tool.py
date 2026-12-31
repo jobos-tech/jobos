@@ -809,6 +809,16 @@ class SpeechModels(Ends):
                                  [(str(place), "5.0 MB"), (str(small), "3.0 MB")])
                 shutil.rmtree(self.hub)
 
+    def test_the_one_with_which_a_call_is_heard_while_it_goes_on_is_named_as_well(self):
+        self.server_is_here()
+        small = self.fetched("Systran--faster-whisper-small")
+        base = self.fetched("Systran--faster-whisper-base", 1_000_000)
+        self.assertEqual(self.named(), [(str(small), "3.0 MB"), (str(base), "1.0 MB")])
+        files.write_json(self.dirs.config / "server.json",
+                         {"transcribe": {"live_model": "acme/for-calls"}})
+        own = self.fetched("acme--for-calls", 2_000_000)
+        self.assertEqual(self.named(), [(str(small), "3.0 MB"), (str(own), "2.0 MB")])
+
     def test_where_the_settings_cannot_be_read_the_one_that_jobos_fetches_is_named(self):
         self.server_is_here()
         place = self.fetched("Systran--faster-whisper-small")

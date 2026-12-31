@@ -296,13 +296,14 @@ can meet:
   for later. Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set,
   the line names the place: copy it whole, on Windows all of its lines.
 - **Not JobOS's to remove** are uv, ffmpeg, Hermes and `chrome-use`. What a pass of an installed
-  package keeps stays in any case, and is named. So is the speech model that was fetched for the
-  words of calls, some 490 MB: another program can use it too, and the command says what to delete
-  if none does. So are the modules that Apple's Swift compiler keeps once it has built the
-  application on a Mac, some 250 MB: other programs that are built in Swift use them too. On Linux
-  what the recorder and the server printed stays in the system's journal for as long as the system
-  keeps it, with the names of recordings in it. On Windows what you have chosen in its settings for
-  JobOS's icon and its notifications stays, in entries that Windows itself has made.
+  package keeps stays in any case, and is named. So are the speech models that were fetched for the
+  words of calls, some 490 MB, and 150 MB more where a job had a bot in Telegram: another program
+  can use them too, and the command says what to delete if none does. So are the modules that
+  Apple's Swift compiler keeps once it has built the application on a Mac, some 250 MB: other
+  programs that are built in Swift use them too. On Linux what the recorder and the server printed
+  stays in the system's journal for as long as the system keeps it, with the names of recordings in
+  it. On Windows what you have chosen in its settings for JobOS's icon and its notifications stays,
+  in entries that Windows itself has made.
 - **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
   removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
   copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its

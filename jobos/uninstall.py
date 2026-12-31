@@ -76,7 +76,7 @@ from jobos.client.reader import run as reader_run
 from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from jobos.client.uploader import Pass
 from jobos.own_files import Class, Entry, Kind
-from jobos.server import engines
+from jobos.server import engines, live_hearing
 from jobos.server import run as server_run
 from jobos.server import running
 from jobos.setup import Terminal
@@ -3176,15 +3176,17 @@ def _modules_of_swift() -> list[str]:
 
 def _places_of_models(dirs: paths.Dirs) -> tuple[Path, ...]:
     """Where the package that fetches the models for the words of calls keeps the one that the
-    settings of this home's server name, and the one that `jobos words install` fetches where they
-    name none. Nothing where this home has no server."""
+    settings of this home's server name, the one that `jobos words install` fetches where they name
+    none, and the one with which a call is heard while it goes on (`jobos.server.live_model`).
+    Nothing where this home has no server."""
     if not os.path.lexists(server_run.store_path(dirs)):
         return ()
     settings: dict = {}
     with contextlib.suppress(OSError):
         settings = server_run.settings(dirs)
-    named = engines.FasterWhisper(engines.options(settings)).model
-    return words._model_folder(named), words._model_folder(engines.MODEL)
+    named, live = (engines.FasterWhisper(engines.options(one)).model
+                   for one in (settings, live_hearing.chosen(settings)))
+    return tuple(map(words._model_folder, (named, engines.MODEL, live)))
 
 
 def _speech_models(places: Iterable[Path]) -> list[str]:
