@@ -3108,6 +3108,8 @@ answer has places, the newest first and twenty of them at the most, unless the q
 another number up to a hundred. Those that show JobOS's own page come behind all others, and have
 `own`. The log of the windows tells which they are: a browser was in front, with a title that begins
 with `JobOS: `, the name of a job of this server and a comma. `next` begins with `own` once the
+others are given. A search goes through the records once and keeps the places of the page that it
+meets on its way. One that goes on from an earlier answer goes a second time for them once all
 others are given.
 
 A place is made of pictures of one pairing that were read, follow each other and have every word, so
@@ -4276,7 +4278,10 @@ meetings, the screen at a chosen moment, the recording played from there, a meet
 transcript, and the stretches that were asked for as files.
 The picture of a moment and the button that plays from there are in sight together: the
 script gives the picture the height that the window leaves under the bars, and where that is too
-little it moves the page to them. Small text can be too small to read in that, above all where
+little it moves the page to them. In a window that is wide and not high the time, the title of the
+window and the button share one line under the picture, because each line above it would take height
+from it.
+Small text can be too small to read in that, above all where
 several screens are in one picture. A press on the picture shows it in its own size, for which the
 page asks for the frame without a width. The section of the screen is as high as the window then,
 and its frame scrolls. The view of the work says what a day went to, as pieces of work
