@@ -127,9 +127,8 @@ main() {
         before=$("$jobos" --version 2>/dev/null) || before=
     fi
 
-    # Every commit of JobOS carries one version of the package. Where the source is an
-    # archive at an address, uv fetches the newer archive, takes the installed JobOS for it
-    # and leaves the older code in place. So uv is told to install the package of JobOS
+    # Every commit of JobOS carries one version of the package, and uv takes the installed
+    # JobOS for a newer archive of that version. So uv is told to install the package of JobOS
     # itself anew, and no other package, wherever it upgrades or installs JobOS.
     upgraded=
     if [ -n "$had" ] && [ -z "${JOBOS_SOURCE:-}" ]; then
@@ -143,11 +142,13 @@ main() {
         echo "Installing JobOS from $from"
     fi
     if [ -z "$upgraded" ]; then
-        # uv does not install over an environment that is damaged, as one is that it could
-        # remove in part only. So a JobOS that is installed and does not run is replaced
-        # whole. One that runs is not: were the source not to build, nothing would be left.
+        # uv does not install over a damaged environment. A command for which it has no receipt
+        # it takes for another program's, and removes what it has just made. So a JobOS that does
+        # not run or has no receipt is replaced whole. Any other is not: were the source not to
+        # build, nothing would be left.
         broken=
-        [ -n "$had" ] && ! "$jobos" --version >/dev/null 2>&1 && broken=yes
+        [ -z "$had" ] || { [ -f "$tools/jobos/uv-receipt.toml" ] && "$jobos" --version; } \
+            >/dev/null 2>&1 || broken=yes
         run_uv tool install --python "$python" --upgrade --reinstall-package jobos \
             ${broken:+--force} "$from" || fail "uv could not install JobOS from $from"
     fi
@@ -175,7 +176,6 @@ main() {
         echo "installed again."
     fi
     if [ -n "$had" ]; then
-        # What runs on this computer, and from which JobOS, is the command's to find out.
         echo "Now run this. It starts again what still runs from an older JobOS, and"
         echo "names what does not run, with the line that starts it:"
         echo

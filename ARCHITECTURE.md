@@ -4719,14 +4719,15 @@ answer and nowhere else: with `--force` uv removes the environment before it bui
 a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
 uv's directory for tools and not from a `jobos` on the `PATH`, which can be another program's.
 
-On Windows uv can remove all of JobOS but the command, where that runs while uv works, or leave a
-JobOS that runs without its receipt ([Updating](#updating)). To uv the command is another program's
-from then on: it installs nothing over it, and removes the environment that it has just made. So
-`install.ps1` adds `--force` in these two cases too, and ends as after an install over a JobOS that
-was there. It looks into uv's directory for commands alone, and takes only a `jobos` that gives no
-version for what is left of JobOS. One that does is that of another JobOS on the account, and uv
-refuses to replace it. The other systems let uv remove a command that runs, so `install.sh` has no
-such step.
+uv can leave a JobOS that runs without its receipt, as where it was forced and could not write the
+command. To uv the command is another program's from then on: it installs nothing over it, and
+removes the environment that it has just made. So a script adds `--force` there too. On Windows uv
+can also remove all of JobOS but the command, where that runs while uv works
+([Updating](#updating)). `install.ps1` adds `--force` in that case as well, and ends as after an
+install over a JobOS that was there. It looks into uv's directory for commands alone, and takes only
+a `jobos` that gives no version for what is left of JobOS. One that does is that of another JobOS on
+the account, and uv refuses to replace it. The other systems let uv remove a command that runs, so
+`install.sh` has no such step.
 
 A script restarts nothing. A server and a recorder that run go on with the code they loaded, and the
 server with the page that it was started with, although the files under them are the newer version's
