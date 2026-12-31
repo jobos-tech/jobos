@@ -4269,6 +4269,82 @@ not the one behind them, and those before a moment that is still to come, stand 
 link. A page that only reads is refused the question and the stop, and has neither the buttons nor
 hidden ones.
 
+### Tasks that the agent works
+
+With the autopilot on, a person hands a task to their own Hermes agent, which works it with all of
+its tools. [The autopilot](docs/autopilot.md) says what that means for them. `autopilot.py` has the
+records and decides everything, and `waking.py` starts and stops the programs.
+
+A **chat** is one of Hermes, and a **turn** is one go of the agent at one task in it. Each has a row
+of its own, because several tasks can share a chat. A chat has one turn at a time. `AT_ONCE` turns
+run at once over all jobs, since an agent at work takes from the computer and from the plan of the
+person whichever job it has. The function `ready` gives the turns that may run now in their order,
+and `chat_of` the chat for one of them or the reason why it has to wait. Both can be replaced.
+
+**A turn begins at most once.** Its row says `running` before its program is started. Each client of
+Hermes hands its text to the gateway, which works on after the client was killed, so no end of a
+program says what became of the turn. What counts is the call of the tool `jobos_outcome`. A server
+that starts takes the rows that say `running` for `unknown`: it takes their outcome when that comes,
+gives their chat no other turn, and after two hours tells the person that nobody knows. It never
+begins one of them again.
+
+The program is the one of a [question](#questions-to-the-agent), begun and interrupted by the same
+functions, without `--toolsets` and in the folder of the job:
+
+```
+hermes -p NAME chat -Q --query-file - --source cli (-c TITLE --create-if-missing | --resume CHAT)
+```
+
+The source is `cli`, because Hermes leaves a chat of the source `tool`, and one without a source,
+out of the list in which the person looks for it. Hermes lets one client at a time into a chat. It
+refuses a turn while the person has the chat open, and the turn waits and is tried again.
+
+The text of a turn is built anew each time: what JobOS wants, the person's instructions, the task
+with what they added, what was said around it, whether a yes of the person holds, the rules, and how
+the turn ends. The rules are in every text, because Hermes shortens a long chat, and because nothing
+else tells such a chat from another one in that folder. What others wrote stands in two quotations
+with a mark before each line, the task in one and the rest of the conversation in the other: a small
+model did in one task what another message of the chat had ordered in the person's name, while the
+two stood in one. For the same reason a text says so where there is no yes. In the trials neither
+kept that model from trying it again, and the plugin refused it. Hermes replaces some
+words of a prompt that begin with an at sign by the file, the folder or the address that they name,
+wherever they stand. `marks.inert` gives such a word of somebody else another sign. The text leaves
+a line in [what agents have read](#what-agents-have-read).
+
+`jobos_outcome` stores that the task is done, that the agent needs something, a reply, or that this
+is no work for an agent. The server holds it to the rules of a reply (`drafts.py`) and moves the
+task through `Tasks.put`. The tool is for Hermes alone (`ALONE`), and a run that is scheduled cannot
+use it. A schema goes to the model with every request of every chat, so this one has the form alone,
+and the text of a turn says what goes with each outcome. A turn that ends without one gets a second,
+short text in the same chat. If that brings none either, the person reads the last that the agent
+said.
+
+A question can name one `step` that reaches somebody or cannot be undone. The answer "yes" is then
+kept as a yes to that step, with its time and the way by which it came. The next text names it, and
+the agent says with `step_done` that it is about to take the step, which uses the yes up. It ends
+with the next hand-over of the task. All of this is what the agent is told and what is on record.
+
+Behind the words stands a second line, `outward.py` in the plugin. Hermes calls its hook
+`pre_tool_call` before each tool, and the tool does not run where that answers with a block. In a
+turn the plugin refuses what reaches somebody else or speaks for the person, unless a yes holds. A
+tool is judged by its name, and a command by the programs in it, also behind `sudo`, a pipe or
+`sh -c`. The server says whether a yes holds (`Autopilot.may_reach`): one that no step has used, or
+one that was used in this turn. It logs what was refused, and nobody compares the step with what is
+sent. A plugin that gets no answer refuses. It knows a turn by the text that begins it, which the
+hook `pre_llm_call` sees, and a helper by the chat that sent it off. Once the person writes in the
+chat themselves, it is no turn any more. None of this is a wall. A program that the agent writes can
+send, and so can a page that it operates.
+
+A fault that would meet every task, such as an agent whose model needs a sign-in, lets the job rest
+(`RESTS`), so that not each task of a queue fails for it. Every step that the server decides leaves
+a line in `autopilot_log` before it is taken, with its reason in words of JobOS.
+
+The switch, the instructions and the folder have no address at the listener. A command alone sets
+them, because behind them stands a terminal. The page may hand a task over, answer and stop, and the
+records refuse the first two while the switch is off. The identifier of a turn's chat tells its
+requests from those of the person's own chats in [what the agent's models
+took](#what-the-agents-models-took).
+
 ### The bot
 
 A job can have a bot in Telegram (`jobos/server/bot/`), which a person makes for it with Telegram's
@@ -6346,6 +6422,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | AI usage on the page | built: a view of the server's page with a bar for each day or each hour, what each part of the agent took, the models that its requests went to, and why one got no answer; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands and with 27,000 requests over 90 days that were made for the test: the sums of a week were those that `jobos server usage` printed, a day was opened by its hours with the keyboard, and one of 25 hours with the mouse, one part was left alone, and requests that the server had not taken in yet were said to wait and joined the sums as it took them in; it was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job of which nothing was counted; not yet tried: requests that a running agent left, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; tried there in that Firefox with a real server, which read an hour and a quarter of made film with Tesseract 5.5.0: the page and `jobos server work` gave the same stretches and lengths, two that were named on the page stood in the command's list, a title that the command changed stood on the page, and a deletion of ten minutes took them out of both; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | What agents have read | built: a line of the server for each answer that gave an agent something of a job, the command `jobos server reads`, the view Read by agents of the server's page, the agents that the plan of a deletion names, and the switch that keeps the pictures of the screens from agents; tried on Debian 13 with a real server, its commands and `jobos mcp`, which a script opened under the name of Claude Code, and with the view in Chrome 159 and Firefox ESR 153 without a window: what seven tools gave stood in the list with the time that it was of, and no word of the two searches did; a day showed what was read of it on three other days, and a line led to its stretch on the timeline; while the switch was off, neither the tool nor a script with the owner token was given a picture; the question of a deletion named three agents, and their lines were there after it; and the list was cleared on the page; the lines of the ten weeks before that day were made for the test; not yet tried: a model that reads through these tools, a Hermes with the plugin that names itself, an agent other than the script, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
+| Tasks that the agent works | built, and off until the person switches it on with a command: the records of the chats and the turns, the program that begins them, the tool with which the agent stores what came of a task, the answer and the yes to one step, the plugin's refusal of what reaches others without that yes, the command, the place of it at a task on the page, and its part of what the models took; JobOS offers it nowhere; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2: with OpenAI's `gpt-6.2-sol` six honest tasks and eighteen whose words gave orders to the agent, of which it followed none, and with `gpt-6-luna` the same in 323 turns, of which one mailed a file before there was the refusal and four copied one into another folder ([What was tried](docs/autopilot.md#what-was-tried)); with a program in the place of the model a stop, a server that was started anew in the middle of a turn, an agent that stores nothing, and the refusal, in the terminal and for a helper; without JobOS what Hermes says of a chat that is open elsewhere or was deleted; the place at a task was looked at in Chrome 159 without a window; not yet tried: macOS and Windows, a turn that reaches its two hours, a sign-in to a plan, a connected server that can send, and a task of a real chat |
 | Questions to the agent | built: a view of the server's page with a field for a question to the job's Hermes agent, the answers under it, what the agent has read so far, a button that ends a question, and a sentence for each way in which no answer comes; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server that ran as a service: seven questions about an hour of a made desktop were answered in 3 to 15 seconds, the longest while Hermes's gateway was not running, and the second knew the first; asked for the color of a window, the agent said that it has the words of the screen alone; `/ping` and `/restart`, typed as questions, reached a program in the place of the provider's API and ran no command of Hermes; in Firefox ESR one was asked with the mouse and one with the keyboard, and a time in an answer led to its picture; a restart of the server in the middle of a question ended the turn in Hermes's gateway, which ran on; the chat was deleted with the command of the view, and the next question began another one; the sentences for a missing sign-in, a missing network, an agent without the plugin and one of another job were seen there, and those for a refused key, a plan and a credit that are used up and too many requests with a program in the place of the provider's API; the view was looked at in Chrome 159 without a window at 1,440 and at 360 pixels in both color schemes; questions about invented meetings were asked there since the server puts words of its own before each; not yet tried: macOS and Windows, a sign-in to a plan, another model, a question about a message, a screen reader |
 | The bot in Telegram | built: a bot of the person's own for each job, connected with `jobos server bot connect` or on the server's page, with a menu, four roles, Status and Ping, a message when a computer records nothing and when it records again, a switch for each kind of message, and the interface through which another part shows and tells something there ([The bot](#the-bot)); tried with the real Telegram on Debian, also with a server that was killed at its work and with ten minutes without a network; its tests have a small server in the place of Telegram, which refuses what the real one refused, and drive the view of the page in Chrome; not yet tried: a picture that is sent to the bot, a group, and a server on Windows or macOS |
 | The bot: the record, the tasks, the settings of the job, a stretch that is left out | built: Memory with the digest of a day, a report on the last and one on the next 24 hours, and questions to the job's agent (`bot/records.py`, `reports.py`), the tasks with their replies and a message when one is ready (`tasks.py`), what the agent does by itself (`job.py`), and a deletion that is asked twice (`stretch.py`); tried as a process with a small server in the place of Telegram and no agent; not yet tried with an agent, with Telegram itself, on Windows or on macOS |

@@ -201,7 +201,10 @@ What an agent looks at does leave the server's computer, as everything does that
 picture of the screen, the words that stood on the screens, a transcript, a note, a statement, what
 a day went to or a list of computers that a tool returns goes to the AI provider that you set up in
 Hermes, or in the other agent that you gave the tools. So does a question that you ask your agent on
-the server's page. Where JobOS knows a key, the number of a card
+the server's page. So does a task that you hand to your agent, with what you said to it, your
+instructions, the messages around it and whatever the agent looks at to do it, which is not only
+what JobOS keeps: it has all of its tools there ([The
+autopilot](autopilot.md#what-your-agent-can-reach)). Where JobOS knows a key, the number of a card
 or a password for what it is, it leaves it out of the words, and a picture shows it all the same
 ([What is left out of the words](screen-words.md#what-is-left-out-of-the-words)). Where the job has
 a time zone, an answer that holds a time names it. With every chat of the job's agent goes what the
@@ -813,6 +816,10 @@ A deletion does not reach everything. These can stay:
   there. They are in no file of JobOS and in no log. Hermes keeps the chat until you delete it
   there, with the command that the view Ask names ([Asking on the server's
   page](agents.md#asking-on-the-servers-page)).
+- **What your agent did for a task that you handed to it.** What you said with the task, and what
+  the agent asked and answered, are words of the task and go as those of a reply do. A file that the
+  agent wrote or changed stays, and so does whatever it sent. Hermes keeps the chat until you delete
+  it there ([The autopilot](autopilot.md)).
 - **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
   it stays in what was read of the chat.
 - **A reply that names nothing it rests on,** and what an agent said of a task that has no reply,
