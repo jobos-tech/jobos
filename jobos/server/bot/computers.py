@@ -44,6 +44,8 @@ for each of them as well (`pagefiles/computers.js`)."""
 
 AGAIN = (Button("Look again"), MENU)
 
+NO_PASS = "The agent has no daily pass."
+
 
 class Computer(NamedTuple):
     """A computer that is paired with a job."""
@@ -229,7 +231,7 @@ def daily_pass(dirs: paths.Dirs, job: str, by: Clock, now: float) -> str:
     found = next((one for one in following.jobs(homes[-1])
                   if one.get("name") == evening.NAME), None)
     if found is None:
-        return "The agent has no daily pass."
+        return NO_PASS
     if not found.get("enabled", True):
         return "The agent's daily pass is paused in Hermes."
     if not following.has_scheduler(homes[-1]):

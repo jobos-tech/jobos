@@ -23,7 +23,7 @@ from jobos.server import (asking, battery, deletion, downloads, engines, meeting
                           unattended, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
-from jobos.server.bot import bots, computers, outages
+from jobos.server.bot import bots, computers, outages, records
 from jobos.server.store import Store
 
 DEFAULT_LISTEN = "127.0.0.1:8760"
@@ -458,7 +458,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # The bots of the jobs in Telegram, for which a part of the server is taken in here.
     service.bots = bots.Bots(store, dirs)
     service.bots.add(computers.Status(service.present, service.archive),
-                     outages.Outages(service.present))
+                     outages.Outages(service.present),
+                     records.Memory(service.asking, service.present))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of, and those of the

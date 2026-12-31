@@ -212,6 +212,16 @@ class Writing(NotesCase):
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(len(self.rows()), 4)
 
+    def test_the_last_day_is_the_last_by_its_date_and_not_by_its_change(self):
+        self.write(fact())
+        self.write(day(day="2026-03-16"), "globex")
+        self.assertIsNone(self.notes.last_day("acme"))
+        for one in ("2026-03-15", "2026-02-28", "2026-03-14"):
+            self.write(day(day=one, text=f"What was done on {one}."))
+        found = self.notes.last_day("acme")
+        self.assertEqual((found["day"], found["text"]),
+                         ("2026-03-15", "What was done on 2026-03-15."))
+
     def test_a_fact_and_a_document_written_with_an_id_get_the_new_title_and_text(self):
         for body in (fact(), document()):
             self.clock.now = T0

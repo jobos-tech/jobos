@@ -7,6 +7,8 @@ read later says the same. Everything here fits behind a word such as "since", "a
 
 from __future__ import annotations
 
+from datetime import date
+
 from jobos.server.clock import Clock
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -16,12 +18,17 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 
 def written(by: Clock, moment: float, now: float) -> str:
     """A moment, as "10:14", "10:14 yesterday", "18:30 tomorrow" or "10:14 on 13 March"."""
-    day, today = by.date(moment), by.date(now)
-    said, apart = by.written(moment, "%H:%M"), (day - today).days
+    on, today = by.date(moment), by.date(now)
+    said, apart = by.written(moment, "%H:%M"), (on - today).days
     if apart in (-1, 0, 1):
         return said + ("", " tomorrow", " yesterday")[apart]
-    year = f" {day.year}" if day.year != today.year else ""
-    return f"{said} on {day.day} {MONTHS[day.month - 1]}{year}"
+    return f"{said} on {day(on, today)}"
+
+
+def day(on: date, today: date) -> str:
+    """A date, as "13 March", with its year where that is not the one of today."""
+    year = f" {on.year}" if on.year != today.year else ""
+    return f"{on.day} {MONTHS[on.month - 1]}{year}"
 
 
 def zone(by: Clock, now: float) -> str:

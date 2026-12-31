@@ -142,11 +142,22 @@ class Chats(Held):
         self.go("b")
         self.assertEqual(other().answer, "b")
 
+    def test_a_chat_that_was_left_is_begun_anew(self):
+        for text in ("tell a", "tell b"):
+            self.says(ONE, text)
+        self.says(OTHER, "tell c")
+        self.asking.leave("acme", ONE)
+        self.asking.leave("acme", "nobody's")
+        self.assertEqual(self.says(ONE, "recall it"), "recall it")
+        self.assertEqual(self.says(OTHER, "recall it"), "tell c | recall it")
+
     def test_the_end_of_the_server_ends_it_and_takes_no_other(self):
         waits = self.aside(ONE, "hold a")
         self.at("a")
         self.asking.end()
-        self.assertEqual(waits().state, "stopped")
+        came = waits()
+        self.assertEqual((came.state, came.answer), ("stopped", ""))
+        self.assertIn(asking.SAYS["ended"][0], came.sentence)
         came = self.asking.ask("acme", ONE, "tell b")
         self.assertEqual(came, ("hindered", "", "The server is ending."))
 
@@ -465,11 +476,20 @@ class Time(Held):
     SETTLES = 1.0
 
     def test_it_is_ended_after_its_own_time(self):
+        began = time.monotonic()
         came = self.asking.ask("acme", ONE, "deaf", seconds=1.5)
+        self.assertLess(time.monotonic() - began, self.LONGEST / 2)
         self.assertEqual(came, (
             "failed", "", "Your agent read nothing in a minute and was ended. It may not have "
             "reached its model: see whether this computer is online, and ask again."
             + asking.GOES_ON))
+
+    def test_one_that_somebody_stopped_is_not_said_to_have_been_ended_by_the_server(self):
+        stopped = self.aside(ONE, "deaf")
+        self.waits()
+        self.asking.interrupt("acme", ONE)
+        self.asking.end()
+        self.assertEqual(stopped().sentence, asking.SAYS["stopped"][0] + asking.GOES_ON)
 
     def test_the_sentence_has_its_minutes(self):
         for seconds, words in ((30, "a minute"), (60, "a minute"), (90, "two minutes"),

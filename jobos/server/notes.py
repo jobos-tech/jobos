@@ -411,6 +411,12 @@ class Notes:
         row = self._one("SELECT * FROM notes WHERE job = ? AND kind = 'brief'", (job,))
         return _given(row) if row is not None else None
 
+    def last_day(self, job: str) -> dict | None:
+        """The record of the last day that has one, whole. None for a job without any."""
+        row = self._one("SELECT * FROM notes WHERE job = ? AND day IS NOT NULL "
+                        "ORDER BY day DESC LIMIT 1", (job,))
+        return _given(row) if row is not None else None
+
     def listed(self, job: str, words: Iterable[str] = (), kind: str | None = None,
                since: float | None = None, meeting: str | None = None,
                day: str | None = None, limit: int | None = None,

@@ -166,6 +166,8 @@ SAYS = {
     "nothing": ("Your agent ended without an answer. In a terminal it says more of the reason:",
                 TERMINAL),
     STOPPED: ("You stopped this question.", None),
+    "ended": ("The JobOS server was ended while your agent was at this. Ask again once it runs.",
+              None),
     "waits": ("Your agent is at other questions of this job. This one comes when one of them is "
               "over.", None),
     "open": ("This was not asked. The owner and the admins of this bot alone may see the tasks and "
@@ -368,9 +370,14 @@ class Asking:
                 pass
         except Refused as refused:
             return Answer(BUSY if refused.code == "asking" else HINDERED, "",
-                          _sentence(str(refused), refused.more.get("does", "")))
+                          sentence(str(refused), refused.more.get("does", "")))
         self._work(job, its, one)
-        return Answer(one.state, one.answer, _sentence(**self._outcome(job, one)))
+        return Answer(one.state, one.answer, sentence(**self._outcome(job, one)))
+
+    def leave(self, job: str, chat: str) -> None:
+        """Let go of a chat that is over: the next question under its key begins another one."""
+        with self._guard:
+            self._chats.pop((job, chat), None)
 
     def interrupt(self, job: str, chat: str) -> bool:
         """Have the agent end the question that this chat is at. False where it is at none."""
@@ -415,7 +422,7 @@ class Asking:
         the guard."""
         waiting = [one for one in self._under_way[job] if one.began is None]
         free = AT_ONCE - (len(self._under_way[job]) - len(waiting))
-        for one in sorted(waiting, key=lambda one: (not one.first, one.number))[:max(0, free)]:
+        for one in sorted(waiting, key=lambda one: (not one.first, one.number))[:free]:
             one.began = self._store.clock()
             one.turn.set()
 
@@ -516,7 +523,7 @@ class Asking:
         from jobos import hermes
         says, command = SAYS.get(why, ("", None))
         agent = self._agent(job) if command else None
-        profile = f" --profile {agent['profile']}" if agent and agent["profile"] else ""
+        profile = _profile(agent)
         return {"says": says + more, "does": {
             None: "",
             INSTALL: f"jobos hermes install {job}{profile}",
@@ -524,6 +531,10 @@ class Asking:
             TERMINAL: hermes.by_hand(hermes._name(agent), "chat") if agent else "hermes chat",
             RESTART: hermes.by_hand("default", "gateway restart"),
         }[command]}
+
+    def install(self, job: str) -> str:
+        """The command that gives the job to the agent that has it, or to the one without a name."""
+        return f"jobos hermes install {job}{_profile(self._agent(job))}"
 
     def _outcome(self, job: str, one: _Question) -> dict:
         """What `_says` gives for a question as it stands."""
@@ -559,7 +570,9 @@ class Asking:
         # The gateway can have ended with the command that had started it.
         goes_on = chat.over and not answer and self._has_a_gateway(chat.agent)
         with self._guard:
-            one.state, one.answer, one.why = state, answer, why
+            is_theirs = one.state == STOPPING or not self._over
+            one.state, one.answer = state, answer
+            one.why = why if why != STOPPED or is_theirs else "ended"
             one.ended = self._store.clock()
             one.goes_on = goes_on
             chat.over = chat.over or why == "nothing"
@@ -667,6 +680,11 @@ class Asking:
         return "" if is_ours else "other_job"
 
 
+def _profile(agent: dict | None) -> str:
+    """The option by which a command of JobOS knows an agent, with a space in front."""
+    return f" --profile {agent['profile']}" if agent and agent["profile"] else ""
+
+
 def _comes(one: _Question) -> bool:
     """Wait until it is the turn of a question. False where it was stopped before that."""
     while not one.turn.wait(LOOK):
@@ -706,9 +724,9 @@ def _in_minutes(seconds: float) -> str:
     return words[minutes - 1] if minutes <= len(words) else f"{minutes} minutes"
 
 
-def _sentence(says: str, does: str = "") -> str:
-    """What a person reads: a sentence of `SAYS`, or the words of a refusal, which have neither a
-    capital nor a period, with the command behind it."""
+def sentence(says: str, does: str = "") -> str:
+    """What a person reads: a sentence of `SAYS`, as `Asking.hindered` has it too, or the words of a
+    refusal, which have neither a capital nor a period, with the command behind it."""
     says = says[:1].upper() + says[1:]
     return f"{says} {does}" if does else says + "." * says[-1:].isalnum()
 

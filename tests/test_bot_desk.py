@@ -458,6 +458,34 @@ class Ask(Case):
         self.assertIsNone(self.desk.ask(READER, "1", "What shall it say?", least="admin"))
         self.assertEqual(self.rows("bot_asked"), 0)
 
+    def test_one_that_need_not_be_answered_leaves_the_next_message_to_another(self):
+        """An answer of the agent arrives while somebody types the words of a reply."""
+        def yielding():
+            return self.desk.ask(READER, "go on", Screen(("An answer.",), ((MENU,),)), yields=True)
+
+        def asking():
+            return self.desk.ask(READER, "reply:1", "What shall it say?", seconds=60)
+        for first, second in ((yielding, asking), (asking, yielding)):
+            for later in (0, 61, 60 + desk.LASTS - 1):
+                with self.subTest(first=first.__name__, later=later):
+                    self.part.got.clear()
+                    first()
+                    self.now += later if first is asking else 0
+                    second()
+                    self.write(READER, "The words of the reply")
+                    late = later > 0 and first is asking
+                    self.assertEqual([press.what for press, _, _ in self.part.got],
+                                     [] if late else ["reply:1"])
+                    self.assertEqual("came too late" in self.last(READER).text, late)
+
+    def test_one_that_need_not_be_answered_is_when_nothing_else_waits(self):
+        self.desk.ask(READER, "reply:1", "What shall it say?", seconds=60)
+        self.now += 60 + desk.LASTS
+        self.desk.ask(READER, "go on", Screen(("An answer.",), ((MENU,),)), yields=True)
+        self.assertEqual(self.last(READER).rows, [["Menu"]])
+        self.write(READER, "And then?")
+        self.assertEqual([press.what for press, _, _ in self.part.got], ["go on"])
+
     def test_it_waits_across_a_restart(self):
         self.desk.ask(READER, "1", "What is it about?")
         self.bots.end()

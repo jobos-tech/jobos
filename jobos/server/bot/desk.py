@@ -292,10 +292,17 @@ class Outbox:
     # The questions that wait for an answer
 
     def ask(self, job: str, person: int, part: str, what: str, message: int, least: str,
-            seconds: float) -> None:
+            seconds: float, yields: bool = False) -> None:
+        """Wait for an answer of somebody, and for no other of theirs. One that `yields` does not
+        take the place of a question that is there already, also where its time is over: what they
+        write to that one late is still not for this one (`asked`)."""
+        now = self._store.clock()
         with self._store.transaction() as db:
+            if yields and db.execute("SELECT 1 FROM bot_asked WHERE job = ? AND person = ? "
+                                     "AND until > ?", (job, person, now - LASTS)).fetchone():
+                return
             db.execute("INSERT OR REPLACE INTO bot_asked VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (job, person, part, what, message, least, self._store.clock() + seconds))
+                       (job, person, part, what, message, least, now + seconds))
 
     def asked(self, job: str, person: int) -> Asked | None:
         """Take the question that waits for somebody, so that none does then. One whose time was
@@ -608,17 +615,23 @@ class Desk:
         return self._line.show(self._part, _number(who), screen, on, least)
 
     def ask(self, who: Person | int, what: str, words: Screen | str, seconds: float = 300,
-            on: int | None = None, least: str = "subscriber") -> int | None:
+            on: int | None = None, least: str = "subscriber", yields: bool = False) -> int | None:
         """Ask one person something, as `show` does it, with a button to cancel. Their next message
         is the answer. It goes to `Feature.said` with `what` in `Press.what`: a word or a number by
         which the part knows what it had asked, and none of the words of a recording. One that comes
-        after `seconds` is too late, and they are told so."""
+        after `seconds` is too late, and they are told so.
+
+        `yields` is for what may be answered and need not be, such as an answer of the agent from
+        which the person can go on. It has no button to cancel. Where another question was put to
+        them before and they have not answered it, their next message is for that one, whichever
+        message is the last in the chat."""
         screen = Screen((words,)) if isinstance(words, str) else words
-        screen = screen._replace(rows=(*screen.rows, (CANCEL,)))
+        if not yields:
+            screen = screen._replace(rows=(*screen.rows, (CANCEL,)))
         number = self.show(who, screen, on, least)
         if number is not None:
             self._line.store.outbox.ask(self.job, _number(who), self._part, what, number, least,
-                                        seconds)
+                                        seconds, yields)
         return number
 
     def canceled(self, who: Person | int) -> None:
