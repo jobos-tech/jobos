@@ -68,6 +68,11 @@ MICROPHONE_REFUSED = (
     "a minute your voice is recorded as well.")
 """The last words of a command where macOS allows the screen and has the microphone on no."""
 
+WAITS = ("JobOS waits for your answers, for five minutes at most. macOS does not tell it when you "
+         "choose Deny for the screen: press Ctrl-C here then, and {}.")
+"""What stands below macOS's questions where somebody is waited for. The braces are for what comes
+after the wait."""
+
 NO_RESTART = (
     "Do not restart the Mac before macOS has been answered: a restart while it asks about the "
     "microphone counts as Don't Allow, and it does not ask about that again.")
@@ -623,8 +628,10 @@ class Allow(OnAMac):
                                                   [APPLICATION, "screen"]])
         self.assertEqual({name for name, *_ in self.mac.calls("JobOS")}, {APPLICATION},
                          "the terminal never starts the program itself")
-        first, last = out.splitlines()
+        first, waits, last = out.splitlines()
         self.assertIn("macOS asks about the application JobOS", first)
+        self.assertEqual(waits, WAITS.format("this command ends"),
+                         "it stands below the questions while the person answers them")
         steps = [first.find(step) for step in (
             "microphone (choose Allow)", "Open System Settings", "turn JobOS on", "password",
             "Two more windows can follow, and either can lie on top of the other")]
@@ -1237,13 +1244,10 @@ class CtrlC(Building):
         self.assertEqual(list(self.app.parent.iterdir()), [])
 
     def test_the_setup_hears_of_it_and_ends_with_a_sentence_of_its_own(self):
-        """It asks through the same code, and does not go on for a person who has left."""
-        for asks in (lambda: client_cli._allow(None), lambda: macos_build.build(None, "darwin")):
-            with mock.patch.object(macos, "_open", side_effect=KeyboardInterrupt), \
-                    mock.patch.object(macos_build, "_put", side_effect=KeyboardInterrupt), \
-                    contextlib.redirect_stdout(io.StringIO()), \
-                    self.assertRaises(KeyboardInterrupt):
-                asks()
+        """It builds through the same code, and does not go on for a person who has left."""
+        with mock.patch.object(macos_build, "_put", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            macos_build.build(None, "darwin")
 
 
 class OnADesktopThatIsNoMac(unittest.TestCase):

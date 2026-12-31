@@ -73,7 +73,8 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   what you have allowed stays when the application changes, and an update asks you nothing. The
   first one that signs with the certificate is the exception: macOS asks for the screen and the
   microphone once more. The server and the recorder run again by then, and nothing is recorded until
-  you have answered. In a terminal the command waits for your answers, for five minutes at most.
+  you have answered. In a terminal the command waits for your answers, for five minutes at most,
+  and Ctrl-C ends the waiting, for one after a Deny for the screen, of which macOS does not tell it.
   Without one, as where an agent runs it, it does not wait. macOS goes on asking either way. If it
   does not let JobOS record the screen when the command ends, the command says so and how to change
   it, and its status is 1, and so does every later update until it is allowed. Beside a recorder

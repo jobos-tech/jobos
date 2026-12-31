@@ -1294,7 +1294,7 @@ class _Finish:
         from jobos.client.recorder import macos
 
         app, waits = self.questions[-1]["app"], client_cli._at_a_terminal()
-        print(client_cli.MACOS_ASKS if waits else client_cli.MACOS_ASKS_ALONE, flush=True)
+        print(client_cli._macos_asks(waits), flush=True)
         try:
             macos.ask(app, waits)
         except OSError as error:

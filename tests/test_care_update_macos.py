@@ -107,7 +107,7 @@ class TheQuestion(OnAMac):
         self.assertEqual(seen, [(str(self.program), {"server": "entry", "client": "entry"},
                                  ["end server", "end client", "start server", "start client"],
                                  None, update._built(self.program))])
-        self.assertTrue(out.endswith(f"\n{client_cli.MACOS_ASKS}\n{ALLOWED}"), out)
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n{ALLOWED}"), out)
 
     def test_what_is_said_comes_in_the_order_in_which_it_happens(self):
         """The person is told to stay at the Mac while everything runs still."""
@@ -123,7 +123,7 @@ class TheQuestion(OnAMac):
         at = [out.find(part) for part in (
             STAYS, "Building the JobOS helper application.", "It is a different build ",
             "The server and the recorder were started again ", "Up to date already: ",
-            client_cli.MACOS_ASKS, ALLOWED)]
+            client_cli._macos_asks(True), ALLOWED)]
         self.assertNotIn(-1, at, out)
         self.assertEqual(at, sorted(at))
         self.assertIn(", and nothing is recorded until macOS has been answered).\n", out,
@@ -133,7 +133,7 @@ class TheQuestion(OnAMac):
         self.mac.change(allows=[])
         code, out, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, NOTHING))
-        self.assertTrue(out.endswith(f"\n{client_cli.MACOS_ASKS}\n"), out)
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n"), out)
         self.assert_both_run_and_nothing_is_left()
 
     def test_a_command_that_is_ended_while_it_waits_leaves_both_roles_running(self):
@@ -145,7 +145,7 @@ class TheQuestion(OnAMac):
         with mock.patch.object(macos, "ask", side_effect=KeyboardInterrupt):
             code, out, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, NOTHING))
-        self.assertTrue(out.endswith(f"\n{client_cli.MACOS_ASKS}\n\n"), out)
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n\n"), out)
         self.assert_both_run_and_nothing_is_left()
         ask = macos.ask
 

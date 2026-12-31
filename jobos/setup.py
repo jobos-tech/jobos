@@ -1185,7 +1185,10 @@ class Setup:
         False where the recording is not allowed after this, which only the person can change.
 
         macOS is asked about the helper application, which runs the recorder that starts at
-        login. A recorder that the person started in a terminal has the terminal's permissions,
+        login. It does not tell of a Deny for the screen, so the person can end that wait with
+        Ctrl-C, and the setup goes on.
+
+        A recorder that the person started in a terminal has the terminal's permissions,
         and what the application may do is of no use to it. The program inside the application
         asks in the name of the terminal that it is run in, so that program is named then. The
         person has as long for it as for a program that they start by hand."""
@@ -1222,7 +1225,8 @@ class Setup:
                               f"answer. {dialog.before_it()}")
             if self.asks:
                 self.terminal.line("Press Enter to see the dialog:")
-        return client_cli._allow(argparse.Namespace(explained=True)) == 0
+        return client_cli._allow(argparse.Namespace(explained=True,
+                                                    then="the setup goes on")) == 0
 
     def with_words(self, local: bool, recording: bool | None = None) -> None:
         """The words, and around their install the steps after step 9: it goes on while they are

@@ -123,8 +123,10 @@ one screen that is chosen in it already, and Share is all it takes. With several
 extension, choose each one that is to be recorded. After Cancel nothing is recorded until `jobos
 client allow` has brought the dialog up again. [KDE Plasma](#kde-plasma) has a dialog of its own,
 and the setup describes that one there. macOS is asked about the helper application, which it
-calls JobOS. Where you start the recorder yourself there, the setup names the line that has macOS
-ask about your terminal instead.
+calls JobOS. The setup waits for your answers there, for five minutes at most, and goes on as soon
+as the screen is allowed. macOS does not tell JobOS when you choose Deny for the screen: Ctrl-C ends
+the waiting then, and not the setup. Where you start the recorder yourself there, the setup names
+the line that has macOS ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac with Chrome,
 Edge or Brave a question follows once it records: whether the private windows of these browsers stay

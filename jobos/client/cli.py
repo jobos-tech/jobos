@@ -1304,8 +1304,9 @@ def _at_a_terminal() -> bool:
 
 def _allow_command(args: argparse.Namespace) -> int:
     """`jobos client allow`, which a Ctrl-C ends with one sentence. `jobos setup` asks through
-    `_allow` itself: it ends with that Ctrl-C too, and has a sentence of its own for it. Without a
-    terminal it waits for the answers all the same, because the steps after it need them."""
+    `_allow` itself. A Ctrl-C ends that one too, with a sentence of its own, but not while macOS is
+    asked: there it ends the wait alone (`_allow_macos`). Without a terminal the setup waits for the
+    answers all the same, because the steps after it need them."""
     args.waits = _at_a_terminal()
     try:
         return _allow(args)
@@ -1368,7 +1369,7 @@ def _allow(args: argparse.Namespace) -> int:
               "recorder then records what they name without asking the system for anything.")
         return 0
     if system == "darwin":
-        return _allow_macos(cfg, getattr(args, "waits", True))
+        return _allow_macos(cfg, getattr(args, "waits", True), getattr(args, "then", ""))
 
     # Whether it runs, and the command that starts it, are what `jobos client status` says.
     status = _read(pairing.recorder_dir(dirs) / "status.json")
@@ -1452,6 +1453,11 @@ are those of macOS 27. The password is that of the account at the Mac."""
 
 MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
               f"{MACOS_STEPS}.")
+MACOS_WAITS = ("JobOS waits for your answers, for five minutes at most. macOS does not tell it "
+               "when you choose Deny for the screen: press Ctrl-C here then, and {}.")
+"""How long somebody is waited for (`macos.ANSWER_SECONDS`), and what ends the wait after a Deny. Of
+the microphone macOS tells the application a no at once. Of the screen it says the same after a Deny
+as before an answer: the application may not record it."""
 
 NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart while it asks "
               "about the microphone counts as Don't Allow, and it does not ask about that again.")
@@ -1490,10 +1496,19 @@ MICROPHONE_REFUSED = (
     "well.")
 
 
-def _allow_macos(cfg: dict, waits: bool = True) -> int:
+def _macos_asks(waits: bool, then: str = "") -> str:
+    """What is said as macOS begins to ask. Where somebody is waited for, a line of its own says how
+    long and what ends the wait: it is what stands above the cursor meanwhile. `then` is what comes
+    after a wait that the person ends, which is the end of the command where it is empty."""
+    return (f"{MACOS_ASKS}\n{MACOS_WAITS.format(then or 'this command ends')}" if waits
+            else MACOS_ASKS_ALONE)
+
+
+def _allow_macos(cfg: dict, waits: bool = True, then: str = "") -> int:
     """Have macOS ask about the helper application for the settings `cfg`, where it has something to
     ask, and wait for the answers. Without `waits` nobody is waited for then, and the status says
-    that it is not allowed yet."""
+    that it is not allowed yet. A caller that goes on where the person ends the wait with Ctrl-C
+    says so with `then` (`_macos_asks`), and hears then what macOS allows, as after an answer."""
     from jobos.client.recorder import macos
 
     app = macos.app_program(cfg)
@@ -1507,13 +1522,17 @@ def _allow_macos(cfg: dict, waits: bool = True) -> int:
         return 1
     allowed = macos.allowed(app)
     if _is_open(allowed):
-        print(MACOS_ASKS if waits else MACOS_ASKS_ALONE, flush=True)
+        print(_macos_asks(waits, then), flush=True)
         try:
             macos.ask(app, waits)
         except OSError as error:
             print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
                   f"{error}", file=sys.stderr)
             return 1
+        except KeyboardInterrupt:
+            if not then:
+                raise
+            print()         # below the sign that the terminal wrote for the Ctrl-C
         if not waits:
             print(MACOS_ANSWER.format(_open_questions(allowed)), file=sys.stderr)
             return 1

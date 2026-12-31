@@ -181,9 +181,10 @@ one that started the chain of programs. So there are two cases:
   ```
 
   It has macOS open the application, waits for your answers, for five minutes at most, and ends
-  with what macOS allows the application. Without a terminal, as where an agent runs it, it waits
-  for nobody and ends with status 1 and what is to be answered. The application goes on asking
-  without the command.
+  with what macOS allows the application. After a Deny for the screen press Ctrl-C, which ends the
+  wait: macOS does not tell the application of it. Without a terminal, as where an agent runs it,
+  the command waits for nobody and ends with status 1 and what is to be answered. The application
+  goes on asking without the command.
 
 - **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
   the terminal application, and that one needs the permissions. To be asked in its name, run the
@@ -209,7 +210,8 @@ In both cases:
 The program waits for the first answer for as long as that question stands, because it asks for the
 screen only after it. A second one that is started meanwhile asks nothing and ends with the first.
 From the first answer on it waits for five minutes at most, and ends as soon as the screen is
-allowed. Run the command again if it still is not. macOS shows its question for the screen only
+allowed. A Deny does not end it: until the screen is allowed, macOS tells the application the same
+before your answer and after it. Run the command again if the screen still is not allowed. macOS shows its question for the screen only
 once, so from the second time on the program opens that page of System Settings itself. Where the
 switch there is on and JobOS still may not record, the entry belongs to another build: select it,
 press the minus sign under the list, and run the command again. macOS then asks once more.

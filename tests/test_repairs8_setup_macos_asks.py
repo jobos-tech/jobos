@@ -17,7 +17,7 @@ from jobos import autostart, cli, setup
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos
 from tests import test_setup as stand_ins
-from tests.test_macos_permissions import NO_RESTART
+from tests.test_macos_permissions import NO_RESTART, WAITS
 
 ALLOW = client_cli._allow       # the command itself, which the stand-in computer replaces
 BY_THE_APPLICATION = ("Started this way the recorder runs as the application JobOS, and macOS asks "
@@ -133,6 +133,20 @@ class TheSetup(OnAMac):
         _, err = self.not_answered(screen=False)
         self.assertEqual(err, f"{client_cli.MACOS_REFUSES}\n")
         self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
+
+    def test_after_a_deny_a_ctrl_c_ends_the_wait_and_the_setup_goes_on(self):
+        """macOS tells the application nothing of that Deny, so the person ends the wait. A line
+        above it says so, and what the setup says after it is what it says after five minutes."""
+        told = {"screen": False, "microphone": "denied"}
+        with mock.patch.object(macos, "allowed", lambda app: told), \
+                mock.patch.object(macos, "ask", side_effect=KeyboardInterrupt):
+            code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, f"{client_cli.MACOS_REFUSES}\n"))
+        self.assertInOrder(out, [
+            "macOS asks about the application JobOS now",
+            f".\n{WAITS.format('the setup goes on')}\n\n",
+            "The recorder runs, but macOS does not let it record the screen.",
+            "This computer is set up for Acme Ltd and is not recording now."])
 
     def test_of_a_logout_on_linux_the_command_tells_and_the_setup_does_not(self):
         """The recorder of this computer ends there too, so there is nothing to do."""

@@ -1245,8 +1245,11 @@ launchd starts is responsible for itself. So `jobos client allow`, and the setup
 open the helper application, which asks in its own name, and what it is allowed holds for the
 recorder that starts at login. Where the settings name the capture module of a package, the command
 asks for nothing, on macOS and on Linux, because JobOS does not know what such a module needs. With
-`none` it asks for nothing either: no capture module is loaded then that could read the request. A
-recorder that a person starts in a terminal has that terminal's permissions, and for that one the
+`none` it asks for nothing either: no capture module is loaded then that could read the request.
+macOS tells the application at once that the microphone was refused. Of the screen it says only
+whether the application may record it, which is no before an answer and after a Deny. So the command
+waits for five minutes after a Deny too, says so before, and Ctrl-C ends the wait and not the setup.
+A recorder that a person starts in a terminal has that terminal's permissions, and for that one the
 setup names the program inside the application, which asks in the name of the terminal it is started
 in. A screen that sleeps counts as locked, and a person who ends the recording's stream in the menu
 bar has paused the recording.
