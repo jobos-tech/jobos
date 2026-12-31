@@ -316,12 +316,14 @@ name that is also an everyday word comes too often. Set another one for the job 
 last name.
 
 How late a name comes depends on the processor. In trials on Debian 13, with GNOME and with Xfce,
-half of the names came within about 5 seconds after they were said and all of them within about 8,
-and of 20 names the recognizer missed one or none. That was in virtual machines with four threads of
-a laptop's processor, an AMD Ryzen 7 4800H that ran at about 3.8 GHz, with voices made by a
-computer. With a processor that is held at about 0.7 GHz half of them came within 7 seconds and all
-within 15. While another machine took most of that one, the recognizer fell behind, and 7 of 20
-names came within a minute, after which none is told.
+and on Windows 11, half of the names came within about 5 seconds after they were said and all of
+them within about 8, and of 20 names the recognizer missed one or none. That was in virtual machines
+with four threads of a laptop's processor, an AMD Ryzen 7 4800H at about 3.8 GHz or an Intel Core
+i7-1265U at about 3.5, with voices made by a computer. With a processor that is held at about 0.7
+GHz half of them came within 7 seconds and all within 15 on Debian. On Windows 11 none came there:
+all its threads were busy, and the recognizer was loaded only after the call. While another machine
+took most of that processor, the recognizer fell behind on Debian too, and 7 of 20 names came within
+a minute, after which none is told.
 
 **Transcript** shows what was said last, sixty lines at the most, and up to when that goes. Without
 a call it shows the end of the last meeting.
@@ -338,8 +340,8 @@ on. None of that begins in a call, which needs the line itself. So the model com
 where a bot was connected in it, or where a meeting chat was opened with that switch off. A call
 that begins while the model is on its way is heard from the moment it is here, and Transcript says
 so until then. A call is heard only while "Somebody said your name" is on in Settings, which it is
-at first, or while a meeting chat is open. In those trials the hearing took less than a fifth of one
-core of the faster processor, half of one of the slower, and a whole one where it fell behind. It
+at first, or while a meeting chat is open. In those trials the hearing took less than a third of one
+core of the faster processors, half of one of the slower, and a whole one where it fell behind. It
 has the lowest priority, and ends where the memory runs short, or where a laptop has less than 30
 percent left on its battery. Where the computer falls behind, it hears the newest first. A name is
 told up to a minute after it was said and no later, because the others have gone on by then. The bot
