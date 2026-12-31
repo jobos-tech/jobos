@@ -1030,6 +1030,23 @@ class WhoseDoingItWas(Passes):
         self.assertFalse((self.facts / "sessions-then").exists())
         self.assertFalse(self.capture.pause.exists())
 
+    def test_a_logout_that_ends_the_holder_before_logind_knows_calls_no_portal(self):
+        """GNOME starts its session bus anew at a logout, and the holder ends with it. A holder that
+        was started then would have the portal started between two logins, where it finds no
+        desktop, and a login that comes soon would inherit it."""
+        self.recording()
+        self.capture.holder.returncode = 1
+        for _ in range(2):
+            self.assertEqual(self.tick()["gate"], "share_ended")
+            self.assertEqual(len(self.holders), 1, "logind still names the login")
+        self.fact("sessions", "")
+        self.capture.closed_at = time.monotonic() - 1
+        self.assertEqual(self.tick()["gate"], "no_session")
+        self.assertEqual(len(self.holders), 1)
+        self.login("wayland", "6", "DISPLAY=:1\nWAYLAND_DISPLAY=wayland-3")
+        self.tick()
+        self.assertOpensAgain()
+
     def test_a_reason_does_not_outlast_the_end_that_it_explains(self):
         self.ended(closed=True, why="displays")
         self.assertOpensAgain()
@@ -1253,11 +1270,13 @@ class Openings(Passes):
         self.recording()
         self.capture.holder.returncode = 1
         status = self.tick()
-        self.assertEqual((status["gate"], status["error"]), ("opening", "the portal holder exited"))
-        self.assertEqual(len(self.holders), 2)
+        self.assertEqual((status["gate"], status["error"]),
+                         ("share_ended", "the portal holder exited"))
         self.assertFalse(any(writer.alive() for writer in self.writers))
-        self.assertFalse(self.capture.pause.exists())
+        self.capture.closed_at = time.monotonic() - 1
         self.opens()
+        self.assertEqual(len(self.holders), 2)
+        self.assertFalse(self.capture.pause.exists())
         self.assertEqual(self.tick()["error"], "")
 
 

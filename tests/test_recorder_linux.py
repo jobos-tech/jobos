@@ -1009,8 +1009,11 @@ class Recording(Desktop):
         holder.returncode = 1
         status = self.tick()
         self.assertEqual((status["gate"], status["portal"], status["error"]),
-                         ("opening", "closed", "the portal holder exited"))
+                         ("share_ended", "closed", "the portal holder exited"))
         self.assertTrue(self.stopped())
+        self.tick()
+        self.assertEqual(len(self.holders), 1, "the login can be over, which is looked at first")
+        self.capture.closed_at = time.monotonic() - 1
         self.tick()
         self.assertEqual(len(self.holders), 2)
         self.assertEqual(self.capture.holder.args[-1], "restore")

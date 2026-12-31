@@ -977,8 +977,13 @@ class Capture:
                     self._outside_close(answer.get("why", ""))
                     return
             if self.holder.poll() is not None:
-                # The permission still holds, and the next holder opens the share from it.
-                self.close()
+                # GNOME starts its session bus anew at a logout, and that ends the holder before
+                # logind knows that the login is over. The next holder would have the portal
+                # started where no desktop is, and a login that comes within ten seconds would
+                # inherit it: it answers no program until systemd gives it up, 90 seconds later.
+                # So logind is asked again first. The permission still holds, and where the login
+                # goes on, the next holder opens the share from it.
+                self._outside_close("exited")
                 self.error = "the portal holder exited"
             return
         if not select.select([pipe], [], [], 0)[0]:
@@ -1046,10 +1051,11 @@ class Capture:
 
     def _outside_close(self, why: str) -> None:
         """The desktop ended the share, and `why` is what the holder found to explain it:
-        "dark", "displays" or "". GNOME ends a share when the screen goes dark or locks and when
-        its size changes, and every desktop does at a logout; only the person's own stop, at the
-        system's sharing indicator, is a pause. Which of these it was is decided a few seconds
-        later, once logind shows a lock or the end of the session."""
+        "dark", "displays" or "". It is "exited" where the holder has ended without a word. GNOME
+        ends a share when the screen goes dark or locks and when its size changes, and every
+        desktop does at a logout; only the person's own stop, at the system's sharing indicator, is
+        a pause. Which of these it was is decided a few seconds later, once logind shows a lock or
+        the end of the session."""
         self.close()
         self.why = why
         self.closed_at = time.monotonic() + 3
