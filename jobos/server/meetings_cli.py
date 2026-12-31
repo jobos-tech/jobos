@@ -20,6 +20,7 @@ import argparse
 import json
 import sys
 import time
+from pathlib import Path
 
 from jobos import paths
 from jobos.server import clock, engines, hearing, meetings, passes, run, transcribe
@@ -160,11 +161,31 @@ def _transcript(args: argparse.Namespace) -> int:
         store.job(args.job)
         by = clock.of(store, args.job)
         recorded = store.meeting(args.job, args.meeting)
-        document = transcribe.published(store, dirs.data, recorded, open, missing)
-        meeting = meetings.given(store, recorded, missing, open)
+        meeting, document, lacks = _said_in(store, dirs.data, recorded, missing, open)
+        if document is None and not open and _said_in(store, dirs.data, recorded, missing, True)[1]:
+            lacks = ("has no whole transcript yet. The words that are there so far: jobos server "
+                     f"transcript {args.job} {meeting['id']} --json --open")
     finally:
         store.close()
-    until = None
+    if document is None:
+        raise ValueError(f"the meeting {meeting['id']} {lacks}")
+    if args.json:
+        print(json.dumps(document, indent=2))
+        return 0
+    said, last = _lines(document, by), _until(meeting, document["said_until"], by)
+    whose = by.said() if said or last else ""       # else there is no time to say it of
+    said += [] if document["turns"] else [transcribe.NOTHING]
+    print("\n".join([*said, *filter(None, [whose, last])]))
+    return 0
+
+
+def _said_in(store: Store, root: Path, recorded: dict, missing: str | None,
+             open: bool) -> tuple[dict, dict | None, str]:
+    """A meeting of the records as it is given, its transcript, and nothing; or the meeting, None,
+    and why there is no transcript to give. With `open` a transcript has the words that are there,
+    whatever is to come, and says how far they go."""
+    document = transcribe.published(store, root, recorded, open, missing)
+    meeting, until = meetings.given(store, recorded, missing, open), None
     if document is not None:
         document = {**document, "meeting": {**document.get("meeting", {}),
                                             **{key: meeting[key] for key in ("start", "end")}}}
@@ -172,8 +193,9 @@ def _transcript(args: argparse.Namespace) -> int:
         # One that was made of the meeting as a whole does not name a moment.
         until = document.get("said_until", meeting["end"])
         document |= {"so_far": meeting["so_far"], "said_until": until}
+    job = recorded["job"]
     lacks = {
-        "ready": f"has lost its transcript. {_again(args.job, meeting)}",
+        "ready": f"has lost its transcript. {_again(job, meeting)}",
         "waiting": ("waits for its transcript"
                     + (f": {meeting['reason']}" if meeting["reason"] else
                        ", which the running server makes: jobos server run")),
@@ -181,16 +203,8 @@ def _transcript(args: argparse.Namespace) -> int:
         "unavailable": f"has no transcript: {meeting['reason']}",
     }.get(meeting["transcript"])
     if document is None or lacks is None or open and until is None:
-        lacks = lacks or f"has {_without(args.job, meeting)}"
-        raise ValueError(f"the meeting {meeting['id']} {lacks}")
-    if args.json:
-        print(json.dumps(document, indent=2))
-        return 0
-    said, last = _lines(document, by), _until(meeting, until, by)
-    whose = by.said() if said or last else ""       # else there is no time to say it of
-    said += [] if document["turns"] else [transcribe.NOTHING]
-    print("\n".join([*said, *filter(None, [whose, last])]))
-    return 0
+        return meeting, None, lacks or f"has {_without(job, meeting)}"
+    return meeting, document, ""
 
 
 def _lines(document: dict, by: clock.Clock) -> list[str]:

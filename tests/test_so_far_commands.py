@@ -3,6 +3,7 @@ up to when there are words, and the words that are there with a last line that s
 A script that takes the JSON is given such a meeting only where it says that it knows of them."""
 
 import json
+import shlex
 import unittest
 
 from jobos import files, ring
@@ -261,6 +262,8 @@ class TheWords(GoesOn):
                     for more in ((), ("--json", "--open"), *([] if open else [("--json",)])):
                         self.assertEqual(self.refused(*more),
                                          f"jobos: the meeting {self.id} has {says}\n")
+                    if open:
+                        self.assertIn(" waits for its transcript, ", self.refused("--json"))
                     self.say(number, turn(1, "one"))
             self.store.heard.anew("acme", self.id)
 
@@ -283,9 +286,20 @@ class TheWords(GoesOn):
         self.assertEqual(json.loads(self.printed("--json", "--open"))["said_until"],
                          BEGAN + 5 * P)
 
-    def test_the_json_refuses_it_as_before_unless_it_is_asked_for(self):
+    def test_the_json_refuses_it_and_names_the_command_that_gives_what_is_there(self):
+        """While the meeting may go on, and while a recording of it waits once it is over."""
         self.say(0, turn(1, "one"))
-        self.assertIn("waits for its transcript", self.refused("--json"))
+        for open in (True, False):
+            self.judged(open=open)
+            with self.subTest(open=open):
+                said, _, command = self.refused("--json").partition(": jobos ")
+                self.assertEqual(said, f"jobos: the meeting {self.id} has no whole transcript yet. "
+                                       "The words that are there so far")
+                code, out, err = self.run_command(*shlex.split(command))
+                self.assertEqual((code, err, json.loads(out)["said_until"]), (0, "", BEGAN + P))
+
+    def test_the_json_gives_it_where_it_is_asked_for(self):
+        self.say(0, turn(1, "one"))
         document = json.loads(self.printed("--json", "--open"))
         self.assertEqual(
             {key: document[key] for key in ("meeting", "so_far", "said_until", "missing")}, {

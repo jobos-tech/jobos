@@ -222,13 +222,16 @@ class TheCommands(Home):
     def test_the_json_of_the_transcript_is_not_there_yet_also_where_the_mark_came_back(self):
         files.write_json(transcribe.kept(self.dirs.data, "acme", self.open)[0],
                          {"input": "0" * 64, "turns": TURNS})
-        for state in ("waiting", "running", "failed", "ready"):
+        waits = "waits for its transcript, which the running server makes: jobos server run"
+        for state, says in (
+                ("waiting", waits), ("running", waits), ("failed", waits),
+                ("ready", "has no whole transcript yet. The words that are there so far: jobos "
+                          f"server transcript acme {self.open} --json --open")):
             with self.subTest(state=state):
                 self.store.mark_meeting("acme", self.open, state, "It failed.")
                 self.assertEqual(
                     self.run_command("server", "transcript", "acme", self.open, "--json"),
-                    (1, "", f"jobos: the meeting {self.open} waits for its transcript, which the "
-                            "running server makes: jobos server run\n"))
+                    (1, "", f"jobos: the meeting {self.open} {says}\n"))
 
     def test_a_transcript_that_is_asked_for_anew_is_made_while_the_meeting_goes_on(self):
         self.store.mark_meeting("acme", self.open, "failed", "It failed.")
