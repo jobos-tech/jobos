@@ -28,8 +28,9 @@ HEBREW = "מה עשיתי אתמול?"
 
 ANSWERS = "Search finds words, not answers."
 THE_DAY = f"{ANSWERS} What was done on a day stands in Work."
-AGENT = {"says": [ANSWERS], "buttons": ["Ask your agent"], "commands": [], "links": []}
-WORK = {"says": [THE_DAY], "buttons": [], "commands": [],
+AGENT = {"role": "status", "says": [ANSWERS], "buttons": ["Ask your agent"], "commands": [],
+         "links": []}
+WORK = {"role": "status", "says": [THE_DAY], "buttons": [], "commands": [],
         "links": [["Work", "#job=acme&view=work"]]}
 
 
@@ -41,6 +42,14 @@ class Leads(Searched):
     BEGIN = Searched.BEGIN + """
     const room = byId("view-ask");
     const QUESTION = /*QUESTION*/;
+    /* A stand-in for the clipboard, which no real one is written to. */
+    const wrote = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: function (text) {
+        wrote.push(text);
+        return Promise.resolve();
+      }
+    } });
     function texts(holder, selector) {
       return Array.from(holder.querySelectorAll(selector)).map(function (one) {
         return one.textContent;
@@ -50,8 +59,8 @@ class Leads(Searched):
     function line() {
       const block = one(".further");
       return block && block.getClientRects().length ? {
-        says: texts(block, "p:not(.command):not(.trouble)"), buttons: texts(block, "button"),
-        commands: texts(block, "code"),
+        role: block.getAttribute("role"), says: texts(block, "p:not(.command):not(.trouble)"),
+        buttons: texts(block, "button"), commands: texts(block, "code"),
         links: Array.from(block.querySelectorAll("a")).map(function (link) {
           return [link.textContent, link.getAttribute("href")];
         })
@@ -82,6 +91,12 @@ class Leads(Searched):
     }
     function toTheAgent() {
       return press(byId("view-search"), "Ask your agent");
+    }
+    async function askIt() {
+      byId("asked-about").dispatchEvent(new KeyboardEvent("keydown",
+        { key: "Enter", bubbles: true, cancelable: true }));
+      await sleep(1600);
+      return asking();
     }
     /* Have the answers to a request wait, by the last word of its address, until the function that
        this gives is called. */
@@ -132,6 +147,8 @@ class ToTheAgent(Leads):
         "a mark": "nowhere?", "a mark alone": "not anywhere ?", "Chinese": "昨天我做了什么？",
         "Arabic": "أين؟", "on the screens": "a budget here", "in a call": "talk of the pilot"}
 
+    BUDGET = 300_000
+
     STEPS = """
     seen.first = line();
     seen.tried = {};
@@ -152,6 +169,10 @@ class ToTheAgent(Leads):
     seen.address = location.hash;
     seen.keeps = JSON.stringify([location.href, history.state, document.title,
       Object.assign({}, sessionStorage), Object.assign({}, localStorage)]);
+    byId("title").focus();
+    asked.splice(0);
+    await sleep(61000);
+    seen.later = [asking().place, asked.some(function (one) { return one[0] === "questions"; })];
     asked.splice(0);
     await after(function () { history.back(); });
     seen.back = { line: line(), field: field().value,
@@ -171,10 +192,14 @@ class ToTheAgent(Leads):
     seen.again = await toTheAgent();
     seen.markup = document.querySelectorAll("main b, #view-ask img, .further img").length;
     seen.unsent = sent.length;
-    byId("asked-about").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Enter", bubbles: true, cancelable: true }));
-    await sleep(1600);
-    seen.pressed = Object.assign({ sent: sent }, asking());
+    seen.pressed = Object.assign({ sent: sent }, await askIt());
+    seen.emptied = [seen.emptied, await press(room, "Put it back")];
+    await chosen("Search");
+    await onDay("2026-03-14");
+    await toTheAgent();
+    seen.day = words();
+    await chosen("Search");
+    seen.day.when = when()[0];
     await job("globex");
     await chosen("Ask");
     seen.other = asking();
@@ -195,20 +220,29 @@ class ToTheAgent(Leads):
             with self.subTest(text=self.TEXTS[name]):
                 self.assertIsNone(self.seen["tried"][name]["line"])
                 self.assertNotIn("questions", self.seen["tried"][name]["asked"])
-        self.assertIsNone(self.seen["emptied"], "the line goes with the question")
+        self.assertIsNone(self.seen["emptied"][0], "the line goes with the question")
         self.assertEqual([count.partition(" ")[0] for name in ("on the screens", "in a call")
                           for count in self.seen["tried"][name]["counts"]],
                          ["“a”,", "No", "No", "“talk”,"], "one list has a place, the other none")
 
     def test_the_server_is_asked_for_the_agent_last_and_once(self):
         asked = self.seen["tried"]["three words"]["asked"]
-        self.assertEqual((sorted(asked[:3]), asked[3:]), (["said", "search", "text"], ["questions"]))
+        self.assertEqual((sorted(asked[:3]), asked[3:]),
+                         (["said", "search", "text"], ["questions"]))
 
     def test_the_button_brings_the_words_into_the_field_and_sends_nothing(self):
         opens = self.seen["opens"]
         self.assertEqual(opens, {"text": QUESTION, "stood": [], "asked": [],
                                  "place": "asked-about"}, "blanks alone are no text to keep")
         self.assertEqual((self.seen["sent"], self.seen["unsent"]), (0, 0))
+
+    def test_the_field_gets_the_keyboards_place_once(self):
+        self.assertEqual(self.seen["later"], ["title", True], "the view asks every minute")
+
+    def test_the_stretch_that_is_searched_stays_for_the_way_back(self):
+        day = self.seen["day"]
+        self.assertEqual((day["view"], day["when"]), ("ask", "One day"))
+        self.assertEqual(int(day["until"]) - int(day["since"]), 24 * HOUR)
 
     def test_the_words_are_in_no_address_and_in_nothing_that_the_browser_keeps(self):
         self.assertEqual((self.seen["address"], self.seen["entries"]), ("#job=acme&view=ask", 1))
@@ -241,6 +275,8 @@ class ToTheAgent(Leads):
         self.assertEqual((pressed["sent"], pressed["text"], pressed["asked"], pressed["stood"]),
                          ([{"question": HEBREW}], "", [HEBREW],
                           ["In the field stood “half a question”."]))
+        returned = self.seen["emptied"][1]
+        self.assertEqual((returned["text"], returned["stood"]), ("half a question", []))
 
     def test_nothing_of_it_stays_with_another_job(self):
         other = self.seen["other"]
@@ -255,17 +291,32 @@ class OnItsWay(Leads):
     await chosen("Ask");
     const answer = held("questions");
     byId("asked-about").value = "Who called?";
-    byId("asked-about").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Enter", bubbles: true, cancelable: true }));
+    await askIt();
     await chosen("Search");
     await answer();
     await tried(QUESTION);
     seen.opens = await toTheAgent();
+    byId("asked-about").value = "Who called?";
+    await sleep(1600);
+    seen.typed = asking().text;
+    await chosen("Search");
+    hold = true;        /* no request gets an answer */
+    await after(function () { one(".further button").click(); });
+    await chosen("Timeline");
+    hold = null;
+    seen.left = await chosen("Ask").then(asking);
     """
 
     def test_a_question_that_the_server_has_is_not_offered_to_be_put_back(self):
         self.assertEqual(self.seen["opens"], {"text": QUESTION, "stood": [],
                                               "asked": ["Who called?"], "place": "asked-about"})
+
+    def test_the_same_question_can_be_typed_again(self):
+        self.assertEqual(self.seen["typed"], "Who called?")
+
+    def test_a_view_that_was_left_meanwhile_opens_as_ever_and_has_the_words(self):
+        left = self.seen["left"]
+        self.assertEqual((left["text"], left["place"]), (QUESTION, "title"))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -277,6 +328,8 @@ class ToTheDay(Leads):
 
     STEPS = """
     seen.line = (await tried(QUESTION)).line;
+    await after(function () { one(".further button").click(); });
+    seen.wrote = [wrote, one(".further button").textContent, byId("copied").textContent];
     await onDay("2026-03-13");
     seen.day = line();
     await after(function () { one(".further a").click(); });
@@ -292,6 +345,8 @@ class ToTheDay(Leads):
         self.assertEqual(self.seen["line"], {
             **WORK, "says": [THE_DAY, asking.SAYS["no_agent"][0]],
             "buttons": ["Copy the command"], "commands": ["jobos hermes install acme"]})
+        self.assertEqual(self.seen["wrote"],
+                         [["jobos hermes install acme"], "Copied", "The text is on the clipboard."])
 
     def test_the_link_leads_to_the_day_that_is_searched_and_back_to_the_search(self):
         [[label, address]] = self.seen["day"]["links"]
@@ -413,11 +468,26 @@ class Unread(Leads):
     seen.anew = await tried("who wrote the plan");
     await happens("reads_the_plan");
     seen.found = await minute();
+    await happens("records_more");
+    await tried(QUESTION);
+    const comes = held("text");
+    await sleep(61000);
+    await happens("reads_more");
+    field().value = "a budget here";
+    enter();
+    await comes();
+    await sleep(1000);
+    seen.overtaken = stands();
     """
 
     @classmethod
     def words(cls):
-        for minute in range(0, 55, 5):
+        """The question was typed into this page before, so it is a place itself."""
+        at = DAY + 8 * HOUR
+        cls.read("laptop", "08:00", (0, ["Search", QUESTION]))
+        cls.store.front.take(cls.who["laptop"], [Stretch(at, at + 300, [
+            (at, "firefox", "Firefox", "JobOS: Acme Ltd, Search")])])
+        for minute in range(5, 55, 5):
             cls.read("laptop", f"08:{minute:02}", (0, ["Notes", "a budget stands here"]))
 
     @classmethod
@@ -439,6 +509,14 @@ class Unread(Leads):
     def reads_the_plan(cls):
         cls.read("laptop", "09:00", (0, ["Notes", "who wrote the plan"]))
 
+    @classmethod
+    def records_more(cls):
+        cls.recorded("laptop", "09:05", "09:10")
+
+    @classmethod
+    def reads_more(cls):
+        cls.read("laptop", "09:05", (0, ["Notes", "nothing new"]))
+
     def test_the_line_waits_while_no_picture_of_a_recording_is_read(self):
         for step in ("waits", "anew"):
             with self.subTest(step=step):
@@ -453,12 +531,19 @@ class Unread(Leads):
         self.assertEqual(self.seen["comes"]["line"], AGENT)
         self.assertEqual(self.seen["comes"]["asked"], ["text", "search", "text", "questions"],
                          "the words can stand in what was read meanwhile")
+        self.assertEqual(self.seen["comes"]["places"].rpartition("”")[2],
+                         " stood on the screen together once.", "this page itself, and not twice")
         self.assertEqual((self.seen["stays"]["line"], self.seen["stays"]["asked"]), (AGENT, []))
 
     def test_where_the_words_were_read_meanwhile_the_place_comes_and_no_line(self):
         self.assertEqual(self.seen["found"]["places"].rpartition("”")[2],
                          " stood on the screen together once.")
         self.assertIsNone(self.seen["found"]["line"])
+
+    def test_a_question_that_comes_meanwhile_is_not_looked_for_twice(self):
+        overtaken = self.seen["overtaken"]
+        self.assertEqual((len(overtaken["places"]), overtaken["count"].rpartition("”")[2]),
+                         (1, " stood on the screen together once."))
 
     def test_nothing_is_asked_again_for_other_words_and_where_there_is_a_place(self):
         self.assertEqual(self.seen["others"], {"nowhere": [], "a budget here": []})
@@ -504,7 +589,8 @@ class Itself(Leads):
         cls.read("laptop", "09:00", (0, ["Search", QUESTION, "who wrote the plan"]),
                  (120, ["Mail", "who wrote the plan"]))
         cls.store.front.take(cls.who["laptop"], [Stretch(at, at + 300, [
-            (at, "firefox", "Firefox", "JobOS: Acme Ltd, Search"), (at + 120, "mail", "Mail", "")])])
+            (at, "firefox", "Firefox", "JobOS: Acme Ltd, Search"),
+            (at + 120, "mail", "Mail", "")])])
 
     def test_a_place_that_is_this_page_is_no_answer(self):
         self.assertEqual(self.seen["itself"]["counts"][0].rpartition("”")[2],

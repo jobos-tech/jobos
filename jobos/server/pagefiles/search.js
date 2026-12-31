@@ -122,9 +122,6 @@ export function show(words) {
   if (!parts) {
     made();
   }
-  if (comes) {
-    parts.further.of = null;    /* an agent can have come or gone, or no answer has come */
-  }
   if (JSON.stringify(other) !== JSON.stringify(stretch) || chosen !== app) {
     stretch = other;
     app = chosen;
@@ -210,13 +207,12 @@ function made() {
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
   parts = { field: field, when: chooser(), applications: applicationsOf(), digest: digestOf(),
-            lists: [SCREENS, MEETINGS].map(listOf),
-            further: { block: make("div", "further"), of: null } };
-  parts.further.block.setAttribute("role", "status");
+            lists: [SCREENS, MEETINGS].map(listOf), further: make("div", "further") };
+  parts.further.setAttribute("role", "status");
   narrower.append(parts.when.block, parts.applications.block);
   both.append(...parts.lists.map(function (list) { return list.block; }));
   byId("view-search").append(joined(row, [label, field, button]), hint, narrower,
-    parts.digest.block, both, parts.further.block);
+    parts.digest.block, both, parts.further);
 }
 
 /* When: everything, one day, or the stretch that the address named. What is chosen is searched at
@@ -548,7 +544,7 @@ function asks() {
   opened = null;
   unpictured();
   parts.lists.forEach(fresh);
-  empty(parts.further.block);
+  empty(parts.further);
   return question ? Promise.all(parts.lists.map(function (list) {
     return look(list, "newest");
   })) : null;
@@ -667,19 +663,20 @@ async function again(list) {
   const turn = list.turn;
   await measured(list, turn);
   if (turn === list.turn && !unread()) {
+    unpictured();
+    fresh(list);
     await look(list, "newest");
   }
 }
 
 /* Where a question was looked for in vain, the line under the lists leads on: to the agent that has
-   the job, or else to what was done on a day. The server is asked for the agent only then, and once
-   for each question. */
+   the job, or else to what was done on a day. The server is asked for the agent only then, and
+   again when the view comes back, because one can have come or gone meanwhile. */
 async function leads() {
-  const line = parts.further;
-  if (line.of === question || !isQuestion() || !inVain() || unread()) {
+  if (!isQuestion() || !inVain() || unread()) {
     return;
   }
-  const mine = line.of = question;
+  const mine = question;
   let hindered = {};
   if (page.changes()) {
     try {
@@ -689,7 +686,7 @@ async function leads() {
     }
   }
   if (mine === question) {
-    line.block.replaceChildren(...(hindered ? toTheDay(hindered) : toTheAgent()));
+    parts.further.replaceChildren(...(hindered ? toTheDay(hindered) : toTheAgent()));
   }
 }
 
