@@ -14,7 +14,7 @@
 import { byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence,
          sure, troubled, typedIn, worded } from "./common.js";
 import { dayOf, nearDay, whose } from "./clock.js";
-import { BESIDE, refusing, said, turnOf } from "./turns.js";
+import { BESIDE, chatOf, refusing, said, turnOf } from "./turns.js";
 
 /* The lists of the view in their order, each by the word that the server has for it, with what
    stands there while it is empty. One without such words is not there then. */
@@ -308,7 +308,8 @@ function lineOf(one) {
                                           { quoted: line(one.agent_says) }, "\""])] : []));
 }
 
-/* An open workstream: what it is called and what it covers, with the way to its newest tasks. */
+/* An open workstream: what it is called and what it covers, with the way to its newest tasks and
+   to its chat. */
 function streamOf(one) {
   const tasks = make("p", "hint");
   one.tasks.forEach(function (number, index) {
@@ -318,7 +319,7 @@ function streamOf(one) {
   const head = make("h3");
   head.append(quoted("", line(one.title)));
   return [head].concat(one.covers ? [quoted("gist", line(one.covers))] : [],
-    one.tasks.length ? [tasks] : []);
+    one.tasks.length ? [tasks] : [], chatOf(one.chat));
 }
 
 /* What gives a task its place, as far as no control says it. */

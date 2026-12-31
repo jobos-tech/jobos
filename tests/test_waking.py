@@ -37,6 +37,23 @@ class Working(WakingCase):
         [row] = self.ended(turn)
         self.assertEqual((row["state"], row["how"], self.state(task)), ("over", "done", "closed"))
 
+    def test_no_word_of_a_workstream_stands_in_the_command_line(self):
+        """Every account of a computer can read there what a program was given."""
+        self.store.workstreams.serve(self.autopilot)
+        task = self.task()
+        self.store.workstreams.move("acme", task, "Office move", "page", new=True)
+        self.does({"waits": True, "says": "Done."})
+        turn = self.autopilot.hand_over("acme", task, None, "page")
+        self.waking.look()
+        self.waits(0)
+        [call] = self.calls()
+        self.assertIn("JobOS acme, workstream 1, 2026-12-24 13:46:45", call["words"])
+        self.assertNotIn("move", " ".join(call["words"]))
+        self.assertIn("Office move", call["said"])
+        self.stores(turn)
+        self.go()
+        self.ended(turn)
+
     def test_a_chat_has_a_name_by_which_the_person_knows_it(self):
         task, turn = self.at_work()
         [(session, chat)] = self.chats().items()

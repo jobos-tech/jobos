@@ -69,6 +69,8 @@ def _list(args: argparse.Namespace) -> int:
             _say(f"      {_line(one['covers'])}")
         _say(f"      Its last task was on {_when(one['last'], by)}. {_tasks(one['tasks'])}"
              if one["tasks"] else "      It has no task.")
+        if one["called"]:
+            _say(f"      Its chat in Hermes: {_line(one['called'])}")
     _say()
     first = next((one["id"] for one in found if one["state"] == "open"), found[0]["id"])
     _say(f"`jobos server autopilot {args.job} move TASK {first}` puts a task into one of them. In "

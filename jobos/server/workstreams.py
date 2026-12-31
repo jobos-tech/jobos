@@ -33,8 +33,8 @@ task is in there. The agent has it in the chat already or can look the task up, 
 given it can do that task along with its own.
 
 Titles, sentences and reasons are an agent's words, made of what others wrote. So they stand in a
-text as a quotation, no line of the log and no record of a change has one of them, and they go with
-the words of the tasks from which they were made (`Workstreams.forget`).
+text as a quotation, no line of the log, no record of a change and no name of a chat has one of
+them, and they go with the words of the tasks from which they were made (`Workstreams.forget`).
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS workstreams (
     title       TEXT NOT NULL,                          -- empty once its words went
     covers      TEXT NOT NULL,                          -- one sentence, or empty
     chat        INTEGER REFERENCES autopilot_chats(id), -- NULL before its first turn
-    chats       TEXT NOT NULL DEFAULT '[]',             -- every one that it had, named by its title
+    chats       TEXT NOT NULL DEFAULT '[]',             -- every one that it had
     opened_by   TEXT NOT NULL,                          -- you or agent
     opened_at   REAL NOT NULL,
     open_since  REAL NOT NULL,                          -- when it was opened the last time
@@ -378,7 +378,7 @@ class Workstreams:
                              however_many=True)
         if stream["chat"] is not None and _goes_on(pilot, db, job, stream["chat"], now):
             return pilot.chat(db, stream["chat"])
-        chat = pilot.new_chat(db, job, stream["title"])
+        chat = pilot.new_chat(db, job, f"workstream {stream['id']}")
         db.execute("UPDATE workstreams SET chat = ?, chats = ? WHERE id = ?",
                    (chat["id"], json.dumps([*json.loads(stream["chats"]), chat["id"]]),
                     stream["id"]))
@@ -561,14 +561,15 @@ class Workstreams:
         """The workstreams of a job, the one that was opened first at the beginning. Each has its
         number `id`, its `title`, what it `covers`, its `state`, `open` or `finished`, who has
         `opened_by` it and when, when it was `finished`, when its `last` task came or was closed,
-        its `chat` with the `session` by which Hermes keeps it, and its `tasks`, the newest
-        first."""
+        its `chat` with the `session` by which Hermes keeps it and how it is `called` there, and its
+        `tasks`, the newest first."""
         tasks: dict[int, list[int]] = {}
         for row in self.store._all("SELECT m.workstream, m.task FROM workstream_moves m "
                                    f"WHERE m.job = ? AND {_NEWEST} ORDER BY m.task DESC", (job,)):
             tasks.setdefault(row["workstream"], []).append(row["task"])
         return [{**{key: one[key] for key in ("id", "title", "covers", "state", "opened_by",
-                                              "opened_at", "finished", "last", "chat", "session")},
+                                              "opened_at", "finished", "last", "chat", "session",
+                                              "called")},
                  "tasks": tasks.get(one["id"], [])} for one in self._listed(job)]
 
     # How words go
@@ -577,7 +578,7 @@ class Workstreams:
         """Take out what was said of where a task belongs, and what is part of it, with the words of
         the task. The title of a workstream and its sentence go with the last task that was ever put
         there, because nothing says from which of them they were made. It is finished then, and
-        nothing belongs to it any more. The names that its chats have in the records go as well."""
+        nothing belongs to it any more."""
         db.execute("UPDATE workstream_moves SET reason = '', gone_at = ?2 WHERE gone_at IS NULL "
                    f"AND task IN {autopilot.ITS}", (task, at))
         for stream in db.execute(
@@ -587,9 +588,6 @@ class Workstreams:
                 (task,)).fetchall():
             db.execute("UPDATE workstreams SET title = '', covers = '', "
                        "finished_at = COALESCE(finished_at, ?) WHERE id = ?", (at, stream["id"]))
-            for chat in json.loads(stream["chats"]):
-                db.execute("UPDATE autopilot_chats SET title = ? WHERE id = ?",
-                           (f"JobOS {stream['job']}, workstream {stream['id']}", chat))
 
     # The rows
 
@@ -617,10 +615,11 @@ class Workstreams:
     def _listed(self, job: str) -> list[dict]:
         """The rows of the workstreams of a job, each with its `state`, with when it was `finished`,
         by the person or because nothing came any more, with the moment of its `last` task, and with
-        the `session` of its chat."""
+        the `session` of its chat and how that is `called`."""
         now, found = self.store.clock(), []
         for row in self.store._all(
-                "SELECT w.*, COALESCE(c.session, '') AS session, MAX(w.open_since, "
+                "SELECT w.*, COALESCE(c.session, '') AS session, "
+                "COALESCE(c.title, '') AS called, MAX(w.open_since, "
                 "COALESCE(MAX(m.at), 0), COALESCE(MAX(t.closed_at), 0)) AS last, "
                 "COALESCE(SUM(t.state NOT IN ('aside', 'closed')), 0) AS busy FROM workstreams w "
                 f"LEFT JOIN workstream_moves m ON m.workstream = w.id AND {_NEWEST} "

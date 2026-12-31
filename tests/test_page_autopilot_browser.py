@@ -782,8 +782,9 @@ class OfAServerWithMore(Overseen):
             if cls.store.autopilot._turn("acme", turn)["state"] == "waits" else [])
         cls.store.workstreams = types.SimpleNamespace(told=lambda job: [
             {"title": "The <b>returns</b>", "covers": "Sheets of the north.", "state": "open",
-             "tasks": [9, 8, 7, 5, 4, 2]}, {"title": "The move", "covers": "", "state": "finished",
-                                            "tasks": [3]}])
+             "tasks": [9, 8, 7, 5, 4, 2],
+             "called": "JobOS acme, workstream 1, 2026-03-14 10:30:00"},
+            {"title": "The move", "covers": "", "state": "finished", "tasks": [3], "called": ""}])
         for name in ("later", "workstreams"):
             cls.addClassCleanup(delattr, cls.store, name)
 
@@ -811,7 +812,8 @@ class OfAServerWithMore(Overseen):
     def test_an_open_workstream_leads_to_its_newest_tasks(self):
         self.assertEqual(self.seen["streams"], [[
             "The <b>returns</b>", ["Sheets of the north."],
-            ["Task 9, Task 8, Task 7, Task 5, Task 4 and 1 more"], 0,
+            ["Task 9, Task 8, Task 7, Task 5, Task 4 and 1 more",
+             "Its chat in Hermes: JobOS acme, workstream 1, 2026-03-14 10:30:00"], 0,
             [f"#job=acme&view=tasks&task={task}" for task in (9, 8, 7, 5, 4)]]])
 
     def test_nothing_is_wider_than_the_window(self):

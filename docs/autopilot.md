@@ -45,11 +45,13 @@ One go of the agent at a task is a **turn**, and your answer to a question begin
 chat has one turn at a time. Three turns run at once at the most, for all jobs of the server
 together, and the others wait ([The order](#the-order)).
 
-The chat is an ordinary one of your agent. Its name in Hermes is `JobOS acme, `, then the title of
-the workstream, or `task 12` where the task has a chat of its own, and the time at which it began.
-You can open it there, read what the agent did, go on with it by yourself and delete it. Hermes lets
-one program at a time into a chat: while a turn runs you cannot open its chat, and while you have it
-open a turn waits.
+The chat is an ordinary one of your agent. Its name in Hermes is `JobOS acme, workstream 3`, or
+`JobOS acme, task 12` where the task has a chat of its own, with the time at which it began. The
+page and `jobos server autopilot acme workstreams` say it beside the title of the workstream, which
+is not in the name: while a turn runs, other accounts of the computer can read the name in the list
+of its programs. You can open the chat in Hermes, read what the agent did, go on with it by yourself
+and delete it. Hermes lets one program at a time into a chat: while a turn runs you cannot open its
+chat, and while you have it open a turn waits.
 
 ## What your agent can reach
 

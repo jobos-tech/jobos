@@ -26,14 +26,18 @@ export function said(says, moment) {
     .split("{at}").join(day + minute(moment));
 }
 
+/* The name by which the person finds a chat in Hermes, where there is one. */
+export function chatOf(name) {
+  return name ? [worded("p", "hint", ["Its chat in Hermes: ", { quoted: name }])] : [];
+}
+
 /* A turn of the agent: how it stands, each thing that was said in it under what it is about, and
-   the name by which the person finds the chat in Hermes. */
+   its chat. */
 export function turnOf(turn) {
   const parts = [make("p", "", said(turn.says, turn.at))];
   turn.details.forEach(function (detail) {
     parts.push(make("p", "label", detail.about + ":"));
     detail.words.forEach(function (words) { parts.push(passage("words", words)); });
   });
-  return parts.concat(turn.title
-    ? [worded("p", "hint", ["Its chat in Hermes: ", { quoted: turn.title }])] : []);
+  return parts.concat(chatOf(turn.title));
 }

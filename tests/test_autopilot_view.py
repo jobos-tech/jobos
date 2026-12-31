@@ -219,10 +219,11 @@ class ForALaterTime(ViewCase):
 
     STREAMS = [
         {"id": 1, "title": "The returns", "covers": "Sheets of the north.", "state": "open",
-         "tasks": [9, 8, 7, 5, 4, 2]},
-        {"id": 2, "title": "The move", "covers": "", "state": "finished", "tasks": [3]},
-        {"id": 3, "title": "", "covers": "", "state": "open", "tasks": [1]},
-        {"id": 4, "title": "The labels", "covers": "", "state": "open", "tasks": []}]
+         "tasks": [9, 8, 7, 5, 4, 2], "called": "JobOS acme, workstream 1, 2026-03-14 10:30:00"},
+        {"id": 2, "title": "The move", "covers": "", "state": "finished", "tasks": [3],
+         "called": "JobOS acme, workstream 2, 2026-03-13 10:30:00"},
+        {"id": 3, "title": "", "covers": "", "state": "open", "tasks": [1], "called": ""},
+        {"id": 4, "title": "The labels", "covers": "", "state": "open", "tasks": [], "called": ""}]
 
     def test_the_records_give_a_task_its_time_and_its_workstream(self):
         self.assertEqual((self.seen()["later"], self.seen()["workstreams"]), ([], []))
@@ -232,7 +233,7 @@ class ForALaterTime(ViewCase):
         self.assertEqual(self.of("later", "task", "says", "can"), [
             (task, f"It begins Monday 2026-12-28 09:00 UTC, {told['far']}.", ["keep"])])
         self.assertEqual(self.seen()["workstreams"], [
-            {"title": "The returns", "covers": "", "tasks": [task], "more": 0}])
+            {"title": "The returns", "covers": "", "tasks": [task], "more": 0, "chat": ""}])
         self.assertEqual(self.of("waits", "task"), [])
 
     def test_what_is_for_a_later_time_stands_under_a_heading_of_its_own(self):
@@ -258,7 +259,8 @@ class ForALaterTime(ViewCase):
         self.addCleanup(delattr, self.store, "workstreams")
         self.assertEqual(self.seen()["workstreams"], [
             {"title": "The returns", "covers": "Sheets of the north.", "tasks": [9, 8, 7, 5, 4],
-             "more": 1}, {"title": "The labels", "covers": "", "tasks": [], "more": 0}])
+             "more": 1, "chat": self.STREAMS[0]["called"]},
+            {"title": "The labels", "covers": "", "tasks": [], "more": 0, "chat": ""}])
 
 
 class Today(ViewCase):

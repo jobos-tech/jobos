@@ -1373,8 +1373,10 @@ class Autopilot:
 
     def new_chat(self, db, job: str, about: str = "a chat") -> sqlite3.Row:
         """A new chat of a job, in the folder that the job has now. Hermes begins it with the first
-        turn, under a name that says what it is `about`. The time in the name keeps it apart from
-        every other one, because Hermes goes on in a chat that has the name already."""
+        turn, under a name that says what it is `about`. That is a number, and no word of a task:
+        the name stands in the command line of Hermes while the turn runs, where other accounts of
+        the computer can read it. The time in the name keeps it apart from every other one, because
+        Hermes goes on in a chat that has the name already."""
         now = self.store.clock()
         at = clock.of(self.store, job).written(now, ", %Y-%m-%d %H:%M:%S")
         title = f"JobOS {job}, {_one_line(about)}"[:TITLE - len(at)].rstrip() + at

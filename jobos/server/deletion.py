@@ -183,7 +183,7 @@ KEPT = {
     "reader_since": "as `readers`",
     "looks": "when an agent looked at a chat and what came of it, in numbers and times",
     "autopilot_chats": "in which folder an agent works its tasks, and by which name Hermes keeps "
-                       "the chat; the title of a workstream goes out of that name with its words",
+                       "the chat, which has the number of a task or of a workstream and no word",
     "autopilot_log": "when a task was given to an agent and why, in words of JobOS alone",
     "autopilot_times": "at which later time a task is given to an agent, and by whose clock",
     "autopilot_adds": "to which task the message of another one was added",

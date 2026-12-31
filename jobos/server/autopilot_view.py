@@ -83,7 +83,7 @@ def seen(store, job: str) -> dict:
     `waits`     what waits for it, as `Taking.told` has it, in the order in which it begins
     `later`     what waits for a later time, in the same form
     `workstreams`   those that are open: the `title`, what each `covers`, the numbers of its newest
-                `tasks`, and how many `more` it has
+                `tasks`, how many `more` it has, and how its `chat` is called in Hermes
     `today`     what came of the turns that are over since midnight, the newest first
     `log`       the newest `LINES` lines, as `Autopilot.log` has them
 
@@ -115,7 +115,7 @@ def seen(store, job: str) -> dict:
                    "at": None, "can": ["keep"]} for turn, time in times.items()],
         "workstreams": [{"title": one["title"], "covers": one["covers"],
                          "tasks": one["tasks"][:TASKS],
-                         "more": max(0, len(one["tasks"]) - TASKS)}
+                         "more": max(0, len(one["tasks"]) - TASKS), "chat": one["called"]}
                         for one in store.workstreams.told(job)
                         if one["state"] == "open" and one["title"]]}
     here = {turn["turn"] for turn in replies}

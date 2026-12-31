@@ -42,7 +42,7 @@ to a matter that will bring more of them.
 
     def test_it_lists_the_open_ones_with_their_tasks_and_then_the_finished_ones(self):
         first, second, third = self.two()
-        now = self.written(self.clock.now)
+        now, called = self.written(self.clock.now), self.streams()[2]["called"]
         self.clock.now += 3600
         self.workstreams.finish("acme", 1, "page")
         self.assertEqual(self.says("acme", "workstreams"), f"""\
@@ -51,6 +51,7 @@ Workstreams of acme:
    2  Office move
       What has to be done before the move in May.
       Its last task was on {now}. Task: {third}.
+      Its chat in Hermes: {called}
    1  Monthly report, finished on {self.written(self.clock.now)}
 
 `jobos server autopilot acme move TASK 2` puts a task into one of them. In the place of the \
@@ -59,6 +60,9 @@ Times are acme's clock, UTC.
 """)
         self.workstreams.reopen("acme", 1, "page")
         self.assertIn(f"Tasks: {second}, {first}.\n", self.says("acme", "workstreams"))
+        self.workstreams.move("acme", self.task(), "Stock take", "page", new=True)
+        self.assertEqual(self.says("acme", "workstreams").count("Its chat in Hermes: "), 2,
+                         "the third has none before its first turn")
 
     def test_the_newest_ten_of_many_tasks_are_named(self):
         tasks = [self.task(f"Number {number}?") for number in range(12)]

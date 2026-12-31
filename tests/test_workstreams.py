@@ -162,12 +162,14 @@ class OneChat(WorkstreamsCase):
                          (second, begun[0].chat, self.agent.sessions[begun[0].chat]))
         self.assertNotEqual(self.chat(third), one.chat)
 
-    def test_a_chat_is_named_by_its_workstream_or_by_its_task(self):
-        """The person finds it in Hermes by that name."""
+    def test_a_chat_is_named_by_the_number_of_its_workstream_or_of_its_task(self):
+        """The person finds it in Hermes by that name. It stands in the command line of Hermes,
+        which other accounts of a computer can read, so no word of the matter is in it."""
         self.given(REPORT)
         small, _ = self.given(ALONE)
         one, other = self.agent.begin()
-        self.assertTrue(one.title.startswith(f"JobOS acme, {REPORT.title}, 2"), one.title)
+        self.assertTrue(one.title.startswith("JobOS acme, workstream 1, 2"), one.title)
+        self.assertEqual(self.streams()[1]["called"], one.title)
         self.assertTrue(other.title.startswith(f"JobOS acme, task {small}, 2"), other.title)
         self.agent.end(one)
         self.workstreams.move("acme", one.task, None, "page")
@@ -948,7 +950,8 @@ class OpenAndFinished(WorkstreamsCase):
         self.assertEqual(self.workstreams.told("acme"), [{
             "id": 1, "title": REPORT.title, "covers": REPORT.covers, "state": "open",
             "opened_by": "agent", "opened_at": self.clock.now, "finished": None,
-            "last": self.clock.now, "chat": 1, "session": "local-0001", "tasks": [second, first]}])
+            "last": self.clock.now, "chat": 1, "session": "local-0001",
+            "called": self.autopilot.told("acme")["came"][0]["title"], "tasks": [second, first]}])
         place = self.workstreams.place("acme", first)
         self.assertEqual({key: place[key] for key in ("task", "workstream", "title", "who", "at",
                                                       "reason")},
@@ -976,8 +979,8 @@ class Forgotten(WorkstreamsCase):
         self.assertEqual(self.words(), ([("", "")], ["", "", ""]),
                          "it was made of a task that is elsewhere by now")
 
-    def test_the_names_of_its_chats_go_with_them(self):
-        """Also that of a chat which another one replaced."""
+    def test_the_names_of_its_chats_have_none_of_them_and_stay(self):
+        """Also that of a chat which another one replaced. The person finds each by it in Hermes."""
         task, _ = self.given(REPORT)
         [one] = self.agent.begin()
         self.autopilot.restart()
@@ -988,12 +991,13 @@ class Forgotten(WorkstreamsCase):
         self.agent.work()
 
         def names():
-            return [row["title"].partition(", 2")[0]
+            return [row["title"]
                     for row in self.store._all("SELECT title FROM autopilot_chats ORDER BY id")]
-        kept = f"JobOS acme, {MOVE.title}"
-        self.assertEqual(names(), [f"JobOS acme, {REPORT.title}"] * 2 + [kept])
+        before = names()
+        self.assertEqual([name.partition(", 2")[0] for name in before],
+                         ["JobOS acme, workstream 1"] * 2 + ["JobOS acme, workstream 2"])
         forgetting.forget_words(self.store, "acme", task, self.clock.now, "page")
-        self.assertEqual(names(), ["JobOS acme, workstream 1"] * 2 + [kept])
+        self.assertEqual(names(), before)
 
     def test_one_without_its_words_gets_nothing_more(self):
         task, first = self.given(REPORT)
