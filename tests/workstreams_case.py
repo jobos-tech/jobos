@@ -16,7 +16,8 @@ ALONE = Choice("alone", reason="It belongs to nothing else.")
 
 class WorkstreamsCase(AutopilotCase):
     """The server of `acme` gives each turn the chat of its workstream. Where a task belongs is said
-    by a stand-in for the agent (`says`), which is asked only where the test asks it (`ask`)."""
+    by a stand-in for the agent (`agent_says`), which is asked only where the test asks it
+    (`ask`)."""
 
     def setUp(self):
         super().setUp()
@@ -24,7 +25,7 @@ class WorkstreamsCase(AutopilotCase):
         self.workstreams.serve(self.autopilot)
         self.choices, self.asked = {}, []
 
-    def says(self, task, choice):
+    def agent_says(self, task, choice):
         """What the agent answers when it is asked where this task belongs."""
         self.choices[task] = choice
 
@@ -41,7 +42,7 @@ class WorkstreamsCase(AutopilotCase):
         """Hand over the task of a message that somebody just wrote, of which the agent says that it
         belongs there. -> its number and that of the turn."""
         task, turn = self.hand(text, chat=chat, **more)
-        self.says(task, choice)
+        self.agent_says(task, choice)
         self.ask()
         return task, turn
 

@@ -23,7 +23,7 @@ STEP = {"outcome": "needs", "question": "May I invite Ben Sample?", "step": "Inv
 class WhoDecides(WorkstreamsCase):
     def test_a_task_waits_until_somebody_has_said_where_it_belongs(self):
         task, turn = self.hand()
-        self.says(task, REPORT)
+        self.agent_says(task, REPORT)
         self.assertEqual(self.agent.begin(), [])
         [waits] = self.autopilot.told("acme")["working"]
         self.assertEqual((waits["held"], waits["until"]), (workstreams.ASKED, None))
@@ -57,7 +57,7 @@ class WhoDecides(WorkstreamsCase):
 
     def test_the_word_of_the_person_goes_before_that_of_the_agent(self):
         task, _ = self.hand()
-        self.says(task, REPORT)
+        self.agent_says(task, REPORT)
         self.workstreams.move("acme", task, "Office move", "page", new=True)
         self.assertEqual(self.ask(), [], "it was asked although the person had said it")
         self.assertFalse(self.workstreams.placed("acme", task, REPORT),
@@ -107,7 +107,7 @@ class WhoDecides(WorkstreamsCase):
         self.agent.work()
         second, _ = self.hand("Can you order ten more boxes for the move?")
         self.assertEqual(self.agent.begin(), [], "the same people asked, so it was put there")
-        self.says(second, MOVE)
+        self.agent_says(second, MOVE)
         self.assertEqual(self.ask(), [second])
         third, _ = self.given(self.there(1), chat=OTHER)
         self.assertEqual([self.place(task)[0] for task in (report, second, third)], [1, 2, 1])
@@ -207,7 +207,7 @@ class OneChat(WorkstreamsCase):
         self.agent.work()
         self.workstreams.serve(self.autopilot)
         self.tasks.mine("acme", task, "page")
-        self.says(task, ALONE)
+        self.agent_says(task, ALONE)
         again = self.autopilot.hand_over("acme", task, None, "page")
         self.assertEqual(self.ask(), [task])
         self.agent.work()
@@ -715,7 +715,7 @@ class Forgotten(WorkstreamsCase):
         self.refuses(404, "no_workstream", self.workstreams.move, "acme", self.task(), "", "page")
         self.refuses(404, "no_workstream", self.workstreams.move, "acme", self.task(), 1, "page")
         self.refuses(404, "no_workstream", self.workstreams.reopen, "acme", 1, "page")
-        self.says(task, REPORT)
+        self.agent_says(task, REPORT)
         self.tasks.mine("acme", task, "page")
         turn = self.autopilot.hand_over("acme", task, None, "page")
         self.assertEqual(self.ask(), [task])

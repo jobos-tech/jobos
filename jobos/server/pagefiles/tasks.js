@@ -96,6 +96,17 @@ const WAITS = "The task is yours again when they write, in any chat that JobOS r
 /* What stands in the place of the words of a message that its author has deleted. */
 const DELETED = "deleted by its author";
 
+/* Who has given a task its workstream, by the word that the server has for them, and the same where
+   the task has a chat of its own. Behind the words of an agent stands its reason. */
+const PLACED = { you: "You put it there.", past: "It stays where the message was before.",
+                 agent: "Your agent put it there", nobody: "" };
+const ALONE = { you: "You gave it a chat of its own.",
+                past: "It has a chat of its own, as the message had before.",
+                agent: "Your agent gave it a chat of its own",
+                nobody: "It has a chat of its own. Your agent was asked twice where it belongs, " +
+                  "and did not say." };
+const NOWHERE = "It is in none yet. Your agent is asked once you hand the task to it.";
+
 /* Who said something in a meeting, by the word that the server has for the side. */
 const SIDES = { me: "you", them: "the others" };
 
@@ -773,7 +784,7 @@ function viewOf(number) {
                  drafts: make("div", "drafts"), asks: null, word: wordOf(number),
                  dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
                  open: null, none: null, done: null, own: null, other: null, same: null,
-                 again: null };
+                 again: null, stream: null };
   view.link.target = "_blank";
   view.link.rel = "noopener noreferrer";
   view.block.append(view.beside, view.said, view.parts, view.reply.block, view.chats,
@@ -1369,6 +1380,176 @@ function sameOf(view, number) {
   return { button: button, form: form };
 }
 
+/* In which workstream the task is worked, who said so and why, with a form to put it into another
+   one, and one for another title. Which ones there are is asked for when the form opens. */
+function streamOf(number) {
+  const part = { block: make("div", "stream"), says: make("div"), controls: null, title: null,
+                 denied: troubled(), sent: null };
+  part.block.append(make("h3", "", "Workstream"), part.says);
+  if (page.changes()) {
+    const moves = movesOf(part, number);
+    const calls = callsOf(part, number);
+    part.title = calls.button;
+    part.controls = joined(make("div"), [joined(make("p", "controls"), [moves.button,
+      calls.button]), moves.form, calls.form]);
+    part.block.append(part.controls, part.denied);
+  }
+  return part;
+}
+
+/* A button that opens a form under it. `opened` fills the form in and gives the field that gets the
+   keyboard's place, or null where it cannot be opened. `sends` takes what is in it to the server,
+   and says whether that was done. */
+function formOf(part, says, does, kind, fields, opened, sends) {
+  const form = make("form", kind);
+  const button = pressed(says, function () { shows(form.hidden); });
+
+  async function shows(whether) {
+    part.denied.textContent = "";
+    const first = whether ? await opened() : null;
+    if (!whether || first) {
+      form.hidden = !whether;
+      button.setAttribute("aria-expanded", String(whether));
+      page.focus(first || button);
+    }
+  }
+
+  form.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+  form.append(...fields, joined(make("p", "controls"), [make("button", "quiet", does),
+    pressed("Cancel", function () { shows(false); })]));
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (part.sent !== left && await sends()) {
+      shows(false);
+    }
+  });
+  return { button: button, form: form };
+}
+
+/* The form in which the person says where the task belongs: one of the workstreams that are there,
+   a new one, for whose title there is a field then, or a chat of its own. */
+function movesOf(part, number) {
+  const label = make("label", "", "Where does it belong?");
+  const which = make("select");
+  const [named, title] = typedIn("stream-title-" + number, "What is the new one called?", 60);
+
+  function option(value, says) {
+    const one = make("option", "", says);
+    one.value = value;
+    return one;
+  }
+
+  function chosen() {
+    named.hidden = title.hidden = which.value !== "new";
+  }
+
+  async function opened() {
+    let found;
+    try {
+      found = await (await page.ask("workstreams", { job: page.job().slug })).json();
+    } catch (trouble) {
+      part.denied.textContent = sentence(trouble);
+      return null;
+    }
+    const now = whole && whole.workstream;
+    const all = found.workstreams.filter(function (one) {
+      return one.title && !(now && one.id === now.workstream);
+    });
+    function those(state, more) {
+      return all.filter(function (one) { return one.state === state; }).map(function (one) {
+        return option(String(one.id), one.id + " · " + line(one.title) + more);
+      });
+    }
+    which.replaceChildren(...those("open", ""), option("new", "A new workstream"),
+      ...(now && now.who && now.workstream === null ? [] : [option("alone", "A chat of its own")]),
+      ...those("finished", " (finished)"));
+    title.value = "";
+    chosen();
+    return which;
+  }
+
+  async function sends() {
+    const value = which.value;
+    const called = line(title.value);
+    if (value === "new" && !called) {
+      part.denied.textContent = "There is no title in the field.";
+      page.focus(title);
+      return false;
+    }
+    const found = await answered(part, page.change("move", { job: page.job().slug },
+      Object.assign({ task: Number(number) }, value === "new" ? { new: called }
+        : { to: value === "alone" ? null : Number(value) })));
+    if (found) {
+      page.aloud("Task " + number + (found.workstream.workstream === null
+        ? " has a chat of its own." : " is in workstream " + line(found.workstream.title) + "."));
+    }
+    return found !== null;
+  }
+
+  label.htmlFor = which.id = "stream-" + number;
+  which.addEventListener("change", chosen);
+  return formOf(part, "Move it ...", "Move it", "field same",
+    [label, joined(make("p", "choose"), [which]), named, title], opened, sends);
+}
+
+/* The form in which the person gives the workstream of the task another title. */
+function callsOf(part, number) {
+  const [label, title] = typedIn("stream-name-" + number, "What is this workstream called?", 60);
+
+  async function sends() {
+    const called = line(title.value);
+    if (!called) {
+      part.denied.textContent = "There is no title in the field.";
+      page.focus(title);
+      return false;
+    }
+    const found = await answered(part, page.change("title", { job: page.job().slug },
+      { workstream: whole.workstream.workstream, title: called }));
+    if (found) {
+      page.aloud("The workstream is called " + line(found.workstream.title) + ".");
+    }
+    return found !== null;
+  }
+
+  return formOf(part, "Another title ...", "Call it this", "field", [label, title], function () {
+    const place = whole.workstream;
+    if (!place || place.title === null) {
+      return null;
+    }
+    title.value = line(place.title);
+    title.select();
+    return title;
+  }, sends);
+}
+
+/* Write where the task is worked. The server says it only where the agent of the job works tasks,
+   and nobody else has this part in a task. One that is set aside or closed is not moved here. */
+function placed(row, task) {
+  const view = row.whole;
+  const place = task.workstream;
+  if (!place) {
+    offers(row, view.stream && view.stream.block, false);
+    return;
+  }
+  const part = view.stream = view.stream || streamOf(String(task.id));
+  const inOne = place.workstream !== null;
+  if (!part.block.parentNode) {
+    view.chat.block.before(part.block);
+  }
+  offers(row, part.block, true);
+  offers(row, part.controls, task.state !== "aside" && task.state !== "closed");
+  offers(row, part.title, inOne);
+  anew(row, part.says, place, function () {
+    const who = !place.who ? NOWHERE : (inOne ? PLACED : ALONE)[place.who];
+    const why = place.who !== "agent" ? [who]
+      : place.reason ? [who + ": ", { quoted: line(place.reason) }] : [who + "."];
+    return (inOne ? [worded("p", "", [{ quoted: line(place.title) }].concat(
+      place.covers ? [": ", { quoted: line(place.covers) }] : []))] : []).concat(
+      who ? [worded("p", "hint", why)] : []);
+  });
+}
+
 /* A field for one line with its label. What is typed there is neither kept nor checked by the
    browser, because some have that done elsewhere. */
 function typedIn(id, says, most) {
@@ -1611,6 +1792,7 @@ function told(row, task) {
   });
   replied(row, task);
   judged(row, task);
+  placed(row, task);
   view.block.classList.remove("news");
   /* Beside the button that copies, where there is one reply. */
   const place = view.reply.fields.length === 1 ? view.reply.fields[0].controls : view.chats;

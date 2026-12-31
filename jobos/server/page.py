@@ -135,6 +135,7 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/reads",
     r"/v1/owner/jobs/[^/]+/questions",
     r"/v1/owner/jobs/[^/]+/bot",
+    r"/v1/owner/jobs/[^/]+/autopilot/workstreams",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
@@ -143,8 +144,8 @@ job's screens, how far these are read, what was changed of a job, its settings, 
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
 when words were said in its meetings, what stood on its screens in a stretch of time, the
 statements of a job's memory, its downloads, what its days went to, what agents have read of it, the
-questions to its agent, and its bot in Telegram with the people on it. This is the whole list, and
-the one place where it is held."""
+questions to its agent, its workstreams, and its bot in Telegram with the people on it. This is the
+whole list, and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -199,6 +200,10 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/work"), ("task", "words")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/answer"), ("turn", "words")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/stop"), ("turn",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/workstreams/move"),
+           ("task", "to", "new")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/autopilot/workstreams/title"),
+           ("workstream", "title")),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed, is
 done, is made the person's own or waits for somebody, a reply to it is asked for or is called wrong,
@@ -207,15 +212,16 @@ settings of a job are set or cleared, a variable of a job is set or removed, sta
 memory are accepted, corrected, withdrawn and brought back, a download is asked for, canceled or
 deleted, and the list of what agents have read is cleared. No statement is added there and none
 removed. The pieces of work of a job are changed, joined and taken apart, and time is put into them
-and out of them. Who does so is the person: no body here may name a writer, and what an agent calls
-the time of a day is not taken from the page. The value of a variable and the pass for a file are
-asked for here too, although they change nothing: a key that only looks is given to a page which
-others see, and is given no value and no file. So is a question to the job's agent, which takes from
-the person's plan, and its end. A task is handed to that agent, what it asks is answered and its
-turn is stopped. It works with every tool that it has, so the records refuse the first two until the
-person has switched that on with a command (`jobos.server.autopilot`). A bot in Telegram is
-connected and taken away, and its people get their roles. No answer has its token. This is the whole
-list, and the one place where it is held. An address or a body that is not here is refused."""
+and out of them. A task is moved into another workstream, and a workstream gets another title. Who
+does so is the person: no body here may name a writer, and what an agent calls the time of a day is
+not taken from the page. The value of a variable and the pass for a file are asked for here too,
+although they change nothing: a key that only looks is given to a page which others see, and is
+given no value and no file. So is a question to the job's agent, which takes from the person's plan,
+and its end. A task is handed to that agent, what it asks is answered and its turn is stopped. It
+works with every tool that it has, so the records refuse the first two until the person has switched
+that on with a command (`jobos.server.autopilot`). A bot in Telegram is connected and taken away,
+and its people get their roles. No answer has its token. This is the whole list, and the one place
+where it is held. An address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

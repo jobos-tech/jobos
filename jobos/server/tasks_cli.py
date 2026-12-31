@@ -306,6 +306,8 @@ def _reasons_of(aside: dict[str, int]) -> str:
 
 
 def _task(args: argparse.Namespace) -> int:
+    from jobos.server import workstreams_cli      # which prints as this module does
+
     if (args.mine or args.chat or args.wait is not None or args.done or args.wrong or args.draft
             or args.back is not None or args.same is not None or args.not_same):
         return _change(args)
@@ -318,10 +320,13 @@ def _task(args: argparse.Namespace) -> int:
         pilot = store.autopilot.at(args.job, task)
         if pilot:
             task["autopilot"] = pilot
+        if place := store.workstreams.shown(args.job, task["id"]):
+            task["workstream"] = place
     if args.json:
         print(json.dumps(task, indent=2))
         return 0
     _say(_summary(task))
+    workstreams_cli.say_place(place)
     gone = {"aside": "set aside", "closed": "closed"}.get(task["state"])
     if gone:
         again = f" `jobos server task {args.job} {task['id']} --mine` opens it again."

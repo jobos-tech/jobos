@@ -178,8 +178,10 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
                 task = kept.task(job, match.group(2))
                 standing = store.looks.standing(job, task["id"], store.clock())
                 pilot = store.autopilot.at(job, task)
+                place = store.workstreams.shown(job, task["id"])
                 return 200, {"task": {**task, "standing": standing,
-                                      **({"autopilot": pilot} if pilot else {})}}
+                                      **({"autopilot": pilot} if pilot else {}),
+                                      **({"workstream": place} if place else {})}}
             return 200, drafts.for_chat(store, handler.service.archive.root, job, match.group(2),
                                         clock.of(store, job))
         match = _READER.fullmatch(path)

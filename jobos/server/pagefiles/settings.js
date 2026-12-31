@@ -54,6 +54,7 @@ const CHANGED = {
   workstream_opened: "opened workstream {}",
   workstream_finished: "finished workstream {}",
   workstream_reopened: "opened workstream {} again",
+  workstream_renamed: "gave workstream {} another title",
   drafts_forgotten: "forgot the words of {} replies",
   setting_set: "set {}",
   setting_cleared: "cleared {}",

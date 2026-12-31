@@ -155,10 +155,11 @@ class Workstreams:
     # What the person does
 
     def move(self, job: str, task: int | str, to: int | str | None, way: str,
-             new: bool = False) -> None:
+             new: bool = False) -> dict:
         """Put a task into the workstream `to`, a number or a title, or with None into a chat of its
         own. With `new`, `to` is the title of a new workstream. One that has the title already is
-        that one. `way` is the way by which that came, as the record of changes names it.
+        that one. `way` is the way by which that came, as the record of changes names it. -> where
+        the task is now, as `place` has it.
 
         A task that is part of another one is moved as that one. Where it is there already, nothing
         changes. Refused are 404 `no_task`; 404 `no_workstream`; 409 `at_work`, while a turn of the
@@ -182,7 +183,7 @@ class Workstreams:
             before = self._place(number)
             if before is not None and before["workstream"] == place \
                     and (stream is None or stream["state"] == "open"):
-                return
+                return self.place(job, number)
             if opened:
                 changes.made(db, now, way, "workstream_opened", job, str(place))
             elif stream is not None and stream["state"] != "open":
@@ -197,15 +198,30 @@ class Workstreams:
             # What waits as an answer has the chat that asked, and that is another one now.
             db.execute("UPDATE autopilot_turns SET chat = NULL WHERE task = ? AND state = 'waits'",
                        (number,))
+        return self.place(job, number)
 
-    def finish(self, job: str, which: int | str, way: str) -> None:
+    def rename(self, job: str, which: int | str, title: object, way: str) -> dict:
+        """Give a workstream another title. The chat that it has keeps its name in Hermes. -> the
+        workstream, as `told` has it. Refused are 404 `no_workstream`, 409 `taken` for the title of
+        another one, and 400 `bad_request` and 400 `too_long`, for what is no title."""
+        with self.store.transaction() as db:
+            now, stream, title = self.store.clock(), self._meant(job, which), _title(title)
+            for one in self._listed(job):
+                if one["id"] != stream["id"] and _same(one["title"], title):
+                    raise Refused(409, "taken", f"Workstream {one['id']} has that title.")
+            if title != stream["title"]:
+                changes.made(db, now, way, "workstream_renamed", job, str(stream["id"]))
+                db.execute("UPDATE workstreams SET title = ? WHERE id = ?", (title, stream["id"]))
+        return self.stream(job, stream["id"])
+
+    def finish(self, job: str, which: int | str, way: str) -> dict:
         """Finish a workstream, by its number or its title. One that the person has finished stays
-        as it is. Refused are 404 `no_workstream`, and 409 `at_work` while the agent has a task of
-        it."""
+        as it is. -> the workstream, as `told` has it. Refused are 404 `no_workstream`, and 409
+        `at_work` while the agent has a task of it."""
         with self.store.transaction() as db:
             now, stream = self.store.clock(), self._meant(job, which)
             if stream["finished_at"] is not None:
-                return
+                return self.stream(job, stream["id"])
             has = self.store._one("SELECT m.task FROM workstream_moves m JOIN autopilot_turns u "
                                   f"ON u.task = m.task WHERE m.workstream = ? AND {_NEWEST} "
                                   "AND u.state != 'over' AND u.lost_at IS NULL "
@@ -217,15 +233,17 @@ class Workstreams:
                                      f"you said so of number {stream['id']}", db=db)
             changes.made(db, now, way, "workstream_finished", job, str(stream["id"]))
             db.execute("UPDATE workstreams SET finished_at = ? WHERE id = ?", (now, stream["id"]))
+        return self.stream(job, stream["id"])
 
-    def reopen(self, job: str, which: int | str, way: str) -> None:
-        """Open a workstream again that is finished. One that is open stays as it is. Refused are
-        404 `no_workstream` and 409 `too_many`."""
+    def reopen(self, job: str, which: int | str, way: str) -> dict:
+        """Open a workstream again that is finished. One that is open stays as it is. -> the
+        workstream, as `told` has it. Refused are 404 `no_workstream` and 409 `too_many`."""
         with self.store.transaction() as db:
             now, stream = self.store.clock(), self._meant(job, which)
             if stream["state"] != "open":
                 self._open_again(db, job, stream, None, "you said so of number {}", now)
                 changes.made(db, now, way, "workstream_reopened", job, str(stream["id"]))
+        return self.stream(job, stream["id"])
 
     # What the agent says
 
@@ -412,12 +430,23 @@ class Workstreams:
 
     def place(self, job: str, task: int) -> dict | None:
         """Where a task of a job is, or None where nobody has said it: the number of the
-        `workstream`, or None for a chat of its own, its `title`, `who` has said so, `at` which
-        moment, and the `reason` in the words of the agent. `task` is the one of which it was
-        said."""
+        `workstream`, or None for a chat of its own, its `title` and what it `covers`, `who` has
+        said so, `at` which moment, and the `reason` in the words of the agent. `task` is the one of
+        which it was said."""
         place = self._place(task)
         return None if place is None or place["job"] != job else {
-            key: place[key] for key in ("task", "workstream", "title", "who", "at", "reason")}
+            key: place[key] for key in ("task", "workstream", "title", "covers", "who", "at",
+                                        "reason")}
+
+    def shown(self, job: str, task: int) -> dict | None:
+        """The same for whoever shows the task. Where nobody has said it, all of it is None in a job
+        whose agent works tasks, and any other job has nothing to show."""
+        nobody = dict.fromkeys(("task", "workstream", "title", "covers", "who", "at", "reason"))
+        return self.place(job, task) or (nobody if self.store.autopilot.is_on(job) else None)
+
+    def stream(self, job: str, number: int) -> dict:
+        """One workstream of a job, as `told` has it."""
+        return next(one for one in self.told(job) if one["id"] == number)
 
     def told(self, job: str) -> list[dict]:
         """The workstreams of a job, the one that was opened first at the beginning. Each has its
@@ -462,7 +491,7 @@ class Workstreams:
         word goes before every other one, that on the message before that on a part, and a newer one
         before an older one. A workstream whose words went is no place any more."""
         return self.store._one(
-            "SELECT m.*, w.title FROM workstream_moves m JOIN tasks t ON t.id = m.task "
+            "SELECT m.*, w.title, w.covers FROM workstream_moves m JOIN tasks t ON t.id = m.task "
             "JOIN tasks o ON o.id = ?1 LEFT JOIN workstreams w ON w.id = m.workstream "
             "WHERE (m.workstream IS NULL OR w.title != '') AND t.job = o.job AND (t.part_of = o.id "
             "OR t.source = o.source AND t.conversation = o.conversation AND t.message = o.message) "

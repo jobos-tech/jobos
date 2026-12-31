@@ -167,8 +167,10 @@ def _calendar(store, job: str, query: dict, body: dict) -> tuple | None:
 
 GIVES = {
     "activity": _activity,
-    # A reply to a conversation that went on is told what was written there, as by `tasks`.
-    "autopilot": _tasks,
+    # A reply to a conversation that went on is told what was written there, as by `tasks`, and the
+    # titles of the workstreams are made of that.
+    "autopilot": lambda store, job, query, body: ("tasks", None, None, None)
+    if body.get("workstreams", True) else None,
     "calendar": _calendar,
     "frame": _frame,
     "looks": _tasks,

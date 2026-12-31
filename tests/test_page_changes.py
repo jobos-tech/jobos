@@ -552,7 +552,7 @@ class EveryAddress(PageCase):
         "variables", "usage", "front",
         "pieces", "said",
         "activity", "statements", "statements/1", "statements/1/source", "downloads",
-        "work", "work/hours", "work/piece", "reads", "questions", "bot",
+        "work", "work/hours", "work/piece", "reads", "questions", "bot", "autopilot/workstreams",
     ))}
     CHANGES = {
         *(f"{TASKS}/1/{what}" for what in ("close", "mine", "wait", "same", "ask", "wrong",
@@ -569,6 +569,7 @@ class EveryAddress(PageCase):
         *(f"/v1/owner/jobs/acme/bot/{what}" for what in ("connect", "wrote", "owner", "cancel",
                                                          "role", "disconnect")),
         *(f"/v1/owner/jobs/acme/autopilot/{what}" for what in ("work", "answer", "stop")),
+        *(f"/v1/owner/jobs/acme/autopilot/workstreams/{what}" for what in ("move", "title")),
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""

@@ -18,7 +18,7 @@ import json
 import os
 
 from jobos import paths
-from jobos.server import clock, notes_cli, run
+from jobos.server import clock, notes_cli, run, workstreams_cli
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
@@ -60,6 +60,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
             act.add_argument("words", metavar="WORDS", help=says,
                              nargs="*" if does is _work else "+")
         act.set_defaults(run=guarded(_refused(does)))
+    workstreams_cli.add_words(words, guarded, _pilot)
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:
