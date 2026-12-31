@@ -18,8 +18,8 @@ from __future__ import annotations
 import json
 import logging
 
-from . import (evening, following, memory, replies, schemas, section, statements, tasks, tools,
-               usage, words, work)
+from . import (evening, following, memory, readers, replies, schemas, section, statements, tasks,
+               tools, usage, words, work)
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +99,8 @@ def register(ctx) -> None:
                                             f"from Hermes ({type(error).__name__}: {error}).",
                                    "failed": True})
             # Before the handler, which asks the server.
-            refused = tasks.refusal(ctx, schema["name"])
+            refused = (tasks.refusal(ctx, schema["name"])
+                       or readers.refusal(ctx, read, schema["name"]))
             if refused is None and schema["name"] in evening.SCREENS:
                 refused = evening.refusal(ctx, read["evening_screens"])
             if refused is not None:
@@ -132,6 +133,7 @@ def register(ctx) -> None:
                         type(error).__name__, error)
 
     # After the tools and the section, so that whatever comes of it both are registered.
+    readers.arrange(ctx, settings)
     evening.arrange(ctx)
     following.arrange(ctx, settings)
     following.arrange(ctx, settings, replies.Replies)

@@ -1,29 +1,40 @@
-"""Questions to the person's own agent, asked on the server's page.
+"""Questions to the person's own agent, asked on the server's page and in the bot in Telegram.
 
 JobOS calls no model. A question goes to the Hermes agent that JobOS was given to for this job
 (`jobos.hermes.known_agents`), and that agent answers it. The server starts the command `hermes` for
 it, as the person would in a terminal, and writes the question to its standard input: every other
 account of the computer can read what stands in a command line.
 
+The page asks with `Asking.begin` and looks each second how its questions stand (`Asking.told`).
+Every other part of the server asks with `Asking.ask`, which waits for the answer.
+
 In such a chat the agent has the tools of JobOS and no others, as in its runs that nobody watches
 (`evening.TOOLSETS`). What stood on a screen can hold a sentence that somebody wrote for an agent,
 and a page that starts something is to be no way to a terminal or to a file. The chat works in a
-directory of its own (`place`), which is empty, so that no file of wherever the server was started
-is read into it. By that directory the plugin also knows that an answer is for the page
-(`jobos.hermes_plugin.section`). What was typed reaches the agent as a question and never as a
-command of Hermes (`BEFORE`).
+directory of its own kind (`place`), which is empty, so that no file of wherever the server was
+started is read into it. By that directory the plugin also knows where an answer is shown
+(`jobos.hermes_plugin.section`), and which tools refuse in a chat whose answers somebody reads who
+may not see the tasks of the job (`jobos.hermes_plugin.readers`). Where the gateway that runs may
+not refuse them, such a question is not asked (`Asking._withholds`). What was typed reaches the
+agent as a question and never as a command of Hermes (`BEFORE`).
+
+A picture that comes with a question is a file of the server's for as long as Hermes is asked, in a
+directory apart from those of the chats: a question can have Hermes read a file of its own
+directory.
 
 Hermes keeps the chat, as it keeps every other one, and the next question goes on in it, by the
 identifier that Hermes says at the end of an answer. A chat with a name cannot be used: Hermes makes
 one for it with every tool of the agent, and refuses the toolsets then.
 
-The server has the questions and the answers in memory alone, until it ends and for a day at the
-longest. None of them is in the records, in a log or in an error. What the agent was given for a
-question is in the record of what agents have read (`jobos.server.reads`), as it is for every chat,
-and the page is told from there what the agent has read so far.
+The server has the questions and the answers in memory alone. Those of the page are there until it
+ends and for a day at the longest, and every other one until who asked it has the answer. None of
+them is in the records, in a log or in an error. What the agent was given for a question is in the
+record of what agents have read (`jobos.server.reads`), as it is for every chat, and the page is
+told from there what the agent has read so far.
 
-One question of a job is answered at a time, and for `LONGEST` seconds at the most. Each has a
-thread that starts Hermes and waits for it, so no request waits for an agent.
+One question of a chat is answered at a time, and `AT_ONCE` of a job. The others wait for their
+turn, and one that a meeting waits for goes before them. A question of the page has a thread that
+starts Hermes and waits for it, so no request waits for an agent.
 
 The command is a client of Hermes's gateway, which works on after a client was killed, and what it
 does then goes on taking from the person's plan. So Hermes is interrupted first, as Ctrl-C does it
@@ -35,32 +46,45 @@ page says that it may go on taking from the plan (`GOES_ON`), and the next quest
 chat.
 
 The gateway itself is not JobOS's to end. The command starts it where none runs, and the person's
-own chats use it from then on (`_apart`).
+own chats use it from then on (`_apart`). Windows alone ends one that the command had started with
+that command, because what it ends is all that stands under a program. Then nothing goes on.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import re
+import secrets
 import select
 import shutil
 import signal
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths, programs, talk
-from jobos.hermes_plugin import evening, section
+from jobos.hermes_plugin import evening, readers, section
 from jobos.server.refused import Refused
 
+PAGE = "page"
+"""The key of the chat in which the questions of the page are asked."""
+
 LONGEST = 300.0
-"""For how many seconds a question is answered at the most. The sentence for one that took longer
-says the same in words."""
+"""For how many seconds a question of the page is answered at the most. The sentence for one that
+took longer says the same in words."""
+
+SECONDS = LONGEST
+"""The same for a question of another part that names no time of its own."""
+
+AT_ONCE = 2
+"""How many questions of a job are answered at the same time at the most, each in another chat."""
 
 SETTLES = 12.0
 """How many seconds Hermes has to end after an interrupt. It waits for its gateway up to ten."""
@@ -72,13 +96,24 @@ MOST = 40
 """How many questions of a job are held at the most."""
 
 CHARACTERS = 4000
-"""How many characters a question has at the most."""
+"""How many characters a question of the page has at the most."""
+
+WRITTEN = 100_000
+"""How many a question of another part has, which can put the transcript of a meeting beside it."""
 
 BEFORE = "Asked on JobOS's page: "
+IN_BOT = "Asked in JobOS's bot: "
 """What the server writes before each question. Hermes takes a text that begins with `/` for one of
 its commands, and a quick command of the person's settings then runs in a shell of its gateway,
 whatever tools the chat has. So nothing that was typed stands at the beginning, whichever signs mean
-something to Hermes there."""
+something to Hermes there. It takes a path at the beginning for a file to be attached, too."""
+
+PICTURES = "asked"
+"""The name of the directory in the state directory in which a picture lies while Hermes is
+asked."""
+
+FORMS = ((rb"\xff\xd8\xff", ".jpg"), (rb"\x89PNG\r\n\x1a\n", ".png"), (rb"RIFF.{4}WEBP", ".webp"))
+"""By what a picture is known, and the ending by which Hermes knows it."""
 
 ANSWER_BYTES = 64 * 1024
 """How much of an answer is taken, and as much of what Hermes says beside it."""
@@ -99,11 +134,15 @@ started holds the output open."""
 
 LOOKING, STOPPING, ANSWERED, STOPPED, FAILED = (
     "looking", "stopping", "answered", "stopped", "failed")
-"""The states of a question. The first two are those of one that the agent is at."""
+"""The states of a question. The first two are those of one that is not over."""
+
+HINDERED, BUSY = "hindered", "busy"
+"""The states that `Asking.ask` has besides the last three of these, both for a question that the
+agent was not asked: nobody can be asked, or it is no question, and the chat is at another one."""
 
 LATE = "late"
 
-INSTALL, SIGN_IN, TERMINAL = "install", "sign_in", "terminal"
+INSTALL, SIGN_IN, TERMINAL, RESTART = "install", "sign_in", "terminal", "restart"
 
 SAYS = {
     "no_agent": ("No agent has this job yet. This gives it to your Hermes agent:", INSTALL),
@@ -127,6 +166,12 @@ SAYS = {
     "nothing": ("Your agent ended without an answer. In a terminal it says more of the reason:",
                 TERMINAL),
     STOPPED: ("You stopped this question.", None),
+    "waits": ("Your agent is at other questions of this job. This one comes when one of them is "
+              "over.", None),
+    "open": ("This was not asked. The owner and the admins of this bot alone may see the tasks and "
+             "the replies of this job, and JobOS cannot tell that the agent which runs now would "
+             "keep them back. The owner starts Hermes's gateway anew for that, and updates Hermes "
+             "first where it was done before:", RESTART),
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
 sentence, and the command that stands behind it."""
@@ -167,9 +212,23 @@ _NO_CHAT = "Session not found: "
 log = logging.getLogger("jobos.server")
 
 
-def place(dirs: paths.Dirs) -> Path:
-    """The directory in which the agent works while it answers a question of the page."""
-    return dirs.state / section.PLACE
+def place(dirs: paths.Dirs, kind: str = section.PLACE) -> Path:
+    """The directory in which the agent works while it answers a question of the page, or one of
+    another kind of chat (`section.PLACES`)."""
+    return dirs.state / kind
+
+
+class Answer(NamedTuple):
+    """What came of a question that somebody waited for."""
+
+    state: str
+    """`ANSWERED`, `STOPPED`, `FAILED`, `HINDERED` or `BUSY`."""
+
+    answer: str
+    """The words of the agent, empty where there are none."""
+
+    sentence: str
+    """What a person reads where there is no answer: why, and what they can do."""
 
 
 @dataclass
@@ -177,13 +236,23 @@ class _Question:
     number: int
     text: str
     at: float
+    chat: str = PAGE
+    first: bool = False
+    """Whether it goes before the others that wait."""
+    seconds: float | None = None
+    """Its own longest time, None for `LONGEST`."""
+    picture: bytes | None = None
+    began: float | None = None
+    """When it was its turn."""
     state: str = LOOKING
     answer: str = ""
     why: str = ""
     goes_on: bool = False
     """Whether Hermes may be at work on it although it is over here."""
     ended: float | None = None
+    turn: threading.Event = field(default_factory=threading.Event)
     stop: threading.Event = field(default_factory=threading.Event)
+    over: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
 
     def is_under_way(self) -> bool:
@@ -192,13 +261,13 @@ class _Question:
 
 @dataclass
 class _Chat:
-    """The chat with an agent in which the questions of a job are asked."""
+    """A chat with an agent in which questions of a job are asked."""
 
     agent: dict
+    place: str = section.PLACE
+    """The directory of `section.PLACES` in which it works."""
     session: str = ""
     """The identifier under which Hermes keeps it, once Hermes has said it."""
-    looked: tuple | None = None
-    """How the agent's settings stood when they were last found to be for this job."""
     over: bool = False
     """Whether the next question begins another one: the turn before can be at work in this one
     still, or the chat itself is what is wrong."""
@@ -221,10 +290,15 @@ class Asking:
     def __init__(self, store, dirs: paths.Dirs):
         self._store, self._dirs = store, dirs
         self._guard = threading.Lock()      # held for a look at what is in memory alone
-        self._asked: dict[str, list[_Question]] = {}
-        self._chats: dict[str, _Chat] = {}
+        self._asked: dict[str, list[_Question]] = {}        # those of the page, by their job
+        self._under_way: dict[str, list[_Question]] = {}    # those of every chat that are not over
+        self._chats: dict[tuple[str, str], _Chat] = {}      # by the job and the key of the chat
         self._numbers: dict[str, int] = {}
+        self._fit: dict[str, tuple] = {}
+        """How the settings of a job's agent stood when they were last found to be for this job."""
+        self._pictures: set[str] = set()    # the files that Hermes is given just now
         self._over = False
+        self._sweep()
 
     # What the page asks
 
@@ -232,79 +306,142 @@ class Asking:
         """What the page shows of a job: its `questions`, the oldest first, `hindered` where none
         can be asked now, with a sentence and the command that changes it, whether the job's chats
         are read (`chats`), and the command that has Hermes `forget` the chat. A question has a
-        sentence as well where it has no answer, and where the agent has read nothing for long."""
+        sentence as well where it has no answer, where it waits for its turn, and where the agent
+        has read nothing for long."""
         with self._guard:
             asked = self._fresh(job)
             told = [{"number": one.number, "question": one.text, "at": one.at, "state": one.state,
-                     "answer": one.answer, "read": [],
-                     **self._says(one.why, job, GOES_ON if one.goes_on else "")}
+                     "answer": one.answer, "read": [], **self._outcome(job, one)}
                     for one in asked]
-            chat = self._chats.get(job)
-        if asked and told[-1]["state"] in (LOOKING, STOPPING):
-            told[-1]["read"] = self._read(job, asked[-1].at)
+            chat = self._chats.get((job, PAGE))
+            began = asked[-1].began if asked else None
+        if asked and told[-1]["state"] in (LOOKING, STOPPING) and began is not None:
+            told[-1]["read"] = self._read(job, began)
             if (told[-1]["state"] == LOOKING and not told[-1]["read"]
-                    and self._store.clock() - asked[-1].at >= SILENT):
+                    and self._store.clock() - began >= SILENT):
                 told[-1].update(self._says("silent", job))
-        return {"questions": told, "hindered": self._hindered(job),
+        return {"questions": told, "hindered": self.hindered(job),
                 "chats": bool(self._store.tasks.reader(job)),
                 "forget": self._forget_command(chat) if chat and chat.session else ""}
 
-    def ask(self, job: str, text: object) -> None:
-        """Ask the job's agent. Raises `Refused` for what is no question, where nobody can be asked,
-        and while the agent is at the question before. No refusal repeats the question."""
-        text = _cleaned(text)
-        hindered = self._hindered(job)
-        agent = self._agent(job)
-        with self._guard:
-            if self._over:
-                raise Refused(503, "ending", "the server is ending")
-            asked = self._fresh(job)
-            if asked and asked[-1].is_under_way():
-                raise Refused(409, "asking", "your agent is at the question before this one still. "
-                                             "Wait for its answer, or stop it")
-            if hindered:
-                raise Refused(409, "hindered", hindered["says"], does=hindered["does"])
-            chat = self._chats.get(job)
-            if chat is None or chat.over or chat.agent != agent:
-                chat = self._chats[job] = _Chat(agent)
-            self._numbers[job] = self._numbers.get(job, 0) + 1
-            one = _Question(self._numbers[job], text, self._store.clock())
-            self._asked[job] = [*asked, one][-MOST:]
+    def begin(self, job: str, text: object) -> None:
+        """Ask the job's agent a question of the page. Raises `Refused` for what is no question,
+        where nobody can be asked, and while the agent is at the question before. No refusal repeats
+        the question."""
+        text = _cleaned(text, CHARACTERS)
+        with self._put(job, _Question(0, text, 0.0)) as (one, chat):
+            self._asked[job] = [*self._fresh(job), one][-MOST:]
             one.thread = threading.Thread(target=self._work, args=(job, chat, one),
                                           name="jobos-question", daemon=True)
             one.thread.start()
 
     def stop(self, job: str, number: object) -> None:
-        """Have the agent end the question of this number. Another one goes on: the page can show
-        one that is over by now."""
+        """Have the agent end the question of the page with this number. Another one goes on: the
+        page can show one that is over by now."""
         with self._guard:
             for one in self._asked.get(job, ()):
-                if type(number) is int and one.number == number and one.is_under_way():
-                    one.state = STOPPING
-                    one.stop.set()
+                if type(number) is int and one.number == number:
+                    self._stop(one)
+
+    # What the other parts ask
+
+    def ask(self, job: str, chat: str, text: str, picture: bytes | None = None,
+            seconds: float = SECONDS, reads: bool = False, first: bool = False) -> Answer:
+        """Ask the job's agent and wait for what comes of it, in a thread that has the time.
+
+        `chat` is a key, such as "bot:7" or "meeting:12". Each key has a chat with the agent of its
+        own for as long as the server runs, and its questions follow on each other. `picture` is a
+        JPEG, a PNG or a WebP that the agent looks at, and `seconds` is the longest time, which
+        counts from the turn of the question on. `reads` is for whoever may not see the tasks and
+        the replies of the job, and so for each chat that such a one reads too: the tools for these
+        refuse in it. `first` has the question go before the others of the job that wait, as one
+        whose answer is of no use in a minute.
+
+        Never raises for what a person can do something about: the sentence of the answer says it.
+        """
+        try:
+            text = _cleaned(text, WRITTEN)
+            if picture is not None:
+                _ending(picture)
+            with self._put(job, _Question(0, text, 0.0, chat, first, seconds, picture),
+                           section.FOR_READERS if reads else section.IN_BOT) as (one, its):
+                pass
+        except Refused as refused:
+            return Answer(BUSY if refused.code == "asking" else HINDERED, "",
+                          _sentence(str(refused), refused.more.get("does", "")))
+        self._work(job, its, one)
+        return Answer(one.state, one.answer, _sentence(**self._outcome(job, one)))
+
+    def interrupt(self, job: str, chat: str) -> bool:
+        """Have the agent end the question that this chat is at. False where it is at none."""
+        with self._guard:
+            found = [one for one in self._under_way.get(job, ()) if one.chat == chat]
+            for one in found:
+                self._stop(one)
+        return bool(found)
+
+    @staticmethod
+    def _stop(one: _Question) -> None:
+        if one.is_under_way():
+            one.state = STOPPING
+            one.stop.set()
+
+    @contextlib.contextmanager
+    def _put(self, job: str, one: _Question,
+             kind: str = section.PLACE) -> Iterator[tuple[_Question, _Chat]]:
+        """Take a question, with the chat for it, which works in the directory `kind`. What is done
+        with it inside is done before anybody else can look. Raises `Refused`."""
+        hindered, agent = self.hindered(job), self._agent(job)
+        with self._guard:
+            if self._over:
+                raise Refused(503, "ending", "the server is ending")
+            waiting = self._under_way.setdefault(job, [])
+            if any(other.chat == one.chat for other in waiting):
+                raise Refused(409, "asking", "your agent is at the question before this one still. "
+                                             "Wait for its answer, or stop it")
+            if hindered:
+                raise Refused(409, "hindered", hindered["says"], does=hindered["does"])
+            chat = self._chats.get((job, one.chat))
+            if chat is None or chat.over or (chat.agent, chat.place) != (agent, kind):
+                chat = self._chats[job, one.chat] = _Chat(agent, kind)
+            one.number = self._numbers[job] = self._numbers.get(job, 0) + 1
+            one.at = self._store.clock()
+            waiting.append(one)
+            self._give_places(job)
+            yield one, chat
+
+    def _give_places(self, job: str) -> None:
+        """Have those that wait begin, in their order, as long as there are places. The caller holds
+        the guard."""
+        waiting = [one for one in self._under_way[job] if one.began is None]
+        free = AT_ONCE - (len(self._under_way[job]) - len(waiting))
+        for one in sorted(waiting, key=lambda one: (not one.first, one.number))[:max(0, free)]:
+            one.began = self._store.clock()
+            one.turn.set()
 
     # The life of the server
 
     def forget(self) -> None:
-        """Let go of the questions that are a day old, and with the last of a job of its chat."""
+        """Let go of the questions of the page that are a day old, and with the last of a job of
+        their chat. What nobody uses any more of the files beside them goes too."""
         with self._guard:
             for job in list(self._asked):
                 self._asked[job] = self._fresh(job)
                 if not self._asked[job]:
                     del self._asked[job]
-                    self._chats.pop(job, None)
+                    self._chats.pop((job, PAGE), None)
+        self._sweep()
 
     def end(self) -> None:
         """End every question with its program, and take no further one."""
         with self._guard:
             self._over = True
-            under_way = [one for asked in self._asked.values() for one in asked
-                         if one.is_under_way()]
+            under_way = [one for waiting in self._under_way.values() for one in waiting]
         for one in under_way:
             one.stop.set()
         until = time.monotonic() + SETTLES + 2 * talk.END_SECONDS
         for one in under_way:
-            one.thread.join(max(0.0, until - time.monotonic()))
+            one.over.wait(max(0.0, until - time.monotonic()))
 
     def run(self, stop: threading.Event, every: float) -> None:
         """Until `stop` is set, look every so many seconds for what is a day old. Then end what is
@@ -312,6 +449,24 @@ class Asking:
         while not stop.wait(every):
             self.forget()
         self.end()
+
+    def _sweep(self) -> None:
+        """Delete the pictures that belong to no question, as a server leaves one that is ended in
+        the middle, and the marks of processes that are gone (`readers`)."""
+        # That module imports the listener, and that one imports this one.
+        from jobos.server import running
+
+        def is_of_nobody(path: Path) -> bool:
+            if path.parent.name == PICTURES:
+                return str(path) not in self._pictures
+            process = path.name.rpartition("-")[2]
+            return process.isdecimal() and not running.alive(int(process))
+
+        for name in (PICTURES, readers.PLACE):
+            for path in (self._dirs.state / name).glob("*"):
+                with contextlib.suppress(OSError):
+                    if is_of_nobody(path):
+                        files.remove(path)
 
     # What is known without asking anybody
 
@@ -326,8 +481,19 @@ class Asking:
         found = [agent for agent in hermes.known_agents(self._dirs) if agent["job"] == job]
         return found[-1] if found else None
 
-    def _hindered(self, job: str) -> dict | None:
-        """Why no question of this job can be asked, as far as that is seen without Hermes."""
+    def _withholds(self, agent: dict) -> bool:
+        """Whether the gateway that answers for this agent has a plugin that refuses the tasks of
+        the job in a chat for `reads`: whether that plugin has left its mark for it. The gateway of
+        the agent itself answers, and where none runs, the one that Hermes runs for all agents."""
+        from jobos import hermes
+        name, gateways = hermes._name(agent), hermes._gateways(agent)
+        process = gateways.get(name) or gateways.get("default")
+        return bool(process) and (
+            self._dirs.state / readers.PLACE / readers.mark(name, process)).is_file()
+
+    def hindered(self, job: str) -> dict | None:
+        """Why no question of this job can be asked, as far as that is seen without Hermes: a
+        sentence (`says`) and the command that changes it (`does`). None where one can."""
         from jobos import accounts, connect
         agent = self._agent(job)
         if agent is None:
@@ -336,8 +502,9 @@ class Asking:
             if names:
                 names = list(dict.fromkeys(names))
                 return {"says": f"{connect._in_a_row(names, 'and')} "
-                                f"{'have' if names[1:] else 'has'} this job, and this page can ask "
-                                "a Hermes agent alone. Ask your question there.", "does": ""}
+                                f"{'have' if names[1:] else 'has'} this job, and from here JobOS "
+                                "can ask a Hermes agent alone. Ask your question there.",
+                        "does": ""}
             return self._says("no_agent", job)
         if not Path(agent["home"]).is_dir() or accounts.hermes_command() is None:
             return self._says("gone", job)
@@ -355,7 +522,16 @@ class Asking:
             INSTALL: f"jobos hermes install {job}{profile}",
             SIGN_IN: f"jobos hermes sign-in{profile}",
             TERMINAL: hermes.by_hand(hermes._name(agent), "chat") if agent else "hermes chat",
+            RESTART: hermes.by_hand("default", "gateway restart"),
         }[command]}
+
+    def _outcome(self, job: str, one: _Question) -> dict:
+        """What `_says` gives for a question as it stands."""
+        waits = one.state == LOOKING and one.began is None
+        told = self._says("waits" if waits else one.why, job, GOES_ON if one.goes_on else "")
+        if one.seconds is not None:
+            told["says"] = told["says"].replace(_in_minutes(SECONDS), _in_minutes(one.seconds))
+        return told
 
     def _forget_command(self, chat: _Chat) -> str:
         from jobos import hermes
@@ -372,32 +548,43 @@ class Asking:
     # Asking Hermes
 
     def _work(self, job: str, chat: _Chat, one: _Question) -> None:
-        """The thread of a question."""
+        """What is done for a question, from its wait for its turn to its end."""
         state, answer, why = FAILED, "", "nothing"
         try:
-            state, answer, why = self._answered(job, chat, one)
+            state, answer, why = (self._answered(job, chat, one) if _comes(one) else
+                                  (STOPPED, "", STOPPED))
         except Exception as error:      # whose words can repeat what somebody asked
-            log.error("the agent of %s could not be asked a question of the page: %s", job,
-                      type(error).__name__)
+            log.error("the agent of %s could not be asked a question of the %s: %s", job,
+                      "page" if one.chat == PAGE else "bot", type(error).__name__)
+        # The gateway can have ended with the command that had started it.
+        goes_on = chat.over and not answer and self._has_a_gateway(chat.agent)
         with self._guard:
             one.state, one.answer, one.why = state, answer, why
             one.ended = self._store.clock()
-            one.goes_on = chat.over and not answer
+            one.goes_on = goes_on
             chat.over = chat.over or why == "nothing"
+            self._under_way[job].remove(one)
+            self._give_places(job)
+        one.over.set()
+
+    @staticmethod
+    def _has_a_gateway(agent: dict) -> bool:
+        from jobos import hermes
+        return bool(hermes._gateways(agent))
 
     def _answered(self, job: str, chat: _Chat, one: _Question) -> tuple[str, str, str]:
         """Have the agent answer: the state of the question then, the answer, and a word of `SAYS`
         where there is none."""
         from jobos import accounts, hermes
-        until = time.monotonic() + LONGEST
+        until = time.monotonic() + (LONGEST if one.seconds is None else one.seconds)
         found = accounts.hermes_command()
         if found is None:
             return FAILED, "", "gone"
         command = [*found, "-p", hermes._name(chat.agent)]
         env = _environment(chat.agent)
-        where = files.private_dir(place(self._dirs))
+        where = files.private_dir(place(self._dirs, chat.place))
         written = _written(chat.agent)
-        if written is None or chat.looked != written:
+        if written is None or self._fit.get(job) != (chat.agent, written):
             ended = _run([*command, "config", "get", "plugins", "--json"], "", env, where, until,
                          one.stop)
             if ended.how:
@@ -405,16 +592,20 @@ class Asking:
             why = self._unfit(job, ended)
             if why:
                 return FAILED, "", why
-            chat.looked = written
+            self._fit[job] = chat.agent, written
+        if chat.place == section.FOR_READERS and not self._withholds(chat.agent):
+            return FAILED, "", "open"
         command += ["chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
                     ",".join(evening.TOOLSETS)]
-        while True:
-            goes_on = ["--resume", chat.session] if chat.session else []
-            ended = _run([*_apart(), *command, *goes_on], BEFORE + one.text, env, where, until,
-                         one.stop)
-            if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
-                break
-            chat.session = ""       # the person has deleted it
+        before = BEFORE if one.chat == PAGE else IN_BOT
+        with self._as_a_file(one.picture) as attached:
+            while True:
+                goes_on = ["--resume", chat.session] if chat.session else []
+                ended = _run([*_apart(), *command, *attached, *goes_on], before + one.text, env,
+                             where, until, one.stop)
+                if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
+                    break
+                chat.session = ""       # the person has deleted it
         with self._guard:
             chat.session = _session_in(ended.notes) or chat.session
             chat.over = ended.killed
@@ -425,11 +616,31 @@ class Asking:
             return self._over_with(ended, job, one)
         return FAILED, "", _reason(ended.notes + "\n" + answer) if ended.status else "nothing"
 
+    @contextlib.contextmanager
+    def _as_a_file(self, picture: bytes | None) -> Iterator[list[str]]:
+        """The options that give Hermes a picture, which is a file for as long as they are used.
+        `hermes` reads it itself and hands it to its gateway. One that cannot be deleted just then
+        goes with a later look (`_sweep`)."""
+        if picture is None:
+            yield []
+            return
+        path = str(files.private_dir(self._dirs.state / PICTURES)
+                   / f"{secrets.token_hex(4)}{_ending(picture)}")
+        self._pictures.add(path)        # before it is there, or a look could take it away
+        try:
+            with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+                file.write(picture)
+            yield ["--image", path]
+        finally:
+            self._pictures.discard(path)
+            with contextlib.suppress(OSError):
+                files.remove(path)
+
     def _over_with(self, ended: _Ended, job: str, one: _Question) -> tuple[str, str, str]:
         """The outcome of a question that was ended here."""
         if ended.how == STOPPED:
             return STOPPED, "", STOPPED
-        return FAILED, "", LATE if self._read(job, one.at) else "no_network"
+        return FAILED, "", LATE if self._read(job, one.began) else "no_network"
 
     def _unfit(self, job: str, ended: _Ended) -> str:
         """Why the agent is not to be asked, from what Hermes says of its plugins. It can have been
@@ -456,17 +667,50 @@ class Asking:
         return "" if is_ours else "other_job"
 
 
-def _cleaned(text: object) -> str:
-    """A question as the agent is given it. Raises `Refused` where there is none."""
+def _comes(one: _Question) -> bool:
+    """Wait until it is the turn of a question. False where it was stopped before that."""
+    while not one.turn.wait(LOOK):
+        if one.stop.is_set():
+            return False
+    return True
+
+
+def _cleaned(text: object, most: int) -> str:
+    """A question as the agent is given it. Raises `Refused` where there is none, or one of more
+    than `most` characters."""
     if isinstance(text, str):
         # JSON can spell half of a pair, which is no character and has no bytes.
         text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace").strip()
-        if len(text) > CHARACTERS:
-            raise Refused(400, "bad_question", f"a question has {CHARACTERS:,} characters at the "
-                                               "most")
+        if len(text) > most:
+            raise Refused(400, "bad_question", f"a question has {most:,} characters at the most")
         if any(sign.isprintable() and not sign.isspace() for sign in text):
             return text
     raise Refused(400, "bad_question", "a question is a text")
+
+
+def _ending(picture: bytes) -> str:
+    """The ending of a file with this picture. Raises `Refused` for what is none that every model
+    takes."""
+    found = next((ending for form, ending in FORMS
+                  if isinstance(picture, bytes) and re.match(form, picture, re.DOTALL)), None)
+    if found is None:
+        raise Refused(400, "bad_picture", "a picture is a JPEG, a PNG or a WebP")
+    return found
+
+
+def _in_minutes(seconds: float) -> str:
+    """A time as the sentences of `SAYS` have it."""
+    minutes = max(1, math.ceil(seconds / 60))
+    words = ("a minute", "two minutes", "three minutes", "four minutes", "five minutes",
+             "six minutes", "seven minutes", "eight minutes", "nine minutes", "ten minutes")
+    return words[minutes - 1] if minutes <= len(words) else f"{minutes} minutes"
+
+
+def _sentence(says: str, does: str = "") -> str:
+    """What a person reads: a sentence of `SAYS`, or the words of a refusal, which have neither a
+    capital nor a period, with the command behind it."""
+    says = says[:1].upper() + says[1:]
+    return f"{says} {does}" if does else says + "." * says[-1:].isalnum()
 
 
 def _environment(agent: dict) -> dict[str, str]:
@@ -626,7 +870,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if match[2]:
         asking.stop(job, body.get("number"))
         return 200, asking.told(job)
-    asking.ask(job, body.get("question"))
+    asking.begin(job, body.get("question"))
     if handler.service.present is not None:
         handler.service.present.ask(job)        # the agent is slower to ask than the recorder
     return 201, asking.told(job)

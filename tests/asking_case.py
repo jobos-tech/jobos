@@ -1,5 +1,5 @@
-"""What the tests of the questions on the page share: a stand-in for `hermes`, and a job whose agent
-it plays.
+"""What the tests of the questions to a job's agent share: a stand-in for `hermes`, and a job whose
+agent it plays.
 
 The stand-in answers `hermes chat -Q --query-file -` and `hermes config get plugins --json` as
 Hermes Agent 1.1.2 does, with its refusals: a chat keeps the toolsets with which it began, and one
@@ -14,6 +14,7 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -24,7 +25,7 @@ from jobos.server import asking
 from jobos.server.store import Store
 from tests.test_talk import alive
 
-FAKE = '''"""`hermes`, played for the tests of the questions on the page.
+FAKE = '''"""`hermes`, played for the tests of the questions to an agent.
 
     python -I fake.py DIR WORDS...
 
@@ -47,7 +48,16 @@ said = sys.stdin.buffer.read().decode("utf-8") if "--query-file" in words else "
 (place / "pids").mkdir(exist_ok=True)
 call = {"words": words, "said": said, "cwd": os.getcwd(), "home": os.environ.get("HERMES_HOME"),
         "apart": os.environ.get("APART"), "holds": sorted(os.listdir()), "pid": os.getpid()}
-number = len(list((place / "calls").iterdir()))
+if "--image" in words:
+    call["picture"] = Path(words[words.index("--image") + 1]).read_bytes().hex()
+number = 0
+while True:
+    # Two programs that are started at one moment have two numbers.
+    try:
+        (place / "calls" / f"{number:03}.taken").touch(exist_ok=False)
+        break
+    except FileExistsError:
+        number += 1
 (place / "calls" / f"{number:03}.tmp").write_text(json.dumps(call))
 os.replace(place / "calls" / f"{number:03}.tmp", place / "calls" / f"{number:03}.json")
 
@@ -76,7 +86,7 @@ if words == ["config", "get", "plugins", "--json"]:
     sys.exit()
 
 options = {"-Q": 0, "--query-file": 1, "--source": 1, "--toolsets": 1, "--resume": 1, "-c": 1,
-           "--create-if-missing": 0}
+           "--create-if-missing": 0, "--image": 1}
 given, rest = {}, words[1:]
 while words[:1] == ["chat"] and rest and rest[0] in options:
     count = options[rest[0]]
@@ -102,7 +112,7 @@ if began != tools:
     fail("Error: Resume retains gateway session policy; creation overrides are unsupported on "
          "resume. -t/--toolsets differs from this session's launch: resume without it, or start a "
          "new session to use it.", 2)
-typed = said.partition("page: ")[2]
+typed = said.partition(": ")[2]
 asked.append(typed)
 chat.write_text(json.dumps([began, asked]))
 does, _, rest = typed.partition(" ")
@@ -152,6 +162,13 @@ if does == "wait":
     while not (place / "go").exists():
         time.sleep(0.02)
     answer(rest)
+if does == "hold":
+    # The same for one of several that are asked at a time: each has a name of its own.
+    signal.signal(signal.SIGINT, interrupted)
+    (place / f"at-{rest}").touch()
+    while not (place / f"go-{rest}").exists():
+        time.sleep(0.02)
+    answer(rest)
 if does == "deaf":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     other = subprocess.Popen([sys.executable, "-c", "import signal, time; "
@@ -199,6 +216,7 @@ class Case(unittest.TestCase):
         self.home = self.place / "hermes"
         self.home.mkdir(parents=True)
         (self.home / "config.yaml").write_text("plugins: {}\n")
+        self.gateway(os.getpid())
         self.fake = self.place / "fake.py"
         self.fake.write_text(FAKE, encoding="utf-8")
         self.addCleanup(self.end_all)
@@ -234,6 +252,10 @@ class Case(unittest.TestCase):
         self.written = getattr(self, "written", 0) + 1
         (self.home / "config.yaml").write_text(f"plugins: {{}}\n# {self.written}\n")
 
+    def gateway(self, pid):
+        """Hermes's gateway runs as this process. One that was killed leaves its number behind."""
+        files.write_json(self.home / "gateway.pid", {"pid": pid})
+
     def calls(self, word="chat"):
         """The calls of `hermes` with this word, in their order."""
         found = [json.loads(path.read_text())
@@ -266,11 +288,27 @@ class Case(unittest.TestCase):
 
     def ask(self, text, job="acme"):
         """Ask, and return the question as the page is told of it."""
-        self.asking.ask(job, text)
+        self.asking.begin(job, text)
         return self.last(job)
 
     def last(self, job="acme"):
         return self.asking.told(job)["questions"][-1]
+
+    def aside(self, chat, text, job="acme", **way):
+        """Ask in a chat of another part of the server, which waits for the answer in a thread.
+        Returns what gives that answer once it is there."""
+        came = []
+        thread = threading.Thread(
+            target=lambda: came.append(self.asking.ask(job, chat, text, **way)), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 30)
+        self.addCleanup(self.asking.end)
+
+        def answer():
+            thread.join(30)
+            self.assertTrue(came, f"no answer in the chat {chat}")
+            return came[0]
+        return answer
 
     def until(self, held, what="it", seconds=30):
         """Wait until `held` gives something, and return that."""

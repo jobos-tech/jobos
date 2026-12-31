@@ -233,7 +233,7 @@ class Asked(Asks):
     @classmethod
     def elsewhere(cls):
         """A question of another tab, with its answer."""
-        cls.asking.ask("acme", "Who called?")
+        cls.asking.begin("acme", "Who called?")
         cls.answers()
 
     @classmethod
@@ -475,9 +475,9 @@ class OnlyLooks(Asks):
 
     @classmethod
     def before(cls):
-        cls.asking.ask("acme", "What was said?")
+        cls.asking.begin("acme", "What was said?")
         cls.answers()
-        cls.asking.ask("acme", "And then?")
+        cls.asking.begin("acme", "And then?")
         cls.instead(cls.store, "clock", lambda: cls.NOW + asking.SILENT)
 
     def test_the_field_is_off_and_a_sentence_says_why(self):
@@ -554,10 +554,10 @@ class Narrow(Asks):
     def before(cls):
         cls.instead(cls.store.tasks, "reader", lambda job: None)
         long = "w" * 300
-        cls.asking.ask("acme", f"What is {long}?")
+        cls.asking.begin("acme", f"What is {long}?")
         cls.asking.answers(asking.ANSWERED, f"{long}\n- {long}\n\n```\n{long}\n```\n`{long}` "
                                             f"[{long}](jobos:2026-03-13T20:17)", "")
-        cls.asking.ask("acme", "And then?")
+        cls.asking.begin("acme", "And then?")
 
     def test_nothing_is_wider_than_the_window(self):
         self.assertEqual(self.seen["wide"], [])

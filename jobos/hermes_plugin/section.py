@@ -17,11 +17,13 @@ is written by, `REPLY`. Where JobOS sends the person messages about replies, it 
 the last what an answer to one is, `REPLIES`. `jobos mcp` gives the same text to an agent that has
 no plugin, without the last two. A chat in which the person asks on the server's page is told how
 that page shows an answer, what holds where two meetings differ, and what the person alone can do,
-`PAGE`.
+`PAGE`. One of the bot in Telegram is told the same of a phone, `BOT`, and where its reader may not
+see the tasks of the job, that too, `READERS`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
@@ -101,19 +103,26 @@ PLACE = "ask"
 """The name of the directory beside the server's state file in which a chat works whose questions
 are asked on the server's page (`jobos.server.asking`)."""
 
+IN_BOT, FOR_READERS = "ask-bot", "ask-read"
+"""The same for a chat whose questions come from the bot in Telegram, and for such a one whose
+answers somebody reads who may not see the tasks of the job (`readers`)."""
+
+NEWEST = ("Ask `jobos_said` for the matter by one name, such as \"pilot\". Where two places "
+          "differ, the newest is the answer, and you name the older one too.")
+BY_HAND = ("Only the person can delete, pause or leave an application out: say so, and name the "
+           "place. The menu of JobOS's icon has `Delete the last minutes` (5, 15 or 60), `Pause` "
+           "(5, 15, 30 or 60) and `Leave out`, for the application in front; an older day goes "
+           "with `jobos client delete --day 2026-03-14` on that computer.")
+"""What holds in each of these chats."""
+
 PAGE = ("The person asks in this chat on JobOS's own page and reads your answer there. Wherever "
         "you name a recorded moment, write it as [21:17](jobos:2026-03-14T21:17), with the day and "
         "the time by the job's clock: the page makes a link to that moment of it. It shows "
         "paragraphs, lists, **bold** words and `code`, and everything else as plain signs, so "
         "write no heading, no table and no other link. This chat has JobOS's tools alone, and none "
         "looks at a picture, so do not call `jobos_screen` in it: tell from the words what a "
-        "screen showed, and name the moment, which the person can open to see it. Ask `jobos_said` "
-        "for the matter by one name, such as \"pilot\". Where two places differ, the newest is the "
-        "answer, and you name the older one too. Only the person can delete, pause or leave an "
-        "application out: say so, and name the place. The menu of JobOS's icon has `Delete the "
-        "last minutes` (5, 15 or 60), `Pause` (5, 15, 30 or 60) and `Leave out`, for the "
-        "application in front; an older day goes with `jobos client delete --day 2026-03-14` on "
-        "that computer.")
+        "screen showed, and name the moment, which the person can open to see it. "
+        f"{NEWEST} {BY_HAND}")
 """What the section says in such a chat. The page knows a moment by this form alone, because nobody
 else can tell which day a time in an answer is of. The time in it is one of the evening, so that it
 shows a model the clock of 24 hours by which the page writes its own. The tool that looks at a
@@ -127,6 +136,26 @@ delete something it says that it cannot, and nothing of where the person can. No
 places, so they stand here with the minutes of the menu, without which it named some that the menu
 has not."""
 
+BOT = ("The person asks in this chat in JobOS's bot in Telegram and reads your answer there, on a "
+       "phone. It shows every sign as it is, so write no Markdown, no heading, no table and no "
+       "link, and begin each line of a list with a hyphen. Say first what was asked for, and keep "
+       "it short. Name a recorded moment by the job's clock with 24 hours, as 21:17, and one of "
+       "another day with its day, as 21:17 on 14 March. This chat has JobOS's tools alone, and "
+       "none looks at a recorded picture, so do not call `jobos_screen` in it: tell from the words "
+       "what a screen showed, and name the moment. A picture that comes with a question you see "
+       "without a tool. "
+       f"{NEWEST} {BY_HAND}")
+"""What the section says in a chat of the bot. Telegram is given an answer as plain text, so that a
+star in the words of a colleague stays one."""
+
+READERS = ("Whoever reads your answers in this chat may not see the tasks and the replies of this "
+           "job, and changes nothing in it: `jobos_tasks`, `jobos_settle` and the tools that store "
+           "something refuse here. Where they ask for that, say that the owner and the admins of "
+           "the bot have it.")
+
+PLACES = {PLACE: PAGE, IN_BOT: BOT, FOR_READERS: f"{BOT} {READERS}"}
+"""What a chat is told by the directory in which it works."""
+
 
 def content(read: Callable[[], dict]) -> Callable[..., str]:
     """What Hermes calls when a session begins. It is given what Hermes knows about the
@@ -136,35 +165,37 @@ def content(read: Callable[[], dict]) -> Callable[..., str]:
     def rendered(session=None) -> str:
         try:
             settings = read()
-            return text(settings, is_of_page(settings, session))
+            return text(settings, place_of(settings, session))
         except Exception:       # a chat begins whatever happens here
             return ""
 
     return rendered
 
 
-def asked_in(settings: dict) -> Path | None:
-    """The directory in which a chat works whose questions are asked on the server's page. None
-    for an agent that was set up before it was told of the server's state file."""
+def asked_in(settings: dict, place: str = PLACE) -> Path | None:
+    """The directory of this name beside the server's state file, such as one of `PLACES`, in which
+    a chat works that the server began. None for an agent that was set up before it was told of that
+    file."""
     state_file = str(settings.get("state_file") or "").strip()
-    return Path(state_file).expanduser().parent / PLACE if state_file else None
+    return Path(state_file).expanduser().parent / place if state_file else None
 
 
-def is_of_page(settings: dict, session) -> bool:
-    """Whether a chat is one that the server began for its page, by the directory that Hermes says
-    it works in (`cwd`). The server's process is not the one that this runs in, so nothing else of
-    it reaches here. A Hermes that does not say where a chat works gives the page an answer without
-    links."""
-    try:
-        return os.path.samefile(session["cwd"], asked_in(settings))
-    except (OSError, LookupError, TypeError, ValueError):
-        return False
+def place_of(settings: dict, session) -> str:
+    """Which directory of `PLACES` a chat works in, by what Hermes says of it (`cwd`), and nothing
+    for a chat that the server did not begin. The server's process is not the one that this runs in,
+    so nothing else of it reaches here. A Hermes that does not say where a chat works gives the page
+    an answer without links."""
+    for place in PLACES:
+        with contextlib.suppress(OSError, LookupError, TypeError, ValueError):
+            if os.path.samefile(session["cwd"], asked_in(settings, place)):
+                return place
+    return ""
 
 
-def text(settings: dict, page: bool = False) -> str:
-    """The section for an agent with these settings, and for a chat of the server's `page`. The
-    empty text where they name no job: none is set, or the setting holds a number or a switch that
-    Hermes made of a short name, from which the job cannot be told."""
+def text(settings: dict, place: str = "") -> str:
+    """The section for an agent with these settings, and for a chat in this directory of `PLACES`.
+    The empty text where they name no job: none is set, or the setting holds a number or a switch
+    that Hermes made of a short name, from which the job cannot be told."""
     try:
         job = job_of(settings)
     except Failed:
@@ -172,7 +203,8 @@ def text(settings: dict, page: bool = False) -> str:
     # An agent of `jobos mcp` has the tools without the plugin, and so without its skills.
     always = " ".join((INFORMATION, CLOCK, NOW) if settings.get("mcp") else
                       (INFORMATION, CLOCK, NOW, PASS,
-                       REPLIES if replies.places(settings) else REPLY, *((PAGE,) if page else ())))
+                       REPLIES if replies.places(settings) else REPLY,
+                       *((PLACES[place],) if place else ())))
     try:
         return _told(job, _asked(settings), always)
     except Exception:           # no answer, or one that is not what a server gives

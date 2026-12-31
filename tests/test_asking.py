@@ -241,7 +241,7 @@ class Apart(Case):
 class Bounds(Case):
     def refused(self, code, text, job="acme"):
         with self.assertRaises(Refused) as raised:
-            self.asking.ask(job, text)
+            self.asking.begin(job, text)
         self.assertEqual(raised.exception.code, code)
         return raised.exception
 
@@ -274,7 +274,7 @@ class Bounds(Case):
         def ask():
             begin.wait()
             try:
-                self.asking.ask("acme", "wait a")
+                self.asking.begin("acme", "wait a")
                 outcomes.append("asked")
             except Refused as refused:
                 outcomes.append(refused.code)
@@ -471,7 +471,7 @@ class Ends(Case):
         self.assertTrue(all(map(gone, self.pids("jobos"))), "they are gone when the thread is")
         self.all_gone(pids)
         with self.assertRaises(Refused) as raised:
-            self.asking.ask("acme", "tell a")
+            self.asking.begin("acme", "tell a")
         self.assertEqual((raised.exception.status, raised.exception.code), (503, "ending"))
 
     def test_a_question_that_begins_as_the_server_ends_is_ended_too(self):
@@ -484,7 +484,7 @@ class Ends(Case):
             return command()
         with mock.patch.object(accounts, "hermes_command", side_effect=late), \
                 mock.patch.object(asking.subprocess, "Popen") as program:
-            self.asking.ask("acme", "deaf")
+            self.asking.begin("acme", "deaf")
             ending = threading.Thread(target=self.asking.end)
             ending.start()
             time.sleep(0.2)
@@ -571,7 +571,7 @@ class Hindered(Case):
     def hindered(self, job="acme"):
         told = self.asking.told(job)["hindered"]
         with self.assertRaises(Refused) as raised:
-            self.asking.ask(job, "tell a")
+            self.asking.begin(job, "tell a")
         self.assertEqual((raised.exception.status, str(raised.exception)), (409, told["says"]))
         self.assertEqual(raised.exception.more, {"does": told["does"]})
         self.assertEqual(self.calls(), [])

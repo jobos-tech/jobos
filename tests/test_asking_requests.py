@@ -135,7 +135,7 @@ class Requests(Asked):
             self.has("acme", "globex")
             self.on(job)
             with mock.patch.object(self.asking, "_unfit", return_value=""):
-                self.asking.ask(job, "deaf")
+                self.asking.begin(job, "deaf")
                 self.until(lambda: len(self.calls()) == (1 if job == "acme" else 2))
         began = time.monotonic()
         for _ in range(20):
@@ -168,7 +168,7 @@ class Serving(Case):
             self.assertTrue(ready.wait(60))
         [service] = kept
         service.store.add_job("acme")
-        service.asking.ask("acme", "deaf")
+        service.asking.begin("acme", "deaf")
         self.waits()
         self.assertGreaterEqual(len(self.pids()), 2)
         stop.set()
