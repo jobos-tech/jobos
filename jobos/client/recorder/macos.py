@@ -764,7 +764,7 @@ def main(argv):
     for directory in argv[6 + len(parts):]:
         # The application before this one can have been ended while it wrote the names of the
         # applications in front. The recorder, which removes such files at its start, runs on.
-        own_files.remove_unfinished(Path(directory, "now.json"))
+        own_files.remove_unfinished(Path(directory, "now.json"), own_files.WRITE_SECONDS)
 
     def same_screen():
         if parts:

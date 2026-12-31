@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import stat
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,16 +79,26 @@ The helper application of a Mac does the same for its own file (`FrontFiles.keep
 It has macOS write the first one, which macOS does under a name of its own, with `.sb-` behind it."""
 
 
-def remove_unfinished(path: Path | str) -> None:
+WRITE_SECONDS = 60.0
+"""A file that has not changed for this long is not being written any more, also on a disk that is
+so busy that a write waits for it."""
+
+
+def remove_unfinished(path: Path | str, older_than: float = 0.0) -> None:
     """Remove what programs that were ended while they wrote the file `path` have left beside it.
-    One of them can be writing it at this moment. It does without that write then, and writes the
-    file anew later. What cannot be removed is left where it is."""
-    directory, name = os.path.split(os.path.abspath(path))
+    What cannot be removed is left where it is.
+
+    With `older_than`, which is for a time at which another program can be writing the file, only
+    what has not changed for so many seconds goes, or has a moment to come by a clock that was set
+    back. The rest is for whoever looks next."""
+    (directory, name), now = os.path.split(os.path.abspath(path)), time.time()
     with contextlib.suppress(OSError):
         for left in os.listdir(directory):
             if left.startswith(name) and re.fullmatch(UNFINISHED, left[len(name):]):
                 with contextlib.suppress(OSError):
-                    os.unlink(os.path.join(directory, left))
+                    left = os.path.join(directory, left)
+                    if not older_than or abs(now - os.lstat(left).st_mtime) > older_than:
+                        os.unlink(left)
 
 
 @dataclass(frozen=True)

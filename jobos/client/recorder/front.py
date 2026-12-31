@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Sequence
 
-from jobos import files
+from jobos import files, own_files
 from jobos.client import front_log
 from jobos.client.recorder import shared
 
@@ -363,6 +363,9 @@ class Judge:
         self.looked_at = clock()            # when the last look was made
         self.missed_at = float("-inf")      # when one came that was too late (`missed`)
         self.changed, self.ended = threading.Event(), threading.Event()
+        # A feeder before this one can have been ended while it wrote the names of applications. The
+        # recorder, which removes such files at its start, runs on for weeks.
+        own_files.remove_unfinished(self.directory / "now.json", own_files.WRITE_SECONDS)
         self.read_list()
         self.take_over()
         self.threads = [threading.Thread(target=one, daemon=True)

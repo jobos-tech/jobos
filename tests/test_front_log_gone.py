@@ -1,7 +1,10 @@
 """What takes the log of the windows from the recorded computer beside its server: the deletion of a
 stretch, another pairing or none, and thirty days."""
 
+import os
+import time
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from jobos import files, own_files
@@ -34,6 +37,23 @@ class ADeletion(Case):
         self.loop().step()
         self.assertEqual([(one["from"], one["to"]) for one in self.server.stretches_kept],
                          [(T0, T0 + 310)])
+
+    def test_what_a_feeder_left_that_was_ended_in_a_write_goes_with_any_stretch(self):
+        """It names the application that was in front, and nobody reads it. While a recorder can be
+        at work, only one that has been there for longer than a write takes."""
+        front = client_run.windows_dir(self.dirs)
+        front.mkdir(parents=True, exist_ok=True)
+        now, old, new = (front / f"now.json{more}" for more in (
+            "", ".3tbaa9ux.tmp", ".btvz_lb1.tmp"))
+        entry = self.deletion(T0 + 300, T0 + 600)
+        for closed, shut, there in ((False, False, [False, True]), (False, True, [False, True]),
+                                    (True, False, [False, False])):
+            with self.subTest(closed=closed, shut=shut):
+                for path, age in ((now, 1), (old, 120), (new, 1)):
+                    path.write_text("{}", "utf-8")
+                    os.utime(path, (time.time() - age,) * 2)
+                deletions.clear(self.dirs, replace(entry, shut=shut), closed)
+                self.assertEqual(([old.exists(), new.exists()], now.exists()), (there, True))
 
     def test_the_command_takes_them_and_the_server_gets_nothing_of_them(self):
         before, *_ = self.logged((T0, T0 + 299), (T0 + 600, T0 + 899), (T0 + 900, NOW - 1))

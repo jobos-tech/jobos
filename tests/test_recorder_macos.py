@@ -718,15 +718,18 @@ class Feeders(unittest.TestCase):
 
     def test_what_the_application_before_left_unfinished_goes_before_the_next_one_starts(self):
         """The file has names of applications in it. A recorder can run for weeks, and its
-        application starts anew after every lock."""
+        application starts anew after every lock. One that still runs keeps its file."""
         front = Path(self.enterContext(tempfile.TemporaryDirectory()))
         left = front / "now.json.00005164.tmp.sb-f974af26-5r6w3E"
+        (front / "now.json.00005170.tmp").touch()
         for words in (["front", str(front)], ["1:0,0,64,48", "front", str(front)]):
             with self.subTest(words):
                 left.touch()
+                os.utime(left, (time.time() - 120,) * 2)
                 (front / "now.json").write_text("{}")
                 code, *_ = self.feed(f'#!/bin/sh\n[ -e "{left}" ] && exit 9\nexit 5\n', words=words)
-                self.assertEqual((code, os.listdir(front)), (macos.STOPPED, ["now.json"]))
+                self.assertEqual((code, sorted(os.listdir(front))), (
+                    macos.STOPPED, ["now.json", "now.json.00005170.tmp"]))
 
     def test_no_picture_of_a_locked_screen_is_written(self):
         code, _, size, _ = self.feed('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n', locked=True)

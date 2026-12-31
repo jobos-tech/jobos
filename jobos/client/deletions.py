@@ -40,7 +40,7 @@ from dataclasses import MISSING, asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Iterable, Iterator, get_args, get_type_hints
 
-from jobos import autostart, files, paths, ring
+from jobos import autostart, files, own_files, paths, ring
 from jobos.client import front_log, pairing, run
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.uploader import UNCLOSED_SECONDS, recording_end
@@ -600,6 +600,10 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     anything, and the entry stays as it is for whoever finds it. It also stays while something of
     the stretch is out of reach (`out_of_reach`), and nobody has seen that closed.
     """
+    # What a feeder left that was ended while it wrote which application is in front. It is of no
+    # use to anybody, so it goes with every deletion.
+    own_files.remove_unfinished(run.windows_dir(dirs) / "now.json",
+                                0 if closed else own_files.WRITE_SECONDS)
     closed = closed or entry.shut
     removed, failed = [], []
     going = [one for one in held_for(dirs, entry, closed) if one.ended is not None or closed]

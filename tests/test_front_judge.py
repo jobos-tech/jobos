@@ -708,6 +708,18 @@ class TakenOver(Case):
         self.left(left_out=["Vault"], since=time.time() - 120, error="Access is denied")
         self.assertEqual((self.judge().told()["left_out"], self.judge().told()["since"]), ([], None))
 
+    def test_what_a_feeder_left_that_was_ended_in_a_write_goes(self):
+        """It names the application in front. One that is at work beside this feeder keeps its
+        file."""
+        self.left()
+        left, at_work = (self.directory / f"now.json.{name}.tmp" for name in ("3tbaa9ux", "btvz_lb1"))
+        for path, age in ((left, 120), (at_work, 1)):
+            path.write_text("{}")
+            os.utime(path, (time.time() - age,) * 2)
+        self.judge()
+        self.assertEqual((left.exists(), at_work.exists()), (False, True))
+        self.assertTrue((self.directory / "now.json").exists())
+
     def test_a_beginning_that_is_not_told_or_still_to_come_is_the_first_look(self):
         self.windows = [window("vault.exe", name="Vault")]
         for since in (None, "yesterday", time.time() + 3600):

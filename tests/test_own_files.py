@@ -317,6 +317,19 @@ class Table(Walk):
                          [False] * len(gone) + [True] * len(stays))
         own_files.remove_unfinished(self.dirs.state / "nowhere" / "now.json")
 
+    def test_one_that_can_be_at_work_is_left_where_that_is_asked_for(self):
+        """By its last change. A clock that was set back makes it a moment that is to come."""
+        front, now = self.dirs.state / "front", time.time()
+        for age, stays in ((0, True), (59, True), (61, False), (3600, False), (-3600, False)):
+            with self.subTest(age):
+                left = self.put(front / "now.json.ab_9xy01.tmp")
+                os.utime(left, (now - age, now - age))
+                with mock.patch.object(own_files.time, "time", lambda: now):
+                    own_files.remove_unfinished(front / "now.json", older_than=60)
+                    self.assertIs(os.path.exists(left), stays)
+                    own_files.remove_unfinished(front / "now.json")
+                    self.assertFalse(os.path.exists(left))
+
     def test_one_that_cannot_be_removed_keeps_no_other(self):
         front = self.dirs.state / "front"
         left = sorted(self.put(front / f"now.json.0000516{number}.tmp") for number in range(3))
