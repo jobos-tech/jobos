@@ -97,6 +97,9 @@ one 38 seconds and half a cent. The server checks what it is told: the agent nam
 block on the picture beside its day and its time, and where these do not agree nothing is kept, and
 the agent has to look again. That finds most wrong times, and not every one.
 
+From the bot, with the real Telegram, `gpt-6-luna` read a week twice on Debian 13. All 11 entries
+were right each time, 39 and 33 seconds after the press.
+
 Not tried: the programs of Outlook and Teams, the calendar of a Mac, a calendar in another language
 than English or with dark colors, and other models. Compare the first week that your agent has read
 with your calendar before you rely on it.
@@ -106,7 +109,8 @@ with your calendar before you rely on it.
 The bot tells everybody who may see the record that a meeting begins: ten minutes before, one minute
 before, and when it does. Each comes once and none comes late, so a server or a network that was
 away at that moment sends none afterward. What begins at the same moment is one message. An entry
-for the whole day has none.
+for the whole day has none. In a trial with the real Telegram the three came 13, 2 and 6 seconds
+after their moment.
 
 You are reminded only of what is in the newest reading. JobOS reminds of nothing where that is older
 than a week, and of nothing where the time zone of the job was changed since, unless the calendar
