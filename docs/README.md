@@ -34,40 +34,20 @@ For an agent that installs JobOS, and for whoever writes something that works wi
 - [Capture modules](capture.md): recording another source than the screen and the sound
 - [Passes](passes.md): work of your own that the server does with the recordings
 
-[ARCHITECTURE.md](../ARCHITECTURE.md) says how JobOS is put together, and why.
+## How JobOS is built
 
-## What JobOS is, and what exists today
+A server keeps the recordings of each job. Any number of work computers connect to it as clients:
+each records its own screen and sound and sends the recordings to the server. Server and client can
+be the same computer. Both run on Linux, macOS and Windows.
 
-JobOS keeps an AI agent in step with a job. It records the screen and the sound of the computer
-you work on, so that what happened can be looked up later, and it gives each job or customer a
-separate memory, separate recordings and a separate agent.
+JobOS is built as an extension of [Hermes Agent](https://github.com/NousResearch/hermes-agent): the
+agent, its models and its chats are Hermes's, and JobOS adds what a job needs around them, with a
+memory, recordings and an agent of its own for each job. Hermes is not needed for the recording, for
+the server's page, for the transcripts and for the search, and an agent of another kind can have the
+same tools ([Giving an agent the recordings](agents.md)).
 
-It is built as an extension of [Hermes Agent](https://github.com/NousResearch/hermes-agent): the
-agent, its models and its chats are Hermes's, and JobOS adds what a job needs around them.
+**JobOS is in early development and has no release yet.** What this guide describes is built. Not
+all of it has been tried on each system: a page says so where it matters to its reader, and the
+table under [Status](../ARCHITECTURE.md#status) says of each part what was tried.
 
-**Status: early development.** What exists today is the recording side and the first things made
-from it: a server, clients that record a computer and deliver the recordings to it, a first run that
-sets a computer up, commands that show when a job was recorded and cut a picture of the screen at
-any moment, a page of the server that shows a day of a job, plays it and saves a stretch of it as a
-video file, meetings that the server
-finds in the recorded sound and writes transcripts of, the words that stood on the recorded screens,
-which the server reads where a recognizer for them is installed and finds again ([The words on the
-screens](screen-words.md#the-words-on-the-screens)), notes that the server keeps about each job, a
-plugin through which a Hermes agent asks for all of this and writes the records of meetings and days
-and what was decided and promised in them, a program that gives the same tools to an agent of
-another kind, a list of what these agents have read of a job,
-and a command that signs a Hermes agent in to the ChatGPT, Claude or Grok plan that
-you pay for ([Signing the agent in to your plan](agents.md#signing-the-agent-in-to-your-plan)). Of a
-list of tasks the server's side, its place on the server's page, the reader of your chats that
-delivers to it and the tools with which an agent drafts a reply are built. Not everything that is
-built has been tried on a real computer: the table under [Status](../ARCHITECTURE.md#status) keeps
-the list and says of each part what was tried.
-
-## How it is built
-
-A server runs beside Hermes and keeps the recordings of each job. Any number of work computers
-connect to it as clients: each records its own screen and sound and sends the recordings to the
-server. Server and client can be the same computer. Both run on Linux, macOS and Windows.
-
-[ARCHITECTURE.md](../ARCHITECTURE.md) describes the parts, the reasons for the design and which parts
-exist so far.
+[ARCHITECTURE.md](../ARCHITECTURE.md) describes the parts and the reasons for the design.
