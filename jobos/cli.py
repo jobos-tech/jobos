@@ -17,15 +17,19 @@ from jobos import about, paths, programs, rows, update_window
 
 MEANT = {
     "open": "`jobos server page --open` opens the page in your browser.",
-    "start": "`jobos client autostart on` starts the recorder, and `jobos server autostart on` the "
-             "server.",
+    "start": "To start the {1}, type `jobos {0} autostart on`.",
+    "restart": "To start the {1} anew, type `jobos {0} stop` and then `jobos {0} autostart on`.",
     "jobs": "`jobos server job list` lists them.",
     "log": "`jobos paths` names the directory `state`, in which the logs are.",
     "version": "`jobos --version` prints it.",
 }
 """What people type who do not know the commands yet, and what each of them means. These are at the
 most six words that somebody has typed and that are no command. Where a word is one of the recorder
-or of the server, the parsers know that (`_Parser._check_value`)."""
+or of the server, the parsers know that (`_Parser._check_value`). `{0}` and `{1}` stand for each of
+`_PARTS`. `autostart on` leaves one that runs as it is, so `stop` stands before it for a new
+start."""
+
+_PARTS = (("client", "recorder"), ("server", "server"))
 
 
 class _Version(argparse.Action):
@@ -134,7 +138,10 @@ class _Parser(argparse.ArgumentParser):
         except argparse.ArgumentError as listed:
             there = [f"`{other.prog} {value}` ({one.help})" for other in self.others
                      for one in other.commands._choices_actions if one.dest == value]
-            meant = f"Type {' or '.join(there)}." if there else self.others and MEANT.get(value)
+            # Behind `client` or `server` it is meant for that one, and behind `jobos` for both.
+            said = [MEANT.get(value, "").format(*part) for part in _PARTS
+                    if self.prog in ("jobos", f"jobos {part[0]}")]
+            meant = f"Type {' or '.join(there)}." if there else " ".join(dict.fromkeys(said))
             if not meant:
                 raise
             raise argparse.ArgumentError(

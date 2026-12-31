@@ -86,18 +86,36 @@ class BehindJobos(Words):
         """Typed by people who tried JobOS for the first time. Each leads to a command that is
         there, and none of them hides one."""
         self.assertLessEqual(len(cli.MEANT), 6)
-        self.assertLessEqual({"open", "start"}, set(cli.MEANT))
         top = cli.build_parser()
         ours = {*below(top), *below(below(top)["client"]), *below(below(top)["server"])}
         self.assertEqual(ours & set(cli.MEANT), set())
-        for word, meant in cli.MEANT.items():
-            self.assertTrue(self.commands_in(meant), word)
+        for word in cli.MEANT:
             for before in ([], ["server"], ["client"]):
                 with self.subTest(word=word, before=before):
-                    whole = " ".join(["jobos", *before, word])
-                    self.assertTrue(self.wrong(*before, word).startswith(
-                        f"there is no command `{whole}`. {meant} argument "))
-        self.assertIn("jobos server page --open", self.commands_in(cli.MEANT["open"]))
+                    self.assertTrue(self.commands_in(self.meant(*before, word)))
+        for before in ([], ["server"], ["client"]):
+            self.assertEqual(self.meant(*before, "open"),
+                             "`jobos server page --open` opens the page in your browser.")
+
+    def meant(self, *typed):
+        """What is said of a word that is no command, before the list of those that are."""
+        said, listed, _ = self.wrong(*typed).partition(" argument ")
+        self.assertTrue(listed)
+        begins = f"there is no command `jobos {' '.join(typed)}`. "
+        self.assertTrue(said.startswith(begins), said)
+        return said.removeprefix(begins)
+
+    def test_what_starts_the_recorder_and_the_server(self):
+        """`autostart on` leaves one that runs as it is, so one is ended before it starts anew."""
+        for typed, line in (
+                ("start", "To start the {1}, type `jobos {0} autostart on`."),
+                ("restart", "To start the {1} anew, type `jobos {0} stop` and then `jobos {0} "
+                            "autostart on`.")):
+            recorder, server = line.format("client", "recorder"), line.format("server", "server")
+            for before, said in ((["client"], recorder), (["server"], server),
+                                 ([], f"{recorder} {server}")):
+                with self.subTest(typed=typed, before=before):
+                    self.assertEqual(self.meant(*before, typed), said)
 
 
 class Help(Words):
