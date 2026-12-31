@@ -662,6 +662,11 @@ holds nothing of the time you asked for stays, even where it lies within that re
 another computer. The answer says of the time beyond yours that a part of what was recorded in it
 went too.
 
+On a computer whose processors are all at work, a new recording can be named some seconds too late:
+twelve in one trial, on a slow laptop with Windows 11 that played a film. Where the time that you
+delete ends before that name, the recording stays, with what it shows in those seconds. So let a
+deletion end half a minute later where the computer was that busy.
+
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them, the records that an agent wrote of those meetings and the
 [statements](memory.md) with words from them. Where an earlier JobOS made the

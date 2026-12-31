@@ -1032,9 +1032,11 @@ film was 20 seconds off: while Windows shows a question of its own, no program h
 
 A film can still be named up to about two seconds late where the encoder of a graphics chip is slow
 to open, because ffmpeg opens the film only after that. On Windows that was so for 5 of 51 films
-with three recorders at work on one chip, and for each of six with every processor at work. A moment
-in such a film is answered with a picture from that much earlier, and a deletion by time that ends
-in those seconds does not reach the film.
+with three recorders at work on one chip, and for each of six with every processor at work. Without
+a graphics chip it can be more: on a slow laptop with Windows 11, all of whose processors a film in
+the browser had taken, two films were named 4.2 and 12.4 seconds late. A moment in such a film is
+answered with a picture from that much earlier, and a deletion by time that ends in those seconds
+does not reach the film.
 
 The film before goes on meanwhile, until nine seconds after the boundary at the most. The server
 finds no picture of a film later than ten seconds after the end of its period (`ring.LATE_SECONDS`),
