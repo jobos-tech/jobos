@@ -24,7 +24,7 @@ from unittest import mock
 from jobos.server import app, changes, changes_cli, clock, tasks_cli
 from jobos.server.job_settings import KINDS
 from tests.clock_case import CASES, NOBODYS_ZONE, Hour, signed
-from tests.test_job_settings import NAMING, PICTURES, READING
+from tests.test_job_settings import CALENDAR, NAMING, PICTURES, READING
 from tests.test_page2_bars import DAY
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -36,7 +36,8 @@ HOUR = 3600
 AT = DAY + 8 * HOUR + 15 * 60       # 2026-03-14 08:15 UTC, and 20:15 of the day before by the job's
 UNKNOWN = "Nowhere/Town"            # a zone that the browser does not know
 # The server's words for a switch, as a label.
-BOX, NAMES, SHOWN = (words[0].upper() + words[1:] for words in (READING, NAMING, PICTURES))
+BOX, NAMES, WEEK, SHOWN = (words[0].upper() + words[1:]
+                           for words in (READING, NAMING, CALENDAR, PICTURES))
 
 BY_THE_JOB = f"Times are acme's clock ({NOBODYS_ZONE})."
 WITHOUT = "Times are this browser's clock: {} has no time zone yet. Set it"
@@ -797,12 +798,12 @@ class SettingsShown(InSettings):
         self.assertEqual(list(view["fields"].items()), [
             (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
             (self.OTHERS, "Sam\nS. Example"), (self.STYLE, ""), (self.LOOKS, "20"), (BOX, False),
-            (NAMES, False), (SHOWN, True)])
+            (NAMES, False), (WEEK, False), (SHOWN, True)])
         for name, (label, about, *_) in zip(KINDS, self.seen["about"], strict=True):
             with self.subTest(setting=name):
                 self.assertTrue(about.startswith(KINDS[name].about), about)
         self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
-                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 5)
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 6)
 
     def test_a_value_with_markup_in_it_is_shown_as_text(self):
         self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
@@ -841,7 +842,7 @@ class SettingsShown(InSettings):
         self.assertEqual(self.seen["view"]["buttons"], ["Save"])
         self.assertEqual(self.seen["none"]["fields"], {
             **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE), ""),
-            BOX: False, NAMES: False, SHOWN: True})
+            BOX: False, NAMES: False, WEEK: False, SHOWN: True})
         self.assertEqual(self.seen["none"]["buttons"], [offer, "Save"])
         view, place = self.seen["offered"]
         self.assertEqual((view["fields"][self.ZONE], view["buttons"]), ("UTC", ["Save"]))
@@ -954,7 +955,7 @@ class SettingsSaved(InSettings):
         self.assertEqual(self.seen["more"]["fields"], {
             self.ZONE: NOBODYS_ZONE, self.LINE: "Stock of the shelves", self.NAME: "",
             self.OTHERS: "Sam\nS. Example", self.STYLE: "", BOX: False, NAMES: False,
-            SHOWN: True})
+            WEEK: False, SHOWN: True})
 
     def test_the_button_says_for_two_seconds_that_it_has_saved(self):
         self.assertEqual([(self.seen[name]["buttons"][-1], self.seen[name]["aloud"])
@@ -1105,7 +1106,7 @@ class SettingsRefused(InSettings):
         self.assertEqual(view["fields"], {self.ZONE: "UTC", self.LINE: "Typed here",
                                           self.NAME: "Sam Sample", self.OTHERS: "Sam",
                                           self.STYLE: "",
-                                          BOX: False, NAMES: False, SHOWN: True})
+                                          BOX: False, NAMES: False, WEEK: False, SHOWN: True})
         self.assertEqual(self.seen["held"]["settings"]["description"], "From the other tab")
         self.assertEqual(view["clock"], "Times are acme's clock (UTC).")
         self.assertTrue(view["changed"][0].endswith(", page: set your name"), view["changed"])
@@ -1257,7 +1258,7 @@ class SettingsTyped(InSettings):
         """Nor for the first one when it is chosen again."""
         self.assertEqual(self.seen["other"]["fields"], {
             **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE), ""),
-            BOX: False, NAMES: False, SHOWN: True})
+            BOX: False, NAMES: False, WEEK: False, SHOWN: True})
         self.assertEqual((self.seen["first"]["fields"][self.LINE], self.seen["first"]["trouble"]),
                          ("Sent", []))
 
@@ -1289,8 +1290,8 @@ class SettingsWithASwitch(InSettings):
     def test_a_switch_has_a_box_with_its_words_beside_it_and_a_sentence_under_it(self):
         view = self.seen["view"]
         self.assertEqual(view["heads"], ["What your agents may do", "What was changed"])
-        self.assertEqual(list(view["fields"].items())[-3:],
-                         [(BOX, False), (NAMES, False), (SHOWN, True)])
+        self.assertEqual(list(view["fields"].items())[-4:],
+                         [(BOX, False), (NAMES, False), (WEEK, False), (SHOWN, True)])
         self.assertEqual(self.seen["box"], ["checkbox", KINDS["read_meetings"].about])
 
     def test_a_box_that_was_ticked_is_saved_with_the_others(self):
@@ -1338,13 +1339,13 @@ class SettingsOfAPageThatOnlyReads(InSettings):
         """A setting that the job has not is said to be not set."""
         for slug, values in (
                 ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "not set", "20",
-                          "on", "off", "on"]),
+                          "on", "off", "off", "on"]),
                 ("anew", ["UTC", MARKUP, "not set", "not set", "not set", "20", "on", "off",
-                          "on"]),
-                ("globex", ["not set"] * 5 + ["off", "off", "on"])):
+                          "off", "on"]),
+                ("globex", ["not set"] * 5 + ["off", "off", "off", "on"])):
             seen, looks = self.seen[slug], slug != "globex"
             names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE,
-                     *[self.LOOKS] * looks, BOX, NAMES, SHOWN)
+                     *[self.LOOKS] * looks, BOX, NAMES, WEEK, SHOWN)
             with self.subTest(job=slug):
                 self.assertEqual([one[:2] for one in seen["settings"]],
                                  [list(one) for one in zip(names, values, strict=True)])
