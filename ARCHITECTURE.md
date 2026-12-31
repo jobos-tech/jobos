@@ -116,12 +116,12 @@ where it cannot ask: while other programs take every processor, the virus scanne
 to 23 seconds for a file that had just been written, and a new program for up to 25. So the feeders
 of the sound and of the screen ask for the lock themselves there and look for the flag of a pause,
 and so do those of a Mac. And the recorder keeps the file of the sound open that it reads in every
-pass (`listening.Listening`), until the next one begins or recording stops. One thread has the
-recordings written out, and another writes the status and then wakes the uploader
-(`jobos/client/recorder/notes.py`). A status that the disk takes late has the time of its pass, by
-which a deletion knows whether the recordings are closed for its pause.
-The recorder reads without having Linux note the time of the access, because that waits for the disk
-on ext4.
+pass (`listening.Listening`), until the next one begins or recording stops. What a feeder writes for
+it every few seconds a thread reads (`calls.Handed`). One thread has the recordings written out, and
+another writes the status and then wakes the uploader (`jobos/client/recorder/notes.py`). A status
+that the disk takes late has the time of its pass, by which a deletion knows whether the recordings
+are closed for its pause. The recorder reads without having Linux note the time of the access,
+because that waits for the disk on ext4.
 
 `jobos client pause` and `jobos client resume` are the person's switch. A person who ends the
 recording at the desktop's own sign for it, on Wayland or on macOS, has paused it too ([Capture per

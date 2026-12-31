@@ -27,6 +27,12 @@ HOME = r"C:\WINDOWS"
 OWN, SYSTEM = 700, 0
 
 
+def setUpModule():
+    """A thread reads for the recorder what a feeder has written. The recorder waits for it for a
+    quarter of a second, and these tests for as long as their computer needs."""
+    unittest.enterModuleContext(mock.patch.object(calls, "WAIT_SECONDS", 60))
+
+
 class Counted(stands.Com):
     """An object that counts how often it was handed out."""
 
@@ -224,6 +230,31 @@ class WhatTheFeederHandsOn(unittest.TestCase):
         self.assertFalse(self.recorder.headset())
         shared.save(self.recorder.path, {"at": self.t, "listening": [], "playing": []})
         self.assertFalse(self.recorder.headset(), "by a feeder that does not know of it")
+
+    def test_the_recorder_goes_on_while_the_file_takes_long_to_open(self):
+        """That was up to 23 seconds on a Windows computer whose processors other programs took. The
+        recorder goes by what it has read before, for as long as that says something of the
+        present, and one thread at a time waits for the file."""
+        feeder, there, read, opens = self.feeder(), threading.Event(), shared.read, []
+        feeder.write({"chrome"}, set(), True)
+        before = self.recorder.read()
+        self.assertEqual(len(before[0]), 1)
+        feeder.write(set(), set())
+
+        def takes_long(path):
+            opens.append(path)
+            there.wait(5)
+            return read(path)
+        with mock.patch.object(shared, "read", takes_long), \
+                mock.patch.object(calls, "WAIT_SECONDS", 0.01):
+            self.assertEqual((self.recorder.read(), self.recorder.headset()), (before, True))
+            self.t += 20
+            self.assertIsNone(self.recorder.read(), "that is old")
+            self.t -= 20
+            there.set()
+            self.recorder.reads.join(60)
+            self.assertEqual(len(opens), 1)
+        self.assertEqual((self.recorder.read(), self.recorder.headset()), ((set(), set()), False))
 
     def test_the_recorder_makes_nothing_and_the_feeder_the_directory_where_it_can(self):
         """What stands in the way there ends neither of them."""

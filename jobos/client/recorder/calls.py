@@ -18,6 +18,7 @@ from __future__ import annotations
 import hmac
 import math
 import secrets
+import threading
 import time
 from collections.abc import Collection, Hashable, Mapping, MutableMapping
 from dataclasses import dataclass
@@ -201,6 +202,9 @@ KEEP_SECONDS = 10
 FRESH_SECONDS = 20
 """The age from which on that says nothing about the present."""
 
+WAIT_SECONDS = 0.25
+"""How long the recorder waits at most until it has read that."""
+
 
 class Handed:
     """What a feeder finds, on its way to the recorder: the file `front/sound.json` in the state
@@ -217,6 +221,8 @@ class Handed:
         self.path, self.key = Path(path), key
         self.written: tuple = ()        # what the file has, as this feeder wrote it
         self.at = -math.inf             # and when
+        self.found: dict = {}           # what it had when this recorder read it last
+        self.reads: threading.Thread | None = None      # the one that does so
 
     @classmethod
     def of_recorder(cls, state_dir: Path | str) -> Handed:
@@ -269,8 +275,20 @@ class Handed:
 
     def _left(self) -> dict:
         """What the file has. Raises LookupError or TypeError where it is not there, says nothing of
-        the present or is damaged."""
-        left = shared.read(self.path)
+        the present or is damaged.
+
+        A thread reads it, because a feeder writes it anew every few seconds. While other programs
+        take every processor of a Windows computer, an open of a file that has just been written
+        took up to 23 seconds, and nothing else would be done in the recorder's loop. Where the
+        thread is not done within `WAIT_SECONDS`, what it read before counts."""
+        if not (self.reads and self.reads.is_alive()):
+            self.reads = threading.Thread(target=self._read, daemon=True)
+            self.reads.start()
+        self.reads.join(WAIT_SECONDS)
+        left = self.found
         if not abs(time.time() - left["at"]) < FRESH_SECONDS:
             raise LookupError
         return left
+
+    def _read(self) -> None:
+        self.found = shared.read(self.path)

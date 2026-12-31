@@ -30,6 +30,11 @@ def said(*rows):
                        for number, (path, listens, plays) in enumerate(rows, 1)]).encode()
 
 
+def setUpModule():
+    """As in `test_recorder_calls_windows`."""
+    unittest.enterModuleContext(mock.patch.object(calls, "WAIT_SECONDS", 60))
+
+
 class WhatStandsForAProgram(unittest.TestCase):
     def test_it_is_the_outermost_application_or_the_file_itself(self):
         for path, program in (
