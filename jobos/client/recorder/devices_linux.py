@@ -1,4 +1,5 @@
-"""Hearing from the sound server on Linux that its devices are others.
+"""Hearing from the sound server on Linux that its devices are others, and having the sound of a
+running writer come from them.
 
 `pactl subscribe` stays and writes a line for each thing that changes, a few milliseconds after it
 has. In a minute it takes about as much of the processor as one question for the default devices
@@ -12,6 +13,11 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
+
+from jobos.client.recorder import calls_linux
+
+SIDES = "far", "near"
+"""What the two streams of the writer of the sound are called in the sound server."""
 
 AGAIN_SECONDS = 30
 """How long nobody listens once `pactl` could not be started or has ended, as it does when the sound
@@ -60,3 +66,39 @@ class Devices:
             return False
         os.set_blocking(self.program.stdout.fileno(), False)
         return True
+
+
+def follow(process: int, output: str, microphone: str) -> bool | None:
+    """Have the running writer, the ffmpeg with the number `process`, hear these devices: what
+    `output` plays on the far side, and `microphone` on the near one. Either is "" where there is
+    none.
+
+    The sound server moves a stream while it runs, and the file goes on. PipeWire does so by itself
+    when another device becomes the default one, and PulseAudio only for a microphone. Returns
+    whether both sides are right now. They are not where a stream cannot be moved, and where a side
+    has a device now and had none before, or the other way: the writer has silence for a side
+    without one. None says that the server does not list its streams."""
+    try:
+        streams, sources = calls_linux.listed("source-outputs"), calls_linux.listed("sources")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    numbers, own = {row.get("name"): row.get("index") for row in sources}, {}
+    for row in streams:
+        told = row.get("properties")
+        if isinstance(told, dict) and told.get("application.process.id") == str(process):
+            own[told.get("media.name")] = row
+    for side, name in zip(SIDES, (f"{output}.monitor", microphone)):
+        stream, source = own.get(side, {}), numbers.get(name)
+        if stream.get("source") != source and (
+                not stream or source is None or not _moved(stream["index"], source)):
+            return False
+    return True
+
+
+def _moved(stream: int, source: int) -> bool:
+    try:
+        return subprocess.run(["pactl", "move-source-output", str(stream), str(source)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=calls_linux.ANSWER_SECONDS).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False

@@ -50,6 +50,7 @@ class Process:
         self.returncode = None
         self.signals = []
         self.stdout = None
+        self.pid = id(self)
 
     def poll(self):
         return self.returncode

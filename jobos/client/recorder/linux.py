@@ -139,6 +139,10 @@ BROKEN_OFF = re.compile(
 """The beginning of a description, or of a unit that can turn out to be one, at the end of what
 has been read. The rest comes with the next read."""
 
+OPEN_SECONDS = 5
+"""How long after its start the ffmpeg of the sound may take to open both sides in the sound server,
+one after the other. Until then a side that the server does not list says nothing."""
+
 FIRST_PICTURE_SECONDS = 20
 """How long a feeder waits for the first bytes of its stream."""
 
@@ -556,6 +560,12 @@ def defaults() -> tuple[tuple[str, str], tuple[str, str]]:
     return found[0], found[1]
 
 
+def microphone(source: str) -> str:
+    """The default input `source`, "" where it is the monitor of an output. A computer without a
+    microphone has that one, and it would record the far side twice."""
+    return "" if source.endswith(".monitor") else source
+
+
 def _size_and_time(segment) -> tuple[int, float]:
     """The size and the time of the last write of a segment, which is either
     `(path, size, time)` or an object with `size` and `mtime`, as `jobos.ring.Segment` is."""
@@ -656,8 +666,9 @@ class Capture:
         self.again_at = 0.0     # monotonic time from which the next one is tried
         self.partly = {}        # what there is to say where not every screen was allowed
         self.env = {}           # the session's display variables
-        self.devices = None     # the default output and input the sound writer started with
+        self.devices = None     # the default output and input that the sound writer hears
         self.check_at = 0       # monotonic time of the next look at the default devices
+        self.others = False     # whether the sound server has told of others since the last one
         self.users = calls_linux.Users()    # who uses the sound
         self.holder = None      # the process that holds the ScreenCast session
         self._holder_python = None  # the interpreter that runs it, once it has been looked for
@@ -779,19 +790,17 @@ class Capture:
         """
         self.devices = (sink, _), (source, _) = defaults()
         self._look_later()
-        # Without a microphone the default input can be the monitor of the output, which would
-        # record the far side twice.
-        microphone = source and not source.endswith(".monitor")
         inputs, sides = ["-copyts"], []
-        for side, present, name in (("far", sink, "@DEFAULT_MONITOR@"),
-                                    ("near", microphone, "@DEFAULT_SOURCE@")):
+        for side, present, name in zip(devices_linux.SIDES, (sink, microphone(source)),
+                                       ("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@")):
             if present:
                 sides.append(side)
-                inputs += ["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i", name]
+                inputs += ["-f", "pulse", "-stream_name", side, "-use_wallclock_as_timestamps", "1",
+                           "-i", name]
         if not sides:
             # Generated silence comes as fast as it is taken. `-re` holds it to the clock.
             inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
-        for side, label in zip(("far", "near"), self.audio_maps):
+        for side, label in zip(devices_linux.SIDES, self.audio_maps):
             # Each side has a graph of its own, so that one goes on where the other has ended. One
             # without a device is the other one without its sound, which keeps to the same clock.
             source = f"[{sides.index(side)}:a]" if side in sides else "[0:a]volume=0,"
@@ -1165,7 +1174,7 @@ class Capture:
         self._look_at_the_clocks()
         others = self.hears.changed()
         if others:
-            self.check_at = 0
+            self.others, self.check_at = True, 0
         return bool(self.slept_from) or others and self.audio.alive() or (
             self.holder is not None and self.portal == "closed"
             and bool(select.select([self.holder.stdout], [], [], 0)[0]))
@@ -1322,14 +1331,22 @@ class Capture:
         self.check_at = time.monotonic() + min(30, period - time.time() % period)
 
     def _follow_devices(self) -> None:
-        """Have the sound's writer replaced where a default device has changed. The writer reads
-        the devices that were the default ones when it was started. They are looked at as soon as
-        the sound server tells of others (`changed`), and every thirty seconds for one that cannot
-        be listened to."""
+        """Have the sound's writer hear the default devices of now. They are looked at as soon as the
+        sound server tells of others (`changed`), and every thirty seconds for one that cannot be
+        listened to. The writer goes on where its streams can be moved to them
+        (`devices_linux.follow`), and is replaced where they cannot."""
         if self.audio.alive() and time.monotonic() >= self.check_at:
             self._look_later()
-            if defaults() != self.devices:
-                self.audio.renew = True
+            others, self.others = self.others, False
+            now = (output, _), (source, _) = defaults()
+            if others or now != self.devices:
+                follows = devices_linux.follow(self.audio.proc.pid, output, microphone(source))
+                if follows is False and 0 <= time.time() - self.audio.started_at < OPEN_SECONDS:
+                    self.others, self.check_at = True, time.monotonic() + 1
+                    return
+                if follows is False or follows is None and now != self.devices:
+                    self.audio.renew = True
+                self.devices = now
 
     def report(self, segments) -> dict:
         """The state of capture for the status file. `segments` are the ring's video segments,

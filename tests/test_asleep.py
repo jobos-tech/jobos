@@ -355,7 +355,7 @@ class TheSoundAroundASleep(unittest.TestCase):
                 if name not in inputs:
                     continue
                 at = inputs.index(name)
-                inputs[at - 5:at + 1] = [
+                inputs[at - 7:at + 1] = [
                     "-f", "lavfi", "-i",
                     f"sine=r=48000:d=12,asetpts='PTS+({first}+gte(T,3)*{leap})/TB'"]
             path = Path(tmp, "sound.mkv")

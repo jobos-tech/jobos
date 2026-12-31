@@ -22,7 +22,7 @@ AGAIN_SECONDS = 30
 """How long nobody asks after a question that had no answer."""
 
 
-def _listed(kind: str) -> list[dict]:
+def listed(kind: str) -> list[dict]:
     """What the sound server lists of a kind. Raises OSError, ValueError or SubprocessError where it
     cannot be asked. The language is set because `pactl` writes a decimal comma into its JSON where
     the person's language has one."""
@@ -48,11 +48,11 @@ class Users:
         if time.monotonic() < self.asked_again:
             return None
         try:
-            recording, playing = _listed("source-outputs"), _listed("sink-inputs")
+            recording, playing = listed("source-outputs"), listed("sink-inputs")
             if any(row.get("source") not in self.monitors for row in recording):
                 # The sound server gives no number twice.
                 self.monitors = {row.get("index"): str(row.get("name")).endswith(".monitor")
-                                 for row in _listed("sources")}
+                                 for row in listed("sources")}
         except (OSError, ValueError, subprocess.SubprocessError):
             self.asked_again = time.monotonic() + AGAIN_SECONDS
             return None
