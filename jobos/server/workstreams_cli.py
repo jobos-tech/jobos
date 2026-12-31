@@ -16,6 +16,9 @@ from jobos.server.tasks_cli import _line, _say, _say_whose, _when
 NEWEST = 10
 """How many of the tasks of a workstream are named, the newest."""
 
+KNOWS = 3
+"""How many conversations are named beside a reply, of those from which its chat has tasks."""
+
 
 def add_words(words: argparse._SubParsersAction, guarded, opened) -> None:
     """Add these words to the command. `opened` gives the autopilot in the server's records, for a
@@ -131,6 +134,19 @@ SAYS = {"you": "You put it there.", "past": "It stays where the message was befo
 
 ALONE = {**SAYS, "you": "You said so.", "agent": "Your agent said so"}
 """The same of a task that has a chat of its own."""
+
+
+def say_knows(place: dict | None) -> None:
+    """Print beside a reply from which other conversations the chat has tasks that wrote it. Nothing
+    where it has none."""
+    titles = place["knows"] if place else []
+    if titles:
+        named = [f'"{_line(title)}"' if title else "a chat without a title" for title in titles]
+        if len(named) > KNOWS:
+            named[KNOWS:] = [f"{len(named) - KNOWS} more"]
+        _say("Your agent wrote this in a chat that also has tasks from "
+             f"{' and '.join(filter(None, (', '.join(named[:-1]), named[-1])))}. Look that nothing "
+             "of them is in it before you send it.")
 
 
 def say_place(place: dict | None) -> None:

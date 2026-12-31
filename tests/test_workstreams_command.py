@@ -161,6 +161,28 @@ Times are acme's clock, UTC.
                 self.assertIn(f"{line}\n", self.shown_in_a_terminal(one))
         self.assertNotIn("Workstream", self.shown_in_a_terminal(self.task(job="globex"), "globex"))
 
+    def test_beside_a_reply_stands_from_where_else_its_chat_has_tasks(self):
+        """What was asked there, of the person alone perhaps, can stand in it."""
+        first, _ = self.given(REPORT)
+        draft = {"outcome": "draft", "reply": {"text": "They are in."}}
+        says = "Your agent wrote this in a chat that also has tasks from {}. Look that nothing " \
+               "of them is in it before you send it.\n"
+        for number, title, names in (
+                (1, "Office \x1b[2J move", '"Office \\x1b[2J move"'),
+                (2, "", 'a chat without a title and "Office \\x1b[2J move"'),
+                (3, "Purchasing",
+                 '"Purchasing", a chat without a title and "Office \\x1b[2J move"'),
+                (4, "Numbers", '"Numbers", "Purchasing", a chat without a title and 1 more')):
+            with self.subTest(title=title):
+                self.given(self.there(1), chat=f"19:{number}@thread.v2")
+                task, _ = self.given(self.there(1), outcome=draft)
+                self.agent.work()
+                with self.store.transaction() as db:
+                    db.execute("UPDATE conversations SET title = ? WHERE id = ?",
+                               (title, f"19:{number}@thread.v2"))
+                self.assertIn(says.format(names), self.shown_in_a_terminal(task))
+        self.assertNotIn("also has tasks", self.shown_in_a_terminal(first))
+
     def shown_in_a_terminal(self, task, job="acme"):
         """What `jobos server task` prints."""
         out = io.StringIO()
@@ -303,9 +325,9 @@ class Requests(Listening):
             status, answer = self.send("GET", f"{job}/tasks/{number}")
             self.assertEqual(status, 200)
             return answer["task"].get("workstream")
-        self.assertEqual(set(told().values()), {None}, "nobody has said it")
+        self.assertEqual(told(), {**dict.fromkeys(told()), "knows": []}, "nobody has said it")
         self.workstreams.move("acme", task, "Monthly report", "page", new=True)
-        self.assertEqual(told(), self.workstreams.place("acme", task))
+        self.assertEqual(told(), {**self.workstreams.place("acme", task), "knows": []})
         self.autopilot.set("acme", on=False)
         self.assertEqual(told()["title"], "Monthly report")
         self.assertIsNone(told("globex", self.task(job="globex")),

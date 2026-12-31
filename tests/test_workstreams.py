@@ -606,6 +606,63 @@ class Texts(WorkstreamsCase):
         self.assertTrue(any("On Monday." in line for line in self.quoted(turn)[0]))
 
 
+class Knows(WorkstreamsCase):
+    """From which other conversations the chat has tasks that wrote the reply to one."""
+
+    DRAFT = {"outcome": "draft", "reply": {"text": "They are in."}}
+    THIRD = "19:ghi@thread.v2"
+
+    def setUp(self):
+        super().setUp()
+        for text, chat, outcome in (("Can you count them?", OTHER, DONE),
+                                    ("Can you print it?", CHAT, DONE),
+                                    ("Which one is it?", self.THIRD, NEEDS)):
+            self.given(self.there(1) if self.streams() else REPORT, text, chat=chat,
+                       outcome=outcome)
+            self.agent.work()
+        self.called({OTHER: "Office move", self.THIRD: "Purchasing", CHAT: "Ben Sample"})
+
+    def called(self, titles):
+        with self.store.transaction() as db:
+            for chat, title in titles.items():
+                db.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, chat))
+
+    def knows(self, task):
+        return self.workstreams.shown("acme", task)["knows"]
+
+    def test_a_reply_out_of_a_workstream_has_the_other_conversations_beside_it(self):
+        task, _ = self.given(self.there(1), outcome=self.DRAFT)
+        self.assertEqual(self.knows(task), [], "it has no reply yet")
+        self.agent.work()
+        self.assertEqual(self.knows(task), ["Purchasing", "Office move"])
+        self.clock.now += 60
+        self.given(self.there(1), chat="19:jkl@thread.v2", outcome=DONE)
+        self.agent.work()
+        self.assertEqual(self.knows(task), ["Purchasing", "Office move"],
+                         "the chat did not know that one when it wrote the reply")
+        self.tasks.close("acme", task, "done")
+        self.assertEqual(self.knows(task), [], "that awaits nobody any more")
+
+    def test_a_task_that_was_moved_away_and_a_chat_that_is_gone_are_known_still(self):
+        [moved] = self.store._all("SELECT id FROM tasks WHERE conversation = ?", (OTHER,))
+        self.workstreams.move("acme", moved["id"], None, "page")
+        with self.store.transaction() as db:
+            db.execute("UPDATE autopilot_chats SET session = '' WHERE session != ''")
+        task, turn = self.given(self.there(1), outcome=self.DRAFT)
+        self.agent.work()
+        self.assertIn(workstreams.ELSEWHERE, self.agent.texts[turn])
+        self.assertEqual(self.knows(task), ["Purchasing", "Office move"])
+
+    def test_nothing_stands_beside_a_reply_that_was_written_elsewhere(self):
+        alone, _ = self.given(ALONE, outcome=self.DRAFT)
+        task, _ = self.given(self.there(1), outcome=self.DRAFT)
+        self.agent.work()
+        self.assertEqual((self.knows(alone), len(self.knows(task))), ([], 2))
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET writer = 'look' WHERE task = ?", (task,))
+        self.assertEqual(self.knows(task), [])
+
+
 class Moving(WorkstreamsCase):
     def test_the_next_turn_is_worked_where_the_task_was_moved(self):
         task, first = self.given(REPORT)

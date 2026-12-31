@@ -484,6 +484,8 @@ def _needs(task: dict) -> list[str]:
 def _reply(task: dict, ready: list[dict], by: clock.Clock) -> None:
     """Print the replies that await the person, which were written together, and what they rest on.
     Above them stands how many messages came since, because those can make them old."""
+    from jobos.server import workstreams_cli      # which prints as this module does
+
     [first, *others] = ready
     came = sum(not said["own"] and not said.get("gone")
                and (said["id"] > first["read"] if first.get("read") else
@@ -500,6 +502,7 @@ def _reply(task: dict, ready: list[dict], by: clock.Clock) -> None:
         if draft["loose"]:
             words = ", ".join(f'"{_line(word)}"' for word in draft["loose"])
             _say(f"    in none of its sources: {words}")
+    workstreams_cli.say_knows(task.get("workstream"))
     if not first["rests_on"]:
         _say("It rests on nothing that is recorded.")
     else:

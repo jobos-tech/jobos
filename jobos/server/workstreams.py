@@ -516,10 +516,32 @@ class Workstreams:
                                         "reason")}
 
     def shown(self, job: str, task: int) -> dict | None:
-        """The same for whoever shows the task. Where nobody has said it, all of it is None in a job
-        whose agent works tasks, and any other job has nothing to show."""
+        """The same for whoever shows the task, and what the reply that awaits the person may tell
+        of others (`knows`). Where nobody has said the place, all of it is None in a job whose
+        agent works tasks, and any other job has nothing to show."""
         nobody = dict.fromkeys(("task", "workstream", "title", "covers", "who", "at", "reason"))
-        return self.place(job, task) or (nobody if self.store.autopilot.is_on(job) else None)
+        place = self.place(job, task) or (nobody if self.store.autopilot.is_on(job) else None)
+        return place and {**place, "knows": self.knows(job, task)}
+
+    def knows(self, job: str, task: int) -> list[str]:
+        """The titles of the other conversations whose tasks were in the workstream when its chat
+        wrote the reply that awaits the person, the last that came in first. What was asked there
+        can stand in the reply. Nothing where the reply was written elsewhere or awaits nobody."""
+        reply = self.store._one(
+            "SELECT u.chat, u.over_at FROM drafts d JOIN autopilot_turns u ON u.task = d.task "
+            "AND u.over_at = d.created_at WHERE d.task = ? AND d.state = 'ready' "
+            "AND d.writer = 'autopilot' AND d.gone_at IS NULL LIMIT 1", (task,))
+        stream = reply and next((one["id"] for one in self.store._all(
+            "SELECT id, chats FROM workstreams WHERE job = ?", (job,))
+            if reply["chat"] in json.loads(one["chats"])), None)
+        return [row["title"] for row in self.store._all(
+            "SELECT COALESCE(c.title, '') AS title FROM workstream_moves m "
+            "JOIN tasks o ON o.id = m.task JOIN tasks t ON t.id = ? "
+            "LEFT JOIN conversations c ON c.job = o.job AND c.source = o.source "
+            "AND c.id = o.conversation WHERE m.workstream = ? AND m.at <= ? "
+            "AND o.conversation NOT IN ('', t.conversation) "
+            "GROUP BY o.source, o.conversation ORDER BY MAX(m.id) DESC",
+            (task, stream, reply["over_at"]))] if stream else []
 
     def stream(self, job: str, number: int) -> dict:
         """One workstream of a job, as `told` has it."""

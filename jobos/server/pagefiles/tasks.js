@@ -137,6 +137,9 @@ const GAP = "\\[\\s*[.\\u2026]+\\s*\\]";
 const LAST = 3;
 const CUT = 200;
 
+/* How many conversations are named beside a reply, of those from which its chat has tasks. */
+const NAMED = 3;
+
 /* For how many seconds after its last question for work an agent counts as one that asks. It does
    so several times a minute (`jobos.server.looks`). */
 const ASKED = 120;
@@ -944,6 +947,20 @@ function sinceOf(came) {
   }));
 }
 
+/* Say from which other conversations the chat has tasks that wrote a reply. What was asked there
+   can stand in it. */
+function knowsOf(titles) {
+  const named = titles.slice(0, NAMED);
+  const words = named.map(function (title, index) {
+    return [index ? index === titles.length - 1 ? " and " : ", " : "",
+            { quoted: line(title) ? "\"" + line(title) + "\"" : "a chat without a title" }];
+  });
+  const more = titles.length - named.length;
+  return !titles.length ? [] : [worded("p", "", ["Your agent wrote this in a chat that also has " +
+    "tasks from "].concat(...words, (more ? " and " + more + " more" : "") +
+    ". Look that nothing of them is in it before you send it."))];
+}
+
 /* Whether the person has changed a reply, and what they made of it stands nowhere but in its field.
    What they sent in the chat of the task stands there. */
 function changed(task, draft) {
@@ -956,7 +973,8 @@ function changed(task, draft) {
    a field for each, and what stands under them all. `which` names those that are shown. */
 function replyOf(number) {
   const part = { block: make("div", "reply"), which: "", rests: make("div"),
-                 since: make("div", "since"), list: make("div"), fields: [],
+                 since: make("div", "since"), knows: make("div", "knows"), list: make("div"),
+                 fields: [],
                  over: make("div", "over"), was: make("div", "was"),
                  form: page.changes() ? backOf(number) : null };
   part.over.append(make("p"), pressed("Put it away", function () {
@@ -964,7 +982,8 @@ function replyOf(number) {
     told(listed[number], whole);
     page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
   }));
-  part.block.append(part.rests, part.since, part.list, part.over, noted(KEPT), part.was);
+  part.block.append(part.rests, part.since, part.knows, part.list, part.over, noted(KEPT),
+    part.was);
   part.block.hidden = true;
   return part;
 }
@@ -989,6 +1008,8 @@ function replied(row, task) {
   });
   const came = stand.length ? since(task, stand[0]) : [];
   anew(row, part.since, came, function () { return sinceOf(came); });
+  const knows = ready.length && !over.length && task.workstream ? task.workstream.knows : [];
+  anew(row, part.knows, knows, function () { return knowsOf(knows); });
   if (which !== part.which) {
     part.which = which;
     part.fields = stand.map(function (draft) {

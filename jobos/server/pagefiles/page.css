@@ -1242,8 +1242,8 @@ h3 {
   margin-top: 1.25rem;
 }
 
-/* What came after the reply was written. */
-.since:not(:empty) {
+/* What came after the reply was written, and from where else its chat knows. */
+.since:not(:empty), .knows:not(:empty) {
   max-width: 46rem;
   margin-top: 1.25rem;
   padding-left: 0.875rem;

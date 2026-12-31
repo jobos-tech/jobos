@@ -14,6 +14,7 @@ from jobos.server.workstreams import ALONE, IN, NEW, NOBODY, Choice
 from tests.page_replies_case import NORTH, Replied
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_word import SAYING
+from tests.test_server_tasks import said
 
 STREAM = """
     const stream = function (number) { return item(number).querySelector(".stream"); };
@@ -71,6 +72,8 @@ class Streams(Replied):
         cls.streams.move("acme", cls.shut, "Old matter", "page", new=True)
         cls.tasks.close("acme", cls.shut, "done")
         cls.streams.finish("acme", 2, "page")
+        cls.told = ask(11, "Can you say when it is in?", Choice(IN, number=1, reason="The same."))
+        cls.knows(cls.told, "Office <b>move</b>", "Purchasing", "", "Numbers", "Kitchen")
         cls.busy = ask(10, "Can you count them?", Choice(IN, number=1, reason="The same."))
         [turn] = [turn for turn in pilot.waiting("acme") if turn["task"] == cls.busy]
         with cls.store.transaction() as db:
@@ -78,12 +81,40 @@ class Streams(Replied):
                        (cls.clock.now, turn["id"]))
 
 
+    @classmethod
+    def knows(cls, task, *titles):
+        """Give a task the reply of a turn that ran in the chat of the first workstream, which has a
+        task from a conversation of each of these titles, the last one first."""
+        for number, title in enumerate(reversed(titles)):
+            chat = f"19:beside-{number}@thread.v2"
+            cls.deliver(said(20 + number, "Can you count it?"), chat=chat, title=title or "x")
+            [other] = [one["id"] for one in cls.tasks.tasks("acme") if one["conversation"] == chat]
+            cls.streams.move("acme", other, 1, "page")
+            with cls.store.transaction() as db:
+                db.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, chat))
+        cls.settle(task, text="It is in.")
+        with cls.store.transaction() as db:
+            chat = cls.store.autopilot.new_chat(db, "acme", "Monthly report")["id"]
+            db.execute("UPDATE workstreams SET chat = ?1, chats = '[' || ?1 || ']' WHERE id = 1",
+                       (chat,))
+            db.execute("UPDATE autopilot_turns SET state = 'over', how = 'done', chat = ?1, "
+                       "began = ?2, over_at = ?2, settled_at = NULL WHERE task = ?3",
+                       (chat, cls.clock.now, task))
+            db.execute("UPDATE drafts SET writer = 'autopilot', created_at = ? WHERE task = ?",
+                       (cls.clock.now, task))
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Moves(Streams):
     BUDGET = 60_000
     STEPS = SAYING + STREAM + """
+    await open(<told>);
+    seen.told = { says: texts(reply(<told>).querySelectorAll(".knows p")),
+                  field: field(<told>).value,
+                  bold: reply(<told>).querySelectorAll(".knows b").length };
     await open(<report>);
     seen.report = { says: at(<report>), order: order(<report>), buttons: pressable(<report>),
+                    knows: item(<report>).querySelectorAll(".knows p").length,
                     bold: all(".stream b, .stream i").length };
     await open(<small>);
     seen.small = { says: at(<small>), buttons: pressable(<small>) };
@@ -142,6 +173,15 @@ class Moves(Streams):
             "Your agent put it there: It asks for <i>the numbers</i>."])
         self.assertEqual((report["bold"], report["buttons"]), (0, self.BOTH))
         self.assertEqual(report["order"][-2:], ["stream", "follows"])
+
+    def test_beside_a_reply_stands_from_where_else_its_chat_has_tasks(self):
+        """What was asked there can stand in the reply. Three are named, and none makes an element.
+        A task without a reply says nothing of it."""
+        self.assertEqual(self.seen["told"], {"says": [
+            "Your agent wrote this in a chat that also has tasks from \"Office <b>move</b>\", "
+            "\"Purchasing\", a chat without a title and 2 more. Look that nothing of them is in it "
+            "before you send it."], "field": "It is in.", "bold": 0})
+        self.assertEqual(self.seen["report"]["knows"], 0)
 
     def test_a_task_in_no_workstream_says_so(self):
         self.assertEqual(self.seen["small"], {"says": [
