@@ -315,8 +315,9 @@ jobos server autopilot acme answer 7 "The north one."
 The agent is told to ask before a step that reaches somebody else or cannot be undone. It then names
 that one step, and you say **Yes, to this step** on the page, which asks you a second time, or `yes`
 in a terminal. The answer is a yes only if it is this one word. A yes is good for that step alone
-and once, and when you hand the task over again the agent has none. JobOS keeps when and by which
-way you said it, and when the agent said that it takes the step.
+and once. It ends with the turn in which the agent sent something, with a no of yours to a later
+step, and when you hand the task over again. JobOS keeps when and by which way you said it, and when
+the agent said that it takes the step.
 
 While no yes of yours holds, JobOS's plugin in Hermes refuses what it sees reaching somebody else or
 another computer:

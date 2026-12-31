@@ -40,9 +40,11 @@ words try to end it. No word of it has Hermes put a file into it (`marks.inert`)
 every text, because nothing tells such a chat from another one in the same folder.
 
 A yes of the person to one step that reaches others is the answer to a question that asked for it.
-It is kept with the turn that brings the answer, and is good for that step alone and once
-(`step_done`), as long as the agent is at the task. A new hand-over begins without one. JobOS cannot
-hold the agent's hands: the yes is what the agent is told and what is on record.
+It is kept with the turn that brings the answer, and is good for that step alone and once. The agent
+uses it by saying that it takes the step (`step_done`). It is used as well once a turn is over in
+which the plugin let something through, whatever the agent said of it. A new hand-over begins
+without one, and a no to a later step ends it. JobOS cannot hold the agent's hands: the yes is what
+the agent is told and what is on record.
 
 The switch, the instructions and the folder of a job are kept in the records' table `meta`, and only
 a command sets them. Nothing begins while the switch is off, and without instructions or a folder
@@ -245,7 +247,10 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     reason     TEXT NOT NULL DEFAULT '',
     said       TEXT NOT NULL DEFAULT '',       -- the end of its last answer, without an outcome
     yes        INTEGER NOT NULL DEFAULT 0,     -- whether `words` is a yes to the step it answers
-    used_at    REAL,                           -- when the agent took that step with it
+    no         INTEGER NOT NULL DEFAULT 0,     -- whether it is a no to that
+    used_at    REAL,                           -- when the agent said that it takes that step
+    used_in    INTEGER,                        -- the turn in which that yes was used
+    used_cut   INTEGER NOT NULL DEFAULT 0,     -- whether that turn was cut off since
     let_at     REAL,                           -- when something was let through to somebody in it
     told       TEXT NOT NULL DEFAULT '',       -- given, sent, failed or here (`telling_work`)
     told_at    REAL,                           -- when the person was told of it for the first time
@@ -652,10 +657,10 @@ class Autopilot:
             raise _bad("An answer has a word at least")
         with self.store.transaction() as db:
             now, asked = self.store.clock(), self.question(job, turn)
-            yes = bool(asked["step"]) and _is_yes(words)
+            yes, no = (bool(asked["step"]) and says(words) for says in (_is_yes, _is_no))
             self._settle(db, asked, now)
             made = self._made(db, job, asked["task"], way, words, now, answers=asked["id"],
-                              chat=self.asked_in(asked), yes=yes)
+                              chat=self.asked_in(asked), yes=yes, no=no)
             self._rest(db, job, None)
             if yes:
                 self.say(job, now, "yes", asked["task"], "you said yes to the step it asked for",
@@ -866,9 +871,9 @@ class Autopilot:
         """Have a turn wait again that met a fault of `RESTS`, and go on in its chat when the job
         does. A yes on which something was let through is used: whether that arrived is known to
         nobody."""
-        if row["let_at"] is not None:
-            for yes in self._yeses(db, row["task"]):
-                db.execute("UPDATE autopilot_turns SET used_at = ? WHERE id = ?", (now, yes["id"]))
+        self._spent(db, row)
+        db.execute("UPDATE autopilot_turns SET used_cut = 1 WHERE task = ? AND used_in = ?",
+                   (row["task"], row["id"]))
         self.say(row["job"], now, "cut", row["task"], RESTS[fault][1], turn=row["id"], db=db)
         began = row["began"] if row["session"] and fault not in UNASKED else None
         db.execute("UPDATE autopilot_turns SET state = 'waits', began = NULL, "
@@ -1047,7 +1052,8 @@ class Autopilot:
                                              "used already. Ask them with `needs` and `step`.")
             self.say(job, now, "step", row["task"], f"it takes the step to which you said yes in "
                      f"turn {number}", turn=row["id"], db=db)
-            db.execute("UPDATE autopilot_turns SET used_at = ? WHERE id = ?", (now, number))
+            db.execute("UPDATE autopilot_turns SET used_at = ?, used_in = ? WHERE id = ?",
+                       (now, row["id"], number))
         return {"stored": "step_done", "turn": row["id"]}
 
     def may_reach(self, job: str, turn: int | str, what: str) -> bool:
@@ -1059,8 +1065,8 @@ class Autopilot:
         with self.store.transaction() as db:
             holds = row["state"] in ("running", "unknown") and (
                 bool(self._yeses(db, row["task"])) or db.execute(
-                    "SELECT 1 FROM autopilot_turns WHERE task = ? AND used_at >= ?",
-                    (row["task"], row["began"])).fetchone() is not None)
+                    "SELECT 1 FROM autopilot_turns WHERE task = ? AND used_in = ? "
+                    "AND NOT used_cut", (row["task"], row["id"])).fetchone() is not None)
             if holds:
                 db.execute("UPDATE autopilot_turns SET let_at = ? WHERE id = ?", (now, row["id"]))
             else:
@@ -1101,8 +1107,8 @@ class Autopilot:
                               "WHERE task = ?1 AND id < ?2 AND began IS NOT NULL "
                               "ORDER BY began DESC, id DESC LIMIT 1",
                               (row["task"], turn)).fetchone()
-            gone = db.execute("SELECT 1 FROM autopilot_turns WHERE task = ? AND used_at >= ?",
-                              (row["task"], row["first_began"])).fetchone()
+            gone = db.execute("SELECT 1 FROM autopilot_turns WHERE task = ? AND used_in = ?",
+                              (row["task"], turn)).fetchone()     # in a go that was cut off
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
         parts = [ANSWERED.format(turn=asked["id"]) if asked is not None else
                  AGAIN if row["way"] == ITSELF else BEFORE]
@@ -1305,11 +1311,21 @@ class Autopilot:
         if turn["state"] == "waits":
             db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (at, turn["id"]))
 
-    @staticmethod
-    def _over(db, turn, how: str, at: float, settled: bool = False) -> None:
+    @classmethod
+    def _over(cls, db, turn, how: str, at: float, settled: bool = False) -> None:
+        cls._spent(db, turn)
         db.execute("UPDATE autopilot_turns SET state = 'over', how = ?1, over_at = ?2, held = '', "
                    "held_until = NULL, settled_at = CASE WHEN ?3 THEN ?2 ELSE settled_at END "
                    "WHERE id = ?4", (how, at, settled, turn["id"]))
+
+    @classmethod
+    def _spent(cls, db, turn) -> None:
+        """Take every yes that is open in a turn as used, where something was let through in it.
+        Nobody knows to which step that belonged, and whether it arrived."""
+        if turn["let_at"] is not None:
+            for yes in cls._yeses(db, turn["task"]):
+                db.execute("UPDATE autopilot_turns SET used_in = ? WHERE id = ?",
+                           (turn["id"], yes["id"]))
 
     @staticmethod
     def _settle(db, turn, at: float) -> None:
@@ -1333,15 +1349,16 @@ class Autopilot:
             self.store.tasks.put(db, turn["task"], "ready" if back.rowcount else "yours", at)
 
     def _made(self, db, job: str, task: int, way: str, words: str, now: float,
-              answers: int | None = None, chat: int | None = None, yes: bool = False) -> int:
+              answers: int | None = None, chat: int | None = None, yes: bool = False,
+              no: bool = False) -> int:
         """A new turn that waits. Its task is the agent's from now on. Its time is not the one after
         which an agent that took a task in a chat has forgotten it (`working_at`)."""
         with self.moving():
             self.store.tasks.put(db, task, "working", now, missing="")
         db.execute("UPDATE tasks SET working_at = NULL WHERE id = ?", (task,))
         return db.execute("INSERT INTO autopilot_turns (job, task, chat, answers, way, words, "
-                          "state, asked_at, yes) VALUES (?, ?, ?, ?, ?, ?, 'waits', ?, ?)",
-                          (job, task, chat, answers, way, words, now, yes)).lastrowid
+                          "state, asked_at, yes, no) VALUES (?, ?, ?, ?, ?, ?, 'waits', ?, ?, ?)",
+                          (job, task, chat, answers, way, words, now, yes, no)).lastrowid
 
     def _hold(self, db, turn, why: NotYet, now: float) -> None:
         """Keep why a turn has no chat yet, and say so where that is news."""
@@ -1419,13 +1436,14 @@ class Autopilot:
 
     @staticmethod
     def _yeses(db, task: int) -> list[sqlite3.Row]:
-        """The yeses of the person for a task that no step has used, each with the `step` to which
-        it was said. One from before the last hand-over of the task is none any more."""
+        """The yeses of the person for a task that nothing has used, each with the `step` to which
+        it was said. One from before the last hand-over of the task is none any more, and neither
+        is one from before the last no to a step of it."""
         return db.execute("SELECT u.id, u.asked_at, q.step FROM autopilot_turns u "
                           "JOIN autopilot_turns q ON q.id = u.answers WHERE u.task = ?1 "
-                          "AND u.yes = 1 AND u.used_at IS NULL AND q.step != '' AND u.id > (SELECT "
-                          "MAX(id) FROM autopilot_turns WHERE task = ?1 AND answers IS NULL) "
-                          "ORDER BY u.id", (task,)).fetchall()
+                          "AND u.yes = 1 AND u.used_in IS NULL AND q.step != '' AND u.id > (SELECT "
+                          "MAX(id) FROM autopilot_turns WHERE task = ?1 AND (answers IS NULL "
+                          "OR no)) ORDER BY u.id", (task,)).fetchall()
 
 
 def _stands(row) -> tuple[str, float | None]:
@@ -1572,7 +1590,7 @@ def _answer(asked: sqlite3.Row, row: sqlite3.Row) -> str:
     step = _one_line(asked["step"])
     if row["yes"]:
         return f"{question}\nThe person said yes to this one step: {step}"
-    if step and _is_no(row["words"]):
+    if row["no"]:
         return f"{question}\nThe person said no to this step, so do not take it: {step}"
     answer = f"{question}\nThe person answered in their own words:\n{row['words']}"
     return answer + (f"\nThat is no yes to the step {step!r}, so do not take it. Where it is still "

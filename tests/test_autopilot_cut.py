@@ -161,6 +161,22 @@ class TheYes(CutCase):
             self.assertNotIn(words, self.text())
         self.assertTrue(self.autopilot.may_reach("acme", self.yes, "mail"))
         self.assertEqual(self.takes_the_step()["stored"], "step_done")
+        self.assertTrue(self.autopilot.may_reach("acme", self.yes, "mail"), "it is taking it")
+
+    def test_what_a_go_before_the_cut_used_is_gone_whatever_the_clock_says(self):
+        for sends in (lambda: self.autopilot.may_reach("acme", self.yes, "mail"),
+                      self.takes_the_step):
+            with self.subTest(sends=sends):
+                self.assertTrue(sends())
+                self.cut(self.one)
+                self.autopilot.rest("acme", None)
+                self.clock.now -= HOUR
+                [again] = self.agent.begin()
+                self.assertEqual(again.turn, self.yes)
+                self.assertIn(YES_GONE, self.text())
+                self.assertFalse(self.autopilot.may_reach("acme", self.yes, "mail"))
+                self.agent.end(again)
+                self.setUp()
 
     def test_it_is_used_where_something_was_let_through_on_it(self):
         """Nobody knows whether that arrived, so it is not sent a second time."""

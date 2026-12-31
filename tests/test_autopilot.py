@@ -672,6 +672,78 @@ class Answering(AutopilotCase):
         self.assertEqual(self.agent.store_it(ones[other], outcome=taken).code, "no_yes")
         self.assertEqual(self.agent.store_it(ones[task], outcome=taken)["stored"], "step_done")
 
+    def goes_on(self, task, asked, answer):
+        """The person answers a question of the task in a turn that has no outcome yet. -> that
+        turn, as it begins."""
+        self.autopilot.answer("acme", asked, answer, "page")
+        self.agent.will(task, None)
+        [one] = self.agent.begin()
+        return one
+
+    def holds(self, one, said):
+        """Whether a turn may send something, and whether the agent can say in it that it takes the
+        step of the yes `said`. Both are the same question."""
+        reaches = self.autopilot.may_reach("acme", one.turn, "mail")
+        with self.store.transaction() as db:
+            named = said in [yes["id"] for yes in self.autopilot._yeses(db, one.task)]
+        self.assertEqual(f"`yes` {said}" in self.agent.texts[one.turn], named)
+        self.assertEqual(reaches, named)
+        return reaches
+
+    def test_what_was_let_through_has_used_every_yes_that_was_open(self):
+        """The agent sent something and asked something else, without a word on the step."""
+        for sent in (True, False):
+            with self.subTest(sent=sent):
+                task, turn = self.asked(STEP)
+                one = self.goes_on(task, turn, "yes")
+                if sent:
+                    self.assertTrue(self.autopilot.may_reach("acme", one.turn, "mail"))
+                self.agent.will(task, NEEDS)
+                self.agent.end(one)
+                self.assertIn(autopilot.STEP_LEFT,
+                              self.autopilot.shown("acme", one.turn)["says"])
+                other = self.goes_on(task, one.turn, "The one of Friday.")
+                self.assertEqual(self.holds(other, one.turn), not sent)
+                self.assertEqual(self.agent.store_it(other, outcome={
+                    "outcome": "step_done", "yes": one.turn}).__class__ is dict, not sent)
+                self.agent.end(other, how="late")
+
+    def test_a_no_to_a_step_ends_the_yes_to_an_earlier_one(self):
+        for answer, still in (("no", False), ("No.", False), ("Not before Friday.", True)):
+            with self.subTest(answer=answer):
+                task, turn = self.asked(STEP)
+                one = self.goes_on(task, turn, "yes")
+                self.agent.will(task, {**STEP, "step": "Send Ada the sheet."})
+                self.agent.end(one)
+                other = self.goes_on(task, one.turn, answer)
+                self.assertEqual(self.holds(other, one.turn), still)
+                self.agent.end(other, how="late")
+        task, turn = self.asked(STEP)
+        one = self.goes_on(task, turn, "yes")
+        self.agent.will(task, NEEDS)
+        self.agent.end(one)
+        other = self.goes_on(task, one.turn, "no")
+        self.assertTrue(self.holds(other, one.turn), "it said no to a question and to no step")
+
+    def test_a_yes_holds_in_the_turn_that_used_it_whatever_the_clock_says(self):
+        """Its clock can be set back while the agent works, or between two turns."""
+        task, turn = self.asked(STEP)
+        one = self.goes_on(task, turn, "yes")
+        self.clock.now -= HOUR
+        self.assertEqual(self.agent.store_it(one, outcome={
+            "outcome": "step_done", "yes": one.turn})["stored"], "step_done")
+        self.assertTrue(self.autopilot.may_reach("acme", one.turn, "mail"))
+        self.agent.will(task, NEEDS)
+        self.agent.end(one)
+        self.clock.now -= HOUR
+        other = self.goes_on(task, one.turn, "The one of Friday.")
+        self.assertFalse(self.autopilot.may_reach("acme", other.turn, "mail"))
+        self.agent.end(other, how="late")
+        self.agent.will(task, None)
+        self.autopilot.hand_over("acme", task, None, "page")
+        [again] = self.agent.begin()
+        self.assertFalse(self.autopilot.may_reach("acme", again.turn, "mail"))
+
     def test_a_new_hand_over_begins_without_a_yes(self):
         """Nobody knows whether the agent took the step: it can forget to say so, or its turn can
         end right after. A step that is taken twice reaches somebody twice."""
