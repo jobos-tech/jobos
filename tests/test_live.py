@@ -274,6 +274,22 @@ class TheEnd(Case):
         self.look(1.5)
         self.assertTrue(self.child.is_ended)
 
+    def test_and_where_the_recorder_says_nothing_any_more(self):
+        """It is stopped right after the call. The words go some hours later all the same."""
+        self.look()
+        self.hears(turn("Good morning.", 1))
+        self.call(SINCE, int(self.now) + 1)
+        self.look()
+        self.call(None)
+        self.look(live.LAST - 1)
+        self.assertFalse(self.child.is_ended)
+        self.look(1.5)
+        self.assertTrue(self.child.is_ended)
+        self.assertEqual((self.listener.is_listening(), self.listener._room._held), (False, {}))
+        self.assertEqual(len(self.listener._turns), 1)
+        self.look(live.KEEPS + 10)
+        self.assertEqual(self.listener._turns, [])
+
     def test_the_process_ends_with_the_server(self):
         self.look()
         stop = threading.Event()

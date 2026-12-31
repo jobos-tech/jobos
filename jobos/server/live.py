@@ -342,17 +342,18 @@ class Listener:
             # The recorder was stopped or paused, or its file could not be read at this moment.
             if self._goes_on and time.monotonic() - self._seen > GRACE:
                 self._lose()
-            return
-        self._seen = time.monotonic()
-        if not call.is_same(self._call):
-            self._change(call)
-        if not call.is_over:
-            self._goes_on = True                # also where nothing was known of it for a while
-            self._go_on(call)
-        elif self._goes_on:
-            self._over(call)
-        elif self._child is not None and (self._caught_up >= call.ended
-                                          or time.monotonic() >= self._until):
+        else:
+            self._seen = time.monotonic()
+            if not call.is_same(self._call):
+                self._change(call)
+            if not call.is_over:
+                self._goes_on = True            # also where nothing was known of it for a while
+                self._go_on(call)
+            elif self._goes_on:
+                self._over(call)
+        # The recorder can say nothing any more by the time a call has ended.
+        if self._child is not None and not self._goes_on and (
+                self._caught_up >= self._call.ended or time.monotonic() >= self._until):
             self._end_child()
         self._throw_away()
 
