@@ -214,22 +214,38 @@ install line and its commit, which the first line of that update had named, `4b0
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | JOBOS_SOURCE=https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz sh
 ```
 
-and on Windows, in PowerShell:
+On a Linux desktop that has `wget` and no `curl`, begin the line with `wget -nv -O-` in the place of
+`curl -LsSf`. On Windows, in PowerShell:
 
 ```
 $env:JOBOS_SOURCE = "https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz"
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Leave out `jobos update --finish`, which the script names at its end. If an update since then has
-said that the server's records are brought to the form of the newer JobOS, the older one cannot open
-them before the copy is back: delete `server.db-wal` and `server.db-shm` where they are there, and
-copy the file from before the update over `server.db`. If none has said so, leave the records as
-they are. Start the server with `jobos server autostart on`. Then start the recorder again from the
-older JobOS with the commands that `jobos client status` names, and on Windows with `jobos client
-autostart on`. On a Mac it records through the newer helper application, which stays, and macOS asks
-nothing. The recognizers do not come along on the way back: where the script names `jobos words
-install`, run it at the very end.
+Leave `jobos update --finish`, which the script names at its end, for the last step. If an update
+since then has said that the server's records are brought to the form of the newer JobOS, the older
+one cannot open them before the copy is back. `jobos paths` names their directory behind `data`. Go
+there with `cd`, and type this with the name of your copy:
+
+```
+rm -f server.db-wal server.db-shm
+cp server.db.before-0.0.1-a27b6a9 server.db
+```
+
+and on Windows:
+
+```
+Remove-Item server.db-wal, server.db-shm -ErrorAction Ignore
+Copy-Item server.db.before-0.0.1-a27b6a9 server.db
+```
+
+If no update has said so, leave the records as they are. Start the server with `jobos server
+autostart on`. Then start the recorder again from the older JobOS with the commands that `jobos
+client status` names, and on Windows with `jobos client autostart on`. On a Mac it records through
+the newer helper application, which stays, and macOS asks nothing. The recognizers do not come along
+on the way back: where the script names `jobos words install`, run it now. At the very end run
+`jobos update --finish`. Until then JobOS's icon, and the plugin of a Hermes agent, are those of the
+newer JobOS.
 
 The copy knows nothing of what came after it. Recordings that reached the server after it stay on
 the disk, and nothing shows them any more. So go back soon, or not at all. A JobOS from before there

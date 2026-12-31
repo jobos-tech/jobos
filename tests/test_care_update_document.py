@@ -1,14 +1,15 @@
 """What the documents say of `jobos update`, held against the command itself."""
 
 import contextlib
+import io
 import re
 import sqlite3
 import sys
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, hermes, update
-from jobos.server import deletion, store
+from jobos import cli, files, hermes, paths, update
+from jobos.server import deletion, run, store
 from tests.care_update_support import NEW, Computer
 from tests.documents import every, read
 
@@ -113,17 +114,37 @@ class Document(Computer):
             "every question answered at once, and 91 where the person read each one first.",
             flat(self.guide))
 
-    def test_the_way_back_leaves_out_what_the_install_script_names_at_its_end(self):
+    def test_the_way_back_keeps_what_the_install_script_names_at_its_end_for_the_last_step(self):
         """The older JobOS would meet the records in their newer form. An update that has brought
-        them to it has said so, and without that no copy has to go back."""
+        them to it has said so, and without that no copy has to go back. The step is needed once the
+        copy is back: the icon that runs is the one of the newer JobOS until then."""
+        guide = flat(self.guide)
         self.assertIn(
-            "Leave out `jobos update --finish`, which the script names at its end. If an update "
-            "since then has said that the server's records are brought to the form of the newer "
-            "JobOS, the older one cannot open them before the copy is back: delete "
-            "`server.db-wal`", flat(self.guide))
+            "Leave `jobos update --finish`, which the script names at its end, for the last step. "
+            "If an update since then has said that the server's records are brought to the form of "
+            "the newer JobOS, the older one cannot open them before the copy is back.", guide)
+        steps = ("Leave `jobos update --finish`",
+                 "`jobos paths` names their directory behind `data`",
+                 "rm -f server.db-wal server.db-shm cp server.db.before-0.0.1-a27b6a9 server.db",
+                 "Remove-Item server.db-wal, server.db-shm -ErrorAction Ignore "
+                 "Copy-Item server.db.before-0.0.1-a27b6a9 server.db",
+                 "Start the server with `jobos server autostart on`",
+                 "that `jobos client status` names", "where the script names `jobos words install`",
+                 "At the very end run `jobos update --finish`.")
+        found = [guide.find(step) for step in steps]
+        self.assertNotIn(-1, found)
+        self.assertEqual(found, sorted(found))
         self.assertIn("are brought to the form of this JobOS now", read("jobos/update.py"))
         for script in ("install.sh", "install.ps1"):
             self.assertIn("$call update --finish", read(script))
+
+    def test_the_records_lie_where_the_way_back_looks_for_them(self):
+        dirs = paths.dirs()
+        self.assertEqual(run.store_path(dirs), dirs.data / "server.db")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(["paths"]), 0)
+        self.assertIn(f"data    {dirs.data}", said.getvalue())
 
     def test_a_finish_on_records_of_a_newer_jobos_names_what_the_page_says(self):
         records = self.records(form=store.SCHEMA + 1)
