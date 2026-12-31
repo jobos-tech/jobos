@@ -347,6 +347,33 @@ class Weeks:
         """Whether any week of the job was read, as far as the records still have it."""
         return self._store._one("SELECT 1 FROM calendar_weeks WHERE job = ?", (job,)) is not None
 
+    def last_picture(self, job: str) -> float:
+        """The moment of the newest picture of a calendar that an agent of this job was given, also
+        of one that gave no week, and of one read by itself of which the agent said nothing. 0.0
+        where there was none."""
+        kept = [self._store._one(f"SELECT MAX(picture) AS newest FROM {table} WHERE job = ?",
+                                 (job,))["newest"]
+                for table in ("calendar_weeks", "calendar_failures")]
+        return max(0.0, self._itself(job)["picture"], *(one for one in kept if one is not None))
+
+    def read_by_itself(self, job: str, day: str) -> int:
+        """How many pictures of a calendar an agent was given on this day of the job without
+        anybody having asked for it."""
+        last = self._itself(job)
+        return last["times"] if last["day"] == day else 0
+
+    def reads_by_itself(self, job: str, day: str, picture: float) -> None:
+        """Note that an agent is given this picture on this day without anybody having asked."""
+        times = self.read_by_itself(job, day) + 1
+        with self._store.transaction() as db:
+            db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                       (f"calendar_itself:{job}",
+                        json.dumps({"day": day, "times": times, "picture": picture})))
+
+    def _itself(self, job: str) -> dict:
+        kept = self._store._one("SELECT value FROM meta WHERE key = ?", (f"calendar_itself:{job}",))
+        return json.loads(kept["value"]) if kept else {"day": "", "times": 0, "picture": 0.0}
+
     def current(self, job: str, now: float) -> date:
         """The Monday of the week that is shown where nobody names one: that of today, and on a
         weekend the coming one once it was read."""

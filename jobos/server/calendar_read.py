@@ -20,6 +20,9 @@ agent says then whether there is one.
 moment can be of a film that the records do not have yet, so a request about it is held against the
 question that was asked (`Reader.whose`), and only then against the recordings.
 
+**By itself** a week is read where the person has switched that on for the job. Each picture takes a
+little of the plan that they pay for, so there are two a day at the most (`Reader.look`).
+
 A picture is read once and thrown away. Neither it nor what the agent writes beside its tool is
 kept or logged.
 """
@@ -27,6 +30,7 @@ kept or logged.
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import re
 import threading
@@ -48,6 +52,21 @@ into the file."""
 
 TRIES = 5
 """Of how many such times a picture is looked for. Their video can be deleted."""
+
+A_DAY = 2
+"""How many pictures of a day the agent of a job reads by itself at the most."""
+
+STOOD = 10.0
+"""For how many seconds a calendar was in front of which it does. Somebody who only passes through
+it has not yet found the week that they look for."""
+
+APART = 1800.0
+"""How many seconds lie between the picture that was read last, also at somebody's word, and the
+next one that is read by itself."""
+
+EVERY = 300.0
+"""Seconds from one look for such a picture to the next. A film and a file of the log are as long
+as this."""
 
 SHOWN = 300
 """How many characters of the agent's own words a person is told where it kept no week."""
@@ -93,6 +112,9 @@ NOT_KEPT = "Your agent has looked at the picture and kept no week. It says: {say
 NO_WEEK = "The picture of {time} gave no week: {why}"
 
 TOO_LONG = "Your agent was at this picture for five minutes and was ended."
+
+
+log = logging.getLogger("jobos.server")
 
 
 class Picture(NamedTuple):
@@ -194,6 +216,45 @@ class Reader:
             return Read(None, NO_WEEK.format(time=time, why=failed["reason"]))
         return Read(asked.week)
 
+    # By itself
+
+    def look(self, job: str) -> Read | None:
+        """Have the week read by itself, where the person has switched that on (`job_settings`) and
+        a calendar was in front for `STOOD` seconds, `APART` seconds after the last picture at the
+        least. None where nothing is to be read, and where today's `A_DAY` were."""
+        weeks = self._store.calendar
+        if not self._store.job_settings.all(job)["read_calendar"] or self.hindered(job):
+            return None
+        by = clock.of(self._store, job)
+        today = by.date(self._store.clock())
+        if weeks.read_by_itself(job, str(today)) >= A_DAY:
+            return None
+        picture = self._newest(
+            job, max(by.day(today)[0], weeks.last_picture(job) + APART), STOOD)
+        if picture is None:
+            return None
+        # It counts before the agent is asked, so a server that is ended meanwhile, and one whose
+        # agent says nothing, does not ask again and again.
+        weeks.reads_by_itself(job, str(today), picture.at)
+        return self.read(job, picture)
+
+    def run(self, stop: threading.Event, every: float = EVERY) -> None:
+        """Until `stop` is set, look every so many seconds at every job. What is wrong with one
+        holds up no other, and stands in the log once until a look at it went well again."""
+        failing = set()
+        while not stop.wait(every):
+            for job in [one["slug"] for one in self._store.jobs()]:
+                if stop.is_set():
+                    return
+                try:
+                    self.look(job)
+                    failing.discard(job)
+                except Exception as error:
+                    if job not in failing:
+                        log.warning("the calendar of %s could not be read by itself: %s", job,
+                                    error)
+                    failing.add(job)
+
     # What the request of the tool asks (`jobos.server.calendar_api`)
 
     def whose(self, job: str, moment: float) -> str | None:
@@ -213,9 +274,11 @@ class Reader:
 
     # Which picture
 
-    def _newest(self, job: str, since: float) -> Picture | None:
-        """The newest picture on which a calendar was in front since this moment."""
-        shown = [one for one in self._windows(job, since) if is_calendar(one)]
+    def _newest(self, job: str, since: float, stood: float = 0.0) -> Picture | None:
+        """The newest picture on which a calendar was in front since this moment, for so many
+        seconds at the least."""
+        shown = [one for one in self._windows(job, since)
+                 if one["until"] - one["start"] >= stood and is_calendar(one)]
         for one in sorted(shown, key=lambda one: one["until"], reverse=True)[:TRIES]:
             for at in dict.fromkeys(max(math.ceil(one["start"]), math.floor(one["until"] - back))
                                     for back in BACK):
@@ -259,6 +322,14 @@ class Reader:
             return timeline.frame(self._store, self._service.archive, job, at, [client], None,
                                   self._service.ffmpeg)
         return b""
+
+
+def start(reader: Reader, stop: threading.Event) -> threading.Thread:
+    """Run `Reader.run` in a thread of its own. Returns it, which ends once `stop` is set and the
+    questions of the server are over, and which the caller joins before it closes the records."""
+    thread = threading.Thread(target=reader.run, args=(stop,), name="jobos-calendar", daemon=True)
+    thread.start()
+    return thread
 
 
 def _short(text: str) -> str:

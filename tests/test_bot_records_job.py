@@ -37,14 +37,16 @@ class Shown(Case):
         self.store.looks.next("acme", False, self.now)
         shown = self.opens()
         for name, state in (("read_meetings", "off"), ("name_work", "on"),
-                            ("agent_pictures", "on"), ("looks", "20"), ("style", STYLE)):
+                            ("read_calendar", "off"), ("agent_pictures", "on"), ("looks", "20"),
+                            ("style", STYLE)):
             words = KINDS[name].words
             self.assertIn(f"\n\n{words[0].upper()}{words[1:]}: {state}\n{KINDS[name].about}",
                           shown.text)
         self.assertIn(("code", STYLE), shown.marks)
         self.assertEqual(shown.rows, [
             ["Turn on: the reading of meetings for statements"],
-            ["Turn off: the naming of each day's work"], ["Turn off: the picture tool for agents"],
+            ["Turn off: the naming of each day's work"], ["Turn on: the reading of your calendar"],
+            ["Turn off: the picture tool for agents"],
             ["How you write", "The looks a day"], ["Settings", "Menu"]])
         self.assertTrue(shown.text.endswith(
             "The rest is set on the page of JobOS, or with jobos server job set acme."))

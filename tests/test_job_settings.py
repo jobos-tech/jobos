@@ -10,7 +10,7 @@ import zoneinfo
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import changes, job_settings
+from jobos.server import calendar_read, changes, job_settings
 from jobos.server.job_settings import KINDS, Kind
 from jobos.server.refused import Refused
 from jobos.server.store import SCHEMA, Store
@@ -22,6 +22,7 @@ SET = {"zone": "Nowhere/Town", "description": "A made-up job", "person": "Sam Ex
 
 READING = "the reading of meetings for statements"
 NAMING = "the naming of each day's work"
+CALENDAR = "the reading of your calendar"
 PICTURES = "the picture tool for agents"
 
 
@@ -30,10 +31,12 @@ def switches(on: bool = False, pictures: bool = True) -> list[dict]:
     `pictures` that of the last."""
     return [{"name": name, "words": words, "about": KINDS[name].about, "on": state}
             for name, words, state in (("read_meetings", READING, on), ("name_work", NAMING, False),
+                                       ("read_calendar", CALENDAR, False),
                                        ("agent_pictures", PICTURES, pictures))]
 
 
-UNSET = {**NONE, "read_meetings": False, "name_work": False, "agent_pictures": True}
+UNSET = {**NONE, "read_meetings": False, "name_work": False, "read_calendar": False,
+         "agent_pictures": True}
 """Every setting of a job for which nobody has set any."""
 
 
@@ -229,7 +232,7 @@ class WhatIsRefused(SettingsCase):
             self.refused({"person": "Sam", name: None}, f"there is no setting {name}; there are "
                                                         "zone, description, person, others, "
                                                         "style, looks, read_meetings, name_work, "
-                                                        "agent_pictures")
+                                                        "read_calendar, agent_pictures")
 
 
 class FromAnOlderRevision(SettingsCase):
@@ -408,10 +411,10 @@ class TheWordsOfASetting(unittest.TestCase):
             "zone": "--zone", "description": "--description", "person": "--person",
             "others": "--also", "style": "--style", "looks": "--looks",
             "read_meetings": "--read-meetings", "name_work": "--name-work",
-            "agent_pictures": "--agent-pictures"})
+            "read_calendar": "--read-calendar", "agent_pictures": "--agent-pictures"})
         self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, UNSET)
         self.assertEqual([name for name, kind in KINDS.items() if kind.switch],
-                         ["read_meetings", "name_work", "agent_pictures"])
+                         ["read_meetings", "name_work", "read_calendar", "agent_pictures"])
         self.assertEqual(job_settings.KINDS["zone"].words, "the time zone")
 
     def test_the_sentence_about_the_reading_of_meetings_says_what_it_costs(self):
@@ -428,6 +431,15 @@ class TheWordsOfASetting(unittest.TestCase):
             "The daily pass then says which pieces of work the day went to, and the view Work and "
             "your agent have their hours. It reads the words of your screens for that, as it does "
             "for the record of the day, and takes a little more of your agent's model."))
+
+    def test_the_sentence_about_the_calendar_says_how_often_and_what_it_costs(self):
+        self.assertEqual((KINDS["read_calendar"].words, KINDS["read_calendar"].about), (
+            CALENDAR,
+            "Your agent then reads the week of your calendar off a picture of the screen by "
+            "itself, twice a day at the most, when the calendar was in front for ten seconds. That "
+            "takes a little of its model. It gets such a picture only while the picture tool for "
+            "agents is on."))
+        self.assertEqual((calendar_read.A_DAY, calendar_read.STOOD), (2, 10))
 
     def test_the_sentence_about_how_the_person_writes_gives_an_example(self):
         self.assertEqual((KINDS["style"].words, KINDS["style"].about), (

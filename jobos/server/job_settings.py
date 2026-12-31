@@ -148,6 +148,12 @@ KINDS = {
         "The daily pass then says which pieces of work the day went to, and the view Work and your "
         "agent have their hours. It reads the words of your screens for that, as it does for the "
         "record of the day, and takes a little more of your agent's model.", switch=True),
+    "read_calendar": Kind(
+        "the reading of your calendar", "--read-calendar", False, bool,
+        "Your agent then reads the week of your calendar off a picture of the screen by itself, "
+        "twice a day at the most, when the calendar was in front for ten seconds. That takes a "
+        "little of its model. It gets such a picture only while the picture tool for agents is "
+        "on.", switch=True),
     "agent_pictures": Kind(
         "the picture tool for agents", "--agent-pictures", True, bool,
         "An agent of this job can then ask for a picture of a screen at any moment. While it is "

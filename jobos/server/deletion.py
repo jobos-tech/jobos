@@ -157,7 +157,8 @@ REMOVED = {
 
 KEPT = {
     "meta": "the form of the records, how many deliveries there were, when an agent last asked for "
-            "work, and how the reading of the screens stands, which holds no word that was read",
+            "work, how the reading of the screens stands, which holds no word that was read, and "
+            "when a calendar was last read by itself",
     "jobs": "a job is not made of its recordings",
     "clients": "who is paired; the last report of a computer counts what its ring holds and says "
                "when its last call was, and the next one replaces it",

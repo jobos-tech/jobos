@@ -7,7 +7,7 @@ time zone, a description and your names there, and you can start its programs wi
 keys that the server keeps. Read what protects such a value before you put one there.
 
 Four things can be set for each job that say what it is. None of them has a value until you give it
-one. Three more are switches, and one is a number.
+one. Four more are switches, and one is a number.
 
 ```
 jobos server job set acme --zone UTC --description "Stock of the north shelves"
@@ -30,6 +30,10 @@ meeting](tasks.md#what-you-promised-in-a-meeting)).
 `--name-work on` has the daily pass of the job's agent give the time of each day its names, as
 pieces of work with their hours. It is off until you turn it on ([Having your agent name
 it](work.md#having-your-agent-name-it)).
+
+`--read-calendar on` has the job's agent read the week of your calendar off a picture of the screen
+by itself, twice a day at the most, when the calendar was in front for ten seconds. It is off until
+you turn it on.
 
 `--agent-pictures off` keeps the pictures of the screens from the job's agents and leaves them the
 words that stood there. It is on until you turn it off ([Keeping the pictures from your

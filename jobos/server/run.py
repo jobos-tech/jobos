@@ -499,6 +499,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     building = downloads.start(service.downloads, stop)
     noting = reads.start(store.reads, stop)
     answering = asking.start(service.asking, stop)
+    looking = calendar_read.start(service.calendar, stop)
     talking = bots.start(service.bots, stop)
     hearing = live.start(calls, stop)
     # What installed packages add and the settings name, each in a thread of its own.
@@ -522,7 +523,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading, counting, noting, answering, talking, hearing):
+        for other in (unfinished, reading, counting, noting, answering, looking, talking, hearing):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.reads.look()      # what agents were given since that thread was told to end
