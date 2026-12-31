@@ -234,10 +234,10 @@ def _list(server: Server, clock: Clock, which: str, passed: int) -> dict:
         return {"tasks": told, "note": " ".join([*said, NEVER_READ, *without])}
     # What the person answers to a message of JobOS can leave its number out. An older server does
     # not say what that was about.
-    last = {"last": found["told"]} if found.get("told") else {}
+    before = {"told": found["told"]} if found.get("told") else {}
     said += [*([] if ones else [LISTS[which]]),
              f"The chats were last read on {clock.written(found['last'], TIME)}.", *without]
-    return {"tasks": told, **last, "note": " ".join(said)}
+    return {"tasks": told, **before, "note": " ".join(said)}
 
 
 def _entry(one: dict, clock: Clock) -> dict:

@@ -205,13 +205,15 @@ class ThePersonIsTold(Case):
         """The person answers in the chat to which the message came. The agent there has not seen
         it, and asks for the tasks."""
         self.filed("Which day is it?", 120, chat=OTHER_CHAT)
-        self.assertNotIn("last", self.tasks(), "nothing was told yet")
+        self.assertNotIn("told", self.tasks(), "nothing was told yet")
         self.stores()
         self.assertEqual(self.once(), [], "the other look begins")
         self.now += 180         # as long as a message waits for it
         self.assertEqual(len(self.once()), 1)
         given = self.tasks()
-        self.assertEqual((given["last"], len(given["tasks"])), ([self.task], 2))
+        self.assertEqual((given["told"], len(given["tasks"])), ([self.task], 2))
+        # Asked what somebody wrote last, a model took these numbers for the last messages.
+        self.assertNotIn("last", given)
 
         self.tasks(task=self.task)
         self.assertEqual(self.settle(self.task, text="No, they are apart.", word="shorter"),

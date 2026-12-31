@@ -1167,7 +1167,7 @@ class Section(Memory):
     REPLIES = ("JobOS itself sends the person a message when a reply to a colleague is ready, "
                "with the number of the task. When they answer in this chat with a number, or with "
                "a word such as \"shorter\" or \"no reply\" that can be about such a message, call "
-               "`jobos_tasks` first: `last` has the numbers that they were told of last. A number "
+               "`jobos_tasks` first: `told` has the numbers that they were told of last. A number "
                "alone asks to read that reply: give it word for word, with what it rests on, and "
                "store nothing. How a reply is written is the skill `jobos:reply`, and this agent "
                "loads it before it writes one. Store what they want with `jobos_settle`, and do "

@@ -643,7 +643,7 @@ TASKS = {
         "meetings, which says under `promised` where. Without `task` the open ones are listed, "
         "first those that are "
         "theirs to do, each with its number, who asks, what is asked and the reply that is ready. "
-        "`last` has the numbers that JobOS told them of last. With `task` one is given whole: the "
+        "`told` has the numbers that JobOS told them of last. With `task` one is given whole: the "
         "message, what was said before and after it, the reply with the words it rests on, and "
         "what else is known about it. In a look leave `task` out: the answer is what this look is "
         "about. Two things in an answer are the person's own words to their agent, and you follow "

@@ -433,7 +433,7 @@ class AnOlderServer(replies_plugin_case.Case):
 
         with mock.patch.object(tools.Server, "about_job", without):
             given = self.tasks()
-        self.assertEqual(([one["task"] for one in given["tasks"]], "last" in given),
+        self.assertEqual(([one["task"] for one in given["tasks"]], "told" in given),
                          ([task], False))
 
     def test_one_that_has_no_tasks_at_all(self):
