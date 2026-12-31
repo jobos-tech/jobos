@@ -156,8 +156,10 @@ class Case(Reading):
         return told
 
     def own(self, *given, **more) -> tuple:
-        """What it says of the server's own computer: up to when, in seconds from `T0`, and why."""
+        """What it says of the server's own computer: up to when, in seconds from `T0`, up to when
+        in part where it says that, and why."""
         told = self.asks(*given, **more)
         [one] = [one for one in told["computers"] if one["client"] == self.studio.id]
-        self.assertEqual(set(one), {"client", "up_to", "why"})
-        return None if one["up_to"] is None else one["up_to"] - T0, one["why"]
+        self.assertEqual(set(one) - {"in_part_to"}, {"client", "up_to", "why"})
+        ends = [one[key] for key in ("up_to", "in_part_to") if key in one]
+        return *(None if end is None else end - T0 for end in ends), one["why"]

@@ -10,13 +10,17 @@ import time
 import unittest
 from unittest import mock
 
-from jobos import files, paths
+from jobos import files, hermes, paths
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
 from jobos.server import app, present, run
 from tests.care_records_case import P, T0, WAIT, Doing
 from tests.present_case import SAYS, Case
 from tests.test_asking_requests import QUESTIONS, Asked
+from tests.test_hermes_plugin import local
+from tests.test_mcp_frame import Program
+from tests.test_mcp_tools import registered
+from tests.text_pass_case import line
 
 OWNER = "the owner's token"
 NOW = "/v1/owner/jobs/acme/now"
@@ -213,6 +217,29 @@ class TheServer(Case):
         told = self.served.present.told("acme", present.PICTURE, 0)
         self.assertEqual(told["computers"], [
             {"client": self.studio.id, "up_to": None, "why": "late"}])
+
+    def test_an_agent_has_the_newest_words_and_is_told_what_is_missing_before_them(self):
+        """By the tool of the plugin and by `jobos mcp`. Of the five pictures of the period before
+        this one, the newest is read when the wait is over."""
+        self.now = time.time()
+        start = int(self.now) // P * P - P
+        self.deliver(self.studio, start, start + 299)
+        self.assertTrue(self.texts.write(
+            self.texts.due(1, 7), "hooked 1.0", size=[1920, 1080],
+            chosen=[[at, at, at + 60000, 1] for at in range(0, 300000, 60000)],
+            read=[[240000, [line("violet meadow")]]]))
+        asked = {"minutes": 15}
+        with mock.patch.object(present, "LONGEST", 0):
+            by_the_plugin = json.loads(registered(hermes.settings(self.dirs, "acme"))[
+                "jobos_activity"][2](asked))
+            result = Program(self, self.tmp).ask(
+                "tools/call", {"name": "jobos_activity", "arguments": asked})["result"]
+        for answer in by_the_plugin, json.loads(result["content"][0]["text"]):
+            self.assertIn("violet meadow", answer["text"])
+            self.assertTrue(answer["note"].startswith(
+                f"The screen is read up to {local(start + 299)}, but some pictures before that are "
+                "not read yet. What is missing is on its way, and is there soon after "),
+                answer["note"])
 
 
 if __name__ == "__main__":

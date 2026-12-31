@@ -10,7 +10,7 @@ from unittest import mock
 from jobos import files, ring
 from jobos.client import leave_out, pairing
 from jobos.client.recorder import supervisor
-from jobos.server import present, text_engines
+from jobos.server import present, text_engines, text_pass
 from jobos.server.present import PICTURE, WORDS
 from tests.care_records_case import P, T0, WAIT, Doing, content
 from tests.present_case import SAYS, Case
@@ -254,7 +254,7 @@ class TheWords(Case):
         self.texts.write(newest, "hooked 1.0", size=[1, 1], chosen=[[0, 0, 1000, 1]],
                          read=[[0, []]])
         self.obeys = False
-        self.assertEqual(self.own(WORDS, wait=1), (-1, "late"))
+        self.assertEqual(self.own(WORDS, wait=1), (-1, P + 3, "late"))
         self.assertEqual(self.own(PICTURE, wait=0), (P + 3, None))
 
     def test_what_is_waited_for_has_something_of_the_time_that_was_asked_for(self):
@@ -331,6 +331,99 @@ class TheWords(Case):
         self.assertEqual(self.own(WORDS), (None, "unread"))
         self.assertLess(self.waited, 6)
         self.assertEqual(self.reading._waited, {})
+
+
+FIVE = [[at, at, at + 20000, 1] for at in range(0, 100000, 20000)]
+"""The pictures of a film of 100 seconds that wait for the first go, as the records have them."""
+
+
+class WordsInPart(Case):
+    """The first go at a film reads its newest picture before the others, and an answer has the
+    words of every picture that is read. So where the wait ends within that go, the answer goes
+    further than the moment up to which nothing is missing."""
+
+    def reads(self, name, pictures, client=None):
+        """What became of pictures of this film, which has five: by their seconds in it, `[]` for one
+        that is read."""
+        begun = self.texts.due(1, 7, before=[((client or self.studio).id, name)])
+        self.assertEqual(begun["name"], name)
+        self.texts.write(begun, "hooked 1.0", size=[1, 1], chosen=FIVE,
+                         read=[[1000 * at, what] for at, what in pictures.items()])
+
+    def is_read(self, name):
+        self.reads(name, {at: [] for at in range(0, 100, 20)})
+
+    def test_it_says_how_far_what_is_read_goes_beside_what_has_no_gap(self):
+        self.is_read(self.deliver(self.studio, T0 - P, T0 - 1))
+        film = self.deliver(self.studio, T0, T0 + 100)
+        for read, said in (((), (-1, "late")), ((80,), (-1, 100, "late")),
+                           ((0, 20), (-1, 100, "late")), ((40, 60), (100, None))):
+            with self.subTest(read=read):
+                self.reads(film, dict.fromkeys(read, []))
+                self.assertEqual(self.own(WORDS, wait=0), said)
+                self.assertEqual(self.own(PICTURE, wait=0), (100, None))
+
+    def test_the_wait_is_as_long_as_ever(self):
+        """A picture takes eight seconds here, so three of the five are read after half a minute."""
+        begun = {}
+
+        def step():
+            self.reading.look()
+            child = self.reading.child
+            if child is not None:
+                since = begun.setdefault(id(child), self.now)
+                read = text_pass.first_go(FIVE)[:int((self.now - since) // 8)]
+                child.reads(*((at, "meadow") for at, *_ in read), chosen=FIVE)
+
+        self.steps.append(step)
+        self.assertEqual(self.own(WORDS), (None, 100, "late"))
+        self.assertAlmostEqual(self.waited, 30)
+        self.assertEqual(self.read("v-20260314T101500.mkv"), {
+            0: "meadow", 20000: "meadow", 40000: "waiting", 60000: "waiting", 80000: "meadow"})
+
+    def test_of_two_films_the_newer_one_counts_of_which_the_newest_picture_is_read(self):
+        older, newer = (self.deliver(self.studio, *ends)
+                        for ends in ((T0 - P, T0 - 1), (T0, T0 + 100)))
+        for name, read, said in ((older, (), (None, "late")), (older, (80,), (None, -1, "late")),
+                                 (newer, (0, 20), (None, -1, "late")),
+                                 (newer, (80,), (None, 100, "late")),
+                                 (older, (0, 20, 40, 60), (-1, 100, "late")),
+                                 (newer, (40, 60), (100, None))):
+            with self.subTest(name=name, read=read):
+                self.reads(name, dict.fromkeys(read, []))
+                self.assertEqual(self.own(WORDS, wait=0), said)
+
+    def test_where_the_newest_picture_is_not_read_the_others_do_not_count(self):
+        """One that takes too long is left to the second go, and one can fail."""
+        self.is_read(self.deliver(self.studio, T0 - P, T0 - 1))
+        film = self.deliver(self.studio, T0, T0 + 100)
+        for newest in (1, 2, None):
+            with self.subTest(newest=newest):
+                self.reads(film, {0: [], 20: [], 80: newest})
+                self.assertEqual(self.own(WORDS, wait=0), (-1, "late"))
+
+    def test_a_film_from_before_the_time_that_was_asked_for_leaves_no_gap(self):
+        self.reads(self.deliver(self.studio, T0 - P, T0 - 1), {80: []})
+        self.is_read(self.deliver(self.studio, T0, T0 + 100))
+        self.assertEqual(self.own(WORDS, wait=0, since=T0 + 40.0), (100, None))
+        self.assertEqual(self.own(WORDS, wait=0), (None, 100, "late"))
+
+    def test_of_another_computer_it_says_so_too(self):
+        """The clock of this one is ahead, and nothing is read of a time that is still to come."""
+        laptop = self.paired("laptop")
+        self.reads(self.deliver(laptop, T0, T0 + 105), {80: []}, laptop)
+        [said] = [one for one in self.asks(WORDS, wait=0)["computers"] if one["client"] == laptop.id]
+        self.assertEqual(said, {"client": laptop.id, "up_to": None, "in_part_to": T0 + 100,
+                                "why": "elsewhere"})
+
+    def test_a_server_that_ends_meanwhile_asks_the_records_nothing_for_it(self):
+        def end():
+            self.ending.over = True
+            self.store.close()
+
+        self.reads(self.deliver(self.studio, T0 - P, T0 - 1), {80: []})
+        self.steps.append(end)
+        self.assertEqual(self.own(WORDS), (None, "late"))
 
 
 class ADeletion(Case):

@@ -815,14 +815,19 @@ def behind(said: dict, what: str, called: dict[str, str], clock: Clock,
     """Up to when the pictures or the words of each computer are there and why no more is, by what
     `up_to_now` gave: a remark for each computer of which there is something to say. `called` has
     what each is called, and is empty where the job has one. `at` is the moment of the picture that
-    was asked for, None for the newest one.
+    was asked for, None for the newest one. Where the words go further than the moment up to which
+    nothing is missing, the remark says how far, and between which moments something is missing.
 
     A remark names the time of day and does not say `now`. An agent takes what it was told into its
     next question, and that comes at another moment."""
     remarks, now = [], said.get("now", 0)
     ends = _local((int(now) // PERIOD + 1) * PERIOD, clock)
     for one in said.get("computers", ()):
-        up_to, why = one["up_to"], one["why"]
+        up_to, why, gap, coming = one["up_to"], one["why"], "", "What was recorded after that"
+        if one.get("in_part_to") is not None:       # A server from before does not say it.
+            missing = "before that" if up_to is None else f"between {_local(up_to, clock)} and then"
+            gap, coming = f", but some pictures {missing} are not read yet", "What is missing"
+            up_to = one["in_part_to"]
         # Where the server reads no words, every answer about them says why. Of another computer
         # that has sent nothing in the last minutes nobody knows whether it records.
         if (why == "unread" or what == FOR_A_PICTURE and _reaches(one, now, at)
@@ -830,15 +835,14 @@ def behind(said: dict, what: str, called: dict[str, str], clock: Clock,
             continue
         # A computer gives itself its name, so the name is told in quotes and on one line.
         of = f" of {called[one['client']]!r}" if one["client"] in called else ""
-        there = "" if up_to is None else f" up to {_local(up_to, clock)}"
+        there = "" if up_to is None else f" up to {_local(up_to, clock)}{gap}"
         if what == FOR_THE_WORDS:
             remark = f"The screen{of} is read{there}." if there else f"No word{of} is read yet."
         else:
             remark = f"There are pictures{of}{there}." if there else f"No picture{of} is there yet."
         remarks.append(remark + " " + {
             None: "What came after that is not in this answer.",
-            "late": "What was recorded after that is on its way, and is there soon after "
-                    f"{ends} if not before.",
+            "late": f"{coming} is on its way, and is there soon after {ends} if not before.",
             "elsewhere": "That computer sends what it records every five minutes, the next time "
                          f"at about {ends}, if it records then."}.get(
             why, f"Nothing is recorded there at the moment: its state is `{why}`."))

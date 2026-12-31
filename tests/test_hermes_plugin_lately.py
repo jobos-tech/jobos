@@ -30,12 +30,15 @@ LATE = (f"What was recorded after that is on its way, and is there soon after {N
 ELSEWHERE = ("That computer sends what it records every five minutes, the next time at about "
              f"{NEXT}, if it records then.")
 AFTER = "What came after that is not in this answer."
+MISSING = f"What is missing is on its way, and is there soon after {NEXT} if not before."
 
 
-def says(*computers, now=T + 5):
-    """What the server answers: for each of the computers its pairing, up to when, and why."""
+def says(*computers, now=T + 5, **more):
+    """What the server answers: for each of the computers its pairing, up to when, and why. `more`
+    is what it says of each beside that."""
     return 200, {"now": now, "computers": [
-        {"client": client, "up_to": up_to, "why": why} for client, up_to, why in computers]}
+        {"client": client, "up_to": up_to, "why": why, **more}
+        for client, up_to, why in computers]}
 
 
 class Case(Noting, BothWays):
@@ -130,6 +133,25 @@ class WhatWasDone(Case):
                 self.answers[NOW] = says(("c_1", up_to, why))
                 self.assertEqual(self.activity(minutes=5)["note"], note)
 
+    def test_where_newer_words_are_there_it_says_so_and_between_which_moments_some_are_missing(
+            self):
+        """An agent that is told of the earlier moment alone says that it cannot know yet what it
+        has in front of it."""
+        between = f", but some pictures between {local(T - 195)} and then are not read yet. "
+        before = ", but some pictures before that are not read yet. "
+        for up_to, why, but, note in (
+                (T - 195, "late", between, MISSING), (None, "late", before, MISSING),
+                (T - 195, None, between, AFTER), (T - 195, "elsewhere", between, ELSEWHERE),
+                (None, "elsewhere", before, ELSEWHERE),
+                (T - 195, "paused", between, "Nothing is recorded there at the moment: its state "
+                                             "is `paused`.")):
+            with self.subTest(up_to=up_to, why=why):
+                self.answers[NOW] = says(("c_1", up_to, why), in_part_to=T - 4)
+                by_the_plugin, by_mcp, _failed = self.ask("jobos_activity", {"minutes": 5})
+                self.assertEqual(by_the_plugin["note"],
+                                 f"The screen is read up to {local(T - 4)}{but}{note}")
+                self.assertEqual(by_mcp["note"], by_the_plugin["note"])
+
     def test_of_several_computers_it_names_each(self):
         self.answers |= {CLIENTS: (200, {"clients": [LAPTOP, TOWER]}), NOW: says(
             ("c_1", T - 1, None), ("c_2", T - 195, "elsewhere"))}
@@ -145,6 +167,11 @@ class WhatWasDone(Case):
                 found = self.activity(minutes=5)["note"]
                 self.assertEqual(found, note or f"The screen is read up to {local(up_to)}. "
                                                 + ELSEWHERE)
+        for ends, told in ((T + 5 - 901, False), (T + 5 - 900, True)):
+            with self.subTest(in_part_to=ends):
+                self.answers[NOW] = says(("c_1", T - 1500, "elsewhere"), in_part_to=ends)
+                self.assertIs(self.activity(minutes=5)["note"].startswith(
+                    f"The screen is read up to {local(ends)}, but "), told)
 
     def test_of_what_is_on_its_way_nobody_says_that_it_was_not_recorded(self):
         """The first recording of a server comes later than the half minute."""

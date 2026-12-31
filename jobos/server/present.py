@@ -25,8 +25,14 @@ do not, and where it says an earlier one.
 
 `computers` has the pairings of the job that are in force, or those of them that `clients` names.
 Where the server's own is none of these, nothing is asked for. `up_to` is the moment up to which the
-pictures of one are there, or its words, and null where none are. `why` is null where that is all
-that was recorded up to the request, and otherwise a word for what stands against it:
+pictures of one are there, or its words, and null where none are. Nothing before it is missing.
+
+The first go at a film reads its newest picture before the others, and an answer about the words has
+all that is read. So of words a computer has `in_part_to` as well where something after `up_to` is
+read already: the moment up to which that goes. Between the two some pictures are not read yet.
+
+`why` is null where `up_to` is all that was recorded up to the request, and otherwise a word for what
+stands against it:
 
     elsewhere    the computer is another one than the server's, so nothing was asked of it
     late         it was not there when the wait was over, and is on its way
@@ -115,11 +121,10 @@ class Present:
             if (client.job == job and client.revoked_at is None and client.left_at is None
                     and (clients is None or client.id in clients)):
                 said[client.id] = {} if client.id == own else {
-                    "up_to": self._up_to(self._lately(client.id), what, since),
+                    **self._there(client.id, self._lately(client.id), what, since),
                     "why": ELSEWHERE}
         if own in said:     # last, because the server can end while this waits
-            up_to, why = self._waited(own, what, wait, since)
-            said[own] = {"up_to": up_to, "why": why}
+            said[own] = self._waited(own, what, wait, since)
         return {"now": self._store.clock(),
                 "computers": [{"client": client, **one} for client, one in said.items()]}
 
@@ -178,27 +183,26 @@ class Present:
                                                 supervisor.QUESTION)
             return self._asked[2]
 
-    def _waited(self, own: str, what: str, wait: float,
-                since: float) -> tuple[int | None, str | None]:
-        """Have what was recorded up to now closed, and wait until it is there. Returns `up_to` and
-        `why`. As soon as nothing is recorded any more, nothing is waited for."""
+    def _waited(self, own: str, what: str, wait: float, since: float) -> dict:
+        """Have what was recorded up to now closed, and wait until it is there. Returns what is said
+        of this computer. As soon as nothing is recorded any more, nothing is waited for."""
         until, why, who = self._clock() + wait, self._against(own, what), object()
         asked = None if why else self._request(own)
         try:
             while True:
                 films = self._lately(own)
-                up_to = self._up_to(films, what, since)
                 if why:
-                    return up_to, why
+                    return {**self._there(own, films, what, since), "why": why}
                 unread = self._unread(films, asked, since) if what == WORDS else []
                 if films and films[0]["end"] >= int(asked) and not unread:
-                    return up_to, None
+                    return {**self._there(own, films, what, since), "why": None}
                 left = until - self._clock()
                 if left <= 0:
-                    return up_to, LATE
+                    return {**self._there(own, films, what, since), "why": LATE}
                 self._reader.wait_for(who, [(own, one["name"]) for one in unread])
                 if self._stopping.wait(min(left, LOOK)):
-                    return up_to, LATE      # and the records can be closed from here on
+                    # The records can be closed from here on.
+                    return {"up_to": self._up_to(films, what, since), "why": LATE}
                 why = self._against(own, what)
         finally:
             self._reader.wait_for(who, ())
@@ -228,6 +232,21 @@ class Present:
             films = [one for one in films if not one["waits"]
                      and (not unread or one["start"] < unread[-1]["start"])]
         return int(min(now, films[0]["end"])) if films else None
+
+    def _there(self, client: str, films: list[dict], what: str, since: float) -> dict:
+        """`up_to` for these films of a computer, and `in_part_to` where words of a later time are
+        read: the end of the newest film whose newest picture is read. A question about pictures has
+        no such moment."""
+        found, now = {"up_to": self._up_to(films, what, since)}, self._store.clock()
+        unread = self._unread(films, now, since) if what == WORDS else []
+        for one in films[:films.index(unread[-1]) + 1] if unread else ():
+            if self._newest_is_read(client, one["name"]):
+                return {**found, "in_part_to": int(min(now, one["end"]))}
+        return found
+
+    def _newest_is_read(self, client: str, name: str) -> bool:
+        kept = self._store.screen_text.recording(client, name)
+        return bool(kept and kept["pictures"]) and kept["pictures"][-1]["state"] == "read"
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:

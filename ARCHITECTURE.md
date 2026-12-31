@@ -3150,6 +3150,12 @@ computer up to when it is there, and a word for what stands against more. The to
 records as it always does, and its own answer names that time of day. While nothing is recorded, or
 for words while nothing reads them, there is no request and no wait.
 
+The first go at a film reads its newest picture before the others. Where the 30 seconds end within
+that go, the records have words of the last moment, and some from before it are missing. The server
+then says both moments: up to when nothing is missing, and up to when something is read. The tool
+says that the screen is read up to the later one, and between which two moments pictures are not
+read yet.
+
 It works on the server's own computer alone. The server knows that by the pairing in its own home,
 whose token is one of its records, and reads in the recorder's own status what is recorded at that
 moment. Every other computer asks the server and is never asked by it, so the answer has what it
