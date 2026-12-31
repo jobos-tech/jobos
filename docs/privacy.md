@@ -826,9 +826,6 @@ A deletion does not reach everything. These can stay:
   another end since the record was written, and its sound was delivered anew as well, nothing shows
   that the record is of the deleted stretch. `jobos server note list acme` lists every record, and
   `jobos server note remove` removes one.
-- **The first seconds after a computer woke up.** They are in the recording that was open when it
-  fell asleep, and the server does not know that this one reached so far. Let the stretch begin
-  before the computer fell asleep.
 - **What the disk still holds.** JobOS removes files as any program does and does not overwrite the
   disk, so a snapshot or a backup of the disk keeps them. `jobos server delete` names copies of the
   server's records that lie beside them, which hold the words of the meetings and of the screens
