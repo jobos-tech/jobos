@@ -77,9 +77,8 @@ class Case(unittest.TestCase):
 
     def screen(self, source, real=False):
         """A program in the place of ffmpeg that has the generated picture `source` for the display,
-        or what the picture file `source` holds at each moment. Of a generated one it takes the part
-        for which it is asked. With `real` the pictures come at their times and without an end, as
-        from a display."""
+        and takes the part of it for which it is asked. With `real` the pictures come at their times
+        and without an end, as from a display."""
         path = self.root / "ffmpeg"
         path.write_text(f"""#!{sys.executable}
 import os, sys
@@ -89,9 +88,6 @@ if "x11grab" in words:
     part = words[words.index("-video_size") + 1].split("x") if "-video_size" in words else ()
     cut = "," + ":".join(["crop=" + part[0], part[1], "0", "0"]) if part else ""
     words[words.index("x11grab") - 1:words.index("-i") + 2] = [
-        "-threads", "1", "-analyzeduration", "1", "-fpsprobesize", "0", "-re", "-f", "image2",
-        "-loop", "1", "-framerate", rate, "-i", {source!r}
-        ] if {source.endswith(".ppm")} else [
         *{['-re'] if real else []!r}, "-f", "lavfi", "-i",
         {source!r} + ("" if "rate=" in {source!r} else ":rate=" + rate) + ",format=bgr0" + cut]
 os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
@@ -616,8 +612,8 @@ class Recording(Recorder):
 
     def test_what_comes_after_a_sleep_of_the_computer_goes_into_a_new_file(self):
         """The computer sleeps for an hour behind the first picture. The loop that writes it reads
-        the clock before that and after it, whatever other threads read meanwhile. The clock then
-        goes on, by which a feeder that has not noticed the sleep finds that its X server is gone."""
+        the clock before that and after it, whatever other threads read meanwhile. Then the clock
+        goes on, by which a feeder that has not noticed the sleep finds its X server gone."""
         self.screen("testsrc2=size=161x91", real=True)
         awake, slept = linux.awake, [0.0]
 
@@ -686,34 +682,69 @@ class LeftOut(Recorder):
     FADES = 0.4
     """For how many seconds the display still shows a window that the server has taken away."""
 
-    def paint(self):
-        """Draw the display anew twenty times a second: a bar that moves, and the window while
-        `painted` is set."""
-        left, top, wide, high = self.VAULT
-        for number in itertools.count():
-            if self.over.wait(0.05):
-                return
-            row = bytearray(b"\x40\x60\x80" * self.WIDE)
-            bar = 3 * (number % self.WIDE)
-            row[bar:bar + 3] = b"\xff\xff\xff"
-            rows = [row] * self.HIGH
-            if self.painted.is_set():
-                with_it = row[:3 * left] + b"\xff\0\0" * wide + row[3 * (left + wide):]
-                rows[top:top + high] = [with_it] * high
-            new = self.display.with_suffix(".new")
-            new.write_bytes(b"P6 %d %d 255\n" % (self.WIDE, self.HIGH) + b"".join(rows))
-            os.replace(new, self.display)
+    def screen(self, source, real=True):
+        """A program in the place of ffmpeg for which the file `source` is the display. That says
+        until when the window is on it, and each picture shows what is so at the moment at which it
+        is taken. Nothing draws the display meanwhile: on a busy computer that would have its turn
+        late, and the window would stay there for longer than on any real one. A bar moves, so no
+        two pictures are the same."""
+        path = self.root / "ffmpeg"
+        path.write_text(f"""#!{sys.executable}
+import os, sys, time
+
+WIDE, HIGH, (LEFT, TOP, ACROSS, DOWN) = {self.WIDE}, {self.HIGH}, {self.VAULT}
+words = sys.argv[1:]
+
+
+def pictures(rate):
+    number = 0
+    while True:
+        with open({source!r}) as told:
+            there = time.monotonic() < float(told.read())
+        row = bytearray([64, 96, 128] * WIDE)
+        row[3 * number:3 * number + 3] = [255] * 3
+        rows = [bytes(row)] * HIGH
+        if there:
+            row[3 * LEFT:3 * (LEFT + ACROSS)] = [255, 0, 0] * ACROSS
+            rows[TOP:TOP + DOWN] = [bytes(row)] * DOWN
+        yield b"".join(rows)
+        number = (number + 1) % WIDE
+        time.sleep(1 / rate)
+
+
+if "x11grab" in words:
+    rate = words[words.index("-framerate") + 1]
+    words[words.index("x11grab") - 1:words.index("-i") + 2] = [
+        "-threads", "1", "-analyzeduration", "1", "-fpsprobesize", "0", "-f", "rawvideo",
+        "-pixel_format", "rgb24", "-video_size", f"{{WIDE}}x{{HIGH}}", "-framerate", rate,
+        "-i", "pipe:0"]
+    reads, writes = os.pipe()
+    if not os.fork():
+        os.closerange(0, 3)
+        os.close(reads)
+        try:
+            for picture in pictures(float(rate)):
+                os.write(writes, picture)
+        finally:
+            os._exit(0)     # nobody reads them any more, or the display has gone
+    os.dup2(reads, 0)
+    os.close(writes)
+os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
+""", encoding="utf-8")
+        path.chmod(0o700)
+        self.cfg["ffmpeg"] = str(path)
+
+    def shows_it(self, until):
+        """The display shows the window until that moment of `time.monotonic`."""
+        new = self.display.with_suffix(".new")
+        new.write_text(str(until), encoding="utf-8")
+        os.replace(new, self.display)
 
     def setUp(self):
         super().setUp()
-        self.display = self.root / "display.ppm"
+        self.display = self.root / "display"
+        self.shows_it(0)
         self.server.size = self.WIDE, self.HIGH
-        self.painted, self.over = threading.Event(), threading.Event()
-        painter = threading.Thread(target=self.paint)
-        painter.start()
-        self.addCleanup(painter.join)
-        self.addCleanup(self.over.set)
-        self.assertTrue(until(self.display.exists))
         self.editor = self.server.add("editor", "Editor", box=(0, 0, self.WIDE, self.HIGH))
         self.vault = self.server.add("vault", "Vault", box=self.VAULT, drawn=False)
         self.server.manage(self.editor, self.vault)
@@ -744,14 +775,13 @@ class LeftOut(Recorder):
         self.grows()
         for _ in range(2):
             self.server.windows[self.vault].drawn = True
-            self.painted.set()
+            self.shows_it(float("inf"))
             time.sleep(1.2)
             seen = leave_out.seen_now(Path(self.cfg["state_dir"]), time.time())
             self.assertEqual(seen["left_out"], ["Vault"] if listed else [])
+            self.shows_it(time.monotonic() + self.FADES)
             self.server.windows[self.vault].drawn = False
-            time.sleep(self.FADES)
-            self.painted.clear()
-            time.sleep(2)
+            time.sleep(self.FADES + 2)
         self.video.stop()
         [path] = self.files()
         return [kind for kind, _ in itertools.groupby(self.kinds(path))]
