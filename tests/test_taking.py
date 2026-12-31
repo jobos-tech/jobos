@@ -834,7 +834,7 @@ class TheTask(TakingCase):
     def test_the_same_reason_is_given_for_the_same_task(self):
         """Every word of the rule has a reason, and the rule gives no other word."""
         self.assertEqual(set(taking.REASONS), {"old", "yours", "no_chat", "unsure", "person",
-                                               "unsaid", "made", "worked"})
+                                               "unsaid", "made", "worked", "kept"})
 
     def test_what_comes_back_done_is_closed(self):
         task = self.looked()

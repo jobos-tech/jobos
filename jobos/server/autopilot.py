@@ -640,6 +640,7 @@ class Autopilot:
                     self._over(db, turn, "unknown", now)
             made = self._made(db, job, row["id"], way, words, now)
             if way != "program":
+                self.store.taking.gives(db, row["id"])
                 self._rest(db, job, None)
             self.say(job, now, "handed_over", row["id"], why, turn=made, db=db)
             changes.made(db, now, way, "task_handed", job, str(row["id"]))
@@ -1303,10 +1304,10 @@ class Autopilot:
         finally:
             self._moving = False
 
-    def _stopped(self, db, turn, at: float, why: str) -> None:
+    def _stopped(self, db, turn, at: float, why: str, what: str = "stopped") -> None:
         """Stop a turn. One that runs is interrupted by whoever runs it, which sees that by its
-        row."""
-        self.say(turn["job"], at, "stopped", turn["task"], why, turn=turn["id"], db=db)
+        row. `what` is the word of the log for it."""
+        self.say(turn["job"], at, what, turn["task"], why, turn=turn["id"], db=db)
         self._over(db, turn, "stopped", at, settled=True)
         if turn["state"] == "waits":
             db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (at, turn["id"]))

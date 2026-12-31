@@ -270,7 +270,9 @@ jobos server autopilot acme keep 12
 ```
 
 The first one puts a task before the others. The last one says that it is not for your agent: a turn
-that waits or runs there is stopped, and the agent gets the task only where you hand it over.
+that waits or runs there is stopped, a reply that is ready stays, and the agent gets the task only
+where you hand it over. What somebody writes later that adds to it or asks for the same is left to
+you as well.
 
 ## What you see of it
 

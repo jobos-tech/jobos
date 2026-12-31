@@ -310,7 +310,10 @@ class Workstreams:
                 self.store.autopilot.not_begun(db, waits[0], reason, now)
                 return False
             if choice.kind == ADDS:
-                to = self._place(self.store.additions.adds(db, job, task, choice.number))
+                of = self.store.additions.adds(db, waits[0], choice.number, now)
+                if of is None:
+                    return False
+                to = self._place(of)
                 self.store.autopilot.say(job, now, "placed", task, "your agent says that it adds "
                                          f"to task {to['task']}", db=db)
                 self._decide(db, job, task, to["workstream"], who, now, reason, chat=to["chat"])

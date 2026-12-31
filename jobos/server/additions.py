@@ -13,6 +13,9 @@ was done is open again with it.
   own.
 - A message adds to what the agent has, to what came back and awaits the person, and to what was
   answered or done within `LATELY` (`takes`). What the person has taken for themselves stays theirs.
+- The person says of a task that it is not for their agent (`Taking.keep`). What adds to that is not
+  for it either: where the autopilot took the message by itself, it leaves it to the person, with
+  that reason. A message that they hand over themselves is worked, as a task of its own.
 - What came back until then, a reply or a question, needs nothing of the person any more. It is
   shown with the new turn (`told`), and a stop gives the reply back.
 - The message can change what the person has said yes to. So it comes with a new turn, for which no
@@ -23,7 +26,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from jobos.server import autopilot, changes, chores
+from jobos.server import autopilot, changes, chores, taking
 from jobos.server.autopilot import NotYet
 from jobos.server.refused import Refused
 
@@ -72,36 +75,57 @@ class Additions:
     def takes(self, job: str, task: int) -> list[dict]:
         """The tasks to which the message of a `task` can add, the newest `MOST`: the number of each
         as `task`, and how it `stands`, in words to the agent. Each has its place already, and none
-        waits for a later time."""
+        waits for a later time. What is not for the agent is among them only for a message that the
+        autopilot took by itself."""
         row, now = self.store.tasks._found(job, task), self.store.clock()
         if chores.no_reply(row):
             return []
+        by_itself = self.store._one("SELECT 1 FROM autopilot_turns WHERE task = ? "
+                                    "AND state = 'waits' AND way = 'program'", (task,)) is not None
         rows = self.store._all(
-            "SELECT u.*, t.state AS is_now, t.why, COALESCE(t.closed_at, t.aside_at) AS off, "
+            "SELECT u.*, t.id AS number, t.state AS is_now, t.why, "
+            f"COALESCE(t.closed_at, t.aside_at) AS off, {taking.KEPT} AS theirs, "
             "(SELECT state FROM drafts WHERE task = t.id ORDER BY id DESC LIMIT 1) AS reply "
-            "FROM tasks t JOIN autopilot_turns u ON u.id = (SELECT MAX(id) FROM autopilot_turns "
-            "WHERE task = t.id) WHERE t.job = ? AND t.source = ? AND t.conversation = ? "
-            "AND t.id != ? AND t.part_of IS NULL ORDER BY t.message DESC",
+            "FROM tasks t LEFT JOIN autopilot_turns u ON u.id = (SELECT MAX(id) "
+            "FROM autopilot_turns WHERE task = t.id) WHERE t.job = ? AND t.source = ? "
+            "AND t.conversation = ? AND t.id != ? AND t.part_of IS NULL ORDER BY t.message DESC",
             (job, row["source"], row["conversation"], task))
-        found = [{"task": one["task"], "stands": says} for one in rows
+        found = [{"task": one["number"], "stands": says} for one in rows
                  if (says := _stands(one, now))
-                 and not self.store.later.not_yet(job, one["task"])
-                 and self.store.workstreams.place(job, one["task"])]
+                 and (by_itself if one["theirs"] else
+                      not self.store.later.not_yet(job, one["number"])
+                      and self.store.workstreams.place(job, one["number"]))]
         return found[:MOST]
 
     # What becomes of it
 
-    def adds(self, db: sqlite3.Connection, job: str, task: int, to: int | None) -> int:
-        """Keep that the message of a task adds to the task `to`, until it is brought there. -> the
-        number of the task to which that comes: what adds to a message that waits itself adds to the
-        same task as that one. Raises `Refused`, 404 `no_task`, for one to which it cannot."""
-        if to not in [one["task"] for one in self.takes(job, task)]:
+    def adds(self, db: sqlite3.Connection, turn: sqlite3.Row, to: int | None,
+             now: float) -> int | None:
+        """Keep that the message whose own `turn` waits adds to the task `to`, until it is brought
+        there. -> the number of the task to which that comes: what adds to a message that waits
+        itself adds to the same task as that one. None where the task is not for the agent, and so
+        neither is the message. Raises `Refused`, 404 `no_task`, for one to which it cannot."""
+        if to not in [one["task"] for one in self.takes(turn["job"], turn["task"])]:
             raise Refused(404, "no_task", "No task of that number stands in the list of the tasks "
                                           "from the same chat.")
-        to = self.waits_for(to) or to
+        if self._is_theirs(db, turn, to, now):
+            return None
+        of = self.waits_for(to) or to
         db.execute("INSERT OR REPLACE INTO autopilot_adds (task, job, of) VALUES (?, ?, ?)",
-                   (task, job, to))
-        return to
+                   (turn["task"], turn["job"], of))
+        return of
+
+    def _is_theirs(self, db: sqlite3.Connection, turn: sqlite3.Row, of: int, now: float) -> bool:
+        """Leave a message to the person whose own `turn` waits, where the task `of` to which it
+        adds is not for their agent. -> whether that is so."""
+        pilot = self.store.autopilot
+        if not self.store.taking.is_kept(of):
+            return False
+        pilot._stopped(db, turn, now, f"it adds to task {of}, which you said is not for your agent",
+                       "left")
+        pilot._back(db, turn, now)
+        self.store.taking.keeps(db, turn["job"], turn["task"], now)
+        return True
 
     def waits_for(self, task: int) -> int | None:
         """The number of the task to which a message is to be brought still, or None."""
@@ -138,10 +162,12 @@ class Additions:
 
     def _bring(self, db: sqlite3.Connection, turn: sqlite3.Row, now: float) -> None:
         """Bring the message whose own `turn` waits to the task `of`, unless that is at work. Where
-        it can add to that one no more, it stays a task of its own."""
+        it can add to that one no more, it stays a task of its own, or the person's."""
         pilot, job, task, of = self.store.autopilot, turn["job"], turn["task"], turn["of"]
         if of not in [one["task"] for one in self.takes(job, task)]:
             self.leaves(db, task)
+            return
+        if self._is_theirs(db, turn, of, now):
             return
         still, takes_it = pilot._open_turns(db, of), None
         for one in still:
@@ -223,9 +249,16 @@ class Additions:
 
 def _stands(one: sqlite3.Row, now: float) -> str:
     """How a task stands to which a message can add, in words to the agent, or nothing where none
-    can. `one` is its last turn, with the state in which the task `is_now`, `why` and since when it
-    is `off` the list, and with the state of its newest `reply`."""
+    can. `one` is its last turn, if there was one, with the state in which the task `is_now`, `why`
+    and since when it is `off` the list, whether the person said that it is `theirs`, and with the
+    state of its newest `reply`."""
     state, came = one["is_now"], one["how"] in ("done", "draft")
+    off = state in ("closed", "aside")
+    lately = off and one["why"] in _DONE and now - one["off"] <= LATELY
+    if one["theirs"]:
+        return "the person does it themselves" if lately or not off else ""
+    if one["id"] is None:
+        return ""
     if state == "working" and one["state"] != "over":
         return "you are to do it"
     if state == "ready" and came:
@@ -234,6 +267,6 @@ def _stands(one: sqlite3.Row, now: float) -> str:
         return "you asked the person something about it"
     if state in ("yours", "waiting") and came and one["reply"] == "sent":
         return "your reply to it was sent"
-    if state in ("closed", "aside") and came and one["why"] in _DONE and now - one["off"] <= LATELY:
+    if lately and came:
         return "you did it"
     return ""

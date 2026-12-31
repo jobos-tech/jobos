@@ -383,7 +383,7 @@ class NotForTheAgent(ViewCase):
         task = self.looked()
         self.taking.keep("acme", task, "page")
         self.assertEqual((self.seen()["waits"], self.runs(), self.state(task)), ([], [], "yours"))
-        self.assertEqual(taking.standing(self.taking.of(task), 0), "yours")
+        self.assertEqual(taking.standing(self.taking.of(task), 0), "kept")
         self.assertEqual(self.log_of(task)[-1], "Left to you: you said that it is not for your "
                                                 "agent.")
         [change] = self.store.changes.listed("acme", 1)

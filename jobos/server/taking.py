@@ -18,6 +18,8 @@ What is taken is worked with nobody watching, so the rule leaves with the person
   of weeks is not worked on the day on which it is switched on;
 - what anybody but a look has done something with since (`Taking.moved`). The person took it,
   answered it, waits for somebody, or is at it with an agent in a chat;
+- what they said is not for their agent (`Taking.keep`), until they hand it over, and with it what
+  asks for the same or adds to it (`jobos.server.additions`);
 - a message of which nothing tells that it is for the person (`addressing.certain`), and what
   stands in a chat of which they want nothing;
 - what an agent has made, and what an agent was at already.
@@ -87,6 +89,7 @@ task: whether an agent can do it. Why they said so is shown beside such a line."
 REASONS = {
     "old": "it is from before the autopilot took tasks by itself",
     "made": "an agent has made it",
+    "kept": "you said that it is not for your agent",
     "worked": "your agent was at it already",
     "yours": "you have done something with it yourself",
     "no_chat": "you want nothing of its chat",
@@ -110,13 +113,18 @@ CREATE TABLE IF NOT EXISTS autopilot_tasks (
     own_urgency TEXT,                   -- the same as the person has set it, NULL where unset
     own_size TEXT,
     first_at REAL,                      -- when the person put the turn that waited then first
-    left_at REAL                        -- when somebody else than a look did something with it
+    left_at REAL,                       -- when somebody else than a look did something with it
+    kept_at REAL                        -- when the person said that it is not for their agent
 );
 CREATE INDEX IF NOT EXISTS autopilot_tasks_by_job ON autopilot_tasks (job);
 """
 
 HELD = "EXISTS (SELECT 1 FROM autopilot_tasks a WHERE a.task = t.id AND a.reason != '')"
 """Whether there are words of a look here about the task `t` (`jobos.server.forgetting`)."""
+
+KEPT = ("EXISTS (SELECT 1 FROM tasks x JOIN autopilot_tasks k ON k.task = x.id "
+        "WHERE (x.id = t.id OR x.part_of = t.id) AND k.kept_at IS NOT NULL)")
+"""Whether the person said of the task `t`, or of a part of it, that it is not for their agent."""
 
 _THEIRS = ("yours", "waiting", "working", "ready")
 """The states into which somebody brings a task by doing something with it. What is set aside or
@@ -188,13 +196,15 @@ def standing(task: Any, since: float) -> str:
     `due`, or the first of `REASONS` that fits.
 
     `task` has the columns of the task and those of its row here, when it `came`, the `follow` of
-    its conversation and in `turns` how many turns there were at it. `since` is from when on tasks
-    are taken."""
+    its conversation, in `turns` how many turns there were at it, and whether it is `theirs`
+    (`KEPT`). `since` is from when on tasks are taken."""
     promised = promises.is_one(task)
     if task["came"] <= since:
         return "old"
     if not promised and task["source"] not in tasks.SOURCES:
         return "made"
+    if task["theirs"]:
+        return "kept"
     if task["turns"]:
         return "worked"
     if task["left_at"] is not None:
@@ -341,7 +351,7 @@ class Taking:
         if self.by_itself(job):
             self._note(db, job, task, certain=certain())
         before = db.execute(
-            "SELECT a.own_urgency, a.own_size, a.left_at FROM tasks n JOIN tasks o "
+            "SELECT a.own_urgency, a.own_size, a.left_at, a.kept_at FROM tasks n JOIN tasks o "
             "ON o.job = n.job AND o.source = n.source AND o.conversation = n.conversation "
             "AND o.message = n.message AND o.version < n.version "
             "JOIN autopilot_tasks a ON a.task = o.id WHERE n.id = ? "
@@ -397,7 +407,8 @@ class Taking:
     def _rows(self, which: str, value: Any) -> list[sqlite3.Row]:
         return self.store._all(
             "SELECT t.*, a.certain, a.said_at, a.agent, a.reason, a.urgency, a.size, "
-            f"a.own_urgency, a.own_size, a.first_at, a.left_at, c.follow, {_CAME} AS came, "
+            f"a.own_urgency, a.own_size, a.first_at, a.left_at, {KEPT} AS theirs, c.follow, "
+            f"{_CAME} AS came, "
             "(SELECT COUNT(*) FROM autopilot_turns u WHERE u.task = t.id) AS turns "
             "FROM tasks t LEFT JOIN autopilot_tasks a ON a.task = t.id LEFT JOIN conversations c "
             "ON c.job = t.job AND c.source = t.source AND c.id = t.conversation "
@@ -462,23 +473,40 @@ class Taking:
         return turn
 
     def keep(self, job: str, task: int | str, way: str) -> None:
-        """The person says that a task is not for the agent. A turn that is not over is stopped,
-        and what the agent asked or left undone there needs them no more. What waits to be taken by
-        itself is left to them for good: the agent gets it where they hand it over. `way` is as in
-        `first`. Refused are 404 `no_task` and 409 `closed`."""
+        """The person says that a task is not for the agent, and so it is theirs until they hand it
+        over. A turn that is not over is stopped, and what the agent asked or left undone there
+        needs them no more. A reply that is ready stays. `way` is as in `first`. Refused are 404
+        `no_task` and 409 `closed`."""
         pilot = self.store.autopilot
         with self.store.transaction() as db:
-            number, now = self._open(job, task, on=False)["id"], self.store.clock()
+            before, now, stopped = self._open(job, task, on=False), self.store.clock(), False
+            number = before["id"]
             turns = pilot._open_turns(db, number)
             for turn in turns:
                 if turn["state"] != "over":
                     pilot.stop(job, turn["id"], way, db=db)
-                    return
-                pilot._settle(db, turn, now)
-            if self.leave(db, job, number, now) or turns:
-                pilot.say(job, now, "left", number, "you said that it is not for your agent",
-                          db=db)
+                    stopped = True
+                else:
+                    pilot._settle(db, turn, now)
+            self.keeps(db, job, number, now)
+            if not stopped and (turns or not before["theirs"]):
+                pilot.say(job, now, "left", number, REASONS["kept"], db=db)
                 changes.made(db, now, way, "turn_stopped", job, str(number))
+
+    def keeps(self, db, job: str, task: int, at: float) -> None:
+        """Mark a task as one that is not for the agent."""
+        self.leave(db, job, task, at)
+        self._note(db, job, task, kept_at=at)
+
+    def is_kept(self, task: int) -> bool:
+        """Whether the person said of a task, or of a part of it, that it is not for the agent."""
+        return bool(self.store._one(f"SELECT {KEPT} FROM tasks t WHERE id = ?", (task,))[0])
+
+    @staticmethod
+    def gives(db, task: int) -> None:
+        """The person hands a task over, with all that is part of it: it is for the agent now."""
+        db.execute(f"UPDATE autopilot_tasks SET kept_at = NULL WHERE task IN {autopilot.ITS}",
+                   (task,))
 
     def _open(self, job: str, task: int | str, on: bool = True) -> sqlite3.Row:
         """A task that can have a place in the line, as `of` gives it, and where it is part of
