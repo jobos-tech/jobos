@@ -55,6 +55,17 @@ ASKED = ("Look {look} of the job {job} is yours. Do it as the skill above says. 
 and prints it, and makes no job of one that reads like an attack, so with such a word somebody could
 stop the look at his own message."""
 
+RATES = ("The person lets an agent work what colleagues ask of them. So say with each call of "
+         "`jobos_settle` two more things about the task, which the tool takes although its "
+         "description does not name them. `agent`: `yes` if an agent with a terminal, the files of "
+         "this job and a browser could do without the person what is to be done, or find out what "
+         "is missing, and else `no`. Say `no` where it takes a decision of the person, a talk or "
+         "something that only they can reach, and where you are not sure. `agent_why`: the reason, "
+         "in one sentence of 200 characters at the most.")
+"""What a run is asked beside `ASKED` while the autopilot of the job is on (`rates` in the server's
+answer). It stands here and in no description of a tool: whoever has no autopilot pays nothing for
+it, and their looks have the text that they had."""
+
 NOWHERE = "local"
 """Where the answer of a run goes: into a file in the agent's home. What the person is to read is
 what the run has stored, and no text of a model about it."""
@@ -207,7 +218,7 @@ class Replies(following.Looks):
             look, tell = answer["look"], answer["tell"]
             self.warned.clear()
             # The job first: the sending can take a minute.
-            made = look is None or self._made(server, look)
+            made = look is None or self._made(server, look, answer.get("rates") is True)
             if tell is not None:
                 doing = "send the message about a reply"
                 self._tell(server, tell, to)
@@ -218,11 +229,12 @@ class Replies(following.Looks):
         except Exception as error:
             return self._after(doing, error)
 
-    def _made(self, server: tools.Server, look: int) -> bool:
-        """Have Hermes make the job for a look that was handed out. Where it is not made, the look
-        is given back, which counts as no try."""
+    def _made(self, server: tools.Server, look: int, rates: bool) -> bool:
+        """Have Hermes make the job for a look that was handed out, which also `rates` each task for
+        the autopilot. Where it is not made, the look is given back, which counts as no try."""
+        asked = ASKED.format(look=look, job=server.job)
         try:
-            self._create(NAMED.format(look), ASKED.format(look=look, job=server.job), NOWHERE)
+            self._create(NAMED.format(look), f"{asked}\n\n{RATES}" if rates else asked, NOWHERE)
             return True
         except Exception as error:
             log.warning("%s", following._failed("make the job for a reply", error))

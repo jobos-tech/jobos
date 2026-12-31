@@ -760,7 +760,7 @@ class TakenAway(AutopilotCase):
         other, runs = self.hand(chat=OTHER)
         [second] = self.agent.begin()
         self.sends("I'll look into it.", chat=OTHER)
-        self.assertEqual((self.state(other), self.turn(runs)["state"]), ("aside", "running"))
+        self.assertEqual((self.state(other), self.turn(runs)["state"]), ("working", "running"))
         self.agent.end(second)
         self.assertEqual(self.state(other), "closed")
 

@@ -44,7 +44,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Collection
 
-from jobos.server import addressing, changes, chores, forgetting, promises, rests, tasks
+from jobos.server import (addressing, autopilot, changes, chores, forgetting, promises, rests,
+                          taking, tasks)
 from jobos.server.clock import Clock
 from jobos.server.refused import Refused
 
@@ -198,7 +199,8 @@ def _several(given: dict, key: str, what: str, least: int, most: int) -> list[di
 def _request(body: dict) -> dict:
     """What `settle` is asked to store, held to every rule that needs no look at the records and
     is none of the six checks."""
-    others = sorted(set(body) - set(_KEYS))
+    more = taking.SAID if body.get("writer") == "look" else ()
+    others = sorted(set(body) - {*_KEYS, *more})
     if others:
         raise _bad(f"A result takes {', '.join(_KEYS)} and not: {', '.join(others)}")
     given = {key: value for key, value in body.items() if value is not None}
@@ -231,7 +233,8 @@ def _request(body: dict) -> dict:
              "what": _line(given, "what"), "to_do": _line(given, "to_do"),
              "by": _text(given, "by"), "say": "", "replies": [],
              "word": _text(given, "word") if writer in WITH_THEM else None,
-             "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None, "read": None}
+             "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None, "read": None,
+             "rated": _rated(given)}
     if asked["whom"]:
         asked["whom"] = _whom(asked["whom"], "`waits_for`")
     if "rests_on" in given:
@@ -261,6 +264,17 @@ def _request(body: dict) -> dict:
         if outcome == needs and not asked[key]:
             raise _bad(f"{says}, and this has none")
     return asked
+
+
+def _rated(given: dict) -> dict:
+    """What a look says of a task beside its result (`taking.SAID`), as `Taking.judged` takes it. A
+    word that says neither yes nor no counts as none, and the reason is cut: nobody loses the result
+    of a look for it."""
+    word, why = given.get("agent"), given.get("agent_why")
+    if isinstance(word, str):
+        word = True if autopilot._is_yes(word) else False if autopilot._is_no(word) else None
+    why = (_line(given, "agent_why") or "") if isinstance(why, str) else ""
+    return {"agent": word if isinstance(word, bool) else None, "why": rests._cut(why, taking.WHY)}
 
 
 def _replies(given: dict) -> list[tuple[str, str]]:
@@ -468,7 +482,8 @@ def _written(asked: dict) -> list[str]:
     looked up, and what is secret is left out of them there."""
     return [text for text in (
         *(text for one in asked["replies"] for text in one),
-        *(asked[key] for key in ("say", "what", "to_do", "whom", "word"))) if text]
+        *(asked[key] for key in ("say", "what", "to_do", "whom", "word")),
+        asked["rated"]["why"]) if text]
 
 
 def _day(text: str | None, today: date) -> str | None:
@@ -547,7 +562,10 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float,
     - `word`, what the person said of the reply that was there. It is kept with that one, unless
       they sent it or its words were taken out;
     - `seen`, which `for_chat` gave, or the id of the newest message that the writer had read. A
-      reply has to have it. With the id alone only what was written since is noticed.
+      reply has to have it. With the id alone only what was written since is noticed;
+    - from a look also `agent`, whether an agent could do it without the person, `yes` or `no`, and
+      `agent_why`, why. They count for the first of `tasks` and while the autopilot is on
+      (`jobos.server.taking`).
 
     Returns `stored`, the numbers of the tasks, the one that leads first, `left`, the numbers of
     those that a look still has to settle, `comes`, how a reply that was written in a chat comes to
@@ -588,6 +606,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float,
             _still_there(db, job, rows, newest)
             with store.looks.storing(db, job, asked["look"], now) as left:
                 _store(store, db, asked, found, rows, loose, day, now)
+                if asked["look"] is not None:
+                    store.taking.judged(db, job, found[0]["id"], asked["rated"], now)
                 if within is not None:
                     within(db)
             if here:

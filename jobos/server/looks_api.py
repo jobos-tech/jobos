@@ -12,6 +12,8 @@
                                            With false it has none and the person wants a message,
                                            so JobOS's bot may send it. Without the word nobody may
                                            (`Looks.told_by`)
+                                           While the autopilot of the job is on, `"rates": true`
+                                           stands beside a look
         {"not_made": 57}                   a look that was handed out could not be begun
         {"told": [56]}                     the message about these looks was sent
         {"not_told": [56], "why": "2"}     it was not, and what the program ended with that was to

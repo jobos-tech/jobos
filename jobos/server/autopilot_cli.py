@@ -1,10 +1,11 @@
-"""`jobos server autopilot`: whether a job's agent works the tasks that the person hands to it, how
-far it goes and where, what it is at, and what it needs (`jobos.server.autopilot`).
+"""`jobos server autopilot`: whether a job's agent works the tasks that the person hands to it, and
+those that it takes by itself, how far it goes and where, what it is at, and what it needs
+(`jobos.server.autopilot`, `jobos.server.taking`).
 
 Like the other managing commands it works on the records directly and does not need the server to be
-running. The server sees there what it is to begin and to stop. The switch, the instructions and the
-folder are set here and nowhere else: behind them stands an agent with a terminal, and neither the
-page nor a messenger opens the way to that.
+running. The server sees there what it is to begin and to stop. The switch, what it takes, the
+instructions and the folder are set here and nowhere else: behind them stands an agent with a
+terminal, and neither the page nor a messenger opens the way to that.
 
 What other people and the agent wrote is printed as `jobos.server.tasks_cli` prints it: as text on
 its own lines, with every control character written out.
@@ -18,12 +19,21 @@ import json
 import os
 
 from jobos import paths
-from jobos.server import clock, later_cli, notes_cli, run, workstreams_cli
+from jobos.server import clock, later_cli, notes_cli, run, taking, workstreams_cli
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
 
 NAMES = {"instructions": "the instructions", "folder": "the folder"}
+
+TAKES = {taking.HANDED_OVER: "works only what you hand to it",
+         taking.BY_ITSELF: "takes by itself what is work for your agent"}
+"""What it does each way."""
+
+WORKS = {taking.HANDED_OVER: "Your agent works the tasks that you hand to it",
+         taking.BY_ITSELF: "Your agent takes by itself what is work for it, and works the tasks "
+                           "that you hand to it"}
+"""The same of one that is on."""
 
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
@@ -47,6 +57,12 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         # What stands before the word is kept, because these have no value where they are left out.
         _settings(switch, argparse.SUPPRESS)
         switch.set_defaults(run=guarded(_switch), on=word == "on")
+    takes = words.add_parser(
+        "takes", help="what it takes: only what you hand to it, or by itself what is work as well")
+    takes.add_argument("way", metavar="WAY", choices=taking.WAYS,
+                       help=f"{taking.HANDED_OVER}, as it is at first, or {taking.BY_ITSELF}: also "
+                            "what colleagues ask from now on and an agent can do without you")
+    takes.set_defaults(run=guarded(_takes))
     for word, number, says, about, does in (
             ("work", "TASK", "what you want to say with it",
              "hand a task to your agent, by the number that `jobos server tasks` shows", _work),
@@ -110,16 +126,30 @@ def _switch(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         turned = "on" in _set(pilot, args.job, on=args.on, **_asked(args))
         folder = pilot.settings(args.job)["folder"]
+        works = WORKS[pilot.store.taking.settings(args.job)["takes"]]
         has = [turn["state"] for turn in pilot.told(args.job)["working"]]
     if not turned:
         _say(f"The autopilot of {args.job} is {'on' if args.on else 'off'} already.")
     elif args.on:
-        _say(f"The autopilot of {args.job} is on. Your agent works the tasks that you hand to it, "
-             f"with all of its tools, in {folder}. Whoever can open your page of JobOS can give "
-             "your agent work now.")
+        _say(f"The autopilot of {args.job} is on. {works}, with all of its tools, in {folder}. "
+             "Whoever can open your page of JobOS can give your agent work now.")
     else:
         _say(f"The autopilot of {args.job} is off. No task is given to your agent any more."
              f"{_goes_on(len(has) - has.count('waits'), has.count('waits'))}")
+    return 0
+
+
+def _takes(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        kept = pilot.store.taking
+        differs = kept.settings(args.job)["takes"] != kept.set(args.job, args.way)["takes"]
+        on = pilot.is_on(args.job)
+    does = TAKES[args.way]
+    _say(f"The autopilot of {args.job} {does}{'' if differs else ' already'}."
+         f"{'' if on else ' It is off, and nothing is worked until it is on.'}")
+    if differs and args.way == taking.BY_ITSELF:
+        _say("That holds for what colleagues ask from now on. What was there before is worked only "
+             "where you hand it over.")
     return 0
 
 
@@ -186,15 +216,15 @@ def _stands(args: argparse.Namespace) -> int:
             if not _set(pilot, args.job, **asked):
                 _say(f"Nothing to change for {args.job}: it is all set so.")
             return 0
-        kept, told = pilot.settings(args.job), pilot.told(args.job)
+        kept, told = pilot.settings(args.job), pilot.store.taking.told(args.job)
         by = clock.of(pilot.store, args.job)
     if args.json:
         print(json.dumps({**kept, **told}, indent=2))
         return 0
     command = f"`jobos server autopilot {args.job}"
     rests = f" Nothing begins just now: {told['rests']['says']}." if told["rests"] else ""
-    _say(f"The autopilot of {args.job} is on. Your agent works the tasks that you hand to it."
-         f"{rests}" if kept["on"] else f"The autopilot of {args.job} is off.")
+    _say(f"The autopilot of {args.job} is on. {WORKS[told['takes']]}.{rests}" if kept["on"] else
+         f"The autopilot of {args.job} is off.")
     _say()
     if kept["instructions"]:
         _say("Instructions:")

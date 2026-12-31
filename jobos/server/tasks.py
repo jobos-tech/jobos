@@ -486,6 +486,13 @@ class Tasks:
 
     `began(client, start)` says when a meeting began by the time that is told of it, which the
     records know by the pairing and this start (`jobos.server.meetings.told`).
+
+    `filed(db, job, task, certain)` is called with each task of a message that is filed or whose
+    words an edit has changed. `certain()` says whether something tells that the message is for the
+    person (`addressing.certain`).
+
+    `worked(task)` says whether an agent is at work on a task or has asked something about it, so
+    that what is left to do in it is with that agent (`jobos.server.autopilot`).
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
@@ -493,7 +500,9 @@ class Tasks:
                  answered: Callable[[dict, list, list], dict | None] | None = None,
                  names: Callable[[str], Collection[str]] = lambda job: (),
                  moved: Callable[[sqlite3.Connection, int, float], bool] = lambda *task: False,
-                 began: Callable[[str, int], int] = lambda client, start: start):
+                 began: Callable[[str, int], int] = lambda client, start: start,
+                 filed: Callable[..., None] = lambda *task: None,
+                 worked: Callable[[int], bool] = lambda task: False):
         self._connection = connection
         self._lock = lock
         self.clock = clock
@@ -501,6 +510,8 @@ class Tasks:
         self._names = names
         self._moved = moved
         self._began = began
+        self._filed = filed
+        self._worked = worked
 
     @contextlib.contextmanager
     def _write(self):
@@ -758,7 +769,8 @@ class Tasks:
         The draft becomes `sent` and keeps the message, the share of it that the message
         carries and how it was sent. Its task is settled as `sent`, or as `answered` where the
         answer says `quoted`: the person then answered without the draft, quoting the message
-        the task was filed for. A task that was closed meanwhile stays as it is.
+        the task was filed for. A task that was closed meanwhile stays as it is, and one that an
+        agent works goes on: its reply was written for the time until the work is done.
         """
         if self._answered is None:
             return 0
@@ -772,11 +784,18 @@ class Tasks:
         title = db.execute("SELECT title FROM conversations WHERE job = ? AND source = ? "
                            "AND id = ?", key).fetchone()
         drafts = db.execute(_DRAFTS, (job, source)).fetchall()
+        # A reply stops awaiting the person when an agent is given its task. It is theirs to send
+        # all the same.
+        last = {draft["task"]: draft["round"] for draft in drafts
+                if draft["task_state"] == "working"}
+        held = {draft["id"] for draft in drafts if draft["round"] == last.get(draft["task"])
+                and self._worked(draft["task"])}
         others = self._beside(db, key, message)
         answer = self._answered(
             {"conversation": conversation, "title": title["title"], "id": message["id"],
              "sent": message["sent"], "text": message["text"], "quote": message["quote"]},
-            [_offered(draft) for draft in drafts], others)
+            [_offered(draft) | ({"state": "ready"} if draft["id"] in held else {})
+             for draft in drafts], others)
         if answer is None:
             return self._own_words(db, key, chat, message, others, at)
         named = [draft for draft in drafts if draft["id"] == answer["draft"]]
@@ -786,7 +805,8 @@ class Tasks:
         db.execute("UPDATE drafts SET state = 'sent', sent_in = ?, sent_message = ?, share = ?, "
                    "how = ? WHERE id = ?",
                    (conversation, message["id"], answer["share"], answer["how"], named[0]["id"]))
-        if named[0]["task_state"] == "closed":
+        if named[0]["task_state"] == "closed" \
+                or named[0]["id"] in held and answer["how"] != "quoted":
             return 0
         task = db.execute("SELECT * FROM tasks WHERE id = ?", (named[0]["task"],)).fetchone()
         return self._settle(db, task, "answered" if answer["how"] == "quoted" else "sent", at)
@@ -820,12 +840,13 @@ class Tasks:
         """End what the person had to answer in a task. -> 1 if that closed it, else 0.
 
         What is to be done beside the reply stays with the person, also where it was said of
-        another message that is part of the task. Where the reply that they sent asks something
-        back, they wait for whoever is to answer it. A part of another task that is settled by
-        itself is a task of its own then.
+        another message that is part of the task, and with the agent that is at it. Where the reply
+        that they sent asks something back, they wait for whoever is to answer it. A part of another
+        task that is settled by itself is a task of its own then.
         """
         if self._to_do(db, task):
-            self.put(db, task["id"], "yours", at, part_of=None)
+            if not self._worked(task["id"]):
+                self.put(db, task["id"], "yours", at, part_of=None)
         elif why == "sent" and task["whom"]:
             self.put(db, task["id"], "waiting", at, whom=task["whom"], part_of=None)
         else:
@@ -843,10 +864,11 @@ class Tasks:
         whatever waits for a reply in a chat of two people, and in a group what somebody asked
         whom it quotes, or who wrote directly before it where it quotes nobody. Those are set
         aside, and name the message. None of it touches a task in which the person waits for
-        somebody else, or one that they brought back. A reply that is ready stays where who asked
-        for it asked something else since: the message is taken for the answer to that. A task that
-        is part of another one goes with that one, unless the message quotes it. With `only` it
-        touches none but the tasks of these numbers.
+        somebody else, or one that they brought back, and none that an agent is at: "on it" says
+        that it goes on. A reply that is ready stays where who asked for it asked something else
+        since: the message is taken for the answer to that. A task that is part of another one goes
+        with that one, unless the message quotes it. With `only` it touches none but the tasks of
+        these numbers.
         """
         tasks = db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
                            "AND conversation = ? AND message < ? "
@@ -870,7 +892,8 @@ class Tasks:
                 to = before is not None and before["author"] == task["author"]
             if task["state"] == "aside" or task["part_of"] is not None \
                     or not (to or addressing.two(chat, task["author"])) \
-                    or task["state"] == "ready" and self._asked_since(db, task, message["id"]):
+                    or task["state"] == "ready" and self._asked_since(db, task, message["id"]) \
+                    or self._worked(task["id"]):
                 continue
             if self._to_do(db, task):
                 self.put(db, task["id"], "yours", at)
@@ -1032,12 +1055,15 @@ class Tasks:
         """Have the task of a message wait, or set it aside where the message is not meant for
         the person or is too short to ask anything."""
         # Only a quote is held against them, and there can be years of them.
-        his = (row["text"] for row in (db.execute(
-            "SELECT text FROM messages WHERE job = ? AND source = ? AND conversation = ? "
-            "AND own = 1 AND waiting = 0 ORDER BY id DESC", key) if message["quote"] else ()))
+        def his():
+            return (row["text"] for row in (db.execute(
+                "SELECT text FROM messages WHERE job = ? AND source = ? AND conversation = ? "
+                "AND own = 1 AND waiting = 0 ORDER BY id DESC", key) if message["quote"] else ()))
         others = self._others(db, key) if chat["kind"] == "meeting" else 0
-        why = addressing.meant(message, {**chat, "others": others}, chat["names"], his)
+        why = addressing.meant(message, {**chat, "others": others}, chat["names"], his())
         self.put(db, identifier, "aside" if why else "new", at, why=why or None)
+        self._filed(db, key[0], identifier,
+                    lambda: addressing.certain(message, chat, chat["names"], his()))
 
     def _others(self, db, key: tuple) -> int:
         """How many other people have written in a conversation, as far as it is known. A message

@@ -40,6 +40,7 @@ from jobos.server import series
 from jobos.server import left_over
 from jobos.server import additions
 from jobos.server import once_more
+from jobos.server import taking
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -391,6 +392,10 @@ _STEPS = {
     # what was left over, whose tables are new. A JobOS that does not know them would leave words
     # there that a deletion takes from the tasks, and would give out at once what is to wait.
     21: [],
+    # What a look said of a task for the autopilot, whose table is new. A JobOS that does not know
+    # it would leave the reason there, in the words of the look, that a deletion takes from its
+    # task.
+    22: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -581,7 +586,8 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered,
-                                 self._person, self._moved, self._began)
+                                 self._person, self._moved, self._began, self._filed,
+                                 self._worked)
         self.variables = variables.Variables(self)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock, self.variables)
         self.heard = hearing.Heard(self)
@@ -594,12 +600,13 @@ class Store:
         self.work = _work().Work(self)
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
-        self.autopilot = autopilot.Autopilot(self)
+        self.autopilot = autopilot.Autopilot(self, ready=taking.ready)
         self.workstreams = workstreams.Workstreams(self)
         self.later = later.Later(self)
         self.series = series.Series(self)
         self.left_over = left_over.LeftOver(self)
         self.additions = additions.Additions(self)
+        self.taking = taking.Taking(self)
         self.front = front.Front(self)
         self.calendar = calendar_weeks.Weeks(self)
         self.people = people.People(self)
@@ -613,10 +620,17 @@ class Store:
         return [kept["person"], *kept["others"]]
 
     def _moved(self, db, task: int, at: float, state: str | None = None) -> bool:
-        """Take a task that is brought somewhere from the look that has it, and stop the turn that
-        works it. -> whether an agent was at it."""
-        looked = self.looks.moved(db, task, at)
-        return self.autopilot.moved(db, task, at, state) or looked
+        """Take a task that is brought somewhere from the look that has it, stop the turn that works
+        it, and leave it to the person where they brought it there. -> whether an agent was at it,
+        or could have been given it."""
+        return any([self.looks.moved(db, task, at), self.autopilot.moved(db, task, at, state),
+                    self.taking.moved(db, task, at, state)])
+
+    def _filed(self, db, job: str, task: int, certain: Callable[[], bool]) -> None:
+        self.taking.filed(db, job, task, certain)
+
+    def _worked(self, task: int) -> bool:
+        return self.autopilot.has(task)
 
     def _began(self, client: str, start: int) -> int:
         """When the meeting began, as it is told, that this pairing has from `start` on."""
@@ -684,6 +698,7 @@ class Store:
             left_over.install(db)
             additions.install(db)
             once_more.install(db)
+            taking.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

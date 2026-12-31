@@ -157,11 +157,13 @@ STEP_LEFT = " It did not say that it took the step to which you said yes."
 LOG = {
     "on": "Switched on: {why}.",
     "off": "Switched off: {why}.",
+    "takes": "What it takes: {why}.",
     "handed_over": "Handed over: {why}.",
     "put_off": "Put off: {why}.",
     "goes_on": "Goes on: {why}.",
     "series": "Repeats: {why}.",
     "left_over": "Left over: {why}.",
+    "left": "Left to you: {why}.",
     "given": "Given to a chat: {why}.",
     "held": "Held back: {why}.",
     "again": "Asked once more: {why}.",
@@ -509,6 +511,7 @@ class Autopilot:
                     changes.made(db, now, "command", "setting_set", job, says)
             if kept["on"] != before["on"]:
                 self.say(job, now, "on" if on else "off", None, "you set it with a command", db=db)
+                self.store.taking.switched(db, job, now)
         return kept
 
     # The log
@@ -539,15 +542,14 @@ class Autopilot:
                   why: str = "you asked for it", db: sqlite3.Connection | None = None) -> int:
         """Have the job's agent work a task. `words` is what the person says with it, and `way` the
         way by which that came, as the record of changes names it. `why` is the reason that the log
-        gives. With `db` it is part of the transaction that has this connection. -> the number of
-        the turn.
+        gives. With `db` this is a part of the transaction of the caller. -> the number of the turn.
 
         A task that is part of another one is worked as that one. A turn of whose outcome nobody
         knew for `LONGEST` is over with this. Refused are 409 `off`; 404 `no_task`; 409 `closed`,
         for a task that is done or settled; and 409 `at_work`, where a turn of the task waits, runs,
         can be at work still, or has asked something."""
         words = _typed(words, "What you add", WORDS)
-        with self.store.transaction() if db is None else contextlib.nullcontext(db) as db:
+        with contextlib.nullcontext(db) if db is not None else self.store.transaction() as db:
             self._held_on(job)
             now, row = self.store.clock(), self._task(job, task)
             if row["state"] == "closed":
@@ -622,6 +624,11 @@ class Autopilot:
         row = self.store._one("SELECT value FROM meta WHERE key = ?", (f"autopilot-rest:{job}",))
         return json.loads(row[0]) if row else None
 
+    def resting(self, job: str, now: float) -> bool:
+        """Whether no turn of a job begins now because of what `rests` gives."""
+        rests = self.rests(job)
+        return rests is not None and (rests["until"] is None or now < rests["until"])
+
     def rest(self, job: str, why: str | None) -> None:
         """Begin no turn of a job from now on, because of a word of `RESTS`, or go on with None.
         What stands there already is not said twice."""
@@ -659,6 +666,23 @@ class Autopilot:
         return self.store._all("SELECT * FROM autopilot_turns WHERE job = ? AND state = 'waits' "
                                "ORDER BY asked_at, id", (job,))
 
+    def has(self, task: int) -> bool:
+        """Whether a task is with the agent: a turn of it waits, runs, or can be at work still, or
+        it has asked the person something."""
+        return self.store._one("SELECT 1 FROM autopilot_turns WHERE task = ? AND (state IN "
+                               "('waits', 'running') OR state = 'unknown' AND lost_at IS NULL "
+                               "OR how = 'needs' AND settled_at IS NULL)", (task,)) is not None
+
+    def free(self, now: float) -> int:
+        """How many more turns could run now, those of all jobs together."""
+        return AT_ONCE - len(self._running(now))
+
+    def _running(self, now: float) -> list[sqlite3.Row]:
+        """The turns at which an agent is at work, or can be."""
+        return [row for row in self.store._all(
+            "SELECT * FROM autopilot_turns WHERE began IS NOT NULL AND ended IS NULL")
+            if _at_work(row, now)]
+
     def begin(self, job: str, now: float | None = None) -> Begun | None:
         """Begin the turn that may run next, in one transaction, and return it. None where none
         may: the switch is off, the job rests (`rests`), `AT_ONCE` turns run, each chat of those
@@ -669,13 +693,8 @@ class Autopilot:
         it has started the program, no turn begins twice."""
         now = self.store.clock() if now is None else now
         with self.store.transaction() as db:
-            running = [row for row in db.execute(
-                "SELECT * FROM autopilot_turns WHERE began IS NOT NULL AND ended IS NULL")
-                if _at_work(row, now)]
-            rests = self.rests(job)
-            if rests and (rests["until"] is None or now < rests["until"]):
-                return None
-            if not self.is_on(job) or len(running) >= AT_ONCE:
+            running = self._running(now)
+            if self.resting(job, now) or not self.is_on(job) or len(running) >= AT_ONCE:
                 return None
             at_work = {row["chat"] for row in running}
             for turn in self.ready(self, job):

@@ -55,14 +55,29 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
     picture alone, and no question mark. One that is nothing but a name of the person is not: it
     calls them.
     """
-    quote = message["quote"]
     everything = chat["follow"] == "all" or chat["follow"] != "named" and _can_be_two(chat)
-    if not (everything or mentions(message["mentions"], names)
-            or any(stands(name, text) for name in names for text in (message["text"], quote))
-            or quote and any(matching.shows(quote, text) for text in his)):
+    if not (everything or _is_to_them(message, names, his)):
         return "not_named"
     text = message["text"]
     return "" if _count(text) >= SHORT or _ASKS.search(text) or _calls(text, names) else "short"
+
+
+def certain(message: dict, chat: dict, names: Collection[str], his: Iterable[str]) -> bool:
+    """Whether something tells that a message is for the person, by the arguments of `meant`. That
+    one also takes a message for theirs where nothing tells, as in a chat of which the reader cannot
+    say how many people it has. This is right for a list that they read, and too little for what is
+    done without them."""
+    return (chat["follow"] == "all" or chat["follow"] != "named" and two(chat, message["author"])
+            or _is_to_them(message, names, his))
+
+
+def _is_to_them(message: dict, names: Collection[str], his: Iterable[str]) -> bool:
+    """Whether a message itself shows that it is for the person: by whom it mentions or names, or by
+    what it quotes."""
+    quote = message["quote"]
+    return bool(mentions(message["mentions"], names)
+                or any(stands(name, text) for name in names for text in (message["text"], quote))
+                or quote and any(matching.shows(quote, text) for text in his))
 
 
 def _can_be_two(chat: dict) -> bool:

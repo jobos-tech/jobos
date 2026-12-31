@@ -191,7 +191,7 @@ class Asking(ToolCase):
                           if method == "POST" else server.about_job(what))
 
     def test_who_holds_the_token_is_told_what_the_person_sees(self):
-        self.assertEqual(self.program(), json.loads(json.dumps(self.autopilot.told("acme"))))
+        self.assertEqual(self.program(), json.loads(json.dumps(self.store.taking.told("acme"))))
 
     def test_an_outcome_is_sent_and_the_rest_is_asked_for(self):
         body = {"turn": self.turn, "chat": "s1", "outcome": "done", "what": DID}

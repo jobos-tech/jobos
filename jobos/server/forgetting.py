@@ -38,7 +38,7 @@ from operator import itemgetter
 from typing import Any, Callable, Iterable
 
 from jobos import ring
-from jobos.server import (autopilot, changes, left_over, promises, statements,
+from jobos.server import (autopilot, changes, left_over, promises, statements, taking,
                           workstreams)
 from jobos.server.refused import Refused
 
@@ -81,15 +81,15 @@ KEEP_DAYS = 90
 _TURNS = f"EXISTS (SELECT 1 FROM autopilot_turns u WHERE u.task = t.id AND ({autopilot.HELD}))"
 """Whether a turn of an agent at the task `t` has words of it."""
 
-_WORKED = f"{_TURNS} OR {workstreams.HELD}"
-"""The same, or whether it has a place that was given to it with words. What an agent left over of
-another task has one from the beginning."""
+_WORKED = f"{_TURNS} OR {workstreams.HELD} OR {taking.HELD}"
+"""The same, or whether it has a place that was given to it with words, or a reason in words why an
+agent could do it or not. What an agent left over of another task has a place from the beginning."""
 
 _SAID = f"what || missing || to_do || note != '' OR {_WORKED}"
 """Whether something was said of a task in words. An agent alone fills the first three
 (`jobos.server.tasks`). The note can also be the person's, from when they closed the task, and
 nothing in the records tells whose it is. What a turn of an agent has is the agent's, and what the
-person said to it."""
+person said to it. Whether an agent could do the task is what a look said of it."""
 
 SETTLE_SECONDS = 2
 """How long a request waits for another program that is reading the records, whose log cannot be
@@ -259,6 +259,7 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
         store.autopilot.forget(db, task, at)
         store.workstreams.forget(db, task, at)
         store.left_over.forget(db, task)
+        store.taking.forget(db, task)
         # A task that was off the list can come back to where it stood (`was`), and there is no
         # reply any more that could await the person there.
         db.execute("UPDATE tasks SET what = '', missing = '', to_do = '', deadline = NULL, "
@@ -270,7 +271,8 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
         # The tables refer to each other, and each is empty for a moment.
         db.execute("PRAGMA defer_foreign_keys = ON")
         statements.write_anew(db, ("tasks", "drafts", "draft_sources", "autopilot_turns",
-                                   "autopilot_chats", "workstreams", "workstream_moves"))
+                                   "autopilot_chats", "workstreams", "workstream_moves",
+                                   "autopilot_tasks"))
 
 
 def removed(store: Any, db: sqlite3.Connection, job: str, stated: Iterable[str] = (),

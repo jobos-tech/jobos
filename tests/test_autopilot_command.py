@@ -153,6 +153,38 @@ to their end, and the 2 that wait begin when it is on again.
         self.assertIn(" The one that it is at goes on to its end, and the 2 that wait begin when "
                       "it is on again.", self.says("acme", "off"))
 
+    def test_what_it_takes_is_set_by_a_word(self):
+        self.assertEqual(self.says("acme", "takes", "by-itself"), """\
+The autopilot of acme takes by itself what is work for your agent.
+That holds for what colleagues ask from now on. What was there before is worked only where you \
+hand it over.
+""")
+        self.assertTrue(self.store.taking.by_itself("acme"))
+        self.assertEqual(self.says("acme", "takes", "by-itself"),
+                         "The autopilot of acme takes by itself what is work for your agent "
+                         "already.\n")
+        self.assertTrue(self.says("acme").startswith(
+            "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
+            "works the tasks that you hand to it.\n"))
+        self.assertEqual(json.loads(self.says("acme", "--json"))["takes"], "by-itself")
+        self.assertEqual(self.says("acme", "takes", "handed-over"),
+                         "The autopilot of acme works only what you hand to it.\n")
+        self.assertFalse(self.store.taking.by_itself("acme"))
+        self.assertEqual(json.loads(self.says("acme", "--json"))["takes"], "handed-over")
+
+    def test_what_it_takes_can_be_set_before_it_is_on(self):
+        self.assertIn("agent. It is off, and nothing is worked until it is on.\n",
+                      self.says("globex", "takes", "by-itself"))
+        self.assertIn("is on. Your agent takes by itself what is work for it, and works the tasks "
+                      "that you hand to it, with all of its tools, in",
+                      self.says("globex", "on", "--instructions", "Notes only.", "--folder",
+                                self.folder))
+
+    def test_there_is_no_third_way(self):
+        self.assertIn("invalid choice: 'all'", self.fails("acme", "takes", "all", status=2))
+        self.assertIn("arguments are required", self.fails("acme", "takes", status=2))
+        self.assertIn("no job", self.fails("nobody", "takes", "by-itself"))
+
     def test_it_is_for_a_program_as_well(self):
         told = json.loads(self.says("acme", "--json"))
         self.assertEqual((told["on"], told["instructions"], told["folder"], told["needs"]),

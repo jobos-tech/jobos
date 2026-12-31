@@ -1,7 +1,7 @@
 """The tasks that were handed to the job's agent, at the listener. `jobos.server.autopilot` has the
 records and every rule of them.
 
-    GET  /v1/owner/jobs/<job>/autopilot          what the person sees of it (`Autopilot.told`)
+    GET  /v1/owner/jobs/<job>/autopilot          what the person sees of it (`Taking.told`)
     POST /v1/owner/jobs/<job>/autopilot/work     hand a `task` to the agent, with what the person
                                                  adds as `words`
     POST /v1/owner/jobs/<job>/autopilot/answer   answer the question of a `turn` with `words`
@@ -15,8 +15,9 @@ records and every rule of them.
                                                  `Autopilot.outcome` takes
 
 The first three changes answer with the `turn` as the person is shown it. The page may make them,
-and all of them but the stop are refused while the switch is off. The switch, the instructions and
-the folder of a job have no address here: a command alone sets them (`jobos.server.autopilot_cli`).
+and all of them but the stop are refused while the switch is off. The switch, what it takes, the
+instructions and the folder of a job have no address here: a command alone sets them
+(`jobos.server.autopilot_cli`).
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     store, what = handler.service.store, match[2]
     job, pilot = store.job(match[1])["slug"], store.autopilot
     if not what:
-        return 200, pilot.told(job)
+        return 200, store.taking.told(job)
     if what == "outcome":
         body = handler._json()
         turn, chat = body.pop("turn", None), body.pop("chat", "")

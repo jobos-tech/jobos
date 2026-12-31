@@ -11,6 +11,7 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import evening, following, replies, tasks, tools
+from jobos.server import taking
 from tests import test_hermes_plugin_following as records
 from tests.test_hermes_plugin_evening import settled
 from tests.test_hermes_plugin_evening_screens import Execution
@@ -110,6 +111,25 @@ class OneLook(Asking):
                       "skill stands above these words, or you have no tool whose name begins with "
                       "`jobos_`, do nothing and answer with the one word Done."})
         self.assertEqual(self.server.asked, [(NEXT, {})])
+
+    def test_while_the_autopilot_is_on_a_look_is_asked_whether_an_agent_could_do_it(self):
+        self.once()
+        self.server.answers = [DUE | {"rates": True}]
+        self.once()
+        without, with_it = self.created()
+        self.assertEqual(with_it["prompt"], f"{without['prompt']}\n\n{replies.RATES}")
+        for made in (without, with_it):
+            del made["prompt"], made["schedule"]
+        self.assertEqual(with_it, without)
+        for word in taking.SAID:
+            self.assertIn(f"`{word}`", replies.RATES)
+
+    def test_nothing_but_a_yes_of_the_server_asks_for_more(self):
+        for rates in (False, None, "true", 1, {"agent": "yes"}):
+            with self.subTest(rates=rates):
+                self.server.answers = [DUE | {"rates": rates}]
+                self.once()
+                self.assertNotIn("agent_why", self.created()[-1]["prompt"])
 
     def test_the_delivery_of_the_records_is_never_that_of_a_look(self):
         """The answer of a run is a model's own text, also where the plugin is gone since."""

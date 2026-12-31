@@ -149,19 +149,21 @@ class Waking:
         self.wake()
 
     def look(self) -> None:
-        """Interrupt what was stopped, give up what nobody has known for too long, and begin what
-        may begin."""
+        """Interrupt what was stopped, give up what nobody has known for too long, take what is due
+        by itself, and begin what may begin."""
         with self._guard:
             runs = dict(self._runs)
         for turn, (how, at) in self._pilot.over(list(runs)).items():
             if how == "stopped" or self._store.clock() - at >= AFTER:
                 runs[turn].stop.set()
         self._pilot.give_up()
-        for job in filter(self._pilot.is_on, self._pilot.jobs()):
+        taking = self._store.taking
+        for job in filter(self._pilot.is_on, dict.fromkeys([*self._pilot.jobs(), *taking.jobs()])):
             fault, rests = self._missing(job), self._pilot.rests(job)
             if (fault or rests and rests["until"] is None) \
                     and fault != (rests or {}).get("why", ""):
                 self._pilot.rest(job, fault or None)
+        taking.take()
         while any(map(self._start, self._pilot.jobs())):
             pass        # the jobs take turns, by how long they have waited
 

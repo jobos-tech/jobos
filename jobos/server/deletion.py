@@ -152,6 +152,8 @@ REMOVED = {
                    "that was ever in it, because they were made from those; its chat stays",
     "workstream_moves": "why a task belongs where it is goes with what was said of the task; where "
                         "it is stays",
+    "autopilot_tasks": "why an agent could do a task or not, in the words of a look, goes with "
+                       "what was said of the task; whether it could stays",
     "front": "which windows were in front in the time of the removed recordings goes with them",
     "touches": "when nobody touched the computer goes with the windows of that time",
     "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",

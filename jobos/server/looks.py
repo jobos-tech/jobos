@@ -310,7 +310,11 @@ class Looks:
         now counts as one at work when the message is chosen, because a message waits for those.
 
         The question itself is noted. The first one of a job says from when on its tasks are looked
-        at, so it hands out nothing that was there before."""
+        at, so it hands out nothing that was there before.
+
+        While the autopilot of the job is on, `rates` stands beside a look: the agent then also says
+        whether another one could do what is asked (`jobos.server.taking`). Without the autopilot
+        there is no such key."""
         from jobos.server import once_more      # which rests on the records
 
         with self._store.transaction() as db:
@@ -328,7 +332,8 @@ class Looks:
             for told in tell["looks"] if tell else ():
                 db.execute("UPDATE looks SET told = 'given', told_at = ?, tells = tells + 1 "
                            "WHERE job = ? AND id = ?", (now, job, told))
-        return {"look": look, "tell": tell}
+        rates = {"rates": True} if look and self._store.autopilot.is_on(job) else {}
+        return {"look": look, "tell": tell, **rates}
 
     def _note(self, db, job: str, tells: bool | None, now: float) -> dict:
         """Note that an agent asks for work. -> what `_questions` gives, with this question. When
