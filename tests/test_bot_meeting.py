@@ -309,6 +309,14 @@ class Suggested(Meets):
                          "The recognizer is being loaded. So nothing was asked.")
         self.assertEqual(self.asks.asked, [])
 
+    def test_while_nobody_hears_the_call_there_is_no_reply_to_what_was_said_before(self):
+        self.listener.sentence = "The battery is low."
+        self.write(OWNER, "Suggest reply")
+        self.assertEqual(self.last(OWNER).text, "The battery is low. So nothing was asked.")
+        self.assertEqual(self.asks.asked, [])
+        self.write(OWNER, "What did we promise?")
+        self.assertEqual(len(self.lines()), 2, "a question is answered from the records as well")
+
     def test_one_question_of_a_meeting_after_the_other(self):
         self.open(ADMIN)
         meanwhile = []

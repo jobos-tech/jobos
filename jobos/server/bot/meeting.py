@@ -287,9 +287,10 @@ class Meeting(Feature):
             turns = self._listener.words(call.job)
         else:
             turns = live.kept(store, call)
-        if wants_reply and look is None and not turns:
-            why = self._listener.lacks(call.job) or "Nobody has said anything yet."
-            return Screen((f"{why} So nothing was asked.",))
+        # Where nobody hears the call now, a reply would be one to something that was said before.
+        why = self._listener.lacks(call.job) if is_heard else ""
+        if wants_reply and look is None and (why or not turns):
+            return Screen((f"{why or 'Nobody has said anything yet.'} So nothing was asked.",))
         fresh = _fresh(turns, talk)
         by = clock.of(store, call.job)
         asked = question(

@@ -3,7 +3,8 @@
 To read a screen or to write a call down keeps a processor busy for minutes. Whoever works on the
 battery all day wants the words in the evening all the same, so both go on there. With less than
 `LOW` percent they wait until the power is plugged in, or until more than that is left again. The
-recordings stay in the archive meanwhile, and what waits says so (`WAITS`).
+recordings stay in the archive meanwhile, and what waits says so (`WAITS`). Nor is a call heard
+then while it goes on (`jobos.server.live`).
 
 Each system is asked in a way that needs no package: Linux has files, Windows a function, and macOS
 the program `pmset`. A computer without a battery, and one whose answer nobody understands, counts

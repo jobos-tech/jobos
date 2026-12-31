@@ -447,7 +447,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     engines.choose(configured)
     room, low = memory.Room(), battery.Battery().is_low
     # The call that goes on at this computer, for the bots.
-    calls = live.Listener(store, dirs, configured, room)
+    calls = live.Listener(store, dirs, configured, room, low)
     calls.begin()
     maker = transcribe.Maker(store, service.archive, dirs.state, configured,
                              lambda: transcribe.in_a_call(store, dirs), room, low,

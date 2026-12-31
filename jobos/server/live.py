@@ -38,7 +38,8 @@ import jobos
 from jobos import files, paths, ring
 from jobos.client import describe, pairing
 from jobos.client.recorder import listening
-from jobos.server import engines, live_hearing, memory, text_pass, timeline, transcribe
+from jobos.server import (battery, engines, live_hearing, memory, text_pass, timeline,
+                          transcribe)
 from jobos.server.bot.desk import attempted
 from jobos.server.store import Client
 
@@ -177,13 +178,17 @@ class Listener:
     settings, `dirs` JobOS's directories, those of its own account, and `room` the memory that its
     passes share.
 
+    `low` says whether the battery of this computer is to be spared (`battery.Battery.is_low`). No
+    call is heard then, and one that is being heard no longer: that would go on for as long as
+    people talk. The recordings of it are made into words once there is power.
+
     `run` is its thread. Everything else can be called from any thread."""
 
     def __init__(self, store, dirs: paths.Dirs, settings: dict | None = None,
-                 room: memory.Room | None = None):
+                 room: memory.Room | None = None, low: Callable[[], bool] = lambda: False):
         self.follower: Follower | None = None
         self._store, self._dirs, self._settings = store, dirs, settings or {}
-        self._room = room or memory.Room()
+        self._room, self._low = room or memory.Room(), low
         self._work = dirs.state / "live"
         self._told = threading.Condition(threading.RLock())     # around all that follows
         self._call: Call | None = None          # the last one, as it is known now
@@ -394,7 +399,8 @@ class Listener:
         if not engines.options(self._settings).get("during_calls", True):
             self._lacks = DURING_CALLS
             return
-        lacks = engines.choose(live_hearing.chosen(self._settings))[1]
+        lacks = (engines.choose(live_hearing.chosen(self._settings))[1]
+                 or self._low() and battery.WAITS)
         free = None if lacks else self._room.takes(ROOM, engines.NEED)
         if lacks or free is not None:
             self._lacks = lacks or memory.waits(HEARING, engines.NEED, free)
@@ -424,12 +430,16 @@ class Listener:
         log.info("the call at this computer since %s is heard for %s", call.since, call.job)
 
     def _look_after(self) -> None:
-        """End the process where the memory runs short, and take note of one that has ended."""
+        """End the process where the memory or the battery runs short, and take note of one that has
+        ended."""
         free, status = memory.free(), self._child.poll()
         if status is None:
             if free is not None and free < LEFT:
                 self._end_child()
                 self._failed(memory.waits(HEARING, engines.NEED), memory.AFTER)
+            elif self._low():
+                self._end_child()
+                self._failed(battery.WAITS, battery.ASKED_SECONDS)
             return
         said = self._lacks if self._lacks != GETS_READY else ""
         self._end_child()

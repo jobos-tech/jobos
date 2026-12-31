@@ -254,9 +254,9 @@ computer reports once a minute, and by that you are told that a call began or en
 They need a recognizer, as [transcripts](meetings.md#meetings-and-transcripts) do, and on Linux the
 program `pactl`. A call is heard only while "Somebody said your name" is on in Settings, which it is
 at first, or while a meeting chat is open. In that trial it took half of one processor core, and a
-whole one where it fell behind. It has the lowest priority, and ends where the memory runs short.
-Where the computer falls behind, it hears the newest first. Transcript says why no words come, such
-as that the computer is too slow to hear everything at once. Where the server's setting
+whole one where it fell behind. It has the lowest priority, and ends where the memory runs short, or
+where a laptop has less than 30 percent left on its battery. Where the computer falls behind, it
+hears the newest first. Transcript says why no words come. Where the server's setting
 `during_calls` is `false`, nothing is made into words in a call, so nobody is told of a name.
 
 These words are for the moment. They lie in the memory of the server and in no file. They go when

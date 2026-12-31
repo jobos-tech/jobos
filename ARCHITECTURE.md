@@ -2954,7 +2954,9 @@ power is plugged in, or when more than 30 percent is left again. The two limits 
 number which goes up and down by one does not start and stop them. The process that reads the
 screens ends after the picture that it is at, and the recording is taken up again there. One that
 writes a call down is left to its end: it hears one file, and the next try would begin that file
-anew.
+anew. The one that hears a call for the bot while it goes on (`live.Listener`) is not started then
+and is ended in the middle of a call, because it runs for as long as people talk. Transcript in the
+bot says why no words come, and the recordings of the call wait as all others do.
 
 A question about the last minutes goes before the battery. The first go at the recordings that it
 waits for is made at once, and `Present` does not take the battery for a reason why nothing is read.
@@ -2963,12 +2965,13 @@ What waits says so where it would say that memory is missing, with one sentence 
 battery (`battery.WAITS`). For the screens it goes once a recording is read, or where none waits any
 more, and for the calls with the server that ends.
 
-The system is asked once a minute at the most, for both passes together, and only while a recording
-waits or a process reads. Linux has files for it below `/sys/class/power_supply`. The computer runs
-on its battery where no supply of the type `Mains` or `USB` is online and a battery is
-`Discharging`. A battery whose `scope` is `Device` belongs to a mouse or a headset, and two batteries
-of a laptop count by what each can hold. Windows has `GetSystemPowerStatus`, and macOS the program
-`pmset`. A computer without a battery, and one whose answer is not understood, counts as plugged in.
+The system is asked once a minute at the most, for all of them together, and only while a recording
+waits, a process reads or a call is to be heard. Linux has files for it below
+`/sys/class/power_supply`. The computer runs on its battery where no supply of the type `Mains` or
+`USB` is online and a battery is `Discharging`. A battery whose `scope` is `Device` belongs to a
+mouse or a headset, and two batteries of a laptop count by what each can hold. Windows has
+`GetSystemPowerStatus`, and macOS the program `pmset`. A computer without a battery, and one whose
+answer is not understood, counts as plugged in.
 
 ### The text of a stretch
 

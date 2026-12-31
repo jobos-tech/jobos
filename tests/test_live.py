@@ -20,8 +20,8 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import pairing
-from jobos.server import (deletion, engines, hearing, live, live_hearing, meetings, memory,
-                          transcribe)
+from jobos.server import (battery, deletion, engines, hearing, live, live_hearing, meetings,
+                          memory, transcribe)
 from jobos.server.archive import Archive
 from jobos.server.live import Call
 from tests.bot_case import NOW, BotCase
@@ -106,7 +106,8 @@ class Case(BotCase):
         self.patched(live, "time", mock.Mock(wraps=time, monotonic=lambda: self.ticks))
         self.lacks = None
         self.follower = Follower()
-        self.listener = live.Listener(self.store, self.dirs)
+        self.low = False                        # the battery
+        self.listener = live.Listener(self.store, self.dirs, low=lambda: self.low)
         self.listener.follower = self.follower
         self.addCleanup(self.listener.end)
         self.call(SINCE)
@@ -397,6 +398,26 @@ class WhatStandsAgainstIt(Case):
         self.assertEqual(len(self.children), 1)
         self.look(20)
         self.assertEqual(len(self.children), 2)
+
+    def test_none_is_started_while_the_battery_is_to_be_spared(self):
+        self.low = True
+        self.look()
+        self.assertEqual((self.children, self.lack()), ([], battery.WAITS))
+        self.low = False
+        self.look(memory.LOOK)
+        self.assertEqual((len(self.children), self.lack()), (1, live.GETS_READY))
+
+    def test_it_ends_where_the_battery_gets_low_in_a_call(self):
+        """A call can go on for hours, and the hearing with it."""
+        self.look()
+        self.low = True
+        self.look()
+        self.assertEqual((self.child.is_ended, self.lack()), (True, battery.WAITS))
+        self.low = False
+        self.look(battery.ASKED_SECONDS - 4)
+        self.assertEqual(len(self.children), 1)
+        self.look(4)
+        self.assertEqual(len(self.children), 2, "the power was plugged in")
 
     def test_one_that_linux_has_ended_is_no_failure(self):
         self.look()

@@ -1,6 +1,6 @@
 """The two passes of the server on a computer whose battery is low (`jobos.server.battery`): neither
 begins anything that can wait, a question about the last minutes is answered all the same, and what
-waits says why."""
+waits says why. The hearing of a call goes by the same battery (`tests.test_live`)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import time
 import unittest
 from unittest import mock
 
-from jobos.server import battery, engines, meetings, run, said_search, text_engines, text_pass
-from jobos.server import text_search, transcribe
+from jobos.server import battery, engines, live, meetings, run, said_search, text_engines
+from jobos.server import text_pass, text_search, transcribe
 from jobos.server.present import WORDS
 from tests import present_case
 from tests.test_fast_words_held import OwnHome
@@ -254,10 +254,10 @@ class Calls(MakerCase):
 
 
 class TheServer(OwnHome):
-    def test_both_passes_go_by_one_battery(self):
+    def test_the_passes_and_the_hearing_of_a_call_go_by_one_battery(self):
         """So the system is asked once a minute, and not once by each."""
         handed, stop = [], threading.Event()
-        pass_, maker = text_pass.Pass, transcribe.Maker
+        pass_, maker, listener = text_pass.Pass, transcribe.Maker, live.Listener
 
         def reading(*given, **named):
             handed.append(named["low"])
@@ -267,19 +267,23 @@ class TheServer(OwnHome):
             handed.append(given[6])
             return maker(*given)
 
+        def hearing(*given):
+            handed.append(given[4])
+            return listener(*given)
+
         stop.set()
         self.now = time.time()
         with mock.patch.object(text_pass, "Pass", reading), \
                 mock.patch.object(transcribe, "Maker", making), \
+                mock.patch.object(live, "Listener", hearing), \
                 mock.patch.object(battery, "left", return_value=12) as left:
             thread = threading.Thread(target=run.serve, args=(self.dirs, "127.0.0.1:0", stop))
             thread.start()
             thread.join(60)
             self.assertFalse(thread.is_alive())
-            self.assertEqual(len(handed), 2)
-            self.assertEqual([low() for low in handed], [True, True])
+            self.assertEqual([low() for low in handed], [True, True, True])
         self.assertLessEqual(left.call_count, 1)
-        self.assertEqual(handed[0].__self__, handed[1].__self__)
+        self.assertEqual(len({low.__self__ for low in handed}), 1)
 
 
 if __name__ == "__main__":
