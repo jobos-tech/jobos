@@ -42,6 +42,13 @@ class Document(Computer):
         self.assertEqual((code, err), (0, ""))
         return out
 
+    def test_a_package_of_ones_own_is_said_to_come_back_before_the_finish(self):
+        """In the order in which the script names the two: on Windows uv can put nothing beside a
+        JobOS that runs."""
+        self.assertIn("a package of your own beside JobOS, such as a pass or an engine, the script "
+                      "names it, and one line for uv that brings back all that was there, the "
+                      "recognizers too. Run that line before anything else.", flat(self.guide))
+
     def test_what_a_person_does_whose_jobos_was_lost_to_a_command_in_between(self):
         """The two errors are uv's, word for word, so that whoever looks for one finds the way."""
         windows = flat(self.guide.split("\n**On Windows** ")[1].split("\n**The install line** ")[0])

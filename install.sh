@@ -119,13 +119,15 @@ main() {
     tools=$(run_uv tool dir) || fail "uv did not say where it keeps its tools"
     bin=$(run_uv tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
-    had= before= beside=
+    had= before= beside= receipt=
     if [ -d "$tools/jobos" ]; then
         had=yes
         # What the version at the end is held against. A JobOS that does not run has none.
         before=$("$jobos" --version 2>/dev/null) || before=
         # Whether anything is beside it. uv's receipt has each package in a line of its own then.
         [ ! -r "$tools/jobos/uv-receipt.toml" ] || while read -r line; do
+            receipt="$receipt$line
+"
             case $line in '{ name = "jobos"'*) ;; '{ name = '*) beside=yes ;; esac
         done <"$tools/jobos/uv-receipt.toml"
     fi
@@ -177,6 +179,11 @@ main() {
     call="\"$jobos\""
     [ "$(command -v jobos)" != "$jobos" ] || call=jobos
     if [ -n "$had" ]; then
+        if [ -n "$beside" ] && [ -z "$upgraded" ]; then
+            # What somebody has added JobOS names itself, with the line that brings it back. An
+            # older one does not know how, and of the recognizers alone it says nothing.
+            ! JOBOS_RECEIPT=$receipt "$jobos" update --removed 2>/dev/null || beside=
+        fi
         echo "Now run this. It starts again what still runs from an older JobOS, and"
         echo "names what does not run, with the line that starts it:"
         echo

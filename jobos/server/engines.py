@@ -345,9 +345,10 @@ def _named(entry: dict) -> list[str]:
     return ["--with", f"{place}#subdirectory={part}" if part else place]
 
 
-def _beside() -> dict[str, list[str]] | None:
+def _beside(receipt: str | None = None) -> dict[str, list[str]] | None:
     """What uv holds as installed beside JobOS: for each package, by its name, the words with
-    which `uv tool install` is given it. None where that cannot be told.
+    which `uv tool install` is given it. None where that cannot be told. With `receipt`, the text
+    of one, it is what that one says.
 
     uv keeps a receipt of a tool in the directory of the tool's environment, which is that of
     the Python that runs the tool. The receipt's requirements are what uv was last told to
@@ -358,8 +359,9 @@ def _beside() -> dict[str, list[str]] | None:
     """
     try:
         import tomllib      # which nothing else here needs
-        with open(Path(sys.prefix) / "uv-receipt.toml", "rb") as file:
-            requirements = tomllib.load(file)["tool"]["requirements"]
+        if receipt is None:
+            receipt = (Path(sys.prefix) / "uv-receipt.toml").read_text(encoding="utf-8")
+        requirements = tomllib.loads(receipt)["tool"]["requirements"]
         held = {entry["name"]: _named(entry) for entry in requirements
                 if entry["name"] != "jobos"}
         return held if all(isinstance(word, str) for words in held.values() for word in words) \
@@ -390,8 +392,32 @@ def line_for(*packages: str, anew: str | None = None) -> str:
     if _importable("pip"):
         python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         return f"{python} -m pip install {'--force-reinstall ' if anew else ''}{words}"
-    asked = uv_words(*packages, anew=anew)
+    return _as_line(uv_words(*packages, anew=anew))
+
+
+def _as_line(asked: list[str]) -> str:
+    """What uv is asked, as a line for a person's terminal."""
     return f"{about.line_start()}uv {' '.join(map(_quoted, asked))}"
+
+
+def removed(receipt: str) -> tuple[list[str], str | None]:
+    """What an install has removed that named nothing beside JobOS: the packages that `receipt` has,
+    that of the JobOS before, and the installed one has not, by their names; and the line that
+    installs this JobOS once more with everything that was beside the other.
+
+    There is no line where the receipt does not say enough for one: where an entry has a form that
+    is not known here, or where uv was told of an index or a directory to find packages in. Without
+    that uv looks for each in the public index, and the one of that name there can be anybody's."""
+    try:
+        import tomllib      # which nothing else here needs
+        tool = tomllib.loads(receipt)["tool"]
+        names = [entry["name"] for entry in tool["requirements"] if entry["name"] != "jobos"]
+        elsewhere = {"index", "find-links", "no-index"} & tool.get("options", {}).keys()
+    except Exception:       # no receipt, or one in a form that is not known here
+        return [], None
+    names = [name for name in names if name not in (_beside() or {})]
+    held = None if elsewhere else _beside(receipt)
+    return names, None if held is None else _as_line(_install(held))
 
 
 def uv_words(*packages: str, anew: str | None = None) -> list[str]:
@@ -402,6 +428,11 @@ def uv_words(*packages: str, anew: str | None = None) -> list[str]:
         name, version, _ = package.partition("==")
         if version or name not in named:
             named[name] = ["--with", package]
+    return _install(named, anew)
+
+
+def _install(named: dict[str, list[str]], anew: str | None = None) -> list[str]:
+    """The words with which uv installs this JobOS with the packages `named` beside it."""
     return ["tool", "install", "--python", PYTHON, *(["--reinstall-package", anew] if anew else []),
             *(word for words in named.values() for word in words), _source()]
 

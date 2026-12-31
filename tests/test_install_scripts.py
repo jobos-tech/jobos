@@ -87,6 +87,10 @@ RECOGNIZERS = ('{ name = "rapidocr", specifier = "==3.10.1" }', '{ name = "onnxr
                '{ name = "faster-whisper" }')
 """What `jobos words install` puts beside JobOS, as uv's receipt has it."""
 
+REMOVED = "jobos update --removed"
+"""What a script asks the JobOS that it has installed over one that had something beside it: whether
+that was more than the recognizers, and what brings it back."""
+
 COMMIT = "0123abc"
 """The commit that a source holds, for a test that needs no other."""
 
@@ -182,6 +186,10 @@ command line tools, unless it is the call that fails.
 STAND_IN_ENDS names what the `jobos` of the installed JobOS ends: words that it is called with
 and the number of a process, divided by `=`, and each such pair from the next by `;`.
 
+STAND_IN_REMOVED is what the installed `jobos` says to `update --removed`, and STAND_IN_RECEIPT
+the file into which it writes the receipt that it was given there. Without the first it does not
+know these words, as an older JobOS does not.
+
 Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
 on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
 """
@@ -276,6 +284,13 @@ elif name == "jobos":
         if ends == " ".join(words):
             os.kill(int(number), 15)
             sys.exit()
+    if words == ["update", "--removed"]:
+        if "STAND_IN_REMOVED" not in os.environ:
+            sys.exit("usage: jobos update [-h] [--finish] [--copy-records]")
+        with open(os.environ["STAND_IN_RECEIPT"], "w", encoding="utf-8") as given:
+            given.write(os.environ["JOBOS_RECEIPT"])
+        print(os.environ["STAND_IN_REMOVED"])
+        sys.exit()
     commit = ""
     if os.path.exists(installed):
         with open(installed, encoding="utf-8") as file:
@@ -455,7 +470,7 @@ class SecondRun:
             code, out, err = self.run_script(STAND_IN_SOURCE_HOLDS="4567def")
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
-                                                  "jobos --version"])
+                                                  "jobos --version", REMOVED])
             self.assertTrue(out.endswith(
                 "\nInstalled: JobOS 0.0.1 (4567def), in the place of 0.0.1 (0123abc).\n"
                 f"{self.last}{self.beside}"), out)
@@ -465,7 +480,8 @@ class SecondRun:
                                              STAND_IN_SOURCE_HOLDS="89abcde")
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
-                                                  INSTALL + REPOSITORY, "jobos --version"])
+                                                  INSTALL + REPOSITORY, "jobos --version",
+                                                  REMOVED])
             self.assertTrue(out.endswith(
                 "\nInstalled: JobOS 0.0.1 (89abcde), in the place of 0.0.1 (4567def).\n"
                 f"{self.last}{self.beside}"), out)
@@ -520,7 +536,7 @@ class SecondRun:
         self.assertEqual(code, 0, err)
         # The installed `jobos` is asked first whether it runs, and here it does.
         self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
-                                              "jobos --version"])
+                                              "jobos --version", REMOVED])
         self.assertTrue(out.startswith(f"Installing JobOS from {self.source}\n"), out)
         self.assertTrue(out.endswith(UNKNOWN + self.last + self.beside), out)
         for words in ("Set this computer up", UP_TO_DATE, "anew"):
@@ -535,7 +551,7 @@ class SecondRun:
         self.assertNotIn("jobos: ", err)
         self.assertEqual(self.calls(), HAD + [
             UPGRADE, "jobos --version",
-            INSTALL + REPOSITORY, "jobos --version"])
+            INSTALL + REPOSITORY, "jobos --version", REMOVED])
         self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
         self.assertEqual(out.count("could not"), 1, out)
         self.assertTrue(out.endswith(SAME + self.last + self.beside), out)
@@ -554,7 +570,8 @@ class SecondRun:
             self.assertNotIn("jobos: ", err)
             self.assertNotIn("damaged environment", err, "what the old jobos said is no news")
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
-                                                  forced + REPOSITORY, "jobos --version"])
+                                                  forced + REPOSITORY, "jobos --version",
+                                                  REMOVED])
             self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
             self.assertTrue(out.endswith(UNKNOWN + self.last + self.beside), out)
         with self.subTest("with a source"):
@@ -563,7 +580,8 @@ class SecondRun:
             code, out, err = self.run_script()
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + ["jobos --version",
-                                                  forced + str(self.source), "jobos --version"])
+                                                  forced + str(self.source), "jobos --version",
+                                                  REMOVED])
             self.assertTrue(out.endswith(UNKNOWN + self.last + self.beside), out)
 
     def test_a_jobos_that_runs_without_uvs_receipt_is_replaced_whole(self):
@@ -623,6 +641,27 @@ class SecondRun:
             code, out, err = self.run_script(JOBOS_SOURCE=None)
             self.assertEqual(code, 0, err)
             self.assertTrue(out.endswith(UNKNOWN + self.last), out)
+
+    def test_a_package_that_somebody_added_is_the_installed_jobos_to_name(self):
+        """It reads the receipt of the JobOS before, which the install has replaced, and what it
+        says stands in front of the command that starts everything again: on Windows uv can put
+        nothing beside a JobOS that runs."""
+        self.stand_in("uv", self.bin)
+        given = self.tmp / "given.toml"
+        theirs = '{ name = "jobos-pass-minutes", directory = "/home/jos\u00e9/minutes" }'
+        for case, changes in (("a source is named", {}), ("the upgrade failed", {
+                "JOBOS_SOURCE": None, "STAND_IN_FAILS": "uv tool upgrade"})):
+            with self.subTest(case):
+                self.install_before(beside=(*RECOGNIZERS, theirs))
+                before = (self.kept / "jobos" / "uv-receipt.toml").read_text(encoding="utf-8")
+                code, out, err = self.run_script(
+                    STAND_IN_REMOVED="Run this first:\n\n    uv tool install\n",
+                    STAND_IN_RECEIPT=str(given), **changes)
+                self.assertEqual(code, 0, err)
+                self.assertTrue(out.endswith(
+                    f"{UNKNOWN}Run this first:\n\n    uv tool install\n\n{self.last}"), out)
+                self.assertEqual(given.read_text(encoding="utf-8").split(), before.split())
+                self.assertEqual(self.calls()[-1], REMOVED)
 
     def test_a_jobos_of_another_program_on_the_path_is_not_taken_for_uvs_tool(self):
         self.stand_in("uv", self.bin)
@@ -889,7 +928,7 @@ class InstallSh(SecondRun, Stage):
                                                      STAND_IN_READS_INPUT="1")
                     self.assertEqual((code, err), (0, ""))
                     self.assertEqual(self.calls(), HAD + ["jobos --version", forced,
-                                                          "jobos --version"])
+                                                          "jobos --version", REMOVED])
                     self.assertTrue(
                         out.endswith(UNKNOWN + self.last + self.beside), out)
 
@@ -942,7 +981,7 @@ class InstallSh(SecondRun, Stage):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.calls(), asked + seeing(HAD + [
                     UPGRADE, "jobos --version", INSTALL + "--force " + REPOSITORY,
-                    "jobos --version"], EMPTY, "uv "))
+                    "jobos --version", REMOVED], EMPTY, "uv "))
 
     def test_on_no_other_computer_is_uv_given_a_directory(self):
         """And only a Mac is asked for the tools."""
@@ -1275,6 +1314,15 @@ class InstallPs1(SecondRun, Stage):
                 code, out, err = self.run_script(**told)
                 self.assertEqual(code, 0, err)
                 self.assertTrue(out.endswith(UNKNOWN + NOW.format(call)), out)
+
+    def test_the_receipt_of_the_jobos_before_does_not_stay_in_the_persons_powershell(self):
+        self.stand_in("uv", self.bin)
+        self.install_before()
+        code, out, err = self.run_script(
+            pasted=True, then="; \"kept: '$env:JOBOS_RECEIPT'\"", STAND_IN_REMOVED="Run this.",
+            STAND_IN_RECEIPT=str(self.tmp / "given.toml"))
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith(f"Run this.\n{self.last}kept: ''\n"), out)
 
     def test_over_a_command_that_is_all_that_is_left_of_jobos_the_install_is_forced(self):
         """uv leaves `jobos.exe` where that runs while uv works, and removes the rest. It then
@@ -1676,13 +1724,14 @@ class WhatTheScriptsAre(unittest.TestCase):
                          if " export UV_" not in line)
         code = " ".join(code.split())
         self.assertEqual(re.findall(r"\b([A-Z][A-Z_]*)=(\S*) (\S+)", code),
-                         [("DEVELOPER_DIR", EMPTY, '"$uv"')])
+                         [("DEVELOPER_DIR", EMPTY, '"$uv"'),
+                          ("JOBOS_RECEIPT", "$receipt", '"$jobos"')])
 
     def test_each_is_short_and_plain_enough_to_read_before_it_is_run(self):
         for name, text in self.texts.items():
             with self.subTest(name):
                 lines = text.splitlines()
-                self.assertLess(len(lines), 210)
+                self.assertLess(len(lines), 220)
                 self.assertLessEqual(max(map(len, lines)), 100)
                 self.assertTrue(text.isascii(), "plain text in every shell's encoding")
                 self.assertNotIn("\t", text)
@@ -1833,7 +1882,7 @@ class WhatTheScriptsAre(unittest.TestCase):
         code = self.code("install.ps1")
         self.assertEqual(re.findall(r"& \$(\w+) ([-@\w]\S* \S+)", code), [
             ("program", "@args |"), ("shell", "-NoProfile -ExecutionPolicy"),
-            ("uv", "tool upgrade"), ("uv", "tool install")])
+            ("uv", "tool upgrade"), ("uv", "tool install"), ("jobos", "update --removed")])
         self.assertEqual(code.count("[Console]::OutputEncoding = "), 2)
         self.assertIn("try { [Console]::OutputEncoding = $was } catch { }", code)
 

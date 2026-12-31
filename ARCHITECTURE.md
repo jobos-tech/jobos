@@ -5275,9 +5275,20 @@ receipt whether anything was beside JobOS. If so, it says at the end that this h
 again, and names `jobos words install` for the recognizers. uv does not install over a
 damaged environment, as one is that it could remove in part only. A script therefore asks the
 installed `jobos` for its version before it installs over it, and adds `--force` where there is no
-answer and nowhere else: with `--force` uv removes the environment before it builds the source, and
-a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
+answer. It does not where there is one: with `--force` uv removes the environment before it builds
+the source, and a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
 uv's directory for tools and not from a `jobos` on the `PATH`, which can be another program's.
+
+A package that somebody has added, as a pass or an engine of their own, is for the installed JobOS
+to name. The script hands it the receipt of the JobOS before in the variable `JOBOS_RECEIPT`, and
+asks `jobos update --removed`, an option that the help leaves out. The answer has the names and one
+line for uv, which gives it every package as it was given before (`engines.removed`), the
+recognizers among them, because uv removes again what a later install does not name. It stands in
+front of `jobos update --finish`: on Windows uv can put nothing beside a JobOS that runs. There is
+no line where the receipt has an entry in a form that JobOS does not know, or an index or a
+directory in which uv was told to find packages. Without that uv would take each from the public
+index, where a package of that name can be anybody's. A JobOS that is older than the option refuses
+it, and the script then speaks of the recognizers alone.
 
 uv can leave a JobOS that runs without its receipt, as where it was forced and could not write the
 command. To uv the command is another program's from then on: it installs nothing over it, and

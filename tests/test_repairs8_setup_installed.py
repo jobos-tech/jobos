@@ -226,7 +226,7 @@ class AScript:
         self.stage.install_before(damaged=True, holds="3767854")
         said = self.ends(STAND_IN_SOURCE_HOLDS="3767854")
         self.assertEqual(said, f"Installed: jobos {INSTALLED}{self.beside}")
-        self.assertIn("--force", self.stage.calls()[-2])
+        self.assertIn("--force", self.stage.calls()[-3])
 
     def test_the_version_before_is_asked_for_before_anything_is_changed(self):
         self.stage.install_before(holds="5c4e977")

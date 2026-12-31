@@ -151,6 +151,14 @@ so and names `jobos words install`, which brings the recognizers back. Until the
 screen or of a call is read. What is recorded meanwhile is read afterward, of the screens the last
 seven days ([`back_days`](screen-words.md#the-recognizer-and-its-settings)). `jobos update --finish`
 says it too, each time that you run it until the words are read again.
+
+Where you had put a package of your own beside JobOS, such as a pass or an engine, the script names
+it, and one line for uv that brings back all that was there, the recognizers too. Run that line
+before anything else. JobOS names no line where you had told uv of an index or a directory to find
+packages in, because another one's package can have the same name in the public index. An older
+JobOS, to which you go back, does not know how to name them: look before that with `uv tool list
+--show-with`.
+
 [ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of these
 steps. On Windows the install line changes nothing while the server, the recorder or JobOS's icon
 runs, or an agent that has the tools of `jobos mcp`. It says so and names `jobos update`, which ends

@@ -137,8 +137,9 @@
         $before = Read-Version $bin
         $left = -not $before -and (Find-Program "jobos" @($bin))
         # Whether anything is beside it. uv's receipt has each package in a line of its own then.
-        $beside = $had -and (Get-Content -LiteralPath (Join-Path $tool "uv-receipt.toml") `
-            -ErrorAction SilentlyContinue) -match '^\s*\{ name = "(?!jobos")'
+        $receipt = if ($had) { Get-Content -LiteralPath (Join-Path $tool "uv-receipt.toml") `
+            -Encoding UTF8 -ErrorAction SilentlyContinue }
+        $beside = $receipt -match '^\s*\{ name = "(?!jobos")'
 
         # Every commit of JobOS carries one version of the package, and uv takes the installed
         # JobOS for a newer archive of that version. So uv is told to install the package of
@@ -180,6 +181,13 @@
             ($version, $before -creplace "^jobos ")) }
         $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
         if ($had -or $left) {
+            if ($beside -and -not $upgraded) {
+                # What somebody has added JobOS names itself, with the line that brings it back.
+                # An older one does not know how, and of the recognizers alone it says nothing.
+                $env:JOBOS_RECEIPT = $receipt -join "`n"
+                try { & $jobos update --removed 2>$null; $beside = $LASTEXITCODE -ne 0 } catch { }
+                $env:JOBOS_RECEIPT = $null
+            }
             Write-Host "Now run this. It starts again what still runs from an older JobOS, and"
             Write-Host "names what does not run, with the line that starts it:`n"
             Write-Host "    $call update --finish"

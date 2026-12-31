@@ -132,6 +132,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     update.add_argument("--look", nargs="?", const=True, choices=("on", "off"),
                         help="update nothing, and say whether JobOS looks once a day for a newer "
                              "one and when it last did; `on` and `off` switch that")
+    # What the install scripts ask of the JobOS that they have installed over another one.
+    update.add_argument("--removed", action="store_true", help=argparse.SUPPRESS)
     update.set_defaults(run=_command, refuse=update.error)
 
 
@@ -1752,7 +1754,32 @@ def _command(args: argparse.Namespace) -> int:
         return _run(args)
 
 
+def _removed(receipt: str) -> int:
+    """Name what an install over a JobOS with this receipt has removed that somebody had added, and
+    the line that brings back all that was there. The status is 1 where the script that asks has to
+    speak of the recognizers itself: where nothing else was there, and where there is no line."""
+    from jobos import words
+
+    names, line = engines.removed(receipt)
+    ours = {package.partition("==")[0] for each in words.PACKAGES.values() for package in each}
+    added = [name for name in names if name not in ours]
+    if not added:
+        return 1
+    if len(added) < len(names):
+        added.append("what reads the words")
+    print("uv keeps beside JobOS only what an install names, and this one has removed "
+          f"{_joined(added)}.", end=" ")
+    if line is None:
+        print("uv's receipt does not say all that JobOS needs to name a line for it. Install it "
+              "again as you did before, before anything else.\n")
+        return 1
+    print(f"This line brings back all that was there. Run it before anything else:\n\n    {line}\n")
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
+    if args.removed:
+        return _removed(os.environ.get("JOBOS_RECEIPT", ""))
     dirs = paths.dirs()
     if args.look:
         if args.finish or args.copy_records:
