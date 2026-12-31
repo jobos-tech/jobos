@@ -112,8 +112,9 @@ twelve on six.
 **When the clock of the computer is set back** by some minutes or more, what is recorded in the time
 that comes again takes the place of what was recorded in it before. Recordings are named by the
 clock, and the server keeps one of each name. In a trial with one hour this took the sound of the
-first time, also what the server had already, and the pictures of both stayed. Summer time, winter
-time and another time zone change nothing here.
+first time, also what the server had already, and the pictures of both stayed. A computer that has
+Linux beside Windows can do so by itself: one of the two can begin with a clock that is hours off,
+until the network has set it right. Summer time, winter time and another time zone change nothing.
 
 **When the computer loses its power,** the last seconds are missing: [how
 many](capture.md#a-computer-that-loses-its-power).
