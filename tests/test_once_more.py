@@ -1,6 +1,7 @@
 """What has waited for a day and is named once more (`jobos.server.once_more`)."""
 
 import unittest
+from unittest import mock
 
 from jobos.server import clock, forgetting, telling
 from tests.autopilot_case import DONE, INSTRUCTIONS, Agent
@@ -41,11 +42,13 @@ class OnceMoreCase(LooksCase):
         return task
 
     def questioned(self, text=ASKED, **more):
-        """A task about which the agent asks something since now. -> its number and the turn."""
+        """A task about which the agent asks something since now, of which the person was told. ->
+        its number and the turn."""
         task = self.asks(text, **more)
         self.agent.will(task, NEEDS)
         self.pilot.hand_over("acme", task, None, "page")
         [one] = self.agent.work()
+        self.assertIn("Answer it on the page", self.text())
         return task, one.turn
 
     def when(self, moment):
@@ -127,6 +130,19 @@ class Named(OnceMoreCase):
         self.assertIsNone(self.tell())
         self.later(1)
         self.assertIn("still waits", self.text())
+
+    def test_nor_within_a_day_after_the_message_with_a_question(self):
+        """It goes at once where an agent asks for messages, and on Monday where none did."""
+        task = self.asks()
+        self.agent.will(task, NEEDS)
+        self.pilot.hand_over("acme", task, None, "page")
+        self.agent.work()
+        self.later(2 * DAY)
+        self.assertIn(NEEDS["question"], self.text())
+        self.later(DAY - 1)
+        self.assertIsNone(self.tell())
+        self.later(1)
+        self.assertIn("Your agent asks since", self.text())
 
     def test_nor_before_it(self):
         """Which waits for a look that is still at work."""
@@ -235,6 +251,34 @@ class Named(OnceMoreCase):
         self.assertEqual(self.looks.told_last("acme"), [second])
         self.tasks.close("acme", second, "done")
         self.assertEqual(self.looks.told_last("acme"), [])
+
+
+class InTheBot(OnceMoreCase):
+    """JobOS's own bot sends the messages of the job."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(self.looks, "bot_tells", return_value=True))
+
+    def told(self, since=0.0):
+        """What the bot tells now that was connected at that moment."""
+        return telling.for_the_bot(self.store, "acme", self.clock.now, since)
+
+    def test_what_has_waited_for_a_day_is_named_there_once(self):
+        task = self.asks()
+        self.settle(task)
+        self.assertEqual(self.told()["tasks"], [task])
+        self.later(DAY - 1)
+        self.assertIsNone(self.told())
+        self.later(1)
+        self.assertIn(f"{task}  Ben Sample:", self.told()["text"])
+        self.later(DAY)
+        self.assertIsNone(self.told())
+
+    def test_what_was_ready_before_the_bot_was_connected_is_not(self):
+        self.settle(self.asks())
+        self.later(DAY)
+        self.assertIsNone(self.told(self.clock.now - DAY + 1))
 
 
 class OnTheIcon(OnceMoreCase):

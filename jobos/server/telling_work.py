@@ -72,9 +72,11 @@ def _told_by_a_look(store, job: str, now: float) -> Iterable[int]:
 
 def asked(store, job: str) -> set[int]:
     """The tasks about which the agent asks something, which no message about a look tells: whoever
-    answered that one would answer an agent that knows nothing of the turn."""
+    answered that one would answer an agent that knows nothing of the turn. One for which another
+    agent has written a reply since is not among them."""
     return {turn["task"] for turn in store._all(
-        "SELECT task FROM autopilot_turns WHERE job = ? AND how = 'needs' AND settled_at IS NULL",
+        "SELECT u.task FROM autopilot_turns u JOIN tasks t ON t.id = u.task WHERE u.job = ? "
+        "AND u.how = 'needs' AND u.settled_at IS NULL AND t.state != 'ready'",
         (job,))} if store.autopilot.is_on(job) else set()
 
 

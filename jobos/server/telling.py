@@ -716,11 +716,13 @@ def unread(store, job: str, now: float) -> tuple[int, str] | None:
 def for_the_bot(store, job: str, now: float, since: float) -> dict | None:
     """What JobOS's bot tells the person now, chosen as `due` chooses it, or None: `tasks`, the
     numbers of those that it is about, and in `last` a sentence where this was the last look of the
-    day, or instead of both `text`, what is wrong. What was ready before `since`, when the bot was
-    connected, is not told.
+    day, or instead of both `text`, what is wrong or what has waited for a day. What was ready
+    before `since`, when the bot was connected, is not told.
 
     None where the bot is not the place for it (`Looks.bot_tells`). Like `for_the_icon` it names a
-    task once, and notes that itself."""
+    task once, and once more after a day (`jobos.server.once_more`), and notes that itself."""
+    from jobos.server import once_more      # which makes its message with what stands here
+
     if not store.looks.bot_tells(job):
         return None
     with store.transaction() as db:
@@ -732,7 +734,11 @@ def for_the_bot(store, job: str, now: float, since: float) -> dict | None:
         else:
             wrong = _wrong(store, job, now)
             if wrong is None:
-                return None
+                again = once_more.due(store, job, now, since)
+                if again is None:
+                    return None
+                once_more.note(db, job, again["again"], now)
+                return {"text": again["text"]}
             told, looks = {"text": wrong["text"]}, wrong["looks"]
             if "fault" in wrong:
                 db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",

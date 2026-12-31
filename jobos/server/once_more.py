@@ -42,9 +42,10 @@ def install(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
-def waits(store, job: str, now: float) -> list[sqlite3.Row]:
+def waits(store, job: str, now: float, first: float = 0.0) -> list[sqlite3.Row]:
     """What is to be named now, the one that has waited longest first: `what` it is, `reply` or
-    `question`, its `id`, the `task`, `since` when it waits, and the words of the `question`."""
+    `question`, its `id`, the `task`, `since` when it waits, and the words of the `question`. What
+    has waited since before the moment `first` is left out."""
     from jobos.server import telling        # which rests on the records
 
     if not store.autopilot.is_on(job) or not store.looks.is_there(job, now):
@@ -59,17 +60,19 @@ def waits(store, job: str, now: float) -> list[sqlite3.Row]:
         "'' AS question FROM drafts WHERE job = ?1 AND state = 'ready' GROUP BY task "
         "UNION ALL SELECT 'question', u.id, u.task, u.over_at, u.question FROM autopilot_turns u "
         "JOIN tasks t ON t.id = u.task WHERE u.job = ?1 AND t.state = 'yours' "
-        "AND u.how = 'needs' AND u.settled_at IS NULL) w WHERE since <= ?2 "
+        "AND u.how = 'needs' AND u.settled_at IS NULL AND COALESCE(u.told_at, 0) <= ?2) w "
+        "WHERE since <= ?2 "
         "AND NOT EXISTS (SELECT 1 FROM told_again WHERE what = w.what AND id = w.id) "
-        "ORDER BY since, task", (job, now - WAITED)) if one["task"] not in told]
+        "AND since >= ?3 ORDER BY since, task", (job, now - WAITED, first))
+        if one["task"] not in told]
 
 
-def due(store, job: str, now: float) -> dict | None:
+def due(store, job: str, now: float, first: float = 0.0) -> dict | None:
     """The message that names what is to be named now, as `telling.due` gives one, or None. Under
-    `again` it has what it names, for `note`."""
+    `again` it has what it names, for `note`. `first` is as in `waits`."""
     from jobos.server import clock, rests, telling      # which rest on the records
 
-    found = waits(store, job, now)
+    found = waits(store, job, now, first)
     if not found:
         return None
     by, many = clock.of(store, job), len(found) > 1
