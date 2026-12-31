@@ -523,10 +523,13 @@ class Line:
 
     def _change(self, who: int, message: int, fields: dict) -> bool:
         """Give a message other words and buttons. False where it cannot be changed, as one that the
-        person has deleted. One that has them already is well."""
+        person has deleted. One that has them already is well, so a change of which nobody can say
+        whether it was made can be made again, and the error says so."""
         try:
             self._call("editMessageText", chat_id=who, message_id=message, **fields)
         except TelegramError as error:
+            if error.maybe:
+                raise TelegramError(0, error.said) from None
             if error.status != 400:
                 raise
             return "not modified" in error.said

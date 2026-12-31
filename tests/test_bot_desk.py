@@ -400,6 +400,23 @@ class Show(Case):
             shown.join(20)
         self.assertFalse(shown.is_alive())
 
+    def test_a_change_that_may_have_arrived_is_made_once_more(self):
+        """Nobody can say it of one on a connection that was open when the network went. The same
+        words twice do no harm, and an answer of the agent is as a rule such a change."""
+        number = self.desk.show(READER, Screen(("one",)))
+        for again in (SAME, None):
+            self.there.answers["editMessageText"] = [SILENT, SILENT, *([again] if again else [])]
+            before = len(self.there.of("editMessageText"))
+            self.assertEqual(self.desk.show(READER, Screen(("two",)), on=number), number)
+            self.assertEqual(len(self.there.of("editMessageText")) - before, 3)
+        self.assertEqual(self.texts(READER), ["two"])
+        self.there.answers["editMessageText"] = [SILENT] * 99
+        with mock.patch.object(desk, "PATIENCE", 0.05):
+            self.assertIsNone(self.desk.show(READER, Screen(("three",)), on=number,
+                                             lost=Screen(("Ask again.",))))
+        self.deliver()
+        self.assertEqual(self.texts(READER), ["two", "Ask again."])
+
     def test_what_may_have_arrived_is_not_shown_again(self):
         self.there.answers["sendMessage"] = [SILENT]
         with self.assertLogs("jobos.server.bot", "WARNING") as logged:
