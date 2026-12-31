@@ -25,6 +25,7 @@ from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.bot import bots, computers, outages, records, tasks
 from jobos.server.bot.job import JobSettings
+from jobos.server.bot.stretch import Stretch
 from jobos.server.store import Store
 
 DEFAULT_LISTEN = "127.0.0.1:8760"
@@ -461,7 +462,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     service.bots.add(computers.Status(service.present, service.archive),
                      outages.Outages(service.present),
                      records.Memory(service.asking, service.present), tasks.Tasks(),
-                     JobSettings())
+                     JobSettings(), Stretch(service.deletions))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of, and those of the
