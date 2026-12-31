@@ -61,10 +61,7 @@ class Connecting:
         try:
             me = self._call("getMe")
             self.number, self.name = me["id"], me["username"]
-            for bot in store.people.bots():
-                if bot.number == self.number:
-                    raise Refused(409, "bot_of_another_job", f"@{self.name} is the bot of "
-                                  f"{bot.job} already, and each job needs one of its own")
+            store.people.free(self.number)
             if self._call("getWebhookInfo").get("url"):
                 raise Refused(409, "read_by_another", ANOTHER)
         except BaseException:
@@ -93,7 +90,7 @@ class Connecting:
 
     def confirm(self, owner: Person, way: str = "command") -> None:
         """The bot is the job's from now on, and this person its owner. Raises `Refused` where the
-        job got another bot meanwhile."""
+        job got another bot meanwhile, or another job this one."""
         file = people.token_file(self._dirs, self.job)
         free(self.store, self.job)
         files.private_dir(file.parent)

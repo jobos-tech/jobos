@@ -156,6 +156,22 @@ class Another(BotCase):
         self.assertEqual(caught.exception.code, "bot_of_another_job")
         self.assertIn("is the bot of acme already", str(caught.exception))
 
+    def test_two_jobs_that_are_given_the_same_bot_at_once(self):
+        """Both were looked at before one of them had it."""
+        self.store.people.disconnect("acme")
+        self.store.add_job("globex", "Globex")
+        first, second = (Connecting(self.store, self.dirs, job, TOKEN, self.there.address)
+                         for job in ("acme", "globex"))
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        first.confirm(Person(OWNER, "Maria", "owner"))
+        with self.assertRaises(Refused) as caught:
+            second.confirm(Person(OWNER, "Maria", "owner"))
+        self.assertEqual(caught.exception.code, "bot_of_another_job")
+        self.assertEqual([bot.job for bot in self.store.people.bots()], ["acme"])
+        self.assertTrue(people.token_file(self.dirs, "acme").exists())
+        self.assertFalse(people.token_file(self.dirs, "globex").exists())
+
     def test_one_that_was_connected_meanwhile_keeps_its_token(self):
         self.store.people.disconnect("acme")
         there = Connecting(self.store, self.dirs, "acme", TOKEN, self.there.address)

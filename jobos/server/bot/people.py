@@ -159,14 +159,22 @@ class People:
         row = self._store._one(f"SELECT {', '.join(Bot._fields)} FROM bots WHERE job = ?", (job,))
         return Bot(*row) if row else None
 
+    def free(self, number: int) -> None:
+        """Raise `Refused` where a job has the bot of this number already."""
+        for bot in self.bots():
+            if bot.number == number:
+                raise Refused(409, "bot_of_another_job", f"@{bot.name} is the bot of "
+                              f"{bot.job} already, and each job needs one of its own")
+
     def connect(self, job: str, number: int, name: str, owner: Person, first: int = 0,
                 way: str = "command") -> None:
         """A job has a bot from now on, and `owner` is its owner. `first` is the number of the first
         update that is to be handled, and `way` the one of the line in the record of changes, here
-        and below. Raises `Refused` where the job has a bot."""
+        and below. Raises `Refused` where the job has a bot, or the bot a job."""
         with self._store.transaction() as db:
             if self.bot(job):
                 raise Refused(409, "has_bot", f"{job} has a bot already")
+            self.free(number)
             now = self._store.clock()
             db.execute("INSERT INTO bots (job, number, name, connected_at, first, begun, "
                        "update_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
