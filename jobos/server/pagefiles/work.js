@@ -17,6 +17,7 @@
 import {
   byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence, worded
 } from "./common.js";
+import { daily } from "./agent.js";
 import {
   ago, barDay, dayOf, daysBetween, longDay, minute, moved, nearDay, span, startOf
 } from "./clock.js";
@@ -966,9 +967,12 @@ function nameless() {
     block.append(crumbs(found.small));
   }
   if (!found.pieces.length) {
-    block.append(make("p", "hint", "Nobody has named this day yet. Your agent does when you ask "
-      + "it, and its daily pass " + (found.naming ? "does by itself."
-        : "once you turn that on under Settings.")));
+    const once = "once you turn that on under Settings";
+    const hint = block.appendChild(make("p", "hint"));
+    hint.append(...daily(found.agent, "Nobody has named this day yet. " +
+      (found.agent && !found.agent.has ? "An" : "Your") + " agent does when you ask it, and its " +
+      "daily pass", found.naming ? "does by itself" : once,
+      found.naming ? "would by itself" : once));
   }
   return block;
 }

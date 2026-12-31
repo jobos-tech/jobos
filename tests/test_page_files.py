@@ -60,6 +60,7 @@ SIZES = {
     "front.js": 29_000,
     "telegram.css": 2_000,
     "telegram.js": 19_000,
+    "agent.js": 2_000,
     "answer.js": 5_000,
     "ask.css": 3_000,
     "ask.js": 12_000,

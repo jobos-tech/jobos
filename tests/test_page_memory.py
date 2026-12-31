@@ -32,9 +32,9 @@ CHECKED = ("JobOS has checked that the quoted words stand in their source. It ha
            "has read it yet.")
 READS = "The daily pass reads this job's meetings for statements. Settings"
 READS_NOT = "The daily pass does not read this job's meetings for statements. Settings"
-BEGIN = ("Nothing is in the memory of this job yet. The daily pass writes statements after a "
-         "meeting once you turn that on under Settings, and an agent writes them in a chat when "
-         "you ask it to. You can write one yourself: "
+BEGIN = ("Nothing is in the memory of this job yet. An agent writes statements in a chat when you "
+         "ask it to, and its daily pass does after a meeting once one is set and you turn that on "
+         "under Settings. You can write one yourself: "
          "jobos server statement add {} --kind fact TEXT")
 
 

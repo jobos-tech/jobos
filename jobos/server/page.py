@@ -272,6 +272,7 @@ FILES = {
     "/page/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
     "/page/ask.css": ("ask.css", "text/css; charset=utf-8"),
     "/page/answer.js": ("answer.js", "text/javascript; charset=utf-8"),
+    "/page/agent.js": ("agent.js", "text/javascript; charset=utf-8"),
     "/page/autopilot.js": ("autopilot.js", "text/javascript; charset=utf-8"),
     "/page/autopilot.css": ("autopilot.css", "text/css; charset=utf-8"),
     "/page/turns.js": ("turns.js", "text/javascript; charset=utf-8"),

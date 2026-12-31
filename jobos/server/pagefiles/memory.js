@@ -12,6 +12,7 @@
 
 import { byId, copier, empty, joined, line, make, ordered, pressed, put, quoted,
          sentence } from "./common.js";
+import { daily } from "./agent.js";
 import { dayOf, daysBetween, longDay, minute, when } from "./clock.js";
 
 /* The buttons over the list, one of which is chosen: the word of each in the address, what it says,
@@ -471,8 +472,10 @@ function numbered(found) {
   if (some) {
     put(parts.tally, summed(found.of));
   }
-  put(parts.reads, "The daily pass " + (found.reading ? "reads" : "does not read") +
-    " this job's meetings for statements.");
+  const those = " this job's meetings for statements";
+  parts.reads.replaceChildren(...found.reading
+    ? daily(found.agent, "The daily pass", "reads" + those, "is to read" + those)
+    : ["The daily pass does not read" + those + "."]);
   parts.reads.parentNode.hidden = false;
   parts.counts.forEach(function (element, index) {
     const word = BUTTONS[index].word;
@@ -886,9 +889,9 @@ function madeBar() {
 
 /* What stands there for a job without a memory. */
 function begun() {
-  const said = make("p", "begin", "Nothing is in the memory of this job yet. The daily pass " +
-    "writes statements after a meeting once you turn that on under Settings, and an agent writes " +
-    "them in a chat when you ask it to. You can write one yourself: ");
+  const said = make("p", "begin", "Nothing is in the memory of this job yet. An agent writes " +
+    "statements in a chat when you ask it to, and its daily pass does after a meeting once one " +
+    "is set and you turn that on under Settings. You can write one yourself: ");
   said.appendChild(make("code", "", "jobos server statement add " + page.job().slug +
     " --kind fact TEXT"));
   return said;
