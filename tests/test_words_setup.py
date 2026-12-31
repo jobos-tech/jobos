@@ -56,10 +56,18 @@ class Case(test_setup.Computer, test_words.Case):
 class Question(Case):
     def test_the_setup_asks_once_and_goes_on_waiting_for_the_recording(self):
         """The packages are fetched in the minutes in which the first recording is waited for."""
-        self.mode(fetching=1)
+        held, say = self.tmp / "held", test_setup.Person.say
+        held.touch()
+        self.addCleanup(held.unlink, missing_ok=True)
+
+        def says(person, text=""):
+            say(person, text)
+            if text.startswith("What reads the words is still being fetched."):
+                held.unlink()       # the clock of this test runs faster than any computer fetches
         self.clock.after(100, self.uv_is_asked)
         self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
-        code, out, err = self.first_run([*ANSWERS, "Both"])
+        with mock.patch.object(test_setup.Person, "say", says):
+            code, out, err = self.first_run([*ANSWERS, "Both"])
         self.assertEqual((code, err), (0, ""), out)
         [question] = self.asked_about()
         self.assertIn("That is done on this computer alone.", question)

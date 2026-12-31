@@ -67,6 +67,8 @@ if words[:2] == ["pip", "install"]:
     says("Resolved 35 packages in 771ms")
     for name in names:
         says(f"Downloading {name} (100.0MiB)")
+    while (here / "held").exists():     # until the test lets it go on, or ends it
+        time.sleep(0.02)
     time.sleep(mode.get("fetching", 0))
     if mode.get("fetch"):
         says("warning: something else")
