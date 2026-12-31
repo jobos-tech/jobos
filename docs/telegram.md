@@ -157,6 +157,8 @@ itself.
   when you press Keep it. Where your agent stored another reply meanwhile, you see that one first.
 - **It is done** and **Dismiss** take the task off the list. Where a reply goes with it, the bot
   asks first. **Open again** brings the task back, without the reply.
+- **Have it worked** hands the task to your agent, where the job has the
+  [autopilot](autopilot.md#what-you-see-of-it) switched on.
 
 JobOS sends nothing to a colleague. What looks like a password or a key and the values of the job's
 secret variables are left out of the list, of the question and of the reply. A reply that has lost
