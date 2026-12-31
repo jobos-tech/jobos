@@ -1,5 +1,5 @@
-"""What the documents say of the records on the server's page holds of the page: its own words, what it
-shows of a record and where, and how far back the daily pass looks for meetings without one.
+"""What the documents say of the records on the server's page holds of the page: its own words, what
+it shows of a record and where, and how far back the daily pass looks for meetings without one.
 """
 
 import re

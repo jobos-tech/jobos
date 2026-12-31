@@ -912,7 +912,7 @@ class OfADay(Working):
         self.assertEqual(seen["text"], "From 08:02 the rules for the returns"
                                        f"<b>Then</b> the shelves, {ADDRESS}")
         self.assertEqual((seen["markup"], [says for says, _ in seen["links"]]), (0, ["08:02"]))
-        self.assertIn("2026-03-10", str(seen["links"][0][1]), "the link itself names the day")
+        self.assertEqual(seen["links"][0][1]["day"], "2026-03-10", "the link itself names the day")
         led = self.seen["led"]
         self.assertEqual((led["view"], led["day"], led["at"], led["date"]),
                          ("timeline", "2026-03-10", str(on_tuesday("09:02")), "2026-03-10"))
