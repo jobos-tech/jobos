@@ -27,8 +27,9 @@ export const SAYS = {
     "icon, if there is one, or run jobos server page and use the address that it prints.",
   unloaded: "This view could not be loaded. Load the page again, and if that does not help, " +
     "start the server again: jobos server run",
-  unreachable: "The JobOS server does not answer. Start it with jobos server run, " +
-    "then load this page again.",
+  unreachable: "The JobOS server does not answer. Start it with jobos server run, then choose " +
+    "\"Open the page of today\" in the menu of JobOS's icon, if there is one, or run jobos " +
+    "server page and use the address that it prints.",
   page_is_local: "The server shows this page to a browser on its own computer only, " +
     "under the address that jobos server page prints.",
   no_jobs: "This server has no job yet. Add one with jobos server job add NAME, and " +

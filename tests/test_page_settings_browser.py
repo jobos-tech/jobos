@@ -816,8 +816,9 @@ MARKUP = "<b>Stock</b> & <i>more</i>"
 LACKING = "This computer has no database of time zones."
 CHANGED_SINCE = ("The settings were changed since this page read them. Look at them, and press "
                  "Save again.")
-UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then load this "
-               "page again.")
+UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose \"Open "
+               "the page of today\" in the menu of JobOS's icon, if there is one, or run jobos "
+               "server page and use the address that it prints.")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

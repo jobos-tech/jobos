@@ -1945,8 +1945,9 @@ class Unanswered(Watched):
 
     FILES = {("laptop", "8:10"): "no_ffmpeg", ("laptop", "8:15"): "no_ffmpeg",
              ("laptop", "8:20"): 10}
-    GONE = ("The JobOS server does not answer. Start it with jobos server run, then load this page "
-            "again.")
+    GONE = ("The JobOS server does not answer. Start it with jobos server run, then choose \"Open the "
+            "page of today\" in the menu of JobOS's icon, if there is one, or run jobos server "
+            "page and use the address that it prints.")
 
     STEPS = PLAYER + """
     await begun();

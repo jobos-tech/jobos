@@ -28,8 +28,9 @@ AT = DAY + 8 * 3600 + 15 * 60       # 2026-03-14 08:15 UTC, and 20:15 of the day
 LATER = AT + 26 * 3600              # and a moment of another day by both
 
 MARKUP = "<b>the</b> address & <i>more</i>"
-UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then load this "
-               "page again.")
+UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then choose \"Open "
+               "the page of today\" in the menu of JobOS's icon, if there is one, or run jobos "
+               "server page and use the address that it prints.")
 HINT = ("Passwords, keys, addresses and settings that the job's programs read. Each belongs to an "
         "environment: Default, which every environment has, or one that you name, such as dev or "
         "prod.")
