@@ -176,6 +176,12 @@ class Menu(BotCase):
             self.assertIn("Who am I", self.last(who).buttons)
             self.assertEqual(len(self.chat(who)), 1)
 
+    def test_every_role_has_two_buttons_in_a_row(self):
+        for who in (OWNER, ADMIN, READER, KEEPER):
+            self.write(who, "/menu")
+            *rows, last = self.last(who).rows
+            self.assertEqual(({len(row) for row in rows}, len(last) <= 2), ({2}, True))
+
     def test_help_says_what_telegram_can_read(self):
         self.write(READER, "/help")
         self.assertIn("Telegram can read it", self.last(READER).text)

@@ -114,6 +114,8 @@ class Long(unittest.TestCase):
         self.assertEqual([marked(message) for message in messages],
                          [[("bold", message["text"])] for message in messages])
         self.assertEqual(len(messages), 2)
+        first, second = written("a " * 2000, Bold("b " * 500))
+        self.assertGreater(len(first["text"]), 4000)
 
     def test_a_line_of_several_texts_is_not_cut_either(self):
         lines = [f"{number}: " + "\U0001f600 word " * 6 + "end" for number in range(300)]
