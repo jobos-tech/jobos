@@ -61,6 +61,9 @@ CUT_OFF = Screen(("JobOS was started anew while it was at something for you. See
 TOO_LATE = Screen(("That came too late, so nothing was done with it. Begin again from the menu.",),
                   ((MENU,),))
 
+EARLIER = Screen(("That message is from before this bot was connected anew, so nothing was done "
+                  "with it. Begin again from the menu.",), ((MENU,),))
+
 NO_WORDS = Screen(("JobOS takes words and pictures here, and nothing else. Begin again from the "
                    "menu.",), ((MENU,),))
 
@@ -326,6 +329,9 @@ class Reception:
         if who is None:
             return self.line.answer(press["id"], NOT_YOURS)
         on = message["message_id"]
+        if self.people.is_earlier(self.job, on):
+            # The numbers in its buttons can be those of another job.
+            return self._do(who, lambda: Came(MENU.of, ROLES[0], EARLIER), None, press["id"])
         return self._do(who, lambda: self._button(who, press.get("data") or "", on), on,
                         press["id"])
 

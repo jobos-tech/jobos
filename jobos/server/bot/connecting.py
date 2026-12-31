@@ -55,7 +55,7 @@ class Connecting:
         self.job = free(store, job)
         self._dirs = dirs
         self._token = checked(token)
-        self._first = 0
+        self._first = self._message = 0     # the next update, and the newest message
         self._seen: set[int] = set()
         self.telegram = Telegram(self._token, address)
         try:
@@ -82,6 +82,7 @@ class Connecting:
             self._first = update["update_id"] + 1
             message = update.get("message") or {}
             if (message.get("chat") or {}).get("type") == "private":
+                self._message = max(self._message, message["message_id"])
                 number, name, at = people.sender(message["from"])
                 if number not in self._seen:
                     found[number] = Person(number, name, "owner", at)
@@ -96,7 +97,8 @@ class Connecting:
         files.private_dir(file.parent)
         files.write_atomic(file, self._token + "\n", private=True)
         try:
-            self.store.people.connect(self.job, self.number, self.name, owner, self._first, way)
+            self.store.people.connect(self.job, self.number, self.name, owner, self._first, way,
+                                      self._message)
         except BaseException:
             files.remove(file)
             raise

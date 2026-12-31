@@ -111,6 +111,23 @@ class Presses(Case):
         self.write(ADMIN, "The list")
         self.assertEqual(self.texts(ADMIN), ["What is it about?"])
 
+    def test_a_message_from_before_the_bot_was_connected_anew_does_nothing(self):
+        """The task of that number can be one of another job by now."""
+        def card():
+            self.desk.show(OWNER, Screen(("Task 7",), ((Button("Done", "done:7"),),)))
+            return self.last(OWNER).number
+        self.part.gives, old = "Done.", card()
+        self.store.people.disconnect("acme")
+        self.bots.end()
+        self.store.people.connect("acme", 1234567890, "acme_example_bot",
+                                  Person(OWNER, "Maria", "owner", "maria"), message=old + 1)
+        self.assertEqual(self.press(OWNER, "Done", old), "")
+        self.assertEqual(self.part.got, [])
+        self.assertEqual((self.last(OWNER).text, self.last(OWNER).rows),
+                         (bots.EARLIER.parts[0], [["Menu"]]))
+        self.assertGreater(card(), old + 1)
+        self.assertEqual(self.press(OWNER, "Done"), "Done.")
+
     def test_one_of_a_part_that_is_not_there(self):
         self.assertEqual(self.press_data(OWNER, "gone:1"), bots.ANOTHER)
         self.assertEqual(self.press_data(OWNER, ""), bots.ANOTHER)

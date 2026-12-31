@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS bots (
     number       INTEGER NOT NULL,           -- Telegram's number of the bot
     name         TEXT NOT NULL,              -- the name behind its @
     connected_at REAL NOT NULL,
+    message      INTEGER NOT NULL DEFAULT 0, -- the newest one when it was connected
     first        INTEGER NOT NULL DEFAULT 0, -- the first update that is still to be handled
     begun        INTEGER NOT NULL DEFAULT 0, -- the last update whose handling began
     update_at    REAL,                       -- when that was
@@ -167,18 +168,19 @@ class People:
                               f"{bot.job} already, and each job needs one of its own")
 
     def connect(self, job: str, number: int, name: str, owner: Person, first: int = 0,
-                way: str = "command") -> None:
+                way: str = "command", message: int = 0) -> None:
         """A job has a bot from now on, and `owner` is its owner. `first` is the number of the first
         update that is to be handled, and `way` the one of the line in the record of changes, here
-        and below. Raises `Refused` where the job has a bot, or the bot a job."""
+        and below. `message` is the number of the newest message that somebody wrote to the bot by
+        themselves (`is_earlier`). Raises `Refused` where the job has a bot, or the bot a job."""
         with self._store.transaction() as db:
             if self.bot(job):
                 raise Refused(409, "has_bot", f"{job} has a bot already")
             self.free(number)
             now = self._store.clock()
-            db.execute("INSERT INTO bots (job, number, name, connected_at, first, begun, "
-                       "update_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (job, number, name, now, first, first - 1 if first else 0, now))
+            db.execute("INSERT INTO bots (job, number, name, connected_at, message, first, begun, "
+                       "update_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (job, number, name, now, message, first, first - 1 if first else 0, now))
             db.execute("INSERT INTO bot_people (job, person, name, at, role, since) "
                        "VALUES (?, ?, ?, ?, 'owner', ?)",
                        (job, owner.number, owner.name, owner.at, now))
@@ -193,6 +195,12 @@ class People:
                 db.execute("DELETE FROM bots WHERE job = ?", (job,))
                 changes.made(db, self._store.clock(), way, "bot_disconnected", job, there.name)
         return there is not None
+
+    def is_earlier(self, job: str, message: int) -> bool:
+        """Whether a message is from before the bot was connected to the job. The messages of a bot
+        with all its people are counted in one row."""
+        row = self._store._one("SELECT message FROM bots WHERE job = ?", (job,))
+        return row is not None and message < row[0]
 
     def well(self, job: str) -> None:
         """Telegram answered just now."""

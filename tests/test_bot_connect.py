@@ -67,6 +67,23 @@ class Connect(Case):
             found = there.look(0)
         self.assertEqual(found, [])
 
+    def test_what_was_there_before_is_of_an_earlier_connection(self):
+        """Groups count their messages by themselves, and the bot is in none."""
+        there = self.connecting()
+        self.there.writes(OWNER, "/start", *NAMES[OWNER])
+        self.there.writes(OWNER, "Hello", *NAMES[OWNER], chat={"id": -100, "type": "supergroup"},
+                          message_id=90210)
+        [maria] = there.look(0)
+        self.there.writes(STRANGER, "/start", *NAMES[STRANGER])
+        there.look(0)
+        there.confirm(maria)
+        newest = 102 + 1        # the stand-in counts from 100, and the group took a number of it
+        self.assertEqual([self.store.people.is_earlier("acme", number)
+                          for number in (1, newest - 1, newest + 1, 90210)],
+                         [True, True, False, False])
+        self.store.people.disconnect("acme")
+        self.assertFalse(self.store.people.is_earlier("acme", 1))
+
     def test_a_group_is_nobody(self):
         there = self.connecting()
         self.there.writes(OWNER, "/start", chat={"id": -5, "type": "group"})
