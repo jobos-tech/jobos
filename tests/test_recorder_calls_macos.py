@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import calls, calls_macos, macos
+from jobos.client.recorder import calls, calls_macos, macos, shared
 from tests import test_leave_out_mac as left_out
 from tests import test_recorder_macos as stands
 
@@ -90,6 +90,23 @@ class TheWayToTheRecorder(unittest.TestCase):
         self.state = self.enterContext(tempfile.TemporaryDirectory())
         self.recorder = calls.Handed.of_recorder(self.state)
 
+    def told(self):
+        """What the recorder reads, as soon as it is written: the feeder does that beside the
+        sound."""
+        for _ in range(500):
+            if (users := self.recorder.read()) is not None:
+                return users
+            threading.Event().wait(0.02)
+        self.fail("nothing was written")
+
+    def taken(self, sound):
+        """Wait until no word of the application is left that nobody has taken."""
+        for _ in range(500):
+            if sound.said.empty():
+                return
+            threading.Event().wait(0.01)
+        self.fail("nobody takes what the application says")
+
     def heard(self, *packets, env=None):
         """The samples of the first side after the application has written these packets."""
         def packet(side, data):
@@ -100,6 +117,7 @@ class TheWayToTheRecorder(unittest.TestCase):
         with mock.patch.dict(os.environ, given if env is None else env):
             sound = macos.Sound(self.program('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n',
                                              b"".join(packet(*one) for one in packets)))
+        self.sound = sound
         sound.keep()
         self.addCleanup(sound.process.wait)
         self.addCleanup(sound.process.kill)
@@ -118,9 +136,44 @@ class TheWayToTheRecorder(unittest.TestCase):
         users = said((HELPER, True, True), ("/usr/bin/afplay", False, True))
         users += b" " * (len(users) % 2)
         self.assertEqual([7, 7, 8], self.heard((0, self.ONE), (2, users), (0, self.TWO)))
-        listening, playing = self.recorder.read()
+        listening, playing = self.told()
         self.assertTrue(listening < playing)
         self.assertEqual((1, 2), (len(listening), len(playing)))
+
+    @unittest.skipIf(sys.platform == "win32", "the application's stand-in is a shell script")
+    def test_the_sound_does_not_wait_for_the_disk(self):
+        """Three times the application says who plays, and the disk is not ready with the first word
+        until all the sound has come. Of the others only the last one is written then."""
+        ready, written = threading.Event(), []
+        self.addCleanup(ready.set)
+
+        def save(path, what):
+            written.append(len(what["playing"]))
+            ready.wait(20)
+
+        packets = [(0, self.ONE)]
+        for count in (1, 2, 3):
+            users = said(*[(f"/usr/bin/player{number}", False, True) for number in range(count)])
+            packets += [(2, users + b" " * (len(users) % 2)), (0, self.TWO)]
+        with mock.patch.object(shared, "save", save):
+            self.assertEqual([7, 7, 8, 8, 8], self.heard(*packets))
+            ready.set()
+            for _ in range(500):
+                if written[-1:] == [3]:
+                    break
+                threading.Event().wait(0.02)
+        self.assertEqual(written[-1:], [3])
+        self.assertLess(len(written), 3, "a word that was overtaken is not written")
+
+    def test_a_word_that_is_none_does_not_end_the_others(self):
+        given = {}
+        self.recorder.give(given)
+        with mock.patch.dict(os.environ, given):
+            sound = macos.Sound("program")
+        sound.said.put(b"{]")
+        self.taken(sound)
+        sound.said.put(said((HELPER, True, True)))
+        self.assertEqual((1, 1), tuple(map(len, self.told())))
 
     @unittest.skipIf(sys.platform == "win32", "the application's stand-in is a shell script")
     def test_an_answer_that_is_none_costs_no_sound(self):
@@ -130,6 +183,7 @@ class TheWayToTheRecorder(unittest.TestCase):
                 users += b" " * (len(users) % 2)
                 self.assertEqual([7, 7, 8], self.heard((0, self.ONE), (2, users), (0, self.TWO),
                                                        env=env))
+                self.taken(self.sound)
                 self.assertIsNone(self.recorder.read())
 
     def test_the_module_gives_its_feeders_the_file_and_reads_it(self):

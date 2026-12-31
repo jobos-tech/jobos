@@ -33,6 +33,7 @@ import functools
 import itertools
 import json
 import os
+import queue
 import signal
 import struct
 import subprocess
@@ -645,7 +646,7 @@ class Side(shared.Samples):
 class Sound:
     """The application's `sound` program, whose packets a thread sorts by side. `words` follow that
     one, and say where the list of what is left out is. Some packets say who else uses the sound,
-    and go to the recorder."""
+    and go to the recorder by a thread of their own."""
 
     def __init__(self, program, *words):
         self.command = [program, "sound", *words]
@@ -653,7 +654,9 @@ class Sound:
         self.lock = threading.Lock()
         self.waiting = [array.array("h"), array.array("h")]
         self.process, self.next_start = None, 0.0
-        self.users = calls.Handed.of_feeder(os.environ)
+        self.users, self.said = calls.Handed.of_feeder(os.environ), queue.SimpleQueue()
+        if self.users:
+            threading.Thread(target=self.tell, daemon=True).start()
 
     def keep(self):
         """Start the program, and start it again when it has ended, as it does by itself to go
@@ -689,14 +692,22 @@ class Sound:
                 if len(data) < 2 * count or side > USERS:
                     return
                 if side == USERS:
-                    self.tell(data)
+                    if self.users:
+                        self.said.put(data)
                     continue
                 with self.lock:
                     self.waiting[side].frombytes(data)
 
-    def tell(self, said):
-        """Tell the recorder who uses the sound, as the application has just seen it."""
-        if self.users:
+    def tell(self):
+        """Tell the recorder who uses the sound, by the last of what the application has said.
+
+        This has a thread of its own beside the one that reads the pipe, because writing it down
+        waits for the disk. The pipe holds a third of a second of the sound at the most. When it is
+        full, the application waits as well."""
+        while True:
+            said = self.said.get()
+            while not self.said.empty():
+                said = self.said.get()
             with contextlib.suppress(ValueError):
                 self.users.write(*calls_macos.users(said))
 
