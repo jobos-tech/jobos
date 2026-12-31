@@ -163,7 +163,11 @@ def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
         return _whole(settings, server, clock, number)
     if not isinstance(which, str) or which not in LISTS:
         raise No(f"`list` is {which!r}, and can be `open` or `answered`.")
-    return {"job": server.job} | _list(server, clock, which)
+    skip = args.get("skip") or 0
+    passed = tools._number(skip)
+    if passed < 0 or not passed and skip not in (0, "0"):
+        raise No(f"`skip` is {skip!r}, and is how many of the list to pass over, such as 38.")
+    return {"job": server.job} | _list(server, clock, which, passed)
 
 
 def _looked(server: Server, look: int) -> dict:
@@ -195,7 +199,11 @@ def _shown(answer: bytes, mark: str) -> dict:
 
 # Several tasks
 
-def _list(server: Server, clock: Clock, which: str) -> dict:
+def _list(server: Server, clock: Clock, which: str, passed: int) -> dict:
+    """The tasks of a list behind the first `passed`, as many as there is room for. The note says
+    with which number the rest comes. What nobody has looked at stands behind what is the person's,
+    so of a long list it is the newest message that has no room, and an agent takes the first one
+    for it. Therefore the note names it too, by its number: a name would be a colleague's words."""
     try:
         found = _shown(server.about_job("tasks", state=which, **FOR_AGENT), "as")
     except No as no:
@@ -204,8 +212,8 @@ def _list(server: Server, clock: Clock, which: str) -> dict:
         raise No(OLDER) from None
     ones = [_entry(one, clock) for one in sorted(
         found["tasks"], key=lambda one: (*FIRST, one["who"]).index(one["who"]))]
-    told, room = [], ROOM
-    for one in ones:
+    left, told, room = ones[passed:], [], ROOM
+    for one in left:
         room -= len(tools.as_text(one))
         if room < 0:
             break
@@ -213,16 +221,22 @@ def _list(server: Server, clock: Clock, which: str) -> dict:
     # An older server does not say whether meetings are read.
     without = [NO_PROMISES] if which == "open" and found.get("read_meetings") is False \
         and not any(one.get("promised") for one in found["tasks"]) else []
+    said, rest = [], {one["task"] for one in left[len(told):]}
+    if rest:
+        newest = max((one for one in found["tasks"] if one.get("source") != MEMORY),
+                     key=lambda one: int(one["message"]), default={"id": None})["id"]
+        there = f", among them the newest message, task {newest}" if newest in rest else ""
+        said.append(f"There is no room here for {len(rest)} more{there}: with `skip` "
+                    f"{passed + len(told)} the list goes on.")
+    elif ones and not left:
+        said.append(f"There is nothing more: the list has {len(ones)}.")
     if found["last"] is None:
-        return {"tasks": told, "note": " ".join([NEVER_READ, *without])}
+        return {"tasks": told, "note": " ".join([*said, NEVER_READ, *without])}
     # What the person answers to a message of JobOS can leave its number out. An older server does
     # not say what that was about.
     last = {"last": found["told"]} if found.get("told") else {}
-    said = [f"The chats were last read on {clock.written(found['last'], TIME)}.", *without]
-    if len(told) < len(ones):
-        said.insert(0, f"There is no room here for {len(ones) - len(told)} more.")
-    elif not ones:
-        said.insert(0, LISTS[which])
+    said += [*([] if ones else [LISTS[which]]),
+             f"The chats were last read on {clock.written(found['last'], TIME)}.", *without]
     return {"tasks": told, **last, "note": " ".join(said)}
 
 
@@ -267,7 +281,7 @@ def _whole(settings: dict, server: Server, clock: Clock, number: int) -> dict:
     except No as no:
         if no.more.get("code") != "not_found":
             raise
-        _list(server, clock, "open")        # which says so of a server that has no tasks
+        _list(server, clock, "open", 0)     # which says so of a server that has no tasks
         raise No(f"This job has no task {number}.") from None
     numbers, was = {number, *(one["number"] for one in found["tasks"])}, found.pop("seen")
     resting = functools.partial(_resting, server, clock)

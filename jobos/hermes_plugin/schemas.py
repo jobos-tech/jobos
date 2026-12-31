@@ -663,6 +663,10 @@ TASKS = {
                     "aside in the last 24 hours because the person wrote in that chat, with "
                     "what they wrote, or because the message has only a word or two."),
             },
+            "skip": {
+                "type": "integer",
+                "description": "How many of a list to pass over. `note` says where one goes on.",
+            },
         },
         "required": [],
     },

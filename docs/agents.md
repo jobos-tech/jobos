@@ -61,7 +61,7 @@ its own. A session started afterward has eighteen tools:
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
 | `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
 | `jobos_name_work` | gives the time of a day that has no name yet to pieces of work, and in a chat changes what an agent has named, as you ask for it |
-| `jobos_tasks` | what others ask of you in your work chats and what you promised in meetings: the open ones, those that are yours to do first, or one of them with the talk around it, the reply that is there, and what is known of the matter |
+| `jobos_tasks` | what others ask of you in your work chats and what you promised in meetings: the open ones, those that are yours to do first, a long list in parts, or one of them with the talk around it, the reply that is there, and what is known of the matter |
 | `jobos_settle` | stores what comes of such a message: a reply for you to send, what has to be known for one, that none is needed, or what is to be done; it sends nothing |
 | `jobos_calendar` | which meetings are to come, and what stands in a week of your calendar, as an agent last read it off the screen |
 | `jobos_keep_week` | keeps the week that the agent has read off a picture of your calendar; it changes nothing in the calendar itself |

@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from jobos.hermes_plugin import evening, tasks, tools
+from jobos.hermes_plugin import evening, schemas, tasks, tools
 from jobos.server import app, drafts, rests, tasks_api
 from jobos.server.refused import Refused
 from tests import replies_plugin_case
@@ -78,10 +78,97 @@ class TheList(replies_plugin_case.Case):
         told = given["tasks"]
         self.assertLessEqual(len(tools.as_text({"tasks": told})), tasks.ROOM + 100)
         self.assertGreater(len(tools.as_text({"tasks": told})), tasks.ROOM - 1000)
-        self.assertEqual(given["note"], f"There is no room here for {60 - len(told)} more. {READ}")
+        self.assertEqual(given["note"], f"There is no room here for {60 - len(told)} more: with "
+                                        f"`skip` {len(told)} the list goes on. {READ}")
         # The newest are those that are there.
         self.assertEqual([one["asks"].split()[0] for one in told],
                          [str(number) for number in range(59, 59 - len(told), -1)])
+
+    def test_a_long_list_comes_whole_in_parts_and_in_its_order(self):
+        """What nobody has looked at stands behind what is the person's, so with a long list it is
+        the newest message for which there is no room. An agent takes the first for the newest,
+        unless the note says where that is."""
+        mine = [self.filed(f"{number} {ASKED * 4}", number, chat=f"19:{number}@thread.v2")
+                for number in range(90)]
+        for task in mine[:80]:
+            self.stored(task, outcome="to_do", to_do="send the list")
+        found, calls = [], 0
+        while len(found) < 90 and calls < 9:
+            given, calls = self.tasks(skip=len(found)), calls + 1
+            self.assertNotEqual(given["tasks"], [])
+            found += [one["task"] for one in given["tasks"]]
+            newest = "" if mine[89] in found else \
+                f", among them the newest message, task {mine[89]}"
+            left = f"There is no room here for {90 - len(found)} more{newest}: with `skip` " \
+                   f"{len(found)} the list goes on. "
+            self.assertEqual(given["note"], (left if len(found) < 90 else "") + READ)
+        self.assertGreater(calls, 2)
+        self.assertEqual(found, [*mine[79::-1], *mine[:79:-1]])
+
+    def test_a_short_list_says_nothing_of_the_newest_message(self):
+        older, newest = self.filed(), self.filed("Which day is it?", 120, chat=OTHER_CHAT)
+        self.stored(older)
+        given = self.tasks()
+        self.assertEqual(([one["task"] for one in given["tasks"]], given["note"]),
+                         ([older, newest], READ))
+
+    def test_a_promise_is_not_the_newest_message(self):
+        """Nobody wrote it. What it has in the place of a message is no time."""
+        self.filed(ASKED * 4)
+        whole = tools.Server.about_job
+
+        def many(server, what, *args, **more):
+            found = json.loads(whole(server, what, *args, **more))
+            if what == "tasks":
+                [one] = found["tasks"]
+                found["tasks"] = [one | {"id": number, "who": "you"} for number in range(1, 90)]
+                found["tasks"] += [one | {"id": 90, "source": tasks.MEMORY, "message": "9" * 16}]
+            return json.dumps(found).encode()
+        with mock.patch.object(tools.Server, "about_job", many):
+            self.assertNotIn("newest", self.tasks()["note"])
+
+    def test_a_list_of_promises_alone_says_what_it_leaves_out_as_well(self):
+        """Where no chat is read, the promises of the meetings are the list."""
+        self.filed(ASKED * 4)
+        whole = tools.Server.about_job
+
+        def many(server, what, *args, **more):
+            found = json.loads(whole(server, what, *args, **more))
+            if what == "tasks":
+                found |= {"last": None, "tasks": [
+                    found["tasks"][0] | {"id": number} for number in range(1, 91)]}
+            return json.dumps(found).encode()
+        with mock.patch.object(tools.Server, "about_job", many):
+            given = self.tasks()
+        there = len(given["tasks"])
+        self.assertEqual(given["note"], f"There is no room here for {90 - there} more: with "
+                                        f"`skip` {there} the list goes on. {tasks.NEVER_READ}")
+
+    def test_passing_over_all_of_a_list_says_that_there_is_nothing_more(self):
+        numbers = [self.filed(chat=f"19:{number}@thread.v2") for number in range(3)]
+        for skip, there in ((0, 3), ("0", 3), (None, 3), (1, 2), ("2", 1), (3, 0), (1000, 0)):
+            with self.subTest(skip=skip):
+                given = self.tasks(skip=skip)
+                self.assertEqual(len(given["tasks"]), there)
+                self.assertEqual(given["note"], READ if there else
+                                 f"There is nothing more: the list has 3. {READ}")
+        self.assertEqual(self.tasks(task=numbers[0], skip=2), self.tasks(task=numbers[0]))
+        self.assertEqual(self.tasks(list="answered", skip=2)["note"],
+                         f"Nothing was set aside in the last 24 hours. {READ}")
+
+    def test_a_model_is_told_of_the_number(self):
+        takes = schemas.TASKS["parameters"]["properties"]
+        self.assertEqual(sorted(takes), ["list", "skip", "task"])
+        self.assertEqual(takes["skip"]["type"], "integer")
+        self.assertIn("`note` says where one goes on", takes["skip"]["description"])
+
+    def test_what_is_no_number_of_tasks_is_refused(self):
+        for skip in (-1, "-1", "all", [2], 0.5):
+            with self.subTest(skip=skip):
+                self.assertEqual(self.tasks(skip=skip)["error"],
+                                 f"`skip` is {skip!r}, and is how many of the list to pass over, "
+                                 "such as 38.")
+        self.assertEqual(self.asked(), [])
 
     def test_a_list_that_has_nothing_says_so_and_of_when_that_is(self):
         self.assertEqual(self.tasks()["tasks"], [])
