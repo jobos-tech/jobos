@@ -1119,6 +1119,13 @@ class AWordBeforeTheEnd(unittest.TestCase):
                 self.assertEqual(shared.said(child), 4)
 
     @unittest.skipUnless(sys.platform == "linux", "a feeder says it so on Linux alone")
+    def test_a_feeder_that_has_looked_and_goes_on_says_that_too(self):
+        child = self.child("")
+        self.assertEqual((shared.told(child), shared.said(child)), (None, None))
+        child = self.child("shared.tell(0)")
+        self.assertEqual((shared.told(child), shared.said(child)), (0, None))
+
+    @unittest.skipUnless(sys.platform == "linux", "a feeder says it so on Linux alone")
     def test_any_other_name_says_nothing(self):
         for name in (b"jobos-locked2", b"a-jobos-locked", b"jobos-lock", b"\xff\xfe", b""):
             with self.subTest(name=name):

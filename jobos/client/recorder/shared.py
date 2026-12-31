@@ -53,9 +53,10 @@ LOCKED, PAUSED = 9, 10
 because recording has been paused. The recorder begins nothing behind such a word before it has
 asked again (`supervisor.Lookout`)."""
 
-NAMES = {LOCKED: b"jobos-locked", PAUSED: b"jobos-paused"}
-"""The names by which a feeder on Linux says such a word before it has ended (`tell`). The system
-keeps no more than 15 characters of a name."""
+NAMES = {0: b"jobos-screen", LOCKED: b"jobos-locked", PAUSED: b"jobos-paused"}
+"""The names by which a feeder on Linux says what it has found when it looked last (`tell`): nothing
+for which it has to end, a lock or a pause. The system keeps no more than 15 characters of a
+name."""
 
 PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
 """The variable that tells a feeder where the flag of a pause is."""
@@ -568,7 +569,7 @@ class Ending:
 
 def tell(code: int) -> None:
     """Say with which code of `NAMES` this feeder is about to end, so that the recorder knows it
-    before that (`said`).
+    before that (`said`), or by 0 that it has looked and goes on.
 
     A feeder finishes its files first, and it can be waiting for the encoder, which has a file too.
     Either takes seconds on a disk that another program keeps busy. An exit code cannot be on time
@@ -583,18 +584,23 @@ def tell(code: int) -> None:
 
 def said(program: subprocess.Popen) -> int | None:
     """The exit code of a program that the recorder has started, or the one with which a feeder has
-    said that it is about to end (`tell`). None while the program goes on.
-
-    Only a program whose end the recorder has not seen yet is asked for its name. Until then the
-    system gives its number to no other one. A name that is none of `NAMES` says nothing."""
+    said that it is about to end (`tell`). None while the program goes on."""
     code = program.poll()
-    if code is None and sys.platform == "linux":
-        try:
-            name = Path(f"/proc/{program.pid}/comm").read_bytes()
-        except OSError:
-            return None
-        return next((code for code, one in NAMES.items() if name == one + b"\n"), None)
-    return code
+    return (told(program) or None) if code is None else code
+
+
+def told(program: subprocess.Popen) -> int | None:
+    """The code of `NAMES` that a feeder has told, None where it has not looked yet.
+
+    Only a program whose end the recorder has not seen yet may be asked. Until then the system gives
+    its number to no other one. A name that is none of `NAMES` says nothing."""
+    if sys.platform != "linux":
+        return None
+    try:
+        name = Path(f"/proc/{program.pid}/comm").read_bytes()
+    except OSError:
+        return None
+    return next((code for code, one in NAMES.items() if name == one + b"\n"), None)
 
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,

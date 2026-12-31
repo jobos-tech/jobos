@@ -432,6 +432,7 @@ class Pixels(Case):
         """What the feeder is told of its pictures, and one that its program hands over."""
         with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
                 mock.patch.object(shared, "feed_screen", return_value=0) as feeds, \
+                mock.patch.object(shared, "tell"), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock()):
             self.assertEqual(linux.screen(str(self.root), FFMPEG, form, "10"), 0)
             command, size, out = feeds.call_args.args
@@ -621,6 +622,7 @@ class Recording(Recorder):
         ends.start()
         with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
                 mock.patch.object(linux, "awake", side_effect=lambda: next(slept, 3600.0)), \
+                mock.patch.object(shared, "tell"), \
                 mock.patch.object(sys, "stdout", out):
             self.assertEqual(linux.screen(Path(self.cfg["state_dir"], "front"),
                                           self.cfg["ffmpeg"], "bgr0", "10"), 0)

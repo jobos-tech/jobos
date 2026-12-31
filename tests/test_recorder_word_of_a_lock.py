@@ -32,24 +32,32 @@ film."""
 
 
 class Feeder(pictures.Feeder):
-    """One that looks before each picture whether it has to end, so not before its first one. It
-    says so at once (`says`), and has ended `world.files` seconds later, once it has written its
-    files."""
+    """One that looks whether it has to end `world.looks` seconds after its start, and again before
+    each picture, so not before its first one. It says at once what it has found (`tells`), and has
+    ended `world.files` seconds after a word, once it has written its files."""
 
     word = None
 
+    def __init__(self, world, first, env):
+        super().__init__(world, first, env)
+        self.looks, self.until = self.began + world.looks, min(self.until, world.t + world.lasts)
+
     def poll(self):
-        if super().poll() is None:
-            for word, since in self.world.ends.items() if self.word is None else ():
-                if max(self.first, since) <= self.world.t:
-                    self.word, self.ended = word, max(self.first, since)
-            if self.word is not None and self.world.t >= self.ended + self.world.files:
-                self.code = self.word
+        if self.word is None and super().poll() is None:
+            for word, since in self.world.ends.items():
+                seen = max(self.first, since)
+                if since <= self.looks:
+                    seen = min(seen, self.looks)
+                if seen <= self.world.t:
+                    self.word, self.ended = word, seen
+        if self.code is None and self.word and self.world.t >= self.ended + self.world.files:
+            self.code = self.word
         return self.code
 
-    def says(self):
-        """What `shared.said` reads of it."""
-        return self.word if self.poll() is None else self.code
+    def tells(self):
+        """What `shared.told` reads of it."""
+        self.poll()
+        return self.word or (0 if self.looks <= self.world.t else None)
 
 
 class Film(pictures.Film):
@@ -95,8 +103,9 @@ class World(pictures.World):
 
     def setUp(self):
         self.ends, self.closes, self.files, self.answer, self.starts = {}, 0.0, 0.0, 0, []
-        self.enterContext(mock.patch.object(shared, "said", lambda program: (
-            program.says() if isinstance(program, Feeder) else program.poll())))
+        self.looks, self.lasts = 0.25, NEVER
+        self.enterContext(mock.patch.object(shared, "told", lambda program: (
+            program.tells() if isinstance(program, Feeder) else None)))
         super().setUp()
         self.t = CHANGE - 10
 
@@ -299,6 +308,24 @@ runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
         self.busy.unlink()
         self.assertEqual(feeder.wait(20), shared.LOCKED)
 
+    def test_the_first_look_waits_for_no_file(self):
+        """Neither where it finds nothing, for which the sound waits after a sleep, nor at a
+        lock."""
+        self.busy.touch()
+        for locked in (False, True):
+            with self.subTest(locked=locked):
+                if locked:
+                    self.server.add("light-locker", "Light-locker", popup=True)
+                self.start()
+                feeder = self.video.feeder
+                if locked:
+                    self.assertEqual(feeder.wait(20), shared.LOCKED)
+                else:
+                    self.assertTrue(x11.until(lambda: shared.told(feeder) == 0, 20))
+                    self.assertTrue(x11.until(self.waits.exists))
+                    self.assertIsNone(shared.said(feeder))
+                self.video.stop()
+
     def test_it_comes_while_the_encoder_takes_no_picture(self):
         """The film is on the busy disk as well. The feeder is in the middle of a picture then, and
         its loop looks for nothing."""
@@ -323,20 +350,103 @@ runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
         self.assertEqual(feeder.wait(20), shared.LOCKED)
 
 
-class ALockAndASleep(OnX11):
-    def test_what_the_feeder_has_said_before_a_sleep_counts_after_it(self):
-        """The computer goes to sleep with the lock, so the recorder has no turn in between. After
-        the wake it ends both writers for that, and begins none in front of the locked screen."""
-        def locks_and_sleeps():
-            self.lock()
-            self.feeder.poll()
-            self.slept = 3600.0
-            self.t += self.slept
+class ASleep(OnX11):
+    """The computer sleeps, and no program has a turn. A feeder that has seen no lock before that
+    ends at the wake without another look. logind says all the time that the screen is not locked,
+    as it does for some seconds after such a wake."""
 
-        lock = CHANGE - 5
-        self.records(3625, (5, locks_and_sleeps), (3615, self.unlock))
-        self.assertEqual(self.started(lock, lock + 3610), ["locked"])
-        self.assertEqual(self.started(lock + 3610), ["screen", "film", "sound"])
+    ASLEEP = 3660.0
+
+    def setUp(self):
+        super().setUp()
+        self.meanwhile = lambda: None
+        self.woke = self.enterContext(mock.patch.object(
+            linux.Capture, "_after_a_sleep", autospec=True,
+            side_effect=linux.Capture._after_a_sleep))
+
+    def sleeps(self, lock, after, back=10.0):
+        """Have the computer sleep `after` seconds behind the end of the first period, and the
+        screen locked `lock` seconds behind the wake, or before the sleep where that is less than
+        none, and unlocked `back` seconds after the wake. Returns the moment of the wake."""
+        def asleep():
+            self.meanwhile()
+            if lock is not None:
+                self.ends[shared.LOCKED] = self.t + lock + (self.ASLEEP if lock >= 0 else 0)
+            for feeder in {self.feeder, *(film.feeder for film in self.films)}:
+                if feeder.poll() is None and feeder.word is None:
+                    feeder.code, feeder.ended = 0, self.t
+            self.slept += self.ASLEEP
+            self.t += self.ASLEEP
+
+        falls = CHANGE + after
+        wake = falls + self.ASLEEP
+        self.records(wake + back + 6 - self.t, (falls - self.t, asleep),
+                     (wake + back - self.t, self.unlock))
+        self.assertEqual(self.woke.call_count, 1)
+        return wake
+
+    def test_what_the_feeder_has_said_before_it_counts_after_the_wake(self):
+        """The recorder had no turn in between, and ends both writers for the sleep before it asks
+        for a lock. The feeder can still be at its files."""
+        for lock, files in itertools.product((-0.25, 0.0), (0.0, NEVER)):
+            with self.subTest(lock=lock, files=files):
+                self.files, self.looks = files, NEVER
+                wake = self.sleeps(lock - 0.001, -5.0)
+                self.assertEqual(self.started(wake - self.ASLEEP, wake + 10), ["locked"])
+                self.assertEqual(self.started(wake + 10), ["screen", "film", "sound"])
+            self.afresh()
+
+    def test_no_sound_begins_before_the_new_feeder_has_looked_for_a_lock(self):
+        """The one before it could not say it: the lock came with the sleep or right behind it."""
+        for lock, looks in itertools.product((0.0, 0.0625, 0.25), (0.25, 1.0, 2.5)):
+            with self.subTest(lock=lock, looks=looks):
+                self.looks = looks
+                wake = self.sleeps(lock, -5.0)
+                self.assertEqual(self.started(wake, wake + 10), ["screen", "film", "locked"])
+                self.assertEqual(self.started(wake + 10), ["screen", "film", "sound"])
+            self.afresh()
+
+    def test_after_an_ordinary_wake_the_sound_waits_for_that_look_alone(self):
+        """And for three seconds where the feeder does not come to it."""
+        for looks, waits in ((0.0, 0.0), (0.25, 0.25), (1.0, 1.0), (2.5, 2.5), (NEVER, 3.0)):
+            with self.subTest(looks=looks):
+                self.looks = looks
+                wake = self.sleeps(None, -5.0)
+                self.assertEqual(self.started(wake), ["screen", "film", "sound"])
+                (began, _), _, (sound, _) = self.starts[-3:]
+                self.assertLessEqual(began - wake, 0.5)
+                self.assertAlmostEqual(sound - began, waits, delta=0.1)
+            self.afresh()
+
+    def test_the_sound_does_not_wait_for_a_feeder_that_cannot_look(self):
+        """Either it has ended before that, or none is started in this pass."""
+        for lasts, later, begins in ((0.5, 0, ["screen", "film", "sound"]), (NEVER, 60, ["sound"])):
+            with self.subTest(lasts=lasts, later=later):
+                def asleep():
+                    self.lasts, self.film.next_start_at = lasts, self.t + self.ASLEEP + later
+
+                self.looks, self.meanwhile = NEVER, asleep
+                wake = self.sleeps(None, -5.0)
+                self.assertEqual(self.started(wake, wake + 1.2)[:3], begins)
+            self.afresh()
+
+    def test_no_other_start_waits_for_it(self):
+        self.looks = NEVER
+        self.records(20)
+        self.assertEqual([at for at, _what in self.starts[:3]], [CHANGE - 10] * 3)
+        self.assertEqual(self.started(CHANGE - 10, CHANGE - 1), ["screen", "film", "sound"])
+
+    def test_a_pass_that_the_sleep_has_cut_in_two_begins_no_sound_either(self):
+        """The recorder is at a change of files, and waits for a picture or for the end of the old
+        film. The sound that runs ends at once after the wake as well."""
+        for lock, after in itertools.product((0.0, 0.0625), (0.0, 0.25, 0.5, 1.0, 1.5)):
+            with self.subTest(lock=lock, after=after):
+                self.takes, self.closes = lambda began: 0.25 if began < CHANGE - 5 else 1.0, 2.0
+                wake = self.sleeps(lock, after)
+                self.assertLessEqual(self.sounds[0].ended - wake, 0.375)
+                self.assertNotIn("sound", self.started(wake, wake + 10))
+                self.assertEqual(self.started(wake + 10), ["screen", "film", "sound"])
+            self.afresh()
 
 
 class ALockWhoseEndNobodyTells(OnX11):

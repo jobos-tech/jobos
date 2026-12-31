@@ -61,6 +61,9 @@ class Case(unittest.TestCase):
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
         self.enterContext(mock.patch.object(shared, "REPEAT_SECONDS", 0.2))
+        # What the feeder says is the name of its process, which is that of the tests here.
+        self.told = []
+        self.enterContext(mock.patch.object(shared, "tell", self.told.append))
         self.list("vault")
 
     def list(self, *apps):
@@ -131,18 +134,27 @@ class Judged(Case):
                 self.assertEqual(done, ["pipe", "files"] if code == shared.LOCKED else ["files"])
 
     def test_a_lock_is_said_also_while_the_last_files_are_written(self):
-        """The film is over for another reason by then."""
-        close, told = front.Judge.close, []
+        """The film is over for another reason by then. The exit code says the same."""
+        close = front.Judge.close
 
         def files_are_written(judge):
             close(judge)
+            self.assertEqual(self.told, [0])
             self.server.add("light-locker", "Light-locker", popup=True)
-            self.assertTrue(until(lambda: told))
+            self.assertTrue(until(lambda: len(self.told) > 1))
         with mock.patch.object(shared, "feed_screen", return_value=0), \
-                mock.patch.object(shared, "tell", told.append), \
                 mock.patch.object(front.Judge, "close", files_are_written):
-            self.assertEqual(self.screen(), 0)
-        self.assertEqual(told, [shared.LOCKED])
+            self.assertEqual(self.screen(), shared.LOCKED)
+        self.assertEqual(self.told, [0, shared.LOCKED])
+
+    def test_a_feeder_that_begins_in_front_of_a_lock_does_nothing_else(self):
+        self.server.add("light-locker", "Light-locker", popup=True)
+        with mock.patch.object(shared, "feed_screen") as feeds, \
+                mock.patch.object(front, "Judge") as judges:
+            self.assertEqual(self.screen(), shared.LOCKED)
+        self.assertEqual((feeds.called, judges.called, self.told), (False, False, [shared.LOCKED]))
+        self.assertEqual([one.name for one in self.front.iterdir()], ["list.json"])
+        self.assertTrue(self.server.left())
 
     def test_the_feeder_knows_when_its_film_is_over(self):
         with mock.patch.dict(os.environ, {shared.FILM_ENDS: "1009.0"}), \

@@ -891,6 +891,10 @@ def ask_for_the_film(state: str | os.PathLike, at: float, who: str) -> None:
         files.write_json(film_request(state), {"id": secrets.token_hex(8), "at": at, "for": who})
 
 
+FIRST_LOOK_SECONDS = 3
+"""For how long the sound waits after a sleep until the feeder of the screen has looked for a lock
+(`Ring.await_the_first_look`). A second is enough as a rule."""
+
 LOOK_OUT_SECONDS = 0.5
 """How old an answer may be before a pass asks again whether the screen has been locked."""
 
@@ -955,8 +959,8 @@ class Lookout:
         return self.words
 
     def forget(self) -> None:
-        """What the feeders have said is over, for whoever knows it from elsewhere. One that was told
-        to end can still run, or one that finishes its files. Its word would come too late."""
+        """What the feeders have said is over, for whoever knows it from elsewhere. One that was
+        told to end can still run, or one that finishes its files. Its word would come too late."""
         self.feeders, self.words = [], set()
 
 
@@ -2302,6 +2306,8 @@ class Ring:
         per = []
         for writer in self.writers:
             if sig:
+                if writer is self.writers[1]:
+                    self.await_the_first_look()
                 # Before each of the two turns: either feeder can tell of a stop, and in the pass
                 # that changes the files a turn takes as long as the old processes take to end.
                 self.hear()
@@ -2309,6 +2315,18 @@ class Ring:
         if not sig:
             self.listening.close()
         return per
+
+    def await_the_first_look(self) -> None:
+        """Have the sound wait until the feeder of the screen has looked for a lock, where the
+        capture module says that nobody can know of one before that (`awaits_a_look`). It waits for
+        `FIRST_LOOK_SECONDS` at the most, and not for a feeder that has ended."""
+        feeder = self.writers[0].feeder
+        if feeder is None or not getattr(self.capture, "awaits_a_look", lambda: False)():
+            return
+        for _ in range(20 * FIRST_LOOK_SECONDS):
+            if feeder.poll() is not None or shared.told(feeder) is not None:
+                return
+            time.sleep(0.05)
 
     def tell_writers_the_gate(self, report: object) -> None:
         """Have the log say at the next start that recording was not allowed, with the word for the

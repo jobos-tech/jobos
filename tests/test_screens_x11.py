@@ -83,6 +83,9 @@ class Feeder(Case):
         super().setUp()
         self.front = Path(self.enterContext(recorders.tempfile.TemporaryDirectory()), "front")
         self.front.mkdir()
+        # What the feeder says is the name of its process, which is that of the tests here.
+        self.told = []
+        self.enterContext(mock.patch.object(shared, "tell", self.told.append))
 
     def feeds(self, *more, meanwhile=lambda: None):
         """What `feed_screen` is given, and whether it is still the same screen after that."""
@@ -129,19 +132,18 @@ class Feeder(Case):
 
     def test_the_feeder_is_told_when_the_display_is_locked(self):
         """And the recorder is told at the same moment."""
-        said, told = [], []
+        said = []
 
         def feed_screen(_command, _size, _out, ended, **_options):
             said.append(ended())
-            self.assertEqual(told, [])
+            self.assertEqual(self.told, [0])
             self.server.add("light-locker", "Light-locker", popup=True)
             said.append(ended())
-            self.assertEqual(set(told), {shared.LOCKED})
+            self.assertEqual(set(self.told), {0, shared.LOCKED})
             self.server.close()
             said.append(ended())        # `same_screen` ends the feeder then
             return shared.LOCKED
         with mock.patch.object(shared, "feed_screen", feed_screen), \
-                mock.patch.object(shared, "tell", told.append), \
                 mock.patch.object(linux, "let_go_of_the_pipe"), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock()):
             self.assertEqual(linux.screen(str(self.front), "ffmpeg", "bgr0", "10"), shared.LOCKED)

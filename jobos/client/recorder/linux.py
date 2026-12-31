@@ -642,9 +642,9 @@ class Capture:
         state = Path(cfg.get("state_dir") or paths.dirs().state)
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
         # The two clocks of `shared.Rounds` at the last look, and when the computer fell asleep since
-        # then, until a pass has seen to that (`_after_a_sleep`).
+        # then, until a pass has seen to that (`_after_a_sleep`). `woke` says that this pass has.
         self.clocks = awake(), time.monotonic()
-        self.slept_from = 0.0
+        self.slept_from, self.woke = 0.0, False
         self.hears = devices_linux.Devices(die_with_parent)
         self.status = state / "capture.json"
         self.token = state / "portal-token"
@@ -1236,13 +1236,24 @@ class Capture:
     def is_locked(self) -> bool:
         """Whether the feeder has seen that the X display is locked, or the holder has ended, as it
         does once the share is over behind a lock. A word of the holder and other devices for the
-        sound are no lock: until the pass is over the sound would be in no file."""
-        return self._feeder_saw_a_lock() or (
+        sound are no lock: until the pass is over the sound would be in no file.
+
+        An X display counts as locked from a wake until the next pass, which comes at once. Many
+        computers lock the screen for a sleep, and no feeder has looked since."""
+        self._look_at_the_clocks()
+        return self._feeder_saw_a_lock() or bool(self.slept_from) and not self.wayland or (
             self.holder is not None and self.holder.poll() is not None)
 
+    def awaits_a_look(self) -> bool:
+        """Whether the sound of this pass is to begin only once the new feeder of the screen has
+        looked for a lock (`supervisor.Ring.await_the_first_look`). So it is on an X display in the
+        first pass after a sleep. The feeder before that has not looked since, and logind says for
+        some seconds yet that the screen is not locked."""
+        return self.woke and not self.wayland
+
     def _feeder_saw_a_lock(self) -> bool:
-        """Whether a feeder of the screen has said that word, and it is not known yet that the lock is
-        over. At a change of files that can be the feeder of another film than the one that runs
+        """Whether a feeder of the screen has said that word, and it is not known yet that the lock
+        is over. At a change of files that can be the feeder of another film than the one that runs
         (`supervisor.Lookout`)."""
         return shared.LOCKED in self.video.lookout.heard()
 
@@ -1310,7 +1321,8 @@ class Capture:
         paired.
         """
         self._look_at_the_clocks()
-        if self.slept_from:
+        self.woke = bool(self.slept_from)
+        if self.woke:
             self._after_a_sleep()
         self._session()
         covered = self._covered()
@@ -2635,9 +2647,10 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
 
     The recorder goes by that word alone, so it has to come at once, whatever this program waits
     for: the encoder takes no more pictures while the disk does not take its film, and the files of
-    the judge are on that disk as well. So a thread looks for the lock too, from before the first
-    file until the last one is written, and whoever sees it says so before anything else
-    (`shared.tell`)."""
+    the judge are on that disk as well. So this looks for a lock before it does anything else, and
+    from then on a thread does until the last file is written. Whoever sees one says so at once
+    (`shared.tell`), and that the first look has found none is said as well: after a sleep the sound
+    waits for it (`Capture.awaits_a_look`)."""
     try:
         display = front_x11.Display()
         part, there = recorded_part(display, wanted), every_monitor(display)
@@ -2656,9 +2669,12 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             return display.locked()
         except OSError:
             return False        # as above, which ends the feeder
-    over = threading.Event()
-    watch = threading.Thread(target=shared.Ending(is_locked, shared.tell).watch, args=(over,),
-                             daemon=True)
+    ending, over = shared.Ending(is_locked, shared.tell), threading.Event()
+    if ending.look():
+        display.close()
+        return ending.code
+    shared.tell(0)
+    watch = threading.Thread(target=ending.watch, args=(over,), daemon=True)
     watch.start()
     with contextlib.suppress(OSError):
         files.write_json(Path(directory, SCREENS), screens.told(there, wanted))
@@ -2677,12 +2693,14 @@ def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
             # The recorder ends the encoder now. That waits for the end of its input, and the judge
             # below for the disk.
             let_go_of_the_pipe()
-        return code
     finally:
         judge.close()
         over.set()
         watch.join(5)
         display.close()
+    # The loop can have ended for another reason behind the word of the thread, as at a wake. The
+    # recorder can have had no turn in between, and the name goes with the process.
+    return ending.code or code
 
 
 def let_go_of_the_pipe() -> None:

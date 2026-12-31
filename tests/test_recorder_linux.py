@@ -1273,6 +1273,24 @@ class Recording(Desktop):
         holder.returncode = 0
         self.assertEqual(said(), (True, True))
 
+    def test_after_a_sleep_nobody_knows_yet_whether_an_x_display_is_locked(self):
+        """Its feeder tells of a lock, and none has looked since. On Wayland the desktop ends the
+        share for one."""
+        def said():
+            return self.capture.is_locked(), self.capture.awaits_a_look()
+        asleep, awake = 0.0, linux.awake
+        for begins, x11 in ((self.tick, True), (self.share, False)):
+            with self.subTest(x11=x11):
+                begins()
+                self.assertEqual(said(), (False, False))
+                asleep += 3600.0
+                with mock.patch.object(linux, "awake", lambda: awake() + asleep):
+                    self.assertEqual(said(), (x11, False))
+                    self.tick()
+                    self.assertEqual(said(), (False, x11), "the pass after the wake")
+                    self.tick()
+                    self.assertEqual(said(), (False, False), "every other one")
+
     def test_a_share_whose_holder_has_ended_is_over(self):
         holder = self.share()
         self.assertFalse(self.capture.changed())
