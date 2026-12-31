@@ -178,8 +178,11 @@ const views = VIEWS.map(function (one) {
   const view = {
     name: one.name, label: one.label, words: one.words, lasting: one.lasting,
     section: byId("view-" + one.name), link: make("a", "", one.label), module: null, stay: null,
-    heard: null, missed: null, pressed: null
+    heard: null, missed: null, pressed: null, typed: false
   };
+  view.section.addEventListener("input", function () {
+    view.typed = true;
+  });
   view.loading = loaded(view, import(one.file));
   return view;
 });
@@ -766,6 +769,7 @@ function follow() {
 
 /* A view goes out of sight, and its requests end. */
 function left(view, over) {
+  view.typed = false;
   view.stay.abort();
   called(view, "leave", over);
 }
@@ -859,8 +863,10 @@ function typing() {
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,
    when a view asks for it, and by itself. The page says how many drafts are ready, what else of
    the autopilot needs the person and whether the server has room, and the view that is shown hears
-   the answer. While the person types the page's own lines stay as they are: they stand above the
-   field, and would move it. */
+   the answer. Where the job was given another time zone since, by a command or on another page, the
+   view is shown anew by that clock and asks once more, unless something that was typed would go with
+   it. While the person types the page's own lines and the clock stay as they are: they stand above
+   the field, and would move it. */
 async function look() {
   const mine = ++turn;
   let answers;
@@ -882,6 +888,15 @@ async function look() {
     return;
   }
   if (!typing()) {
+    const zone = answers[0].zone;
+    /* Of what is typed into these two views they keep nothing when they are left. */
+    const goes = state.view.typed && ["variables", "telegram"].includes(state.view.name);
+    if (zone !== undefined && zone !== named(state.job).zone && !goes) {
+      taken(state.jobs.map(function (job) {
+        return job.slug === state.job ? Object.assign({}, job, { zone: zone }) : job;
+      }));
+      return;
+    }
     counted(answers[0].tasks.filter(function (task) {
       return task.state === "ready";
     }).length, answers[0].autopilot || null);

@@ -162,10 +162,12 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             for_chat, stands = _for_chat(query), store.looks.standings(job, now)
             found = [{**task, "standing": stands.get(task["id"])}
                      for task in kept.tasks(job, _asked(query, "state"))]
+            settings = store.job_settings.all(job)
+            # The page asks this every minute, and goes by the clock of another zone from then on.
             beside = {"aside": kept.aside(job), "looks": store.looks.today(job, now),
                       "not_sent": store.looks.not_sent(job), "told": store.looks.told_last(job),
-                      "last": kept.last(job),
-                      "read_meetings": store.job_settings.all(job)["read_meetings"]}
+                      "last": kept.last(job), "read_meetings": settings["read_meetings"],
+                      "zone": settings["zone"]}
             if for_chat:
                 return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
                              "as": "chat"}

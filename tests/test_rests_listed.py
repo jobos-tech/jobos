@@ -194,7 +194,7 @@ class TheRequest(Case):
                 self.assertEqual({**given, "tasks": whole["tasks"]}, {**whole, "as": "chat"})
                 self.assertEqual(set(whole),
                                  {"tasks", "aside", "looks", "not_sent", "told", "last",
-                                  "read_meetings"})
+                                  "read_meetings", "zone"})
 
     def test_the_page_and_the_commands_have_it_as_it_was_read(self):
         for query in ("", "?state=open"):

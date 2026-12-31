@@ -485,6 +485,90 @@ class Renewed(Settled):
                          (WITHOUT.format("acme"), False, "No moment is chosen."))
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Learned(Settled):
+    """The job gets a time zone by a command while the page is open, and no view asks for that. The
+    page learns of it with the question of the minute, as it does of the autopilot."""
+
+    BUDGET = 400_000
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.before = day();
+    await command({ zone: ZONE });
+    await sleep(60000);
+    seen.minute = day();
+    asked.length = 0;
+    await sleep(60000);
+    seen.same = asked.splice(0).map(function (one) { return one[0]; }).sort();
+
+    /* The view that is chosen next has the page ask at once. */
+    await command({ zone: "UTC" });
+    await chosen("Tasks");
+    seen.chosen = tasks();
+
+    /* The person writes a reply meanwhile. */
+    document.querySelector("#open .line").click();
+    await sleep(500);
+    const field = document.querySelector("#open textarea");
+    field.focus();
+    field.value = "I will send it";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await command({ zone: ZONE });
+    await sleep(60000);
+    seen.typing = [byId("clock").textContent, document.activeElement === field, field.value];
+    field.blur();
+    await sleep(60000);
+    seen.after = [byId("clock").textContent, document.querySelector("#open textarea").value];
+
+    /* The view of the variables keeps nothing when it is left. The person has begun to type there
+       and looks something up. */
+    await chosen("Environment variables");
+    const name = document.querySelector("#view-variables div:not([hidden]) > input");
+    name.value = "SHOP_KEY";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    await command({ zone: null });
+    await sleep(60000);
+    seen.held = [byId("clock").textContent, name.isConnected, name.value];
+    await chosen("Timeline");
+    seen.without = byId("clock").textContent;
+    await command({ zone: ZONE });
+    await chosen("Environment variables");
+    seen.untyped = byId("clock").textContent;
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.tasks.draft("acme", cls.task, "It is attached.")
+
+    def test_it_learns_of_it_within_a_minute_and_shows_the_view_anew(self):
+        before, minute = self.seen["before"], self.seen["minute"]
+        self.assertEqual((before["clock"], minute["clock"]), (WITHOUT.format("acme"), BY_THE_JOB))
+        self.assertEqual(before["stretches"], [[8 * HOUR, HOUR]])
+        self.assertNotEqual(minute["stretches"], before["stretches"])
+        self.assertNotEqual(minute["meetings"], before["meetings"])
+
+    def test_where_the_zone_is_the_same_nothing_is_shown_anew(self):
+        self.assertEqual(self.seen["same"], ["clients", "downloads", "tasks"])
+
+    def test_the_view_that_is_chosen_next_goes_by_it(self):
+        self.assertEqual(self.seen["chosen"]["clock"], "Times are acme's clock (UTC).")
+
+    def test_nothing_moves_under_the_hands_of_a_person_who_writes(self):
+        self.assertEqual(self.seen["typing"],
+                         ["Times are acme's clock (UTC).", True, "I will send it"])
+        self.assertEqual(self.seen["after"], [BY_THE_JOB, "I will send it"])
+
+    def test_what_was_typed_in_a_view_that_keeps_nothing_does_not_go_with_it(self):
+        self.assertEqual(self.seen["held"], [BY_THE_JOB, True, "SHOP_KEY"])
+        self.assertEqual(self.seen["untyped"], BY_THE_JOB, "nothing is typed there any more")
+
+    def test_it_learns_that_there_is_none_any_more(self):
+        self.assertEqual(self.seen["without"], WITHOUT.format("acme"))
+
+
 def the_day_before():
     """The day that ends when the clock is put forward from 23:30 to 0:30: its last hour is half of
     one."""

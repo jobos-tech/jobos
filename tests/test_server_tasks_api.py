@@ -501,7 +501,7 @@ class OwnerCase(AddressCase):
         status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks{query}")
         self.assertEqual((status, set(answer)),
                          (200, {"tasks", "aside", "looks", "not_sent", "told", "last",
-                                "read_meetings"}), answer)
+                                "read_meetings", "zone"}), answer)
         return answer["tasks"]
 
     def one(self, identifier, job="acme"):
@@ -526,7 +526,10 @@ class Listing(OwnerCase):
         looks = {"used": 0, "most": 20, "asked_at": None, "tells": False}
         self.assertEqual(self.ask("GET", TASKS), (200, {
             "tasks": [], "aside": {}, "looks": looks, "not_sent": [], "told": [], "last": None,
-            "read_meetings": False}))
+            "read_meetings": False, "zone": None}))
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+        self.assertEqual(self.ask("GET", TASKS)[1]["zone"], "UTC",
+                         "a page that is open learns by it that another zone was set")
         first = self.filed(5)
         self.clock.now += 60
         second = self.filed(6, "And the chart, please.", OTHER_CHAT)
