@@ -46,6 +46,7 @@ WORKING = {
         "the sound of a whole meeting, as an older JobOS heard it":
             "transcribe/acme-20260314T1015-0123/far.wav",
         "a picture in the working directory of the words on the screen": "screen-text/001.jpg",
+        "what the process that hears a call is told": "live/task.json",
         "a copy of a recording that was made to be played":
             "play/jobos-play-acme-1773483300-ab_9xy01.mp4",
         "the first picture that the setup shows": "acme-20260314T101500.jpg",

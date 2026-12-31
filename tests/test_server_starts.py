@@ -15,11 +15,13 @@ import jobos.server
 STARTS = {"run", "Popen", "call", "check_call", "check_output"}
 """The functions of `subprocess` that start a program."""
 
-OWN = {("transcribe.py", "Popen"), ("text_pass.py", "Popen"), ("variables_cli.py", "Popen")}
+OWN = {("transcribe.py", "Popen"), ("text_pass.py", "Popen"), ("live.py", "Popen"),
+       ("variables_cli.py", "Popen")}
 """Starts that set their flags themselves: the child that makes a transcript, whose flags
-`tests.test_server_transcribe` holds, and the one that reads the pictures of a recording, whose
-flags `tests.test_text_child` holds. And the program that a person starts with `jobos server env
-run`, which has the console of the command."""
+`tests.test_server_transcribe` holds, the one that reads the pictures of a recording, whose flags
+`tests.test_text_child` holds, and the one that hears a call, whose flags `tests.test_live` holds.
+And the program that a person starts with `jobos server env run`, which has the console of the
+command."""
 
 
 def sources():

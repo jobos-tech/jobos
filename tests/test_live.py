@@ -721,6 +721,20 @@ class TheScreenNow(Case):
         self.refused("server's own computer")
 
 
+
+class StartedOnWindows(unittest.TestCase):
+    def test_it_has_a_group_of_its_own_no_window_and_the_lowest_priority(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        with mock.patch.object(transcribe, "WINDOWS", True), \
+                mock.patch.object(live.subprocess, "Popen") as started:
+            live.start_child(Path(directory.name), {})
+        given = started.call_args.kwargs
+        self.assertNotIn("start_new_session", given)
+        for flag in (transcribe.NEW_GROUP, 0x08000000, 0x40):
+            self.assertTrue(given["creationflags"] & flag, hex(flag))
+
+
 RECOGNIZER = '''"""Prints that it heard something from the first loud sample to the last one."""
 import array, json, sys, wave
 with wave.open(sys.argv[1]) as sound:
