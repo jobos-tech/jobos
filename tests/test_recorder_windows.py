@@ -953,6 +953,7 @@ class Devices:
         self.packets = {"speakers": [], "microphone": [], "headset": []}
         self.refusing, self.failing, self.no_enumerator = set(), set(), False
         self.created, self.opened, self.objects, self.freed = [], [], [], []
+        self.threads = []       # the calls that begin and end COM, each with its thread
         self.enumerator = Com({4: ((c_int, c_int, POINTER(c_void_p)), self.default_device)})
 
     def default_device(self, flow, role, out):
@@ -1002,7 +1003,11 @@ class Devices:
     # The library that makes the enumerator and frees what it handed out.
 
     def CoInitializeEx(self, reserved, threads):
+        self.threads.append(("begun", threading.get_ident()))
         return 0
+
+    def CoUninitialize(self):
+        self.threads.append(("ended", threading.get_ident()))
 
     def CoCreateInstance(self, kind, outer, context, interface, out):
         self.created.append((bytes(kind._obj), context, bytes(interface._obj)))

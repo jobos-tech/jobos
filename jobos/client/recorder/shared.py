@@ -445,7 +445,7 @@ class Rounds:
 # The sound feeder.
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
-               look=lambda: None, running=time.monotonic, wall=time.time):
+               running=time.monotonic, wall=time.time):
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
     clock, until the reader is gone or the computer has slept.
 
@@ -455,8 +455,9 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     are due is filled up with silence: it has no device, or its device delivers nothing while
     nothing plays.
 
-    `look` is called every `follow_every` seconds too. It sees who else uses the sound (`calls`),
-    and may take as long as the devices can wait to be read, which is a second.
+    `follow` is called every `follow_every` seconds. Nothing else is done in this loop: the devices
+    keep the sound of one second until it is read, so whatever the loop waits for can cost sound on
+    both sides.
 
     **A loop that was held up for longer than that writes silence for the time.** The devices have
     lost some of the sound then, and do not say which. ffmpeg counts the samples, so what follows is
@@ -485,7 +486,6 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
             follow_at = now + follow_every
             for side in sides:
                 side.follow()
-            look()
         for side in sides:
             side.read()
             if late:

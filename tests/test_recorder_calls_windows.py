@@ -3,11 +3,13 @@ feeder of the sound tells the recorder (`jobos.client.recorder.calls.Handed`). N
 asked."""
 
 import array
+import contextlib
 import ctypes
 import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from ctypes import POINTER, c_int, c_uint32, c_void_p
 from pathlib import Path
@@ -256,31 +258,157 @@ class WhatTheFeederHandsOn(unittest.TestCase):
             self.assertIsNone(calls.Handed.of_feeder({known: env[known]}))
 
 
-class TheFeeder(unittest.TestCase):
-    """The feeder of the sound, with a stand-in for its devices."""
+class Told(unittest.TestCase):
+    """A recorder that waits for what the feeder of the sound finds, and stand-ins for the
+    devices."""
 
-    setUp = stands.Sound.setUp
+    def setUp(self):
+        stands.Sound.setUp(self)
+        self.recorder, self.env = calls.Handed.of_recorder(
+            self.enterContext(tempfile.TemporaryDirectory())), {}
+        self.recorder.give(self.env)
 
-    def fed(self, env):
-        """What `feed_sound` gives to the loop of the feeder for its look."""
-        with mock.patch.object(W.shared, "interleave") as interleave, \
-                mock.patch.dict(os.environ, env):
-            self.assertEqual(0, W.feed_sound(io.BytesIO()))
-        return interleave.call_args.kwargs.get("look")
 
-    def test_a_look_of_the_feeder_reaches_the_module_and_one_that_fails_leaves_the_last(self):
-        with tempfile.TemporaryDirectory() as state:
-            recorder, env = calls.Handed.of_recorder(state), {}
-            recorder.give(env)
-            look = self.fed(env)
-            for found, known in (((set(), {"vlc"}), 1), (OSError, 1), ((set(), set()), 0)):
-                with self.subTest(found=found), mock.patch.object(
-                        calls_windows, "users", side_effect=[found]):
-                    look()
-                    self.assertEqual(known, len(recorder.read()[1]))
+class TheLooks(Told):
+    def looks(self, *found):
+        """Let the feeder's thread make these looks. Returns how many programs the recorder knows to
+        play after each, and for how long the thread rested then."""
+        known, rested = [], []
+
+        def wait(seconds):
+            rested.append(seconds)
+            known.append(len((self.recorder.read() or ((), ()))[1]))
+            return len(known) == len(found)
+
+        with mock.patch.object(calls_windows, "users", side_effect=found) as self.asked:
+            W.tell_users(calls.Handed.of_feeder(self.env), mock.Mock(wait=wait))
+        return known, rested
+
+    def test_a_look_reaches_the_module_and_one_that_fails_leaves_the_last(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            known, rested = self.looks((set(), {"vlc"}), OSError(5, "refused"), (set(), set()))
+        self.assertEqual((known, rested), ([1, 1, 0], [2, 2, 2]))
+
+    def test_a_look_that_fails_ends_nothing_and_is_in_the_log_once(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            known, _ = self.looks(OSError(5, "refused"), OSError(5, "refused"), ValueError("odd"),
+                                  (set(), {"vlc"}))
+        self.assertEqual(known, [0, 0, 0, 1])
+        self.assertEqual(said.getvalue().splitlines(), [
+            "who uses the sound is not known: OSError: [Errno 5] refused",
+            "who uses the sound is not known: ValueError: odd"])
+
+    def test_the_thread_begins_and_ends_com_for_itself(self):
+        """Windows keeps that by the thread, and an object of another one is not its own."""
+        self.looks((set(), set()), (set(), set()))
+        self.assertEqual(self.devices.threads, [("begun", threading.get_ident()),
+                                                ("ended", threading.get_ident())])
+        self.assertEqual((len(self.devices.created), self.devices.enumerator.released), (1, 1))
+        self.assertEqual([one.args[0].value for one in self.asked.call_args_list],
+                         [self.devices.enumerator.address] * 2)
+
+
+class TheFeeder(Told):
+    """The feeder of the sound with both of its threads. Time passes in the loop that reads the
+    devices, and wherever that one waits. The devices deliver with it and keep the last second."""
+
+    def setUp(self):
+        super().setUp()
+        self.changed, self.hundredths, self.longest = threading.Condition(), 0, 20_000
+        # The seconds that a look takes, how many were made, when the present one is over, and the
+        # thread that makes it.
+        self.lasts, self.looked, self.ends, self.looker = 0.0, 0, None, None
+        self.over = False       # whether a look that goes on is to be over at once
+        interleave, self.loop = shared.interleave, threading.current_thread()
+        for module, name, stand_in in (
+                (W, "running", self.now), (calls, "LOOK_SECONDS", 0),
+                (calls_windows, "users", self.users),
+                (W.shared, "interleave", lambda sides, out, **more: interleave(
+                    sides, out, self.now, self.passes, wall=self.now, **more))):
+            self.enterContext(mock.patch.object(module, name, stand_in))
+
+    def now(self):
+        return self.hundredths / 100
+
+    def passes(self, seconds):
+        self.assertLess(self.hundredths, 30_000, "the feeder writes nothing")
+        with self.changed:
+            for _ in range(round(seconds * 100)):
+                self.hundredths += 1
+                for name, sign in ("speakers", 1), ("microphone", -1):
+                    waiting = self.devices.packets[name]
+                    waiting.append((stands.samples(*[sign * self.hundredths] * 480), 0))
+                    del waiting[:-100]
+            self.changed.notify_all()
+            if self.looker not in (None, self.loop):
+                # The other thread has its turn where its look is over by now.
+                self.changed.wait_for(lambda: self.now() < self.ends, 60)
+            elif self.expected:         # and so has it at the beginning
+                self.expected = False
+                self.changed.wait_for(lambda: self.looker, 30)
+
+    def users(self, _enumerator):
+        with self.changed:
+            self.looker, self.ends = threading.current_thread(), self.now() + self.lasts
+            self.changed.notify_all()
+            if self.looker is self.loop:
+                self.passes(self.lasts)
+            self.changed.wait_for(lambda: self.over or self.now() >= self.ends, 60)
+            self.looked += 1
+            if self.looked > 3:
+                raise SystemExit        # of a thread that should have ended before
+            return {"teams"}, {f"player {number}" for number in range(self.looked)}
+
+    def write(self, data):
+        """The other end of the feeder's pipe. It is gone in the middle of the third look."""
+        with self.changed:
+            if (self.looked == 2 and self.now() < self.ends or self.looked > 2
+                    or self.hundredths >= self.longest):
+                raise BrokenPipeError
+        self.written.extend(array.array("h", data))
+
+    def feeds(self, env):
+        """Both sides of what the feeder writes."""
+        self.written, self.expected = array.array("h"), bool(env)
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(W.feed_sound(mock.Mock(write=self.write)), 0)
+        return self.written[::2], self.written[1::2]
+
+    def last_look(self):
+        """Let the look that goes on be over, and see its thread end."""
+        with self.changed:
+            self.over = True
+            self.changed.notify_all()
+        if self.looker is not self.loop:
+            self.looker.join(60)
+        return self.looker.is_alive(), self.looked
+
+    def test_no_sound_is_lost_however_long_a_look_takes(self):
+        """Windows can take seconds for the answer, and the disk for what is written of it."""
+        for self.lasts in (0.5, 1.0, 2.5, 60):
+            self.looked, self.looker, self.over, self.hundredths = 0, None, False, 0
+            far, near = self.feeds(self.env)
+            waited_for, known = not self.looker.is_alive(), self.recorder.read()
+            last = self.last_look()
+            with self.subTest(self.lasts):
+                for side, sign in (far, 1), (near, -1):
+                    heard = [0, *(sign * value for value in side[::480])]
+                    self.assertEqual([(one, other) for one, other in zip(heard, heard[1:])
+                                      if other != one + 1], [], "from where to where it is lost")
+                self.assertGreater(len(far) / shared.RATE, 2 * self.lasts - 0.2)
+                self.assertEqual(list(map(len, known)), [1, 2], "what the second look has found")
+                self.assertEqual((waited_for, last), (False, (False, 3)),
+                                 "the feeder waits for no look at its end, and none follows it")
+                self.assertTrue(self.looker.daemon, "nor does its process wait")
 
     def test_without_a_recorder_the_feeder_does_not_look(self):
-        self.assertIsNone(self.fed({}))
+        self.longest = 300
+        far, _ = self.feeds({})
+        self.assertEqual((self.looked, self.looker), (0, None))
+        self.assertEqual(self.devices.threads, [("begun", threading.get_ident())],
+                         "it has no other thread that uses Windows' objects")
+        self.assertGreater(len(far), 2 * shared.RATE)
 
 
 class TheModule(stands.WithCapture):
@@ -291,22 +419,6 @@ class TheModule(stands.WithCapture):
         calls.Handed.of_feeder(env).write({"chrome"}, set())
         listening, playing = self.capture.sound_users()
         self.assertEqual((1, 0), (len(listening), len(playing)))
-
-
-class TheLoopOfTheFeeder(unittest.TestCase):
-    def test_it_looks_every_two_seconds(self):
-        clock, looks = [100.0], []
-
-        def sleep(seconds):
-            clock[0] += seconds
-            if clock[0] > 107:
-                raise KeyboardInterrupt
-
-        side = mock.Mock(take=lambda count: array.array("h"))
-        with self.assertRaises(KeyboardInterrupt):
-            shared.interleave([side, side], io.BytesIO(), lambda: clock[0], sleep,
-                              look=lambda: looks.append(round(clock[0] - 100)))
-        self.assertEqual([0, 2, 4, 6], looks)
 
 
 if __name__ == "__main__":

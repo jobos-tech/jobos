@@ -1022,33 +1022,64 @@ class Side(shared.Samples):
         self.held, self.id = [], ""
 
 
-def feed_sound(out) -> int:
-    """Write both sides of the sound to `out` until the reader is gone or the computer has
-    slept, and tell the recorder every two seconds who else uses the sound."""
-    from jobos.client.recorder import calls_windows     # which uses this module itself
-
-    ole = dll("ole32")
-    ole.CoInitializeEx(None, 0)         # COINIT_MULTITHREADED
+def device_enumerator():
+    """The object of Windows that finds the sound devices. The calling thread has begun COM."""
     enumerator = c_void_p()
     # 1 is CLSCTX_INPROC_SERVER.
-    code = ole.CoCreateInstance(byref(GUID(ENUMERATOR[0])), None, 1,
-                                byref(GUID(ENUMERATOR[1])), byref(enumerator))
+    code = dll("ole32").CoCreateInstance(byref(GUID(ENUMERATOR[0])), None, 1,
+                                         byref(GUID(ENUMERATOR[1])), byref(enumerator))
     if code:
         raise ctypes.WinError(code)
-    users = calls.Handed.of_feeder(os.environ)
+    return enumerator
 
-    def look():
-        try:
-            users.write(*calls_windows.users(enumerator))
-        except OSError:
-            pass        # nothing is known now, and the file gets old
 
-    # Windows plays a call on the default device and records it from the default device for
-    # communications.
-    shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                       Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running,
-                      **({"look": look} if users else {}))
+def feed_sound(out) -> int:
+    """Write both sides of the sound to `out` until the reader is gone or the computer has
+    slept, and tell the recorder meanwhile who else uses the sound (`tell_users`)."""
+    dll("ole32").CoInitializeEx(None, 0)        # COINIT_MULTITHREADED
+    enumerator = device_enumerator()
+    users, over = calls.Handed.of_feeder(os.environ), threading.Event()
+    if users:
+        # A look that goes on at the end of the feeder ends with its process.
+        threading.Thread(target=tell_users, args=(users, over), daemon=True).start()
+    try:
+        # Windows plays a call on the default device and records it from the default device for
+        # communications.
+        shared.interleave([Side(enumerator, RENDER, CONSOLE),
+                           Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running)
+    finally:
+        over.set()
     return 0
+
+
+def tell_users(users, over) -> None:
+    """Tell the recorder who else uses the sound, by one look after the other until the event `over`
+    is set. The next look begins `calls.LOOK_SECONDS` after the end of the last one.
+
+    This has a thread of its own beside the loop that reads the devices. Windows can take a while
+    for its answer, and writing it down waits for the disk and for whoever has the file open
+    (`files.write_atomic`). The loop would lose the sound of that time.
+
+    A look that fails ends nothing, and the log has its reason once. What the recorder has gets old
+    then, and it takes the present for unknown (`calls.FRESH_SECONDS`)."""
+    from jobos.client.recorder import calls_windows     # which uses this module itself
+
+    ole, enumerator, said = dll("ole32"), None, ""
+    ole.CoInitializeEx(None, 0)         # COINIT_MULTITHREADED, which counts for one thread
+    try:
+        while True:
+            try:
+                enumerator = enumerator or device_enumerator()
+                users.write(*calls_windows.users(enumerator))
+            except Exception as error:
+                before, said = said, f"{type(error).__name__}: {error}"
+                if said != before:
+                    print("who uses the sound is not known:", said, file=sys.stderr, flush=True)
+            if over.wait(calls.LOOK_SECONDS):
+                return
+    finally:
+        release(enumerator)
+        ole.CoUninitialize()
 
 
 def running() -> float:
