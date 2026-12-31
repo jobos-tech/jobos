@@ -86,6 +86,7 @@ class Agent:
         on, drafts = following.is_on(settings["records"]), replies.is_on(settings["replies"])
         passes = str(settings["evening"] or "").strip()
         self.runs = following.has_scheduler(self.home)
+        self.unsigned = bool(on or passes or drafts) and self._has_no_account(on)
         if (on or passes or drafts) and not self.runs:
             self.fails(hermes_records.no_gateway(on, bool(passes), drafts))
         self._daily_pass(passes)
@@ -176,6 +177,20 @@ class Agent:
         return self.clock.written(seconds, form) if isinstance(self.clock, clock.Clock) \
             else datetime.fromtimestamp(seconds).strftime(form)
 
+    def _has_no_account(self, records: bool) -> bool:
+        """Whether nothing can come because the agent has no account, which is said before anything
+        that is switched on. The last run tells it, and before one Hermes is asked."""
+        there = following.has_account(self.home)
+        if there is None:
+            there = not accounts.has_none(self.asked, hermes_records.asks(self.asked)[0])
+        if there:
+            return False
+        self.fails("No account is signed in for this agent, so nothing comes from it by itself "
+                   f"yet. `{accounts._command('sign-in', self.profile)}` signs one in"
+                   + (", and the meetings of the last 24 hours get their record then" if records
+                      else "") + ".")
+        return True
+
     def _daily_pass(self, at: str) -> None:
         if not at:
             return self.holds(f"The daily pass is off. `{self.again} --evening 18:30` turns it "
@@ -217,8 +232,7 @@ class Agent:
         over = [job for job in following.made(self.home) if job.get("last_run_at")]
         if over:
             last = max(over, key=lambda job: str(job["last_run_at"]))
-            self._outcome(last, f"The last run for a record (\"{last.get('name')}\")",
-                          ", and the meetings of the last 24 hours get their record then")
+            self._outcome(last, f"The last run for a record (\"{last.get('name')}\")")
         for row in self.untold:
             day, first = self._time(row["first"], "%Y-%m-%d"), self._time(row["first"], "%H:%M")
             writes = ("The next daily pass writes it." if passes else
@@ -309,9 +323,8 @@ class Agent:
         except OSError:
             return 0
 
-    def _outcome(self, job: dict, what: str, then: str = "") -> None:
-        """Say how the last run of a job ended, where that was not well. `then` is what comes once
-        an account is signed in, where none was."""
+    def _outcome(self, job: dict, what: str) -> None:
+        """Say how the last run of a job ended, where that was not well."""
         error, undelivered = (textwrap.shorten(str(job.get(key) or ""), REASON_CHARACTERS,
                                                placeholder=" \u2026", break_on_hyphens=False)
                               for key in ("last_error", "last_delivery_error"))
@@ -320,13 +333,11 @@ class Agent:
         runs = f"`{listed}` says more."
         blocked = job.get("last_status") == following.BLOCKED
         if blocked and following.NO_ACCOUNT in error:
-            if following.changed(self.home, job):
-                return self.holds(f"{what} was not begun by Hermes, because no account was signed "
-                                  "in for this agent then. Its settings or accounts were changed "
-                                  "since, so the next one is tried.")
-            self.fails(f"{what} was not begun by Hermes, because no account is signed in for this "
-                       f"agent. `{accounts._command('sign-in', self.profile)}` signs one in{then}. "
-                       f"Hermes says: {error} {runs}")
+            if self.unsigned:       # which is said by now, with what signs one in
+                self.fails(f"{what} was not begun by Hermes for that reason: {error} {runs}")
+            else:
+                self.holds(f"{what} was not begun by Hermes, because no account was signed in for "
+                           "this agent then. The next one is tried again.")
         elif blocked:
             self.fails(f"{what} was not begun by Hermes: {error} "
                        f"{other if 'deliver' in error else runs}")
@@ -334,4 +345,3 @@ class Agent:
             self.fails(f"{what} failed: {error} {runs}")
         elif undelivered:
             self.fails(f"{what} was done, and its message did not arrive: {undelivered} {other}")
-        return None

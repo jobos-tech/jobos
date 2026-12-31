@@ -6281,10 +6281,13 @@ After a yes JobOS has Hermes run in the background where it does not. It runs `h
 install` with `--start-now` and `--start-on-login` in the person's terminal, and these two are what
 the command would ask. Its status does not tell whether a gateway runs: it is 0 in a container too,
 where Hermes installs none. So JobOS waits for `cron/ticker_heartbeat` and says that Hermes runs
-once that is there. For a chat Hermes starts a gateway where none runs, which writes the same file
-and ends by itself. The words with which it was started stand in `gateway.pid`, and `--idle-exit`
-among them tells it from one that stays. JobOS ends no gateway when it is removed, because a
-messenger can hang on it, and names the two commands that do.
+once that is there. On macOS the command starts no gateway that is installed already, so `hermes
+gateway start` is run and named there instead (`brings_gateway` in `jobos/hermes.py`).
+
+For a chat Hermes starts a gateway where none runs, which writes the same file and ends by itself.
+The words with which it was started stand in `gateway.pid`, and `--idle-exit` among them tells it
+from one that stays. JobOS ends no gateway when it is removed, because a messenger can hang on it,
+and names the two commands that do.
 
 `jobos hermes status` says what an agent has and what stands in the way of what is switched on
 (`jobos/hermes_status.py`): no scheduler, a place that Hermes does not list, a last run that failed
@@ -6295,7 +6298,9 @@ The page and the bot say whether the next record comes, and `jobos/server/agent_
 both. It starts no program, because a page is opened often and has to know this while Hermes does
 not run. It reads the agent's settings, Hermes's file of jobs and the mark of its scheduler. Whether
 an account is signed in only Hermes knows, so that is taken from the outcome of the last run, for as
-long as none of the three files above was written since.
+long as none of the three files above was written since. Before a run has told it, the page and the
+bot say nothing of it, and `jobos hermes status` asks Hermes: where the settings name no provider,
+which is how Hermes comes, `hermes auth list` says whether it would find a sign-in or a key.
 
 ### A reply to a colleague
 

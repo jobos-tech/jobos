@@ -639,7 +639,8 @@ Scheduled jobs run only while Hermes's gateway runs: `hermes cron status` says w
 [the question about the records](#the-record-of-each-meeting). On Linux it also turns on lingering
 for the account: a JobOS server or a recorder that starts at login starts with the computer from
 then on ([Starting at login](setup.md#starting-at-login)). `hermes gateway uninstall` leaves
-lingering on.
+lingering on. A gateway that is installed and was stopped is started by the same command on Linux
+and Windows. On a Mac `hermes gateway start` starts it, and JobOS names that one there.
 
 ```
 jobos hermes install acme --evening 18:30 --deliver telegram
@@ -957,11 +958,12 @@ What is switched on and cannot work is said with the command that changes it, an
 status` ends with status 1 then:
 
 - The plugin is switched off or not there, or its tools do not reach the server.
+- No account is signed in for the agent, so nothing comes by itself. `jobos hermes sign-in` signs
+  one in.
 - No gateway of the agent runs its scheduled jobs, so nothing comes by itself.
 - The setting for the target names no place, or one that Hermes does not list.
 - The last daily pass, the last run for a record or the last look at a chat failed, was not begun by
-  Hermes, or its message did not arrive. Where Hermes did not begin it for want of an account, the
-  line names `jobos hermes sign-in` before what Hermes says.
+  Hermes, or its message did not arrive.
 - A meeting of the last 24 hours has no record after three runs.
 - The replies are on, and JobOS has read none of your chats, no agent asks for a chat to look at, or
   the message about a reply could not be sent.

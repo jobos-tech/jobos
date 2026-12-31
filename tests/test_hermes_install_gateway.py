@@ -155,6 +155,45 @@ class AfterAYes(records.Records):
                 self.assertLessEqual(clock[0], 131)
 
 
+class TheCommand(records.Direct):
+    """One that is installed and was stopped is started by the same command as a new one, but not
+    on macOS. There Hermes answers that it is installed, and its other command starts it."""
+
+    def setUp(self):
+        super().setUp()
+        self.launched = self.home / "launched.plist"
+        self.enterContext(mock.patch.object(hermes, "LAUNCHED", self.launched))
+
+    def runs(self, system):
+        """What Hermes is asked to do after a yes on this system."""
+        ran = []
+        self.question("1")
+        with mock.patch.object(hermes, "in_terminal", lambda command: ran.append(command) or 1), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.made.start(["hermes"], self.home, system)
+        [words] = ran
+        self.assertIn(f"`hermes {' '.join(words[1:5])}`:", printed.getvalue())
+        self.assertTrue(self.made.started.endswith(f": hermes {' '.join(words[1:5])}"))
+        return words[1:]
+
+    def test_after_a_yes(self):
+        for system in ("darwin", "linux", "win32"):
+            with self.subTest(system=system):
+                self.launched.unlink(missing_ok=True)
+                self.assertEqual(self.runs(system), RUN)
+                self.launched.touch()
+                self.assertEqual(self.runs(system), RUN if system != "darwin" else
+                                 ["-p", "default", "gateway", "start"])
+
+    def test_it_is_named_wherever_no_gateway_runs(self):
+        for words, does in (("gateway install", "has one start by itself"),
+                            ("gateway start", "starts the one that is installed")):
+            with self.subTest(words=words), \
+                    mock.patch.object(hermes, "brings_gateway", return_value=words):
+                self.assertTrue(hermes_records.no_gateway(True, False).endswith(
+                    f" runs its scheduled jobs. `hermes -p default {words}` {does}."))
+
+
 class OnWindows(records.Direct):
     def test_it_says_which_answer_hermes_needs(self):
         """There Hermes asks for the rights of an administrator, and goes on without them."""

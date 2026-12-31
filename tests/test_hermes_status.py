@@ -93,6 +93,77 @@ for _name in dir(their.Install):
         setattr(Status, _name, None)
 
 
+NO_ACCOUNT = ("No account is signed in for this agent, so nothing comes from it by itself yet. "
+              "`jobos hermes sign-in{}` signs one in{}.")
+THEN = ", and the meetings of the last 24 hours get their record then"
+
+
+class BeforeAnythingHasRun(Status):
+    """Only Hermes can tell then whether an account is there. As its makers ship it, its settings
+    name no provider, and it takes an API key or a sign-in that it finds."""
+
+    def setUp(self):
+        super().setUp()
+        self.install("--evening", "18:30", "--deliver", "telegram")
+        self.looks()
+        self.jobs({**EVENING, "deliver": "telegram"})
+
+    def finds(self, listed, **settings):
+        """What Hermes lists of the keys and the sign-ins of the agent, and what `model` and `cron`
+        of its settings hold. Without a list it does not answer that."""
+        for name, holds in (("auth_list.txt", listed), *(
+                (f"{key}.json", json.dumps(value)) for key, value in settings.items())):
+            (self.root / name).unlink(missing_ok=True)
+            if holds is not None:
+                (self.root / name).write_text(holds, encoding="utf-8")
+
+    def test_that_there_is_none_stands_before_what_is_switched_on(self):
+        notice = "External CLI logins (Codex CLI, Claude Code) are not adopted: no: not one.\n"
+        for listed, model in (("", {"provider": "auto", "default": "a-model"}), ("", None),
+                              (notice, {"provider": " Auto"}), ("\n", "a-model")):
+            with self.subTest(listed=listed, model=model):
+                self.finds(listed, model=model)
+                self.assertEqual(self.status(code=1), [
+                    self.has(), NO_ACCOUNT.format("", THEN), PASSES.format("`telegram`"),
+                    SENT.format("`telegram`")])
+        self.install("--records", "off")
+        self.assertEqual(self.status(code=1)[1], NO_ACCOUNT.format("", ""))
+
+    def test_what_hermes_finds_or_does_not_tell_is_not_called_none(self):
+        key = "openrouter (1 credentials):\n  #1  OPENROUTER_API_KEY api_key id=1 priority=0 env\n"
+        for listed, settings in (
+                (key, {"model": {"provider": "auto"}}),
+                ("nous: Free tier · a-model\n  more of it\n", {"model": {"provider": "auto"}}),
+                (None, {"model": {"provider": "auto"}}),
+                ("", {"model": {"provider": "openrouter"}}),
+                ("", {"model": {"provider": "auto"}, "cron": {"model_provider": "openrouter"}})):
+            with self.subTest(listed=listed, settings=settings):
+                self.finds(listed, **settings)
+                self.assertEqual(len(self.status()), 3)
+                (self.root / "cron.json").unlink(missing_ok=True)
+
+    def test_a_run_that_has_begun_shows_one_and_nothing_is_asked(self):
+        self.finds("", model={"provider": "auto"})
+        for status in ("ok", "error"):
+            with self.subTest(status=status):
+                self.jobs({**EVENING, "last_status": status,
+                           "last_run_at": "2026-03-14T18:30:00+00:00"})
+                (self.root / "calls.json").unlink()
+                self.assertNotIn("No account", "\n".join(self.status(code=int(status != "ok"))))
+                self.assertFalse([call for call in self.calls() if "auth" in call])
+
+    def test_a_run_that_was_not_begun_for_another_reason_does_not_tell(self):
+        self.finds("", model={"provider": "auto"})
+        self.jobs({**EVENING, "last_status": "blocked_config",
+                   "last_run_at": "2026-03-14T18:30:00+00:00", "last_error": "[blocked_config] x"})
+        self.assertEqual(self.status(code=1)[1], NO_ACCOUNT.format("", THEN))
+
+    def test_nothing_is_said_of_it_where_nothing_is_to_come(self):
+        self.install("--evening", "off", "--records", "off")
+        self.finds("", model={"provider": "auto"})
+        self.assertEqual(self.status(), [self.has(), OFF, NO_RECORDS])
+
+
 class Works(Status):
     def test_an_agent_with_nothing_switched_on(self):
         """No gateway is needed for the tools."""
@@ -296,22 +367,24 @@ class DoesNotWork(Status):
         self.install("--evening", "18:30", "--deliver", "telegram")
         lacks = {"last_status": "blocked_config", "last_run_at": "2026-03-14T11:01:00+00:00",
                  "last_error": "[blocked_config] provider credential missing: " + "abcd " * 60}
-        said = (" was not begun by Hermes, because no account is signed in for this agent. `jobos "
-                "hermes sign-in` signs one in{}. Hermes says: [blocked_config] provider credential "
+        said = ("{} was not begun by Hermes for that reason: [blocked_config] provider credential "
                 "missing: " + "abcd " * 30 + "… `hermes cron runs {}` says more.")
         self.looks()
         self.jobs(EVENING | lacks, MEETING | lacks)
-        lines = self.status(code=1)
-        self.assertEqual(lines[2], "The last daily pass" + said.format("", EVENING["id"]))
-        self.assertEqual(
-            lines[4], "The last run for a record (\"Meeting of 10:30 to 10:58\")" + said.format(
-                ", and the meetings of the last 24 hours get their record then", MEETING["id"]))
+        self.assertEqual(self.status(code=1), [
+            self.has(), NO_ACCOUNT.format("", THEN), PASSES.format("`telegram`"),
+            said.format("The last daily pass", EVENING["id"]), SENT.format("`telegram`"),
+            said.format('The last run for a record ("Meeting of 10:30 to 10:58")', MEETING["id"])])
         # Once something was changed, nobody knows it any more, and nothing is wrong by itself.
         (self.root / "auth.json").write_text("{}")
         self.assertEqual(self.status()[2], (
             "The last daily pass was not begun by Hermes, because no account was signed in for "
-            "this agent then. Its settings or accounts were changed since, so the next one is "
-            "tried."))
+            "this agent then. The next one is tried again."))
+        # An account that no file tells of can be there too, and a later run has begun with it.
+        (self.root / "auth.json").unlink()
+        self.jobs(EVENING | lacks, MEETING | {"last_run_at": "2026-03-14T11:02:00+00:00",
+                                              "last_status": "ok"})
+        self.assertIn("The next one is tried again.", self.status()[2])
 
     def test_the_sign_in_of_an_agent_with_a_name(self):
         self.install("--deliver", "telegram", "--profile", "acme-agent")
@@ -320,8 +393,7 @@ class DoesNotWork(Status):
         self.jobs(MEETING | {"last_status": "blocked_config",
                              "last_error": "[blocked_config] provider credential missing: none."},
                   home=home)
-        self.assertIn(" `jobos hermes sign-in --profile acme-agent` signs one in, and the ",
-                      "\n".join(self.status(code=1)))
+        self.assertEqual(self.status(code=1)[1], NO_ACCOUNT.format(" --profile acme-agent", THEN))
 
     def test_the_meetings_that_are_too_old_to_come_by_themselves(self):
         def late(*days):

@@ -220,6 +220,18 @@ def by_hand(profile: str | None, words: str) -> str:
     return f"hermes {f'-p {profile} ' if profile else ''}{words}"
 
 
+LAUNCHED = Path("~/Library/LaunchAgents/ai.hermes.gateway.plist")
+"""What Hermes writes on macOS where it installs its gateway, for macOS to start it at login."""
+
+
+def brings_gateway(system: str = sys.platform) -> str:
+    """The words behind `hermes -p default` that have its gateway run, now and after each login.
+    `gateway install` also starts one that is installed and was stopped. On macOS it answers that
+    this one is installed, and does no more."""
+    there = system == "darwin" and LAUNCHED.expanduser().is_file()
+    return "gateway start" if there else "gateway install"
+
+
 def gateway_restart(agent: dict) -> str:
     """The command after which a gateway has the plugin's files of this agent as they are now,
     as the end of a sentence. Hermes runs one gateway for all agents, as the default one. A

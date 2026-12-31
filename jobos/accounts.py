@@ -260,6 +260,27 @@ def hint(asked: hermes.Hermes, profile: str | None) -> None:
               f"signs it in to that plan: {_command('sign-in', profile)}")
 
 
+_STORED = re.compile(r"[^\s:]+(?::[^\s:]+)*(?: \(\d+ credentials?\))?:(?:\s|$)")
+"""The line with which `hermes auth list` begins what it has for one provider. A notice beside these
+has several words before its colon."""
+
+
+def has_none(asked: hermes.Hermes, provider: str) -> bool:
+    """Whether an agent has no account for the runs that Hermes begins by itself, where its settings
+    name this provider for them.
+
+    They name none as Hermes comes from its makers, and then it takes what it finds, a sign-in or an
+    API key in its environment. So it is asked what that is. Of a provider that is named nothing is
+    said here, and nothing where Hermes does not answer."""
+    if _taken_for(provider) not in ("", "auto"):
+        return False
+    try:
+        listed = asked.ask("auth", "list")
+    except HermesFailed:
+        return False
+    return not any(map(_STORED.match, listed.splitlines()))
+
+
 # What the programs are asked
 
 

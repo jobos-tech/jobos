@@ -128,7 +128,7 @@ def _places(listed: dict[str, list[dict]]) -> list[tuple[str, str, str]]:
         (platform, platform, "its home channel") for platform, found in listed.items() if not found]
 
 
-def model(asked: hermes.Hermes) -> str:
+def asks(asked: hermes.Hermes) -> tuple[str, str]:
     """Which provider and which model a scheduled run of the agent asks, as far as its settings say.
     Those for scheduled runs count for more than the agent's own."""
     def read(key: str) -> dict:
@@ -139,9 +139,15 @@ def model(asked: hermes.Hermes) -> str:
         return said if isinstance(said, dict) else {"default": said} if key == "model" else {}
 
     own, runs = read("model"), read("cron")
-    named = (runs.get("model_provider") or own.get("provider"),
-             runs.get("model") or own.get("default"))
-    return ", ".join(plain(name) for name in named if name and isinstance(name, str))
+    provider, name = (plain(said) if isinstance(said, str) else "" for said in (
+        runs.get("model_provider") or own.get("provider"),
+        runs.get("model") or own.get("default")))
+    return provider, name
+
+
+def model(asked: hermes.Hermes) -> str:
+    """The same as it is named to a person."""
+    return ", ".join(filter(None, asks(asked)))
 
 
 STARTS_WITHIN = 30.0
@@ -163,8 +169,11 @@ def no_gateway(meetings: bool, daily: bool, replies: bool = False) -> str:
     what = hermes._in_words([said for said, on in (
         ("meetings are not told", meetings), ("the daily pass does not run", daily),
         ("no reply is drafted", replies)) if on])
+    words = hermes.brings_gateway()
+    does = ("has one start by itself" if words.endswith("install") else
+            "starts the one that is installed")
     return (f"{what[0].upper()}{what[1:]}: no gateway of this agent runs its scheduled jobs. "
-            f"`{by_hand('default', 'gateway install')}` has one start by itself.")
+            f"`{by_hand('default', words)}` {does}.")
 
 
 def message_goes(target: str) -> str:
@@ -348,8 +357,8 @@ class Meetings:
 
     def start(self, command: list[str], home: Path, system: str = sys.platform) -> None:
         """After a yes, have Hermes run in the background where it does not yet. Its own command
-        does it, in this terminal, and the two options answer what that would ask. `command` is how
-        the program is called, and `home` the agent's.
+        does it, in this terminal, and the two options answer what an install would ask. `command`
+        is how the program is called, and `home` the agent's.
 
         The command can end well without anything having started, as in a container, where it only
         says what to do. So it is looked for what a gateway does as soon as it has started. A
@@ -357,14 +366,15 @@ class Meetings:
         end."""
         if not self.was_asked or self.records != "on" or self.runs:
             return
-        install = by_hand("default", "gateway install")
-        print(f"Hermes starts in the background now, by its own command `{install}`:")
+        words = hermes.brings_gateway(system)
+        typed = by_hand("default", words)
+        print(f"Hermes starts in the background now, by its own command `{typed}`:")
         if system == "win32":
             print("If it asks whether to open the UAC prompt, press Enter: that is a no, and "
                   "Hermes needs no administrator for this.")
         print(flush=True)
-        status = hermes.in_terminal([*command, "-p", "default", "gateway", "install",
-                                     "--start-now", "--start-on-login"])
+        status = hermes.in_terminal([*command, "-p", "default", *words.split(), *(
+            ["--start-now", "--start-on-login"] if words.endswith("install") else [])])
         print()
         until = time.monotonic() + STARTS_WITHIN
         while status == 0 and not following.has_scheduler(home) and time.monotonic() < until:
@@ -372,7 +382,7 @@ class Meetings:
         if status != 0:
             self.started = ("Hermes does not run in the background: its command did not end well, "
                             "and what it said last stands above. What you chose stays, and the "
-                            f"records come once it runs. This tries it again: {install}")
+                            f"records come once it runs. This tries it again: {typed}")
         elif following.has_scheduler(home):
             self.started = ("Hermes runs in the background now, and starts by itself after each "
                             "login.")

@@ -8,9 +8,10 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from jobos import connect, files, hermes, paths
-from jobos.hermes_plugin import evening
+from jobos.hermes_plugin import evening, following
 from jobos.server import agent_state
 from tests.looks_case import Served
 
@@ -63,6 +64,7 @@ class Case(unittest.TestCase):
         self.dirs = paths.prepare(paths.dirs({"JOBOS_HOME": str(self.top / "jobos")}))
         self.home = self.top / "hermes"
         (self.home / "cron").mkdir(parents=True)
+        self.enterContext(mock.patch.object(hermes, "LAUNCHED", self.top / "launched.plist"))
         self.agents(self.agent())
 
     def agent(self, home="hermes", profile=None, job="acme"):
@@ -219,6 +221,8 @@ class Meetings(Case):
         self.sets(records="true", deliver="local")
         self.has(runs=False)
         self.assertEqual(self.meetings(), {"stands": "no_gateway", "does": GATEWAY})
+        with mock.patch.object(hermes, "brings_gateway", return_value="gateway start"):
+            self.assertEqual(self.meetings()["does"], "hermes -p default gateway start")
 
     def test_settings_that_are_not_there_or_have_another_form_say_nothing(self):
         """The scheduled jobs still tell of the daily pass."""
@@ -290,6 +294,20 @@ class NoAccount(Case):
             with self.subTest(name):
                 self.has(self.passes(), *jobs)
                 self.assertIsNone(self.lacks())
+
+    def test_what_the_outcome_of_the_last_run_tells(self):
+        """Hermes is asked for the rest by whoever may start a program."""
+        for jobs, tells in (
+                ([], None), ([self.ran(**self.LACKS)], False), ([self.ran(last_status="ok")], True),
+                ([self.ran(last_status="error", last_error="HTTP 401")], True),
+                ([self.ran(last_status="blocked_config", last_error="no platform")], None),
+                ([self.ran(owner=None, last_status="ok")], None)):
+            with self.subTest(jobs=jobs):
+                self.has(*jobs)
+                self.assertIs(following.has_account(self.home), tells)
+        self.has(self.ran(last_status="ok"))
+        self.written(ago=10)
+        self.assertIsNone(following.has_account(self.home))
 
     def test_after_a_change_of_the_settings_or_the_accounts_nobody_knows_it(self):
         self.has(self.passes(), self.ran(**self.LACKS))

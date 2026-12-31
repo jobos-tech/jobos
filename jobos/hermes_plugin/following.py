@@ -193,9 +193,28 @@ def _named_in(job: dict) -> str:
 def not_begun(found: list[dict]) -> dict:
     """The one of these jobs that has run last, where Hermes did not begin that run, and an empty
     one where it did."""
-    over = [job for job in found if job.get("last_run_at")]
-    last = max(over, key=lambda job: str(job["last_run_at"]), default={})
+    last = _last(found)
     return last if last.get("last_status") == BLOCKED else {}
+
+
+def _last(found: list[dict]) -> dict:
+    """The one of these jobs that has run last, and an empty one where none has."""
+    return max((job for job in found if job.get("last_run_at")),
+               key=lambda job: str(job["last_run_at"]), default={})
+
+
+def has_account(home: Path) -> bool | None:
+    """Whether the agent with this home has an account for what Hermes runs by itself, by how the
+    last run of a job of JobOS's ended. None where that does not tell it: where none has run yet,
+    where something else was missing, and where the settings or the accounts were changed since.
+    Hermes is not asked."""
+    last = _last([job for job in jobs(home)
+                  if job.get("owner_plugin") == "jobos" or job.get("name") == evening.NAME])
+    if not last or changed(home, last):
+        return None
+    if last.get("last_status") != BLOCKED:
+        return True
+    return False if NO_ACCOUNT in str(last.get("last_error")) else None
 
 
 def ran_at(job: dict) -> float:

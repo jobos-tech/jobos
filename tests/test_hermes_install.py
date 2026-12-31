@@ -37,9 +37,10 @@ is switched off is taken out of them.
 
 What was set is read back from `set.json`, in which `on`, `off` and their like have become the two
 values of a switch, as Hermes makes them. `chats.json` has what the agent lists as the places that
-it can send to. Without that file this is a Hermes that cannot list them.
+it can send to. Without that file this is a Hermes that cannot list them. `auth_list.txt` has what
+`hermes auth list` prints of the keys and the sign-ins that the agent can use.
 
-A gateway that is installed looks at the scheduled jobs of every agent at once.
+A gateway that is installed or started looks at the scheduled jobs of every agent at once.
 """
 import json
 import os
@@ -122,7 +123,9 @@ elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
         sys.exit(1)
     print("a notice that Hermes prints first")
     print((home / name).read_text())
-elif words[:2] == ["gateway", "install"]:
+elif words == ["auth", "list"] and (home / "auth_list.txt").exists():
+    print((home / "auth_list.txt").read_text())
+elif words[:2] in (["gateway", "install"], ["gateway", "start"]):
     for each in (root, *(root / "profiles").iterdir()):
         (each / "cron").mkdir(exist_ok=True)
         (each / "cron" / "ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
@@ -163,6 +166,7 @@ class Install(unittest.TestCase):
         for patch in (
                 mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "jobos"),
                                              "FAKE_HERMES_ROOT": str(self.root)}),
+                mock.patch.object(hermes, "LAUNCHED", self.tmp / "launched.plist"),
                 mock.patch.object(hermes, "program", lambda: [sys.executable, str(fake)])):
             patch.start()
             self.addCleanup(patch.stop)
