@@ -303,7 +303,9 @@ can meet:
   words of calls, some 490 MB, and 150 MB more where a job had a bot in Telegram: another program
   can use them too, and the command says what to delete if none does. So are the modules that
   Apple's Swift compiler keeps once it has built the application on a Mac, some 250 MB: other
-  programs that are built in Swift use them too. On Linux what the recorder and the server printed
+  programs that are built in Swift use them too. macOS keeps a small cache for the graphics of the
+  application, some 250 KB with nothing in it that was recorded, and the command names its
+  directory. On Linux what the recorder and the server printed
   stays in the system's journal for as long as the system keeps it, with the names of recordings in
   it. On Windows what you have chosen in its settings for JobOS's icon and its notifications stays,
   in entries that Windows itself has made.

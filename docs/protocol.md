@@ -483,9 +483,9 @@ tells of the meeting may still arrive. The first answer has `being_written` then
 and `to` of each such record: when its first word was said and when its last one ended, in whole
 seconds since 1970. Every other answer leaves the field out.
 
-Four more numbers are in the first answer where they are not 0, and count what went beside the rest:
-`windows`, `promises`, `tasks` and `with_words`, as [the answer
-beforehand](#asking-before-a-deletion) has them. Two others, which are left out as well where they
+Seven more numbers are in the first answer where they are not 0, and count what went beside the
+rest: `windows`, `promises`, `tasks`, `with_words`, `calendars`, `preparations` and `so_far`, as
+[the answer beforehand](#asking-before-a-deletion) has them. Two others, left out as well where they
 are 0, say what the deletion does not reach: `titles_left` counts the pieces of work that keep a
 title which was given for time that is gone, and `read_by` the agents that have read some of that
 time.
@@ -513,12 +513,15 @@ fields and no other: `{"from": 1773483300, "to": 1773484200, "dry": true}`.
 
 The answer has the fields of the one to a deletion, with what would be deleted now. `number` is
 `null` and `unfinished` is 0. `being_written`, `titles_left` and `read_by` are there as in the first
-answer to a deletion. Four numbers are always in this answer, also where they are 0: `windows`
+answer to a deletion. Seven numbers are always in this answer, also where they are 0: `windows`
 counts what the server would delete of [the log of the windows](#post-v1front), the windows and the
 times in which nobody touched the computer, `promises` the promises that would leave the list of the
 person's tasks, `tasks` the tasks that stay and lose what was said of them, without a reply that
-`replies` counts, and `with_words` the recordings of which words on the screen were read. The server
-of an older JobOS leaves the four out. Another field is `earlier`, where it is not 0: how many
+`replies` counts, `with_words` the recordings of which words on the screen were read, `calendars`
+the weeks that were read from a picture of a calendar in that time, `preparations` what the agent
+had prepared for meetings and would go, and `so_far` the meetings that may still be going on and
+would lose what was heard of them, which `meetings` does not count. The server of an older JobOS
+leaves these out, all or some. Another field is `earlier`, where it is not 0: how many
 recordings of the stretch the server has that this computer delivered under an earlier pairing. They
 stay when this client deletes the stretch, and the server's owner can delete them.
 

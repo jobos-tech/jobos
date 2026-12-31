@@ -92,9 +92,10 @@ job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the
 the title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by
 the clock of the computer on which your browser runs. The line says that instead and, unless the
 sign-in only reads, has a link to where you set one. When a command sets a time zone while the page
-is open, load the page again. The page writes a day in the language of your browser, and a time by
-24 hours, as in `21:20`, which is how your agent and the commands write it. The two fields for a
-stretch are the browser's own and can show the same time as `09:20 PM`.
+is open, the page goes by it within a minute, or once you have stopped typing. The page writes a day
+in the language of your browser, and a time by 24 hours, as in `21:20`, which is how your agent and
+the commands write it. The two fields for a stretch are the browser's own and can show the same time
+as `09:20 PM`.
 
 ## The bars
 
@@ -283,7 +284,8 @@ since the view made its list, from another tab or by a command, the line says wh
 Undo does not give it back to that piece.
 
 Week and Month show the hours as a table with a row for each piece and a column for each day. A
-number leads to its day. "Copy the table" copies it for a spreadsheet, and "Copy with sentences" a
+number leads to its day. Where the table is wider than the window and has today in it, it opens with
+today beside the sums. "Copy the table" copies it for a spreadsheet, and "Copy with sentences" a
 line for each day and piece, for a report. The server works these hours out when you ask for them,
 which can take some seconds. A title leads to the piece of work itself: where it stopped, with the
 picture of its last minute, then its days, the newest first, and what was joined to it.

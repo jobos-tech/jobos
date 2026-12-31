@@ -111,7 +111,8 @@ Behind `What is left out`:
 
 When no recorder runs, `Start recording` stands above `Pause`. It starts the recorder now and at
 every login, as `jobos client autostart on` does. Where macOS or a desktop on Wayland does not let
-JobOS record the screen, `Allow it now` has it ask you, as `jobos client allow` does.
+JobOS record the screen, `Allow it now` has it ask you, as `jobos client allow` does. Where the
+desktop does not answer there is nothing to allow: the menu says so, and JobOS goes on asking.
 
 Where the system keeps only a part from JobOS, the rest is recorded and the icon looks as it always
 does. The first line of the menu says what is missing, such as "JobOS records the screen and the

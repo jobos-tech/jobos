@@ -540,7 +540,7 @@ JobOS knows these words, and `jobos client status` has a sentence for each:
 | `paused` | the person has paused the recording |
 | `locked` | the screen is locked |
 | `dark` | the screen is off |
-| `consent_needed` | the desktop has not been allowed to share the screen yet |
+| `consent_needed` | the desktop has not been allowed to share the screen yet, or does not answer: `portal` is `error` then, and `error` has the words of D-Bus |
 | `opening` | the share of the screen is being opened |
 | `share_ended` | the desktop has just ended the share |
 
