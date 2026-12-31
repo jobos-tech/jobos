@@ -224,7 +224,8 @@ MEETINGS = {
         "has when each began and ended by the clock that the answer names, on which computer, "
         "and where its transcript stands. A meeting is a stretch in which a recorded computer "
         "played other people's voices; it is listed some minutes after it began. While `so_far` "
-        "is true it may still be going on, and `to` is the end of what is there of it. "
+        "is true it may still be going on, and `to` is the end of what is there of it. Where "
+        "`call_ended` is true beside it, the call is over and its record has all of it. "
         "`transcript` is `ready`; `waiting` or `running` while it is being made; or `failed` "
         "or `unavailable`, with the `reason`. `words_until`, where it is there, says up to when "
         "words can be read already. Read a meeting that is ready or has `words_until` with "
@@ -420,17 +421,19 @@ REMEMBER = {
                 "description": (
                     "The note itself, at most 30,000 characters. That of a meeting begins with "
                     "one to three sentences on what it was about and what came of it. Then come "
-                    "these headings, each left out where it would be empty: `## To do`, a line "
-                    "for each task with who first, as in \"- You: send Martin the sketch by "
-                    "Friday.\", where You is `me` of the transcript; `## Decided`; `## Open`; "
-                    "and `## What was said`, the rest by topic. Where jobos_transcript gives "
-                    "`calls`, there is such a part for each under a heading with its times, as in "
-                    "`# 15:11 to 15:13: the print shop`. A record is in the language of its "
-                    "meeting, its headings too. It speaks of the meeting and never of the "
-                    "transcript or of itself. That of a day begins with one to three sentences on "
-                    "what the day went to and what matters next. Then come `## To do`, "
-                    "`## Meetings` with a line for each, `## Open` and `## Worked on`, and as the "
-                    "last line when work was recorded."),
+                    "these headings, each left out where it would be empty: `## To do`, what "
+                    "somebody took on or somebody else waits for, a line each, who first, as in "
+                    "\"- You: send Martin the sketch by Friday.\"; `## Decided`, what was chosen "
+                    "or agreed to in this meeting; `## Open`, what somebody asked or left open; "
+                    "and `## What was said`, the rest by topic. `me` of the transcript is You, "
+                    "and you within a sentence. Where jobos_transcript gives `calls`, there is "
+                    "such a part for each under a heading with its times, as in `# 15:11 to "
+                    "15:13: the print shop`, and each has another side of its own. A record is in "
+                    "the language of its meeting, its headings too. It speaks of the meeting and "
+                    "never of the transcript or of itself. That of a day begins with one to three "
+                    "sentences on what the day went to and what matters next. Then come `## To "
+                    "do`, `## Meetings` with a line for each, `## Open` and `## Worked on`, and "
+                    "as the last line when work was recorded."),
             },
             "meeting": {
                 "type": "string",

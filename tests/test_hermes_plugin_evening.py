@@ -262,7 +262,7 @@ class Job(unittest.TestCase):
         said = " ".join((evening.__doc__ or "").split())
         skill = Path(evening.__file__).parent / "skills" / evening.SKILL / "SKILL.md"
         first = " ".join(skill.read_text(encoding="utf-8").partition("\n1. ")[0].split())
-        self.assertIn("This pass writes the records of the job", first)
+        self.assertIn("This pass writes the records of this job's meetings", first)
         for words in ("no record", "that has a transcript"):
             with self.subTest(words=words):
                 self.assertNotIn(words, self.ASKED)
@@ -696,7 +696,7 @@ class Skill(unittest.TestCase):
                       "kind `meeting`", "about 600 words", "in two lines", "kind `day`",
                       "the names of step 4, notes of the kinds `meeting` and `day`, the "
                       "statements of step 6 and what step 7 says of a task only",
-                      "a few lines", "in one line"):
+                      "in one line"):
             with self.subTest(words=words):
                 self.assertIn(words, self.said)
 

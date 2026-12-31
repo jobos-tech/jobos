@@ -671,13 +671,20 @@ def began(store: Store, client: str, start: int) -> int:
 def given(store: Store, meeting: dict, missing: str | None = None, open: bool = False) -> dict:
     """A meeting of the records as `shown` gives it, with the time that is told of it (`told`) and
     its `wording`, which stands for the words that its transcript has, or with `open` for those that
-    are there so far (`transcribe.wording`)."""
+    are there so far (`transcribe.wording`).
+
+    With `open`, `call_ended` is there and true for one whose mark still says that it may be going
+    on, although its computer has told the end of its last call (`hung_up`) and every word up to
+    that end is there. Whoever writes about it then has all of the call."""
     from jobos.server import transcribe     # which imports this module
 
+    ended = hung_up(store, meeting) if open else None
+    over = ended is not None and store.heard.has_all(meeting, ended)
     # The records lie in the server's data directory (`run.store_path`).
     return {**shown(told(store, meeting), missing, open,
                     store.heard.said_until(meeting) if open else None, store.heard.held()),
-            "wording": transcribe.wording(store, store.path.parent, meeting, open)}
+            "wording": transcribe.wording(store, store.path.parent, meeting, open),
+            **({"call_ended": True} if over else {})}
 
 
 def shown(meeting: dict, missing: str | None = None, open: bool = False,

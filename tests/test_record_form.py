@@ -132,14 +132,36 @@ class Asked(unittest.TestCase):
 
     def test_a_task_has_who_first_and_a_day_only_where_one_was_said(self):
         for words in ("`- You: send Martin the sketch by Friday.`",
-                      "`me` of the transcript is \"You\"",
                       "or else \"The other side\"", "A task has a day only where one was said."):
             with self.subTest(words=words):
                 self.assertIn(words, self.skill)
 
     def test_nobody_is_to_write_an_empty_frame(self):
-        self.assertIn("Leave out a heading that has nothing under it.", self.skill)
+        self.assertIn("Leave out a heading that has nothing under it: in many meetings nothing is "
+                      "decided.", self.skill)
         self.assertIn("that came to one task and nothing else has no heading", self.skill)
+
+    def test_a_heading_takes_only_what_it_is_for(self):
+        """A model that is given headings looks for something to put under each of them."""
+        for text, said in ((self.skill, (
+                "`## To do`: what somebody took on or somebody else waits for, a line each, who "
+                "first", "Not what they will think about, and not \"I'll lock up here and go "
+                "home\".",
+                "`## Decided`: what was chosen or agreed to in this meeting, a line each. Not what "
+                "somebody only told or what only follows.",
+                "`## Open`: what somebody asked or left open, a line each. Not what you would "
+                "ask.")), (self.tool, (
+                "`## To do`, what somebody took on or somebody else waits for, a line each, who "
+                "first", "`## Decided`, what was chosen or agreed to in this meeting",
+                "`## Open`, what somebody asked or left open"))):
+            for words in said:
+                with self.subTest(words=words):
+                    self.assertIn(words, text)
+
+    def test_the_person_is_you_as_the_sentence_asks_for_it(self):
+        self.assertIn("`me` of the transcript is \"You\", and within a sentence \"you\", as in "
+                      "\"after you speak with the owner\".", self.skill)
+        self.assertIn("`me` of the transcript is You, and you within a sentence.", self.tool)
 
     def test_several_calls_have_a_part_each_in_the_form_of_one(self):
         """With other people and about something else, so that nothing of a call that a person has
@@ -149,12 +171,15 @@ class Asked(unittest.TestCase):
             "the record has a part for each, in their order.",
             "a heading of the call's times and what it was about",
             "the call has the form above for itself, with 600 words of its own.",
+            "The other side of one call is not that of the next: name each from the words of its "
+            "own call, and where no name was said, by what they are in it.",
             "The title names every call.")]
         self.assertEqual(order, sorted(order))
         [asked] = re.findall(r"`(# [^`]+)`", self.skill)
         self.assertEqual(asked, headings(TWO)[0])
         for words in ("Where jobos_transcript gives `calls`, there is such a part for each under a "
-                      "heading with its times", "`# 15:11 to 15:13: the print shop`"):
+                      "heading with its times", "`# 15:11 to 15:13: the print shop`, and each has "
+                      "another side of its own."):
             self.assertIn(words, self.tool)
 
     def test_a_record_speaks_of_the_meeting_and_not_of_itself(self):
@@ -163,16 +188,14 @@ class Asked(unittest.TestCase):
             "Write only what was said",
             "Never write about the transcript, a tool or the record itself, and never that "
             "something was not said.",
-            "One thing is named although nobody said it: where a line of the transcript says "
-            "that a stretch could not be made into words, the record names that stretch with its "
-            "times.")]
+            "Where the transcript says that a stretch could not be made into words, name that "
+            "stretch with its times.")]
         self.assertEqual(order, sorted(order))
         self.assertIn("It speaks of the meeting and never of the transcript or of itself.",
                       self.tool)
 
     def test_a_record_is_in_the_language_of_its_meeting(self):
-        self.assertIn("Write the record in the language in which the meeting was held, its "
-                      "headings too.", self.skill)
+        self.assertIn("Write in the language of the meeting, the headings too.", self.skill)
         self.assertIn("A record is in the language of its meeting, its headings too.", self.tool)
 
     def test_a_chat_that_writes_a_record_is_told_the_same(self):
@@ -202,31 +225,48 @@ class AskedOfADay(unittest.TestCase):
         self.assertIn("as the last line when work was recorded", self.tool)
 
     def test_a_meeting_has_one_line_because_its_own_record_has_the_rest(self):
-        for words in ("with its time to the minute and one sentence on what came of it. Its own "
-                      "record has the rest.", "Two about the same matter have one line.",
-                      "One that has `so_far` is named as a meeting that may still be going on."):
+        for words in ("with its time to the minute and one sentence on what came of it.",
+                      "Two about the same matter have one line.",
+                      "One that has `so_far` and no `call_ended` is named as one that may still be "
+                      "going on."):
             with self.subTest(words=words):
                 self.assertIn(words, self.skill)
 
     def test_it_is_about_the_day_and_not_about_jobos_or_the_record(self):
         for words in ("without the pages and the setup of JobOS unless they were the work",
-                      "Leave out a heading that has nothing under it.",
-                      "it says nothing of itself, of a tool or of what was not said or could not "
+                      "leave out an empty heading",
+                      "say nothing of the record, of a tool or of what was not said or could not "
                       "be read yet"):
             with self.subTest(words=words):
                 self.assertIn(words, self.skill)
 
     def test_it_speaks_as_the_record_of_a_meeting_does(self):
-        self.assertIn("As in the record of a meeting, the person is \"You\", the text and its "
-                      "headings are in the language of the meetings", self.skill)
+        self.assertIn("As in step 2, leave out an empty heading, call the person \"You\", write in "
+                      "the language of the meetings", self.skill)
 
-    def test_the_message_tells_times_to_the_minute_and_only_what_is_lost(self):
-        said = step("jobos:evening", 9)
-        for words in ("Where there is no list, say in a line when work was recorded, to the "
-                      "minute.", "Of what could not be read it names what is lost, and not what "
-                      "comes later."):
+
+class TheMessageOfTheDay(unittest.TestCase):
+    """The daily pass ends with it, and it goes where the person reads their messages."""
+
+    def setUp(self):
+        self.said = step("jobos:evening", 9)
+
+    def test_it_is_the_record_up_to_its_meetings_with_the_list_of_the_work_behind(self):
+        order = [self.said.index(words) for words in (
+            "so that answer is the message and nothing else.",
+            "It is the record of the day up to the end of its `## Meetings`, word for word, with a "
+            "line more there for each earlier meeting that got its record now.",
+            "Behind the meetings comes the `list` of today that `jobos_name_work` gave",
+            "The last line says where the whole record is: in the view Work of the JobOS page, and "
+            "in a chat with you.")]
+        self.assertEqual(order, sorted(order))
+
+    def test_it_does_not_tell_how_it_was_made(self):
+        for words in ("It does not say when work was recorded or which records were written.",
+                      "A `note` in a tool's answer is no error: name only what is lost by a step "
+                      "that failed, once and in a plain sentence."):
             with self.subTest(words=words):
-                self.assertIn(words, said)
+                self.assertIn(words, self.said)
 
 
 class InTheBot(unittest.TestCase):

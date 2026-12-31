@@ -265,6 +265,13 @@ class WhatIsShown(Case):
                          (number, 'Your agent is done with "Stand-up".', []))
         self.assertEqual((came.text, came.rows), ("It did not.", [[PREPARE, "Menu"]]))
 
+    def test_one_that_was_stopped_is_not_said_to_be_done(self):
+        self.agent.fails = f"{preparing.STOPPED}{preparing.STAYS}"
+        self.opens(READER, "09:00 Stand-up", "Skip", SIZES[1])
+        above, below = self.chat(READER)[-2:]
+        self.assertEqual((above.text, above.rows), ('Stopped: "Stand-up".', []))
+        self.assertEqual(below.text, "You stopped it. What was prepared before is still there.")
+
     def test_what_was_prepared(self):
         shown = self.prepared()
         self.assertEqual(shown.text, "Stand-up\nYour agent wrote this at 08:50. The quotes stand "

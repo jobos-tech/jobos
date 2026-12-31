@@ -103,7 +103,9 @@ Say what is done only where somebody said or wrote that it is, and what is plann
 - `asked`: what the others are likely to ask, {questions} at the most, each with the answer that \
 the person can give, in the words in which they would say it.
 - `open`: what is open between them and the others: who waits for what, and since when, {points} \
-at the most.
+at the most. Nothing is open for which a record has a task or a decision: look under `## To do` \
+of every record before you call something open, and where it is the person's own task, name it as \
+that.
 - Each text is one or two short sentences in the language of the meeting. Where something was said \
 by somebody else, say who. Where it can have changed since, say from when it is.
 - Each entry rests on one place in the record. `from` is `meeting`, `note`, `statement` or \

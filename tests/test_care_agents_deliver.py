@@ -334,11 +334,11 @@ class LastAnswer(unittest.TestCase):
         self.assertNotIn("[SILENT]", before)
 
     def test_it_is_a_message_for_the_person(self):
-        for words in ("Hermes sends them your last answer as it stands", "In a few lines",
-                      "names each meeting of today", "a sentence on what came of it",
-                      "what is open", "what could not be done and why",
-                      "a tool's error in the tool's own words",
-                      "the notes of this job on the JobOS server"):
+        for words in ("Hermes sends them your last answer as it stands",
+                      "the record of the day up to the end of its `## Meetings`",
+                      "each earlier meeting that got its record now",
+                      "what is lost by a step that failed",
+                      "where the whole record is: in the view Work of the JobOS page"):
             with self.subTest(words=words):
                 self.assertIn(words, self.last)
 

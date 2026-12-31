@@ -114,6 +114,14 @@ class TheQuestion(Case):
                       self.questions()[-1])
         self.assertTrue(text.endswith('\n\n## What you corrected\n- Ada is "away".'), text)
 
+    def test_what_a_record_has_a_task_or_a_decision_for_is_not_open(self):
+        """The person would hear that nobody sends the papers which they are to send themselves."""
+        self.assertIn("Nothing is open for which a record has a task or a decision: look under "
+                      "`## To do` of every record before you call something open, and where it is "
+                      "the person's own task, name it as that.", preparing.QUESTION)
+        self.assertIn("`## To do`", schemas.REMEMBER["parameters"]["properties"]["text"][
+            "description"])
+
     def test_the_tools_that_it_names_take_what_it_names(self):
         takes = {one["name"]: one["parameters"]["properties"]
                  for one in vars(schemas).values() if isinstance(one, dict) and "name" in one}

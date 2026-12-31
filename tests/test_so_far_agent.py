@@ -296,6 +296,61 @@ class TheCallHasEnded(SoFar):
         self.goes(open=False, periods=6)
         self.assertEqual(told(open=["1"]), (False, None))
 
+    def recorded(self):
+        """The record is written of the words that are there. What the list says then."""
+        meeting = self.meeting()
+        self.store.notes.write("acme", {
+            "kind": "meeting", "title": "The call", "text": "It was short.",
+            "meeting": meeting["id"], "input": meeting["sound"],
+            "wording": self.store.heard.wording(meeting)})
+        listed = self.listed()
+        self.assertEqual((listed["so_far"], listed["record"]), (True, "current"))
+        return listed.get("call_ended")
+
+    def test_the_list_says_so_where_the_record_has_all_of_the_call(self):
+        """For the record of the day, which would say for good that the meeting goes on."""
+        self.heard_up_to(5)
+        self.assertIsNone(self.recorded())
+        self.reports(20, 23 * 60)
+        self.assertIs(self.recorded(), True)
+        self.say(5, turn(10, 12, "and now something else"))
+        self.assertEqual((self.listed()["record"], self.listed().get("call_ended")),
+                         ("older", None))
+        self.assertIs(self.recorded(), True)
+
+    def test_the_list_does_not_where_words_of_it_are_still_to_come(self):
+        self.heard_up_to(3)
+        self.reports(20, 23 * 60)
+        self.assertIsNone(self.recorded(), "the last minutes are not there")
+        self.say(5)
+        self.assertIsNone(self.recorded(), "two recordings before the end wait")
+        self.say(3)
+        self.say(4)
+        self.assertIs(self.recorded(), True)
+        self.reports(24 * 60, None)
+        self.assertIsNone(self.recorded(), "another call has begun")
+
+    def test_nor_where_the_recording_with_its_end_has_not_come(self):
+        with self.store.transaction() as db:
+            for table in ("sound", "segments"):
+                db.execute(f"DELETE FROM {table} WHERE start >= ?", (BEGAN + 4 * P,))
+        self.heard_up_to(4)
+        self.reports(20, 23 * 60)
+        self.assertIsNone(self.recorded())
+        self.reports(20, 19 * 60)
+        self.assertIs(self.recorded(), True)
+
+    def test_who_does_not_know_of_open_meetings_is_not_told_it(self):
+        self.heard_up_to(5)
+        self.reports(20, 23 * 60)
+        told = [self.service.meetings("acme", query)["meetings"]
+                for query in ({"open": ["1"]}, {})]
+        self.assertEqual([[one.get("call_ended") for one in listed] for listed in told],
+                         [[True], []])
+        for query, ended in (({"open": ["1"]}, True), ({}, None)):
+            one = self.service.meetings("acme", query, self.meeting()["id"])["meeting"]
+            self.assertIs(one.get("call_ended"), ended)
+
     def test_the_computer_can_be_off_since(self):
         self.heard_up_to(5)
         self.reports(20, 23 * 60)
@@ -447,14 +502,16 @@ class TheDailyPass(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_the_record_of_the_day_names_it_as_one_that_may_go_on(self):
-        self.assertIn("One that has `so_far` is named as a meeting that may still be going on.",
-                      self.step(5))
+        self.assertIn("One that has `so_far` and no `call_ended` is named as one that may still be "
+                      "going on.", self.step(5))
 
 
 class Declared(unittest.TestCase):
     def test_the_model_is_told_what_the_marks_mean(self):
         for schema, words in (
                 (schemas.MEETINGS, "While `so_far` is true it may still be going on"),
+                (schemas.MEETINGS, "Where `call_ended` is true beside it, the call is over and its "
+                                   "record has all of it."),
                 (schemas.MEETINGS, "`words_until`, where it is there, says up to when"),
                 (schemas.TRANSCRIPT, "Of a meeting that may still be going on it gives the words "
                                      "so far"),

@@ -66,6 +66,9 @@ WRITES = ("Your agent prepares \"{title}\". That takes up to {minutes} minutes, 
 
 DONE = "Your agent is done with \"{title}\"."
 
+HALTED = "Stopped: \"{title}\"."
+"""What stands there once somebody has stopped it. The message below says the rest."""
+
 UNCHECKED = ("Your agent wrote this at {}. The quotes stand in the record, and what it made of "
              "them nobody has checked.")
 
@@ -262,7 +265,8 @@ class Preparation(Feature):
         if on is None:
             return
         came = self._preparing.prepare(press.job, wanted.title, wanted.start, wanted.about, size)
-        press.desk.show(press.who, Screen((DONE.format(title=title),)), on=on)
+        ended = HALTED if came.sentence.startswith(preparing.STOPPED) else DONE
+        press.desk.show(press.who, Screen((ended.format(title=title),)), on=on)
         press.desk.show(press.who, self._shown(press.job, came.kept) if came.kept else Screen(
             (came.sentence,), ((Button(self.label), MENU),)))
 

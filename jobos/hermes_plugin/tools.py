@@ -1228,6 +1228,9 @@ def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
         told["record"] = meeting["record"]
         if meeting.get("note"):
             told["record_id"] = meeting["note"]
+        # For the record of the day, which would say for good that the call may still be going on.
+        if meeting.get("call_ended") and meeting["record"] == "current":
+            told["call_ended"] = True
     if "to_read" in meeting:
         # And one that keeps statements, whether it was read for them and the daily pass is to.
         told |= {"statements": meeting["statements"], "to_read": meeting["to_read"]}

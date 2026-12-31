@@ -38,7 +38,9 @@ For the owner, with the owner token and from this computer only:
                                               also those that may still be going on, and
                                               `so_far` says of each whether it may, and
                                               `said_until` up to when its words are there: its
-                                              `end` is then where the sound that is there ends
+                                              `end` is then where the sound that is there ends,
+                                              and `call_ended` is true where its call is over
+                                              and every word of that is there
     GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript, and
                                               in `missing` the stretches between them that
                                               have no words; with `open=1` as in the list

@@ -178,9 +178,9 @@ class TheDailyPass(unittest.TestCase):
         step = said.split(" 2. **", 1)[1].split(" 3. **", 1)[0]
         order = [step.index(words) for words in (
             "The text begins with one to three sentences",
-            "where a line of the transcript says that a stretch could not be made into words, the "
-            "record names that stretch with its times.",
-            "Where the transcript says that nothing was said")]
+            "Where the transcript says that a stretch could not be made into words, name that "
+            "stretch with its times.",
+            "Where it says that nothing was said that the recognizer made out")]
         self.assertEqual(order, sorted(order))
 
 

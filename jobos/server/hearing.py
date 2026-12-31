@@ -455,6 +455,14 @@ class Heard:
             return int(_end(files[-1]))
         return _said_until(files)
 
+    def has_all(self, meeting: dict, until: float) -> bool:
+        """Whether every word is there that was said in a meeting before the moment `until`: its
+        files go that far, and none that begins before it waits to be heard."""
+        files = self._files(meeting)
+        up_to = _said_until(files)
+        return up_to is not None and up_to >= until and not any(
+            _waits(file) for file in files if file["start"] < until)
+
     def stretches(self, client: str, since: float) -> list[tuple[int, float]]:
         """The stretches of a client's sound whose words are here: when each file began that was
         heard, and when its sound ended, for those that go on after `since`."""

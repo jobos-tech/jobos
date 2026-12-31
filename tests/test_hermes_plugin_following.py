@@ -900,16 +900,25 @@ class Skill(unittest.TestCase):
                 "one short line each and at most eight in all",
                 "say nothing that the record does not say",
                 'write "so far" behind its times and end with "If much more is said after 10:58, '
-                'the whole meeting follows once it is over.", with its own last time.',
+                'the rest follows once it is over.", with its own last time.',
                 "The transcript can say it of a meeting that is over, so go by the words below "
                 "alone.",
-                'If they say that this is the whole meeting, begin with "The whole meeting," and '
-                "its times.",
-                "If they name an earlier record, say up to when it went and that this one "
-                "replaces it.",
                 "but a video, a broadcast or music, answer `[SILENT]` alone."):
             with self.subTest(words=words):
                 self.assertIn(words, self.steps[3])
+
+    def test_a_second_message_begins_with_what_is_new(self):
+        """Of two calls in one meeting it told the first one whole again, and the second in half a
+        line at its end."""
+        order = [self.steps[3].index(words) for words in (
+            "If they name an earlier record, the person has had its message.",
+            "So give your lines to what was said after the time that it went up to, such as the "
+            "next call, and begin with that and its times.",
+            "One last line says that what was said before stands as it was, or what of it has "
+            "changed.",
+            'If they say that this is the whole meeting, end that line with "The record has the '
+            'whole meeting now, 10:30 to 11:20.", with its own times.')]
+        self.assertEqual(order, sorted(order))
 
     def test_what_the_prompt_tells_is_what_the_skill_asks_about(self):
         self.assertIn("If the words below this skill say that the meeting may still be going on",
