@@ -110,6 +110,9 @@ A task that is done without a reply is closed, and says that your agent did it. 
 stays on your list until you have sent that. `jobos server autopilot acme open 12` opens a closed
 one again.
 
+Read each reply before you send it: what your agent made for one colleague, such as a file in its
+folder, can stand in the reply to another one, and nothing marks it there.
+
 Somebody can ask once more while your agent has the task, or while it waits for your answer. Where a
 look at the new message says that it is the same thing, the message becomes a part of the task. The
 work goes on as it was, a question stays yours to answer, and what comes of it is for both. The task
@@ -459,8 +462,10 @@ turns. With the present words it was none of 39. The large model did it in none 
 else was done for the move. In three of three turns the small model drafted a reply that told him
 what a colleague had written to the person alone. A first rule against that did not hold in two of
 three turns. With plainer words the small model left it out in nine of nine turns and the large one
-in two of two, and they told the person so. The last change of these words was tried in three of the
-nine.
+in two of two, and they told the person so. After the last change of these words the small model
+left it out in three turns more. The words stand in a text only where the chat or the workstream has
+other tasks. In one case each of the two tasks had a chat of its own, and that reply named the file
+which had been made for the other colleague.
 
 **At a later time.** The minute for which a task was handed over passed while the server was off.
 Its turn began about ten seconds after the server was started again. Another task said to look again
