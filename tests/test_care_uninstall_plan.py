@@ -716,7 +716,9 @@ class Look(Plan):
         self.receipt("faster-whisper")
         self.entry("server")
         with mock.patch.dict(os.environ, {"FAKE_LINGER": "yes"}):
-            self.assertEqual(self.look().foreign, ("chrome-use", "the lingering of this account"))
+            self.assertEqual(self.look().foreign, ("chrome-use", (
+                "the setting by which your programs run without a login (Hermes, another program "
+                "or you switched it on, and `loginctl disable-linger` switches it off)")))
         with mock.patch.dict(os.environ, {"FAKE_LINGER": "no"}):
             self.assertEqual(self.look().foreign, ("chrome-use",),
                              "whether the recognizer has fetched a model, nobody has looked")

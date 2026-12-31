@@ -2585,7 +2585,8 @@ def _foreign(dirs: paths.Dirs, settings: dict | None, roles: Iterable[Role],
     if program("chrome-use"):
         said.append("chrome-use")
     if _lingers(roles):
-        said.append("the lingering of this account")
+        said.append("the setting by which your programs run without a login (Hermes, another "
+                    "program or you switched it on, and `loginctl disable-linger` switches it off)")
     said += [f"the application {place}" for place in _other_applications(settings)]
     return tuple(said)
 
@@ -2625,7 +2626,7 @@ def _system_keeps(dirs: paths.Dirs, settings: dict | None,
 
 def _lingers(roles: Iterable[Role]) -> bool:
     """Whether systemd keeps the programs of this account running when the person logs out, which
-    `jobos server autostart on` advises."""
+    `jobos server autostart on` advises and `hermes gateway install` switches on."""
     if (not autostart._system().startswith("linux")
             or not any(role.name == "server" and role.entry for role in roles)):
         return False
