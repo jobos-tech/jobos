@@ -360,11 +360,19 @@ class WithAPicture(Meets):
         self.say((10, "them", "Look at the third row."))
 
     def test_the_agent_sees_the_screen_as_it_is(self):
+        self.now = self.seen.at + 13.25
         self.write(OWNER, "Suggest reply, with my screen")
         [asked] = self.asks.asked
         self.assertEqual(asked.picture, b"\xff\xd8\xffa picture")
-        self.assertIn("The picture is Maria's screen at 14:54:01. Where it is plain gray, "
-                      "something was on the screen that JobOS is not to record.\n", asked.text)
+        self.assertIn("The picture is Maria's screen at 14:54:01, 13 seconds before this question. "
+                      "What changes by itself, such as a count, can be another by now.", asked.text)
+        self.assertIn(" Where it is plain gray, something was on the screen that JobOS is not to "
+                      "record.\n", asked.text)
+
+    def test_one_of_just_now_is_a_second_old(self):
+        self.now = self.seen.at + 0.25
+        self.write(OWNER, "Suggest reply, with my screen")
+        self.assertIn(" at 14:54:01, 1 second before this question. ", self.asks.asked[0].text)
 
     def test_without_a_picture_nothing_is_asked(self):
         self.seen = live.NoLook("There is no picture of the last seconds.")
