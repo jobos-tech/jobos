@@ -95,15 +95,15 @@ Or say this to a coding agent that runs commands on that computer:
 Install JobOS on this computer. Fetch https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md with curl and follow it. Ask me before you install anything.
 ```
 
-[The file](agent-install.md) is short and written for the agent. It has the agent tell you what
-is recorded and where that stays, and wait for your yes before anything records. It leaves passwords
+[The file](agent-install.md) is short and written for the agent. It has the agent tell you what is
+recorded and where that stays, and wait for your yes before anything records. It leaves passwords
 and the system's questions to you, and has the agent open no recording: the first picture of your
-screen is for you to look at. A Hermes agent has followed it in trials on a virtual machine with
-Debian 13, with two models. The smaller one sometimes ran the install line before it had asked,
-which is why the sentence above ends as it does. It names `curl` because an agent's tool for web
-pages can hand it an old copy: one agent was given a file that had been replaced more than a day
-before, and asked for the yes without saying that JobOS notes the window in front. No agent has
-followed the file on a real computer yet.
+screen is for you to look at. A Hermes agent has followed it on virtual machines with Debian 13,
+Ubuntu 26.04 and Windows 11, up to that picture. With a smaller model it sometimes ran the install
+line before it had asked, which is why the sentence above ends as it does. It names `curl` because
+an agent's tool for web pages can hand it an old copy: one agent was given a file that had been
+replaced more than a day before, and asked for the yes without saying that JobOS notes the window in
+front. No agent has followed the file on a real computer yet.
 
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
 If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it

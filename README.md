@@ -36,7 +36,8 @@ Install JobOS on this computer. Fetch https://raw.githubusercontent.com/jobos-te
 
 A script installs JobOS for your account with [uv](https://docs.astral.sh/uv/), and uv first where
 it is missing. It starts nothing, so nothing is recorded yet. The agent's file has it ask you before
-anything is recorded. So far a Hermes agent has followed it, on virtual machines with Debian alone.
+anything is recorded. A Hermes agent has followed it on virtual machines with Debian, Ubuntu and
+Windows 11.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what your
 computer lacks, and [Installing JobOS](docs/install.md) has the lines for it. Without Homebrew or

@@ -208,6 +208,16 @@ class InTheGuide(unittest.TestCase):
                                        r"Fetch https://\S+/docs/agent-install\.md with curl "
                                        r"and follow it\. Ask me before you install anything\.$")
 
+    def test_the_systems_on_which_an_agent_followed_the_file_are_the_same_wherever_they_stand(self):
+        """The README, the guide and the table of what was tried each name them in one sentence."""
+        named = {}
+        for name in ("README.md", "docs/install.md", "ARCHITECTURE.md"):
+            said = re.findall(r"a Hermes agent (?:has )?followed it .*?(?=[.;] )",
+                              " ".join(read(name).split()), re.IGNORECASE)
+            self.assertEqual(len(said), 1, name)
+            named[name] = sorted(set(re.findall(r"Debian|Ubuntu|Windows 11|macOS", said[0])))
+        self.assertEqual(named, dict.fromkeys(named, ["Debian", "Ubuntu", "Windows 11"]))
+
     def test_one_command_removes_jobos_and_jobos_takes_it(self):
         self.assertEqual(fenced(section(INSTALL, "## Removing JobOS"))[0], ["jobos uninstall"])
         self.assertEqual(refused("jobos uninstall"), "")
