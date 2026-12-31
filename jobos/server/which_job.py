@@ -57,6 +57,15 @@ def known(typed: str) -> str:
     return meant(typed, _jobs())
 
 
+def found(typed: str) -> str | None:
+    """As `known`, for whoever goes on without it: None where there is no such job, and where the
+    records cannot say."""
+    try:
+        return known(typed)
+    except (StoreError, OSError, sqlite3.Error):
+        return None
+
+
 def _jobs() -> list[dict]:
     records = run.store_path(paths.dirs())
     try:
@@ -78,13 +87,13 @@ def _jobs() -> list[dict]:
 def meant(typed: str, jobs: list[dict]) -> str:
     """The short name of the one of `jobs` that `typed` means. Raises `StoreError` where that is
     none of them, or more than one."""
-    found = _called_so(typed, jobs)
-    if len(found) > 1:
-        raise StoreError("no_job", f"more than one job is called {typed}: {_row(found)}. Type the "
+    those = _called_so(typed, jobs)
+    if len(those) > 1:
+        raise StoreError("no_job", f"more than one job is called {typed}: {_row(those)}. Type the "
                                    "short name of the one that you mean.")
-    if not found:
+    if not those:
         raise StoreError("no_job", f"there is no job called {typed}. {_there_are(jobs)}")
-    return found[0]["slug"]
+    return those[0]["slug"]
 
 
 def missing(command: argparse.ArgumentParser, typed: list[str],

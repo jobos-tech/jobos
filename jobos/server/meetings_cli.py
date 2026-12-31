@@ -20,12 +20,13 @@ import argparse
 import json
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from jobos import autostart, paths
 from jobos.server import (clock, engines, hearing, meetings, passes, run, transcribe,
                           which_job)
-from jobos.server.store import Store
+from jobos.server.store import Store, StoreError
 
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
@@ -42,16 +43,19 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
     said = actions.add_parser("transcript", help="print what was said in a meeting")
     said.add_argument("job")
-    said.add_argument("meeting", help="its identifier, as `jobos server meetings` shows it")
+    said.add_argument("meeting", help="its identifier, as `jobos server meetings` shows it, or "
+                                      "`last` for the newest")
     said.add_argument("--json", action="store_true")
     said.add_argument("--open", action="store_true",
                       help="with --json: the words that are there, also while more are to come")
     said.set_defaults(run=guarded(_transcript))
+    said.mistaken = _without_a_meeting(", and `last` in its place is the newest")
 
     again = actions.add_parser("transcribe", help="have the transcript of a meeting made again")
     again.add_argument("job")
     again.add_argument("meeting", help="its identifier, as `jobos server meetings` shows it")
     again.set_defaults(run=guarded(_transcribe))
+    again.mistaken = _without_a_meeting("")
 
     listing = actions.add_parser("engines", help="list the engines of speech recognition, "
                                                  "built in and from installed packages")
@@ -62,6 +66,34 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                                               "the server")
     added.add_argument("--json", action="store_true")
     added.set_defaults(run=guarded(_passes))
+
+
+def _without_a_meeting(more: str) -> Callable[[list[str]], str | None]:
+    """What a command for one meeting says to somebody who typed the job alone."""
+    def says(typed: list[str]) -> str | None:
+        words = [word for word in typed if not word.startswith("-")]
+        job = which_job.found(words[0]) if len(words) == 1 else None
+        return job and f"the meeting is missing: {_listed(job)}{more}"
+    return says
+
+
+def _listed(job: str) -> str:
+    return f"`jobos server meetings {job}` lists its meetings"
+
+
+def _one(store: Store, job: str, identifier: str) -> dict:
+    try:
+        return store.meeting(job, identifier)
+    except StoreError as error:
+        raise ValueError(f"{error}: {_listed(job)}") from None
+
+
+def _newest(store: Store, job: str, open: bool) -> dict:
+    """The meeting that stands last in the list. One that may still be going on counts with `open`
+    alone, as it is listed."""
+    if those := store.meetings(job, open=open):
+        return those[-1]
+    raise ValueError(f"no meetings are found for {job} yet")
 
 
 def _meetings(args: argparse.Namespace) -> int:
@@ -153,7 +185,8 @@ def _transcript(args: argparse.Namespace) -> int:
     try:
         store.job(args.job)
         by = clock.of(store, args.job)
-        recorded = store.meeting(args.job, args.meeting)
+        recorded = (_newest(store, args.job, open) if args.meeting == "last" else
+                    _one(store, args.job, args.meeting))
         meeting, document, lacks = _said_in(store, dirs.data, recorded, missing, open)
         if document is None and not open and _said_in(store, dirs.data, recorded, missing, True)[1]:
             lacks = ("has no whole transcript yet. The words that are there so far: jobos server "
@@ -231,7 +264,7 @@ def _transcribe(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
-        store.meeting(args.job, args.meeting)
+        _one(store, args.job, args.meeting)
         missing = engines.choose(run.command_settings(dirs))[1]
         if missing:
             raise ValueError(missing)
