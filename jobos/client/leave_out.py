@@ -276,8 +276,8 @@ SHORTEST = 3
 PAGE = "JobOS: a day of recording"
 """The title of JobOS's own page before it knows the job."""
 
-VIEWS = ("Timeline", "Work", "Search", "Ask", "Tasks", "Memory", "Environment variables",
-         "AI usage", "Read by agents", "Computers", "Telegram", "Settings")
+VIEWS = ("Timeline", "Work", "Search", "Ask", "Tasks", "Autopilot", "Memory",
+         "Environment variables", "AI usage", "Read by agents", "Computers", "Telegram", "Settings")
 """What the views of that page are called. Its title has this behind the name of the job."""
 
 NAMES_IN_TITLES = (("Firefox", "Mozilla Firefox"), ("Chrome", "Google Chrome"),
