@@ -95,7 +95,8 @@ class TheCommand(Pauses):
                 self.assertEqual((status, err, self.whose()), (0, "", ""))
                 self.assertIn(MEANWHILE, out)
                 self.server.sees = lambda path: None
-                self.assertEqual(self.command("resume")[0], 0)
+                self.command("resume")
+                self.assertFalse(self.flag.exists())
 
     def test_a_pause_that_takes_the_place_of_another_deletions_is_the_persons(self):
         self.flag.write_text(ANOTHER, encoding="utf-8")

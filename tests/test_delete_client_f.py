@@ -341,8 +341,8 @@ class ADeletionWithoutTheRing(Settings):
                           ("reader", "status"), ("leave",), ("leave", "--delete-recordings")):
                 with self.subTest(words):
                     status, _out, err = self.command(*words)
-                    # What was to be deleted can still be there.
-                    fails = words[0] == "delete" or "--delete-recordings" in words
+                    # What was to be deleted can still be there, and no recorder runs.
+                    fails = words[0] in ("delete", "resume") or "--delete-recordings" in words
                     self.assertEqual(status, 1 if fails else 0, err)
 
 

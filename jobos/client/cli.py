@@ -1021,10 +1021,28 @@ def _pause(args: argparse.Namespace) -> int:
 
 
 def _resume(args: argparse.Namespace) -> int:
-    # Nothing else of the home is asked for: no other fault in it keeps a pause from ending.
-    pairing.resume(pairing.paused_flag(paths.dirs()))
-    print("Recording is allowed again.")
-    return 0
+    """End the pause. Somebody can have typed `stop` and not `pause` before, so where no recorder
+    runs this says so as the status does, and what starts one.
+
+    The pause ends before anything else of the home is asked for: no other fault in it keeps a
+    person from that. Where such a fault hides whether a recorder runs, the status names it."""
+    dirs = paths.dirs()
+    pairing.resume(pairing.paused_flag(dirs))
+    try:
+        recorder, now = files.read_json(pairing.recorder_dir(dirs) / "status.json"), time.time()
+        held = _held(dirs)
+    except (OSError, ValueError):
+        print("Recording is allowed again.")
+        return 0
+    if describe.runs(recorder, now, held):
+        print("Recording is allowed again.")
+        return 0
+    entry = _starts_at_login()
+    unheard = autostart.unheard("client") if entry and not recorder else ""
+    print("jobos: recording is allowed again, but nothing is recorded.",
+          *describe.lines(recorder, now, entry=entry, held=held, unheard=unheard),
+          file=sys.stderr)
+    return 1
 
 
 def _upload(args: argparse.Namespace) -> int:

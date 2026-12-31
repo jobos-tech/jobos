@@ -207,11 +207,17 @@ class Computer(support.Computer):
         super().setUp()
         self.enterContext(mock.patch.object(pairing, "time", self.clock))
         self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
+        # The programs of the computer on which the tests run are not asked for.
+        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
 
     def status(self):
         code, out, err = self.command("status")
         self.assertEqual((code, err), (0, ""))
         return out.splitlines()
+
+    def recorder(self, gate, **more):
+        files.write_json(self.root / "status.json", dict(
+            described.status(gate, written=self.clock.now, **more), jobos=about.version()))
 
     def sentence(self, seconds, how=""):
         """What is said of a pause that ends that many seconds after `NOW`."""
@@ -263,15 +269,18 @@ class TheCommand(Computer):
         self.assertIn(f"Recording is paused. {ALLOWS}.", self.status())
 
     def test_resume_ends_it_before_its_time(self):
+        self.recorder("paused")
         self.command("pause", "--for", "30m")
-        self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
-        self.assertFalse(self.flag.exists())
+        for _ in range(2):      # where nothing is paused it is no error
+            self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+            self.assertFalse(self.flag.exists())
 
     def test_resume_notes_its_moment_also_where_nothing_is_paused(self):
         """For a stop at the desktop's sign that is no pause yet (`ResumedBehindAStop`)."""
         note = pairing.resumed_note(self.flag)
         for seconds in (0, 60):
             self.clock.now = NOW + seconds
+            self.recorder("recording")
             self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
             self.assertEqual(float(note.read_text("utf-8")), NOW + seconds)
 
@@ -286,26 +295,57 @@ class TheCommand(Computer):
 
     def test_where_no_recorder_has_run_a_resume_leaves_nothing_behind(self):
         shutil.rmtree(self.dirs.state)
-        self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
+        self.assertEqual(self.command("resume")[:2], (1, ""))
         self.assertFalse(self.dirs.state.exists())
 
     def test_a_disk_that_takes_no_note_keeps_nobody_from_resuming(self):
+        self.recorder("paused")
         self.command("pause")
         with mock.patch.object(files, "write_atomic", side_effect=OSError(28, "No space left")):
             self.assertEqual(self.command("resume"), (0, "Recording is allowed again.\n", ""))
         self.assertFalse(self.flag.exists())
 
 
+class ResumeWithoutARecorder(Computer):
+    """Somebody who mixes up `stop` and `pause` goes back to work in the belief that everything is
+    recorded. The pause ends all the same."""
+
+    def resumes(self):
+        self.command("pause")
+        code, out, err = self.command("resume")
+        self.assertEqual((code, out, self.flag.exists()), (1, "", False))
+        return err
+
+    def test_it_says_so_in_the_words_of_the_status(self):
+        at = time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW))
+        silent = (f"The recorder is not running: its last report is from {at}, and it did not say "
+                  "that it stopped. ")
+        for writers, since, held, words in (
+                (None, 0, None, "The recorder has not run yet. "),
+                ("stopped", 1, True, f"The recorder is stopped since {at}. "),
+                ("running", 1, False, silent), ("running", 600, None, silent)):
+            for entry, line in ((True, "jobos client autostart on"), (False, "jobos client run")):
+                with self.subTest(writers=writers, held=held, entry=entry), \
+                        mock.patch.object(client_cli, "_starts_at_login", lambda: entry), \
+                        mock.patch.object(client_cli, "_held", return_value=held), \
+                        mock.patch.object(client_cli.autostart, "unheard", return_value=""):
+                    self.clock.now = NOW
+                    if writers:
+                        self.recorder("recording", video=writers, audio=writers)
+                    self.clock.now += since
+                    self.assertEqual(self.resumes(), (
+                        "jobos: recording is allowed again, but nothing is recorded. "
+                        f"{words}Start it with: {line}\n"))
+                    self.assertIn(f"{words}Start it with: {line}", self.status())
+
+    def test_one_that_its_entry_has_started_and_that_is_not_heard_of(self):
+        with mock.patch.object(client_cli, "_starts_at_login", lambda: True), \
+                mock.patch.object(client_cli.autostart, "unheard", return_value="It broke."):
+            self.assertEqual(self.resumes(), "jobos: recording is allowed again, but nothing is "
+                                             "recorded. It broke.\n")
+
+
 class TheStatus(Computer):
-    def setUp(self):
-        super().setUp()
-        # The programs of the computer on which the tests run are not asked for.
-        self.enterContext(mock.patch.object(needs, "programs_gone", lambda *_: []))
-
-    def recorder(self, gate):
-        files.write_json(self.root / "status.json", dict(
-            described.status(gate, written=self.clock.now), jobos=about.version()))
-
     def test_it_says_until_when(self):
         self.command("pause", "--for", "30m")
         self.recorder("paused")

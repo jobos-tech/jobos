@@ -559,9 +559,8 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(self.client("pause")[0], 0)
         self.assertTrue(flag.exists())
         self.assertIn("paused", self.client("status")[1])
-        self.assertEqual(self.client("resume")[0], 0)
+        self.client("resume")
         self.assertFalse(flag.exists())
-        self.assertEqual(self.client("resume")[0], 0, "resuming twice is not an error")
 
     def test_upload_once_needs_a_pairing_and_a_reachable_server(self):
         code, _, err = self.client("upload", "--once")
