@@ -106,6 +106,10 @@ whole picture is gray for that, the log says so whichever window is in front."""
 _BESIDE = re.compile(r"\s+[-\u2013\u2014|]\s+")
 """What stands between a title and the name of the application."""
 
+_WORD = re.compile(r"[^\W\d_]{3}|[\u2e80-\u9fff\uac00-\ud7af]{2}")
+"""What a line needs to stand for a time: three letters in a row, or two signs of a script that
+writes a word with so many. The sign of a button is read as a line of its own and has neither."""
+
 _DIGITS = re.compile(r"\d+")
 _NO_LETTER = re.compile(r"[\W\d_]+")
 _TIME_OF_DAY = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3])[:.][0-5]\d(?!\d)")
@@ -205,7 +209,7 @@ class _View:
                                        key=lambda picture: picture["from"]), self._windows))
         self._desktop = _desktop(scenes)
         self.titled = [(picture, title) for scene in scenes
-                       for title in [_title(self.rows(scene[0]))] for picture in scene]
+                       for title in [_worded_title(self.rows(scene[0]))] for picture in scene]
 
     def rows(self, picture: dict) -> list[_Row]:
         """The rows of a picture without the desktop's own lines. On a computer that shows one
@@ -451,7 +455,8 @@ def _news(rows: list[_Row], titles: Iterable[tuple[str, str | None]],
     again. That of a window stands in its bar, with the name of the application behind it."""
     said = {text for text, _ in titles}
     said.update(_known(notes.compared(window["title"] or "")) for window, _ in windows)
-    return [row for row in rows if _known(notes.compared(row.text)) not in said]
+    return [row for row in rows if said.isdisjoint(
+        _known(notes.compared(text)) for text in (row.text, _worded(row.text) or row.text))]
 
 
 def bare_title(window: dict) -> str:
@@ -581,6 +586,18 @@ def _rows(lines: list[dict], desktop: dict[str, list[tuple[int, int, int, int]]]
 def _title(rows: list[_Row]) -> str:
     """The title of a picture with these rows, and of a scene that begins with it."""
     return rows[0].text if rows else NO_WORDS
+
+
+def _worded(row: str) -> str:
+    """A row without those of its parts in which no word stands."""
+    return " | ".join(part for part in row.split(" | ") if _WORD.search(part))
+
+
+def _worded_title(rows: list[_Row]) -> str:
+    """The title of a scene for whoever is to know a time again by it: the topmost row in which a
+    word stands. The log of the windows has better titles, and a computer can be without one, as a
+    GNOME is until the login after JobOS was set up."""
+    return next(filter(None, (_worded(row.text) for row in rows)), NO_WORDS)
 
 
 def _window(windows: list[dict], parts: list[_Part]) -> dict | None:

@@ -78,6 +78,32 @@ class Heads(Stretches):
     def test_a_title_goes_before_a_longer_time_without_words(self):
         self.assertEqual(self.told(shows((20, []), (3, window("Mail", "one"))))[0]["head"], "Mail")
 
+    def test_a_line_without_a_word_is_no_title(self):
+        """The sign of a button is read as a line too, and can stand above the bar of the window."""
+        for sign in ("(", "\u00d7", "12:41 9", "PR 7", "\u53e3", "99+"):
+            with self.subTest(sign):
+                screen = [line(sign, top=-30), *window("Mail", "a first row")]
+                self.assertEqual(self.told(shows((9, screen)))[0], {
+                    "head": "Mail", "rows": ["  9 min  Mail", f"  = {sign}", "  = a first row"]})
+        alone = shows((9, [line("(")]), (2, window("Mail", "a first row")))
+        self.assertEqual(self.told(alone)[0], {
+            "head": "Mail", "rows": ["  9 min  (no words)", "  2 min  Mail", "  = (",
+                                     "  + a first row"]}, "however long it stood there alone")
+
+    def test_a_word_has_three_letters_or_two_signs_of_a_script_that_needs_no_more(self):
+        for word in ("\u00e9t\u00e9", "\u0447\u0430\u0442", "\u4f1a\u8bae",
+                     "\ud68c\uc758", "a.txt"):
+            with self.subTest(word):
+                self.assertEqual(self.told(shows((9, window(word, "Mail"))))[0]["head"], word)
+
+    def test_a_row_of_tabs_is_told_without_its_buttons(self):
+        """Nor does it come once more below the title for what was left out of it."""
+        bar = [line("JobOS: Acme Ltd, Last 12 hours\u00d7"), line("Notes\u00d7", left=400),
+               line("+", left=600), line("\u25a1", left=900)]
+        tabs = "JobOS: Acme Ltd, Last 12 hours\u00d7 | Notes\u00d7"
+        self.assertEqual(self.told(shows((9, [*bar, line("a first row", top=200)]))), [
+            {"head": tabs, "rows": [f"  9 min  {tabs}", "  = a first row"]}])
+
     def test_the_lines_of_the_desktop_are_no_title(self):
         panel = line("Activities", top=-20)
         one = shows(*((10, [panel, *window(f"Window {name}", f"{name} has a row of its own")])
@@ -103,7 +129,7 @@ class Heads(Stretches):
         self.assertEqual(self.told(one), console, "the row with the clock is the panel")
         for number, picture in enumerate(one["pictures"]):
             picture["lines"] = [line(f"15:{number}5")]
-        self.assertEqual(self.told(one)[0]["head"], "15:05", "nothing else stands there")
+        self.assertIsNone(self.told(one)[0]["head"], "nothing else stands there")
 
     def test_a_title_with_a_clock_is_one_title(self):
         others = [(10, window(name, f"{name} has a row of its own")) for name in ("Mail", "Notes")]

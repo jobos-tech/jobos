@@ -153,8 +153,9 @@ class HeadsByTheLog(screens.Stretches):
         """The topmost row of a browser is the bar with its tabs, which stays the same while the log
         has another title for each page. So it would stand there longer than any of them."""
         tabs = "Timetable \u00d7 | Which gate \u00d7 + | V"
+        told = tabs.removesuffix(" | V")        # which is a button of the window
         for name, last, head in (("Firefox", 4, "Sextant, Firefox, 6 min"),
-                                 ("", 4, "Sextant, 6 min"), ("Firefox", 3.9, tabs)):
+                                 ("", 4, "Sextant, 6 min"), ("Firefox", 3.9, told)):
             with self.subTest(name=name, last=last):
                 read = shows((10, screens.window(tabs, "one")),
                              (6 + last, screens.window(tabs, "two")), windows=fronts(
@@ -162,7 +163,14 @@ class HeadsByTheLog(screens.Stretches):
                 self.assertEqual(self.heads(read), [head])
         read = shows((3, screens.window(tabs, "one")), (12, screens.window(tabs, "two")),
                      windows=fronts(("", "", 12), begins=3))
-        self.assertEqual(self.heads(read), [tabs], "the log has no name for its part")
+        self.assertEqual(self.heads(read), [told], "the log has no name for its part")
+
+    def test_the_bar_of_a_window_is_no_row_also_where_a_part_of_it_has_no_word(self):
+        """A title from the screen goes without such parts, and one by the log keeps them."""
+        found = self.told(seen(("Q3 | Orders of the year", "Table", 9, "a first row")))[0]
+        self.assertEqual((found["head"], found["rows"]), (
+            "Q3 | Orders of the year, Table, 9 min",
+            ["  9 min  Q3 | Orders of the year, Table", "  = a first row"]))
 
     def test_the_moments_between_two_files_of_the_log_have_no_title_of_their_own(self):
         files = [window(5 * number + 0.15, 5 * number + 5, "offer.docx", "Word")

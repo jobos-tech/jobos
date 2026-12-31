@@ -909,7 +909,7 @@ function stood(one) {
     return quoted("", one.head);
   }
   return make("span", "", one.meeting ? "a meeting" : one.left_out ? LEFT_OUT
-    : one.words === "unread" && unread() ? "" : WORDLESS[one.words] || "");
+    : one.words === "unread" && unread() ? "" : WORDLESS[one.words] || WORDLESS.none);
 }
 
 /* A stretch that is in no piece, on a line of its own. */

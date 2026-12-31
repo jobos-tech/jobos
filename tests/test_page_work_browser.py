@@ -579,8 +579,8 @@ class States(Answered):
         "2026-03-01": answer(unnamed=[
             loose("08:00-09:00", "booking-rules.md - Editor", words="in_part"),
             loose("09:00-11:00", words="failed"), loose("11:00-12:00", words="failed"),
-            loose("12:00-13:00", words="none"),
-            loose("13:00-13:30", meeting="m_1", words="unread", about=True),
+             loose("12:00-13:00"),       # what was read there has no word that names it
+             loose("13:00-13:30", meeting="m_1", words="unread", about=True),
             loose("13:30-14:00", "Weekly planning", meeting="m_2"),
             loose("14:00-14:20", "Mail - user@example.com", left=True),
             loose("17:40-18:25", words="unread")]),
