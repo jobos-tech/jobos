@@ -795,7 +795,7 @@ class Marking(NotesCase):
             {"id": MEETING, "input": INPUT, "transcript": "ready", "record": "none",
              "note": None},
             {"id": NEXT_MEETING, "input": INPUT, "transcript": "ready", "long": True,
-             "record": "current", "note": note["id"]},
+             "record": "current", "note": note["id"], "title": "Weekly planning"},
             {"id": "20260316T0900-ab12", "input": INPUT, "transcript": "ready",
              "record": "none", "note": None}])
 

@@ -316,6 +316,7 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
+            "/v1/owner/jobs/acme/record",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (

@@ -124,6 +124,7 @@ class Tickets(unittest.TestCase):
                    "/v1/owner/jobs/acme/frame", "/v1/owner/jobs/acme/play",
                    "/v1/owner/jobs/acme/meetings",
                    "/v1/owner/jobs/acme/meetings/20260314T1015-ab12",
+                   "/v1/owner/jobs/acme/record",
                    "/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12",
                    "/v1/owner/jobs/acme/reader", "/v1/owner/jobs/acme/search",
                    "/v1/owner/jobs/acme/text", "/v1/owner/jobs/acme/changes",

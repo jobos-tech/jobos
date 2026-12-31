@@ -112,6 +112,7 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/play",
     r"/v1/owner/jobs/[^/]+/meetings",
     r"/v1/owner/jobs/[^/]+/meetings/[^/]+",
+    r"/v1/owner/jobs/[^/]+/record",
     r"/v1/owner/jobs/[^/]+/tasks",
     r"/v1/owner/jobs/[^/]+/tasks/[^/]+",
     r"/v1/owner/jobs/[^/]+/reader",
@@ -140,7 +141,8 @@ READS = tuple(re.compile(pattern) for pattern in (
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
-transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
+transcript, the record that an agent wrote of a meeting or of a day, and no other note of the job, a
+job's tasks and one task, the state of a job's readers, when words stood on a
 job's screens, how far these are read, what was changed of a job, its settings, the variables
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
 when words were said in its meetings, what stood on its screens in a stretch of time, the

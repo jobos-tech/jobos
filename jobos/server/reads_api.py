@@ -177,6 +177,8 @@ GIVES = {
     "looks": _tasks,
     "meetings": _meetings,
     "notes": _notes,
+    "record": lambda store, job, query, body: (
+        _notes(store, job, query, {"note": body["record"]}) if body["record"] else None),
     # A search is told also where it found nothing.
     "said": lambda store, job, query, body: ("search_said", *_asked(query), None),
     "search": lambda store, job, query, body: ("search", *_asked(query), None),

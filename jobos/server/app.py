@@ -34,11 +34,11 @@ For the owner, with the owner token and from this computer only:
                                               that something was left out then
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each
                                               with whether the job's notes hold a record
-                                              of it; with `open=1`, also those that may
-                                              still be going on, and `so_far` says of
-                                              each whether it may, and `said_until` up to
-                                              when its words are there: its `end` is then
-                                              where the sound that is there ends
+                                              of it, and the title of that; with `open=1`,
+                                              also those that may still be going on, and
+                                              `so_far` says of each whether it may, and
+                                              `said_until` up to when its words are there: its
+                                              `end` is then where the sound that is there ends
     GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript, and
                                               in `missing` the stretches between them that
                                               have no words; with `open=1` as in the list
@@ -52,6 +52,9 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/notes           write a note, or replace the one it stands for
     GET  /v1/owner/jobs/<job>/notes/<id>      one note, whole
     POST /v1/owner/jobs/<job>/notes/<id>/remove
+    GET  /v1/owner/jobs/<job>/record?...      the record that an agent wrote of one `meeting` or
+                                              of one `day`, null where there is none: the page's
+                                              key opens this and no other note
     GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
                                               description and what the person is called there
     GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages that a reader
@@ -805,6 +808,13 @@ class Service:
             note["wording"] = statements.wording_of(note["text"])
         return {"note": note}
 
+    def record(self, job: str, query: dict[str, list[str]]) -> dict:
+        """The record of a meeting or of a day (`Notes.record`), for the page. Its key opens no
+        address of the notes, because the brief, the facts and the documents are there too."""
+        self.store.job(job)
+        meeting, day = (query.get(key, [None])[0] for key in ("meeting", "day"))
+        return {"record": self.store.notes.record(job, meeting, day)}
+
     def write_note(self, job: str, body: dict) -> tuple[int, dict]:
         self.store.job(job)
         try:
@@ -1041,6 +1051,10 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and match:
                 self._json()
                 return 200, service.remove_note(match.group(1), match.group(2))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/record", path)
+            if method == "GET" and match:
+                return 200, service.record(match.group(1),
+                                           parse_qs(url.query, keep_blank_values=True))
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/brief", path)
             if method == "GET" and match:
                 return 200, service.brief(match.group(1))

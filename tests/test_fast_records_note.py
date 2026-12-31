@@ -323,7 +323,8 @@ class TheRecordsForm(unittest.TestCase):
         self.addCleanup(store.close)
         for input, record in (("3f" * 32, "current"), ("9a" * 32, "older")):
             self.assertEqual(store.notes.marked("acme", [{"id": "m", "input": input}]),
-                             [{"id": "m", "input": input, "record": record, "note": "n_1"}])
+                             [{"id": "m", "input": input, "record": record, "note": "n_1",
+                               "title": "The plan"}])
 
 
 if __name__ == "__main__":

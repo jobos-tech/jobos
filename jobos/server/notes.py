@@ -429,6 +429,28 @@ class Notes:
         row = self._one("SELECT * FROM notes WHERE job = ? AND kind = 'brief'", (job,))
         return _given(row) if row is not None else None
 
+    def record(self, job: str, meeting: str | None = None, day: str | None = None) -> dict | None:
+        """The record of one `meeting` or of one `day`, whole, None where there is none. It is asked
+        for by one of the two, so no note of another kind is ever given.
+
+        `by` says who wrote it: an `agent`, because no command and no view of the page writes one of
+        these. `older` says whether the meeting has other words now than the record was written from
+        (`marked`). A day has none, and neither has a meeting that is gone.
+        """
+        if (meeting is None) == (day is None):
+            raise NotesError("bad_query", "a record is asked for by one `meeting` or by one `day`")
+        if day is not None and not is_day(day):
+            raise NotesError("bad_query", "day is a date that exists, written YYYY-MM-DD")
+        which, value = ("day", day) if meeting is None else ("meeting", meeting)
+        with self._lock:
+            row = self._one(f"SELECT * FROM notes WHERE job = ? AND {which} = ?", (job, value))
+            if row is None:
+                return None
+            met = self._one("SELECT id, sound AS input FROM meetings WHERE job = ? AND id = ?",
+                            (job, row["meeting"]))
+            older = met is not None and self.marked(job, [dict(met)])[0]["record"] == "older"
+        return {**_given(row), "by": "agent", "older": older}
+
     def last_day(self, job: str) -> dict | None:
         """The record of the last day that has one, whole. None for a job without any."""
         row = self._one("SELECT * FROM notes WHERE job = ? AND day IS NOT NULL "
@@ -513,18 +535,19 @@ class Notes:
 
     def marked(self, job: str, meetings: list[dict]) -> list[dict]:
         """The job's `meetings`, as `jobos.server.meetings.shown` gives them, each with what
-        the notes say of it in two more keys.
+        the notes say of it in two more keys, and in a third where the job has a note of it.
 
         `record` is `none` where the job has no note of the meeting, `current` where its
         note names the `wording` of the words that the meeting has now, and `older` where
         it names another: more was said since, or a stretch without words has some by now.
         A note without a wording is held against the `input` of the meeting in the same
         way: it is older once the meeting is made of other sound. `note` is the identifier
-        of that note, or None. The notes are asked once, however many meetings there are.
+        of that note, or None. `title` is the title of the note, unless the meeting comes with
+        one already. The notes are asked once, however many meetings there are.
         """
         with self._lock:
             rows = self._connection.execute(
-                "SELECT meeting, id, input, wording FROM notes "
+                "SELECT meeting, id, title, input, wording FROM notes "
                 "WHERE job = ? AND meeting IS NOT NULL", (job,)).fetchall()
         held = {row["meeting"]: row for row in rows}
         marked = []
@@ -536,6 +559,7 @@ class Notes:
                 same = (row["input"] == meeting["input"] if row["wording"] is None
                         else row["wording"] == self._words_of(job, meeting))
                 record, note = "current" if same else "older", row["id"]
+                meeting = {**meeting, "title": meeting.get("title") or row["title"]}
             marked.append({**meeting, "record": record, "note": note})
         return marked
 

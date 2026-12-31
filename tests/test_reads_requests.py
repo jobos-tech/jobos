@@ -194,6 +194,12 @@ class Given(Case):
                            (fact, (None, None, None))):
             with self.subTest(note=note):
                 self.assertEqual(self.left(f"notes/{note}"), ("notes", *time))
+                if time[0] is not None:
+                    of = "day=2026-03-13" if note == day else \
+                        f"meeting={met if note == meeting else early}"
+                    self.assertEqual(self.left(f"record?{of}"), ("notes", *time))
+        self.agent("record?day=2026-03-12")
+        self.assertEqual(self.rows(), [], "there is none")
         # A record can be there before the server knows that its meeting is over.
         self.goes_on()
         self.assertEqual(self.left(f"notes/{meeting}"), ("notes", T0, T0 + P, self.studio.id))

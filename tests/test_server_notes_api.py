@@ -553,9 +553,10 @@ class Marks(AddressCase):
         self.assertEqual(self.ask("POST", f"{NOTES}/{ours['id']}/remove")[0], 200)
         self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
 
-    def test_a_page_key_reads_the_marks_with_the_meetings_and_nothing_of_the_note(self):
+    def test_a_page_key_reads_the_marks_with_the_meetings_and_not_the_text_of_the_note(self):
         """The page shows a job's meetings, so its key reads them as before. What it gets
-        of a record is the mark and the note's identifier, which opens nothing to it."""
+        of a record there is the mark, the title and the note's identifier, which opens nothing
+        to it. The record has an address of its own (`tests/test_page_records.py`)."""
         identifier = self.meeting()
         note = self.written(self.of_meeting(identifier))
         key = self.page_key()
