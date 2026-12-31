@@ -319,8 +319,6 @@ def on(role: str, asks: bool = False) -> str:
     said = [f"{_capital(way.how)} is installed" + (
         f", but the {noun} does not start when you log in: {off}" if off else
         f": the {noun} starts when you log in.") + (f" {changed}" if changed else "")]
-    if role == "server" and isinstance(way, _Launchd) and not off:
-        said.append(way.notice())
     if refused:
         # What is wrong is not always the file: it can be the package of a capture module.
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once that is corrected, at the "
@@ -340,6 +338,8 @@ def on(role: str, asks: bool = False) -> str:
     else:
         said.append(f"The {noun} was started and had not come up within {STARTED_SECONDS} "
                     f"seconds. `{_switch(role)} status` says later whether it runs.")
+    if role == "server" and isinstance(way, _Launchd) and not off:
+        said.append(way.notice())
     # A way's notes are about a role that its entry started. The way is told when the role
     # that runs now is one that a person started, of which a note may not be true. The notes
     # of launchd's way are all about macOS's questions.

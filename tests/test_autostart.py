@@ -891,8 +891,9 @@ class Launchd(Fixture):
         self.assertEqual(self.manager()["loaded"], [f"{AGENT}.server"])
         self.assertEqual(said.splitlines(), [
             f"The launchd agent {AGENT}.server is installed: the server starts when you log in.",
+            "The server was started now.",
             "macOS can show a notice now that \"python3\" can run in the background: that is "
-            "JobOS's server.", "The server was started now."],
+            "JobOS's server."],
             "the server records nothing, so macOS asks nothing")
 
     def test_only_the_notice_of_macos_that_does_not_name_jobos_is_explained(self):
