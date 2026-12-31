@@ -87,6 +87,10 @@ LEFT_OUT = "something that is not recorded could be seen"
 """What stands for time in which the recorder left something out at the person's word, as the server
 says it (`jobos.server.digest`)."""
 
+COMING = "What is recorded now shows here within about ten minutes."
+"""What is said of days of which nothing has arrived yet while a computer records, as the server
+says it (`jobos.server.digest`)."""
+
 NOT_SAID = "(the daily pass did not say what this was)"
 
 HOW = (
@@ -246,10 +250,17 @@ def _to_name(found: dict, writer: str) -> list[dict]:
 
 def _nothing(found: dict) -> str:
     """What is said of a day that has no time."""
-    if any(computer["deleted"] for computer in found["reading"]["computers"]):
-        return f"Nothing is left of {found['day']}: what was recorded was deleted."
-    so_far = " so far" if found["until"] < found["to"] else ""
-    return f"Nothing was recorded on {found['day']}{so_far}."
+    computers = found["reading"]["computers"]
+    # An older server does not say what is recorded now.
+    coming = any(computer.get("coming") for computer in computers)
+    if any(computer["deleted"] for computer in computers):
+        said = f"Nothing is left of {found['day']}: what was recorded was deleted."
+    elif coming:
+        said = f"Nothing of {found['day']} is here yet."
+    else:
+        so_far = " so far" if found["until"] < found["to"] else ""
+        said = f"Nothing was recorded on {found['day']}{so_far}."
+    return f"{said} {COMING}" if coming else said
 
 
 @dataclass(frozen=True)
@@ -541,7 +552,8 @@ def _of_days(server: Server, first: date, last: date) -> dict:
                                                          "to": last.isoformat()}))
     told = {"from_day": first.isoformat(), "to_day": last.isoformat()}
     if not any(sum(found[name]) for name in SUMS):
-        return told | {"note": f"Nothing was recorded from {first} to {last}."}
+        return told | {"note": f"Nothing from {first} to {last} is here yet. {COMING}"
+                       if found.get("coming") else f"Nothing was recorded from {first} to {last}."}
     days = [f"\n{said}" for number in range(len(found["days"])) if (said := _one_of(found, number))]
     return told | {"list": _fitting([_table(found), *days], LIST,
                                     "\n(no room here for {} more of these days: ask for fewer)"),

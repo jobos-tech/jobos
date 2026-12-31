@@ -205,11 +205,16 @@ def _say_day(job: str, answer: dict, by: clock.Clock, names: dict[str, str], wai
     are not read whether they still will be."""
     day, sums = _named(answer["day"]), answer["sums"]
     if not any(sums.values()):
-        if any(computer["deleted"] for computer in answer["reading"]["computers"]):
-            tasks_cli._say(f"Nothing is left of {day}: what was recorded was deleted.")
+        computers = answer["reading"]["computers"]
+        coming = any(computer.get("coming") for computer in computers)
+        if any(computer["deleted"] for computer in computers):
+            said = f"Nothing is left of {day}: what was recorded was deleted."
+        elif coming:
+            said = f"Nothing of {day} is here yet."
         else:
             so_far = " so far" if answer["until"] < answer["to"] else ""
-            tasks_cli._say(f"Nothing was recorded on {day}{so_far}.")
+            said = f"Nothing was recorded on {day}{so_far}."
+        tasks_cli._say(f"{said} {digest.COMING}" if coming else said)
         return
     pieces = sorted(answer["pieces"], key=lambda one: -one["minutes"])
     counting = [one for one in pieces if one["counts"]]
@@ -345,7 +350,9 @@ def _say_hours(answer: dict) -> None:
     """Print the hours of some days: a row for each piece of work, and one for each of the sums."""
     days = [date.fromisoformat(day) for day in answer["days"]]
     if not any(sum(answer[name]) for name in SUMS):
-        tasks_cli._say(f"No recorded time from {_named(str(days[0]))} to {_named(str(days[-1]))}.")
+        span = f"from {_named(str(days[0]))} to {_named(str(days[-1]))}"
+        tasks_cli._say(f"Nothing {span} is here yet. {digest.COMING}" if answer.get("coming")
+                       else f"No recorded time {span}.")
         return
     if len(days) > DAYS:
         tasks_cli._say("By weeks from Monday on, each under its first day. `--csv` has the single "

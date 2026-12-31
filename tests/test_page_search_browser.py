@@ -36,6 +36,7 @@ from tests.test_page_browser import MARKUP, chrome
 from tests.test_page_clock_browser import BEHIND, MADE_UP
 from tests.test_page_settings_browser import HOUR, Settled
 from tests.test_page_tasks_browser import filed
+from tests.test_picture_to_come import report
 from tests.test_server_tasks import Clock
 
 ENGINE = "example 1.0"
@@ -2222,6 +2223,42 @@ class NothingRecorded(HowFar):
         sentences = self.sentences()
         self.assertEqual(self.seen["found"]["read"], sentences)
         self.assertEqual(sentences[-1], "Nothing is recorded of quiet yet.")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class RecordedNow(NothingRecorded):
+    """The first recording of `quiet` goes on, and nothing of it is here yet."""
+
+    STEPS = HowFar.STEPS + """
+    location.hash = new URLSearchParams(Object.assign(words(), {
+      since: /*SINCE*/, until: /*SINCE*/ + 60, of: /*QUIET*/ })).toString();
+    await rested();
+    one(".then summary").click();
+    seen.lately = await rested();
+    """
+
+    @classmethod
+    def words(cls):
+        super().words()
+        cls.store.report(cls.who["quiet"], report(open_=int(cls.NOW) - 120))
+        with cls.store.transaction() as db:     # it was paired some minutes ago
+            db.execute("UPDATE clients SET created_at = ?, seen_at = ? WHERE id = ?",
+                       (cls.NOW - 600, cls.NOW - 30, cls.who["quiet"]))
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "SINCE": int(cls.NOW) - 65, "QUIET": cls.who["quiet"]}
+
+    def test_a_computer_without_a_recording_is_not_said_to_be_read(self):
+        sentences = self.sentences()
+        self.assertEqual(self.seen["found"]["read"], sentences)
+        self.assertEqual(sentences[-1],
+                         "What quiet records now shows here within about ten minutes.")
+
+    def test_a_time_of_which_nothing_is_here_yet_does_not_say_that_nothing_was_recorded(self):
+        self.assertEqual(self.seen["lately"]["then"], {
+            "open": True, "text": None, "trouble": "",
+            "says": ["What is recorded now shows here within about ten minutes."]})
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

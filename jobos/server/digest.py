@@ -103,6 +103,10 @@ LEFT_OUT = "something that is not recorded could be seen"
 """What is said of time in which the recorder left something out at the person's word. Where the
 whole picture is gray for that, the log says so whichever window is in front."""
 
+COMING = "What is recorded now shows here within about ten minutes."
+"""What is said where nothing has arrived yet of the time that a computer records now: it closes its
+file every five minutes, and sends it then. The page has the same sentence."""
+
 _BESIDE = re.compile(r"\s+[-\u2013\u2014|]\s+")
 """What stands between a title and the name of the application."""
 
@@ -767,19 +771,23 @@ def _grown_from(entry: _Entry, row: _Row, text: str, texts: list[str]) -> str | 
 
 def _aside(asked: dict, computer: dict, windows: list[dict]) -> list[tuple[float, float, str]]:
     """What is told of a computer beside its words, each with from when to when: the times without a
-    recording, those that were deleted, those of which nothing was read, those of the `windows` in
-    which something was left out, and the meetings.
+    recording, what is recorded now and has not arrived, those that were deleted, those of which
+    nothing was read, those of the `windows` in which something was left out, and the meetings.
 
     The next file of a recording can begin `ring.LATE_SECONDS` after the one before it ended, so
-    only a longer time counts as one without a recording. The seconds that lie between a recording
-    and a stretch that was deleted count by themselves.
+    only a longer time counts as one without a recording, or as one that is recorded now. The
+    seconds that lie between a recording and a stretch that was deleted count by themselves.
     """
     start, end = asked["start"], min(asked["end"], asked["now"])
+    coming = computer.get("coming") or []
     found, at = [], start
-    for begins, ends in sorted([*computer["recorded"], *computer["deleted"], [end, end]]):
+    for begins, ends in sorted([*computer["recorded"], *computer["deleted"], *coming,
+                                [end, end]]):
         if min(begins, end) - at > ring.LATE_SECONDS:
             found.append((at, min(begins, end), "no recording of the screen"))
         at = ends
+    found += [(begins, ends, "being recorded now: it shows here within about ten minutes")
+              for begins, ends in coming if ends - begins > ring.LATE_SECONDS]
     for kind, words in (("deleted", "deleted"), ("unread", "recorded, not read"),
                         ("failed", "recorded, could not be read")):
         found += [(begins, ends, words) for begins, ends in computer[kind]]

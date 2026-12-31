@@ -28,8 +28,8 @@ import time
 from itertools import pairwise
 
 from jobos import paths
-from jobos.server import (clock, engines, run, said_search, tasks_cli, text_api, text_engines,
-                          text_search, timeline, transcribe, unattended, which_job)
+from jobos.server import (clock, digest, engines, run, said_search, tasks_cli, text_api,
+                          text_engines, text_search, timeline, transcribe, unattended, which_job)
 from jobos.server.store import Client, Store, StoreError
 from jobos.server.text_search import GIVEN, MOST
 
@@ -143,7 +143,7 @@ def _search(args: argparse.Namespace) -> int:
         settings, clients = run.command_settings(dirs), _asked_for(store, args)
         asked = (" ".join(args.words), first, last, clients, args.limit, args.next)
         if args.json and screens:
-            return _print(text_api.found(store, args.job, settings, *asked, args.app))
+            return _print(text_api.found(store, args.job, settings, *asked, args.app, now))
         if meetings:
             said = said_search.search(store, dirs.data, args.job, settings, *asked)
         if args.json:
@@ -264,11 +264,12 @@ def _activity(args: argparse.Namespace) -> int:
     if not answer["reading"]["computers"]:
         tasks_cli._say(_nobody(args.job))
     elif not answer["text"] and not unnoted:
-        # Of a few seconds the digest does not say that nothing was recorded, and it never lists the
-        # pictures that still wait for their reading.
-        recorded = any(its["recorded"] for its in answer["reading"]["computers"])
+        # Of a few seconds the digest does not say that nothing was recorded, or that it is now, and
+        # it never lists the pictures that still wait for their reading.
+        recorded, coming = (any(its.get(key) for its in answer["reading"]["computers"])
+                            for key in ("recorded", "coming"))
         tasks_cli._say("What was recorded in that time is not read yet." if recorded
-                       else "Nothing was recorded in that time.")
+                       else digest.COMING if coming else "Nothing was recorded in that time.")
     else:
         for row in filter(None, answer["text"].split("\n")):
             tasks_cli._say(tasks_cli._escaped(row))
@@ -438,7 +439,9 @@ def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: 
     """The sentence after a search that says how far the screen of a computer is read. `within` says
     whether the search was about a stretch."""
     if not numbers["recordings"]:
-        return (f"Nothing was recorded of {name} in that time." if within
+        return (f"What {name} records now shows here within about ten minutes."
+                if its.get("coming") else
+                f"Nothing was recorded of {name} in that time." if within
                 else f"Nothing is recorded of {name} yet.")
     if its["read_from"] is None and its["skipped"]:
         return f"The screen of {name} is not read: {_left_out(job, settings)}."
@@ -475,7 +478,8 @@ def _counts(numbers: dict, its: dict, since: str, job: str, settings: dict) -> s
     if its["skipped"]:
         return f"not read: {_left_out(job, settings)}"
     if not numbers["recordings"]:
-        return f"no recording {since}"
+        return ("what it records now shows here within about ten minutes" if its.get("coming")
+                else f"no recording {since}")
     said = ", ".join(f"{numbers[key]} {how}" for key, how in (
         ("read", "read"), ("in_part", "read in part"), ("waiting", "waiting"),
         ("failed", "that could not be read"), ("passed_over", "that will not be read"))

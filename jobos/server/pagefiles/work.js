@@ -1022,12 +1022,17 @@ function aside() {
   return block;
 }
 
-/* Time in which nothing was recorded, with what lies beside it. No day is behind today. */
+/* Time in which nothing was recorded or of which nothing has arrived yet, with what lies beside it.
+   No day is behind today. */
 function nothing() {
   const block = make("li", "nothing");
   const day = shown.kind === "day";
-  block.append(make("p", "", "Nothing was recorded " + (day ? "on " + longDay(shown.day)
-    : "from " + span(...range(shown))) + "."),
+  const coming = day ? found.reading.computers.some(function (one) { return one.coming; })
+    : found.coming;
+  const when = day ? longDay(shown.day) : "from " + span(...range(shown));
+  block.append(make("p", "", coming ? "Nothing " + (day ? "of " : "") + when + " is here yet. " +
+      "What is recorded now shows here within about ten minutes."
+    : "Nothing was recorded " + (day ? "on " : "") + when + "."),
   joined(make("p", "beside"), (day && found.until < found.to ? [-1] : [-1, 1]).map(function (by) {
     const one = beside(by);
     const link = make("a", "", day ? nearDay(one.day) : span(...range(one)));

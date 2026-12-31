@@ -465,7 +465,7 @@ function taken(clients, found) {
   draw(stretches, found[0].sound);
   list();
   stretch.refresh();
-  byId("soon").hidden = state.day !== null;
+  byId("soon").hidden = !runs();
   if (stretches.length) {
     page.say("");
   } else {

@@ -177,7 +177,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
 
 def reading(store: Store, job: str, settings: dict, start: float | None = None,
             end: float | None = None, clients: Collection[str] | None = None,
-            windows: bool = False) -> dict:
+            windows: bool = False, now: float | None = None) -> dict:
     """What the stretch from `start` to `end` holds of the screens of a job, or all that was ever
     recorded where neither is given. `clients` narrows it to these pairings.
 
@@ -193,7 +193,8 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
     missing between the two, the lists say.
 
     With `windows` each computer has one more such list, `unnoted`: what was recorded and has no log
-    of the windows (the function of that name).
+    of the windows (the function of that name). With `now`, the moment of the question, one that
+    records then has `coming`, what of the stretch is recorded and not here yet (`_coming`).
     """
     state = store.screen_text.state()
     skipped = text_engines.skipped(settings, store.clients())
@@ -203,6 +204,7 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
         if windows:
             held["unnoted"] = unnoted(store, job, pairings, start, end)
         read = [*held["read"], *held["in_part"]]
+        held |= _coming(store, computer, pairings, start, end, now)
         computers.append({"client": computer.id, "skipped": computer.id in skipped, **held,
                           "read_from": min((begins for begins, _ in read), default=None),
                           "read_to": max((ends for _, ends in read), default=None)})
@@ -247,7 +249,7 @@ def progress(store: Store, job: str, settings: dict, now: float, start: float | 
             numbers[state] += 1
             numbers["wordless"] += one["wordless"]
         computers.append({"client": computer.id, **numbers})
-    return {"reading": reading(store, job, settings, start, end, clients, windows),
+    return {"reading": reading(store, job, settings, start, end, clients, windows, now),
             "computers": computers}
 
 
@@ -273,7 +275,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     touched a key or the mouse, and `touched` those in which somebody did, at least once a minute,
     each as a pair of moments. Either is missing where it has none, and both where the computer
     does not say it. Beside the windows `waits` is there and True where recordings of the stretch
-    are still to be read.
+    are still to be read. `coming` is as `reading` has it.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
     its name was in front. Each computer then has `unnoted` as well, what was recorded and has no
@@ -318,6 +320,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             "pictures": pictures, "around": around, **({"windows": windows} if windows else {}),
             **({"untouched": untouched} if untouched else {}),
             **({"touched": touched} if touched else {}),
+            **_coming(store, computer, pairings, start, end, now),
             **({"waits": True} if windows and held["unread"]
                and _waits(store, job, settings, now, start, end, pairings) else {}),
             "meetings": [meeting for meeting in there if meeting["client"] in pairings],
@@ -438,6 +441,23 @@ def _held(store: Store, job: str, pairings: list[str], start: float | None,
                                           key=lambda one: one[0]["state"]):
         held[state] += _joined((one["start"], min(one["end"], begins)) for one, begins in those)
     return {name: _cut(stretches, *_ends(start, end)) for name, stretches in held.items()}
+
+
+def _coming(store: Store, computer: Client, pairings: list[str], start: float | None,
+            end: float | None, now: float | None) -> dict[str, list[list[float]]]:
+    """Under `coming`, as a list of one stretch, what of the time between the two moments a computer
+    has recorded that is not here yet at the moment `now` (`timeline.recorded_since`). Nothing
+    where there is none, and where the pairing in force is none of these."""
+    since = (timeline.recorded_since(store, computer, now)
+             if now is not None and computer.id in pairings else None)
+    coming = [] if since is None else _cut([[since, now]], *_ends(start, end))
+    return {"coming": coming} if coming else {}
+
+
+def is_coming(store: Store, job: str, start: float, end: float, now: float) -> bool:
+    """Whether a computer of the job has recorded something of a stretch that is not here yet."""
+    return any(_coming(store, computer, pairings, start, end, now)
+               for computer, pairings in _computers(store, job, None))
 
 
 def unnoted(store: Store, job: str, pairings: list[str], start: float | None,

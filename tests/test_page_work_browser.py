@@ -596,6 +596,8 @@ class States(Answered):
         "2026-03-05": answer(small=[
             *(f"{8 + number // 3:02}:{number % 3 * 20:02}-{8 + number // 3:02}:"
               f"{number % 3 * 20 + (3 if number < 5 else 2):02}" for number in range(23))]),
+        "2026-02-26": answer(reading={"engine": "example 1.0", "sentence": None, "computers": [
+            {"client": DESK, "unread": [], "failed": [], "coming": [[0, 1]]}]}),
         "2026-02-27": answer(
             [titled("Mail", span("08:00-08:10"), number=3),
              titled("Booking rules", span("09:00-11:00", gaps=["09:30-09:40 still"]), number=4),
@@ -672,6 +674,12 @@ class States(Answered):
 
     def day_is(self, day, text):
         self.assertEqual(self.seen[day]["all"], self.lines(text))
+
+    def test_a_day_that_has_just_begun_says_that_what_is_recorded_now_comes(self):
+        """And not that nothing was recorded, as a day does without a recording."""
+        self.assertEqual(self.seen["2026-02-26"]["all"][0],
+                         "Nothing of Thursday, February 26, 2026 is here yet. "
+                         "What is recorded now shows here within about ten minutes.")
 
     def test_a_stretch_of_which_no_words_are_known_says_why(self):
         """The time of a meeting without a transcript is about right. What may have stood still

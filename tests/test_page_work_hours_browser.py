@@ -122,7 +122,11 @@ class Hours(Answered):
         return {"days": [day["day"] for day in days],
                 "pieces": sorted(pieces.values(), key=lambda one: (not one["counts"], -one["sum"])),
                 **{name: [day["sums"][name] for day in days]
-                   for name in ("work", "no_work", "unnamed", "out")}}
+                   for name in ("work", "no_work", "unnamed", "out")},
+                **({"coming": True} if str(last) == cls.COMING else {})}
+
+    COMING = "2026-03-22"
+    """The last day of the week of which a computer has recorded what is not here yet."""
 
     BEFORE = KEPT + """
     /* What is written to the clipboard, and whether the browser lets the page do that. */
@@ -180,7 +184,7 @@ class Week(Hours):
     seen.only = asked.map(function (one) { return one[0]; });
     seen.asked.push(works());
     seen.later = [];
-    for (let one = 0; one < 2; one += 1) {
+    for (let one = 0; one < 3; one += 1) {
       seen.later.push(await then(function () { press("The week after"); }));
     }
     seen.field = await then(function () {
@@ -286,13 +290,15 @@ class Week(Hours):
             ["Day", "Week, chosen", "Month", "The week before", "The week after",
              "A day of the week"],
             ["Day, chosen", "Week", "Month", "The day before", "The day after", "Day"]])
-        before, (here, later) = self.seen["before"], self.seen["later"]
+        before, (here, later, last) = self.seen["before"], self.seen["later"]
         self.assertEqual([one["words"]["week"] for one in (before, here, later)],
                          ["2026-03-06", "2026-03-13", "2026-03-20"])
         self.assertEqual(before["all"], [
             "Nothing was recorded from March 2 to 8.", "February 23 to March 1", "March 9 to 15"])
-        self.assertEqual(later["all"], ["Nothing was recorded from March 16 to 22.",
-                                        "March 9 to 15", "March 23 to 29"])
+        self.assertEqual(later["all"], [
+            "Nothing from March 16 to 22 is here yet. What is recorded now shows here within about "
+            "ten minutes.", "March 9 to 15", "March 23 to 29"])
+        self.assertEqual(last["all"][0], "Nothing was recorded from March 23 to 29.")
         self.assertEqual(self.seen["field"]["all"], self.seen["week"]["all"])
 
     def test_day_and_week_lead_to_each_other(self):

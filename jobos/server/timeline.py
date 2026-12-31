@@ -306,6 +306,30 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
                                      f"word on {when}")
 
 
+def recorded_since(store: Store, client: Client, now: float) -> int | None:
+    """From when on a computer has recorded what is not here yet, None for one that does not record
+    at the moment `now`, by the word for what it does (`state`).
+
+    A recorder closes its file every five minutes, and what it closes is sent then. So this is the
+    end of the newest film that has arrived, where the recording goes on from there. After a break
+    it is the beginning of the file that the recorder has open by the last report, or the moment of
+    that report where it has none yet. Each file that waits to be sent can hold a period before
+    that."""
+    said = client.status if isinstance(client.status, dict) else {}
+    if client.ended_at is not None or client.seen_at is None or state(
+            said, now - client.seen_at) != "recording":
+        return None
+    name = _part(_part(said, "recorder"), "writing").get(ring.VIDEO)
+    opened = ring.parse_name(name) if isinstance(name, str) else None
+    waiting = said["waiting"] if type(said.get("waiting")) is int else 0
+    since = max(client.created_at,
+                (opened[1] if opened else client.seen_at) - waiting * ring.PERIOD)
+    films = store.screen_text.lately(client.id)
+    if films and since <= films[0]["end"] + LATE_SECONDS:
+        return films[0]["end"]
+    return int(since)
+
+
 COMING, HELD = "coming", "held"
 
 

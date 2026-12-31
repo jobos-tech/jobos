@@ -506,6 +506,11 @@ function holds(answer) {
   });
 }
 
+/* Whether a computer records now what of that time has not arrived. */
+function comes(answer) {
+  return answer.reading.computers.some(function (one) { return one.coming; });
+}
+
 /* Why there is no text, where the log of the windows does not reach in one about an application,
    and what the server lacks to read the screens. */
 function untold(answers, text) {
@@ -516,7 +521,8 @@ function untold(answers, text) {
   return (text || without.length ? without : [[
     !answers[0].reading.computers.length ? nobody()
       : answers.some(holds) ? "What was recorded in that time is not read yet."
-        : "Nothing was recorded in that time."
+        : answers.some(comes) ? "What is recorded now shows here within about ten minutes."
+          : "Nothing was recorded in that time."
   ]]).concat(lacks ? [[lacks]] : []);
 }
 
@@ -1073,7 +1079,8 @@ function farOf(computer) {
   const all = computer.missing;
   const said = all.slice(0, -1).join(", ") + (all.length > 1 ? " and " : "") + all.slice(-1);
   if (!computer.numbers.recordings) {
-    return stretch ? ["Nothing was recorded of ", name, thatTime() + "."]
+    return its.coming ? ["What ", name, " records now shows here within about ten minutes."]
+      : stretch ? ["Nothing was recorded of ", name, thatTime() + "."]
       : ["Nothing is recorded of ", name, " yet."];
   }
   if (its.read_from === null) {

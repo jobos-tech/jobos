@@ -756,6 +756,12 @@ def screen(settings: dict, args: dict) -> dict:
         films = _films(server, int(clock.now) - NEWEST_DAYS * 24 * 3600, chosen)
         if not films and is_on_its_way(said):
             return {"clock": clock.said, **missing}
+        if not films and any(one.get("state") == "recording"
+                             for one in pairings or server.clients()):
+            # As in the first five minutes of another computer, which sends its first file then.
+            return {"recorded": False, "note": (
+                "No picture is here yet. What is recorded now shows here within about ten "
+                "minutes."), **missing}
         if not films:
             return {"recorded": False, "note": (
                 f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for an older "

@@ -572,7 +572,8 @@ class Work:
                        if words else []} for piece in known],
             "open": self._open(job, week, by, every, settings, now) if words else [],
             "naming": naming,
-            "reading": text_search.reading(self._store, job, settings, first, last)}, "aside")
+            "reading": text_search.reading(self._store, job, settings, first, last, now=now)},
+            "aside")
 
     def hours(self, job: str, first: date, last: date, by: Clock, settings: dict,
               now: float) -> dict:
@@ -582,7 +583,8 @@ class Work:
 
         `pieces` are those with time on these days, the one with the most first and those that are
         no work last: `id`, `title`, `counts`, `minutes` and `sentences`, each with an entry for
-        every day, and `sum`."""
+        every day, and `sum`. `coming` is there, and True, where a computer records now and what
+        it has recorded of these days is not here yet (`text_search.is_coming`)."""
         if last < first:
             raise Refused(400, "bad_query", "the last day is before the first")
         if (last - first).days >= MOST_DAYS:
@@ -614,7 +616,9 @@ class Work:
                 "pieces": sorted(found.values(),
                                  key=lambda one: (not one["counts"], -one["sum"], one["id"])),
                 **{name: [of_day[name] for of_day in sums]
-                   for name in ("work", "no_work", "unnamed", "out")}}
+                   for name in ("work", "no_work", "unnamed", "out")},
+                **({"coming": True} if text_search.is_coming(
+                    self._store, job, spans[str(first)][0], spans[str(last)][1], now) else {})}
 
     def piece(self, job: str, of: str, by: Clock, settings: dict, now: float) -> dict:
         """A piece of work, by its number or by words that all stand in one of its titles or, where

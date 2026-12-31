@@ -235,10 +235,11 @@ class HalfPastMidnight(Lately):
                          [["The day before", "Today"], ["The day before", "The day after"],
                           ["The day before", "Today"]])
 
-    def test_the_last_hours_say_that_a_recording_takes_some_minutes_and_a_day_does_not(self):
+    def test_the_last_hours_and_today_say_that_a_recording_takes_some_minutes(self):
+        """What is recorded now belongs to both. An earlier day has nothing of it."""
         self.assertTrue(self.seen["below"], "it stands under the bars")
-        self.assertEqual([self.seen[name]["soon"] for name in ("first", "before", "back")],
-                         [SOON, None, SOON])
+        self.assertEqual([self.seen[name]["soon"] for name in ("first", "before", "today", "back")],
+                         [SOON, None, SOON, SOON])
 
     def test_the_last_hours_stay_with_another_job_and_through_a_change_of_view(self):
         other = self.seen["other"]

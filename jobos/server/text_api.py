@@ -73,7 +73,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     asked = _read(query)
     app = asked.get("app", [None])[0]
     if kind == "search":
-        return 200, found(store, job, settings, *searched(query), app)
+        return 200, found(store, job, settings, *searched(query), app, now)
     start, end, clients = _narrowed(asked)
     if kind == "text":
         return 200, text_search.progress(store, job, settings, now, start, end, clients)
@@ -86,12 +86,13 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
 def found(store: Store, job: str, settings: dict, question: str, start: float | None = None,
           end: float | None = None, clients: Collection[str] | None = None, limit: int = GIVEN,
-          after: str | None = None, app: str | None = None) -> dict:
-    """The answer of `search`: `places` and `next` (`text_search.search`), `reading` for the stretch
-    or, without one, for all that was ever recorded, and `application` where there is an `app`."""
+          after: str | None = None, app: str | None = None, now: float | None = None) -> dict:
+    """The answer of `search` at the moment `now`: `places` and `next` (`text_search.search`),
+    `reading` for the stretch or, without one, for all that was ever recorded, and `application`
+    where there is an `app`."""
     return {**text_search.search(store, job, question, start, end, clients, limit, after, app),
             "reading": text_search.reading(store, job, settings, start, end, clients,
-                                           windows=app is not None),
+                                           windows=app is not None, now=now),
             **({} if app is None else {"application": app})}
 
 
@@ -114,7 +115,7 @@ def told(store: Store, job: str, settings: dict, start: float, end: float, now: 
                                 for meeting in computer["meetings"]),
                                key=lambda meeting: meeting["began"]),
             "reading": text_search.reading(store, job, settings, start, end, clients,
-                                           windows=app is not None),
+                                           windows=app is not None, now=now),
             **({} if app is None else {"application": app})}
 
 

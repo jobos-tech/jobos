@@ -423,7 +423,8 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     said += [f"By the server's settings the screen{of(one)} is not read."
              for one in computers if one["skipped"]]
     said += lately
-    if not coming and not any(one["recorded"] for one in computers):
+    # What a computer records now has not arrived, and an older server does not say it.
+    if not coming and not any(one["recorded"] or one.get("coming") for one in computers):
         said.append(f"No screen{of(computers[0]) if len(computers) == 1 else ''} is recorded in "
                     "what was asked for.")
     for kind, begins in KINDS.items():
