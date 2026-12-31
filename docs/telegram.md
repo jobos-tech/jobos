@@ -88,6 +88,9 @@ Recording since 08:02
   recorded](#what-was-recorded)).
 - **Tasks** has what waits for you, with the replies that your agent has drafted ([Tasks and
   replies](#tasks-and-replies)).
+- **Autopilot** shows what your agent asks, what it is at and what waits for it, where the job has
+  the autopilot switched on ([The autopilot](autopilot.md#what-you-see-of-it)). Only the owner and
+  the admins see it.
 - **Leave out a stretch** deletes what was recorded in it ([Leaving out a
   stretch](#leaving-out-a-stretch)).
 - **Ping** says whether the server and each computer answer, and nothing else.
@@ -316,8 +319,8 @@ minutes later. There you write what was asked.
 
 | Role | What it means |
 |---|---|
-| Owner | One person: whoever said "that is me" when the bot was connected. Sees everything, turns the switches, and says who may use the bot and as what. |
-| Admin | The same, but for other admins: an admin neither makes one nor takes one off. |
+| Owner | One person: whoever said "that is me" when the bot was connected. Sees everything, turns the switches, says yes to a step of the autopilot, and says who may use the bot and as what. |
+| Admin | The same, but for other admins, whom an admin neither makes nor takes off, and for that yes. |
 | Subscriber | Sees everything that the bot shows of the record and asks the agent about it. Sees no task and no reply, and changes nothing. |
 | Maintenance only | Hears when nothing is recorded, and sees with Ping whether the computers answer. Is shown nothing of what was recorded. |
 
@@ -354,11 +357,11 @@ bot. Each kind of message that this server can send has a switch. What the bot s
 has none.
 
 A message comes once. One that could not be sent waits for the network, and is dropped when it would
-come too late to be of use: a message about a computer that records nothing after a day, that a
-meeting began after five minutes, that it is over after half an hour, and that somebody said your
-name after two minutes. When the
-server ends while it is at something that you have just pressed, the bot says afterward that it does
-not know how far that came, and does not do it again.
+come too late to be of use: a message about a computer that records nothing or about a question of
+your agent after a day, that a meeting began after five minutes, that it is over after half an hour,
+and that somebody said your name after two minutes. When the server ends while it is at something
+that you have just pressed, the bot says afterward that it does not know how far that came, and does
+not do it again.
 
 ## The settings of the job
 

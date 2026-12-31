@@ -258,7 +258,7 @@ menu is right all the same.
 
 Where the autopilot of the job works your tasks and asks you something about one of them, you are
 told of that in the same way: "acme: your agent asks you something". The question is on the
-server's page, under Autopilot.
+server's page, under Autopilot ([The autopilot](autopilot.md#what-you-see-of-it)).
 
 On a Mac you have to allow the notifications first ([macOS asks first](#macos-asks-first)). Until
 then nothing is said of a reply or of a question.

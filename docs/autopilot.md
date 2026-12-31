@@ -3,9 +3,9 @@
 [All pages of the guide](README.md)
 
 This page is for whoever wants their agent to do what a colleague asked, and not only to draft the
-reply. After it you can switch that on for a job, hand a task over, answer what the agent asks and
-stop it, and you know what the agent can reach then. It is off until you switch it on, and JobOS
-offers it nowhere else yet.
+reply. After it you can switch that on for a job, hand a task over or have the agent take tasks by
+itself, answer what it asks and stop it, and you know what it can reach then. It is off until you
+switch it on, and JobOS offers it nowhere else yet.
 
 - [What it does](#what-it-does)
 - [What your agent can reach](#what-your-agent-can-reach)
@@ -13,6 +13,8 @@ offers it nowhere else yet.
 - [Handing a task over](#handing-a-task-over)
 - [Workstreams: the tasks of one matter](#workstreams-the-tasks-of-one-matter)
 - [Later, again, and what is left over](#later-again-and-what-is-left-over)
+- [Having it take tasks by itself](#having-it-take-tasks-by-itself)
+- [What you see of it](#what-you-see-of-it)
 - [What it asks, and your yes](#what-it-asks-and-your-yes)
 - [Stopping it](#stopping-it)
 - [When nothing came of it](#when-nothing-came-of-it)
@@ -41,7 +43,7 @@ sent](#what-it-asks-and-your-yes).
 
 One go of the agent at a task is a **turn**, and your answer to a question begins the next one. A
 chat has one turn at a time. Three turns run at once at the most, for all jobs of the server
-together, and the others wait in the order in which you handed them over.
+together, and the others wait ([The order](#the-order)).
 
 The chat is an ordinary one of your agent. Its name in Hermes is `JobOS acme, `, then the title of
 the workstream, or `task 12` where the task has a chat of its own, and the time at which it began.
@@ -199,12 +201,100 @@ the most, and what comes after that waits for you.
 
 **What has waited for a day.** A reply that is ready and a question of your agent are named to you
 once more after 24 hours, once each, while you are at the computer. That is a message from your
-agent if it [sends you messages](agents.md#replies-that-come-by-themselves). If it does not, JobOS's
-[icon](icon.md) says it, for replies alone.
+agent if it [sends you messages](agents.md#replies-that-come-by-themselves), or one of the [bot in
+Telegram](telegram.md) where that tells you of replies. With neither, JobOS's [icon](icon.md) says
+it, for replies alone.
+
+## Having it take tasks by itself
+
+At first your agent works only what you hand to it. You can also say that it takes by itself what is
+work for it:
+
+```
+jobos server autopilot acme takes by-itself
+jobos server autopilot acme takes by-itself --a-day 5
+jobos server autopilot acme takes handed-over
+```
+
+The last one takes that back. The page and the bot have no way to it, as with the switch.
+
+**With this way the message of a colleague is enough to begin a turn,** and nobody has read it
+before. Your agent can reach [everything that you can reach](#what-your-agent-can-reach). Read [what
+a colleague's message can do](#what-a-colleagues-message-can-do) first, work with it by hand for
+some days, and use a large model.
+
+It builds on the looks of your agent at your chats ([The reply](tasks.md#the-reply)), so without an
+agent that looks nothing is taken. A look says of a task whether something is left to do and, while
+the autopilot is on, whether an agent could do it without you, and why. Taken is
+
+- what is to be done, also beside a reply that lies ready;
+- what is missing for a reply, where an agent may find that out;
+- what you promised in a meeting, where the daily pass says that an agent can do it.
+
+**It stays yours** where the look says that an agent cannot do it, or does not say it, and where
+JobOS is not sure:
+
+- the message was there before you said that the agent takes tasks by itself;
+- nothing tells that the message is for you, or you want nothing of its chat;
+- you have taken the task, answered it, closed it, set it aside or wait for somebody;
+- an agent has made the task, or your agent was at it already.
+
+The log says for each task why it was taken or left to you.
+
+**Ten tasks a day** are taken so, by the clock of the job, or the number that you set with
+`--a-day`, from 1 to 50. What you hand over, answer or put first does not count and does not wait
+for the next day. When the number is reached you are told once, with how many tasks wait.
+
+### The order
+
+What waits goes in this order: the more urgent first, then what is due by a nearer day, then what
+has waited longer, then the smaller. The look says how urgent and how large a task is. A task that
+waits for an hour rises a step, once, and never to urgent. Nothing that runs is stopped for another
+task.
+
+What you say goes before all of that:
+
+```
+jobos server autopilot acme first 12
+jobos server autopilot acme set 12 --priority high --size small
+jobos server autopilot acme keep 12
+```
+
+The first one puts a task before the others. The last one says that it is not for your agent: a turn
+that waits or runs there is stopped, and the agent gets the task only where you hand it over.
+
+## What you see of it
+
+**On the page** a job that has the autopilot switched on has a view Autopilot. From above: how it
+stands, with the commands that change it; what needs you, with a field for your answer; what is
+being worked; what waits, in its order and with the reason; what came back today, with what it took
+of your model; and the log. You can do there what the commands do, but for the switch and for how it
+takes tasks. While you type an answer nothing in the view moves.
+
+**In the [bot in Telegram](telegram.md)** the menu has an entry Autopilot for the owner and the
+admins, with the same lists and buttons. A yes to a step is the owner's alone there. The words of
+the task and what the agent asks go through Telegram, without what JobOS knows for a password or a
+key.
+
+**You are told** what the agent asks at once, at the place at which you are told of a reply: in your
+messenger, by the bot, or by JobOS's icon, which says no word of it. Three such messages come within
+three minutes at the most, and the next one has the rest. What is done is no message of its own in a
+messenger: it stands under the next one. The bot tells it without a sound, and the icon leaves it to
+the page.
+
+**The log** has each decision with its reason for ninety days, and what JobOS did not let your agent
+do:
+
+```
+jobos server autopilot acme log
+jobos server autopilot acme log --task 12
+jobos server autopilot acme log --since 2d
+```
 
 ## What it asks, and your yes
 
-Answer a question in the field at the task, or in a terminal with the number of the turn that asked:
+Answer a question in the field at the task or in the view Autopilot, or in a terminal with the
+number of the turn that asked:
 
 ```
 jobos server autopilot acme answer 7 "The north one."
@@ -254,9 +344,13 @@ A turn that has run for two hours is stopped in the same way.
   taken once the server is there again. If nothing comes for two hours, you read that nobody knows
   what came of it. Look into the chat first: the agent may have done all of it or half. JobOS never
   begins such a turn a second time by itself.
-- **Hermes cannot work at all,** because it is gone, its model needs a sign-in or your plan is used
-  up. The task is yours again with that reason. The other tasks wait, and the command says why
-  nothing begins. JobOS tries again after a while, and at once when you hand over a task.
+- **Hermes cannot work at all,** because it is gone or its model needs a sign-in. The task is yours
+  again with that reason. The other tasks wait, and the page and the command say why nothing begins.
+  JobOS tries again after a while, and at once when you hand over a task.
+- **Your plan is used up.** You are told once, with how many tasks wait. The turn that met it waits
+  with them and goes on in its chat when the plan has something again: at the time that the provider
+  names, or an hour later. The agent is told that it was cut off and that it does nothing twice. A
+  yes of yours holds for it only if the agent had not used it yet.
 
 ## What a colleague's message can do
 
@@ -267,7 +361,8 @@ rules follow in every turn.
 
 Such a message cannot
 
-- begin anything: only you hand a task over;
+- begin anything, unless you have your agent [take tasks by
+  itself](#having-it-take-tasks-by-itself);
 - say yes for you, change your instructions or switch anything on: none of this is read from a
   message;
 - put a file into what the agent is given. Hermes replaces some words that begin with an at sign by

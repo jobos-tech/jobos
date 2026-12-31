@@ -20,8 +20,10 @@ meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-t
 there you can also save a part of a day as a video file. Search finds when words stood on a screen
 or were said in a meeting. Ask has a field for a question to your agent, and the answer stands under
 it ([Asking on the server's page](agents.md#asking-on-the-servers-page)). Tasks shows what awaits
-your answer, with the replies that your agent wrote. Memory lists what was decided, promised and
-left open in the job ([What was decided and promised](memory.md#what-was-decided-and-promised)).
+your answer, with the replies that your agent wrote. Autopilot, which is there where you have
+switched that on, shows what your agent works and what it asks ([The
+autopilot](autopilot.md#what-you-see-of-it)). Memory lists what was decided, promised and left open
+in the job ([What was decided and promised](memory.md#what-was-decided-and-promised)).
 Environment variables lists the variables of the job, shows a value when you ask for it, and lets
 you change them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the
 models of the job's agent took, for each day or hour ([What the agent's models
@@ -457,6 +459,7 @@ Application has run in Chrome alone, with invented windows. Nobody has searched 
 desktop with it yet. The view Ask was used in a window of Firefox ESR on Debian 13 with Xfce: a
 question was pressed with the mouse, another was typed and sent with Enter, and a time in an answer
 led to its picture on the timeline. Nobody has used it in Safari, in Edge or with a screen reader.
+The view Autopilot has run in Chrome without a window alone, with tasks that were made for the test.
 
 ## Saving a stretch with a command
 
