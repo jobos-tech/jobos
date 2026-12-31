@@ -1521,11 +1521,11 @@ function spelled(lines, client) {
   }
 }
 
-/* Say over the words of a meeting what it was about: the title of its record, and the record. Of a
-   meeting without one there is nothing to say, and of none (null). */
-function titled(meeting) {
+/* Say over the words of a meeting what it was about: the title of its record, and the record. Of
+   none (null) there is nothing to say. `answer` is the one with its words. */
+function titled(meeting, answer) {
   const holder = byId("told");
-  record.show(meeting && meeting.note ? { meeting: meeting.id } : null);
+  record.of(answer);
   empty(holder);
   holder.hidden = !(meeting && meeting.title);
   if (!holder.hidden) {
@@ -1564,7 +1564,7 @@ async function hear(meeting, again = false) {
   /* Where words are there already the list stays: they are more now, and the moment is the same. */
   const reads = state.lines.length > 0;
   const own = answer.meeting;
-  titled(own);
+  titled(own, answer);
   const coming = COMING.includes(own.transcript);
   if (own.transcript === "ready" ||
       (coming || own.transcript === "unavailable") && own.said_until !== null) {

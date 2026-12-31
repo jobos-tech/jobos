@@ -170,7 +170,8 @@ class Records(Kept):
         order: [byId("told"), place, byId("turns")].map(function (one) {
           return one.getBoundingClientRect().top;
         }),
-        within: place.closest("section").querySelector("h2").textContent
+        within: place.closest("section").querySelector("h2").textContent,
+        heads: place.querySelectorAll("h2").length
       });
     }
     async function record(name) {
@@ -288,6 +289,7 @@ class Records(Kept):
                          (False, ""))
         seen = self.seen["markup"]
         self.assertEqual((seen["shown"], seen["within"]), (True, "Transcript"))
+        self.assertEqual(seen["heads"], 0, "the title stands over it already")
         self.assertEqual(seen["order"], sorted(seen["order"]))
         self.assertEqual(self.seen["asked"], [["record", {"meeting": self.ids["markup"]}]])
         self.assertEqual(self.seen["hebrew"]["text"], TEXTS["hebrew"].replace("\n- ", ""))
@@ -390,6 +392,148 @@ class Records(Kept):
         self.assertEqual(self.seen["left"], ["", "", True])
         self.assertNotIn("returns", self.seen["kept"])
         self.assertTrue(self.seen["kept"].endswith("0"), "nothing in the lasting store")
+
+
+PASS = {"stands": "comes", "does": "", "at": float(at("12:00"))}
+OFF = {"stands": "none", "does": "jobos hermes install acme --evening 18:30", "at": None}
+TURNS_ON = "jobos hermes install acme --records on"
+GIVES = "jobos hermes install acme"
+STARTS = "hermes -p default gateway install"
+YET = "This meeting has no record yet. Your agent writes one "
+
+
+def stands(meetings="comes", does="", daily=OFF, has="hermes"):
+    """How the agent of the job stands, in the form in which the server tells the page."""
+    return {"has": has, "meetings": {"stands": meetings, "does": does}, "daily": daily}
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Unwritten(Kept):
+    """The line on a meeting that has its words and no record. What the server says of the agent is
+    put into its answers here, one case after the other."""
+
+    BUDGET = 1_200_000
+
+    CASES = {
+        "nobody": stands("none", GIVES, has=None), "other": stands("none", GIVES, has="other"),
+        "off": stands("none", TURNS_ON), "comes": stands(), "waits": stands("no_gateway", STARTS),
+        "unknown": stands("unknown"), "daily": stands("none", TURNS_ON, PASS),
+        "both": stands(daily=PASS), "sometime": stands("unknown", daily={**PASS, "at": None}),
+        "in time": stands("unknown", daily={**PASS, "at": PASS["at"] + 11 * 86_400}),
+        "late": stands("unknown", daily={**PASS, "at": PASS["at"] + 12 * 86_400})}
+
+    BEGIN = Kept.BEGIN + """
+    let agent = null;
+    let differs = {};
+    const server = window.fetch;
+    window.fetch = async function (address, more) {
+      const answer = await server(address, more);
+      if (!agent || !/[/]meetings[/]/.test(String(address)) || !answer.ok) {
+        return answer;
+      }
+      const body = Object.assign(await answer.json(), { agent: agent });
+      Object.assign(body.meeting, differs.meeting);
+      return new Response(JSON.stringify(Object.assign(body, differs.turns)),
+        { status: answer.status, headers: answer.headers });
+    };
+    /* What stands between the title of the transcript and the words, but for the record. */
+    function line() {
+      const hints = Array.from(document.querySelectorAll(".transcript > .hint")).filter(shows);
+      return hints.map(function (one) {
+        return [one.textContent, Array.from(one.querySelectorAll("code")).map(function (code) {
+          return code.textContent;
+        })];
+      });
+    }
+    async function says(name) {
+      await pick("laptop");
+      await pick(name);
+      return line();
+    }
+    """
+
+    STEPS = Kept.STEPS + """
+    seen.silent = await says("none");
+    for (const [name, one] of Object.entries(/*CASES*/)) {
+      agent = one;
+      seen[name] = await says("none");
+    }
+    agent = /*CASES*/.off;
+    seen.written = await says("markup");
+    differs = { meeting: { so_far: true } };
+    seen["may go on"] = await says("none");
+    differs = { meeting: { transcript: "waiting" } };
+    seen["more to come"] = await says("none");
+    differs = { turns: { turns: [] } };
+    seen["nothing said"] = await says("none");
+    differs = {};
+
+    /* The command is marked, and the page asks again. */
+    await says("none");
+    const code = document.querySelector(".transcript > .hint code").firstChild;
+    getSelection().setBaseAndExtent(code, 0, code, 5);
+    await next();
+    seen.marked = [getSelection().toString(), document.contains(code)];
+    seen.list = byId("meetings").textContent;
+    await call("writes", "none", "Late", "It came late.");
+    await next();
+    seen.came = line();
+    await call("removes", "none");
+    await next();
+    seen.gone = line();
+    await opened("job=acme&view=timeline&day=2026-03-10");
+    seen.elsewhere = line();
+    """
+
+    @classmethod
+    def given(cls):
+        given = super().given()
+        given["MOMENTS"].update({str(one["daily"]["at"]): one["daily"]["at"]
+                                 for one in cls.CASES.values() if one["daily"]["at"]})
+        return {**given, "CASES": cls.CASES}
+
+    def test_it_says_how_one_comes_to_a_record_as_far_as_that_is_true(self):
+        noon, last = (self.seen["writes"][str(self.CASES[name]["daily"]["at"])]["when"]
+                      for name in ("daily", "in time"))
+        asked = "when you ask it to."
+        spoke = "by itself a few minutes after a meeting in which you spoke, and of any other "
+        daily = f"in its daily pass, next on {noon}, or {asked}"
+        turns_on = " This has it write one by itself after each meeting in which you spoke: "
+        expected = {
+            "nobody": ("This meeting has no record. An agent writes it, and none has this job. "
+                       "This gives the job to your Hermes agent: ", GIVES),
+            "other": (YET + asked, None),
+            "off": (YET + asked + turns_on, TURNS_ON),
+            "comes": (YET + spoke + asked, None),
+            "waits": (YET + asked + " By itself it writes none, because no gateway of Hermes runs. "
+                      "This has one start by itself: ", STARTS),
+            "unknown": (YET + asked, None),
+            "daily": (YET + daily + turns_on, TURNS_ON),
+            "both": (YET + spoke + daily, None),
+            "sometime": (YET + "in its daily pass or " + asked, None),
+            "in time": (YET + f"in its daily pass, next on {last}, or {asked}", None),
+            "late": (YET + asked, None)}
+        self.assertEqual(set(expected), set(self.CASES))
+        for name, (text, command) in expected.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.seen[name],
+                                 [[text + (command or ""), [command] if command else []]])
+
+    def test_nothing_is_claimed_where_the_server_does_not_say_how_the_agent_stands(self):
+        self.assertEqual(self.seen["silent"], [])
+
+    def test_only_a_meeting_that_is_over_and_has_all_its_words_and_no_record_has_the_line(self):
+        self.assertEqual(self.seen["written"], [])
+        for name in ("may go on", "more to come", "nothing said"):
+            self.assertNotIn("record", str(self.seen[name]), name)
+        self.assertEqual((self.seen["came"], self.seen["gone"]), ([], self.seen["off"]))
+        self.assertNotIn("record", str(self.seen["elsewhere"]))
+
+    def test_the_list_says_nothing_of_it(self):
+        self.assertNotIn("record", self.seen["list"])
+
+    def test_the_command_can_be_marked_while_the_page_asks_again(self):
+        self.assertEqual(self.seen["marked"], ["jobos", True])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -644,9 +788,13 @@ class OfADay(Working):
     const view = byId("view-work");
     const steps = window.fetch;
     let questions = [];
-    window.fetch = function (address, more) {
+    let halted = null;
+    window.fetch = async function (address, more) {
       const url = new URL(address, location.href);
       questions.push(url.pathname.split("/").pop() + url.search);
+      if (halted && url.pathname.indexOf("/work") > 0) {
+        await halted;
+      }
       return steps(address, more);
     };
     function read() {
@@ -680,6 +828,17 @@ class OfADay(Working):
       return [read(), questions.filter(function (one) { return /^(record|work)/.test(one); })];
     }
     seen.day = read();
+    let goOn = null;
+    halted = new Promise(function (resolve) { goOn = resolve; });
+    Array.from(view.querySelectorAll(".days button")).filter(function (one) {
+      return one.textContent === "Week";
+    })[0].click();
+    await sleep(300);
+    seen.awaited = read();
+    halted = null;
+    goOn();
+    await sleep(500);
+    await goes("Day");
     seen.week = await goes("Week");
     seen.month = await goes("Month");
     seen.again = await goes("Day");
@@ -744,7 +903,7 @@ class OfADay(Working):
         self.assertTrue(self.seen["sunday"][1], "the view says that nothing was recorded")
 
     def test_a_week_a_month_a_piece_of_work_and_a_day_without_one_have_none(self):
-        for name in ("week", "month", "empty"):
+        for name in ("week", "month", "empty", "awaited"):
             self.assertIsNone(self.seen[name], name)
         self.assertEqual(self.seen["piece"], [None, True])
 
@@ -753,6 +912,7 @@ class OfADay(Working):
         self.assertEqual(seen["text"], "From 08:02 the rules for the returns"
                                        f"<b>Then</b> the shelves, {ADDRESS}")
         self.assertEqual((seen["markup"], [says for says, _ in seen["links"]]), (0, ["08:02"]))
+        self.assertIn("2026-03-10", str(seen["links"][0][1]), "the link itself names the day")
         led = self.seen["led"]
         self.assertEqual((led["view"], led["day"], led["at"], led["date"]),
                          ("timeline", "2026-03-10", str(on_tuesday("09:02")), "2026-03-10"))

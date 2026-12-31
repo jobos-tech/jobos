@@ -104,8 +104,8 @@ let drafts = null;
 let sending = false;
 let turn = 0;
 
-/* The elements that change after the view was made, and the place of the record. Null while the view
-   is empty. */
+/* The elements that change after the view was made, and the place of the record. Null while the
+   view is empty. */
 let parts = null;
 let record = null;
 

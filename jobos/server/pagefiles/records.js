@@ -9,7 +9,7 @@
 
 import { blocks } from "./answer.js";
 import { byId, empty, make, pressed, put, quoted, sentence } from "./common.js";
-import { dayOf, minute, when } from "./clock.js";
+import { dayOf, daysBetween, minute, when } from "./clock.js";
 
 /* So many lines, and so many characters, can a record have that is shown whole. Of a longer one the
    first ones stand there until the person asks for all: up to so many of both. */
@@ -21,6 +21,19 @@ const WORD = 40;
 
 /* Who wrote it, by the word of the server. */
 const BY = { agent: "Your agent wrote this" };
+
+/* What has an agent write the record of a meeting by itself, by how it stands with that. The
+   command comes behind. */
+const HAS = {
+  none: " This has it write one by itself after each meeting in which you spoke: ",
+  no_gateway: " By itself it writes none, because no gateway of Hermes runs. This has one start " +
+    "by itself: "
+};
+
+/* A daily pass takes the meetings of fourteen days by the clock of the job, its own day among them.
+   The page can go by another clock, by which a day more can lie between: with fewer than so many
+   between them the pass takes a meeting by either. */
+const PASS_DAYS = 13;
 
 /* Room for a record in the element `holder`. It has two functions: `show` a record, and ask for it
    `again`. What `linked` gives is the address of a moment on the timeline. The title stands over
@@ -35,6 +48,7 @@ export function room(page, holder, linked, headed = false) {
       holder.scrollIntoView({ block: "nearest" });
     }
   });
+  const instead = make("p", "hint");
   let head = null;
   let which = null;       /* what it is the record of, `{ meeting }` or `{ day }`, and the record */
   let record = null;
@@ -100,19 +114,59 @@ export function room(page, holder, linked, headed = false) {
     return mine === turn && told(found.record);
   }
 
+  /* Show the record of this meeting or of this day, or none (null). That of another one goes at
+     once. */
+  function show(next) {
+    if (JSON.stringify(next) !== JSON.stringify(which)) {
+      which = next;
+      all = false;
+      told(null);
+    }
+    return ask();
+  }
+
   return {
-    /* Show the record of this meeting or of this day, or none (null). That of another one goes at
-       once. */
-    show: function (next) {
-      if (JSON.stringify(next) !== JSON.stringify(which)) {
-        which = next;
-        all = false;
-        told(null);
+    show: show,
+    again: ask,
+    /* Show the record of a meeting by the server's answer with its transcript, or none (null).
+       Where there is none, a line says how one comes to it: once every word is there, since
+       nobody writes one before. A server that does not say how the agent stands has no line. */
+    of: function (answer) {
+      const { agent, meeting = {}, turns = [] } = answer || {};
+      const lacks = agent && turns.length && !meeting.note && !meeting.so_far &&
+        meeting.transcript === "ready";
+      const says = make("p");
+      says.append(...(lacks ? unwritten(agent, meeting) : []));
+      if (instead.textContent !== says.textContent) {
+        instead.replaceChildren(...says.childNodes);
       }
-      return ask();
-    },
-    again: ask
+      if (!instead.isConnected) {
+        holder.after(instead);
+      }
+      return show(meeting.note ? { meeting: meeting.id } : null);
+    }
   };
+}
+
+/* How one comes to the record of a meeting that has none, as the parts of a line. `agent` is how
+   the agent of the job stands, by the word of the server. By itself it takes the meetings in which
+   the person spoke, and a daily pass takes the others as well. */
+function unwritten(agent, meeting) {
+  const { stands, does } = agent.meetings;
+  if (!agent.has) {
+    return ["This meeting has no record. An agent writes it, and none has this job. This gives " +
+      "the job to your Hermes agent: ", make("code", "", does)];
+  }
+  const { at } = agent.daily;
+  const daily = agent.daily.stands === "comes" &&
+    daysBetween(dayOf(meeting.start), at ? dayOf(at) : dayOf()) < PASS_DAYS;
+  const says = "This meeting has no record yet. Your agent writes one " +
+    (stands === "comes"
+      ? "by itself a few minutes after a meeting in which you spoke, and of any other " : "") +
+    (daily ? "in its daily pass" + (at ? ", next on " + when(at) + "," : "") + " or " : "") +
+    "when you ask it to.";
+  return agent.has === "hermes" && HAS[stands] ? [says + HAS[stands], make("code", "", does)]
+    : [says];
 }
 
 /* Where these blocks have had so many lines or so many characters: from there to their end. Null
