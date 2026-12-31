@@ -20,6 +20,9 @@ PART = ("Part {} of {}. `me` is the person at the recorded computer, `them` the 
         "meeting.")
 GOES_ON = "This meeting may still be going on. These are its words up to {}."
 MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+NO_WORDS = "No words of this meeting are there yet."
+YET = ("This meeting may still be going on. Its sound was listened to up to {}, and later words "
+       "come some minutes after they were said.")
 ENDED = "The last call of this meeting ended at {}"
 WHOLE = ", and no more words of it are to come."
 ANOTHER = " If another call follows soon, it becomes a part of this meeting."
@@ -185,11 +188,20 @@ class InTheWords(SoFar):
             " 5 minutes of this meeting could not be made into words, 10:40 to 10:45. Say so in "
             "what you write of it."), answer["note"])
 
-    def test_where_nothing_was_made_out_so_far_both_is_said(self):
+    def test_where_nothing_was_made_out_so_far_the_words_are_said_to_be_still_to_come(self):
+        """Somebody can have talked since the first minute. Else the agent would tell a person that
+        nothing was said. Of a meeting that is over it is said as ever."""
         self.say(0)
         answer = self.call()
         self.assertEqual((answer["text"], answer["note"]),
-                         ("", f"{GOES_ON.format('10:35')} {NOTHING}"))
+                         ("", f"{NO_WORDS} {YET.format('10:35')}"))
+        self.fails(1, CUT, CUT)
+        self.say(2)
+        self.assertEqual(self.call()["note"], (
+            f"{NO_WORDS} {YET.format('10:45')} 5 minutes of this meeting could not be made into "
+            "words, 10:35 to 10:40. Say so in what you write of it."))
+        self.goes(open=False)
+        self.assertTrue(self.call()["note"].startswith(f"{MORE.format('10:45')} {NOTHING}"))
 
     def test_before_its_first_words_the_agent_is_asked_to_come_back(self):
         self.assertEqual(self.call(), {"error": NOT_YET, "transcript": "waiting"})
@@ -250,6 +262,15 @@ class TheCallHasEnded(SoFar):
                          f"{ENDED.format('10:53')}. {MORE.format('11:00')}{ANOTHER}")
         self.say(4)
         self.assertEqual(self.remark(), ENDED.format("10:53") + WHOLE + ANOTHER)
+
+    def test_nothing_was_said_in_it_only_once_it_was_heard_to_its_end(self):
+        self.heard_up_to(4, turns=lambda number: [])
+        self.reports(20, 23 * 60)
+        self.assertEqual(self.remark(), (
+            f"{NO_WORDS} {ENDED.format('10:53')}. Its sound was listened to up to 10:50, and more "
+            f"of it waits to be made into words.{ANOTHER}"))
+        self.say(4)
+        self.assertEqual(self.remark(), f"{ENDED.format('10:53')}{WHOLE}{ANOTHER} {NOTHING}")
 
     def test_a_recording_behind_it_that_waits_has_no_word_of_it(self):
         self.heard_up_to(4)

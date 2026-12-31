@@ -29,6 +29,9 @@ SOUND = 299.2       # how many seconds of sound a recording has
 
 GOES_ON = "The meeting may still be going on. These are its words up to {}."
 MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+NO_WORDS = "No words of this meeting are there yet."
+YET = ("The meeting may still be going on. Its sound was listened to up to {}, and later words "
+       "come some minutes after they were said.")
 MADE = "{} to {}: this stretch is being made into words"
 LOST = "{} to {}: this stretch could not be made into words: The recognizer ended."
 
@@ -463,13 +466,13 @@ class Begins(Call):
                 self.assertEqual((self.seen[name]["heard"], self.seen[name]["lines"]),
                                  (f"This meeting has no words yet: {stands}.", []))
 
-    def test_where_nothing_was_made_out_so_far_both_is_said(self):
+    def test_where_nothing_was_made_out_so_far_the_words_are_said_to_be_still_to_come(self):
+        """Somebody can have talked since the first minute."""
         nothing = self.seen["nothing"]
         self.assertEqual(self.call("nothing")[1],
                          f"5 min, laptop, words up to {self.minute('12:05')}")
-        self.assertEqual((nothing["heard"], nothing["lines"]), (
-            "Nothing was said in this meeting that the recognizer made out.",
-            [GOES_ON.format(self.minute("12:05"))]))
+        self.assertEqual((nothing["heard"], nothing["lines"]),
+                         (NO_WORDS, [YET.format(self.minute("12:05"))]))
         words = self.seen["words"]
         self.assertEqual((words["heard"], words["lines"]), ("", [
             self.line(320, "Good morning."), GOES_ON.format(self.minute("12:10"))]))
@@ -648,6 +651,8 @@ class Lacks(Call):
     await sleep(500);
     await enter();
     seen.failed = told();
+    await call("say", 1, []);
+    seen.unheard = await later();
     await call("say", 1, /*TURNS*/);
     seen.between = await later();
     await call("lost", "No recognizer is installed.");
@@ -709,6 +714,12 @@ class Lacks(Call):
         self.assertEqual(self.seen["between"]["lines"], [
             LOST.format(self.minute("12:00"), self.minute("12:05")),
             self.line(320, "Good morning."), GOES_ON.format(self.minute("12:10"))])
+
+    def test_a_hole_is_no_word_of_the_meeting(self):
+        unheard = self.seen["unheard"]
+        self.assertEqual((unheard["heard"], unheard["lines"]), (NO_WORDS, [
+            LOST.format(self.minute("12:00"), self.minute("12:05")),
+            YET.format(self.minute("12:10"))]))
 
     def test_what_is_there_stays_where_the_server_cannot_make_more_of_it(self):
         self.assertEqual(self.call("unavailable")[1], "10 min, laptop, words up to "

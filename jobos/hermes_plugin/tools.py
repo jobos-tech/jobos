@@ -1359,22 +1359,34 @@ def without_words(missing: list[dict], clock: Clock) -> str:
             f"words, {when}. Say so in what you write of it.")
 
 
-def _until(meeting: dict, missing: list[dict], clock: Clock) -> str:
+def _is_told_whole(meeting: dict, missing: list[dict]) -> bool:
+    """Whether the computer of a meeting that may still be going on has told that its last call
+    ended, and all of that call was listened to."""
+    ended = meeting.get("hung_up")
+    return ended is not None and meeting["said_until"] >= ended and not any(
+        hole["waits"] and hole["start"] < ended for hole in missing)
+
+
+def _until(meeting: dict, missing: list[dict], has_words: bool, clock: Clock) -> str:
     """The sentence of the commands and of the page on a meeting of which more words can come.
     Whether it still goes on nobody knows. Only where its computer has told that the last call of it
     ended (`hung_up`), the agent is told that: it would write into a record that the call goes on.
-    `missing` has the stretches without words."""
-    words = f"These are its words up to {clock.written(minute(meeting['said_until']), '%H:%M')}"
+    `missing` has the stretches without words, and `has_words` is whether there is one at all."""
+    upto = clock.written(minute(meeting["said_until"]), "%H:%M")
+    words = f"These are its words up to {upto}"
     waits = f"{words}, and more of its sound waits to be made into words."
     if not meeting.get("so_far"):
         return waits
+    if not has_words:
+        words = f"Its sound was listened to up to {upto}"
+        waits = f"{words}, and more of it waits to be made into words."
+        words += ", and later words come some minutes after they were said"
     ended = meeting.get("hung_up")
     if ended is None:
         return f"This meeting may still be going on. {words}."
     told = f"The last call of this meeting ended at {clock.written(minute(ended), '%H:%M')}"
-    whole = meeting["said_until"] >= ended and not any(
-        hole["waits"] and hole["start"] < ended for hole in missing)
-    return ((f"{told}, and no more words of it are to come." if whole else f"{told}. {waits}")
+    return ((f"{told}, and no more words of it are to come." if _is_told_whole(meeting, missing)
+             else f"{told}. {waits}")
             + " If another call follows soon, it becomes a part of this meeting.")
 
 
@@ -1446,7 +1458,11 @@ def transcript(settings: dict, args: dict) -> dict:
         note = (f"This meeting was {len(calls)} calls, {', '.join(others)} and {last_one}. Its "
                 f"record has a part for each of them. {note}")
     if so_far:
-        note = f"{_until(meeting, missing, clock)} {note}"
+        told = _until(meeting, missing, bool(found["turns"]), clock)
+        if found["turns"] or not meeting.get("so_far") or _is_told_whole(meeting, missing):
+            note = f"{told} {note}"
+        else:       # somebody can be talking since the first minute
+            note = f"No words of this meeting are there yet. {told}"
     lost = [hole for hole in missing if hole["reason"] != BEING_MADE]
     if lost:
         note += " " + without_words(lost, clock)

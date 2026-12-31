@@ -1430,11 +1430,15 @@ function without(hole) {
 }
 
 /* How far the words of a meeting go of which more can come, as the command says it, and nothing
-   where all of them are there. Nobody knows whether a meeting goes on. */
-function until(meeting) {
-  const words = "These are its words up to " + minute(nearest(meeting.said_until));
+   where all of them are there. Nobody knows whether a meeting goes on. `spoken` is whether there
+   is a word of it. */
+function until(meeting, spoken) {
+  const upto = minute(nearest(meeting.said_until));
+  const words = "These are its words up to " + upto;
   if (meeting.so_far) {
-    return "The meeting may still be going on. " + words + ".";
+    return "The meeting may still be going on. " + (spoken ? words
+      : "Its sound was listened to up to " + upto + ", and later words come some minutes after " +
+        "they were said") + ".";
   }
   return meeting.transcript === "ready" ? ""
     : words + ", and more of its sound waits to be made into words.";
@@ -1451,7 +1455,7 @@ function linesOf(answer) {
   })).sort(function (one, other) {
     return one.start - other.start;
   });
-  const last = until(answer.meeting);
+  const last = until(answer.meeting, answer.turns.length > 0);
   return last ? lines.concat({ name: "last", start: Infinity, side: null, words: last }) : lines;
 }
 
@@ -1580,7 +1584,8 @@ async function hear(meeting, again = false) {
   if (own.transcript === "ready" || partly(own)) {
     spelled(linesOf(answer), meeting.client);
     heard.textContent = partly(own) && !own.so_far ? "This meeting has " + stands(own) + why
-      : answer.turns.length || answer.missing.length ? "" : SAYS.unsaid;
+      : answer.turns.length ? "" : own.so_far ? SAYS.no_words
+        : answer.missing.length ? "" : SAYS.unsaid;
   } else {
     spelled([]);
     heard.textContent = "This meeting has no " + (COMING.includes(own.transcript)

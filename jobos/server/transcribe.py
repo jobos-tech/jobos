@@ -207,6 +207,10 @@ def read(root: Path | str, job: str, identifier: str) -> dict | None:
 NOTHING = "Nothing was said that the recognizer made out."
 """What stands where a transcript has no turn."""
 
+NO_WORDS_YET = "No words of this meeting are there yet."
+"""The same for a meeting that may still be going on: somebody can be talking since its first
+minute, and the words come some minutes later."""
+
 
 def lines(document: dict, by: clock.Clock) -> list[str]:
     """A transcript's turns, one line each: the time on the clock `by`, who spoke, and the

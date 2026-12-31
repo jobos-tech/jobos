@@ -16,6 +16,9 @@ BEGAN = T0 + 21 * P
 
 GOES_ON = "The meeting may still be going on. These are its words up to {}."
 MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+NO_WORDS = "No words of this meeting are there yet."
+YET = ("The meeting may still be going on. Its sound was listened to up to {}, and later words "
+       "come some minutes after they were said.")
 TO_COME = ", and some are not there yet: more of its sound waits to be made into words"
 CLOCK = "Times are acme's clock, UTC."
 
@@ -224,15 +227,18 @@ class TheWords(GoesOn):
             GOES_ON.format(by.written(BEGAN + P, "%H:%M"))])
 
     def test_where_nothing_was_made_out_yet_that_is_said_with_how_far_it_holds(self):
+        """Somebody can have talked since the first minute. Of a meeting that is over it is said as
+        ever."""
         self.say(0)
+        self.assertEqual(self.printed().splitlines(), [NO_WORDS, CLOCK, YET.format("12:05")])
+        self.judged(open=False)
         self.assertEqual(self.printed().splitlines(),
-                         [transcribe.NOTHING, CLOCK, GOES_ON.format("12:05")])
+                         [transcribe.NOTHING, CLOCK, MORE.format("12:05")])
 
     def test_no_clock_is_named_where_no_time_is_printed(self):
         for number in range(4):
             self.say(number)
-        self.assertEqual(self.printed().splitlines(),
-                         [transcribe.NOTHING, CLOCK, GOES_ON.format("12:20")])
+        self.assertEqual(self.printed().splitlines(), [NO_WORDS, CLOCK, YET.format("12:20")])
         self.judged(open=False)
         self.assertEqual(self.printed(), f"{transcribe.NOTHING}\n")
 

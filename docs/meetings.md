@@ -155,6 +155,9 @@ Where more words can come, the last line says so:
 The meeting may still be going on. These are its words up to 14:50.
 ```
 
+Before a word of it was made out, the transcript says `No words of this meeting are there yet.`, and
+the last line how far its sound was listened to. Somebody can have talked since the first minute.
+
 ## Words that are missing
 
 A recording that cannot be made into words is tried once more. While the disk of the server's

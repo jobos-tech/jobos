@@ -203,9 +203,10 @@ def _transcript(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(document, indent=2))
         return 0
-    said, last = _lines(document, by), _until(meeting, document["said_until"], by)
+    said, last = _lines(document, by), _until(meeting, document, by)
     whose = by.said() if said or last else ""       # else there is no time to say it of
-    said += [] if document["turns"] else [transcribe.NOTHING]
+    if not document["turns"]:
+        said.append(transcribe.NO_WORDS_YET if meeting["so_far"] else transcribe.NOTHING)
     print("\n".join([*said, *filter(None, [whose, last])]))
     return 0
 
@@ -253,10 +254,14 @@ def _lines(document: dict, by: clock.Clock) -> list[str]:
     return said
 
 
-def _until(meeting: dict, until: int, by: clock.Clock) -> str:
+def _until(meeting: dict, document: dict, by: clock.Clock) -> str:
     """How far the words of a meeting go, of which more can come, and nothing where all of them are
     there. Whether a meeting goes on is known to nobody, so no more is said than that it may."""
-    words = f"These are its words up to {by.written(meetings.nearest(until), '%H:%M')}"
+    upto = by.written(meetings.nearest(document["said_until"]), "%H:%M")
+    words = f"These are its words up to {upto}"
+    if meeting["so_far"] and not document["turns"]:
+        return (f"The meeting may still be going on. Its sound was listened to up to {upto}, and "
+                "later words come some minutes after they were said.")
     if meeting["so_far"]:
         return f"The meeting may still be going on. {words}."
     if meeting["transcript"] != "ready":
