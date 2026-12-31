@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -620,6 +621,88 @@ class TheStreamsOfABrowser(unittest.TestCase):
         for call in ("open", "dup", "dup2"):
             with self.subTest(call=call):
                 self.assertEqual(self.streams(**{call: None}), [0, 1, 2])
+
+
+LAUNCHES = """
+import sys
+from jobos import paths
+from jobos.server import page, run, running
+
+page.LAUNCHED_SECONDS = float(sys.argv[1])
+page.address = lambda *_: "http://127.0.0.1:8760/#ticket=a-ticket"
+run.owner_token = lambda _: "a token"
+running.find = lambda _: {"host": "127.0.0.1", "port": 8760}
+print(page.show(paths.dirs())[1])
+"""
+"""Whether a browser was started with the page, by a Python of its own: `webbrowser` looks once for
+the browsers of a computer."""
+
+
+@unittest.skipUnless(sys.platform == "linux", "elsewhere the system says whether it opened it")
+class ABrowserOnLinux(unittest.TestCase):
+    """What Python calls a browser there is mostly a program that looks for one. The `PATH` of these
+    tests has nothing but stand-ins, so no real one opens."""
+
+    ADDRESS = "http://127.0.0.1:8760/#ticket=a-ticket"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.programs = self.tmp / "programs"
+
+    def show(self, waits=5.0, without=(), **programs):
+        """Whether a browser was started, and what was called for it, each once. `programs` are what
+        there is on this computer, with `_` for `-`, and what each of them does: None is a file that
+        is no program."""
+        self.programs.mkdir()
+        called = self.tmp / "called"
+        for name, does in programs.items():
+            path = self.programs / name.replace("_", "-")
+            path.write_text("" if does is None else
+                            f"#!/bin/sh\necho \"{path.name} $*\" >> {called}\n{does}\n")
+            path.chmod(0o755)
+        environment = {"PATH": str(self.programs), "DISPLAY": ":0", "HOME": str(self.tmp),
+                       "JOBOS_HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1"}
+        for name in without:
+            del environment[name]
+        done = subprocess.run([sys.executable, "-c", LAUNCHES, str(waits)], env=environment,
+                              capture_output=True, text=True, timeout=60,
+                              cwd=Path(cli.__file__).parent.parent)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        told = called.read_text().splitlines() if called.exists() else []
+        called.unlink(missing_ok=True)
+        shutil.rmtree(self.programs)
+        return done.stdout.strip(), list(dict.fromkeys(told))
+
+    def test_one_that_finds_no_browser_has_opened_nothing(self):
+        """As from a shell that does not know where the desktop has its applications."""
+        self.assertEqual(self.show(xdg_open="exit 4"), ("False", [f"xdg-open {self.ADDRESS}"]))
+        self.assertEqual(self.show(xdg_open="exit 3", gio="exit 2", x_www_browser="exit 1"), (
+            "False", [f"xdg-open {self.ADDRESS}", f"gio open -- {self.ADDRESS}",
+                      f"x-www-browser {self.ADDRESS}"]))
+        self.assertEqual(self.show(), ("False", []))
+
+    def test_the_first_that_finds_one_is_the_last_that_is_called(self):
+        self.assertEqual(self.show(xdg_open="exit 0", gio="exit 0"),
+                         ("True", [f"xdg-open {self.ADDRESS}"]))
+        self.assertEqual(self.show(xdg_open="exit 4", gio="exit 0", x_www_browser="exit 0"),
+                         ("True", [f"xdg-open {self.ADDRESS}", f"gio open -- {self.ADDRESS}"]))
+        opened, called = self.show(xdg_open="exit 4", firefox="exit 0")
+        self.assertEqual((opened, [line.split()[0] for line in called]),
+                         ("True", ["xdg-open", "firefox"]))
+
+    def test_one_that_goes_on_has_become_the_browser(self):
+        self.assertEqual(self.show(xdg_open="exec /bin/sleep 2", gio="exit 0", waits=0.3),
+                         ("True", [f"xdg-open {self.ADDRESS}"]))
+
+    def test_one_that_cannot_be_started_is_passed_over(self):
+        self.assertEqual(self.show(xdg_open=None, gio="exit 0"),
+                         ("True", [f"gio open -- {self.ADDRESS}"]))
+
+    def test_without_a_display_none_is_called(self):
+        self.assertEqual(self.show(xdg_open="exit 0", gio="exit 0", without=("DISPLAY",)),
+                         ("False", []))
 
 
 class Command(unittest.TestCase):

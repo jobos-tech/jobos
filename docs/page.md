@@ -10,26 +10,25 @@ sign a browser in that changes nothing, before you show your screen to others.
 jobos server page
 ```
 
-prints an address that opens the server's page in a browser on the same computer, and `jobos
-server page --open` hands it to that computer's browser. The page shows one job in several views,
-and a link under its head leads to each. Timeline shows the last twelve hours or one day: a bar for
-each computer, on which you see what was recorded, where the computer played sound and which
-meetings there were, the screen at any moment, the recording played from there with its sound, and
-the transcript of a meeting beside the player ([Meetings and
-transcripts](meetings.md#meetings-and-transcripts)). From there you can also save a part of a day as
-a video file. Search finds when words stood on a screen or were said in a meeting. Ask has a field
-for a question to your agent, and the answer stands under it ([Asking on the server's
-page](agents.md#asking-on-the-servers-page)). Tasks shows what
-awaits your answer, with the replies that your agent wrote. Memory lists what was decided, promised
-and left open in the job ([What was decided and
-promised](memory.md#what-was-decided-and-promised)). Environment variables lists the variables of
-the job, shows a value when you ask for it, and lets you change them ([The variables of a
-job](job.md#the-variables-of-a-job)). AI usage shows what the models of the job's agent took, for
-each day or hour ([What the agent's models took](agents.md#what-the-agents-models-took)). Read by
-agents lists what the agents of the job were given, and when ([What your agents have
-read](agents.md#what-your-agents-have-read)). Computers says what each computer does now. Settings
-shows what you have set for the job and lets you change it ([What you set for a
-job](job.md#what-you-set-for-a-job)).
+prints an address that opens the server's page in a browser on the same computer, and `jobos server
+page --open` hands it to that computer's browser. Where no browser takes it, the command says so,
+and you open the address yourself. The page shows one job in several views, and a link under its
+head leads to each. Timeline shows the last twelve hours or one day: a bar for each computer, on
+which you see what was recorded, where the computer played sound and which meetings there were, the
+screen at any moment, the recording played from there with its sound, and the transcript of a
+meeting beside the player ([Meetings and transcripts](meetings.md#meetings-and-transcripts)). From
+there you can also save a part of a day as a video file. Search finds when words stood on a screen
+or were said in a meeting. Ask has a field for a question to your agent, and the answer stands under
+it ([Asking on the server's page](agents.md#asking-on-the-servers-page)). Tasks shows what awaits
+your answer, with the replies that your agent wrote. Memory lists what was decided, promised and
+left open in the job ([What was decided and promised](memory.md#what-was-decided-and-promised)).
+Environment variables lists the variables of the job, shows a value when you ask for it, and lets
+you change them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the
+models of the job's agent took, for each day or hour ([What the agent's models
+took](agents.md#what-the-agents-models-took)). Read by agents lists what the agents of the job were
+given, and when ([What your agents have read](agents.md#what-your-agents-have-read)). Computers says
+what each computer does now. Settings shows what you have set for the job and lets you change it
+([What you set for a job](job.md#what-you-set-for-a-job)).
 
 The page opens on the last twelve hours, so the call of an evening is still there after midnight. It
 shows their newest picture at once, from the computer that recorded last, and a day that you choose

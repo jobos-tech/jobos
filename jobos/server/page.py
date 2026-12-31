@@ -69,6 +69,7 @@ import select
 import shutil
 import socket
 import struct
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -94,6 +95,14 @@ DOWNLOAD = "/v1/page/download/"
 
 ASK_SECONDS = 5.0
 """How long the running server has to answer `jobos server page`."""
+
+LAUNCHED_SECONDS = 5.0
+"""How long `show` waits at most for the end of one of `_LAUNCHERS`. One that goes on for longer has
+become the browser itself. `webbrowser` waits as long for a Firefox."""
+
+_LAUNCHERS = ("xdg-open",), ("gio", "open", "--"), ("x-www-browser",)
+"""What `webbrowser` opens an address with on a desktop of Linux and does not wait for, each as the
+words that stand before the address."""
 
 READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs",
@@ -654,8 +663,6 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
     browser was started with it. Without `browser` none is.
 
     Raises `ValueError` with a sentence where no server runs here, and as `address` does."""
-    import webbrowser
-
     from jobos.server import run, running
 
     found = running.find(dirs)
@@ -668,7 +675,38 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
     if not browser:
         return there, False
     with _no_terminal(), programs.as_the_person():
-        return there, webbrowser.open(there)
+        return there, _start_a_browser(there)
+
+
+def _start_a_browser(there: str) -> bool:
+    """Hand the address to this computer's browser, and say whether one took it."""
+    import webbrowser
+
+    for words in _LAUNCHERS:
+        with contextlib.suppress(webbrowser.Error):     # `webbrowser` does not use that one here
+            webbrowser.get(words[0])
+            webbrowser.register(words[0], None, _Launcher(words))
+    return webbrowser.open(there)
+
+
+class _Launcher:
+    """One of `_LAUNCHERS` in the place of what `webbrowser` has for it. That one says that a
+    browser was started as soon as the program runs. The program ends with a failure where it finds
+    no browser, as from a shell that does not know where the desktop has its applications. After a
+    failure `webbrowser` goes on to the next one."""
+
+    def __init__(self, words: tuple[str, ...]):
+        self._words = words
+
+    def open(self, there: str, *_: object) -> bool:
+        try:
+            started = subprocess.Popen([*self._words, there], start_new_session=True,
+                                       **programs.quiet())
+            return started.wait(LAUNCHED_SECONDS) == 0
+        except subprocess.TimeoutExpired:
+            return True
+        except OSError:
+            return False
 
 
 @contextlib.contextmanager
