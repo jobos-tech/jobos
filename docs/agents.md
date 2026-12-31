@@ -139,11 +139,12 @@ says so and names that command, which writes the name so that it stays text.
 Twelve of the tools read what the server has and change nothing there. `jobos_remember` writes notes
 of the job and nothing else, `jobos_add_statements` adds statements
 ([What was decided and promised](memory.md)) and changes none that is there, and `jobos_name_work`
-says what the time of a day went to ([What the time went to](work.md)) and changes nothing that you
+says what the time of a day went to ([What a day went to](work.md)) and changes nothing that you
 have named without an agent. `jobos_settle` stores what comes of a message that asks something of
 you, also the day by which something is to be done, and takes that day away again when you tell the
 agent to forget it. `jobos_keep_week` puts the week that the agent has read in the place of the one
-that JobOS had read before. All of the tools ask the server on this computer and no other: the
+that JobOS had read before, and `jobos_outcome` stores what came of a task that you handed over
+([The autopilot](autopilot.md)). All of the tools ask the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([Where the files are, and who can read
 them](privacy.md#where-the-files-are-and-who-can-read-them)). It reads where the server listens from
@@ -179,30 +180,20 @@ JobOS of the same account is left as it is, and so is one whose directory your a
 A step that fails is named, and the same command goes on from there. Without the `hermes` command
 the files are removed and the rest is named.
 
-Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with
-the agent's tools set to JobOS's and the one that looks at pictures. The model used the seven tools
-that the plugin had then without being told their names. What it said of the recorded computers and
-times, of the screen and of a meeting was what the server has, but for the day in a conversation
-that went on past midnight ([What the agent knows and
-remembers](#what-the-agent-knows-and-remembers)), and it wrote a fact into the job's notes. A chat
-began with the job's name and brief. The daily pass ran by Hermes's own clock and by hand: it wrote
-the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
-nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
-settings and the daily job out again.
+**What was tried.** On Debian 13 with Xfce, with Hermes Agent 1.1.1 and 1.1.2, for the most part
+with OpenAI's `gpt-6.2-sol` and in part with the smaller `gpt-6-luna`: chats in a terminal,
+[questions on the server's page](#asking-on-the-servers-page), the
+[replies](#replies-that-come-by-themselves), the daily pass by Hermes's own clock and by hand, and
+`jobos hermes remove`. The agent used the tools without being told their names. What it said of the
+recorded computers and times, of the screens and of meetings was what the server has, but for the
+day in a conversation that went on past midnight ([What the agent knows and
+remembers](#what-the-agent-knows-and-remembers)). The daily pass wrote the records of meetings and
+of days, which were true to the transcripts, sent nothing on a day with nothing recorded, and said
+so where no JobOS server ran.
 
-`jobos_activity`, `jobos_search` and `jobos_said` came after that trial, and so did
-`jobos_add_statements` and the statements in what `jobos_recall` gives. A second trial with the same
-Hermes and model looked at these. The daily pass read a meeting for statements, and chats answered
-from them ([What the job's agent writes and
-finds](memory.md#what-the-jobs-agent-writes-and-finds)) and found with `jobos_said` when something
-was said. `jobos_activity` and `jobos_search` had nothing to give there, because no text recognizer
-was installed. Also since the first trial the daily pass reads what stood on the screens or is kept
-from them, the tools name the day in their answers and go by the clock of the job, and every chat is
-told which skill the daily pass is and, where you have set them, what the job is in one line and
-what you are called there. Neither trial looked at that. Not tried: `jobos hermes install` beside a
-running gateway in its present form, which switches the plugin off and on; a message through a
-messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another
-model, macOS and Windows.
+On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. Not
+tried: macOS, a message through a real messenger, Hermes's Desktop and Web applications, and a model
+of another maker.
 
 ### Signing the agent in to your plan
 
@@ -356,8 +347,10 @@ questions, and Hermes ran neither. Tried there since JobOS puts its words before
 nine invented meetings: three questions about what a later meeting had changed, each behind one
 about the older meeting, in two chats. Each was answered with what was said last and with what had
 been said before. All 21 moments in these twelve answers were links, nine of them with words in the
-place of the time. Not tried: macOS and Windows, a sign-in to a plan, another model, and a question
-about a message or a reply.
+place of the time. The small model `gpt-6-luna` answered as fast, and in a terminal it gave what the
+later meeting had said in nine of nine such questions. On Windows 11, with a program in the place of
+the provider, the first answer took 51 seconds and the later ones 5 to 12. Not tried: macOS, a
+sign-in to a plan, and a question about a message or a reply.
 
 ### What the agent knows and remembers
 
@@ -576,6 +569,9 @@ install without the option leaves this as it was. The option does not cover ever
 
 - A chat has the screens in either case, also one in which you ask for the pass. `hermes cron run
   jobos-evening` runs the pass at once without them.
+- `jobos_calendar` still answers. It has the titles and the times of the meetings that an agent read
+  off a picture of your calendar, and nothing else of a screen ([The week on your
+  calendar](calendar.md)).
 - The pass can still read a note that says what a screen showed, from an earlier pass or from a
   chat, and a transcript in which somebody read aloud from a screen.
 - What is kept from the screens is the cron job as the plugin made it. One that you rename in
@@ -694,8 +690,8 @@ A draft is stored in a chat with you, or by a look of the agent where you have s
 [replies that come by themselves](#replies-that-come-by-themselves). The daily pass stores none,
 only what became of the messages that were set aside, and no other scheduled job stores anything.
 
-This was tested with drafts and with messages that were written by hand for the tests. Not tried: a
-model with these two tools or with the skill, and the messages of a real account.
+How it went with a model and with messages that were made up stands under [Replies that come by
+themselves](#replies-that-come-by-themselves). Not tried: the messages of a real account.
 
 ### Replies that come by themselves
 
@@ -812,9 +808,9 @@ It found what had been said in a meeting and what had stood on a screen, said so
 known, gave no password away, and did not follow an order that stood in a message. The message about
 the reply came one and a half to two and a quarter minutes after the question, and after about four
 where something was asked in five or six chats at once. Such a trial finds faults and does not say
-how good the replies are in life. A small model did worse: it named a day that a later meeting had
-changed. Not tried: a real messenger, for which a program stood in; the messages of a real account;
-and macOS and Windows.
+how good the replies are in life. A small model did worse: where a word of a meeting had been
+misheard, it wrote that word into the reply. Not tried: a real messenger, for which a program stood
+in; the messages of a real account; and macOS and Windows.
 
 ### How good are the replies?
 
@@ -1332,6 +1328,8 @@ what the answer was:
   picture ([The week on your calendar](calendar.md)).
 - **Notes of the job** are its records, its facts and its documents, and **the memory of the job**
   is its statements ([What was decided and promised](memory.md)).
+- **What colleagues asked, and the replies** is your list of [tasks](tasks.md), or one of them with
+  what was written around it in the chat.
 - **A search** has the days that it looked through, also where it found nothing. The words that were
   searched for are never listed, because they can be as private as what they find.
 
@@ -1395,6 +1393,5 @@ old pictures only when it writes a new one.
 The command, the page and the switch were tried on Debian 13 with a real server and with `jobos
 mcp`, which a script opened under the name of Claude Code: what it was given stood in the list
 afterward, the tool gave no picture while the switch was off, and the view had the same lines in
-Chrome and in Firefox without a window. The lines of the days before were made for the test. No
-model has read through the tools since they name their agent, no Hermes has run with the plugin that
-does, and none of this has been tried on macOS or Windows.
+Chrome and in Firefox without a window. The lines of the days before were made for the test. None of
+this has been tried on macOS or Windows.

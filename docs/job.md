@@ -91,8 +91,10 @@ not](privacy.md#what-leaves-the-computer-and-what-does-not)).
 
 The commands were tried on Debian 13 beside a real server with records that were made for the test:
 for a time zone whose clock never changes, and for another one around the two days of a year on
-which its clock changes. The page was tried there in Chrome and in Firefox without a window. None of
-this has been tried on macOS or Windows.
+which its clock changes. The page was tried there in Chrome and in Firefox without a window, and an
+agent with a model has used the tools by the clock of a job that had a time zone of its own. Not
+tried: a chat that begins with the description and the names, and the time zone of a job on macOS or
+Windows.
 
 ## The variables of a job
 

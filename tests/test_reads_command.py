@@ -134,6 +134,15 @@ class WhatItPrints(Lines):
             with self.subTest(told):
                 self.assertIn(told, guide)
 
+    def test_the_guide_says_of_each_kind_of_line_what_it_stands_for(self):
+        told = flat("docs/agents.md").split("Each line has the time at which JobOS gave", 1)[1]
+        told = told.split("No line holds a word", 1)[0].replace("**", "").lower()
+        for what, kind in reads.WHAT.items():
+            name = kind.said if kind.form is None else kind.once.removesuffix(" once")
+            with self.subTest(what):
+                self.assertIn("a search" if what in reads.SEARCHES else name.removeprefix("1 "),
+                              told)
+
     def test_what_was_read_of_a_day_is_told_whenever_it_was_read(self):
         self.assertEqual(self.printed("acme", "--of", "2026-03-10"), OF_TUESDAY)
         self.now = TODAY + 300 * DAY

@@ -74,7 +74,7 @@ class TheGuide(Case):
                                                                        *tasks.SKILLS)))
 
     def test_what_nobody_has_tried_is_said(self):
-        self.says(self.reply, "Not tried: a model with these two tools or with the skill")
+        self.says(self.reply, "Not tried: the messages of a real account.")
 
 
 class TheArchitecture(Case):
