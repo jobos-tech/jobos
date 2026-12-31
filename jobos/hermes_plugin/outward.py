@@ -265,12 +265,27 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
         for word in words:
             if f"'{word}'" in text:     # where a shell runs nothing
                 continue
-            inner = [word.partition("$(")[2], *word.split("`")[1::2]]
-            if found := next(filter(None, (sends(one, own) for one in inner if one)), ""):
+            if found := next(filter(None, (sends(one, own) for one in _substituted(word))), ""):
                 return found
         if found := _sender(words, own):
             return found
     return ""
+
+
+def _substituted(word: str) -> list[str]:
+    """What a shell runs to put its output into a word: what stands between backticks, and in each
+    `$(...)` up to the bracket that closes it, or to the end where none does."""
+    found = word.split("`")[1::2]
+    begins = word.find("$(")
+    while begins >= 0:
+        at = begins = begins + 2
+        depth = 1
+        while at < len(word) and depth:
+            depth += {"(": 1, ")": -1}.get(word[at], 0)
+            at += 1
+        found.append(word[begins:at] if depth else word[begins:at - 1])
+        begins = word.find("$(", at)
+    return found
 
 
 def _inside(name: str, text: str, own: Callable[[], int]) -> str:
@@ -317,17 +332,29 @@ def _commands(text: str, cmd: bool = False) -> list[list[str]]:
         tokens = list(lexer)
     except ValueError:      # a quote that nothing closes: a shell would wait, and this looks closer
         return _commands(re.sub(f"[{re.escape(quotes + escape)}]", " ", text), cmd)
-    commands: list[list[str]] = [[]]
+    words: list[str] = []
+    commands = [words]
     names_a_file = False
+    around: list[list[str] | None] = []     # of each open bracket the command that goes on behind
     for token in tokens:
-        if token and set(token) <= _ENDS | {"<", ">"}:
-            names_a_file = "<" in token or ">" in token
+        if not token or not set(token) <= _ENDS | {"<", ">"}:
             if not names_a_file:
-                commands.append([])
-        elif names_a_file:
+                words.append(token)
             names_a_file = False
-        else:
-            commands[-1].append(token)
+            continue
+        for sign in re.findall(r"[()]|[^()]+", token):
+            goes_on = None
+            if sign == "(":
+                put_in = names_a_file or "".join(words[-1:]).endswith("$")
+                around.append(words if put_in else None)
+            elif sign == ")" and around:
+                goes_on = around.pop()
+            names_a_file = "<" in sign or ">" in sign
+            if goes_on is not None:
+                words = goes_on
+            elif not names_a_file:
+                words = []
+                commands.append(words)
     return commands
 
 

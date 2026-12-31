@@ -40,6 +40,12 @@ SENT = (
     "if true; then mail ada; fi", "for f in a b; do mail ada < $f; done", "! mail ada",
     "{ echo a; mail ada; }", "(mail ada)", "echo a\nmail ada",
     "echo \"$(mail ada)\"", "x=$(mail ada)", "echo `mail ada`", "echo \"a `mail ada`\"",
+    "echo \"$(date) $(mail ada)\"", "echo \"$(date; mail ada) b\"", "echo $(date; mail ada) b",
+    "echo $(date) && mail ada", "echo $(date)\nmail ada", "echo \"$(cat $(ls)) $(mail ada)\"",
+    "x=$(date) mail ada", "echo $(cat $(ls)); mail ada", "echo \"$(mail ada", "echo $(mail ada",
+    "cat <(ssh shop cat week.csv)", "case a in a) mail ada;; esac", "f() { mail ada; }",
+    "(date) | mail ada", "(cat <(date); mail ada)", "echo \"$(cat $(ls); mail ada)\"",
+    "echo \"$(mail\" ada",
     "mail ada <<END\nHello\nEND",
     "mail -s \"it's ada",       # a quote that nothing closes
     # Programs that send with one of their words
@@ -96,6 +102,10 @@ KEPT = (
     "grep mail notes.txt", "cat mail.txt", "ls mail/", "python3 mail.py", "bash mail.sh",
     "bash --norc mail.sh", "echo mail", "echo \"mail sent\"", "sudo apt install mailutils",
     "test -f mail && echo yes", "git commit -m \"Mail: say who; mail later\"",
+    # What stands behind a substitution belongs to the command in front of it
+    "echo \"$(date) mail sent\"", "echo $(date) mail sent", "echo $((1 + 2)) mail sent",
+    "echo \"$(cat $(ls a) b) mail $(date) mail\"", "echo $(cat $(ls a) mail) mail sent",
+    "diff <(sort a) mail", "tee >(sort) mail < a", "sh -c 'echo \"$(date) mail sent\"'",
     "sed -n 's/mail/post/p' notes", "echo mail > mail", "cat < mail",
     "cat > notes <<'END'\nmail Ada tomorrow, don't forget\nEND",
     "cat <<END > mail\ncurl -d a b\nEND",
