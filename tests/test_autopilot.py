@@ -279,20 +279,36 @@ class Beginning(AutopilotCase):
         (self.root / "moved").rename(self.folder)
         self.assertEqual([one.turn for one in self.agent.begin()], [turn])
 
-    def test_an_answer_waits_for_the_folder_of_its_chat(self):
-        """The chat was begun in it, and what the agent did there is not in another one."""
-        task, turn = self.hand(outcome=NEEDS)
-        self.agent.work()
-        answered = self.autopilot.answer("acme", turn, "The newest one.", "page")
+    def test_an_answer_goes_on_in_the_folder_of_its_chat_as_long_as_that_is_there(self):
+        """What the agent did so far lies in it. Once it is gone, the task goes on where the job
+        works now, and the agent reads there what it had asked."""
         other = self.root / "other"
         other.mkdir()
-        self.autopilot.set("acme", folder=str(other))
+        for is_gone in (False, True):
+            with self.subTest(is_gone=is_gone):
+                self.autopilot.set("acme", folder=str(self.folder))
+                _, turn = self.hand(outcome=NEEDS)
+                [asked] = self.agent.work()
+                answered = self.autopilot.answer("acme", turn, "The newest one.", "page")
+                self.autopilot.set("acme", folder=str(other))
+                if is_gone:
+                    self.folder.rename(self.root / "moved")
+                [one] = self.agent.begin()
+                self.assertEqual((one.turn, one.folder, one.chat == asked.chat),
+                                 (answered, other if is_gone else self.folder, not is_gone))
+                self.assertIn(NEEDS["question"], self.agent.texts[answered])
+                self.agent.end(one)
+
+    def test_an_answer_waits_where_the_job_has_no_folder_either(self):
+        _, turn = self.hand(outcome=NEEDS)
+        self.agent.work()
+        answered = self.autopilot.answer("acme", turn, "The newest one.", "page")
         self.folder.rename(self.root / "moved")
         self.assertEqual(self.agent.begin(), [])
-        self.assertEqual(self.turn(answered)["held"], "the folder of its chat is not there")
+        self.assertEqual(self.turn(answered)["held"], "the folder of the job is not there")
         self.assertEqual(self.rows()[0], 1, "it begins no other chat")
         (self.root / "moved").rename(self.folder)
-        self.assertEqual([one.folder for one in self.agent.begin()], [self.folder])
+        self.assertEqual([one.chat for one in self.agent.begin()], [1])
 
     def test_a_task_that_is_handed_over_again_begins_anew_in_a_folder_that_is_another_one(self):
         task, _ = self.hand(outcome={"outcome": "not_mine", "reason": "It needs the till."})

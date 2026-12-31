@@ -86,7 +86,8 @@ jobos server autopilot acme on --folder ~/acme --instructions "Work in this fold
 It cannot be switched on without instructions and a folder that is there. The instructions stand in
 every turn as your own words, in 1,500 characters at the most: what the agent may do without asking,
 what it leaves alone, how things are done here. `--instructions-file FILE` takes them from a file.
-Both can be changed at any time, and a turn that runs keeps what it was given.
+Both can be changed at any time, and a turn that runs keeps what it was given. Your answer to a
+question goes on in the folder in which it was asked, as long as that is there.
 
 `jobos server autopilot acme` says how it stands. `jobos server autopilot acme off` starts no other
 turn, and lets those that run go on to their end.

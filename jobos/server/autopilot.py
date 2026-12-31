@@ -799,19 +799,16 @@ class Autopilot:
     def _chat_for(self, db, job: str, turn, at_work: set[int]) -> sqlite3.Row | NotYet:
         """The chat in which a turn can begin now, or why it cannot. `at_work` are those in which
         the agent is or can be."""
-        if turn["chat"] is not None:        # the one that asked what this turn answers
-            chat = self.chat(db, turn["chat"])
-        elif Path(self.settings(job)["folder"]).is_dir():
+        # That of a turn that was cut off, or the one that asked what this turn answers. The work so
+        # far lies in its folder, also where the job has another one by now.
+        chat = None if turn["chat"] is None else self.chat(db, turn["chat"])
+        if chat is None or chat["left_at"] is not None or not Path(chat["folder"]).is_dir():
+            if not Path(self.settings(job)["folder"]).is_dir():
+                return NotYet("the folder of the job is not there")
             chat = self.chat_of(self, db, job, turn["task"])
-        else:
-            return NotYet("the folder of the job is not there")
         if isinstance(chat, NotYet):
             return chat
-        if chat["id"] in at_work:
-            return NotYet("its chat is at work still")
-        if not Path(chat["folder"]).is_dir():
-            return NotYet("the folder of its chat is not there")
-        return chat
+        return NotYet("its chat is at work still") if chat["id"] in at_work else chat
 
     def ended(self, job: str, turn: int, how: str, said: str = "", session: str = "",
               fault: str = "", goes_on: bool = False, resets: float | None = None,

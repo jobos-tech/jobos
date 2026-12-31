@@ -162,6 +162,23 @@ class OneChat(WorkstreamsCase):
                          (second, begun[0].chat, self.agent.sessions[begun[0].chat]))
         self.assertNotEqual(self.chat(third), one.chat)
 
+    def test_an_answer_leaves_a_chat_in_which_the_agent_can_be_at_work_unseen(self):
+        """The server was started anew while another task was worked there, and nobody heard of
+        that turn again."""
+        _, asked = self.given(REPORT, outcome={"outcome": "needs", "question": "Which month?"})
+        self.agent.work()
+        self.given(self.there(1))
+        [one] = self.agent.begin()
+        self.autopilot.restart()
+        answer = self.autopilot.answer("acme", asked, "The last one.", "page")
+        self.assertEqual((self.agent.begin(), self.turn(answer)["held"]),
+                         ([], "its chat is at work still"))
+        self.clock.now += 2 * HOUR
+        self.autopilot.give_up()
+        [other] = self.agent.begin()
+        self.assertEqual((other.turn, other.session, other.chat == one.chat), (answer, "", False))
+        self.assertIn("Which month?", self.agent.texts[answer])
+
     def test_a_chat_is_named_by_the_number_of_its_workstream_or_of_its_task(self):
         """The person finds it in Hermes by that name. It stands in the command line of Hermes,
         which other accounts of a computer can read, so no word of the matter is in it."""
