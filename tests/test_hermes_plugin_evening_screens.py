@@ -18,6 +18,7 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import evening
+from jobos.hermes_plugin.outcomes import SCHEDULED
 from tests.test_hermes_plugin import EVERY_TOOL, Context
 from tests.test_hermes_plugin_answers import CLIENTS, JOB, LAPTOP, MEETING, Beside
 from tests.test_hermes_plugin_evening import SKILL, Cron, load
@@ -31,7 +32,8 @@ SOURCE = Path(hermes_plugin.__file__).parent
 SCREENS = {"jobos_activity": {}, "jobos_search": {"words": "QF-20817"},
            "jobos_screen": {"at": "2026-03-14T14:58:15"}, "jobos_work": {},
            "jobos_name_work": {"day": "2026-03-14"}, "jobos_tasks": {"list": "answered"},
-           "jobos_settle": {"tasks": [12], "outcome": "done"}}
+           "jobos_settle": {"tasks": [12], "outcome": "done"},
+           "jobos_outcome": {"turn": 3, "outcome": "done", "what": "Counted them again."}}
 """These tools, each with arguments that it takes."""
 
 OFF = "without"
@@ -102,7 +104,8 @@ class InHermes(Beside):
             ("POST", JOB + "/work/names"): (200, {"names": [], "day": worked()[1]}),
             JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]}),
             JOB + "/tasks": (200, {"tasks": [], "aside": {}, "last": T, "as": "chat"}),
-            ("POST", JOB + "/tasks/settle"): (200, {"stored": [12], "left": [], "comes": None})}
+            ("POST", JOB + "/tasks/settle"): (200, {"stored": [12], "left": [], "comes": None}),
+            ("POST", JOB + "/autopilot/outcome"): (200, {"stored": "done", "turn": 3})}
         self.now = T + 0.75
         patch = mock.patch.object(tempfile, "tempdir", str(self.where))
         patch.start()
@@ -132,8 +135,13 @@ class InHermes(Beside):
 
     def has_the_screens(self, context, name, args):
         """Hold a tool to answer in this context as it does in a chat. The two for a day's work go
-        by who asks (`tests/test_work_plugin.py`), and are held to answer."""
+        by who asks (`tests/test_work_plugin.py`), and are held to answer. JobOS hands no task to a
+        run that is scheduled, so `jobos_outcome` says in each of them that it is for a chat."""
         answer, today = self.call(context, name, args), self.as_today(name, args)
+        run = context.current_cron_execution
+        if name == "jobos_outcome" and run.side_effect is None and run.return_value is not None:
+            self.assertEqual(answer[0]["error"], SCHEDULED)
+            return
         if name in ("jobos_work", "jobos_name_work"):
             answer, today = ([said[0].get(key) for key in ("day", "error", "note")]
                              for said in (answer, today))
@@ -150,7 +158,8 @@ class TheBarrier(InHermes):
                 self.assertIn(JOB + {"jobos_activity": "/activity", "jobos_search": "/search",
                                      "jobos_screen": "/frame", "jobos_work": "/work",
                                      "jobos_name_work": "/work/names", "jobos_tasks": "/tasks",
-                                     "jobos_settle": "/tasks/settle"}[name], asked)
+                                     "jobos_settle": "/tasks/settle",
+                                     "jobos_outcome": "/autopilot/outcome"}[name], asked)
         self.assertEqual(self.as_today("jobos_activity", {})[0]["text"], TEXT)
 
     def test_in_a_run_of_the_pass_each_refuses_and_the_server_is_asked_for_nothing(self):
@@ -398,7 +407,8 @@ class TheList(unittest.TestCase):
                 "jobos_name_work": {"work", "clients", "settings", "text"},
                 "jobos_tasks": {"tasks", "meetings", "looks"},
                 "jobos_settle": {"tasks"}, "jobos_calendar": {"calendar"},
-                "jobos_keep_week": {"calendar", "clients"}}.items():
+                "jobos_keep_week": {"calendar", "clients"},
+                "jobos_outcome": {"autopilot"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

@@ -261,7 +261,8 @@ class Descriptions(unittest.TestCase):
         "jobos_name_work": ("stood on a screen", "wrote"),
         "jobos_tasks": ("other people wrote", ""), "jobos_settle": ("other people wrote", ""),
         "jobos_calendar": ("stood on a screen", "wrote"),
-        "jobos_keep_week": ("stood on a screen", "wrote")}
+        "jobos_keep_week": ("stood on a screen", "wrote"),
+        "jobos_outcome": ("other people wrote", "")}
 
     NONE = {"jobos_computers", "jobos_timeline", "jobos_meetings", "jobos_remember",
             "jobos_add_statements"}

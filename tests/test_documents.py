@@ -160,7 +160,7 @@ class Tools(unittest.TestCase):
         all_of_them, reads = counts[len(TOOLS)], counts[len(mcp.READS)]
         for told in (f"A session started afterward has {all_of_them} tools:",
                      f"{reads.capitalize()} of the tools read what the server has",
-                     f"can have the same {all_of_them} tools"):
+                     f"can have {counts[len(mcp._offered())]} of these tools"):
             with self.subTest(told):
                 self.assertIn(told, flat("docs/agents.md"))
         listed = re.search(r"The tools are (`jobos_[^.]*)\. Those that write are (`jobos_[^:]*):",

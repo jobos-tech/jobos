@@ -44,7 +44,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has seventeen tools:
+its own. A session started afterward has eighteen tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -65,6 +65,7 @@ its own. A session started afterward has seventeen tools:
 | `jobos_settle` | stores what comes of such a message: a reply for you to send, what has to be known for one, that none is needed, or what is to be done; it sends nothing |
 | `jobos_calendar` | which meetings are to come, and what stands in a week of your calendar, as an agent last read it off the screen |
 | `jobos_keep_week` | keeps the week that the agent has read off a picture of your calendar; it changes nothing in the calendar itself |
+| `jobos_outcome` | stores what came of a task that you handed to the agent, in the chat that JobOS began for it, and in no other |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
@@ -562,9 +563,9 @@ jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
 keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search`,
-`jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and `jobos_settle` then give the
-agent nothing, whatever it asks for, and the server is not asked. So such a pass does not look at
-the messages that JobOS set aside either.
+`jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks`, `jobos_settle` and `jobos_outcome`
+then give the agent nothing, whatever it asks for, and the server is not asked. So such a pass does
+not look at the messages that JobOS set aside either.
 `jobos_said` still answers, because it looks into the transcripts alone. The
 records of the meetings are written as before, and the record of the day from the times of the
 recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
@@ -1097,10 +1098,11 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same seventeen tools, if it takes tools by the Model Context
-Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
-Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
-account that runs it:
+An agent other than Hermes can have seventeen of these tools, if it takes tools by the Model Context
+Protocol from a program that it starts. `jobos_outcome` is not among them, because JobOS hands a
+task to a Hermes agent alone. For Claude Code, the Claude application, Codex, Cursor, VS Code and
+Gemini CLI one command sets that up. On the computer that runs the server, and as the account that
+runs it:
 
 ```
 jobos connect acme claude-code

@@ -144,7 +144,8 @@ class ALook(Case):
 
     def test_these_are_the_tools_that_write_but_for_the_one_that_stores_its_result(self):
         self.assertEqual({schema["name"] for schema, _ in hermes_plugin.TOOLS
-                          if schema not in mcp.READS}, {*tasks.KEEPING, "jobos_settle"})
+                          if schema not in mcp.READS} - {*hermes_plugin.ALONE},
+                         {*tasks.KEEPING, "jobos_settle"})
 
     def test_the_tools_that_read_answer_in_it(self):
         self.held()

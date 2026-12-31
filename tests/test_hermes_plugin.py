@@ -71,8 +71,12 @@ EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity"
               ("jobos_name_work", {"day": "2026-03-14"}), ("jobos_tasks", {}),
               ("jobos_settle", {"tasks": [12], "outcome": "done"}), ("jobos_calendar", {}),
               ("jobos_keep_week", {"moment": "2026-03-14T10:17:30",
-                                   "unreadable": "It is too small."}))
+                                   "unreadable": "It is too small."}),
+              ("jobos_outcome", {"turn": 3, "outcome": "done", "what": "Counted them again."}))
 """Every tool of the plugin, each with arguments that it takes."""
+
+BY_MCP = tuple(one for one in EVERY_TOOL if one[0] not in hermes_plugin.ALONE)
+"""Those that `jobos mcp` offers to another agent."""
 
 
 class Wire:

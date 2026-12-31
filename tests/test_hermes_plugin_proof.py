@@ -133,7 +133,7 @@ class Asking(Case):
                                          self.not_shown(stand_in.port))
                         self.assertEqual(stand_in.requests(), [("GET", "/v1/owner/proof")])
                         self.assertEqual(stand_in.credentials(), [])
-        self.assertEqual(len(EVERY_TOOL), 17)
+        self.assertEqual(len(EVERY_TOOL), 18)
 
     def test_an_answer_that_is_no_proof_or_a_wrong_one_is_none_whatever_it_is(self):
         def right(nonce, address, port):

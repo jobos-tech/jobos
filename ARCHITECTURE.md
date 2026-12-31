@@ -5422,12 +5422,13 @@ Of the table's rows, three exist: the tools, one piece of recurring work, and th
 that work ends. The tools are `jobos_computers`, `jobos_timeline`, `jobos_activity`, `jobos_search`,
 `jobos_screen`, `jobos_meetings`, `jobos_said`, `jobos_transcript`, `jobos_recall`,
 `jobos_remember`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks`,
-`jobos_settle`, `jobos_calendar` and `jobos_keep_week`. Those that write are `jobos_remember`,
-`jobos_add_statements`, `jobos_name_work`, `jobos_settle` and `jobos_keep_week`: through the owner
-API the first writes notes of the job, the second new statements, the third what the time of a day
-went to, the fourth what comes of a message that asks something of the person and the fifth the week
-of the person's calendar, and none of them anything else. The others read what the server has and
-change nothing there.
+`jobos_settle`, `jobos_calendar`, `jobos_keep_week` and `jobos_outcome`. Those that write are
+`jobos_remember`, `jobos_add_statements`, `jobos_name_work`, `jobos_settle`, `jobos_keep_week` and
+`jobos_outcome`: through the owner API the first writes notes of the job, the second new statements,
+the third what the time of a day went to, the fourth what comes of a message that asks something of
+the person, the fifth the week of the person's calendar and the sixth what came of a task that they
+handed to the agent, and none of them anything else. The others read what the server has and change
+nothing there.
 What a tool returns becomes part of the agent's conversation, and so it goes to the model provider
 that the profile uses, as everything does that an agent reads.
 
@@ -5674,12 +5675,13 @@ the last answer of a run. The skill's last step says what that is: a message in 
 `[SILENT]` alone where a scheduled run found nothing to record, which Hermes does not send.
 
 With the setting `evening_screens` a person keeps the screens from the pass. `jobos_activity`,
-`jobos_search`, `jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and `jobos_settle`
-then refuse in a run of the job `jobos-evening`, before the server is asked for anything. This is a
-check in the code: the job's prompt also says that the pass does not ask what stood on the screens,
-but a model can be talked out of a request by what it reads. The last two are for the messages of
-the person's chats. Whoever keeps the screens from the pass does not expect those words to go to the
-provider of the model there either, and the refusal of a quote would have some of them.
+`jobos_search`, `jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks`, `jobos_settle` and
+`jobos_outcome` then refuse in a run of the job `jobos-evening`, before the server is asked for
+anything. This is a check in the code: the job's prompt also says that the pass does not ask what
+stood on the screens, but a model can be talked out of a request by what it reads. The last three
+are for the messages of the person's chats. Whoever keeps the screens from the pass does not expect
+those words to go to the provider of the model there either, and the refusal of a quote would have
+some of them.
 `jobos_said` still answers: what it finds is in the transcripts, which the pass reads in any case.
 Which job is running is Hermes's own word, `current_cron_execution`, asked at every call and on the
 thread on which Hermes calls the tool. Hermes binds it to the context of a run before it makes the

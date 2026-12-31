@@ -16,6 +16,10 @@ REVISION = "io.modelcontextprotocol/protocolVersion"
 CLIENT = "io.modelcontextprotocol/clientInfo"
 CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 
+OFFERED = [(schema, handler) for schema, handler in hermes_plugin.TOOLS
+           if schema["name"] not in hermes_plugin.ALONE]
+"""The tools that an agent other than Hermes is offered."""
+
 META = {REVISION: "2026-07-28", CLIENT: {"name": "ExampleClient", "version": "1.0.0"},
         CAPABILITIES: {}}
 """The `_meta` of a request in the text's examples."""
@@ -66,7 +70,7 @@ class Examples(Case):
     def test_the_list_of_tools(self):
         answer = self.answer(request("list-tools-example", "tools/list"))
         self.assertEqual([tool["name"] for tool in answer["result"].pop("tools")],
-                         [schema["name"] for schema, _ in hermes_plugin.TOOLS])
+                         [schema["name"] for schema, _ in OFFERED])
         self.assertEqual(answer, {"jsonrpc": "2.0", "id": "list-tools-example", "result": {
             "resultType": "complete", "ttlMs": 3600000, "cacheScope": "public",
             "_meta": ITSELF}})
@@ -268,7 +272,7 @@ class AsBefore(Case):
             "annotations": {"readOnlyHint": schema["name"] not in (
                 "jobos_remember", "jobos_add_statements", "jobos_name_work", "jobos_settle",
                 "jobos_keep_week")}}
-            for schema, _ in hermes_plugin.TOOLS])
+            for schema, _ in OFFERED])
         version, told = json.dumps(about.version()), json.dumps(UNANSWERED)
         [recall] = [handler for schema, handler in hermes_plugin.TOOLS
                     if schema["name"] == "jobos_recall"]

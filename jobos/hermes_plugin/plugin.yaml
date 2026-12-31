@@ -24,6 +24,7 @@ provides_tools:
   - jobos_settle
   - jobos_calendar
   - jobos_keep_week
+  - jobos_outcome
 config_schema:
   job:
     type: str

@@ -2,7 +2,8 @@
 its notes and its statements, the section of the system prompt that tells the agent which job
 it works for, the daily pass in which the agent makes the records of the job's meetings and
 days, the threads that have it write the record of a meeting soon after its end and the reply to a
-colleague soon after the question, and the count of what the agent asks of a model.
+colleague soon after the question, the tool that stores what came of a task which the person has
+handed to the agent, and the count of what the agent asks of a model.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -18,8 +19,8 @@ from __future__ import annotations
 import json
 import logging
 
-from . import (evening, following, memory, readers, replies, schemas, section, statements, tasks,
-               tools, usage, weeks, words, work)
+from . import (evening, following, memory, outcomes, readers, replies, schemas, section, statements,
+               tasks, tools, usage, weeks, words, work)
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +37,16 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.ADD_STATEMENTS, statements.add),
          (schemas.WORK, work.tell), (schemas.NAME_WORK, work.name),
          (schemas.TASKS, tasks.tell), (schemas.SETTLE, tasks.settle),
-         (schemas.CALENDAR, weeks.tell), (schemas.KEEP_WEEK, weeks.keep))
+         (schemas.CALENDAR, weeks.tell), (schemas.KEEP_WEEK, weeks.keep),
+         (schemas.OUTCOME, outcomes.store))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled`, `writer`, `follows`, `look`, `chat` and `agent` beside them,
 and the arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS
-`jobos mcp` offers the same ones to any agent, with `mcp` beside the settings."""
+`jobos mcp` offers them to any agent, but for those of `ALONE`, with `mcp` beside the settings."""
+
+ALONE = (schemas.OUTCOME["name"],)
+"""The names of the tools that Hermes alone is given. JobOS itself begins a chat to have a task
+worked, and it begins such a chat with Hermes and with no other agent."""
 
 AGENT = "Hermes"
 """The name of the agent that the server tells the person of where a tool gave it something."""

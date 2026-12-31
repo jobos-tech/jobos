@@ -23,9 +23,9 @@ from typing import Callable
 
 from . import following, section, tasks
 
-WITHHELD = (*tasks.OF_TASKS, *tasks.KEEPING)
+WITHHELD = (*tasks.OF_TASKS, *tasks.KEEPING, "jobos_outcome")
 """The tools that refuse in such a chat: those that give the tasks with their replies, and those
-that store something."""
+that store something, also what came of a task that the agent works."""
 
 REFUSED = ("Whoever asks in this chat may read what was recorded, and may neither see the tasks "
            "and the replies of this job nor change anything in it, so this tool does not answer "

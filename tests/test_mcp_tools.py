@@ -43,6 +43,13 @@ def registered(settings):
     return context.tools
 
 
+def offered():
+    """Those that `jobos mcp` offers to an agent, by their names: all but what is of use in Hermes
+    alone."""
+    return {name: tool for name, tool in registered({}).items()
+            if name not in hermes_plugin.ALONE}
+
+
 class Served(Case):
     """A JobOS server in a home of the test's own, with the job `acme` and a computer that is
     recorded for it."""
@@ -89,17 +96,17 @@ class Served(Case):
 
 class TheList(Case):
     def test_it_offers_what_the_plugin_registers(self):
-        offered = self.program().ask("tools/list")["result"]["tools"]
+        found = self.program().ask("tools/list")["result"]["tools"]
         self.assertEqual(
-            [(tool["name"], tool["description"], tool["inputSchema"]) for tool in offered],
+            [(tool["name"], tool["description"], tool["inputSchema"]) for tool in found],
             [(name, schema["description"], schema["parameters"])
-             for name, (_, schema, _) in registered({}).items()])
-        self.assertIn("jobos_screen", [tool["name"] for tool in offered])
+             for name, (_, schema, _) in offered().items()])
+        self.assertIn("jobos_screen", [tool["name"] for tool in found])
 
     def test_a_tool_that_the_plugin_gets_is_offered_and_registered(self):
         program = self.program(start=("-c", FURTHER))
-        offered = [tool["name"] for tool in program.ask("tools/list")["result"]["tools"]]
-        self.assertEqual(offered, [*registered({}), "jobos_shown", "jobos_broken"])
+        found = [tool["name"] for tool in program.ask("tools/list")["result"]["tools"]]
+        self.assertEqual(found, [*offered(), "jobos_shown", "jobos_broken"])
         further = {"name": "jobos_further"}, lambda settings, args: "{}"
         with mock.patch.object(hermes_plugin, "TOOLS", (*hermes_plugin.TOOLS, further)):
             self.assertIn("jobos_further", registered({}))
@@ -166,7 +173,7 @@ class Calls(Served):
         # `tests/test_work_plugin_names.py` have it. The same is so of a reply, which
         # `tests/test_replies_plugin_settle.py` has.
         self.assertEqual({*asked, "jobos_screen", "jobos_add_statements", "jobos_work",
-                          "jobos_name_work", "jobos_settle"}, {*registered({})},
+                          "jobos_name_work", "jobos_settle"}, {*offered()},
                          "a tool is not asked")
         program = self.program()
         # The first record of a day is a new note, and each one after it replaces that.
@@ -260,7 +267,7 @@ class Calls(Served):
         self.assertEqual((json.loads(text)["job"], failed), ("acme", False))
         self.stop.set()
         self.thread.join(10)
-        for name, args in plugin.EVERY_TOOL:
+        for name, args in plugin.BY_MCP:
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
                 self.assertEqual(json.loads(text)["error"], (
@@ -278,7 +285,7 @@ class Calls(Served):
         tools."""
         program = self.program(job="nowhere")
         said = "The JobOS server has no job 'nowhere'. Set this agent's job "
-        for name, args in (*plugin.EVERY_TOOL, ("jobos_screen", {"at": "2026-03-14T10:17:30"}),
+        for name, args in (*plugin.BY_MCP, ("jobos_screen", {"at": "2026-03-14T10:17:30"}),
                            ("jobos_recall", {"id": "n"})):
             with self.subTest(tool=name, args=args):
                 text, failed = self.call(program, name, args)

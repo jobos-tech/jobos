@@ -157,6 +157,11 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/bot/cancel      wait for nobody any more
     POST /v1/owner/jobs/<job>/bot/role        give somebody a role on it, or take them off
     POST /v1/owner/jobs/<job>/bot/disconnect  take it away, with its people and its token
+    GET  /v1/owner/jobs/<job>/autopilot       the tasks that were handed to the job's agent: what
+                                              needs the person, what is worked and what came of it
+    POST /v1/owner/jobs/<job>/autopilot/outcome
+                                              store what came of a task that was handed to the
+                                              job's agent (`jobos.server.autopilot`)
     GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
                                               what a computer has to play of a stretch: its picture
                                               files in order, and why there is none in between
@@ -307,6 +312,7 @@ from jobos.server import asking
 from jobos.server import present
 from jobos.server import bot_api
 from jobos.server import waking
+from jobos.server import autopilot_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import (PAIRING_SECONDS, Client, Store, StoreError, out_of_reach,
@@ -358,7 +364,7 @@ _STATUS = {
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
           downloads.owner, work_api.owner, reads_api.owner, looks_api.owner, front_api.owner,
-          asking.owner, present.owner, bot_api.owner, calendar_api.owner)
+          asking.owner, present.owner, bot_api.owner, calendar_api.owner, autopilot_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
@@ -366,10 +372,10 @@ took, for what a stretch of it has to play, for what was said in its meetings, f
 its memory, for the meetings whose record is due, for its downloads, for what its days went to, for
 what its agents have read, for the looks of its agents at its chats, for the windows that were in
 front, for the questions to its agent on the page, for what was recorded in the last minutes, for
-its bot in Telegram, and for its calendar.
-Each takes the handler, the method, the path and the query of a request that was let through. It
-gives the status and the body of the answer, or None for a request that is not its own, and the
-first answer holds. A refusal is raised, as `Refused` where the module has no error of its own."""
+its bot in Telegram, for its calendar, and for the tasks that its agent works. Each takes the
+handler, the method, the path and the query of a request that was let through. It gives the status
+and the body of the answer, or None for a request that is not its own, and the first answer holds.
+A refusal is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):

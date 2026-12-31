@@ -6,8 +6,9 @@ with it over its standard input and output, by the Model Context Protocol, and t
 program. It runs on the computer that runs the JobOS server, as the account that owns it, and
 serves the one job that its argument names. The tools that it offers are the plugin's own
 (`hermes_plugin.TOOLS`): their names, what a model reads of them, their arguments and the code that
-answers. A tool that the plugin gets is offered here as well. Beside them it offers some requests
-that a person can choose in the agent (`jobos.prepared`), and nothing else.
+answers. A tool that the plugin gets is offered here as well, unless it is of use in Hermes alone
+(`hermes_plugin.ALONE`). Beside them it offers some requests that a person can choose in the agent
+(`jobos.prepared`), and nothing else.
 
 The program starts whether or not the JobOS server runs. The tools ask the server at each call,
 and say in the plugin's words what keeps them from an answer. The opening answer tells the agent
@@ -344,11 +345,17 @@ def _ping(job: str, params: dict) -> dict:
     return {}
 
 
+def _offered() -> list[tuple]:
+    """The tools that this program offers, each with what a model reads of it and its handler."""
+    return [(schema, handler) for schema, handler in hermes_plugin.TOOLS
+            if schema["name"] not in hermes_plugin.ALONE]
+
+
 def _list(job: str, params: dict) -> dict:
     return {"tools": [{"name": schema["name"], "description": schema["description"],
                        "inputSchema": schema["parameters"],
                        "annotations": {"readOnlyHint": schema in READS}}
-                      for schema, _ in hermes_plugin.TOOLS]}
+                      for schema, _ in _offered()]}
 
 
 def _list_to_keep(job: str, params: dict) -> dict:
@@ -378,8 +385,7 @@ def _call(job: str, params: dict) -> dict:
     So the picture itself is beside the text, whose `note` says so.
     """
     name, args = params.get("name"), params.get("arguments")
-    handler = next((handler for schema, handler in hermes_plugin.TOOLS
-                    if schema["name"] == name), None)
+    handler = next((handler for schema, handler in _offered() if schema["name"] == name), None)
     if handler is None:
         raise Refused(WRONG_PARAMS, f"This program has no tool {name!r}.")
     if args is None:

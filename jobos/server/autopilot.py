@@ -274,15 +274,23 @@ tells a chat of the autopilot from another one in the same folder."""
 ENDS = "\n".join((
     "When you have done what you can, call the tool `jobos_outcome` once, with `turn` {turn} and "
     "one of these as `outcome`:",
-    "- `done`: what you did, in `what`; in `see` where the person can look at it, up to five paths "
-    "or addresses; in `reply` a reply to whoever asked, where they want to hear of it; in `left` "
-    "what is left over, up to three lines.",
-    "- `needs`: you cannot go on without the person. Ask one `question`, say in `hangs` what "
-    "depends on the answer, and in `step`, where you ask for a yes to a step that reaches others, "
-    "that one step in words of its own.",
-    "- `draft`: the task is an answer to somebody. Give it as `reply`, by the skill `jobos:reply`.",
-    "- `not_mine`: no agent can do it. Say why in `reason`.",
-    "The turn is over with that call, and it is what the person reads of it."))
+    "- `done`: you did it. Say in `what` what you did and what did not work, for somebody who was "
+    f"not there, in {MOST['what']} characters at the most; in `see` where the person can look at "
+    "it, up to five whole paths or addresses; in `reply` a reply to whoever asked, where they want "
+    "to hear of it; and in `left` what is left over for a later time, up to three lines of "
+    f"{MOST['left']} characters.",
+    "- `needs`: you cannot go on without the person. Ask one `question` that they can answer in a "
+    f"line without this chat, in {MOST['question']} characters at the most, and say in `hangs` "
+    f"what depends on the answer, in {MOST['hangs']}. Where you ask for a yes to a step that "
+    "reaches somebody else or cannot be undone, name in `step` that one step and whom it reaches, "
+    f"in {MOST['step']}.",
+    "- `draft`: the task is an answer to somebody. Give it as `reply`, by the skill `jobos:reply`. "
+    "It says nothing as done that is not.",
+    f"- `not_mine`: no agent can do it. Say why in `reason`, in {MOST['reason']} characters at the "
+    "most.",
+    "The turn is over with that call, and it is what the person reads of it. Where the tool "
+    "refuses, put right what it says and call it again. Store nothing of this task with "
+    "`jobos_settle`: that takes it from you."))
 
 
 class NotYet(NamedTuple):

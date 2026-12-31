@@ -19,7 +19,7 @@ from unittest import mock
 from jobos.hermes_plugin import clock, tools
 from tests.clock_case import NOBODYS_ZONE
 from tests.proof_stand_in import STRANGERS, StandIn, holder
-from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, local
+from tests.test_hermes_plugin import BY_MCP, NO_ZONE, local
 from tests.test_hermes_plugin_evening import load
 from tests.test_hermes_plugin_memory import Telling
 from tests.test_mcp_frame import Case
@@ -445,7 +445,7 @@ class BothWays(Beside):
         self.answers = row.answers
         settings = {key: value.format(**self.names) if isinstance(value, str) else value
                     for key, value in row.settings.items()}
-        for name, args in EVERY_TOOL if row.tool == "every" else ((row.tool, row.args),):
+        for name, args in BY_MCP if row.tool == "every" else ((row.tool, row.args),):
             with self.subTest(row.when, tool=name, args=args):
                 by_the_plugin, by_mcp, marked = self.ask(name, args, **settings)
                 beside = {"failed": True} if failed else {}

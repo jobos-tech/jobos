@@ -167,6 +167,8 @@ def _calendar(store, job: str, query: dict, body: dict) -> tuple | None:
 
 GIVES = {
     "activity": _activity,
+    # A reply to a conversation that went on is told what was written there, as by `tasks`.
+    "autopilot": _tasks,
     "calendar": _calendar,
     "frame": _frame,
     "looks": _tasks,

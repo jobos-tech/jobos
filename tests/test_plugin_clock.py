@@ -14,6 +14,7 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas, words, work
+from jobos.hermes_plugin.outcomes import OVER
 from jobos.server import clock as server_clock
 from jobos.server import digest, text_search
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
@@ -229,7 +230,15 @@ def each_tool(case, now):
             {"moment": at(AT) + ".204", "days": [today], "from": "08:00", "to": "20:00"},
             {("POST", JOB + "/calendar"): (200, {"week": week})},
             {"written": {"moment": AT + 0.204, "days": [today], "from": "08:00", "to": "20:00"}},
-            {"today": today, "job": "acme", "week": week_told})}
+            {"today": today, "job": "acme", "week": week_told}),
+        "jobos_outcome": (
+            {"turn": 3, "outcome": "done", "what": "Counted them again.",
+             "rests_on": [{"from": "screen", "at": at(AT) + ".204", "quote": "Shelf 4 of 12"}]},
+            {("POST", JOB + "/autopilot/outcome"): (200, {"stored": "done", "turn": 3})},
+            {"written": {"turn": 3, "outcome": "done", "what": "Counted them again.",
+                         "chat": "s1", "rests_on": [
+                             {"from": "screen", "at": f"{AT}.204", "quote": "Shelf 4 of 12"}]}},
+            {"today": today, "job": "acme", "stored": "done", "turn": 3, "note": OVER})}
 
 
 class Clocks(Noting, Beside):
@@ -385,11 +394,11 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
-                if name in ("jobos_add_statements", "jobos_settle", "jobos_work",
+                if name in ("jobos_add_statements", "jobos_settle", "jobos_outcome", "jobos_work",
                             "jobos_name_work", "jobos_tasks", "jobos_calendar",
                             "jobos_keep_week"):
-                    # The first two answer with a day and with no time. The next two write their
-                    # times into a text, which `tests/test_work_plugin.py` holds, and the fifth
+                    # The first three answer with a day and with no time. The next two write their
+                    # times into a text, which `tests/test_work_plugin.py` holds, and the sixth
                     # with the day of the week. The last two have them within a week, which the
                     # test after the next has.
                     continue
@@ -532,7 +541,7 @@ class Refused(Clocks):
 class ByMcp(BothWays):
     def test_jobos_mcp_goes_by_the_same_clock(self):
         for name, (args, answers, _, expected) in each_tool(JOBS, NOW).items():
-            if name == "jobos_work":
+            if name in ("jobos_work", *hermes_plugin.ALONE):
                 continue    # over MCP the day can be named (`tests/test_work_plugin.py`, `ByMcp`)
             with self.subTest(tool=name):
                 if name == "jobos_screen":      # `jobos mcp` gives a picture itself
@@ -554,7 +563,7 @@ class WhatAModelReads(unittest.TestCase):
     def test_every_description_that_speaks_of_a_time_says_by_whose_clock_it_is(self):
         for schema, _ in hermes_plugin.TOOLS:
             texts = {"the tool": schema["description"]} | {
-                name: argument["description"]
+                name: argument.get("description", "")
                 for name, argument in schema["parameters"]["properties"].items()}
             with self.subTest(tool=schema["name"]):
                 self.assertEqual([name for name, text in texts.items() if self.PHRASE in text],
