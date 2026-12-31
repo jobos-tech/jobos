@@ -17,15 +17,20 @@ import argparse
 import contextlib
 import json
 import os
+import re
 
 from jobos import paths
-from jobos.server import clock, later_cli, notes_cli, run, taking, workstreams_cli
+from jobos.server import (autopilot, clock, later_cli, notes_cli, run, taking,
+                          workstreams_cli)
 from jobos.server.store import Store
 from jobos.server.tasks_cli import _asked as _first
 from jobos.server.tasks_cli import _line, _quote, _refused, _say, _say_whose, _summary, _when
 
 NAMES = {"instructions": "the instructions", "folder": "the folder",
          "a_day": "how many tasks it takes by itself in a day"}
+
+LINES = 50
+"""How many lines of the log are listed without a word on how far back they go."""
 
 TAKES = {taking.HANDED_OVER: "works only what you hand to it",
          taking.BY_ITSELF: "takes by itself what is work for your agent"}
@@ -88,6 +93,14 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     ranks.add_argument("--priority", choices=taking.URGENCIES)
     ranks.add_argument("--size", choices=taking.SIZES)
     ranks.set_defaults(run=guarded(_refused(_rank)))
+    log = words.add_parser(
+        "log", help="list what was decided and why, the newest first")
+    log.add_argument("--task", type=int, metavar="N", help="only what was decided about this task")
+    log.add_argument("--since", type=_ago, metavar="TIME",
+                     help="all since so long ago, such as 30m, 12h or 2d. Without it these are the "
+                          f"last {LINES}. A line is kept for {autopilot.LOG_DAYS} days")
+    log.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    log.set_defaults(run=guarded(_refused(_log)))
 
 
 def _settings(parser: argparse.ArgumentParser, default: object) -> None:
@@ -105,6 +118,14 @@ def _a_day(parser: argparse.ArgumentParser, default: object) -> None:
     parser.add_argument("--a-day", metavar="N", type=_number, default=default,
                         help=f"how many tasks it takes by itself in a day, 1 to {taking.MOST}, and "
                              f"{taking.A_DAY} at first. What you hand to it does not count")
+
+
+def _ago(text: str) -> float:
+    """How many seconds ago, as it is typed."""
+    found = re.fullmatch(r"([1-9]\d{0,4})([smhd])", text)
+    if not found:
+        raise argparse.ArgumentTypeError(f"{text!r} is no time such as 30m, 12h or 2d")
+    return int(found[1]) * {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}[found[2]]
 
 
 def _number(text: str) -> int:
@@ -239,6 +260,28 @@ def _rank(args: argparse.Namespace) -> int:
     with _pilot(args.job) as pilot:
         holds = pilot.store.taking.rank(args.job, args.number, "command", args.priority, args.size)
     _say(f"Set for task {args.number}: priority {holds['urgency']}, size {holds['size']}.")
+    return 0
+
+
+def _log(args: argparse.Namespace) -> int:
+    with _pilot(args.job) as pilot:
+        if args.task is not None:
+            pilot.store.tasks.task(args.job, args.task)     # refuses one that is not there
+        since = {} if args.since is None else {"since": pilot.store.clock() - args.since}
+        lines = pilot.log(args.job, -1 if since else LINES, args.task, **since)
+        by = clock.of(pilot.store, args.job)
+    if args.json:
+        print(json.dumps(lines, indent=2))
+        return 0
+    if not lines:
+        asked = args.task is not None or since
+        _say(f"The log of {args.job} has no {'such line' if asked else 'line yet'}.")
+        return 0
+    tasks = [f"task {line['task']}" if line["task"] else "" for line in lines]
+    wide = max(map(len, tasks))
+    for line, task in zip(lines, tasks):
+        _say(f"{_when(line['at'], by)}  {task:{wide}}  {_line(line['says'])}")
+    _say_whose(by)
     return 0
 
 

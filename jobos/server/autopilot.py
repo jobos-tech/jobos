@@ -157,7 +157,12 @@ SAYS = {
 shows it writes the time in the place of `{at}`, by the clock of the job. What Hermes said of a turn
 that `failed` is in `asking.SAYS`."""
 
+LOG_DAYS = 90
+"""For how many days a line of the log is kept."""
+
 STEP_LEFT = " It did not say that it took the step to which you said yes."
+
+NOT_LET = "JobOS did not let it do this without your yes"
 
 LOG = {
     "on": "Switched on: {why}.",
@@ -179,7 +184,7 @@ LOG = {
     "answered": "Answered: {why}.",
     "yes": "Has your yes: {why}.",
     "step": "Takes a step: {why}.",
-    "refused": "Not let through: {why}.",
+    "refused": "JobOS did not let your agent do this without your yes: {why}.",
     "cut": "Cut off: {why}. It goes on when that is over.",
     "stopped": "Stopped: {why}.",
     "late": "Over its time: {why}.",
@@ -255,6 +260,7 @@ CREATE TABLE IF NOT EXISTS autopilot_log (
     why  TEXT NOT NULL                         -- the reason, in words of JobOS
 );
 CREATE INDEX IF NOT EXISTS autopilot_log_by_job ON autopilot_log (job, id);
+CREATE INDEX IF NOT EXISTS autopilot_log_by_turn ON autopilot_log (turn);
 """
 
 _TEXTS = ("words", "what", "question", "hangs", "step", "reason", "said")
@@ -555,13 +561,24 @@ class Autopilot:
             at.execute("INSERT INTO autopilot_log (job, at, what, task, turn, why) "
                        "VALUES (?, ?, ?, ?, ?, ?)", (job, now, what, task, turn, why))
 
-    def log(self, job: str, most: int = 50) -> list[dict]:
+    def log(self, job: str, most: int = 50, task: int | None = None,
+            since: float = 0.0) -> list[dict]:
         """The newest lines of the log of a job, the newest first, each with the sentence that
-        `says` it."""
+        `says` it: those about one `task`, where it is given, and those from `since` on. With
+        `most` as -1 it is all of them."""
         return [{**dict(row), "says": LOG.get(row["what"], "{why}.").format(why=row["why"])}
                 for row in self.store._all(
-                    "SELECT id, at, what, task, turn, why FROM autopilot_log WHERE job = ? "
-                    "ORDER BY id DESC LIMIT ?", (job, most))]
+                    "SELECT id, at, what, task, turn, why FROM autopilot_log WHERE job = ?1 "
+                    "AND (?2 IS NULL OR task = ?2) AND at >= ?3 ORDER BY id DESC LIMIT ?4",
+                    (job, task, since, most))]
+
+    def forget_log(self, now: float | None = None) -> None:
+        """Remove the lines of the log that are older than `LOG_DAYS` days, of every job."""
+        oldest = (self.store.clock() if now is None else now) - LOG_DAYS * 24 * HOUR
+        first = self.store._one("SELECT at FROM autopilot_log ORDER BY id LIMIT 1")
+        if first is not None and first["at"] < oldest:
+            with self.store.transaction() as db:
+                db.execute("DELETE FROM autopilot_log WHERE at < ?", (oldest,))
 
     # What the person does
 
@@ -1014,9 +1031,8 @@ class Autopilot:
             if holds:
                 db.execute("UPDATE autopilot_turns SET let_at = ? WHERE id = ?", (now, row["id"]))
             else:
-                self.say(job, now, "refused", row["task"], f"{_one_line(what)[:100]} reaches "
-                         "somebody else or speaks for you, and no yes of yours holds",
-                         turn=row["id"], db=db)
+                self.say(job, now, "refused", row["task"], f"use {_one_line(what)[:100]}, which "
+                         "can reach somebody else or speak for you", turn=row["id"], db=db)
         return holds
 
     @staticmethod
@@ -1151,6 +1167,13 @@ class Autopilot:
             return None
         return {"turn": self._shown(job, row) if row else None, "can": can}
 
+    def _refused(self, turn: int) -> list[dict]:
+        """What JobOS did not let the agent do in a turn, as one of its `details`, or none."""
+        found = [row["why"] for row in self.store._all(
+            "SELECT why FROM autopilot_log WHERE turn = ? AND what = 'refused' GROUP BY why "
+            "ORDER BY MIN(id)", (turn,))]
+        return [{"about": NOT_LET, "words": found}] if found else []
+
     def shown(self, job: str, turn: int | str) -> dict:
         """A turn as `told` has it."""
         return self._shown(job, self._turn(job, turn))
@@ -1178,7 +1201,8 @@ class Autopilot:
         return {"turn": row["id"], "task": row["task"], "chat": row["chat"], "title": row["title"],
                 "session": row["session"], "from": task["author"], "where": task["title"],
                 "asks": task["text"], "state": row["state"], "how": row["how"],
-                "says": says, "at": at, "details": [*_details(row), *until_then],
+                "says": says, "at": at,
+                "details": [*_details(row), *self._refused(row["id"]), *until_then],
                 "asked_at": row["asked_at"], "way": row["way"],
                 "began": row["began"], "over_at": row["over_at"],
                 "held": row["held"] if row["state"] == "waits" else "",

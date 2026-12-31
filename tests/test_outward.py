@@ -336,8 +336,8 @@ class Server(ToolCase):
     def test_without_a_yes_it_is_refused_and_the_log_says_so(self):
         self.assertIn(outward.NO_YES, self.mail()["message"])
         self.assertEqual(self.log(), [
-            "Not let through: mail reaches somebody else or speaks for you, and no yes of yours "
-            "holds."])
+            "JobOS did not let your agent do this without your yes: use mail, which can reach "
+            "somebody else or speak for you."])
 
     def test_a_yes_holds_before_its_step_is_taken_and_while_it_is(self):
         self.yes()
@@ -391,7 +391,7 @@ class Server(ToolCase):
             self.autopilot.may_reach("globex", self.turn, "mail")
         self.assertEqual(self.store_it(what=DID)["stored"], "done")
         self.assertFalse(self.autopilot.may_reach("acme", self.turn, "mail\n" * 99))
-        self.assertLess(len(self.log()[0]), 200)
+        self.assertLess(len(self.log()[0]), 220)
 
 
 if __name__ == "__main__":
