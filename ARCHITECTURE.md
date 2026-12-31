@@ -4638,9 +4638,11 @@ at 3.8 GHz, and fifteen with one at 0.7 GHz. One that did not was late by a minu
 says once in a call that the computer is too slow for it. It does so as soon as sixty seconds of
 sound lie behind something that is not heard yet (`SLOW`), or where a sentence of the others comes
 so late or is given up. The thread that reads the sound sees the first of these, because the
-recognizer can be at one piece for minutes there. Transcript counts the names that came too late and
-what was given up. The recognizer gives no times of single words, so when a name was said is
-reckoned by its place in the sentence.
+recognizer can be at one piece for minutes there. The same is said where the model is not loaded
+sixty seconds after the start of the process, which `Listener` sees. On a Windows whose processors
+were all busy that took 195 seconds, because a process of the lowest priority gets next to no turn
+there. Transcript counts the names that came too late and what was given up. The recognizer gives no
+times of single words, so when a name was said is reckoned by its place in the sentence.
 
 Whoever asks for a reply has what is being said cut and heard without a wait: the server writes the
 moment into the file `now` in the working directory of the process, and the answer says that the

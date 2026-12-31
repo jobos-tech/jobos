@@ -342,8 +342,10 @@ has the lowest priority, and ends where the memory runs short, or where a laptop
 percent left on its battery. Where the computer falls behind, it hears the newest first. A name is
 told up to a minute after it was said and no later, because the others have gone on by then. The bot
 then says once in the call that the server's computer is too slow for it, and Transcript counts the
-names that came too late. It also says why no words come. Where the server's setting `during_calls`
-is `false`, nothing is made into words in a call, so nobody is told of a name.
+names that came too late. The bot says the same where the recognizer is not loaded after a minute,
+as on a computer whose processors are all busy. It also says why no words come. Where the server's
+setting `during_calls` is `false`, nothing is made into words in a call, so nobody is told of a
+name.
 
 These words are for the moment. They lie in the memory of the server and in no file. They go when
 the recording of that time was made into words, when you delete the time, when the next call begins,

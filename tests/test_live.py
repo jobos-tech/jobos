@@ -521,6 +521,32 @@ class WhatStandsAgainstIt(Case):
         self.child.says(ready=True)
         self.until(lambda: self.lack() == "")
 
+    def test_one_that_is_not_ready_after_a_minute_makes_the_computer_too_slow(self):
+        """Where all processors of a Windows are busy, a process of the lowest priority gets next to
+        no turn, and the recognizer can be loaded for longer than the call goes on."""
+        def stands():
+            return (self.lack(), self.listener.is_behind(self.job),
+                    len(self.follower.of("passed")))
+
+        self.look()
+        self.look(live_hearing.SLOW - 2)
+        self.assertEqual(stands(), (live.GETS_READY, False, 0))
+        self.look(2)
+        self.assertEqual(stands(), (live.STILL_LOADS, True, 1))
+        self.look(60)
+        self.assertEqual(stands(), (live.STILL_LOADS, True, 1), "it is said once")
+        self.child.says(ready=True)
+        self.until(lambda: self.lack() == "")
+        self.look(60)
+        self.assertEqual(stands(), ("", False, 1), "now the process tells whether it keeps up")
+
+    def test_nor_is_that_the_reason_why_one_has_ended(self):
+        self.look()
+        self.look(live_hearing.SLOW)
+        self.child.ends(3)
+        self.look()
+        self.assertIn("ended with status 3", self.lack())
+
 
 class TheWords(Case):
     def setUp(self):

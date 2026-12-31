@@ -95,6 +95,9 @@ DURING_CALLS = ("The setting transcribe.during_calls of the server is false, so 
 
 GETS_READY = "The recognizer is being loaded. The first words come in about a minute."
 
+STILL_LOADS = "The recognizer is still being loaded."
+"""The same after `live_hearing.SLOW` seconds. The computer is too slow for the call then."""
+
 
 class Call(NamedTuple):
     """A call at a computer, by its own clock in whole seconds."""
@@ -217,7 +220,8 @@ class Listener:
         self._child: subprocess.Popen | None = None
         self._lacks = ""                        # why nothing is heard, in a sentence
         self._caught_up = 0.0                   # the last answer to the file `now`
-        self._until = 0.0                       # when the process is ended after the call
+        self._began = 0.0                       # when the process was started
+        self._until = 0.0                       # when it is ended after the call
         self._not_before = 0.0                  # when one is started at the earliest
         self._tries = 0
 
@@ -465,7 +469,7 @@ class Listener:
                          memory.AFTER)
             return
         self._room.began(ROOM, child.pid)
-        self._not_before = 0.0
+        self._not_before, self._began = 0.0, time.monotonic()
         with self._told:
             self._child, self._lacks, self._caught_up = child, GETS_READY, 0.0
             self._is_behind = False
@@ -485,8 +489,10 @@ class Listener:
             elif self._low():
                 self._end_child()
                 self._failed(battery.WAITS, battery.ASKED_SECONDS)
+            elif time.monotonic() - self._began >= live_hearing.SLOW:
+                self._still_loads()
             return
-        said = self._lacks if self._lacks != GETS_READY else ""
+        said = self._lacks if self._lacks not in (GETS_READY, STILL_LOADS) else ""
         self._end_child()
         if memory.was_ended(status):
             self._failed(memory.waits(HEARING, engines.NEED), memory.AFTER)
@@ -494,6 +500,15 @@ class Listener:
             self._tries += 1
             self._failed(said or f"The process that hears a call has ended with status {status}.",
                          AGAIN if self._tries < TRIES else float("inf"))
+
+    def _still_loads(self) -> None:
+        """Say that this computer is too slow, where the recognizer is not loaded by now. A process
+        that has none of its sound to lag behind yet does not say so itself."""
+        with self._told:
+            if self._lacks != GETS_READY:
+                return
+            self._lacks, self._is_behind = STILL_LOADS, True
+        attempted(lambda: self.follower.passed(self._call), "a recognizer that is not loaded")
 
     def _failed(self, sentence: str, seconds: float) -> None:
         """Start no process for so many seconds. The sentence is for the person: what an engine says
@@ -539,7 +554,7 @@ class Listener:
             elif "now" in said:
                 self._caught_up = said["now"]
             elif "ready" in said:
-                self._lacks = ""
+                self._lacks, self._is_behind = "", False
             elif "error" in said:
                 self._lacks = said["error"]
             self._told.notify_all()
