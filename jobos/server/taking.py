@@ -299,17 +299,21 @@ class Taking:
                    (key, json.dumps(value)))
 
     def told(self, job: str) -> dict:
-        """What the person sees of a job: what `Autopilot.told` gives; what it `takes`; how many it
-        has `taken` by itself in this `day`, and `of` how many; and in `waits` what waits for the
-        agent, in the order in which it is given out.
+        """What the person sees of a job: what `Autopilot.told` gives; what it `takes`; whether an
+        agent `looks` at what colleagues ask, without which nothing is taken; how many it has
+        `taken` by itself in this `day`, and `of` how many; and in `waits` what waits for the agent,
+        in the order in which it is given out.
 
         Each of these has the number of the `task` and of the `turn` that was handed over for it, or
         None where it is taken by itself; who asked what and where; what it `says` of itself with a
         time `at`, as a turn does; how urgent and how large it is, whether that is the person's
         `own` word, and whether they put it `first`; the day `by` which it is to be done; and why it
         was `held` back and `until` when, as the turn has it."""
-        now, kept = self.store.clock(), self.settings(job)
+        now, kept, looks = self.store.clock(), self.settings(job), self.store.looks
+        today = looks.today(job, now)
+        asked = today["asked_at"]
         return {**self.store.autopilot.told(job), "takes": kept["takes"],
+                "looks": bool(today["most"] and asked and now - asked <= looks.numbers.asked),
                 "day": {"taken": self._taken(job, now), "of": kept["a_day"]},
                 "waits": [self._shown(job, one, now) for one in self.line(job, now)]}
 

@@ -102,7 +102,8 @@ class Ways(TakingCase):
         self.assertEqual([self.taking.told(job)["takes"] for job in ("acme", "globex")],
                          ["by-itself", "handed-over"])
         self.assertEqual({key: value for key, value in self.taking.told("acme").items()
-                          if key not in ("takes", "day", "waits")}, self.autopilot.told("acme"))
+                          if key not in ("takes", "looks", "day", "waits")},
+                         self.autopilot.told("acme"))
 
     def test_a_change_is_on_record_and_in_the_log(self):
         self.taking.set("acme", "by-itself")        # which it is already

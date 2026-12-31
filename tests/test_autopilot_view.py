@@ -78,7 +78,30 @@ class HowItStands(ViewCase):
             ("Your agent works the tasks that you hand to it.", None)], [
             "jobos server autopilot acme takes by-itself", "jobos server autopilot acme off"]))
 
+    def test_it_says_where_no_agent_looks_because_nothing_is_taken_then(self):
+        alone = [("No agent looks at what colleagues ask just now, and without a look nothing is "
+                  "taken.", None)]
+        self.clock.now += HOUR
+        self.next()
+        self.clock.now += self.looks.numbers.asked
+        self.assertEqual(self.says()[0][3:], [])
+        self.clock.now += 1
+        self.assertEqual(self.says()[0][3:], alone)
+        self.next()
+        self.assertEqual(self.says()[0][3:], [])
+        self.store.job_settings.change("acme", {"looks": 0}, "command")
+        self.assertEqual(self.says()[0][3:], alone)
+        self.taking.set("acme", "handed-over")
+        self.assertEqual(self.says()[0][2:], [])
+
+    def test_where_no_agent_ever_looked_it_says_the_same(self):
+        self.autopilot.set("globex", on=True, instructions=INSTRUCTIONS, folder=str(self.root))
+        self.taking.set("globex", "by-itself")
+        self.assertIn("No agent looks at what colleagues ask just now",
+                      self.says("globex")[0][3][0])
+
     def test_it_says_why_nothing_begins_as_long_as_that_is_so(self):
+        self.next()
         self.autopilot.rest("acme", "no_agent")
         self.assertEqual(self.says()[0][3:], [
             ("Nothing begins just now: no agent has this job.", None)])
@@ -88,6 +111,7 @@ class HowItStands(ViewCase):
             ("Nothing begins just now: the plan or the credit of your agent's model is used up.",
              None), ("JobOS tries again at {at}.", until)])
         self.clock.now = until
+        self.next()
         self.assertEqual(self.says()[0][3:], [])
         self.assertIsNone(self.autopilot.told("acme")["rests"])
 

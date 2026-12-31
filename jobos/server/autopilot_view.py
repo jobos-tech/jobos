@@ -48,6 +48,9 @@ def how(job: str, told: dict) -> list[tuple[str, float | None]]:
         if told["takes"] == taking.BY_ITSELF:
             said.append(("By itself it takes {of} a day at the most, and has taken {taken} "
                          "today.".format(**told["day"]), None))
+            if not told["looks"]:
+                said.append(("No agent looks at what colleagues ask just now, and without a look "
+                             "nothing is taken.", None))
         if rests := told["rests"]:
             said.append((f"Nothing begins just now: {rests['says']}.", None))
             if rests["until"] is not None:

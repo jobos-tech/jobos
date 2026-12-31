@@ -171,7 +171,8 @@ hand it over.
         self.assertTrue(self.says("acme").startswith(
             "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
             "works the tasks that you hand to it. By itself it takes 10 a day at the most, and has "
-            "taken 0 today.\n"))
+            "taken 0 today. No agent looks at what colleagues ask just now, and without a look "
+            "nothing is taken.\n"))
         self.assertEqual(json.loads(self.says("acme", "--json"))["takes"], "by-itself")
         self.assertEqual(self.says("acme", "takes", "handed-over"),
                          "The autopilot of acme works only what you hand to it.\n")
@@ -196,7 +197,8 @@ Set for acme: how many tasks it takes by itself in a day.
         self.assertTrue(self.says("acme").startswith(
             "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
             "works the tasks that you hand to it. By itself it takes 5 a day at the most, and has "
-            "taken 0 today.\n"))
+            "taken 0 today. No agent looks at what colleagues ask just now, and without a look "
+            "nothing is taken.\n"))
         self.assertEqual(self.says("acme", "--a-day", 7),
                          "Set for acme: how many tasks it takes by itself in a day.\n")
         self.assertEqual(self.says("acme", "takes", "by-itself", "--a-day", 7),

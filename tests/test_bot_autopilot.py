@@ -141,7 +141,8 @@ class TheList(PilotCase):
             "Autopilot\n"
             "The autopilot of acme is on. Your agent takes by itself what is work for it, and "
             "works the tasks that you hand to it. By itself it takes 5 a day at the most, and has "
-            "taken 0 today.\n\n"
+            "taken 0 today. No agent looks at what colleagues ask just now, and without a look "
+            "nothing is taken.\n\n"
             "Needs you \u00b7 1\n"
             f'{asks}  Ben Sample: "{WORK}"\nYour agent asks you something (14:55).\n\n'
             "Being worked \u00b7 1\n"

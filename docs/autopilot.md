@@ -223,9 +223,10 @@ before. Your agent can reach [everything that you can reach](#what-your-agent-ca
 a colleague's message can do](#what-a-colleagues-message-can-do) first, work with it by hand for
 some days, and use a large model.
 
-It builds on the looks of your agent at your chats ([The reply](tasks.md#the-reply)), so without an
-agent that looks nothing is taken. A look says of a task whether something is left to do and, while
-the autopilot is on, whether an agent could do it without you, and why. Taken is
+It builds on the looks of your agent at your chats ([The reply](tasks.md#the-reply)). Without an
+agent that looks nothing is taken, and JobOS says so where it says how the autopilot stands. A look
+says of a task whether something is left to do and, while the autopilot is on, whether an agent
+could do it without you, and why. Taken is
 
 - what is to be done, also beside a reply that lies ready;
 - what is missing for a reply, where an agent may find that out;
