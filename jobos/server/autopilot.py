@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS autopilot_turns (
     ended      REAL,                           -- since when nothing is at work for it
     left_at    REAL,                           -- when the server that had started it was gone
     not_before REAL,                           -- until when it waits, after Hermes refused its chat
+    ran_in     TEXT NOT NULL DEFAULT '',       -- the identifier of its chat then, for its cost
     lost_at    REAL,                           -- when the person was told that nobody knows
     how        TEXT,                           -- of one that is over, a word of `HOW`
     over_at    REAL,
@@ -620,8 +621,8 @@ class Autopilot:
                              f"{chat['id']}", turn=turn["id"], db=db)
                 db.execute("UPDATE autopilot_turns SET state = 'running', chat = ?, began = ?, "
                            "tries = 1, held = CASE WHEN not_before IS NULL THEN '' ELSE held END, "
-                           "held_until = NULL, not_before = NULL WHERE id = ?",
-                           (chat["id"], now, turn["id"]))
+                           "held_until = NULL, not_before = NULL, ran_in = ? WHERE id = ?",
+                           (chat["id"], now, chat["session"], turn["id"]))
                 return Begun(turn["id"], turn["task"], chat["id"], chat["title"], chat["session"],
                              Path(chat["folder"]))
         return None
@@ -660,8 +661,7 @@ class Autopilot:
         with self.store.transaction() as db:
             row = self._turn(job, turn)
             if session:
-                db.execute("UPDATE autopilot_chats SET session = ? WHERE id = ?",
-                           (session, row["chat"]))
+                self._named(db, row, session)
             if how == "lost":
                 self._left(db, row, now, "Hermes lost sight of the agent while it ran")
                 return "over"
@@ -1098,8 +1098,14 @@ class Autopilot:
         """Keep the identifier by which Hermes has the chat of a turn, as soon as it is known, or an
         empty one where the person has deleted that chat."""
         with self.store.transaction() as db:
-            db.execute("UPDATE autopilot_chats SET session = ? WHERE id = ?",
-                       (session, self._turn(job, turn)["chat"]))
+            self._named(db, self._turn(job, turn), session)
+
+    @staticmethod
+    def _named(db, turn, session: str) -> None:
+        """Keep it with the chat, and with the turn that ran in it. A turn that went on in another
+        chat has the name of that one."""
+        db.execute("UPDATE autopilot_chats SET session = ? WHERE id = ?", (session, turn["chat"]))
+        db.execute("UPDATE autopilot_turns SET ran_in = ? WHERE id = ?", (session, turn["id"]))
 
     @staticmethod
     def chat(db, number: int) -> sqlite3.Row:

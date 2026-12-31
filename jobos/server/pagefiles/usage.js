@@ -31,10 +31,13 @@ const USUAL = 7;
 
 /* The words for what a request was for that have a fill of their own in the chart (`usage.css`).
    Every other word, which a later plugin can write, has an outline alone. */
-const FILLED = ["chats", "daily_pass", "replies", "scheduled"];
+const FILLED = ["chats", "daily_pass", "replies", "scheduled", "autopilot"];
 
 /* How many of its parts a bar says, the largest ones. */
 const SAID = 4;
+
+/* How many of the tasks that the agent worked are named with what they took, the largest ones. */
+const WORKED = 10;
 
 /* What the line under the chart says while no bar has the pointer or the keyboard's place, and what
    it says besides where the bars are days. */
@@ -330,6 +333,16 @@ function beside(entry) {
     }), ".");
 }
 
+/* What the tasks took that the agent worked, by their numbers. */
+function worked(found) {
+  return ["What the autopilot took of new input and output: " +
+    found.slice(0, WORKED).map(function (one) {
+      return "task " + one.task + " " +
+        number(one.new + one.output, one.missing.new + one.missing.output > 0);
+    }).join(", ") +
+    (found.length > WORKED ? ", and " + number(found.length - WORKED) + " more" : "") + "."];
+}
+
 /* The other requests that got no answer. `failed` counts the side requests as well, whose number
    stands in the sentence before. */
 function unanswered(entry) {
@@ -343,6 +356,7 @@ function unanswered(entry) {
 function about(entry) {
   return [[entry.does], ["Last used on " + timed(entry.last) + "."],
           Object.keys(entry.tasks).length ? beside(entry) : [],
+          (entry.worked || []).length ? worked(entry.worked) : [],
           entry.failure ? unanswered(entry) : []].filter(function (one) { return one.length; });
 }
 

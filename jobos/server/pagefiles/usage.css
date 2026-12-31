@@ -103,6 +103,12 @@
   fill: var(--line);
 }
 
+.fill.autopilot {
+  fill: var(--ink);
+  fill-opacity: 0.2;
+  stroke: var(--ink);
+}
+
 .swatch {
   display: inline-block;
   width: 0.75rem;

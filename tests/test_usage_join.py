@@ -121,7 +121,8 @@ class WithoutAServer(Halves, Command):
         wrote = self.lines()
         self.assertEqual({line["ended"] for line in wrote}, set(usage.ENDED),
                          "the plugin writes each word that the server knows, and no other")
-        self.assertEqual({line["what"] for line in wrote}, set(usage.WHAT))
+        self.assertEqual({line["what"] for line in wrote}, set(usage.WHAT) - {"autopilot"},
+                         "the server alone knows which chats have the tasks that were handed over")
         self.assertTakenIn(wrote)
 
     def test_a_line_with_the_longest_texts_and_the_largest_counts_is_taken_in(self):

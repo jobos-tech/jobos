@@ -366,7 +366,7 @@ class Week(InUsage):
         week = self.seen["week"]
         self.assertEqual(week["heads"], ["What it was for", "Not used in this period",
                                          "Models and tokens", "How this is counted"])
-        (chats, does), (daily, records), _, (scheduled, runs) = usage.WHAT.values()
+        (chats, does), (daily, records), _, (scheduled, runs), _ = usage.WHAT.values()
         self.assertEqual([one[:2] for one in week["used"]],
                          [[chats, "72,372+ tokens in 8 requests"],
                           [daily, "45,418 tokens in 2 requests"]])

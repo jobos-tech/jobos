@@ -31,6 +31,9 @@ MOST = 366
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
+WORKED = 10
+"""How many of the tasks that the agent worked are named with what they took, the largest ones."""
+
 _COLUMNS = {"requests": "requests", "new": "new input", "cached": "cached input",
             "output": "output"}
 """The columns of the sums: the key of each in the answer, and its head."""
@@ -177,6 +180,15 @@ def _beside(task: str, requests: int, failed: int) -> str:
             + (f" ({failed:,} got no answer)" if failed else ""))
 
 
+def _worked(found: list[dict]) -> str:
+    """What the tasks took that the agent worked, by their numbers."""
+    each = ", ".join(f"task {one['task']} {one['new'] + one['output']:,}"
+                     f"{'+' if one['missing']['new'] or one['missing']['output'] else ''}"
+                     for one in found[:WORKED])
+    more = f", and {len(found) - WORKED:,} more" if len(found) > WORKED else ""
+    return f"What the autopilot took of new input and output: {each}{more}."
+
+
 def _sentences(answer: dict, by: clock.Clock) -> list[str]:
     """What stands under the sums: a sentence for the side requests of each word that had some,
     for the other requests that got no answer and for those that came back without all of their
@@ -191,6 +203,8 @@ def _sentences(answer: dict, by: clock.Clock) -> list[str]:
             were = "was a side request" if count == 1 else "were side requests"
             said.append(f"{count:,} of the requests of {names[entry['what']]} {were} of Hermes: "
                         f"{each}.")
+        if entry.get("worked"):
+            said.append(_worked(entry["worked"]))
     total = answer["all"]
     last = total["failure"]
     if last:

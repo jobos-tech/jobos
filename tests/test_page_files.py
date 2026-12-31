@@ -50,7 +50,7 @@ SIZES = {
     "search.css": 5_000,
     "search.js": 39_000,
     "usage.css": 5_000,
-    "usage.js": 29_000,
+    "usage.js": 30_000,
     "variables.css": 3_000,
     "variables.js": 33_000,
     "stretch.js": 31_000,

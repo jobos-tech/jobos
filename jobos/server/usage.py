@@ -145,11 +145,15 @@ WHAT = {
                 "What colleagues asked you, looked at one chat at a time, and the replies to it."),
     "scheduled": ("Other scheduled jobs",
                   "What runs in Hermes at a time that somebody set, beside the daily pass."),
+    "autopilot": ("The autopilot",
+                  "What you handed to your agent, worked in chats of its own, task by task."),
 }
 """The words for what a request was for, each with its name and with what is said of it. A row can
-have another word, which a later plugin wrote: it is kept, and shown as it is."""
+have another word, which a later plugin wrote: it is kept, and shown as it is. No row has the last
+one: the plugin knows a chat and not what it is for, and the server knows the chats in which it had
+a task worked (`jobos.server.autopilot`)."""
 
-SWITCHED_ON = ("replies",)
+SWITCHED_ON = ("replies", "autopilot")
 """Of these words the ones that are told only of a job that has had such a request. The person has
 to switch on what asks, and is not shown before that what it could take."""
 
@@ -515,6 +519,9 @@ class Usage:
         `provider` and `model`, in the order of `what`. `last` is when the word had its last
         request at all, None where it had none.
 
+        The word `autopilot` has `worked` besides: for each task that the agent worked, the number
+        of the `task` and its sums, the largest amount first.
+
         `tasks` are the side requests, which Hermes makes beside those of a chat or of a run: for
         each name that it gives them, the most first, `requests` and how many of these `failed`.
         `failure` is about the other requests of the period, the ones of the chats and of the runs
@@ -525,19 +532,36 @@ class Usage:
         edges = list(edges)
         with self._lock:
             rows = self._connection.execute(
-                "SELECT id, at, what, task, provider, model, ended, new, cached, written, output "
-                "FROM usage WHERE job = ? AND at >= ? AND at < ?",
+                "SELECT id, at, what, task, provider, model, ended, new, cached, written, output, "
+                "chat FROM usage WHERE job = ? AND at >= ? AND at < ?",
                 (job, edges[0], edges[-1])).fetchall()
-            lasts = dict(map(tuple, self._connection.execute(
-                "SELECT what, MAX(at) FROM usage WHERE job = ? GROUP BY what", (job,))))
+            chats = self._connection.execute(
+                "SELECT what, chat, MAX(at) FROM usage WHERE job = ? GROUP BY what, chat",
+                (job,)).fetchall()
+            turns: dict[str, list[tuple[float, int]]] = {}
+            for chat, began, task in self._connection.execute(
+                    "SELECT ran_in, began, task FROM autopilot_turns WHERE job = ? "
+                    "AND ran_in != '' AND began IS NOT NULL ORDER BY began, id", (job,)):
+                turns.setdefault(chat, []).append((began, task))
             [since] = self._connection.execute(
                 "SELECT MIN(at) FROM usage WHERE job = ?", (job,)).fetchone()
         # The rows are summed once, by bar, word and model, and everything else is put together
         # from those sums: there are far fewer of them than rows.
+        def word_of(what: str, chat: str) -> str:
+            return "autopilot" if what == "chats" and chat in turns else what
+
+        lasts: dict[str, float] = {}
+        for what, chat, at in chats:
+            lasts[word_of(what, chat)] = max(at, lasts.get(word_of(what, chat), at))
         cells, tasks, failures, incomplete = {}, {}, {}, 0
-        for identifier, at, what, task, provider, model, ended, *counts in rows:
+        worked: dict[int, dict] = {}
+        for identifier, at, what, task, provider, model, ended, *counts, chat in rows:
             new, cached, written, output = counts
+            what = word_of(what, chat)
             key = (bisect.bisect_right(edges, at) - 1, what, provider, model)
+            if what == "autopilot":     # the turn that had begun by then, in a chat of several
+                began = [turn for turn in turns[chat] if turn[0] <= at] or turns[chat][:1]
+                key = (*key, began[-1][1])
             cell = cells.get(key)
             if cell is None:
                 cell = cells[key] = _sums()
@@ -563,11 +587,12 @@ class Usage:
         words = {word: (_sums(), {}) for word in (*WHAT, *lasts)
                  if word in lasts or word not in SWITCHED_ON}
         bars = [{"from": first, "to": last, "what": {}} for first, last in pairwise(edges)]
-        for (bar, what, provider, model), cell in cells.items():
+        for (bar, what, provider, model, *number), cell in cells.items():
             of_word, its_models = words.setdefault(what, (_sums(), {}))
             for sums in (total, of_word, models.setdefault((provider, model), _sums()),
                          its_models.setdefault((provider, model), _sums()),
-                         bars[bar]["what"].setdefault(what, _sums())):
+                         bars[bar]["what"].setdefault(what, _sums()),
+                         *(worked.setdefault(one, _sums()) for one in number)):
                 _summed(sums, cell)
         for bar in bars:
             for sums in bar["what"].values():
@@ -582,6 +607,9 @@ class Usage:
                             "tasks": dict(beside), "last": lasts.get(word),
                             "failure": _failure(failures.get(word, [])),
                             "models": _listed(its_models)})
+            if word == "autopilot":
+                entries[-1]["worked"] = [{"task": task, **sums} for task, sums in sorted(
+                    worked.items(), key=lambda found: (-_amount(found[1]), found[0]))]
         failure = _failure(sum(failures.values(), []))
         if failure:
             failure = {"what": max(failures, key=lambda word: max(failures[word])), **failure}
