@@ -380,10 +380,12 @@ class Capture:
         return False
 
     def is_locked(self) -> bool:
-        """Whether the screen has been locked by now. Asked twice a second while a pass that records
-        waits for a program to begin or to close its file, which can take seconds on a busy
+        """Whether the screen has been locked by now. A pass that records asks before each writer
+        has its turn, because the computer can have slept since `signal`. It asks twice a second
+        while it waits for a program to begin or to close its file, which can take seconds on a busy
         computer (`supervisor.Lookout`). At a yes the sound ends at once, and nothing is recorded
-        until the next pass, so whatever else brings that one (`changed`) is no reason for a yes."""
+        until the next pass, which comes at once. So whatever else brings that one (`changed`) is no
+        reason for a yes, and `signal` has to find the lock as well."""
         return False
 
     def signal(self, desktop_signal) -> str:

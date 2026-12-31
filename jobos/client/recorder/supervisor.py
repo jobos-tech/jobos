@@ -892,32 +892,37 @@ def ask_for_the_film(state: str | os.PathLike, at: float, who: str) -> None:
 
 
 LOOK_OUT_SECONDS = 0.5
-"""How often a pass that waits for a program asks whether the screen has been locked."""
+"""How old an answer may be before a pass asks again whether the screen has been locked."""
 
 
 class Lookout:
-    """Sees a lock of the screen while a pass of the recorder waits for a program: for an encoder to
-    close its file, or for one to begin it. That takes seconds on a busy computer, and what is said
-    in front of a locked one is not to be in the sound. So the pass goes on asking the capture
-    module (`Capture.is_locked`), and at a yes the programs of the sound are told to end. No other
-    feeder of it is started in that pass (`Writer.stopped`), and the next pass comes at once.
+    """Sees a lock of the screen that comes once a pass of the recorder has asked for it. A pass
+    waits for programs: for an encoder to close its file, or for one to begin it. That takes seconds
+    on a busy computer. And the computer can go to sleep in the middle of a pass, which goes on with
+    the old answer after the wake. What is said in front of a locked computer is not to be in the
+    sound. So the pass asks the capture module again (`Capture.is_locked`), before each writer has
+    its turn and while it waits. At a yes the programs of the sound are told to end. No other feeder
+    of it is started in that pass (`Writer.stopped`), and the next pass comes at once.
 
-    The film needs none of it: its feeder looks for the lock itself (`shared.feed_screen`)."""
+    A film that runs needs none of it, because its feeder looks for the lock itself
+    (`shared.feed_screen`)."""
 
     def __init__(self, ask: Callable[[], bool] = lambda: False,
                  end: Callable[[], None] = lambda: None) -> None:
         self.ask, self.end = ask, end
         self.on = self.locked = False
-        self.next_at = 0.0
+        self.asked_at = 0.0
 
     def begin(self, on: bool) -> None:
         """Forget what was seen, and look from now on where something is recorded (`on`)."""
         self.on, self.locked = on, False
 
     def look(self) -> None:
-        """Called again and again by whoever waits."""
-        if self.on and not self.locked and time.monotonic() >= self.next_at:
-            self.next_at = time.monotonic() + LOOK_OUT_SECONDS
+        """Called before a writer has its turn, and again and again by whoever waits. The age of the
+        last answer is that by the wall clock, which goes on everywhere while the computer sleeps.
+        One from the future says that the clock was set back."""
+        if self.on and not self.locked and not 0 <= now() - self.asked_at < LOOK_OUT_SECONDS:
+            self.asked_at = now()
             if self.ask():
                 self.locked = True
                 self.end()
@@ -1610,7 +1615,8 @@ class Writer:
         once the person has paused recording, also where that was after the recorder had looked at
         the pause in this pass. A capture module makes that pause where a feeder tells of the
         person's stop, and one can tell of it in either writer's turn. What still runs then is ended
-        by the recorder, which looks once more after the turns (`Ring.run`).
+        by the recorder, which looks once more after the turns (`Ring.run`). After a lock of the
+        screen nothing is started either (`Lookout`).
         """
         cfg = self.cfg
         t = now()
@@ -1626,6 +1632,7 @@ class Writer:
                 self.idle_since = t
             self.silent_since = None
             return self._state("no_signal", alive=False)
+        self.lookout.look()
         if self.stopped():
             return self._state("waiting")
         if self.ahead:

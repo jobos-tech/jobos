@@ -1,4 +1,4 @@
-"""A lock of the screen while a pass of the recorder waits for a program (`supervisor.Lookout`)."""
+"""A lock of the screen that comes once a pass of the recorder has asked (`supervisor.Lookout`)."""
 
 import signal
 import time
@@ -40,13 +40,16 @@ class Program:
 
 
 class WhileAPassWaits(Case):
-    """The person locks the screen `locks` seconds into the test."""
+    """The person locks the screen `locks` seconds into the test, by the wall clock. The other
+    clocks stand still while the computer sleeps, as they do on Linux and on macOS."""
 
     def setUp(self):
         super().setUp()
         self.passed, self.locks, self.asked, self.programs = 0.0, None, [], []
-        clocks = types.SimpleNamespace(**{**vars(time), "sleep": self.sleep, **dict.fromkeys(
-            ("time", "monotonic", "perf_counter"), self.now)})
+        self.slept, self.sleeps_at = 0.0, None
+        clocks = types.SimpleNamespace(**{
+            **vars(time), "sleep": self.sleep, "time": self.now,
+            **dict.fromkeys(("monotonic", "perf_counter"), lambda: self.now() - self.slept)})
         for name, stand_in in (("time", clocks), ("now", self.now), ("display_size", None),
                                ("process_start", lambda *_: "a start")):
             self.enterContext(mock.patch.object(S, name, stand_in))
@@ -59,14 +62,23 @@ class WhileAPassWaits(Case):
         self.record()
         self.first = list(self.programs)
         self.assertEqual([one.sound for one in self.first], [False, False, True, True])
+        self.asked.clear()
 
     def now(self):
         return T0 + 100 + self.passed
 
     def sleep(self, seconds):
         self.passed = round(self.passed + seconds, 3)
+        if self.passed == self.sleeps_at:
+            self.computer_sleeps()
         if self.passed > 60:
             raise AssertionError("the pass goes on without an end")
+
+    def computer_sleeps(self):
+        """For 40 seconds, and the screen is locked after the wake."""
+        self.passed += 40
+        self.slept += 40
+        self.locks = self.passed
 
     def is_locked(self):
         self.asked.append(self.passed)
@@ -115,7 +127,7 @@ class WhileAPassWaits(Case):
         encoder.closes, feeder.ended, self.locks = 4.0, (0.0, shared.LOCKED), 1.0
         self.assertEqual(self.record(), ["waiting", "waiting"])
         self.assertEqual((self.passed, self.programs), (4.0, self.first))
-        self.assertEqual(self.asked, [0.1, 0.6, 1.1])
+        self.assertEqual(self.asked, [0.5, 1.0])
         self.ended_soon(sound)
 
     def closes_first(self):
@@ -167,12 +179,49 @@ class WhileAPassWaits(Case):
         """As a pause has it, and the end of the recorder."""
         self.told_once(self.ring.stop_writers)
 
-    def test_it_asks_twice_a_second_and_only_while_it_waits(self):
-        self.record()
-        self.assertEqual(self.asked, [])
+    def test_a_pass_that_slept_after_its_question_begins_nothing(self):
+        """The module has said what may be recorded, and then the computer goes to sleep. After the
+        wake both writers would begin in front of the locked screen."""
+        Path(self.cfg["bound_path"]).touch()        # this computer is paired
+        self.ring.stop_writers()
+        self.programs.clear()
+        began = []
+
+        def gate(_desktop_signal):
+            began.append((self.passed, len(self.programs)))
+            if len(began) == 1:
+                self.computer_sleeps()
+                return "a screen"
+            self.ring.stop_flag = True
+            return ""
+
+        with mock.patch.object(self.ring.capture, "signal", gate), \
+                mock.patch.object(S.signal, "signal"):
+            self.ring.run()
+        self.assertEqual(began, [(0.0, 0), (40.0, 0)], "the next pass comes at once")
+
+    def test_an_answer_from_before_a_sleep_is_old(self):
+        """The pass waits for the end of the film and has asked a tenth of a second before."""
         self.first[1].closes, self.first[0].ended = 4.0, (0.0, shared.LOCKED)
+        self.sleeps_at = 0.6
+        self.assertEqual(self.record(), ["waiting", "waiting"])
+        self.assertEqual((self.asked[-2:], self.programs), ([0.5, 40.6], self.first))
+        self.ended_soon(self.first[2:])
+
+    def test_an_answer_is_old_as_well_once_the_clock_was_set_back(self):
+        self.ring.lookout.begin(True)
+        for self.passed in (1.0, 1.2, -3600.0, -3599.8):
+            self.ring.lookout.look()
+        self.assertEqual(self.asked, [1.0, -3600.0])
+
+    def test_it_asks_before_a_turn_and_twice_a_second_while_the_pass_waits(self):
+        """One answer serves both turns, as long as it is no older than that."""
+        self.passed = 10.0
+        self.record()
+        self.assertEqual(self.asked, [10.0])
+        self.first[1].closes, self.first[0].ended = 2.0, (10.0, shared.LOCKED)
         self.assertEqual(self.record(), ["running", "running"])
-        self.assertEqual(self.asked, [0.1, 0.6, 1.1, 1.6, 2.1, 2.6, 3.1, 3.6])
+        self.assertEqual(self.asked, [10.0, 10.5, 11.0, 11.5, 12.0])
 
     def test_it_does_not_ask_where_nothing_is_recorded(self):
         self.first[1].closes, self.locks = 4.0, 1.0
