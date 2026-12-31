@@ -3,8 +3,9 @@
 [All pages of the guide](README.md)
 
 JobOS can leave applications out of what it records. The password managers that it knows are on the
-list from the start, and you can put any other application on it. Look whether yours is there. A
-website or a document is left out by [words in its title](#a-website-or-a-document).
+list from the start, and you can put any other application on it. Look whether [yours is
+there](#the-list). A website or a document is left out by [words in its
+title](#a-website-or-a-document).
 
 It also leaves out the private windows of browsers, wherever the browser tells it which windows are
 private. On a Mac that is Firefox from the start, Chrome, Edge and Brave once macOS lets JobOS ask
@@ -23,8 +24,10 @@ It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayla
 | other desktops with Wayland | it is recorded like everything else. JobOS does not ask these desktops for their windows, and [supports](install.md#what-it-needs) none of them |
 
 Where the whole picture is gray, that goes for all screens in it. One such window on any of them is
-enough. A window that is left out by its title is treated in the same way, but on a Mac that window
-alone is missing from the picture, and what its application plays is recorded.
+enough. Once the picture has been gray for a quarter of an hour in which you were at the computer,
+[a notification](icon.md#when-nothing-is-recorded) names the application. A window that is left out
+by its title is treated in the same way, but on a Mac that window alone is missing from the picture,
+and what its application plays is recorded.
 
 Where nothing is left out, `jobos setup`, `jobos client status` and `jobos client leave-out` say so.
 Pause the recording before you open your password manager there. A pause can end by itself:
@@ -48,6 +51,16 @@ jobos client pause --for 5m
 - [Where the helper application is older](#where-the-helper-application-is-older)
 
 ## The list
+
+These password managers are on it from the start:
+
+| System | Password managers |
+|---|---|
+| macOS | 1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, LastPass, MacPass, NordPass, Passwords, Proton Pass, RoboForm |
+| Windows | 1Password, Bitwarden, KeePassXC, NordPass, Proton Pass |
+| Linux | 1Password, Bitwarden, Enpass, Keeper, KeePassXC, NordPass, Passwords and Keys, Proton Pass, Secrets |
+
+One that is not among them is recorded until you [put it on the list](#changing-it).
 
 `jobos client leave-out` shows what is left out, and what that means on your computer. On a Mac it
 can print this:
@@ -88,7 +101,8 @@ So these things are recorded although the application is on the list:
 - **A website,** such as your bank's, in an ordinary window of a browser, unless [words in its
   title](#a-website-or-a-document) are on the list as well.
 - **A notification** with a code or a message. That window is the system's, and it does not say
-  whose text it shows. The settings of your system can switch the text off.
+  whose text it shows. The settings of your system can switch the text off. A Mac shows none while
+  JobOS records, unless [you have allowed that](setup.md#notifications-on-a-mac).
 - **A window that you minimize on a Mac.** It leaves a small picture of itself in the Dock, and that
   picture is recorded. Close the window or quit the application instead. Or have macOS minimize
   windows into the application's icon: System Settings, Desktop & Dock, "Minimize windows into
@@ -450,8 +464,8 @@ Alt+Tab, the menu under its icon in the top bar, and its notifications. JobOS lo
 ten times a second. So a window that a program opens and closes again within a tenth of a second,
 faster than a person could, can be in a picture.
 
-From that login on JobOS also notes [which window is in front](#what-is-noted-of-the-windows), and
-records each screen that you choose in GNOME's dialog ([What is recorded](privacy.md)).
+From that login on JobOS also records each screen that you choose in GNOME's dialog ([Several
+screens](privacy.md#several-screens)).
 
 The extension tells JobOS of each open window what the system calls its application, the title, the
 place, whether some of it can be seen and whether it is in front. It also tells for how many seconds
@@ -527,12 +541,12 @@ titles.
 ## What is noted of the windows
 
 Where JobOS leaves something out, it also notes which window is in front while the screen is
-recorded: the application, and what stands in the title of its window ([What is
-recorded](privacy.md)). Of an application on the list it notes that something was left out, and
-neither its name nor its title, and the same of a private window that it knows and of a window that
-is left out by its title. On Windows and on
-Linux that is so for as long as the picture is gray, whichever window is in front. On a Mac, where
-the rest of the screen is recorded, it is so while such a window is in front.
+recorded: the application, and what stands in the title of its window ([What is noted
+besides](privacy.md#what-is-left-out-and-what-is-noted-besides)). Of an application on the list it
+notes that something was left out, and neither its name nor its title, and the same of a private
+window that it knows and of a window that is left out by its title. On Windows and on Linux that is
+so for as long as the picture is gray, whichever window is in front. On a Mac, where the rest of the
+screen is recorded, it is so while such a window is in front.
 
 An application is noted by the name under which you know it. On Windows that is its name in the
 Start menu for most of what comes with Windows and for what is from its Store, and what its file
@@ -546,8 +560,7 @@ before the update you look for the old one.
 While JobOS cannot tell which windows are open, nothing is noted.
 
 With the windows JobOS notes from when to when nobody touched a key or the mouse, also while
-something is left out. It is a time and nothing else: neither which key it was nor what was typed
-([What is recorded](privacy.md)).
+something is left out. It is a time and nothing else: neither which key it was nor what was typed.
 
 The titles of all other windows are noted as they are. If you do not want that, have JobOS note the
 applications alone:

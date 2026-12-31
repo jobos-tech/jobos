@@ -10,7 +10,7 @@ from jobos.client import leave_out, private_mac
 from jobos.client.recorder import front
 from tests import test_leave_out_commands as commands
 from tests.documents import fenced, flat, read
-from tests.test_agent_install import refused
+from tests.test_agent_install import refused, section
 from tests.test_leave_out_mac import HELPER
 
 DOCUMENT = read("docs/leave-out.md")
@@ -71,6 +71,18 @@ class TheDocument(commands.Computer):
     def test_what_it_says_of_an_older_helper_application_names_the_command(self):
         [command] = re.findall("`(.*?)`", front.OLDER)
         self.assertIn(f"`{command}` builds it anew", DOCUMENT)
+
+
+class PasswordManagers(unittest.TestCase):
+    def test_the_password_managers_of_each_system_are_those_that_jobos_brings(self):
+        """Whoever has another one is recorded with it, and has to learn that here."""
+        systems = {"macOS": "mac", "Windows": "windows", "Linux": "linux"}
+        rows = dict(re.findall(rf"^\| ({'|'.join(systems)}) \| (.+) \|$",
+                               section(DOCUMENT, "## The list"), re.MULTILINE))
+        self.assertEqual({name: row.split(", ") for name, row in rows.items()},
+                         {name: [one["name"] for one in leave_out._own()
+                                 if system in one and not one.get("off")]
+                          for name, system in systems.items()})
 
 
 class ThePrivateWindows(unittest.TestCase):
