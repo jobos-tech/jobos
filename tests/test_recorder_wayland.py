@@ -1193,6 +1193,22 @@ class WhatTheHolderSays(Passes):
 class Openings(Passes):
     """The gate while recording is allowed and no share is open: whether a person is needed."""
 
+    def test_a_portal_that_does_not_answer_takes_no_permission_away(self):
+        """It can stand still for a minute after a login. The next opening is tried by itself."""
+        self.recording()
+        self.capture.holder.say(closed=True, why="displays")
+        self.tick()
+        self.capture.holder.say(error="Did not receive a reply. Possible causes include: ...")
+        status = self.tick()
+        self.assertEqual((status["gate"], status["consent"]), ("consent_needed", "granted"))
+        self.assertTrue(describe.portal_is_silent(status))
+        self.capture.again_at = 0.0
+        self.tick()
+        self.capture.holder.say(consent="granted")
+        status = self.tick()
+        self.assertEqual(status["gate"], "recording")
+        self.assertFalse(describe.portal_is_silent(status))
+
     def opens(self):
         """The share is being opened from the saved permission. Returns the holder that does it,
         which then opens it."""

@@ -166,6 +166,37 @@ class Lines(unittest.TestCase):
         self.assertIn("macOS does not let it record the screen", on_a_mac)
         self.assertIn("jobos client allow", on_a_mac)
 
+    def test_a_portal_that_does_not_answer_is_no_missing_permission(self):
+        """The permission is there, and the recorder records again by itself."""
+        for error in ("the name of an error: Did not receive a reply. Possible causes include: "
+                      "the remote application did not send a reply",
+                      "the name of an error: Message did not receive a reply (timeout by message "
+                      "bus)", "the name of an error: Message recipient disconnected from message "
+                              "bus without replying",
+                      "the name of an error: Failed to activate service "
+                      "'org.freedesktop.portal.Desktop': timed out (service_start_timeout=9ms)"):
+            for consent in ("granted", "unknown"):
+                with self.subTest(error, consent=consent):
+                    found = status("consent_needed", video="idle", audio="idle", portal="error",
+                                   consent=consent, error=error)
+                    self.assertEqual(describe.lines(found, NOW, "linux"), [
+                        "The recorder runs, but the desktop's portal, by which it gets the screen, "
+                        "does not answer. It goes on asking by itself.", f"It reports: {error}"])
+                    self.assertEqual(describe.word(found, {}, NOW, None, None, "linux"), (
+                        "cannot", "The desktop's portal does not answer, and JobOS goes on asking "
+                                  "it. Nothing is recorded."))
+
+    def test_every_other_portal_leaves_the_permission_to_the_person(self):
+        silent = {"portal": "error", "consent": "granted", "error": "Did not receive a reply."}
+        for other in ({"consent": "needed"}, {"consent": "denied"}, {"portal": "closed"},
+                      {"error": "the portal holder exited"}, {"error": None}, {"error": ""},
+                      {"error": "Failed to activate service 'x': it is not there"}):
+            with self.subTest(other):
+                found = status("consent_needed", **{**silent, **other})
+                self.assertIn("Allow it with: jobos client allow", self.said(found, "linux"))
+                self.assertIn("The desktop has not been allowed to share the screen",
+                              describe.word(found, {}, NOW, None, None, "linux")[1])
+
     def test_a_reason_this_program_does_not_know_is_still_told(self):
         said = self.said(status("eclipse", video="idle", audio="idle"))
         self.assertIn("records nothing", said)

@@ -11,6 +11,7 @@ What a person is told of the deletions that are not finished is here as well (`u
 from __future__ import annotations
 
 import errno
+import re
 import sys
 import time
 from calendar import timegm
@@ -68,6 +69,11 @@ ASKS = ("The recorder runs and waits for the desktop's answer. If it asks which 
         "choose the screen there and allow it.")
 """What is said while the desktop does not answer an opening of its share. Most likely its dialog is
 on the screen. A busy computer can take as long without one."""
+
+_NO_ANSWER = re.compile("[Dd]id not receive a reply|without replying|"
+                        "Failed to activate service .*: timed out")
+"""How D-Bus says that a program has not answered, that it went away instead, or that it did not
+start in time. The name of the error stands in front of it, and says less."""
 
 LIST = "the list of what you asked to be deleted"
 """What the file of the deletions is called to a person."""
@@ -413,6 +419,16 @@ def lack_of_room(status: dict) -> LackOfRoom | None:
                       (held.get("video_bytes") or 0) + (held.get("audio_bytes") or 0))
 
 
+def portal_is_silent(capture: dict) -> bool:
+    """Whether the share of the screen is not open because the desktop's portal does not answer,
+    by the part `capture` of a recorder's status, whose gate is `consent_needed` then as well. The
+    permission from before is there all the same, so nobody has to allow anything, and the recorder
+    asks again by itself."""
+    return (capture.get("portal") == "error"
+            and capture.get("consent") not in ("needed", "denied")
+            and _NO_ANSWER.search(str(capture.get("error"))) is not None)
+
+
 def word(status: object, front: dict, now: float, held: bool | None, paused: str | None,
          system: str = sys.platform) -> tuple[str, str]:
     """The state of the recording as the icon shows it, and a sentence for it. The first that
@@ -442,6 +458,9 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
             f"The disk has less than {size(lack.least)} free, so nothing is recorded."
             if lack.free < lack.least else
             f"Nothing is recorded until the disk has {size(lack.again)} free.")
+    if gate == "consent_needed" and portal_is_silent(capture):
+        return "cannot", ("The desktop's portal does not answer, and JobOS goes on asking it. "
+                          "Nothing is recorded.")
     if gate == "consent_needed":
         missing = ("macOS does not let JobOS record the screen" if system == "darwin"
                    else "JobOS waits for the desktop. If it asks which screen to share, allow it"
@@ -552,6 +571,9 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
                     *([HEADSET] if capture.get("headset") is True else []), *left_out]
     elif gate == "consent_needed" and capture.get("portal") == "asks":
         said = [ASKS]
+    elif gate == "consent_needed" and portal_is_silent(capture):
+        said = ["The recorder runs, but the desktop's portal, by which it gets the screen, does "
+                "not answer. It goes on asking by itself."]
     elif gate == "consent_needed":
         missing = ("macOS does not let it record the screen" if system == "darwin"
                    else "the desktop has not been allowed to share the screen")

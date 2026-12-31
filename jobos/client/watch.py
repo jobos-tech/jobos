@@ -344,6 +344,7 @@ class _Seen:
         """Whether a recorder runs that the system does not let record the screen."""
         capture = self.status.get("capture")
         return (isinstance(capture, dict) and capture.get("gate") == "consent_needed"
+                and not describe.portal_is_silent(capture)
                 and bool(self.held or describe.runs(self.status, self.now, self.held)))
 
     def why(self, plain: bool, system: str) -> str:

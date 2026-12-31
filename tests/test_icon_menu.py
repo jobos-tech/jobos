@@ -146,6 +146,15 @@ class EachState(Case):
             "macOS does not let JobOS record the screen. Nothing is recorded.",
             "Allow it now  [allow]", PAUSE, LEFT_OUT, DELETE))
 
+    def test_where_the_portal_of_the_desktop_does_not_answer(self):
+        """There is nothing to allow."""
+        self.recorder_says(capture={
+            "gate": "consent_needed", "portal": "error", "consent": "granted",
+            "error": "Did not receive a reply."})
+        self.assertMenu("cannot", whole(
+            "The desktop's portal does not answer, and JobOS goes on asking it. Nothing is "
+            "recorded.", PAUSE, LEFT_OUT, DELETE))
+
     def test_where_something_else_keeps_it_from_recording(self):
         """There is no item that would do something about it, and the first line says what is."""
         self.recorder_says(ring_away="The directory is not there.")

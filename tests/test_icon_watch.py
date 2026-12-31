@@ -432,6 +432,15 @@ class TheReason(Desk):
         self.assertEqual(found.title, "JobOS is not recording")
         self.assertEqual(self.nothing(HOUR - watch.LOOK_SECONDS), [], "and not again for an hour")
 
+    def test_a_portal_that_does_not_answer_for_a_while_is_no_lost_permission(self):
+        """After a login that can last for more than a minute, and nobody has to do anything."""
+        self.passes(60)
+        self.status(capture={
+            "gate": "consent_needed", "portal": "error", "consent": "granted",
+            "error": "Did not receive a reply."})
+        self.assertEqual(self.nothing(watch.GAP_SECONDS - watch.LOOK_SECONDS), [])
+        self.assertEqual(len(self.nothing(watch.LOOK_SECONDS)), 1)
+
     def test_one_that_was_never_given_has_the_time_of_every_gap(self):
         """The setup asks for it at that moment, and the person may be reading the question."""
         self.status(capture={"gate": "consent_needed"})

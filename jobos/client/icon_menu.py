@@ -228,8 +228,9 @@ class Menu:
         if state == "stopped" and known is not None:
             return _item("Start recording", "start")
         capture = status.get("capture")
-        gate = capture.get("gate") if isinstance(capture, dict) else None
-        if state == "cannot" and gate == "consent_needed":
+        if (state == "cannot" and isinstance(capture, dict)
+                and capture.get("gate") == "consent_needed"
+                and not describe.portal_is_silent(capture)):
             return _item("Allow it now", "allow")
         return None
 
