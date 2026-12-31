@@ -321,7 +321,8 @@ class Readers(promises_case.Case):
         thing = {"side": "me", "client": self.client.id, "at": self.begins + 400,
                  "statement": None}
         task = telling._with_more(self.store, "acme", {
-            "rests_on": [thing], "drafts": [], "asked": None, "again": None, "replaces": None})
+            "id": 1, "rests_on": [thing], "drafts": [], "asked": None, "again": None,
+            "replaces": None})
         self.assertEqual(task["rests_on"][0]["begins"], self.begins)
 
     def test_a_record_on_which_a_reply_rests_has_the_time_of_its_meeting(self):
