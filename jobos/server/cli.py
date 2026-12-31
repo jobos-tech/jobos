@@ -39,6 +39,7 @@ from jobos.server import drafts_cli
 from jobos.server import bot_cli
 from jobos.server import work
 from jobos.server import front_cli
+from jobos.server import autopilot_cli
 from jobos.server import front_delete
 from jobos.server import calendar_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
@@ -152,6 +153,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     front_cli.add_parsers(actions, _guarded)
     calendar_cli.add_parsers(actions, _guarded)
     bot_cli.add_parsers(actions, _guarded)
+    autopilot_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")

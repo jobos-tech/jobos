@@ -3,6 +3,7 @@ what may run when and where, what is taken of it, and what the agent is told. Th
 `tests.autopilot_case.Agent`."""
 
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -41,9 +42,21 @@ class Switch(AutopilotCase):
             with self.subTest(folder=text):
                 self.refuses(409, code, self.autopilot.set, "globex", folder=text)
         no = self.refuses(400, "too_long", self.autopilot.set, "globex", instructions="x" * 1501)
-        self.assertEqual(str(no), "The instructions has 1,501 characters and may have 1,500.")
+        self.assertEqual(str(no), "The instructions may have 1,500 characters, and there are "
+                                  "1,501.")
         kept = self.autopilot.set("globex", on=True, instructions="x" * 1500, folder=folder)
         self.assertEqual(kept, {"on": True, "instructions": "x" * 1500, "folder": folder})
+
+    def test_a_folder_that_went_since_does_not_switch_it_on(self):
+        self.autopilot.set("acme", on=False)
+        self.folder.rmdir()
+        self.refuses(409, "no_folder", self.autopilot.set, "acme", on=True)
+
+    def test_a_folder_is_named_whole(self):
+        """One below the directory in which the server was started is none that the person meant."""
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        self.refuses(409, "no_folder", self.autopilot.set, "acme", folder=self.folder.name)
 
     def test_it_cannot_lose_what_it_needs_while_it_is_on(self):
         self.refuses(409, "no_instructions", self.autopilot.set, "acme", instructions="")

@@ -305,11 +305,11 @@ def _typed(words: object, what: str, most: int) -> str:
     if words is None:
         return ""
     if not isinstance(words, str):
-        raise _bad(f"{what} is a text")
+        raise _bad(f"{what} must be a text")
     text = tasks.storable(words).strip()
     if len(text) > most:
-        raise Refused(400, "too_long", f"{what} has {len(text):,} characters and may have "
-                                       f"{most:,}.")
+        raise Refused(400, "too_long", f"{what} may have {most:,} characters, and there are "
+                                       f"{len(text):,}.")
     return text
 
 
@@ -344,27 +344,36 @@ class Autopilot:
         """Set what is given, and return what `settings` gives then. Raises `Refused` for a text
         that is none, for a folder that is not there, and 409 for a switch that cannot be turned on:
         `no_instructions` or `no_folder`. Turning it off lets a turn that runs go on, and starts no
-        other."""
-        kept = self.settings(job)
+        other. What differs then leaves a line each in the record of changes. Only the command of
+        the terminal calls this."""
+        given = {}
         if instructions is not None:
-            kept["instructions"] = _typed(instructions, "The instructions", INSTRUCTIONS)
+            given["instructions"] = _typed(instructions, "The instructions", INSTRUCTIONS)
         if folder is not None:
-            kept["folder"] = _folder(folder)
-        turned = on is not None and on != kept["on"]
+            given["folder"] = _folder(folder)
         if on is not None:
-            kept["on"] = on
-        if kept["on"]:
-            if not kept["instructions"]:
-                raise Refused(409, "no_instructions", "The autopilot has no instructions yet. They "
-                                                      "say how far your agent goes without you.")
-            if not kept["folder"] or not Path(kept["folder"]).is_dir():
-                raise Refused(409, "no_folder", "The autopilot has no folder that is there. It is "
-                                                "where your agent works in its chats.")
-        now = self.store.clock()
+            given["on"] = on
         with self.store.transaction() as db:
+            before = self.settings(job)
+            kept, command = {**before, **given}, f"`jobos server autopilot {job}"
+            if kept["on"] and not kept["instructions"]:
+                raise Refused(409, "no_instructions",
+                              f"The autopilot of {job} has no instructions yet. They say how far "
+                              f"your agent goes without you, and {command} --instructions TEXT` "
+                              "sets them.")
+            if kept["on"] and not (kept["folder"] and Path(kept["folder"]).is_dir()):
+                raise Refused(409, "no_folder",
+                              f"The autopilot of {job} has no folder that is there. Your agent "
+                              f"works in it, and {command} --folder PATH` sets it.")
+            now = self.store.clock()
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                        (f"autopilot:{job}", json.dumps(kept, ensure_ascii=False)))
-            if turned:
+            for name, says in (("instructions", "the instructions of the autopilot"),
+                               ("folder", "the folder of the autopilot"),
+                               ("on", f"the autopilot to {'on' if on else 'off'}")):
+                if kept[name] != before[name]:
+                    changes.made(db, now, "command", "setting_set", job, says)
+            if kept["on"] != before["on"]:
                 self.say(job, now, "on" if on else "off", None, "you set it with a command", db=db)
         return kept
 
