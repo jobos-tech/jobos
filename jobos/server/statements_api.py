@@ -51,7 +51,7 @@ import re
 from urllib.parse import parse_qs
 
 from jobos.hermes_plugin import marks
-from jobos.server import clock
+from jobos.server import agent_state, clock
 from jobos.server.notes import BODY_BYTES
 from jobos.server.refused import Refused
 from jobos.server.statements import KINDS
@@ -124,7 +124,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     asked = parse_qs(query, keep_blank_values=True)
     if "as" in asked:
         return 200, {"text": _chosen(store, job, asked)}
-    return 200, listed(store, job, asked)
+    return 200, {**listed(store, job, asked), **agent_state.beside(handler, job)}
 
 
 def _changed(handler, job: str, accept: str | None, identifier: str | None,

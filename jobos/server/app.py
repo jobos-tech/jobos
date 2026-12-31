@@ -276,6 +276,9 @@ which `Origin` has to name. A page key opens nothing else.
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
 
+The answers about the meetings, the statements and a day's work have `agent` as well where the page
+asks: how the job's agent stands, and which command changes that (`jobos.server.agent_state`).
+
 A tool of an agent names that agent in the header `X-JobOS-Agent`. Where an answer gives something
 of a job to an agent, or to a program that does not say who it is, a line of that is kept for the
 person (`jobos.server.reads_api`).
@@ -339,7 +342,7 @@ from jobos.server import reads_api
 from jobos.server import front_api
 from jobos.server import calendar_api
 from jobos.server import calendar_read
-from jobos.server import asking
+from jobos.server import agent_state, asking
 from jobos.server import present
 from jobos.server import bot_api
 from jobos.server import waking
@@ -736,6 +739,10 @@ class Service:
     """What hands the questions of the page to the job's agent, which `run.serve` gives the
     service."""
 
+    agent: Callable[[str], dict] | None = None
+    """What tells the page how the agent of a job stands (`agent_state.told`), which `run.serve`
+    gives the service."""
+
     waking: waking.Waking | None = None
     """What has the job's agent work the tasks that were handed to it, which `run.serve` gives the
     service."""
@@ -1022,8 +1029,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, answer
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings(?:/([^/]+))?", path)
             if method == "GET" and match:
-                return 200, service.meetings(match.group(1), parse_qs(url.query),
-                                             match.group(2))
+                return 200, {**service.meetings(match.group(1), parse_qs(url.query),
+                                                match.group(2)),
+                             **agent_state.beside(self, match.group(1))}
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/notes(?:/([^/]+))?", path)
             if method == "GET" and match:
                 return 200, service.notes(match.group(1), parse_qs(url.query), match.group(2))

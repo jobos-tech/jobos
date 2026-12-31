@@ -9,13 +9,10 @@ heard from lately.
 
 from __future__ import annotations
 
-import contextlib
-from datetime import datetime
-from pathlib import Path
 from typing import NamedTuple
 
 from jobos import paths, ring
-from jobos.server import clock, timeline
+from jobos.server import agent_state, clock, timeline
 from jobos.server.bot import times
 from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen
 from jobos.server.clock import Clock
@@ -45,6 +42,15 @@ for each of them as well (`pagefiles/computers.js`)."""
 AGAIN = (Button("Look again"), MENU)
 
 NO_PASS = "The agent has no daily pass."
+
+_NO_PASS = {
+    agent_state.NONE: NO_PASS,
+    agent_state.PAUSED: "The agent's daily pass is paused in Hermes.",
+    agent_state.NO_GATEWAY: "The agent's daily pass does not come, because no gateway of Hermes "
+                            "runs.",
+    agent_state.RESTART: "The agent's daily pass comes once Hermes's gateway was started anew.",
+}
+"""Why the daily pass of an agent does not come (`jobos.server.agent_state`)."""
 
 
 class Computer(NamedTuple):
@@ -221,22 +227,12 @@ class Ping(Feature):
 
 def daily_pass(dirs: paths.Dirs, job: str, by: Clock, now: float) -> str:
     """When the daily pass of the job's agent comes, in a sentence, and empty for a job without a
-    Hermes agent. It is read in the files that Hermes keeps, as `jobos hermes status` does."""
-    from jobos import hermes                # which imports the server's modules
-    from jobos.hermes_plugin import evening, following
-
-    homes = [Path(agent["home"]) for agent in hermes.known_agents(dirs) if agent["job"] == job]
-    if not homes:
+    Hermes agent (`agent_state.told`)."""
+    agent = agent_state.told(dirs, job)
+    if agent["has"] != agent_state.HERMES:
         return ""
-    found = next((one for one in following.jobs(homes[-1])
-                  if one.get("name") == evening.NAME), None)
-    if found is None:
-        return NO_PASS
-    if not found.get("enabled", True):
-        return "The agent's daily pass is paused in Hermes."
-    if not following.has_scheduler(homes[-1]):
-        return "The agent's daily pass does not come, because no gateway of Hermes runs."
-    with contextlib.suppress(LookupError, TypeError, ValueError):
-        at = datetime.fromisoformat(found["next_run_at"]).timestamp()
-        return f"The agent's daily pass comes at {times.written(by, at, now)}."
-    return "Hermes does not say when the agent's daily pass comes."
+    stands, at = agent["daily"]["stands"], agent["daily"]["at"]
+    if stands == agent_state.COMES:
+        return ("Hermes does not say when the agent's daily pass comes." if at is None else
+                f"The agent's daily pass comes at {times.written(by, at, now)}.")
+    return _NO_PASS[stands]

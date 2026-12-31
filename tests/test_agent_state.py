@@ -1,0 +1,269 @@
+"""How the agent of a job stands, by the files that Hermes keeps for it, and which answers of the
+server tell the page so."""
+
+import json
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from jobos import connect, files, hermes, paths
+from jobos.hermes_plugin import evening
+from jobos.server import agent_state
+from tests.looks_case import Served
+
+NEXT = datetime(2026, 3, 14, 18, 30, tzinfo=timezone.utc)
+
+GATEWAY = "hermes -p default gateway install"
+
+CONFIG = """\
+model:
+  default: a-model
+plugins:
+  enabled:
+  - another
+  - jobos
+  entries:
+    another:
+      settings:
+        records: false
+        evening: '07:00'
+        note: |
+          plugins:
+            entries:
+              jobos:
+                settings:
+                  records: false
+    jobos:
+      allow: true
+      settings:
+        job: acme
+        server: http://127.0.0.1:8760
+{settings}
+      more: 1
+    last:
+      settings:
+        records: false
+cron:
+  records: false
+"""
+"""The settings of an agent in the form in which Hermes's command writes them, with the same names
+under other plugins, in a text of several lines and behind those of JobOS."""
+
+
+class Case(unittest.TestCase):
+    """A Hermes agent, `hermes`, that has the job `acme`."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = Path(tmp.name)
+        self.dirs = paths.prepare(paths.dirs({"JOBOS_HOME": str(self.top / "jobos")}))
+        self.home = self.top / "hermes"
+        (self.home / "cron").mkdir(parents=True)
+        self.agents(self.agent())
+
+    def agent(self, home="hermes", profile=None, job="acme"):
+        return {"home": str(self.top / home), "profile": profile, "job": job}
+
+    def agents(self, *listed):
+        files.write_json(hermes.agents_file(self.dirs), list(listed))
+
+    def sets(self, **settings):
+        """Write settings of the plugin, each as the text that stands behind its name."""
+        (self.home / "config.yaml").write_text(CONFIG.replace("{settings}", "\n".join(
+            f"        {name}: {value}" for name, value in settings.items())), encoding="utf-8")
+
+    def has(self, *jobs, runs=True):
+        """Give Hermes these scheduled jobs, and a scheduler where it `runs`."""
+        files.write_json(self.home / "cron" / "jobs.json", {"jobs": list(jobs)})
+        (self.home / "cron" / "ticker_heartbeat").write_text(f"{time.time() if runs else 0} 4711")
+
+    def passes(self, **more):
+        return {"id": "j_1", "name": evening.NAME, "enabled": True, "state": "scheduled",
+                "next_run_at": NEXT.isoformat(), **more}
+
+    def stands(self, job="acme"):
+        return agent_state.told(self.dirs, job)
+
+    def daily(self):
+        return self.stands()["daily"]
+
+    def meetings(self):
+        return self.stands()["meetings"]
+
+
+class Agents(Case):
+    def test_a_job_without_an_agent_and_the_command_that_gives_it_to_one(self):
+        nobody = {"has": None, "meetings": {"stands": "none", "does": "jobos hermes install acme"},
+                  "daily": {"stands": "none", "does": "jobos hermes install acme", "at": None}}
+        self.agents()
+        self.assertEqual(self.stands(), nobody)
+        self.agents(self.agent(job="globex"))
+        self.assertEqual(self.stands(), nobody)
+        self.agents(self.agent(home="gone"))
+        self.assertEqual(self.stands(), nobody, "its home is not there any more")
+
+    def test_another_agent_than_hermes_has_the_job_and_comes_by_itself_with_nothing(self):
+        self.agents()
+        files.write_json(connect.entries_file(self.dirs), [
+            {"agent": "codex", "job": "globex", "file": str(self.top / "f"), "made": {}}])
+        self.assertIsNone(self.stands()["has"])
+        self.assertEqual(self.stands("globex"), {
+            "has": "other",
+            "meetings": {"stands": "none", "does": "jobos hermes install globex"},
+            "daily": {"stands": "none", "does": "jobos hermes install globex", "at": None}})
+        self.agents(self.agent(job="globex"))
+        self.assertEqual(self.stands("globex")["has"], "hermes")
+
+    def test_of_several_the_one_that_was_installed_last_counts(self):
+        self.sets(records="true", deliver="local", evening="'18:30'")
+        self.has(self.passes())
+        (self.top / "other").mkdir()
+        self.agents(self.agent("other"), self.agent(profile="work"))
+        self.assertEqual(self.daily()["stands"], "comes")
+        self.agents(self.agent(), self.agent("other", "work"))
+        self.assertEqual(self.stands()["daily"], {
+            "stands": "none", "at": None,
+            "does": "jobos hermes install acme --profile work --evening 18:30"})
+
+
+class DailyPass(Case):
+    def test_it_comes_at_the_time_that_hermes_has_noted(self):
+        self.sets(evening="'18:30'")
+        self.has({"id": "j_0", "name": "of the person"}, self.passes())
+        self.assertEqual(self.daily(), {"stands": "comes", "does": "", "at": NEXT.timestamp()})
+        for noted in (None, "soon", 7):
+            with self.subTest(noted=noted):
+                self.has(self.passes(next_run_at=noted))
+                self.assertEqual(self.daily(), {"stands": "comes", "does": "", "at": None})
+
+    def test_none_is_set_and_the_command_that_sets_one(self):
+        none = {"stands": "none", "does": "jobos hermes install acme --evening 18:30", "at": None}
+        for settings in ({}, {"evening": "''"}, {"evening": "false"}, {"evening": "1830"}):
+            with self.subTest(settings=settings):
+                self.sets(**settings)
+                self.has({"id": "j_0", "name": "of the person"})
+                self.assertEqual(self.daily(), none)
+                self.has(runs=False)
+                self.assertEqual(self.daily(), none, "a gateway would change nothing")
+
+    def test_one_that_jobos_turned_off_is_none_and_not_one_that_the_person_paused(self):
+        off = self.passes(enabled=False, state="paused", paused_reason=evening.PAUSED)
+        self.sets(evening="''")
+        self.has(off)
+        self.assertEqual(self.daily()["stands"], "none")
+        (self.home / "config.yaml").unlink()
+        self.assertEqual(self.daily()["stands"], "none", "the job alone tells it as well")
+        self.sets(evening="''")
+        self.has(self.passes(), runs=False)
+        self.assertEqual(self.daily()["stands"], "none", "the next gateway pauses it")
+
+    def test_one_that_the_person_paused_and_the_command_that_has_it_go_on(self):
+        self.sets(evening="'18:30'")
+        paused = self.passes(enabled=False, state="paused", paused_reason="on holiday")
+        for runs in (True, False):
+            self.has(paused, runs=runs)
+            self.assertEqual(self.daily(), {
+                "stands": "paused", "does": "hermes cron resume j_1", "at": None})
+        self.agents(self.agent(profile="work"))
+        self.assertEqual(self.daily()["does"], "hermes -p work cron resume j_1")
+
+    def test_no_gateway_runs(self):
+        """Right after it was set there is no job yet either: a gateway makes it at its start."""
+        waits = {"stands": "no_gateway", "does": GATEWAY, "at": None}
+        self.sets(evening="'18:30'")
+        self.has(self.passes(), runs=False)
+        self.assertEqual(self.daily(), waits)
+        self.has(runs=False)
+        self.assertEqual(self.daily(), waits)
+        (self.home / "cron" / "jobs.json").unlink()
+        (self.home / "cron" / "ticker_heartbeat").unlink()
+        self.assertEqual(self.daily(), waits)
+
+    def test_a_gateway_runs_that_has_not_taken_it_over(self):
+        again = {"stands": "restart", "does": "hermes -p default gateway restart", "at": None}
+        self.sets(evening="'18:30'")
+        self.has()
+        self.assertEqual(self.daily(), again)
+        self.has(self.passes(enabled=False, state="paused", paused_reason=evening.PAUSED))
+        self.assertEqual(self.daily(), again)
+
+
+class Meetings(Case):
+    def test_they_are_written_while_they_are_on_and_name_a_place(self):
+        self.has()
+        for settings in ({"records": "true", "deliver": "local"},
+                         {"records": "'on'", "deliver": "telegram:123456"},
+                         {"records": "on", "deliver": '"telegram:-100 #1"'},
+                         {"deliver": "inbox   # for me", "records": "true  # since May"}):
+            with self.subTest(settings=settings):
+                self.sets(**settings)
+                self.assertEqual(self.meetings(), {"stands": "comes", "does": ""})
+
+    def test_they_are_not_on(self):
+        self.has()
+        for settings in ({}, {"records": "false", "deliver": "local"}, {"deliver": "local"},
+                         {"records": "true"}, {"records": "true", "deliver": "''"},
+                         {"records": "true", "deliver": "null"},
+                         {"records": "true", "deliver": "origin"}, {"records": "1"},
+                         {"records": "# true", "deliver": "local"}):
+            with self.subTest(settings=settings):
+                self.sets(**settings)
+                self.assertEqual(self.meetings(), {
+                    "stands": "none", "does": "jobos hermes install acme --records on"})
+
+    def test_they_are_on_and_no_gateway_runs(self):
+        self.sets(records="true", deliver="local")
+        self.has(runs=False)
+        self.assertEqual(self.meetings(), {"stands": "no_gateway", "does": GATEWAY})
+
+    def test_settings_that_are_not_there_or_have_another_form_say_nothing(self):
+        """The scheduled jobs still tell of the daily pass."""
+        self.has(self.passes())
+        path = self.home / "config.yaml"
+        for text in (None, "", "plugins: {entries: {jobos: {settings: {records: true}}}}\n",
+                     "\0\xff", "jobos:\n  settings:\n    records: true\n"):
+            with self.subTest(text=text):
+                if text is not None:
+                    path.write_text(text, encoding="latin-1")
+                self.assertEqual(self.meetings(), {"stands": "unknown", "does": ""})
+                self.assertEqual(self.daily()["stands"], "comes")
+
+
+class Answers(Served):
+    """Which answers of the server say it, and to whom."""
+
+    ASKED = ("/v1/owner/jobs/acme/meetings", "/v1/owner/jobs/acme/statements",
+             "/v1/owner/jobs/acme/work")
+
+    def test_the_page_is_told_beside_what_it_asks_for_and_a_program_is_not(self):
+        key = self.service.page.exchange(self.service.page.ticket())
+        for address in self.ASKED:
+            with self.subTest(address=address):
+                status, answer = self.ask("GET", address, token=key)
+                self.assertEqual((status, "agent" in answer), (200, False))
+        self.service.agent = lambda job: {"has": None, "job": job}
+        for address in self.ASKED:
+            with self.subTest(address=address):
+                status, answer = self.ask("GET", address, token=key)
+                self.assertEqual((status, answer.pop("agent")), (200, {"has": None,
+                                                                      "job": "acme"}))
+                self.assertEqual(self.ask("GET", address), (200, answer))
+
+    def test_a_server_that_was_started_looks_by_its_own_directories(self):
+        source = (Path(agent_state.__file__).parent / "run.py").read_text(encoding="utf-8")
+        self.assertIn("service.agent = functools.partial(agent_state.told, dirs)", source)
+        self.assertEqual(json.loads(json.dumps(agent_state.told(self.store_dirs(), "acme"))),
+                         {"has": None, "meetings": {"stands": "none",
+                                                    "does": "jobos hermes install acme"},
+                          "daily": {"stands": "none", "does": "jobos hermes install acme",
+                                    "at": None}})
+
+    def store_dirs(self):
+        return paths.dirs({"JOBOS_HOME": str(self.root / "jobos")})
+
+
+if __name__ == "__main__":
+    unittest.main()

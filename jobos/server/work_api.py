@@ -47,7 +47,7 @@ import re
 from datetime import date
 from urllib.parse import parse_qs
 
-from jobos.server import clock, digest
+from jobos.server import agent_state, clock, digest
 from jobos.server.refused import Refused
 
 BELOW = 10 ** 11
@@ -94,7 +94,7 @@ def _asked(handler, job: str, what: str | None, by: clock.Clock,
     if not (re.fullmatch("[0-9]{1,6}", words) and int(words) <= digest.ROOM):
         raise Refused(400, "bad_query", f"words is a whole number from 0 to {digest.ROOM}")
     day = _day(one("day"), "day", "bad_query", by) if "day" in query else by.date(now)
-    return _of_day(service, job, day, by, now, int(words))
+    return {**_of_day(service, job, day, by, now, int(words)), **agent_state.beside(handler, job)}
 
 
 def _of_day(service, job: str, day: date, by: clock.Clock, now: float, *words: int) -> dict:

@@ -261,11 +261,18 @@ class DailyPass(Case):
                  "The agent's daily pass comes at 18:30 tomorrow."),
                 ({"next_run_at": None}, "Hermes does not say when the agent's daily pass comes."),
                 ({"next_run_at": "soon"}, "Hermes does not say when"),
-                ({"enabled": False}, "The agent's daily pass is paused in Hermes.")):
+                ({"enabled": False}, "The agent's daily pass is paused in Hermes."),
+                ({"enabled": False, "paused_reason": evening.PAUSED},
+                 "The agent has no daily pass.")):
             with self.subTest(change=change):
                 self.assertIn(said, self.agent(other, {**one, **change}))
         self.assertIn("because no gateway of Hermes runs.", self.agent(one, beats=False))
         self.assertIn("The agent has no daily pass.", self.agent(other))
+        (self.home / "hermes" / "config.yaml").write_text(
+            "plugins:\n  entries:\n    jobos:\n      settings:\n        evening: '18:30'\n")
+        self.assertIn("because no gateway of Hermes runs.", self.agent(other, beats=False))
+        self.assertIn("The agent's daily pass comes once Hermes's gateway was started anew.",
+                      self.agent(other))
 
 
 class Pings(Case):
