@@ -827,7 +827,9 @@ A deletion does not reach everything. These can stay:
   memory alone, until the server ends and for a day at the longest, and a deletion does not look
   there. They are in no file of JobOS and in no log. Hermes keeps the chat until you delete it
   there, with the command that the view Ask names ([Asking on the server's
-  page](agents.md#asking-on-the-servers-page)).
+  page](agents.md#asking-on-the-servers-page)). A question in a [meeting
+  chat](telegram.md#the-meeting-chat) has words of the call in it, and stays in Hermes in the same
+  way.
 - **What your agent did for a task of yours.** What you said with the task, and what the agent asked
   and answered, are words of the task and go as those of a reply do. A file that the agent wrote or
   changed stays, and so does whatever it sent. Hermes keeps the chat until you delete it there ([The
