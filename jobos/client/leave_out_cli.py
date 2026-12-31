@@ -240,8 +240,8 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
             why = f" JobOS cannot look at the windows: {error}."
         windows = [] if there is None else there[0]
         found = leave_out.find(name, windows)
-        if not found:
-            return _refused(*_not_found(name, windows, looked=there is not None, why=why))
+        if not found or not found[0].app:
+            return _refused(*_not_found(name, found, windows, looked=there is not None, why=why))
         if len(found) > 1:
             return _refused(
                 f"{len(found)} applications have the name {name}: "
@@ -293,17 +293,24 @@ def _add_words(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     return 0
 
 
-def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -> list[str]:
+def _not_found(name: str, found: list[leave_out.Listed], windows: list[front.Window],
+               looked: bool, why: str) -> list[str]:
+    """Why no application of this name is put on the list, and what helps. `found` is empty, or has
+    the one that is installed and of whose windows nothing is known."""
+    in_menu = [f"{one.name} is installed, but the menu does not say what its windows are called"
+               for one in found]
     if looked:
         names = sorted({one.name for one in windows
                         if one.name and one.app.lower() not in ALWAYS_THERE}, key=str.lower)
         have = f" These have a window now: {', '.join(names)}." if names else ""
-        return [f"no application with the name {name} has a window now or is installed where JobOS "
+        return [f"{in_menu[0]}, and no window has that name now." if in_menu else
+                f"no application with the name {name} has a window now or is installed where JobOS "
                 "looks.", f"Open it and run this again.{have}"]
     what, _, _ = IDENTIFIERS[leave_out.SYSTEM].partition(",")
-    return [f"no application with the name {name} is installed where JobOS looks.{why}",
+    return [f"{in_menu[0]}.{why}" if in_menu else
+            f"no application with the name {name} is installed where JobOS looks.{why}",
             f"If you know what the system calls it, here {what}: `jobos client leave-out add "
-            f"{name} --id IDENTIFIER`."]
+            f"{found[0].name if found else name} --id IDENTIFIER`."]
 
 
 def _remove(args: argparse.Namespace, dirs: paths.Dirs) -> int:

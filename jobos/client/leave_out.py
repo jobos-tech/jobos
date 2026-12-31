@@ -28,6 +28,7 @@ import importlib.resources
 import json
 import os
 import plistlib
+import re
 import sys
 from dataclasses import dataclass
 from datetime import date
@@ -216,7 +217,8 @@ def remove(dirs: paths.Dirs, name: str, windows: Iterable[front.Window] = ()) ->
 
     An application has more names than the one on the list, and `add` is given any of them. So what
     stands there under this name goes first, then what the system calls so, and then what `find`
-    has for it, with `windows`.
+    has for it, with `windows`. The last is what the person has added themselves and what alone
+    begins with this name, because its window can have been the only one to have it.
 
     Raises `ValueError` with a sentence where none is on the list, `Unreadable`, and `OSError` where
     the list cannot be written."""
@@ -226,7 +228,7 @@ def remove(dirs: paths.Dirs, name: str, windows: Iterable[front.Window] = ()) ->
     gone = [one for one in listed if one.name.lower() == name.lower()] \
         or [one for one in listed if _is_called(one.app, name)]
     if not gone:
-        apps = {one.app.lower() for one in find(name, windows)}
+        apps = {one.app.lower() for one in find(name, windows) or _only(name, found.added)}
         gone = [one for one in listed if one.app.lower() in apps]
     if not gone:
         raise ValueError(f"{name} is not on the list of what is left out.")
@@ -280,11 +282,11 @@ VIEWS = ("Timeline", "Work", "Search", "Ask", "Tasks", "Autopilot", "Memory",
          "Environment variables", "AI usage", "Read by agents", "Computers", "Telegram", "Settings")
 """What the views of that page are called. Its title has this behind the name of the job."""
 
-NAMES_IN_TITLES = (("Firefox", "Mozilla Firefox"), ("Chrome", "Google Chrome"),
-                   ("Edge", "Microsoft Edge"), ("Brave", "Brave"), ("Opera", "Opera"),
+NAMES_IN_TITLES = (("Firefox", "Mozilla Firefox"), ("Google Chrome", "Google Chrome"),
+                   ("Microsoft Edge", "Microsoft Edge"), ("Brave", "Brave"), ("Opera", "Opera"),
                    ("Vivaldi", "Vivaldi"), ("Chromium", "Chromium"), ("Safari", "Safari"))
-"""The browsers that the guide names, each with the name that it can put behind the title of every
-page."""
+"""The browsers that the guide names, each as the application is called, with the name that it can
+put behind the title of every page."""
 
 
 def _too_wide(dirs: paths.Dirs, text: str) -> str:
@@ -300,9 +302,22 @@ def _too_wide(dirs: paths.Dirs, text: str) -> str:
     for browser, name in NAMES_IN_TITLES:
         if words in front.comparable(name):
             return (f'"{text}" is in the name {name}, which can stand in the title of every window '
-                    "of that browser. To leave out all of it: `jobos client leave-out add "
-                    f"{browser}`.")
+                    f"of that browser. To leave out all of it{_whole(dirs, browser)}")
     return ""
+
+
+def _whole(dirs: paths.Dirs, browser: str) -> str:
+    """How the person leaves out this browser with all of its windows, as the end of a sentence:
+    the command for it where that has an effect now, and else how they come by the name that has."""
+    try:
+        there = look(dirs)
+    except OSError:
+        there = None
+    found = find(browser, there[0] if there else [])
+    if len(found) == 1 and found[0].app:
+        return f": `jobos client leave-out add {browser}`."
+    return (", open it and take the name that `jobos client leave-out windows` shows: `jobos "
+            "client leave-out add NAME`.")
 
 
 def _own_titles(dirs: paths.Dirs) -> list[str]:
@@ -502,21 +517,48 @@ def find(name: str, windows: Iterable[front.Window]) -> list[Listed]:
     """The applications of this name, which is compared without regard to case, from the first place
     that has it: JobOS's own list, also where the person has taken it off, then `windows`, those of
     a look, and then what is installed. What the system calls an application is its name too. The
-    person has to choose where there is more than one."""
-    for place in (lambda: [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one],
-                  lambda: [Listed(one.app, one.name) for one in windows if one.app],
-                  _installed):
-        found = {one.app.lower(): one for one in place()
-                 if one.name.lower() == name.lower() or _is_called(one.app, name)}
-        if found:
-            return list(found.values())
-    return []
+    person has to choose where there is more than one.
+
+    Where none has the name itself, it is the one of these windows and of what is installed that
+    alone begins with it (`_only`).
+
+    One without `app` is installed, and nothing says what its windows are called. It cannot be put
+    on the list so."""
+    own = [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one]
+    here = [Listed(one.app, one.name) for one in windows if one.app]
+    if found := _called(name, own) or _called(name, here):
+        return found
+    here += _installed()
+    return _called(name, here) or _only(name, here)
+
+
+def _called(name: str, ones: Iterable[Listed]) -> list[Listed]:
+    """Those of these applications that have this name."""
+    return _each(one for one in ones
+                 if one.name.lower() == name.lower() or _is_called(one.app, name))
+
+
+def _only(name: str, ones: Iterable[Listed]) -> list[Listed]:
+    """The one of these applications whose name begins with this one as a whole word, as Firefox ESR
+    does with Firefox, and nothing where there is no such one or another as well."""
+    begins = re.compile(re.escape(name) + r"(?!\w)", re.IGNORECASE)
+    found = _each(one for one in ones if name and begins.match(one.name))
+    return found if len(found) == 1 else []
+
+
+def _each(ones: Iterable[Listed]) -> list[Listed]:
+    """These applications, each of them once. One without `app` counts where no other has its name
+    or is called so by the system."""
+    ones = list(ones)
+    known = {name.lower() for one in ones if one.app for name in (one.app, one.name)}
+    return list({(one.app or one.name).lower(): one for one in ones
+                 if one.app or one.name.lower() not in known}.values())
 
 
 def _is_called(app: str, name: str) -> bool:
     """Whether the system calls an application so. On Windows that is the file of its program, which
     a person can name without the ending."""
-    return name.lower() in (app.lower(), app.lower().removesuffix(".exe"))
+    return bool(app) and name.lower() in (app.lower(), app.lower().removesuffix(".exe"))
 
 
 def terminals(app: str) -> list[Listed]:
@@ -592,7 +634,9 @@ def _desktop_places() -> list[Path]:
 
 def _desktop_files() -> Iterator[Listed]:
     """The applications of a Linux desktop, by the files from which its menu is made, in each
-    language that they have. Only a file that says what the class of the windows is can be used."""
+    language that they have. Few of these files say what the class of the windows is. An
+    application of which none does is given without `app`, unless the menu does not show it, as the
+    handler of another one's links: nobody knows it by its name."""
     for place in _desktop_places():
         for path in sorted((place / "applications").rglob("*.desktop")):
             said = configparser.ConfigParser(interpolation=None, strict=False)
@@ -602,9 +646,12 @@ def _desktop_files() -> Iterator[Listed]:
                 entry = said["Desktop Entry"]
             except (OSError, KeyError, configparser.Error):
                 continue
+            app = entry.get("StartupWMClass", "")
+            if not app and entry.get("NoDisplay") == "true":
+                continue
             for key, name in entry.items():
-                if key.partition("[")[0] == "Name" and entry.get("StartupWMClass"):
-                    yield Listed(entry["StartupWMClass"], name)
+                if key.partition("[")[0] == "Name" and name:
+                    yield Listed(app, name)
 
 
 # -- what the capture module and the desktop answer ------------------------------------------------

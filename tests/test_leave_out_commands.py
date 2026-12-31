@@ -4,11 +4,13 @@ what is left out.
 A test says what the capture module answers and which windows are open. Neither the windows of this
 computer nor what is installed on it are looked at."""
 
+import ast
 import contextlib
 import io
 import json
 import os
 import re
+import shlex
 import unittest
 from datetime import date
 from pathlib import Path
@@ -414,6 +416,31 @@ class Adding(Computer):
         [one] = leave_out.current(self.dirs).added
         self.assertEqual((one.app, one.name), ("Chat.exe", "My Chat"))
 
+    def test_one_whose_windows_the_menu_does_not_name_is_said_to_be_installed(self):
+        """As it is with most programs of a Linux desktop. What a window is called is known once
+        there is one."""
+        self.on("linux")
+        self.enterContext(mock.patch.object(leave_out, "_installed",
+                                            return_value=[Listed("", "Mousepad")]))
+        self.windows = [window("Xfce4-terminal", "Xfce4-terminal")]
+        self.assertEqual(
+            " ".join(self.refuses("add", "mousepad").split()),
+            "jobos: Mousepad is installed, but the menu does not say what its windows are called, "
+            "and no window has that name now. Open it and run this again. These have a window "
+            "now: Xfce4-terminal.")
+        self.windows = OSError("no answer in ten seconds")
+        self.assertEqual(
+            " ".join(self.refuses("add", "mousepad").split()),
+            "jobos: Mousepad is installed, but the menu does not say what its windows are called. "
+            "JobOS cannot look at the windows: no answer in ten seconds. If you know what the "
+            "system calls it, here the class of its window: `jobos client leave-out add Mousepad "
+            "--id IDENTIFIER`.")
+        self.assertFalse(self.file.exists())
+        self.windows = [window("Mousepad", "Mousepad")]
+        self.assertIn("Mousepad (Mousepad) is left out from now on.", self.says("add", "mousepad"))
+        self.windows = None
+        self.assertIn("Mousepad is recorded again from now on.", self.says("remove", "mousepad"))
+
     def test_an_empty_name_puts_nothing_on_the_list(self):
         """As a script gives one whose variable is not set. The desktop itself has no name, and an
         application without one would leave out every picture."""
@@ -457,6 +484,19 @@ class Removing(Computer):
                 self.assertEqual(self.says("remove", *typed.split()),
                                  f"{name} is recorded again from now on.\n")
                 self.assertEqual(self.listed()["added"], [])
+
+    def test_the_beginning_of_a_name_that_put_it_there_takes_it_off_too(self):
+        """Also where nothing but its window had the name, and where JobOS's own list has one that
+        begins so as well: that one stays."""
+        self.windows = [window("chat-esr", "chat-esr")]
+        self.assertIn("chat-esr (chat-esr) is left out from now on.", self.says("add", "Chat"))
+        self.windows = None
+        self.assertEqual(self.says("remove", "Chat"), "chat-esr is recorded again from now on.\n")
+        self.assertEqual(self.listed(), {"added": [], "taken_off": []})
+        with mock.patch.object(leave_out, "_own", lambda: ({"name": "Chat Vault",
+                                                            "windows": ["vault.exe"]},)):
+            self.assertEqual(self.refuses("remove", "Chat"),
+                             "jobos: Chat is not on the list of what is left out.\n")
 
     def test_a_name_that_only_its_window_has_is_understood_while_that_is_open(self):
         leave_out.add(self.dirs, "chat.exe", "Chat")
@@ -516,6 +556,36 @@ class ByTitle(Computer):
             with self.subTest(words):
                 self.assertIn(said, " ".join(self.refuses("add", "--title", words).split()))
         self.assertFalse(self.file.exists())
+
+    def test_the_command_that_is_named_for_a_whole_browser_works(self):
+        """On Debian the windows of Firefox have the class `firefox-esr`, and the menu calls it
+        Firefox ESR. No browser is called Chrome or Edge alone."""
+        self.on("linux")
+        for words, app, name, menu in (
+                ("Firefox", "firefox-esr", "firefox-esr", "Firefox ESR"),
+                ("mozilla", "firefox-esr", "firefox-esr", None),
+                ("firefox", "firefox-esr", None, "Firefox ESR"),
+                ("chrome", "Google-chrome", "Google-chrome", "Google Chrome"),
+                ("Edge", "microsoft-edge", "Microsoft Edge", None),
+                ("Brave", "brave-browser", None, "Brave Web Browser")):
+            self.windows = [window("Mousepad", "Mousepad")] + [window(app, name)] * bool(name)
+            with self.subTest(words, menu=menu), mock.patch.object(
+                    leave_out, "_installed", return_value=[Listed(app, menu)] * bool(menu)):
+                said = " ".join(self.refuses("add", "--title", words).split())
+                [command] = re.findall("`(jobos client leave-out add [^`]+)`", said)
+                self.says(*shlex.split(command)[3:])
+                self.assertEqual([one.app for one in leave_out.current(self.dirs).added], [app])
+                self.says("remove", *shlex.split(command)[4:])
+                self.assertEqual(self.listed()["added"], [])
+
+    def test_of_a_browser_that_is_not_there_no_command_is_named_that_would_be_refused(self):
+        for there in ([window("notepad.exe", "Notepad")], None, OSError("it has ended")):
+            self.windows = there
+            with self.subTest(there=there):
+                said = " ".join(self.refuses("add", "--title", "Firefox").split())
+                self.assertTrue(said.endswith(
+                    " To leave out all of it, open it and take the name that `jobos client "
+                    "leave-out windows` shows: `jobos client leave-out add NAME`."), said)
 
     def test_what_the_system_calls_an_application_is_none_of_them(self):
         self.assertEqual(self.refuses("add", "--title", "Example Bank", "--id", "firefox.exe"),
@@ -610,6 +680,29 @@ class ByTitle(Computer):
             self.assertIs(judge.allows(judge.clock()), allowed)
             self.assertEqual(judge.told()["left_out"],
                              [] if allowed else ["Firefox (by its title)"])
+
+
+class NamedInASentence(unittest.TestCase):
+    def test_each_command_is_one_that_jobos_takes(self):
+        """Read in the source: what stands between the signs that mark a command, with a word in the
+        place of each name that the sentence fills in. A text that nothing takes is a docstring."""
+        named = set()
+        for path in Path(leave_out.__file__).parent.parent.rglob("*.py"):
+            nodes = list(ast.walk(ast.parse(path.read_text("utf-8"))))
+            told = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
+            for node in (one for one in nodes if id(one) not in told):
+                parts = node.values if isinstance(node, ast.JoinedStr) else [node]
+                text = "".join(str(getattr(part, "value", "")) if isinstance(part, ast.Constant)
+                               else "NAME" for part in parts)
+                named.update(re.findall("`(jobos client leave-out[^`]*)`", " ".join(text.split())))
+        named = {one for one in named if "..." not in one}
+        self.assertLessEqual({"jobos client leave-out add NAME --id IDENTIFIER",
+                              "jobos client leave-out windows"}, named)
+        with mock.patch.object(leave_out, "SYSTEM", "linux"):
+            for command in named:
+                with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
+                    taken = cli.build_parser().parse_args(shlex.split(command)[1:])
+                    self.assertTrue(callable(taken.run))
 
 
 class TheTitles(Computer):

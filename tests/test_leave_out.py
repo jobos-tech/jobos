@@ -271,6 +271,13 @@ class WordsOfATitle(Case):
     TWO = [{"text": "Example Bank", "since": "2026-03-14"},
            {"text": "R\u00e9sum\u00e9 2026", "since": "2026-03-20"}]
 
+    def setUp(self):
+        super().setUp()
+        self.there, self.installed = [], []         # the windows of a look, and what is installed
+        self.enterContext(mock.patch.multiple(
+            leave_out, _installed=lambda: self.installed,
+            look=lambda _: self.there and (self.there, [])))
+
     def refused(self, words):
         """The sentence with which the words are refused. The list stays as it is."""
         before = self.file.exists() and self.file.read_bytes()
@@ -350,15 +357,27 @@ class WordsOfATitle(Case):
         for words, name, browser in (
                 ("Firefox", "Mozilla Firefox", "Firefox"),
                 ("mozilla", "Mozilla Firefox", "Firefox"),
-                ("GOOGLE Chrome", "Google Chrome", "Chrome"), ("Google", "Google Chrome", "Chrome"),
-                ("Microsoft Edge", "Microsoft Edge", "Edge"), ("Brave", "Brave", "Brave"),
+                ("GOOGLE Chrome", "Google Chrome", "Google Chrome"),
+                ("Google", "Google Chrome", "Google Chrome"),
+                ("Microsoft Edge", "Microsoft Edge", "Microsoft Edge"),
+                ("Brave", "Brave", "Brave"),
                 ("Safari", "Safari", "Safari"), ("Chromium", "Chromium", "Chromium"),
                 ("opera", "Opera", "Opera"), ("Vivaldi", "Vivaldi", "Vivaldi")):
-            with self.subTest(words):
-                self.assertEqual(self.refused(words),
-                                 f'"{words}" is in the name {name}, which can stand in the title '
-                                 "of every window of that browser. To leave out all of it: `jobos "
-                                 f"client leave-out add {browser}`.")
+            for there in (True, False):
+                self.there = [Window("app", browser, "", (0, 0, 9, 9), False, False)] * there
+                # Where another one has the name too, or the menu alone, it would be refused.
+                self.installed = [] if there else [Listed("", browser)]
+                how = (f": `jobos client leave-out add {browser}`." if there else
+                       ", open it and take the name that `jobos client leave-out windows` shows: "
+                       "`jobos client leave-out add NAME`.")
+                with self.subTest(words, there=there):
+                    self.assertEqual(self.refused(words),
+                                     f'"{words}" is in the name {name}, which can stand in the '
+                                     "title of every window of that browser. To leave out all of "
+                                     f"it{how}")
+        self.installed = [Listed("one", "Firefox"), Listed("two", "Firefox")]
+        self.assertIn(" To leave out all of it, open it and take the name ",
+                      self.refused("Firefox"))
         for words in ("Operator manual", "Google Chrome release notes", "Bank - Firefox"):
             leave_out.add_words(self.dirs, words)
 
@@ -701,6 +720,38 @@ class Finding(Case):
                     self.assertEqual(leave_out.find(word, self.windows((app, name))),
                                      [Listed(app, name)], word)
 
+    def test_a_name_that_one_alone_begins_with_is_that_ones(self):
+        """A person says Firefox to what Debian calls Firefox ESR. The whole of a name goes first,
+        and JobOS's own list is not looked through for a beginning: it has applications that are
+        not on this computer, and whoever takes the wrong one off records it."""
+        self.on("linux")
+        esr, viewer = Listed("firefox-esr", "Firefox ESR"), Listed("", "Document Viewer")
+        scanner = Listed("simple-scan", "Document Scanner")
+        chat, beta = Listed("chat", "Chat"), Listed("chat-beta", "Chat Beta")
+        for typed, windows, installed, found in (
+                ("firefox", [("firefox-esr", "firefox-esr")], [esr], [esr]),
+                ("Firefox", [("firefox-esr", "firefox-esr")], [],
+                 [Listed("firefox-esr", "firefox-esr")]),
+                ("FIREFOX", [], [esr], [esr]), ("Fire", [], [esr], []), ("ESR", [], [esr], []),
+                ("Chat", [], [beta, chat], [chat]), ("Chat", [], [beta], [beta]),
+                ("Chat", [], [beta, Listed("chat-dev", "Chat (dev)")], []),
+                ("Chat", [("chat-dev", "Chat Dev")], [beta], []),
+                # One of which nothing says what its windows are called is another one all the same.
+                ("Document", [], [viewer], [viewer]), ("Document", [], [viewer, scanner], []),
+                ("Document", [], [viewer, Listed("", "Document Scanner")], []),
+                ("Document", [("evince", "Document Viewer")], [viewer],
+                 [Listed("evince", "Document Viewer")]),
+                ("Document Viewer", [], [viewer, Listed("evince", "document viewer")],
+                 [Listed("evince", "document viewer")]),
+                ("chromium", [], [Listed("chromium", "Chromium Web Browser"),
+                                  Listed("", "Chromium")],
+                 [Listed("chromium", "Chromium Web Browser")]),
+                ("Proton", [], [], []), ("", [], [Listed("odd", "(odd)")], [])):
+            with self.subTest(typed, windows=windows, installed=installed), \
+                    mock.patch.object(leave_out, "_installed", return_value=installed):
+                self.assertEqual(leave_out.find(typed, self.windows(*windows)), found)
+        self.assertTrue([one for one in leave_out._own() if one["name"].startswith("Proton ")])
+
     def test_the_explorer_of_windows_has_three_names(self):
         """In the Start menu, by which JobOS calls its windows, in its file and in English."""
         self.on("windows")
@@ -765,6 +816,12 @@ class Finding(Case):
              "[Desktop Entry]\nName=Vault\nComment=100% safe\nStartupWMClass=org.example.Vault\n"
              "Terminal=false\nTerminal=false\n")
         file("shared/applications/calculator.desktop", "[Desktop Entry]\nName=Calculator\n")
+        file("shared/applications/nameless.desktop", "[Desktop Entry]\nName=\n")
+        # The menu shows neither of them, and the second says what its windows are called.
+        file("shared/applications/links.desktop",
+             "[Desktop Entry]\nName=Signal auf Abruf\nNoDisplay=true\n")
+        file("shared/applications/hidden.desktop",
+             "[Desktop Entry]\nName=Hidden\nNoDisplay=true\nStartupWMClass=hidden\n")
         file("shared/applications/damaged.desktop", "Name=Damaged\nStartupWMClass=damaged\n")
         file("shared/applications/another.desktop", "[Other]\nName=Damaged\nStartupWMClass=one\n")
         if os.name == "posix":          # what an application leaves that was uninstalled by hand
@@ -777,7 +834,9 @@ class Finding(Case):
                                 ("vault", ["org.example.Vault"]), ("New Window", []),
                                 ("Messenger", []),
                                 # Nothing says what the class of its windows is.
-                                ("Calculator", []), ("Damaged", []), ("Caf\ufffd", ["cafe"])):
+                                ("calculator", [""]), ("Damaged", []), ("Caf\ufffd", ["cafe"]),
+                                ("Signal auf", ["Signal"]), ("Signal auf Abruf", []),
+                                ("Hidden", ["hidden"]), ("Calc", []), ("", [])):
                 with self.subTest(name):
                     self.assertEqual([one.app for one in leave_out.find(name, [])], found)
 
