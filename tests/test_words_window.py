@@ -127,6 +127,7 @@ class Lines(unittest.TestCase):
 
     setUp, stand_in = updates.Lines.setUp, updates.Lines.stand_in
     run_lines, end = updates.Lines.run_lines, updates.Lines.end
+    printed = updates.Lines.printed
     program_of_the_tool = updates.Lines.program_of_the_tool
     answers, runs_from = updates.Lines.answers, updates.Lines.runs_from
 
