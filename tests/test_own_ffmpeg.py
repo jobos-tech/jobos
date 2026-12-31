@@ -440,7 +440,7 @@ class OnANewWindows(Case):
                 one.connect = mock.Mock(side_effect=refused)
             return one
 
-        def asks(address, seconds, over):
+        def asks(address, seconds, over, straight):
             self.had_asked.append(address)
             return windows
 

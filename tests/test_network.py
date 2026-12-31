@@ -154,25 +154,25 @@ class Standing(Case):
         self.addCleanup(self.made[-1].close)
         return self.made[-1]
 
-    def stands(self, make=None, learns=True, windows=True, over=lambda: False):
-        def asks(address, seconds, until):
-            self.asked.append((address, seconds, until))
+    def stands(self, make=None, learns=True, windows=True, **more):
+        def asks(*words):
+            self.asked.append(words)
             if learns:
                 self.trusts(self.authority)
             return windows
 
         with mock.patch.object(network, "have_windows_ask", asks):
-            return network.standing(make or self.make, "github.com", 7, over)
+            return network.standing(make or self.make, "github.com", 7, **more)
 
     def test_what_windows_has_learned_counts_for_a_connection_that_is_made_anew(self):
         """And not for the first one, which goes by the store as it was."""
         def over():
             return False
 
-        stands = self.stands(over=over)
+        stands = self.stands(over=over, straight=True)
         stands.request("GET", "/there")
         self.assertEqual(stands.getresponse().read(), b"here")
-        self.assertEqual((self.asked, len(self.proxy.told)), ([("github.com", 7, over)], 2))
+        self.assertEqual((self.asked, len(self.proxy.told)), ([("github.com", 7, over, True)], 2))
         self.assertEqual(self.proxy.asked, ["github.com GET /there HTTP/1.1"])
         self.assertIs(stands, self.made[1])
         self.assertIsNone(self.made[0].sock, "the first one is closed")
@@ -239,6 +239,7 @@ class HavingWindowsAsk(Case):
                                    "https://github.com/"])
         self.assertEqual(flags, 0x08000000, "no window opens for it")
         self.assertNotIn("HTTPS_PROXY", variables)
+        self.assertEqual(variables["NO_PROXY"], "*", "where Python goes straight, so does it")
         self.assertEqual(self.process.returncode, 0, "it is waited for")
 
     def test_it_takes_the_proxy_that_the_settings_of_windows_name(self):
@@ -247,14 +248,15 @@ class HavingWindowsAsk(Case):
                 mock.patch("urllib.request.proxy_bypass", lambda host: False):
             self.asks()
         self.assertEqual(self.calls[0][2]["HTTPS_PROXY"], "http://192.0.2.20:3128")
+        self.assertNotIn("NO_PROXY", self.calls[0][2])
 
-    def test_a_server_can_stand_at_another_port(self):
-        with mock.patch("urllib.request.getproxies", lambda: {"https": "http://192.0.2.20:3128"}):
-            os.environ["NO_PROXY"] = "tower.example.com"
-            self.asks("tower.example.com:8443")
-        [(command, _, variables)] = self.calls
-        self.assertEqual(command[-1], "https://tower.example.com:8443/")
-        self.assertNotIn("HTTPS_PROXY", variables, "an exception holds for each port of it")
+    def test_a_server_can_stand_at_another_port_and_past_the_proxy(self):
+        os.environ.update(HTTPS_PROXY="http://192.0.2.20:3128", NO_PROXY="tower.example.com")
+        self.asks("tower.example.com:8443")
+        self.asks("files.example.com", straight=True)
+        self.assertEqual([call[0][-1] for call in self.calls],
+                         ["https://tower.example.com:8443/", "https://files.example.com/"])
+        self.assertEqual([call[2]["NO_PROXY"] for call in self.calls], ["*", "*"])
 
     def test_one_that_does_not_start_holds_nothing_up(self):
         self.fails = FileNotFoundError(2, "not there")

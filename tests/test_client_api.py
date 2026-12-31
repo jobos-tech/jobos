@@ -9,13 +9,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import paths
+from jobos import network, paths
 from jobos.client import api as api_module
 from jobos.client import pairing
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests import company
 
 
 class Addresses(unittest.TestCase):
@@ -67,6 +68,10 @@ class Talking(unittest.TestCase):
         with self.assertRaises(Refused) as caught:
             self.api("wrong").status({})
         self.assertEqual(caught.exception.error, "unauthorized")
+
+    def test_over_plain_http_there_is_no_certificate_to_ask_about(self):
+        with mock.patch.object(network, "standing", side_effect=AssertionError):
+            self.assertTrue(self.api().health()["ok"])
 
     def test_a_connection_the_server_closed_is_opened_again(self):
         api = self.api()
@@ -167,6 +172,77 @@ class Talking(unittest.TestCase):
             with self.assertRaises(Unreachable):
                 api.health()
         self.assertEqual(len(calls), 1)
+
+
+class Secured(unittest.TestCase):
+    """A server at an https address of its owner's. The store of a new Windows lacks the authority
+    of its certificate, until Windows itself has needed that."""
+
+    ADDRESS = "tower.example.com:8443"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp, self.authority, self.learns, self.asked = (
+            Path(directory.name), company.Authority(), True, [])
+        self.store = Store(self.tmp / "server.db")
+        self.addCleanup(self.store.close)
+        self.store.add_job("acme", "Acme Ltd")
+        server = make_server(Service(self.store, Archive(directory.name), "owner"))
+        self.addCleanup(server.server_close)
+        server.socket = company.shows(self.tmp, self.authority.signs("tower.example.com")) \
+            .wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        connect, there = socket.create_connection, ("127.0.0.1", server.server_port)
+        for patch in (
+                mock.patch.dict(os.environ, {"SSL_CERT_FILE": str(self.tmp / "store.pem")}),
+                mock.patch.object(network, "have_windows_ask", self.asks),
+                mock.patch.object(socket, "create_connection",
+                                  lambda _, *more, **words: connect(there, *more, **words))):
+            self.enterContext(patch)
+        self.trusts(company.Authority())
+
+    def trusts(self, authority):
+        (self.tmp / "store.pem").write_text(authority.pem, encoding="ascii")
+
+    def asks(self, address, seconds, over, straight):
+        self.asked.append((address, seconds, straight))
+        if self.learns:
+            self.trusts(self.authority)
+        return self.learns is not None
+
+    def api(self, **more):
+        api = Api(f"https://{self.ADDRESS}", **more)
+        self.addCleanup(api.close)
+        return api
+
+    def refused(self):
+        with self.assertRaises(Unreachable) as caught:
+            self.api().health()
+        return str(caught.exception)
+
+    def test_a_new_windows_is_paired_at_the_first_try(self):
+        """Python is connected past every proxy, and Windows has to ask there the same way."""
+        api = self.api(timeout=5)
+        api.health()
+        self.assertEqual(api.pair(self.store.invite("acme"), "laptop")["job"]["slug"], "acme")
+        self.assertEqual(self.asked, [(self.ADDRESS, 5, True)], "and no longer than it may wait")
+
+    def test_a_certificate_that_no_authority_signed_is_refused_in_the_same_words(self):
+        self.learns = None              # as on a system that nobody has ask
+        before = self.refused()
+        self.assertRegex(before, r"\Ahttps://tower\.example\.com:8443 did not answer: \[SSL: "
+                                 r"CERTIFICATE_VERIFY_FAILED\] certificate verify failed: ")
+        self.learns = False
+        self.assertEqual(self.refused(), before)
+
+    def test_what_stands_before_the_name_in_an_address_is_not_told(self):
+        api = Api(f"https://somebody:secret@{self.ADDRESS}/jobos")
+        self.addCleanup(api.close)
+        with self.assertRaises((Refused, Unreachable)):
+            api.health()
+        self.assertEqual([one[0] for one in self.asked], [self.ADDRESS])
 
 
 class PairingFile(unittest.TestCase):

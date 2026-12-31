@@ -85,6 +85,7 @@ class Api:
         self.own = own
         self.timeout = timeout
         self._secure = url.scheme == "https"
+        self._address = url.netloc.rpartition("@")[2]
         self._host = url.hostname
         self._port = url.port
         self._prefix = url.path.rstrip("/")
@@ -238,13 +239,15 @@ class Api:
 
     def _send(self, method: str, path: str, body: bytes | None,
               headers: dict[str, str]) -> tuple[int, bytes]:
-        if self._connection is None:
-            connection = (
-                http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout,
-                                            context=network.context()) if self._secure else
-                http.client.HTTPConnection(self._host, self._port, timeout=self.timeout))
+        if self._connection is None and self._secure:
             # A certificate shows whose server it is.
-            token = None if self.own is None or self._secure else self.own()
+            self._connection = network.standing(
+                lambda: http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout,
+                                                    context=network.context()),
+                self._address, self.timeout, straight=True)
+        elif self._connection is None:
+            connection = http.client.HTTPConnection(self._host, self._port, timeout=self.timeout)
+            token = None if self.own is None else self.own()
             if token is not None:
                 self._shows_itself(connection, token)
             self._connection = connection

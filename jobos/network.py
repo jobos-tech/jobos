@@ -89,10 +89,11 @@ def connection(host: str, seconds: float) -> http.client.HTTPSConnection:
 
 
 def standing(make: Callable[[], http.client.HTTPConnection], address: str, seconds: float,
-             over: Callable[[], bool] = lambda: False) -> http.client.HTTPConnection:
+             over: Callable[[], bool] = lambda: False,
+             straight: bool = False) -> http.client.HTTPConnection:
     """A connection to a server that stands. `make` gives a new one each time, connected or not.
-    Where Python refuses the certificate that the server shows, Windows is had to ask there, with
-    `address`, `seconds` and `over` as `have_windows_ask` has them. A second refusal is raised.
+    Where Python refuses the certificate that the server shows, Windows is had to ask there, for
+    which `have_windows_ask` has the other words. A second refusal is raised.
 
     What is tried then is another connection. Python reads the store of Windows when it makes one,
     so the first goes on to refuse what Windows has learned in the meantime."""
@@ -109,7 +110,7 @@ def standing(make: Callable[[], http.client.HTTPConnection], address: str, secon
     try:
         return stands()
     except ssl.SSLCertVerificationError:
-        if not have_windows_ask(address, seconds, over):
+        if not have_windows_ask(address, seconds, over, straight):
             raise
     return stands()
 
@@ -122,13 +123,14 @@ _asked: dict[str, float] = {}
 """When Windows was last had to ask a server, by the address of that."""
 
 
-def have_windows_ask(address: str, seconds: float,
-                     over: Callable[[], bool] = lambda: False) -> bool:
+def have_windows_ask(address: str, seconds: float, over: Callable[[], bool] = lambda: False,
+                     straight: bool = False) -> bool:
     """Have a program of Windows itself connect to the server at `address`, once Python has refused
     the certificate that it shows. That is the server's name, with its port where it is not 443.
     Returns whether this was done, which it is on Windows alone, and once in `ASK_AGAIN` seconds for
     each address. It takes no longer than `seconds`, and ends once `over` says that nobody waits for
-    it any more.
+    it any more. It goes through the proxy that is named for the server, or `straight`, as Python
+    does.
 
     Windows trusts more authorities than its store has. It fetches the certificate of one when
     Windows itself has to check what that one has signed. Python reads the store as it is, so on a
@@ -138,12 +140,12 @@ def have_windows_ask(address: str, seconds: float,
     last, now = _asked.get(address), time.monotonic()
     if sys.platform != "win32" or last is not None and now - last < ASK_AGAIN:
         return False
-    _asked[address], proxy = now, _proxy(address)
+    _asked[address], proxy = now, "" if straight else _proxy(address)
     with contextlib.suppress(OSError), subprocess.Popen(
             [programs.of_windows("curl"), "--silent", "--head", "--max-time", str(seconds),
              f"https://{address}/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env={**os.environ, **({"HTTPS_PROXY": proxy} if proxy else {})},
+            env={**os.environ, **({"HTTPS_PROXY": proxy} if proxy else {"NO_PROXY": "*"})},
             **programs.quiet()) as curl:
         try:
             while curl.poll() is None and time.monotonic() - now < seconds and not over():

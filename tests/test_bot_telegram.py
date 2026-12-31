@@ -228,7 +228,7 @@ class OnANewWindows(Case):
         self.enterContext(mock.patch.object(self.telegram, "_connection", made))
         self.enterContext(mock.patch.object(network, "have_windows_ask", self.windows))
 
-    def windows(self, address, seconds, over):
+    def windows(self, address, seconds, over, straight):
         self.asked.append((address, seconds))
         return True
 
@@ -275,7 +275,7 @@ class OnANewWindows(Case):
     def test_an_end_does_not_wait_for_windows(self):
         began, ended = threading.Event(), []
 
-        def asks(address, seconds, over):
+        def asks(address, seconds, over, straight):
             began.set()
             until = time.monotonic() + 20
             while not over() and time.monotonic() < until:
