@@ -163,11 +163,7 @@ def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
         return _whole(settings, server, clock, number)
     if not isinstance(which, str) or which not in LISTS:
         raise No(f"`list` is {which!r}, and can be `open` or `answered`.")
-    skip = args.get("skip") or 0
-    passed = tools._number(skip)
-    if passed < 0 or not passed and skip not in (0, "0"):
-        raise No(f"`skip` is {skip!r}, and is how many of the list to pass over, such as 38.")
-    return {"job": server.job} | _list(server, clock, which, passed)
+    return {"job": server.job} | _list(server, clock, which, tools.passed_over(args))
 
 
 def _looked(server: Server, look: int) -> dict:

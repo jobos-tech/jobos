@@ -349,7 +349,8 @@ class Declared(unittest.TestCase):
             # One agent serves one job. A tool that took a job would reach others.
             self.assertNotIn("job", schema["parameters"]["properties"])
         asked = schemas.RECALL["parameters"]
-        self.assertEqual(sorted(asked["properties"]), ["days", "id", "kind", "part", "words"])
+        self.assertEqual(sorted(asked["properties"]),
+                         ["days", "id", "kind", "part", "skip", "words"])
         self.assertEqual(asked["required"], [])
         # Behind the kinds of notes come those that only statements have.
         self.assertEqual(asked["properties"]["kind"]["enum"][:len(KINDS)], list(memory.KINDS))
@@ -573,10 +574,26 @@ class Recall(Memory):
         self.assertEqual([note["title"] for note in answer["notes"]],
                          [f"Fact {number}" for number in range(20, 0, -1)])
         self.assertEqual(answer["note"], (
-            "20 notes, the newest change first. More notes matched than these: ask with more "
-            "words, a kind or fewer days."))
+            "20 notes, the newest change first. More notes matched than these. With `skip` 20 the "
+            "list goes on. For a shorter one ask with more words, a kind or fewer days."))
         self.assertEqual(self.call("jobos_recall", words="number 13")["note"],
                          "1 note, the newest change first.")
+
+    def test_the_rest_of_the_notes_comes_with_skip_as_far_as_the_server_lists_them(self):
+        for number in range(103):
+            self.note(title=f"Fact {number}")
+        titles, narrower = [], "ask with more words, a kind or fewer days."
+        for skip in range(0, 100, 20):
+            answer = self.call("jobos_recall", skip=skip)
+            titles += [note["title"] for note in answer["notes"]]
+            self.assertEqual(answer["note"], "20 notes, the newest change first. More notes "
+                             "matched than " + (
+                                 f"these. With `skip` {skip + 20} the list goes on. For a shorter "
+                                 f"one {narrower}" if skip < 80 else f"a list has: {narrower}"))
+        self.assertEqual(titles, [f"Fact {number}" for number in range(102, 2, -1)])
+        self.assertEqual(self.call("jobos_recall", skip=100), {
+            "job": "acme", "notes": [], "note": "There is nothing more: the list has 100. More "
+                                                f"notes matched than a list has: {narrower}"})
 
     def test_words_a_kind_and_a_number_of_days_narrow_what_is_listed(self):
         now = time.time()

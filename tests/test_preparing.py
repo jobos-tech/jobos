@@ -117,7 +117,10 @@ class TheQuestion(Case):
     def test_the_tools_that_it_names_take_what_it_names(self):
         takes = {one["name"]: one["parameters"]["properties"]
                  for one in vars(schemas).values() if isinstance(one, dict) and "name" in one}
+        self.assertIn("Where one says with which `skip` its list goes on, what is older comes with "
+                      "that: ask for it where you have calls left.", preparing.QUESTION)
         for tool, key in (("jobos_recall", "days"), ("jobos_recall", "words"),
+                          ("jobos_recall", "skip"),
                           ("jobos_meetings", "days"), ("jobos_transcript", "meeting")):
             self.assertIn(f"`{tool}`", preparing.QUESTION)
             self.assertIn(key, takes[tool])

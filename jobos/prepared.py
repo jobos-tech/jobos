@@ -57,8 +57,9 @@ REQUESTS = (
         "2. Ask `jobos_recall` with `kind` `day` for the note whose `day` is that date, and read "
         "it whole. Where there is none, ask `jobos_activity` and `jobos_meetings` about that day. "
         "Ask `jobos_activity` about today as well.\n"
-        "3. Ask `jobos_recall` once each with `kind` `action`, `commitment` and `question`. What "
-        "has `whose` `me` is mine to do. Leave out what you find done since.\n"
+        "3. Ask `jobos_recall` once each with `kind` `action`, `commitment` and `question`. Where "
+        "`note` names a `skip` for the rest, ask with it, up to three times each. What has "
+        "`whose` `me` is mine to do. Leave out what you find done since.\n"
         "4. Answer in words that I can say in a minute: what I did, what I do next, and what is in "
         "my way. Below that, name what I should check before I say it, such as what stands under "
         "`unread`."),
@@ -90,8 +91,9 @@ REQUESTS = (
         "one is the one in which I ask you.\n"
         "3. Ask `jobos_activity` for the last hour of that stretch. Where its words do not tell "
         "what I was doing, look at its last moments with `jobos_screen`.\n"
-        "4. Ask `jobos_recall` with `kind` `action` for what was to be done next. Say of one that "
-        "stands under `unread` that nobody has checked it.\n"
+        "4. Ask `jobos_recall` with `kind` `action` for what was to be done next. Where it is "
+        "missing, go on with the `skip` that `note` names. Say of one that stands under `unread` "
+        "that nobody has checked it.\n"
         "5. Answer in a few lines: what I was working on, and in which file, page or chat; the "
         "last thing that I did, with its time; and the next step."),
 )

@@ -87,7 +87,8 @@ Look into the record first, {effort}:
 1. `jobos_recall` with a word of the title that names a matter, a product or a person, and then \
 with another one. Do the same with what they say it is about.
 2. `jobos_recall` with `days` 14 and the kind `commitment`, and again with `question`, `action` \
-and `decision`.
+and `decision`. Where one says with which `skip` its list goes on, what is older comes with that: \
+ask for it where you have calls left.
 3. `jobos_meetings` with `days` 14. Of the last meeting like this one read the record, with \
 `jobos_recall` and its `record_id`, or where it has none the words, with `jobos_transcript`.
 What the last two weeks have counts for more than what is older.

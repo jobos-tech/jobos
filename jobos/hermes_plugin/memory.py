@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import time
+from itertools import zip_longest
 from urllib.parse import quote
 
 from . import statements, tools
@@ -44,6 +45,12 @@ chats find and trust."""
 
 LISTED = 20
 """How many notes one answer of `jobos_recall` lists."""
+
+ALL_LISTED = 100
+"""How many notes the server lists at the most, and so how far `skip` leads."""
+
+NARROWER = "ask with more words, a kind or fewer days."
+"""How somebody comes to a shorter list."""
 
 
 def _told(note: dict, clock: Clock) -> dict:
@@ -98,41 +105,78 @@ def recall(settings: dict, args: dict) -> dict:
         if not 1 <= days <= 366:
             raise No("`days` is a whole number from 1 to 366.")
         since = int(time.time()) - days * 24 * 3600
+    passed = tools.passed_over(args)
     server = server_of(settings)
     asked = {"words": tools._text(args, "words"), "kind": kind, "since": since}
     # A kind that only the one of the two has asks for that one alone.
-    found = (json.loads(server.about_job("notes", **asked, limit=LISTED))
+    found = (json.loads(server.about_job("notes", **asked, limit=min(passed + LISTED, ALL_LISTED)))
              if kind is None or kind in KINDS else None)
-    stated = (statements.matching(server, **asked)
+    stated = (statements.matching(server, passed=passed, **asked)
               if kind is None or kind in statements.KINDS else None)
     if found is None and stated is None:
         raise No(statements.OLDER)
-    notes = found["notes"] if found else []
+    held = found["notes"] if found else []
+    (accepted, unread, notes), until = _behind(
+        passed, *((stated["accepted"], stated["unread"]) if stated else ([], [])),
+        [held[begin:begin + LISTED] for begin in range(0, len(held), LISTED)])
+    given, every = len(accepted) + len(unread) + len(notes), stated["all"] if stated else 0
+    # Another statement can have been written or withdrawn between two questions.
+    more = max(0, every - until[0] - until[1])
+    older = bool(found) and (len(held) > until[2] or found["more"])
+    goes_on = more or older and until[2] < ALL_LISTED
     answer, said, clock = {"job": server.job}, [], None
-    if notes or stated and (stated["accepted"] or stated["unread"]):
+    if given:
         clock = clock_of(server)
         answer["clock"] = clock.said
     if stated:
-        answer |= statements.listed(stated, clock)
+        answer |= statements.listed(accepted, unread, clock)
+        said.append(statements.how_many(len(accepted), len(unread), more, every))
     if found:
-        answer["notes"], told = _listed(settings, server, found, clock)
-        said.append(told)
-    if stated:
-        said.append(statements.how_many(stated))
+        answer["notes"], told = _listed(settings, server, notes, clock)
+        if older and until[2] < ALL_LISTED:
+            told += " More notes matched than these."
+        said.insert(0, told or ("No more notes." if held else
+                                "This job has no notes that match what was asked."))
+    if not given and (held or every):
+        said = [f"There is nothing more: the list has {len(held) + every}."]
+    elif goes_on:
+        said.append(f"With `skip` {passed + given} the list goes on. For a shorter one {NARROWER}")
+    if older and not goes_on:
+        said.append(f"More notes matched than a list has: {NARROWER}")
     return answer | {"note": " ".join(said)}
 
 
-def _listed(settings: dict, server: Server, found: dict,
+def _behind(passed: int, *lists: list[list]) -> tuple[list[list], list[int]]:
+    """What one answer has of these lists, each of which is divided into parts, behind the first
+    `passed` of all; and how many of each list were given by then.
+
+    The first answer has the first part of every list, the next one the second of each, and
+    `passed` counts through them in this order. An answer goes to the end of the parts in which the
+    number stands. So whichever number is asked for, going on from there gives the rest once and
+    leaves nothing out, although the lists are not equally long and neither are their parts."""
+    until = [0] * len(lists)
+    for parts in zip_longest(*lists, fillvalue=[]):
+        until = [had + len(part) for had, part in zip(until, parts)]
+        given = []
+        for part in parts:
+            given.append(part[passed:])
+            passed = max(0, passed - len(part))
+        if any(given):
+            return given, until
+    return [[] for _ in lists], until
+
+
+def _listed(settings: dict, server: Server, notes: list[dict],
             clock: Clock | None) -> tuple[list[dict], str]:
-    """The notes that the server `found`, as the agent is told of them, and the sentence on how many
-    there are. `clock` is None where there are none."""
-    if not found["notes"]:
-        return [], "This job has no notes that match what was asked."
+    """These notes of a list, as the agent is told of them, and the sentence on how many there are.
+    Without any it is empty, and `clock` is None."""
+    if not notes:
+        return [], ""
     # Texts are given whole from the top of the list for as long as they fit into one
     # answer together. From the first that does not fit, a note is given by its first
     # lines, also one that would fit: what is whole is then the newest of what matched.
     listed, held, whole = [], 0, True
-    for note in found["notes"]:
+    for note in notes:
         told, text = _told(note, clock), None
         if whole and held + note["characters"] <= tools.PART_CHARACTERS:
             # The note is asked for by itself, a moment after the list. One that was removed
@@ -153,9 +197,6 @@ def _listed(settings: dict, server: Server, found: dict,
     if not whole:
         said += (" Those with `excerpt` are given by their first lines and not whole: ask "
                  "with `id` for one of them whole.")
-    if found.get("more"):
-        said += (" More notes matched than these: ask with more words, a kind or fewer "
-                 "days.")
     return listed, said
 
 

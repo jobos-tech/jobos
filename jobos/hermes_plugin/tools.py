@@ -593,6 +593,16 @@ def _number(value: object) -> int:
         return 0
 
 
+def passed_over(args: dict) -> int:
+    """How many of a list the argument `skip` passes over. The note of an answer says with which
+    number its list goes on."""
+    skip = args.get("skip") or 0
+    passed = _number(skip)
+    if passed < 0 or not passed and skip not in (0, "0"):
+        raise No(f"`skip` is {skip!r}, and is how many of the list to pass over, such as 38.")
+    return passed
+
+
 def _text(args: dict, name: str) -> str:
     """What the argument `name` gives a search to look for, and nothing where it gives nothing.
 

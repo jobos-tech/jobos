@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import readers, statements
+from jobos.hermes_plugin import readers, schemas, statements
 from jobos.server import asking, clock
 from jobos.server.bot import desk, records, reports
 from tests import live_case
@@ -70,17 +70,19 @@ class Times(unittest.TestCase):
                               "record yet read the words, with `jobos_transcript`: ", asked)
                 self.assertEqual(re.findall(r"`days` ([0-9]+)", asked), [str(days), "7", "7"])
 
-    def test_what_has_no_room_in_the_answer_of_a_tool_is_counted(self):
-        """The tool gives the newest and no way to the rest, so a report could look whole."""
-        said = statements.how_many({"accepted": [], "unread": [{}] * 10, "more": 4})
-        self.assertIn("4 more statements match", said)
+    def test_a_long_list_is_gone_through_and_what_is_left_of_it_is_counted(self):
+        """An answer has the newest alone, so a report made of one could look whole. Going through
+        a memory of any length would take all the time that the agent has."""
+        self.assertIn("4 more statements match", statements.how_many(0, 10, 4, 14))
         for what in reports.LABELS:
             with self.subTest(what=what):
                 self.assertIn(
-                    "Where `jobos_recall` says that more statements match than it gives, the part "
-                    "for which you asked it ends with one line more: how many older ones there "
-                    "are, and that they stand under Memory on JobOS's page.",
+                    "Where `jobos_recall` says with which `skip` the list goes on, ask for that "
+                    "too, up to three times for each list. Where more statements match even then, "
+                    "the part for which you asked it ends with one line more: how many older ones "
+                    "there are, and that they stand under Memory on JobOS's page.",
                     reports.asks(what, UTC, NOW))
+        self.assertIn("skip", schemas.RECALL["parameters"]["properties"])
 
     def test_both_name_who_said_a_thing_and_when(self):
         """Whoever tells it in front of others can be asked for that."""

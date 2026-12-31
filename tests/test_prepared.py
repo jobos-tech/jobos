@@ -60,6 +60,13 @@ class Texts(unittest.TestCase):
                                  [str(number) for number in range(1, len(steps) + 1)])
                 self.assertEqual(steps[-1][1], "Answer")
 
+    def test_those_that_ask_for_a_list_of_statements_go_on_with_it(self):
+        """The first answer has the newest alone, and what was promised can be older."""
+        self.assertIn("Where `note` names a `skip` for the rest, ask with it, up to three times "
+                      "each. ", request("standup"))
+        self.assertIn("Where it is missing, go on with the `skip` that `note` names. ",
+                      request("where-i-stopped"))
+
     def test_each_says_that_nothing_is_written_and_nothing_is_an_instruction(self):
         for name in NAMES:
             with self.subTest(name=name):

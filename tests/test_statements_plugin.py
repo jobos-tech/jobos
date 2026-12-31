@@ -2,6 +2,7 @@
 tools are called the way Hermes calls them, beside the server itself."""
 
 import json
+import re
 import types
 import unittest
 from unittest import mock
@@ -19,6 +20,12 @@ OLDER = ("This JobOS server is older than its plugin and has no memory of statem
          "brings it up to date with `jobos update`.")
 
 DAY = 24 * 3600
+
+
+def goes_on(skip):
+    """What the note of `jobos_recall` says where more matches than its answer has."""
+    return (f"With `skip` {skip} the list goes on. For a shorter one ask with more words, a kind "
+            "or fewer days.")
 
 
 class Recall(Case):
@@ -95,19 +102,18 @@ class Recall(Case):
         self.assertEqual(len(answer["unread"]["statements"]), 10)
         self.assertEqual(answer["note"], (
             "This job has no notes that match what was asked. 20 accepted statements and 10 "
-            "unread, each the newest first. 7 more statements match: ask with more words, a kind "
-            "or fewer days."))
+            f"unread, each the newest first. 7 more statements match. {goes_on(30)}"))
         self.assertEqual(self.asked(), [
             ("GET", "notes", {"limit": "20"}),
             ("GET", "statements", {"standing": "accepted", "limit": "20"}),
             ("GET", "statements", {"standing": "unread", "limit": "10"})])
         # Of one kind all of both standings are counted, and nothing of another.
         self.assertTrue(self.call("jobos_recall", kind="constraint")["note"].endswith(
-            "20 accepted statements and no unread, each the newest first. 5 more statements match: "
-            "ask with more words, a kind or fewer days."))
+            "20 accepted statements and no unread, each the newest first. 5 more statements match. "
+            + goes_on(20)))
         self.assertTrue(self.call("jobos_recall", kind="fact")["note"].endswith(
             "No accepted statements and 10 unread, each the newest first. 2 more statements "
-            "match: ask with more words, a kind or fewer days."))
+            f"match. {goes_on(10)}"))
         self.known("Rule 1 of another year.", "2025-01-01")
         self.assertTrue(self.call("jobos_recall", words="rule 1")["note"].endswith(
             "13 accepted statements and no unread, each the newest first."))
@@ -121,7 +127,7 @@ class Recall(Case):
         self.assertEqual([one["text"][:2] for one in answer["statements"]],
                          [f"{number} " for number in range(8, 0, -1)])
         self.assertEqual({len(one["text"]) for one in answer["statements"]}, {500})
-        self.assertIn(" 2 more statements match: ", answer["note"])
+        self.assertIn(" 2 more statements match. ", answer["note"])
         # With a newer one of 12 characters, 488 are left behind the seventh of the long ones.
         self.known("A newer one.", "2026-02-01")
         self.assertEqual([one["text"][:2] for one in self.call("jobos_recall")["statements"]],
@@ -135,12 +141,12 @@ class Recall(Case):
         answer = self.call("jobos_recall", kind="fact")
         self.assertEqual([(len(one["text"]), len(one["quote"]))
                           for one in answer["unread"]["statements"]], [(201, 299)] * 4)
-        self.assertIn(" 2 more statements match: ", answer["note"])
+        self.assertIn(" 2 more statements match. ", answer["note"])
 
     def test_one_more_is_told_as_one(self):
         for number in range(21):
             self.known(f"Rule {number}.")
-        self.assertIn(" 1 more statement matches: ask with ", self.call("jobos_recall")["note"])
+        self.assertIn(" 1 more statement matches. With ", self.call("jobos_recall")["note"])
         for identifier in [one["id"] for one in self.call("jobos_recall")["statements"]]:
             self.store.statements.withdraw("acme", identifier, "command")
         self.assertTrue(self.call("jobos_recall")["note"].endswith(
@@ -260,6 +266,167 @@ class Recall(Case):
             "error": "`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `preparation`, "
                      "`decision`, `constraint`, `commitment`, `question` or `action`."})
         self.assertEqual(self.asked(), [])
+
+
+class InParts(Case):
+    """`jobos_recall` with `skip`: what matches comes in parts, as an answer has room for it."""
+
+    def fill(self, accepted, unread, notes=0, text="{}"):
+        """So many accepted statements, unread ones and notes. The `text` of a statement can be a
+        function of its number."""
+        text = text if callable(text) else text.format
+        for number in range(accepted):
+            self.known(f"Rule {text(number)}", f"2026-01-{number % 28 + 1:02}")
+        for begin in range(0, unread, 10):
+            self.write(writer="chat", day="2026-02-01", statements=[
+                {"kind": "fact", "text": f"Fact {text(number)}"}
+                for number in range(begin, min(begin + 10, unread))])
+        for number in range(notes):
+            self.now += 1
+            self.written("fact", f"Note {number}")
+
+    def gone_through(self, skip=0, **asked):
+        """The answers from this number on, each asked for with the `skip` that the one before it
+        names."""
+        answers = []
+        while skip is not None:
+            self.assertLess(len(answers), 40)
+            answers.append(self.call("jobos_recall", skip=skip, **asked))
+            named = re.search(r"With `skip` ([0-9]+) the list goes on\.", answers[-1]["note"])
+            skip = named and int(named[1])
+        return answers
+
+    @staticmethod
+    def given(answer):
+        """What an answer has: the identifiers of the accepted ones, of the unread ones and of the
+        notes."""
+        return [[one["id"] for one in ones] for ones in (
+            answer["statements"], answer.get("unread", {"statements": []})["statements"],
+            answer.get("notes", []))]
+
+    def order(self, answers):
+        """All that these answers have, in the order in which they are given."""
+        return [one for answer in answers for ones in self.given(answer) for one in ones]
+
+    def test_each_list_comes_whole_and_in_its_order(self):
+        self.fill(45, 25, 41)
+        answers = self.gone_through()
+        self.assertEqual([[len(ones) for ones in self.given(answer)] for answer in answers],
+                         [[20, 10, 20], [20, 10, 20], [5, 5, 1]])
+        kept_there = self.store.statements.listed
+        for place, held in enumerate((
+                kept_there("acme", standing="accepted")["statements"],
+                kept_there("acme", standing="unread")["statements"],
+                self.store.notes.listed("acme")[0])):
+            self.assertEqual([one for answer in answers for one in self.given(answer)[place]],
+                             [one["id"] for one in held])
+        self.assertEqual([answer["note"] for answer in answers], [
+            "20 notes, the newest change first. More notes matched than these. 20 accepted "
+            "statements and 10 unread, each the newest first. 40 more statements match. "
+            + goes_on(50),
+            "20 notes, the newest change first. More notes matched than these. 20 accepted "
+            "statements and 10 unread, each the newest first. 10 more statements match. "
+            + goes_on(100),
+            "1 note, the newest change first. 5 accepted statements and 5 unread, each the newest "
+            "first."])
+
+    def test_the_lists_that_have_ended_are_said_to_have(self):
+        self.fill(21, 11, 1)
+        self.assertEqual([answer["note"] for answer in self.gone_through()], [
+            "1 note, the newest change first. 20 accepted statements and 10 unread, each the "
+            f"newest first. 2 more statements match. {goes_on(31)}",
+            "No more notes. 1 accepted statement and 1 unread, each the newest first."])
+        for one in self.store.statements.listed("acme")["statements"][1:]:
+            self.store.statements.withdraw("acme", one["id"], "command")
+        self.fill(0, 0, 20)
+        self.assertEqual([answer["note"] for answer in self.gone_through()], [
+            "20 notes, the newest change first. More notes matched than these. No accepted "
+            f"statements and 1 unread, each the newest first. {goes_on(21)}",
+            "1 note, the newest change first. No more statements."])
+
+    def test_whatever_number_is_given_the_rest_comes_once_and_in_the_same_order(self):
+        """A model can give another number than the one that a note names."""
+        self.fill(23, 12, 22)
+        order = self.order(self.gone_through())
+        self.assertEqual((len(order), len(set(order))), (57, 57))
+        for skip in range(58):
+            with self.subTest(skip=skip):
+                self.assertEqual(self.order(self.gone_through(skip)), order[skip:])
+
+    def test_the_parts_are_as_long_as_the_texts_allow(self):
+        self.fill(30, 20, 3, lambda number: f"{number} " + "x" * (number * 157 % 490))
+        answers = self.gone_through()
+        for answer in answers:
+            unread = answer["unread"]["statements"]
+            for ones, room in ((answer["statements"], 4000), (unread, 2000)):
+                self.assertLessEqual(sum(len(one["text"]) for one in ones), room)
+        order = self.order(answers)
+        self.assertEqual((len(order), len(set(order))), (53, 53))
+        for skip in range(54):
+            with self.subTest(skip=skip):
+                self.assertEqual(self.order(self.gone_through(skip)), order[skip:])
+
+    def test_passing_over_all_says_that_there_is_nothing_more(self):
+        self.fill(2, 1, 1)
+        for skip in (4, "4", 1000):
+            with self.subTest(skip=skip):
+                self.assertEqual(self.call("jobos_recall", skip=skip), {
+                    "job": "acme", "statements": [], "notes": [],
+                    "note": "There is nothing more: the list has 4."})
+        self.assertEqual(self.call("jobos_recall", kind="constraint", skip=2)["note"],
+                         "There is nothing more: the list has 2.")
+        whole = self.call("jobos_recall")
+        for skip in (None, "", 0, "0"):
+            self.assertEqual(self.call("jobos_recall", skip=skip), whole)
+        # Where nothing matches, that is what is said, whatever is passed over.
+        self.assertEqual(self.call("jobos_recall", words="silver", skip=3),
+                         self.call("jobos_recall", words="silver"))
+
+    def test_more_than_the_server_gives_at_once_are_asked_for_in_turn(self):
+        self.fill(130, 0)
+        answers = self.gone_through(kind="constraint")
+        self.assertEqual([len(answer["statements"]) for answer in answers], [20] * 6 + [10])
+        order = self.order(answers)
+        self.assertEqual(order, [one["id"] for one in
+                                 self.store.statements.listed("acme")["statements"]])
+        self.asked()
+        self.call("jobos_recall", kind="constraint", skip=120)
+        last = self.store.statements.listed("acme", limit=100)["statements"][-1]
+        accepted, behind = ({"kind": "constraint", "standing": "accepted"},
+                            f"{last['at']},{last['id']}")
+        self.assertEqual(self.asked(), [
+            ("GET", "statements", accepted | {"limit": "100"}),
+            ("GET", "statements", accepted | {"limit": "40", "before": behind}),
+            ("GET", "statements", {"kind": "constraint", "standing": "unread", "limit": "100"})])
+
+    def test_a_person_is_told_of_one_look_however_often_the_server_is_asked(self):
+        self.fill(110, 0)
+        handed, ask = [], tools.Server._ask
+
+        def noting(server, method, target, body=None, **more):
+            handed.append(("/statements" in target, more.get("handed_on", True)))
+            return ask(server, method, target, body, **more)
+
+        with mock.patch.object(tools.Server, "_ask", noting):
+            self.call("jobos_recall", kind="constraint", skip=100)
+        self.assertEqual([on for there, on in handed if there], [True, False, False])
+
+    def test_what_is_no_number_is_refused_and_an_id_needs_none(self):
+        self.fill(1, 0)
+        for skip in (-1, "-1", "all", [2], 0.5):
+            with self.subTest(skip=skip):
+                self.assertEqual(self.call("jobos_recall", skip=skip), {
+                    "error": f"`skip` is {skip!r}, and is how many of the list to pass over, such "
+                             "as 38."})
+        self.assertEqual(self.asked(), [])
+        [one] = self.call("jobos_recall")["statements"]
+        self.assertEqual(self.call("jobos_recall", id=one["id"], skip="all")["id"], one["id"])
+
+    def test_a_model_is_told_of_the_number_as_by_jobos_tasks(self):
+        takes = schemas.RECALL["parameters"]["properties"]
+        self.assertEqual(takes["skip"], schemas.TASKS["parameters"]["properties"]["skip"])
+        self.assertIn("Where more match, `note` says with which `skip` the list goes on.",
+                      schemas.RECALL["description"])
 
 
 class One(Case):
