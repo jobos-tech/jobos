@@ -20,7 +20,7 @@ import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import clock, run, tasks_cli, which_job
+from jobos.server import agent_state, clock, run, tasks_cli, which_job
 from jobos.server.store import Store
 
 DAYS = 7
@@ -78,10 +78,14 @@ def _usage(args: argparse.Namespace) -> int:
         print(json.dumps(answer, indent=2))
         return 0
     if answer["since"] is None:
+        nothing = (f"Nothing has been counted for {job} yet. JobOS counts what the job's agent "
+                   "asks of a model in Hermes, from the next start of Hermes after: "
+                   f"jobos hermes install {job}")
+        if agent_state.told(dirs, job)["has"] == agent_state.HERMES:
+            nothing = (f"Nothing was asked of a model through the agent of {job} yet. JobOS counts "
+                       "what it asks, from the next start of Hermes after it was given the job.")
         # What is told of all jobs can be why there is nothing of this one.
-        lines = [f"Nothing has been counted for {job} yet. JobOS counts what the job's agent asks "
-                 "of a model in Hermes, from the next start of Hermes after: "
-                 f"jobos hermes install {job}", *_of_all_jobs(answer, by)]
+        lines = [nothing, *_of_all_jobs(answer, by)]
     else:
         each = "hour" if args.day is not None else "day"
         lines = [f"AI usage of {job}, {period}.", "", *_table(answer), "",

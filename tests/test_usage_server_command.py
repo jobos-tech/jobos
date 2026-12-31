@@ -15,8 +15,8 @@ import unittest
 from datetime import date, timedelta
 from unittest import mock
 
-from jobos import cli, files, paths
-from jobos.server import run, usage, usage_cli
+from jobos import cli, files, hermes, paths
+from jobos.server import agent_state, run, usage, usage_cli
 from jobos.server.store import Store
 from tests.clock_case import CASES, NOBODYS_ZONE
 from tests.documents import read
@@ -212,6 +212,20 @@ class WhatItPrints(Command):
                                  '("Acme Ltd") and globex.\n'))
         for words in (("globex", "--days", "30"), ("globex", "--day", "2026-03-12")):
             self.assertTrue(self.printed(*words).startswith("Nothing has been counted for globex"))
+
+    def test_a_job_that_has_its_agent_is_not_to_be_given_to_one_again(self):
+        """Whoever has done both would do them again, and read the same."""
+        home = self.dirs.state / "hermes"
+        home.mkdir()
+        files.write_json(hermes.agents_file(self.dirs),
+                         [{"home": str(home), "profile": None, "job": "globex"}])
+        self.assertEqual(self.command("globex"), (0, (
+            "Nothing was asked of a model through the agent of globex yet. JobOS counts what it "
+            "asks, from the next start of Hermes after it was given the job.\n"), ""))
+        self.assertTrue(self.printed("acme").startswith("Nothing has been counted for acme yet."))
+        with mock.patch.object(agent_state, "told", return_value={"has": agent_state.OTHER}):
+            self.assertIn("jobos hermes install globex", self.printed("globex"),
+                          "no other agent leaves a line for its requests")
 
     def test_what_is_told_of_all_jobs_stands_under_the_sentence_that_nothing_was_counted(self):
         """Either can be why the job has no request. They name a day, so the line that says whose

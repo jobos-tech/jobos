@@ -411,7 +411,12 @@ function told(found, shown) {
   const idle = nothing ? [] : found.what.filter(function (entry) { return !entry.requests; });
   last = { found: found, shown: shown };
   put(parts.sums, used.length ? summed(found.all, shown.when) : "");
-  parts.begin.hidden = !nothing;
+  /* No other agent than a Hermes agent leaves anything to count. */
+  const has = Boolean(found.agent) && found.agent.has === "hermes";
+  parts.begin.hidden = !nothing || has;
+  put(parts.unasked, nothing && has ? "Nothing was asked of a model through the agent of " +
+    page.job().slug + " yet. JobOS counts what it asks, from the next start of Hermes after it " +
+    "was given the job." : "");
   lines(parts.untold, "p", "hint", nothing ? ofAllJobs(found) : []);
   put(parts.still, nothing || used.length ? "" : "No request in this period. The last was on " +
     dated(Math.max(...idle.map(function (entry) { return entry.last; }))) + ".");
@@ -600,7 +605,7 @@ function stepped(event, index) {
   }
 }
 
-/* What stands there before the first request of the job was counted. */
+/* What stands there before the first request of a job that no Hermes agent has. */
 function uncounted() {
   const holder = make("div", "begin");
   const job = page.job().slug;
@@ -666,7 +671,8 @@ function madeUsed(entry) {
 function made() {
   const section = byId("view-usage");
   parts = { sums: make("p", "sums"), shown: make("div"), none: make("div", "none"),
-            still: make("p", "still"), begin: uncounted(), untold: make("div"),
+            still: make("p", "still"), begin: uncounted(), unasked: make("p", "still"),
+            untold: make("div"),
             waits: make("p", "hint waits"), used: madeUses("uses used"), idle: madeUses("uses") };
   parts.periods = PERIODS.map(function (one) {
     const button = make("button", "", one.says);
@@ -688,7 +694,7 @@ function made() {
   section.append(joined(make("p", "days"), parts.periods.concat(parts.back)), parts.sums,
     parts.shown);
   parts.shown.hidden = true;
-  parts.none.append(parts.still, parts.begin, parts.untold);
+  parts.none.append(parts.still, parts.begin, parts.unasked, parts.untold);
   parts.shown.appendChild(parts.none);
   parts.chart = parts.shown.appendChild(make("div", "chart"));
   parts.scale = parts.chart.appendChild(make("p", "scale"));

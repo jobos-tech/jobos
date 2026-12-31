@@ -73,6 +73,7 @@ from typing import Callable
 from urllib.parse import parse_qs
 
 from jobos import files
+from jobos.server import agent_state
 from jobos.server.refused import Refused
 
 DIRECTORY = "usage"
@@ -382,9 +383,10 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     """Answer `GET /v1/owner/jobs/<job>/usage?edges=...`, and None for any other request. The
     listener has let the request through its gate for the owner's addresses before.
 
-    The answer is that of `Usage.asked` for the moments that `edges` names (`edges_of`). One
-    look is made before it, where the server knows its state directory, so the answer says how
-    many lines wait after that look.
+    The answer is that of `Usage.asked` for the moments that `edges` names (`edges_of`), for the
+    page with how the agent of the job stands beside it (`agent_state.beside`). One look is made
+    before it, where the server knows its state directory, so the answer says how many lines wait
+    after that look.
     """
     match = _ADDRESS.fullmatch(path)
     if method != "GET" or not match:
@@ -395,7 +397,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     edges = edges_of(parse_qs(query, keep_blank_values=True).get("edges", [""])[0])
     if service.state is not None:
         service.store.usage.take(service.state)
-    return 200, service.store.usage.asked(job, edges, service.state)
+    return 200, {**service.store.usage.asked(job, edges, service.state),
+                 **agent_state.beside(handler, job)}
 
 
 class Usage:

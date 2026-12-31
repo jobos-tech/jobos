@@ -543,6 +543,10 @@ class Nothing(InUsage):
     seen.wrote = wrote;
     await beside("some were not counted");
     seen.dropped = await press("30 days");
+    await beside("another agent has the job");
+    seen.another = await press("7 days");
+    await beside("a Hermes agent has the job");
+    seen.has = await press("30 days");
     seen.lately = await led("job=acme&view=usage");
     seen.month = await press("30 days");
     """
@@ -556,7 +560,21 @@ class Nothing(InUsage):
 
     @classmethod
     def beside(cls, what):
-        cls.counted("dropped", 3, at("2026-03-05 12:00"))
+        if "agent" in what:
+            has = "hermes" if "Hermes" in what else "other"
+            cls.service.agent = lambda job: {"has": has}
+        else:
+            cls.counted("dropped", 3, at("2026-03-05 12:00"))
+
+    def test_a_job_that_has_its_agent_is_not_to_be_given_to_one_again(self):
+        """As the command says it. No other agent than a Hermes agent leaves a line for its
+        requests."""
+        told = self.seen["dropped"]["none"][-1]
+        self.assertEqual(self.seen["has"]["none"], [
+            "Nothing was asked of a model through the agent of globex yet. JobOS counts what it "
+            "asks, from the next start of Hermes after it was given the job.", told])
+        self.assertEqual(self.seen["another"]["none"], self.seen["dropped"]["none"])
+        self.assertIn(self.COMMAND, " ".join(self.seen["another"]["none"]))
 
     def test_nothing_counted_and_nothing_in_the_period_are_told_apart(self):
         never, lately = self.seen["never"], self.seen["lately"]
