@@ -1101,6 +1101,18 @@ function table() {
   return block;
 }
 
+/* Move a table that is wider than its room until the day of today is in sight, beside the sums. A
+   month begins with its first day, and late in it whatever was done last would lie outside. */
+function toToday(block) {
+  const today = dayOf();
+  if (found.days.includes(today)) {
+    const { cells } = block.firstChild.rows[0];
+    const last = columns().filter(function (index) { return found.days[index] <= today; }).length;
+    block.scrollLeft = cells[last].getBoundingClientRect().right -
+      cells[cells.length - 1].getBoundingClientRect().left;
+  }
+}
+
 /* The table as text, with a tab between two cells, so that a program for tables takes it as cells.
    Such a program would work out a title that begins like a formula. An agent wrote the title from
    what stood on a screen, so an apostrophe goes in front of it. */
@@ -1315,6 +1327,10 @@ function told() {
   put(parts.unread, some && shown.kind === "day" ? unread() : "");
   ordered(parts.list, some ? made : [nothing()]);
   parts.list.hidden = false;
+  const several = parts.blocks.get("table");
+  if (several && several !== before.get("table")) {
+    toToday(several.element);
+  }
   if (place && byId(place)) {
     byId(place).focus({ preventScroll: true });
   } else if (within && document.activeElement === document.body) {

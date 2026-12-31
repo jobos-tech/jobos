@@ -434,6 +434,72 @@ class Bare(Hours):
             ["/hours", {"from": "2023-12-25", "to": "2023-12-31"}]])
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LateInAMonth(Hours):
+    """The table of a month is wider than its room, and what was done last stands far from its first
+    day."""
+
+    START = "job=acme&view=work&date=2026-03-12"
+
+    STEPS = """
+    document.body.style.width = "700px";
+    function today(day) {
+      const moment = new Date(day + "T12:00:00Z").getTime();
+      Date.now = function () { return moment; };
+    }
+    function room() {
+      return document.querySelector("#view-work .table");
+    }
+    /* The days in sight: those of which the column lies between the titles and the sums. */
+    function inSight() {
+      const cells = Array.from(room().querySelectorAll("thead th"));
+      const boxes = cells.map(function (cell) { return cell.getBoundingClientRect(); });
+      return cells.filter(function (cell, index) {
+        return index && index < cells.length - 1 && boxes[index].left >= boxes[0].right - 1 &&
+          boxes[index].right <= boxes[cells.length - 1].left + 1;
+      }).map(function (cell) { return cell.textContent; });
+    }
+    seen.opens = {};
+    for (const day of ["2026-03-13", "2026-03-29", "2026-03-31", "2026-03-03", "2026-03-01"]) {
+      today(day);
+      await then(function () { press("Day"); });
+      await then(function () { press("Month"); });
+      seen.opens[day] = inSight();
+    }
+    seen.whole = [room().scrollWidth > room().clientWidth, window.scrollY];
+
+    /* The person moves it, and a minute goes by. */
+    today("2026-03-31");
+    await then(function () { press("Day"); });
+    await then(function () { press("Month"); });
+    room().scrollLeft = 7;
+    await sleep(70000);
+    seen.stays = room().scrollLeft;
+    await then(function () { press("The month before"); });
+    today("2026-04-14");
+    await then(function () { press("The month after"); });
+    seen.over = inSight();
+    """
+
+    def test_a_month_opens_with_the_day_of_today_beside_the_sums(self):
+        opens = self.seen["opens"]
+        self.assertEqual({day: found[-1] for day, found in opens.items() if day > "2026-03-09"},
+                         {"2026-03-13": "Fri 13", "2026-03-31": "Tue 31",
+                          "2026-03-29": "Fri 27"}, "a Sunday without time has no column")
+        self.assertTrue(all(len(found) > 2 for found in opens.values()), opens)
+        self.assertEqual(self.seen["whole"], [True, 0], "the window stays where it is")
+
+    def test_it_begins_with_its_first_day_where_that_of_today_is_in_sight_then(self):
+        for day in ("2026-03-03", "2026-03-01"):
+            self.assertEqual(self.seen["opens"][day][0], "Mon 2", day)
+
+    def test_a_month_that_is_over_begins_with_its_first_day(self):
+        self.assertEqual(self.seen["over"][0], "Mon 2")
+
+    def test_it_stays_where_the_person_has_moved_it(self):
+        self.assertEqual(self.seen["stays"], 7)
+
+
 class Room(Hours, Sized):
     """A week with the longest title, in a window that is narrower than its table."""
 
