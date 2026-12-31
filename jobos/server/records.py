@@ -8,7 +8,8 @@ asks knows nothing of it.
 The computer on which the call was made knows its end best: the program in which one talks lets go
 of the microphone (`jobos.client.recorder.calls`). While the computer says that a call goes on, the
 record of a meeting in it is due only when the meeting is over by its sound. Once the computer says
-that the call ended, the record is due as soon as every word up to then is heard.
+that the call ended, the record is due as soon as every word up to then is heard, also while the
+next call goes on.
 
 Not every computer can say it, and who only listens to a talk without a microphone is in no call.
 Then silence decides, or the bytes of the recordings, by which the server can tell later that the
@@ -43,13 +44,15 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+from typing import Collection
 
 from jobos.server import hearing
 from jobos.server.refused import Refused
 from jobos.server.statements import words
 
 TOOK_PART = 10
-"""How many words the person has said at least in a meeting that they took part in.
+"""How many words the person has said at least in a meeting that they took part in, or in a call
+that followed another one in it.
 
 It is a guess, and it errs both ways. The voices of the others in the microphone, or a few words to
 somebody in the room beside a video, pass for taking part. Somebody who says yes four times in an
@@ -66,8 +69,8 @@ In 189 meetings of ten minutes and more, a silence of 30 seconds came in 46 of a
 their end, one of two minutes in 20, and one of five minutes in 5."""
 
 MORE_WORDS = 100
-"""How many words the others have said at least after a message, where a second one is worth
-reading: about forty seconds of talk. A goodbye that took a while is less."""
+"""How many words the others have said at least after a message, where a second one about the same
+talk is worth reading: about forty seconds of talk. A goodbye that took a while is less."""
 
 RECENT = 24 * 3600
 """How many seconds ago the sound of a meeting ended at the most, where its record is due by itself.
@@ -163,50 +166,74 @@ def _within(meetings: list[dict], first: float, last: float) -> tuple[float, flo
     return min(max(first, begins), ends - 1), max(min(last, ends), begins + 1)
 
 
-def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
-        now: float, call: dict | None = None) -> bool:
+def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict], now: float,
+        call: dict | None = None, before: Collection[tuple[int, int]] = ()) -> bool:
     """Whether the record of a meeting is due at the moment `now`.
 
     `files` are the sound files of the meeting in the order of time, each with its words. `open`
     says that the meeting may still be going on, and `current` that a record of the words that it
     has now is there. `told` is the messages that the person got of the time in which the meeting
     lies, each with the stretch of the words that it covers, from `first` to `last`. `call` is the
-    last call of its computer (`timeline.last_call`), None where the computer says nothing of one.
+    last call of its computer (`timeline.last_call`), None where the computer says nothing of one,
+    and `before` the calls in the time of the meeting that ended before it began, each from when to
+    when and in their order.
 
-    Nothing is due while a file waits to be heard, or where none could be; of a meeting whose
-    record is there; of one whose sound ended more than `RECENT` seconds ago; and of one that may
-    still be going on, during a call that had begun when this sound ended. A call can go on all day,
-    as in a voice channel that somebody stays in, so it holds back no meeting that is over.
+    Nothing is due of a meeting whose record is there, and of one whose sound ended more than
+    `RECENT` seconds ago. Beside that, the end of a call makes it due (`ended`), whatever is said
+    behind that end. While the meeting may still be going on, a file from behind it can wait to be
+    heard as well.
 
-    Beside that, the first message is due when the person has taken part (`TOOK_PART`), and a later
-    one when the others have said something more since the last (`MORE_WORDS`). It is due once the
-    sound reaches the end of the call, and then what was said up to that end counts. Where no call
-    has ended in it, the first waits until both sides are silent (`SILENCE_SECONDS`) or the meeting
-    is over, and the second until it is over. There is no third then."""
-    if current or hearing.stands(files)[0] != "ready":
+    Where no call does, nothing is due while a file waits, or where none could be heard; and of a
+    meeting that may still be going on, during a call that had begun when this sound ended. A call
+    can go on all day, as in a voice channel that somebody stays in, so it holds back no meeting
+    that is over.
+
+    The first message is due then when the person has taken part (`TOOK_PART`), and a second one
+    when the others have said something more since (`MORE_WORDS`). The first waits until both sides
+    are silent (`SILENCE_SECONDS`) or the meeting is over, and the second until it is over. There is
+    no third."""
+    if not files or current or now - hearing.ends(files) > RECENT:
         return False
-    ends = hearing.ends(files)
-    if now - ends > RECENT:
-        return False
-    if open and call and call["ended"] is None and call["since"] < ends:
-        return False
-    if call_ended(files, told, call):
+    heard = hearing.stands(files)[0] == "ready"
+    if (open or heard) and ended(files, told, call, before):
         return True
+    if not heard:
+        return False
+    if open and call and call["ended"] is None and call["since"] < hearing.ends(files):
+        return False
     if len(told) > 1 or open and (told or hearing.silence(files) < SILENCE_SECONDS):
         return False
     side, after, least = _sought(told)
     return _count(files, side, after) >= least
 
 
-def call_ended(files: list[sqlite3.Row], told: list[dict], call: dict | None) -> bool:
-    """Whether it is the end of a call that makes the record of these files due, which is a part of
-    the rule (`due`): the last `call` of the computer ended within their sound, and enough was said
-    up to its end. The meeting is over then for the person who was in the call, also where its mark
-    says that it may still be going on."""
-    side, after, least = _sought(told)
-    return (call is not None and call["ended"] is not None
-            and call["ended"] <= hearing.ends(files)
-            and _count(files, side, after, call["ended"]) >= least)
+def ended(files: list[sqlite3.Row], told: list[dict], call: dict | None,
+          before: Collection[tuple[int, int]] = ()) -> tuple[int, int] | None:
+    """The call whose end makes the record of these files due, which is a part of the rule (`due`),
+    from when to when it went on. None where none does, and the last of several.
+
+    It ended within the sound of the files, every word up to its end was heard, and enough was
+    said. For the first message that is what the person has said up to that end (`TOOK_PART`), and
+    for a later one what the others have said since (`MORE_WORDS`). But a call of a minute or longer
+    that followed another one is a talk of its own. It counts by what the person has said in it,
+    unless the message before had all its words. So no call has more than one message."""
+    from jobos.server.meetings import CALL_SECONDS      # which imports the records, and these this
+
+    calls = [*before]
+    if call and call["ended"] is not None:
+        calls.append((call["since"], call["ended"]))
+    for number, (since, until) in reversed([*enumerate(calls)]):
+        its = [file for file in files if file["start"] < until]
+        if hearing.stands(its)[0] != "ready" or until > hearing.ends(its):
+            continue
+        side, after, least = _sought(told)
+        if told and number and until - since >= CALL_SECONDS:
+            if not any(_count(its, side, after, until) for side in ("them", "me")):
+                continue
+            side, after, least = "me", since, TOOK_PART
+        if _count(its, side, after, until) >= least:
+            return since, until
+    return None
 
 
 def _sought(told: list[dict]) -> tuple[str, float, int]:
@@ -230,9 +257,9 @@ class Records:
         list of meetings gives it to who knows of open ones, with the `first` and the `last` moment
         of its words, and `again`, up to when the record goes that the person was told of before,
         None where there was none. `last_try` says that nobody is given it for this message after
-        that, and `call_ended` that the end of a call made it due. The person knows then that it is
-        over, whatever `so_far` says, which goes by the mark. `meeting` is None where nothing is
-        due, or where somebody is at work on a meeting of the job. Nothing is written then.
+        that, and `call_ended` that the end of the last call made it due. The person knows then that
+        it is over, whatever `so_far` says, which goes by the mark. `meeting` is None where nothing
+        is due, or where somebody is at work on a meeting of the job. Nothing is written then.
 
         The meetings come in the order of time, and behind the others those that were handed out
         before without a record. All of it is one transaction that writes, so two who ask at the
@@ -250,8 +277,8 @@ class Records:
             # The rule looks at the end of the sound, which can lie a little behind that of the
             # meeting. This only leaves out what is far too old.
             found = sorted((dict(row) for row in db.execute(
-                "SELECT * FROM meetings WHERE job = ? AND state = 'ready' AND \"end\" > ? "
-                "ORDER BY start, client", (job, now - 2 * RECENT))),
+                "SELECT * FROM meetings WHERE job = ? AND (state = 'ready' OR open) "
+                "AND \"end\" > ? ORDER BY start, client", (job, now - 2 * RECENT))),
                 key=lambda one: one["id"] in tried)
             listed = self._store.statements.marked(job, self._store.notes.marked(
                 job, [meetings.given(self._store, one, None, True) for one in found]))
@@ -261,8 +288,11 @@ class Records:
                     client.status, None if client.seen_at is None else now - client.seen_at)
             for meeting, given in zip(found, listed):
                 files, told = self._store.heard.files(meeting), self._told(db, meeting)
-                if due(files, given["so_far"], given["record"] == "current", told, now,
-                       calls[meeting["client"]]):
+                call = calls[meeting["client"]]
+                before = self._before(meeting, call)
+                if due(files, given["so_far"], given["record"] == "current", told, now, call,
+                       before):
+                    over = ended(files, told, call, before)
                     first, last = stretch(files)
                     ends = self._hand_out(db, job, given, first, last, tried.get(meeting["id"]),
                                           now)
@@ -270,8 +300,18 @@ class Records:
                             "again": next((one["last"] for one in reversed(told)
                                            if one["how"] == "written"), None),
                             "last_try": ends,
-                            "call_ended": call_ended(files, told, calls[meeting["client"]])}
+                            "call_ended": bool(over and call and over[0] == call["since"])}
         return {"meeting": None}
+
+    def _before(self, meeting: dict, last: dict | None) -> list[tuple[int, int]]:
+        """The calls of a computer in the time of a meeting that ended before its `last` one began,
+        as `due` takes them. Of a computer that says nothing now of a call nobody knows whether the
+        newest one that the records have has ended."""
+        from jobos.server.meetings import CALL_SECONDS      # as above
+
+        calls = self._store.calls.of(meeting["client"], meeting["start"])
+        calls = [one for one in calls if one[0] < last["since"]] if last else calls[:-1]
+        return [(since, until) for since, until in calls if until - since >= CALL_SECONDS]
 
     @staticmethod
     def _told(db: sqlite3.Connection, meeting: dict) -> list[dict]:

@@ -231,7 +231,7 @@ class TheServer(Handed):
 
     def ends(self, first, last):
         """Another call ends, from file `first` to file `last`, in which much was said."""
-        self.say(last, said(100))
+        self.say(last, said(100), turn(80, 90, TEN, "me"))
         self.reports(call=call(BEGAN + first * P, BEGAN + last * P + 110))
 
     def test_three_calls_in_a_row_have_a_message_each(self):

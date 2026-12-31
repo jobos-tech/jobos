@@ -12,7 +12,7 @@ from tests import test_fast_records_call as calls
 from tests import test_fast_told_beside as beside
 from tests.care_records_case import P
 from tests.test_fast_records_call import END, T0, TO_THE_END, call
-from tests.test_fast_records_due import TALK, file, message, said
+from tests.test_fast_records_due import TALK, TEN, file, message, said
 from tests.test_fast_words_transcript import BEGAN, turn
 
 SO_FAR = following.GOES_ON
@@ -82,7 +82,7 @@ class FromTheComputerToTheRun(beside.Beside):
         self.reports(call=call(BEGAN, first + 5))
         self.assertFalse(self.asked(BEGAN + 10, first).endswith(", so far"))
         self.reports(call=call(BEGAN + 2 * P, None))
-        self.say(3, said(100))
+        self.say(3, said(100), turn(60, 70, TEN, "me"))
         self.found(4)
         self.assertIsNone(self.told(), "the second call goes on")
         self.reports(call=call(BEGAN + 2 * P, BEGAN + 3 * P + 80))
@@ -128,7 +128,7 @@ class TheRule(unittest.TestCase):
                  call()),
                 ("a word too little", False, [*TALK, file(2, said(99))], told, call())):
             with self.subTest(why):
-                self.assertIs(records.call_ended(files, before, given), wanted)
+                self.assertIs(records.ended(files, before, given) is not None, wanted)
 
     def test_a_record_that_the_end_of_a_call_makes_due_is_due(self):
         """Whatever the mark says, and however many messages there were."""
@@ -138,7 +138,7 @@ class TheRule(unittest.TestCase):
                 (True, False)):
             files = [*TALK, file(2, said(words))]
             told = [message(T0 + P + 200 + 10 * number) for number in range(before)]
-            if records.call_ended(files, told, call(ended=ended)):
+            if records.ended(files, told, call(ended=ended)):
                 found += 1
                 self.assertTrue(records.due(files, open, False, told, T0 + 3 * P + 60,
                                             call(ended=ended)), (words, before, ended, open))
