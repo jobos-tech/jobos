@@ -190,6 +190,8 @@ SAYS = {
              "keep them back. The owner starts Hermes's gateway anew for that, and updates Hermes "
              "first where it was done before:", RESTART),
     "no_gateway": (_no_gateway(WINDOWS), RESTART),
+    "old_gateway": ("Hermes's gateway has not loaded JobOS's present tools. This starts it anew:",
+                    RESTART),
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
 sentence, and the command that stands behind it."""
@@ -508,15 +510,19 @@ class Asking:
         found = [agent for agent in hermes.known_agents(self._dirs) if agent["job"] == job]
         return found[-1] if found else None
 
-    def _withholds(self, agent: dict) -> bool:
-        """Whether the gateway that answers for this agent has a plugin that refuses the tasks of
-        the job in a chat for `reads`: whether that plugin has left its mark for it. The gateway of
+    def _marked(self, agent: dict) -> bool | None:
+        """Whether the plugin of the gateway that answers for this agent has left its mark, so that
+        it refuses what the present one does (`readers`). None where no gateway runs. The gateway of
         the agent itself answers, and where none runs, the one that Hermes runs for all agents."""
         from jobos import hermes
         name, gateways = hermes._name(agent), hermes._gateways(agent)
         process = gateways.get(name) or gateways.get("default")
-        return bool(process) and (
-            self._dirs.state / readers.PLACE / readers.mark(name, process)).is_file()
+        return (self._dirs.state / readers.PLACE / readers.mark(name, process)).is_file() \
+            if process else None
+
+    def _withholds(self, agent: dict) -> bool:
+        """Whether a gateway is known to refuse the tasks of the job in a chat for `reads`."""
+        return bool(self._marked(agent))
 
     def hindered(self, job: str, reads: bool = False) -> dict | None:
         """Why no question of this job can be asked, as far as that is seen without Hermes: a

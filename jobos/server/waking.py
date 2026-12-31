@@ -178,7 +178,11 @@ class Waking:
         agent = self._asked._agent(job)
         if agent is None:
             return "no_agent"
-        return "" if Path(agent["home"]).is_dir() and accounts.hermes_command() else "gone"
+        if not Path(agent["home"]).is_dir() or not accounts.hermes_command():
+            return "gone"
+        # The turn is worked in the gateway, and the plugin of one that began before an update lets
+        # everything through. Where none runs, Hermes starts one, with the plugin as it is now.
+        return "old_gateway" if self._asked._marked(agent) is False else ""
 
     def _start(self, job: str) -> bool:
         """Begin the next turn of a job, if one may begin."""

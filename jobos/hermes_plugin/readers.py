@@ -9,7 +9,8 @@ each call, and nothing that a model writes or reads can change it.
 A gateway keeps the plugin that it loaded, so one that began before an update has a plugin that
 refuses nothing. The server asks no such question of it. It knows the others by their marks: a
 plugin that refuses leaves one for the process that loaded it (`arrange`), and leaves none in a
-Hermes that cannot say where a chat works.
+Hermes that cannot say where a chat works. The autopilot goes by the same mark: what a turn may not
+do without a yes of the person (`outward`) is refused since the same version.
 """
 
 from __future__ import annotations

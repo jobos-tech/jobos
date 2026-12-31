@@ -13,6 +13,7 @@ import sys
 from unittest import mock
 
 from jobos import accounts, paths, talk
+from jobos.hermes_plugin import readers
 from jobos.server import asking, waking
 from tests import asking_case
 from tests.autopilot_case import DONE, AutopilotCase
@@ -168,6 +169,7 @@ class WakingCase(AutopilotCase):
         self.has("acme")
         self.on()
         self.gateway()
+        self.marked()
         self.does({"says": "I have looked at it."})
         self.command = mock.patch.object(
             accounts, "hermes_command",
@@ -208,6 +210,16 @@ class WakingCase(AutopilotCase):
             noted.write_text(json.dumps({"pid": os.getpid()}))
         else:
             noted.unlink()
+
+    def marked(self, is_there=True, agent="default"):
+        """Have the plugin that this gateway loaded for an agent be the present one, which has left
+        its mark, or one of before an update."""
+        mark = self.dirs.state / readers.PLACE / readers.mark(agent, os.getpid())
+        mark.parent.mkdir(exist_ok=True)
+        if is_there:
+            mark.touch()
+        else:
+            mark.unlink()
 
     def calls(self):
         """The calls of `hermes chat`, in their order."""

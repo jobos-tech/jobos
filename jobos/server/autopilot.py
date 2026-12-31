@@ -113,6 +113,8 @@ RESTS = {
     "gone": (None, "Hermes is not on this computer any more"),
     "no_tools": (HOUR, "your agent has none of JobOS's tools"),
     "other_job": (HOUR, "your agent looks into another job"),
+    "old_gateway": (None, "Hermes's gateway has not loaded JobOS's present tools and is to be "
+                          "started anew (hermes gateway restart)"),
     "no_sign_in": (HOUR, "your agent's model needs a sign-in"),
     "no_credit": (HOUR, "the plan or the credit of your agent's model is used up"),
     "busy": (HOUR / 6, "the service of your agent's model takes no more requests for the moment"),
@@ -125,7 +127,7 @@ want to see. The turn that met it waits like the others and goes on in its chat.
 the time at which a limit ends, that holds and not the seconds. Beside them stands the reason, as
 the log has it."""
 
-UNASKED = ("no_agent", "gone", "no_tools", "other_job")
+UNASKED = ("no_agent", "gone", "no_tools", "other_job", "old_gateway")
 """Those of them that are seen before Hermes is asked, so that nothing has begun in the chat."""
 
 HOW = {

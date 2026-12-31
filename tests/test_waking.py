@@ -228,6 +228,7 @@ class Working(WakingCase):
 
     def test_an_agent_with_a_name_is_asked_by_it(self):
         self.has("acme", profile="work")
+        self.marked(agent="work")
         self.at_work()
         self.assertEqual(self.calls()[0]["words"][:2], ["-p", "work"])
 
@@ -569,7 +570,8 @@ class Failing(WakingCase):
                 ("no_agent", lambda: self.has("globex"), lambda: self.has("acme")),
                 ("gone", self.command.stop, self.command.start),
                 ("gone", lambda: self.has("acme", home=self.root / "none"),
-                 lambda: self.has("acme"))):
+                 lambda: self.has("acme")),
+                ("old_gateway", lambda: self.marked(False), self.marked)):
             with self.subTest(why=why):
                 breaks()
                 _, turn = self.hand()
@@ -587,6 +589,15 @@ class Failing(WakingCase):
                 self.ended(turn)
                 self.assertGreater(len(self.calls()), before)
                 self.assertIsNone(self.autopilot.rests("acme"))
+
+    def test_one_begins_where_no_gateway_runs(self):
+        """Hermes starts one then, which loads the plugin as it is now."""
+        self.marked(False)
+        self.gateway(False)
+        _, turn = self.hand()
+        self.waking.look()
+        self.ended(turn)
+        self.assertEqual((len(self.calls()), self.autopilot.rests("acme")), (2, None))
 
     def test_what_hermes_says_at_its_end_is_told_and_what_meets_every_task_has_all_wait(self):
         for why, (words, *_) in SEEN.items():

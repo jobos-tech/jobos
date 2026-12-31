@@ -74,7 +74,7 @@ class Waiting(CutCase):
 
     def test_one_whose_agent_was_never_asked_is_begun_as_if_nothing_had_been(self):
         """That there is no agent for the job is seen before Hermes starts the chat."""
-        for fault in ("no_agent", "gone", "no_tools", "other_job"):
+        for fault in ("no_agent", "gone", "no_tools", "other_job", "old_gateway"):
             with self.subTest(fault=fault):
                 task, turn = self.hand()
                 [one] = self.agent.begin()
@@ -85,8 +85,8 @@ class Waiting(CutCase):
                 [one] = self.agent.begin()
                 self.assertEqual(self.agent.texts[turn], first)
                 self.agent.end(one)
-        self.assertEqual({"no_agent", "gone", "no_tools", "other_job", "no_sign_in", "no_credit",
-                          "busy"}, set(RESTS))
+        self.assertEqual({"no_agent", "gone", "no_tools", "other_job", "old_gateway",
+                          "no_sign_in", "no_credit", "busy"}, set(RESTS))
 
     def test_a_chat_that_the_person_has_deleted_meanwhile_shows_nothing_of_it(self):
         _, turn = self.hand()
