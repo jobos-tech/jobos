@@ -15,6 +15,7 @@ from jobos import files
 from jobos.client.recorder import front, linux
 from jobos.client.recorder import front_x11 as X
 from tests import x_stand_in
+from tests.documents import read
 
 OWN = json.loads(Path(front.__file__).with_name("password_managers.json").read_text("utf-8"))
 SCREEN = 1920, 1080
@@ -909,6 +910,12 @@ class TheLock(Case):
     def test_a_server_that_has_gone_does_not_say_it(self):
         self.server.close()
         self.assertRaises(OSError, self.asks.locked)
+
+    def test_the_guide_names_each_program_whose_lock_is_known(self):
+        told = read("docs/privacy.md").split("\n## When you lock the screen\n")[-1].split("\n## ")[0]
+        for name in X.LOCKERS:
+            with self.subTest(name):
+                self.assertIn(name, told)
 
     def test_the_connection_to_the_settings_ends_with_that_to_the_display(self):
         self.covered("xfce4-screensaver")

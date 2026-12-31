@@ -9,15 +9,16 @@ and have a stretch of time deleted.
 A recorded computer records its screen, the sound it plays and its microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
 other people say. JobOS also notes which window is in front, with its title, and from when to when
-nobody touches the keys or the mouse. On macOS a display that sleeps counts as a locked screen. A
-recorder whose settings name the capture module of a package records what that module was made for,
-and the module decides whether somebody has to be logged in for it. The recordings go to the server
-the computer is paired with and to nowhere else: JobOS has no service of its own, and nothing in it
-sends data to anyone but that server. Only where you connect a bot in Telegram, what the bot shows
-goes through Telegram ([What Telegram gets](#what-telegram-gets)). If you have agreed to it, JobOS
-also asks GitHub once a day whether there is a newer one, and that request holds nothing about you
-([What JobOS asks GitHub](#what-jobos-asks-github)).
+nobody touches the keys or the mouse. A recorder whose settings name the capture module of a package
+records what that module was made for, and the module decides whether somebody has to be logged in
+for it. The recordings go to the server the computer is paired with and to nowhere else: JobOS has
+no service of its own, and nothing in it sends data to anyone but that server. Only where you
+connect a bot in Telegram, what the bot shows goes through Telegram ([What Telegram
+gets](#what-telegram-gets)). If you have agreed to it, JobOS also asks GitHub once a day whether
+there is a newer one, and that request holds nothing about you ([What JobOS asks
+GitHub](#what-jobos-asks-github)).
 
+- [When you lock the screen](#when-you-lock-the-screen)
 - [Several screens](#several-screens)
 - [When a part is missing](#when-a-part-is-missing)
 - [What is left out, and what is noted besides](#what-is-left-out-and-what-is-noted-besides)
@@ -31,6 +32,26 @@ also asks GitHub once a day whether there is a newer one, and that request holds
 - [Deleting a stretch](#deleting-a-stretch)
 - [What Telegram gets](#what-telegram-gets)
 - [What JobOS asks GitHub](#what-jobos-asks-github)
+
+## When you lock the screen
+
+The picture ends at once and the sound within about a second, and nothing is recorded until you
+unlock the screen. That holds on Windows, on macOS, and on Linux with GNOME and KDE Plasma on
+Wayland and with Xfce. On Windows the sound goes on until Windows itself says that the screen is
+locked. That took a slow laptop three seconds as a rule, and nine at the most. On macOS a display
+that sleeps counts as a locked screen.
+
+On another desktop, on GNOME or KDE Plasma with X11, or behind another program that locks the
+screen, JobOS may learn of the lock some seconds late or not at all, and then it records on behind
+it. To find out, lock the screen for a minute, and look at that minute on the [server's
+page](page.md) afterward.
+
+On Xfce, JobOS knows the lock of light-locker, which Debian brings, and that of xfce4-screensaver.
+The second program has a screen saver as well, which looks the same to JobOS, so its settings
+decide. Where the saver locks the screen, as it does until you change that, nothing is recorded
+while the saver is up. Where you have switched off the lock, or have the saver come without it, the
+recording goes on behind the saver, so that a call is still heard. In the second case it also goes
+on behind a lock that you start by hand.
 
 ## Several screens
 
@@ -179,17 +200,16 @@ On Wayland the desktop shows a sign while the screen is shared, and it can end t
 so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
 The recorder then opens the share again without asking, after a dark or a locked screen once it is
 back. KDE Plasma ends the share when the recorded monitor is unplugged or switched off, and the
-recorder waits until it is there again. Plasma lets a share go on behind its lock screen, so there
-the recorder ends it itself, as soon as Plasma says that it locks the screen. If the desktop asks
-you anew which screen to share, its dialog stays for two minutes, and it comes again later and after
-an unlock until you have answered it. After Cancel nothing is recorded until `jobos client allow`. A
-share that you end yourself, at the desktop's sign, is a pause: nothing is recorded until `jobos
-client resume`, which opens the share again without the dialog. Where you end it within two seconds
-after the arrangement of the screens changed, as when a monitor is plugged in, the recorder takes
-the change for the reason and opens the share once more; end it again, or run `jobos client pause`.
-Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
-`jobos client status` says that recording is paused. A stop a few seconds before `jobos client
-delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
+recorder waits until it is there again. If the desktop asks you anew which screen to share, its
+dialog stays for two minutes, and it comes again later and after an unlock until you have answered
+it. After Cancel nothing is recorded until `jobos client allow`. A share that you end yourself, at
+the desktop's sign, is a pause: nothing is recorded until `jobos client resume`, which opens the
+share again without the dialog. Where you end it within two seconds after the arrangement of the
+screens changed, as when a monitor is plugged in, the recorder takes the change for the reason and
+opens the share once more; end it again, or run `jobos client pause`. Where another desktop ends a
+share and does not say why, the recorder takes it for your stop, and `jobos client status` says that
+recording is paused. A stop a few seconds before `jobos client delete`, or while it is at work, is
+kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
 On macOS the menu bar shows a purple sign while the screen and the sound are recorded. Its menu
 names JobOS, or the terminal in which you started the recorder, and has a page for the sound and one
