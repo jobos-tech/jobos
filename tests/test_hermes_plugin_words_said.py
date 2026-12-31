@@ -174,9 +174,12 @@ class TheNote(Asked):
                            (2, "2 meetings may still be going on, and are searched once they are "
                                "over")):
             with self.subTest(open=open):
-                self.assertEqual(self.note(meetings=0, open=open),
-                                 f"{said}: jobos_meetings says how far the words are there.")
-        self.assertIsNone(self.note(meetings=1, open=1))
+                goes_on = f"{said}: jobos_meetings says how far the words are there."
+                self.assertEqual(self.note(meetings=0, open=open), goes_on)
+                self.assertEqual(self.note(talk(), meetings=3, open=open), goes_on)
+                self.assertEqual(self.note(meetings=3, without=1, open=open).split("\n")[1:],
+                                 [goes_on])
+        self.assertIsNone(self.note(meetings=1, open=0))
 
     def test_it_says_first_what_the_recognition_of_speech_lacks(self):
         off = engines.choose({"transcribe": {"engine": "off"}})[1]
@@ -188,8 +191,9 @@ class TheNote(Asked):
 
     def test_it_has_a_thousand_characters_at_the_most(self):
         """The sentence can be that of a recognizer's package, which nobody bounds."""
-        said = self.note(meetings=99_999, without=88_888, sentence="x" * 5000)
+        said = self.note(meetings=99_999, without=88_888, open=77_777, sentence="x" * 5000)
         self.assertIn("88888 of 99999 meetings have no transcript", said)
+        self.assertTrue(said.endswith("jobos_meetings says how far the words are there."), said)
         self.assertLessEqual(len(said), words.NOTE)
 
 

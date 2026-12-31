@@ -884,21 +884,26 @@ function counted(list) {
     : number === 1 ? "." : ", the newest first" + last + "."];
 }
 
-/* How many meetings have no transcript, and what the server lacks to make one. Where there is none
-   but a call that may still be going on, that is not searched before it is over (`far.open`). */
+/* How many meetings have no transcript, and what the server lacks to make one. A call that may
+   still be going on is not searched before it is over (`far.open`), whatever is found in others. */
 function unheard(far) {
   const job = page.job().slug;
-  const going = (far.open === 1 ? "A meeting" : far.open + " meetings") + " of " + job +
-    thatTime() + " may still be going on, and " +
-    (far.open === 1 ? "is searched once it is over." : "are searched once they are over.");
-  return (far.sentence ? [[far.sentence]] : []).concat([[
-    !far.meetings ? far.open ? going
-      : "No meetings are found for " + job + (thatTime() || " yet") + "."
-      : !far.without ? "Every meeting" + thatTime() + " has a transcript."
-        : far.without + " of " + far.meetings + (far.meetings === 1 ? " meeting" : " meetings") +
-          thatTime() + (far.without === 1 ? " has" : " have") +
-          " no transcript. Why: jobos server meetings " + job
-  ]]);
+  const said = far.sentence ? [[far.sentence]] : [];
+  if (far.without) {
+    said.push([far.without + " of " + far.meetings +
+      (far.meetings === 1 ? " meeting" : " meetings") + thatTime() +
+      (far.without === 1 ? " has" : " have") + " no transcript. Why: jobos server meetings " +
+      job]);
+  }
+  if (far.open) {
+    said.push([(far.open === 1 ? "A meeting" : far.open + " meetings") + " of " + job + thatTime() +
+      " may still be going on, and " +
+      (far.open === 1 ? "is searched once it is over." : "are searched once they are over.")]);
+  } else if (!far.without) {
+    said.push([far.meetings ? "Every meeting" + thatTime() + " has a transcript."
+      : "No meetings are found for " + job + (thatTime() || " yet") + "."]);
+  }
+  return said;
 }
 
 /* How far the screens are read, or why nobody can say. */

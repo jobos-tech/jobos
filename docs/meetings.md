@@ -76,8 +76,7 @@ in during a call.
 
 `jobos server search acme found stock --said` finds in which meeting something was said
 ([The words on the screens](screen-words.md#the-words-on-the-screens)). It looks into a meeting once
-that is over. Where there is no other one than a meeting that is still listed with `so far`, the
-search says so.
+that is over, and says how many it leaves out because they are still listed with `so far`.
 
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
 when it has arrived, and its words are in the transcript from then on. The recorder closes a

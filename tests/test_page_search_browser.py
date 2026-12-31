@@ -1866,11 +1866,15 @@ class Said(Several):
                "one": {"meetings": 14, "without": 1, "sentence": None},
                "monday": {"meetings": 1, "without": 1, "sentence": None},
                "nowhere": {"meetings": 3, "without": 0, "sentence": None},
-               "today": {**NO_MEETINGS, "open": 1}, "now": {**NO_MEETINGS, "open": 2}}
+               "today": {**NO_MEETINGS, "open": 1}, "now": {**NO_MEETINGS, "open": 2},
+               "lately": {"meetings": 3, "without": 0, "open": 1, "sentence": None},
+               "since": {"meetings": 3, "without": 2, "open": 1, "sentence": None}}
 
     STEPS = """
     seen.today = await asks("today");
     seen.now = await asks("now");
+    seen.lately = await asks("lately");
+    seen.since = await asks("since");
     seen.found = await asks("Budget");
     seen.lacks = await asks("budget");
     seen.both = await asks("budget friday");
@@ -1972,14 +1976,15 @@ class Said(Several):
     def test_what_was_not_searched_is_said_and_what_the_server_lacks(self):
         """By the server's own words for that, as text."""
         why = " Why: jobos server meetings acme"
+        goes_on = "A meeting of acme may still be going on, and is searched once it is over."
         for step, sentences in (
                 ("lacks", [SPEECH, "2 of 14 meetings have no transcript." + why]),
                 ("one", ["1 of 14 meetings has no transcript." + why]),
                 ("once", ["1 of 1 meeting has no transcript." + why]),
                 ("none", ["Every meeting has a transcript."]),
                 ("both", ["No meetings are found for acme yet."]),
-                ("today", ["A meeting of acme may still be going on, and is searched once it "
-                           "is over."]),
+                ("today", [goes_on]), ("lately", [goes_on]),
+                ("since", ["2 of 3 meetings have no transcript." + why, goes_on]),
                 ("now", ["2 meetings of acme may still be going on, and are searched once they "
                          "are over."])):
             with self.subTest(step=step):

@@ -203,8 +203,20 @@ class WhatIsMissing(SaidCommand):
         self.assertEqual(sum(" so far " in one for one in self.printed(*see.split()[-2:])), 2)
         # Of one that is over the search says what it says of every other one.
         goes_on(self.studio, False)
-        self.assertEqual(self.last(), "1 of 1 meeting has no transcript. "
-                                      "Why: jobos server meetings acme")
+        self.assertEqual(self.said("zebra")[1:], [
+            "1 of 1 meeting has no transcript. Why: jobos server meetings acme",
+            f"A meeting of acme {ends}"])
+
+    def test_one_that_goes_on_is_named_beside_what_was_found_in_another(self):
+        """Whoever looks for what was said a minute ago would otherwise take it for unsaid."""
+        self.meeting(T0 - DAY, (0, "me", "Found."))
+        self.store.set_meetings("acme", self.studio.id, T0, [
+            {"start": T0, "end": T0 + HOUR, "sound": "0" * 64, "open": True}])
+        goes_on = ("A meeting of acme may still be going on, and is searched once it is over. See "
+                   "how far its words are there: jobos server meetings acme")
+        self.assertEqual(self.said("zebra"), ['No transcript of acme has "zebra".', goes_on])
+        out = self.said("found")
+        self.assertEqual(out[4:7], ["", goes_on, "Read the first of these meetings with:"])
 
     def test_it_stands_below_the_places(self):
         self.meeting(T0, (0, "me", "Found."))

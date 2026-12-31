@@ -224,18 +224,18 @@ def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], b
         tasks_cli._say(f"There are older ones: ask again with --said --next {said['next']}")
     meetings, without, going = (said["missing"][key] for key in ("meetings", "without", "open"))
     within = " in that time" if first is not None else ""
-    if not meetings and going:
+    if not meetings and not going:
+        tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
+    if without:
+        tasks_cli._say(f"{without} of {_cli()._counted(meetings, 'meeting')}{within} "
+                       f"{'has' if without == 1 else 'have'} no transcript. "
+                       f"Why: jobos server meetings {args.job}")
+    if going:
         many, are, they, their = (("A meeting", "is", "it is", "its") if going == 1 else
                                   (f"{going} meetings", "are", "they are", "their"))
         tasks_cli._say(f"{many} of {_whose(args)}{within} may still be going on, and {are} "
                        f"searched once {they} over. See how far {their} words are there: "
                        f"jobos server meetings {args.job}")
-    elif not meetings:
-        tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
-    elif without:
-        tasks_cli._say(f"{without} of {_cli()._counted(meetings, 'meeting')}{within} "
-                       f"{'has' if without == 1 else 'have'} no transcript. "
-                       f"Why: jobos server meetings {args.job}")
     if places:
         tasks_cli._say("Read the first of these meetings with:")
         tasks_cli._say(f"jobos server transcript {args.job} {places[0]['meeting']}")

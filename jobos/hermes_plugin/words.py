@@ -350,21 +350,22 @@ def _without(missing: dict) -> str | None:
     """What a search in the meetings does not know, by what the server says is `missing`: a remark
     on each line, and None where there is nothing to say."""
     meetings, without, remarks = missing["meetings"], missing["without"], []
-    if missing["sentence"]:
-        remarks.append("New meetings get no transcript. Tell the person why: "
-                       + _cut(missing["sentence"], SENTENCE))
     going = missing.get("open")         # which an older server does not tell
-    if not meetings and going:
+    if not meetings and not going:
+        remarks.append("There is no meeting in what was asked for.")
+    if without:
+        remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
+                       f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
+                       "is not searched: jobos_meetings says why.")
+    if going:
         many, are, they = (("A meeting", "is", "it is") if going == 1 else
                            (f"{going} meetings", "are", "they are"))
         remarks.append(f"{many} may still be going on, and {are} searched once {they} over: "
                        "jobos_meetings says how far the words are there.")
-    elif not meetings:
-        remarks.append("There is no meeting in what was asked for.")
-    elif without:
-        remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
-                       f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
-                       "is not searched: jobos_meetings says why.")
+    if missing["sentence"]:
+        lacks = "New meetings get no transcript. Tell the person why: "
+        room = NOTE - len("\n".join([lacks, *remarks]))
+        remarks.insert(0, lacks + _cut(missing["sentence"], min(SENTENCE, room)))
     return "\n".join(remarks) or None
 
 
