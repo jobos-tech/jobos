@@ -34,7 +34,7 @@ class Part(Feature):
 
     def said(self, press, text, picture):
         self.got.append((press, text, picture))
-        return self.gives
+        return self.gives(press) if callable(self.gives) else self.gives
 
     def holds(self, press):
         return self.takes_all
@@ -317,6 +317,18 @@ class Show(Case):
         self.assertIsNone(self.desk.show(STRANGER, Screen(("one",)), least="maintenance"))
         self.assertIsNotNone(self.desk.show(KEEPER, Screen(("two",)), least="maintenance"))
         self.assertEqual(self.got(), {KEEPER: ["two"]})
+
+    def test_nor_who_lost_it_while_the_screen_waited(self):
+        waits = self.line._wait
+
+        def loses(*given):
+            self.store.people.give("acme", "owner", ADMIN, "subscriber")
+            return waits(*given)
+        with mock.patch.object(self.line, "_wait", loses):
+            self.assertIsNone(self.desk.show(ADMIN, Screen(("Task 7",)), least="admin"))
+            self.store.people.give("acme", "owner", ADMIN, "admin")
+            self.assertIsNone(self.desk.show(ADMIN, Screen(("Task 7",)), on=5, least="admin"))
+        self.assertEqual(self.chat(ADMIN), [])
 
     def test_what_was_told_before_it_comes_before_it(self):
         self.desk.tell("meetings", "1", Screen(("It has begun.",)))

@@ -91,6 +91,26 @@ class Presses(Case):
         self.assertEqual(self.press(ADMIN, "Done"), bots.NOT_YOURS)
         self.assertEqual(len(self.part.got), 1)
 
+    def test_what_took_an_admin_goes_to_nobody_who_is_none_any_more(self):
+        """The answer can have a task and its reply, and the work for it can take a while."""
+        def demoted(press):
+            self.store.people.give("acme", "owner", ADMIN, "subscriber")
+            return Screen(("Task 7: they want the list.",))
+
+        self.part.gives = demoted
+        self.assertEqual(self.press_data(ADMIN, "part:done:7", 5), "")
+        self.assertEqual(self.chat(ADMIN), [])
+        self.store.people.give("acme", "owner", ADMIN, "admin")
+        self.press_data(ADMIN, "part:more", 5)      # which a subscriber may press as well
+        self.assertEqual(self.texts(ADMIN), ["Task 7: they want the list."])
+
+    def test_nor_what_comes_of_words_that_an_admin_wrote(self):
+        self.part.gives = lambda press: self.store.people.give(
+            "acme", "owner", ADMIN, "subscriber") and Screen(("Task 7: noted.",))
+        self.desk.ask(ADMIN, "7", "What is it about?", least="admin")
+        self.write(ADMIN, "The list")
+        self.assertEqual(self.texts(ADMIN), ["What is it about?"])
+
     def test_one_of_a_part_that_is_not_there(self):
         self.assertEqual(self.press_data(OWNER, "gone:1"), bots.ANOTHER)
         self.assertEqual(self.press_data(OWNER, ""), bots.ANOTHER)

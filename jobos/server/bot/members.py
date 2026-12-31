@@ -200,12 +200,13 @@ class People(Feature):
                       ((Button("Hand it over", f"hand:{there.number}"),
                         Button("No", f"one:{there.number}")),))
 
-    def _hand(self, press: Press, there: Person, _: str) -> Screen:
+    def _hand(self, press: Press, there: Person, _: str) -> None:
         now = self.bots.store.people.hand_over(press.job, press.who.role, there.number, "bot")
         menu.told_role(self.bots.store, press.job, now)
+        # The press took an owner, and who reads this is an admin by now.
+        self._show(press, Screen((f"{_named(now)} is the owner of this bot now, and you are an "
+                                  "admin.",), ((MENU,),)))
         press.desk.wake()
-        return Screen((f"{_named(now)} is the owner of this bot now, and you are an admin.",),
-                      ((MENU,),))
 
     def _show(self, press: Press, screen: Screen) -> None:
         press.desk.show(press.who, screen, on=press.on, least=self.least)

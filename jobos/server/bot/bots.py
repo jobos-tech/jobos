@@ -67,6 +67,15 @@ NO_WORDS = Screen(("JobOS takes words and pictures here, and nothing else. Begin
 log = logging.getLogger("jobos.server.bot")
 
 
+class Came(NamedTuple):
+    """What comes of a press or of a message: the name of the part whose buttons it has, the least
+    role that it is for, and a screen, a short notice or nothing."""
+
+    part: str
+    least: str
+    what: Screen | str | None
+
+
 class _Running(NamedTuple):
     number: int
     connected_at: float
@@ -320,18 +329,19 @@ class Reception:
         return self._do(who, lambda: self._button(who, press.get("data") or "", on), on,
                         press["id"])
 
-    def _button(self, who: Person, data: str, on: int | None) -> tuple[str, Screen | str | None]:
-        """What comes of a button: the name of its part, and what that part gives."""
+    def _button(self, who: Person, data: str, on: int | None) -> Came:
+        """What comes of a button, for whoever still has the role that it needs."""
         name, _, rest = data.partition(":")
         feature = self.line.features.get(name)
         if feature is None:
-            return MENU.of, ANOTHER
-        if not who.may(feature.needs(rest)):
-            return MENU.of, NOT_YOURS
+            return Came(MENU.of, ROLES[0], ANOTHER)
+        needs = feature.needs(rest)
+        if not who.may(needs):
+            return Came(MENU.of, ROLES[0], NOT_YOURS)
         why = feature.there(self.job)
         if why:
-            return name, Screen((why,), ((MENU,),))
-        return name, feature.pressed(Press(Desk(self.line, name), who, rest, on))
+            return Came(name, needs, Screen((why,), ((MENU,),)))
+        return Came(name, needs, feature.pressed(Press(Desk(self.line, name), who, rest, on)))
 
     def _said(self, message: dict) -> None:
         if message["chat"].get("type") != "private":
@@ -355,14 +365,14 @@ class Reception:
             asked = None
         name = asked.part if asked and not asked.late else holder
         if name is None:
-            return self._do(who, lambda: (MENU.of, TOO_LATE) if asked else
+            return self._do(who, lambda: Came(MENU.of, ROLES[0], TOO_LATE) if asked else
                             self._button(who, f"{MENU.of}:", None))
         if not text and picture is None:
-            return self._do(who, lambda: (MENU.of, NO_WORDS))
-        press = Press(Desk(self.line, name), who)
+            return self._do(who, lambda: Came(MENU.of, ROLES[0], NO_WORDS))
+        press, least = Press(Desk(self.line, name), who), self.line.features[name].least
         if asked and not asked.late:
-            press = press._replace(on=asked.message, what=asked.what)
-        return self._do(who, lambda: (name, self.line.features[name].said(
+            press, least = press._replace(on=asked.message, what=asked.what), asked.least
+        return self._do(who, lambda: Came(name, least, self.line.features[name].said(
             press, text, self.line.telegram.file(picture) if picture is not None else None)))
 
     def _holder(self, who: Person) -> str | None:
@@ -371,9 +381,10 @@ class Reception:
                      if who.may(feature.least)
                      and feature.holds(Press(Desk(self.line, name), who))), None)
 
-    def _do(self, who: Person, work: Callable[[], tuple[str, Screen | str | None]],
-            on: int | None = None, press: str | None = None) -> None:
-        """Do what a press or a message is for, in a thread of its own, and show what comes of it.
+    def _do(self, who: Person, work: Callable[[], Came], on: int | None = None,
+            press: str | None = None) -> None:
+        """Do what a press or a message is for, in a thread of its own, and show what comes of it to
+        them, if they still have the role for it: the work can take a while, and so can Telegram.
 
         It is waited for `QUICK` seconds. A press that is not answered by then is answered without a
         word, and a short notice that comes later is a message."""
@@ -389,14 +400,15 @@ class Reception:
             return True
 
         def run() -> None:
-            name, came = attempted(work, f"a part of the bot of {self.job}") or (MENU.of, FAILED)
+            name, least, came = attempted(work, f"a part of the bot of {self.job}") or \
+                Came(MENU.of, ROLES[0], FAILED)
             if isinstance(came, str) and came:
                 if not answer(came):
-                    self.line.show(name, who.number, Screen((came,)), None, ROLES[0])
+                    self.line.show(name, who.number, Screen((came,)), None, least)
                 return
             answer()
             if isinstance(came, Screen):
-                self.line.show(name, who.number, came, on, ROLES[0])
+                self.line.show(name, who.number, came, on, least)
 
         thread = self.line.begin(run, "press")
         thread.join(QUICK)

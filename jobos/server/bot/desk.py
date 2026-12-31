@@ -431,7 +431,8 @@ class Line:
                         self._wait(who)
                     if until is not None and time.monotonic() > until:
                         return None
-                    return self._send(person, part, screen, on=None if is_new else on)
+                    person = self.reached(who, least)       # as they are now, after every wait
+                    return person and self._send(person, part, screen, on=None if is_new else on)
                 except TelegramError as error:
                     if error.status == 403:
                         self.store.people.blocked(self.job, who)
