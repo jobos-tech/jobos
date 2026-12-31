@@ -507,6 +507,15 @@ class WithABrief(Meets):
         self.write(OWNER, "Brief")
         self.assertEqual((self.other.heard, self.last(OWNER).text), ([], self.prepared))
 
+    def test_its_headings_are_bold(self):
+        self.prepared = "# Stand-up\nNobody has checked it.\n\n## Say\n- The count is over."
+        self.open()
+        self.write(OWNER, "Brief")
+        shown = self.last(OWNER)
+        self.assertEqual(shown.text,
+                         "Stand-up\nNobody has checked it.\n\nSay\n- The count is over.")
+        self.assertEqual(shown.marks, [("bold", "Stand-up"), ("bold", "Say")])
+
     def test_there_is_none(self):
         self.open()
         self.write(OWNER, "Brief")

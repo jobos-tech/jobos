@@ -120,6 +120,7 @@ KINDS = {
     "meetings": Kind("A meeting began or ended"),
     "name": Kind("Somebody said your name"),
     "soon": Kind("A meeting is about to begin"),
+    "prepare": Kind("A meeting can be prepared"),
     "replies": Kind("A reply waits for you"),
     "asks": Kind("Your agent asks or did something"),
     "day": Kind("The record of the day", on=False),

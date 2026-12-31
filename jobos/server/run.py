@@ -20,12 +20,12 @@ from urllib.parse import urlsplit
 import jobos
 from jobos import about, files, newer, paths
 from jobos.server import (asking, battery, calendar_read, deletion, downloads, engines, live,
-                          meetings, memory, page, passes, play, present, reads, retention, sorting,
-                          text_pass, transcribe, unattended, usage, waking)
+                          meetings, memory, page, passes, play, preparing, present, reads,
+                          retention, sorting, text_pass, transcribe, unattended, usage, waking)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
-from jobos.server.bot import (autopilot, bots, calendar, computers, meeting, outages, records,
-                              tasks)
+from jobos.server.bot import (autopilot, bots, calendar, computers, meeting, outages, preparation,
+                              records, tasks)
 from jobos.server.bot import live as live_bot
 from jobos.server.bot.job import JobSettings
 from jobos.server.bot.stretch import Stretch
@@ -472,14 +472,16 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     store.workstreams.serve(store.autopilot)
     # The bots of the jobs in Telegram, for which a part of the server is taken in here.
     service.bots = bots.Bots(store, dirs)
+    prepares = preparation.Preparation(preparing.Preparing(store, service.asking, service.present))
     service.bots.add(computers.Status(service.present, service.archive),
                      outages.Outages(service.present),
                      records.Memory(service.asking, service.present), tasks.Tasks(),
-                     autopilot.Autopilot(), calendar.Calendar(service.calendar), JobSettings(),
-                     Stretch(service.deletions), live_bot.Calls(calls),
+                     autopilot.Autopilot(), calendar.Calendar(service.calendar), prepares,
+                     JobSettings(), Stretch(service.deletions), live_bot.Calls(calls),
                      live_bot.Transcript(calls),
                      meeting.Meeting(calls, service.asking,
-                                     functools.partial(live.look, service, calls)))
+                                     functools.partial(live.look, service, calls),
+                                     brief=prepares.brief))
     service.waking = waking.Waking(store, service.asking, dirs)
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that

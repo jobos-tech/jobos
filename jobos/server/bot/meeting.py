@@ -32,6 +32,7 @@ from jobos.server.bot import live as calls
 from jobos.server.bot import times
 from jobos.server.bot.desk import Desk
 from jobos.server.bot.feature import COPIED, Bold, Button, Feature, Person, Press, Screen
+from jobos.server.bot.records import marked
 from jobos.server.clock import Clock
 from jobos.server.live import Call
 
@@ -236,7 +237,7 @@ class Meeting(Feature):
         if picture is None and text == TRANSCRIPT:
             return self.bots.features[calls.Transcript.name].screen(press.job)._replace(rows=())
         if picture is None and text == BRIEF and self._brief:
-            return Screen((self._brief(press.job, float(call.since)) or NO_BRIEF,))
+            return Screen(marked(self._brief(press.job, float(call.since)) or NO_BRIEF))
         if picture is None and text.startswith("!"):
             return Screen((self._corrected(press.who, call, text[1:].strip()),))
         press.desk.later(lambda: self._answer(press.desk, press.who, call, text, picture),
