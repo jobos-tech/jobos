@@ -991,12 +991,13 @@ class Capture:
         self.portal = "closed"
 
     def close(self) -> list[dict]:
-        """End the holder and with it the share. Returns what the holder had said by its end and
-        nobody had read, oldest first."""
+        """End the holder and with it the share, and wait no longer for the end of a lock. Returns
+        what the holder had said by its end and nobody had read, oldest first."""
         if self.behind:
             self.behind.kill()
             self.behind.wait()
             self.behind = None
+        self.video.lookout.forget()     # a lock of the X display goes with the login
         said = []
         if self.holder:
             self.holder.terminate()
@@ -1240,16 +1241,20 @@ class Capture:
             self.holder is not None and self.holder.poll() is not None)
 
     def _feeder_saw_a_lock(self) -> bool:
-        feeder = self.video.feeder
-        return feeder is not None and feeder.poll() == shared.LOCKED
+        """Whether a feeder of the screen has ended with that word, and it is not known yet that the
+        lock is over. At a change of files that can be the feeder of another film than the one that
+        runs (`supervisor.Lookout`)."""
+        return shared.LOCKED in self.video.lookout.heard()
 
     def _covered(self) -> bool:
         """Whether a program has the screen of the X display locked, asked once in every pass. The
         feeder looks at the windows anyway, and ends with that word. From then on the program
-        `locked` runs until it is over. The recorder waits for no X server itself."""
+        `locked` runs until it is over. The recorder waits for no X server itself. Where that
+        program cannot tell, the word is forgotten as well: the next feeder looks for itself."""
         if self.behind and self.behind.poll() is not None:
             self.behind = None
-        elif self._feeder_saw_a_lock():
+            self.video.lookout.forget()
+        elif not self.behind and self._feeder_saw_a_lock():
             env = helper_environment(dict(os.environ))
             self.set_environment(env)
             self.behind = subprocess.Popen(

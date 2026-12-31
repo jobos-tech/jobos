@@ -909,13 +909,21 @@ class Lookout:
 
     A film that runs needs none of it, because its feeder looks for the lock itself
     (`shared.feed_screen`). On Windows and on a Mac that of the sound does so as well
-    (`shared.Ending`), because the recorder can be held up between two of these looks."""
+    (`shared.Ending`), because the recorder can be held up between two of these looks.
+
+    **The word with which a feeder has ended counts until somebody has acted on it** (`heard`), be
+    it for a lock or for a pause. At a change of files it can be the feeder of the file before that
+    says it, or that of the next one, and a writer can have let go of it by then. So every feeder is
+    known here from its start to its end. Where one has said so, the question is asked anew, however
+    young the last answer is, and nothing is started before that (`Writer.stopped`)."""
 
     def __init__(self, ask: Callable[[], bool] = lambda: False,
                  end: Callable[[], None] = lambda: None) -> None:
         self.ask, self.end = ask, end
         self.on = self.locked = False
         self.asked_at = 0.0
+        self.feeders: list[subprocess.Popen] = []       # those of both writers whose end is to come
+        self.words: set[int] = set()                    # what those that have ended have said
 
     def begin(self, on: bool) -> None:
         """Forget what was seen, and look from now on where something is recorded (`on`)."""
@@ -925,13 +933,31 @@ class Lookout:
         """Called before a writer has its turn, and again and again by whoever waits. The age of the
         last answer is that by the wall clock, which goes on everywhere while the computer sleeps.
         One from the future says that the clock was set back. With `anew` it is asked however old
-        that answer is."""
+        that answer is, and so it is where a feeder has ended with a word. A no says that what the
+        feeders have told is over."""
         if self.on and not self.locked and (
-                anew or not 0 <= now() - self.asked_at < LOOK_OUT_SECONDS):
+                self.heard() or anew or not 0 <= now() - self.asked_at < LOOK_OUT_SECONDS):
             self.asked_at = now()
             if self.ask():
                 self.locked = True
                 self.end()
+            else:
+                self.words.clear()
+
+    def heard(self) -> set[int]:
+        """The words with which feeders have ended and on which nobody has acted so far:
+        `shared.LOCKED` for a lock and `shared.PAUSED` for a pause. Whatever a feeder has said, it
+        is not kept once it has ended."""
+        codes = [(feeder, feeder.poll()) for feeder in self.feeders]
+        self.feeders = [feeder for feeder, code in codes if code is None]
+        self.words |= {code for _feeder, code in codes} & {shared.LOCKED, shared.PAUSED}
+        return self.words
+
+    def forget(self) -> None:
+        """What the feeders have said is over, for whoever knows it from elsewhere. None of them runs
+        any more, but for one that was told to end and could not yet. Its word would come too
+        late."""
+        self.feeders, self.words = [], set()
 
 
 class Writer:
@@ -1206,6 +1232,7 @@ class Writer:
             self.feeder = subprocess.Popen(
                 feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
                 env=env, **child(self.name))
+            self.lookout.feeders.append(self.feeder)
         try:
             self.proc = subprocess.Popen(
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
@@ -1390,8 +1417,9 @@ class Writer:
 
     def stopped(self) -> bool:
         """Whether the person has paused recording by now, or this pass has seen a lock of the
-        screen while it waited (`Lookout`). Without a capture module a pause ends no writer
-        (`Ring.run`), so it keeps none from starting either."""
+        screen (`Lookout`). Asked before anything is started. Without a capture module a pause ends
+        no writer (`Ring.run`), so it keeps none from starting either."""
+        self.lookout.look()
         return bool(self.capture) and (self.lookout.locked or person_paused(self.cfg))
 
     def output_bytes(self, listing: Listing | None = None) -> int:
@@ -1532,9 +1560,9 @@ class Writer:
         until = self._may_go_on_until(listing) if overlap else 0.0
         if not overlap:
             self._end(proc, feeder)
-            if self.stopped():      # that wait can have seen a lock
-                self._heard_of_its_end(feeder)
-                return
+        if self.stopped():      # a wait up to here can have seen a lock
+            self._heard_of_its_end(feeder)
+            return
         since = self.started_at, self.segment_started_at
         self.start()
         self.restarts -= 1
@@ -1654,7 +1682,6 @@ class Writer:
                 self.idle_since = t
             self.silent_since = None
             return self._state("no_signal", alive=False)
-        self.lookout.look()
         if self.stopped():
             return self._state("waiting")
         if self.ahead:
@@ -1788,8 +1815,7 @@ class Ring:
             self.logfh.close()
             self.lock.close()
             raise
-        self.lookout = Lookout(lambda: getattr(self.capture, "is_locked", lambda: False)(),
-                               self.writers[1].tell_to_end)
+        self.lookout = Lookout(self.is_over, self.writers[1].tell_to_end)
         for writer in self.writers:
             writer.capture, writer.lookout = self.capture, self.lookout
         # The kind of source is for the module to say, whatever the settings file holds. Like
@@ -2243,6 +2269,15 @@ class Ring:
         The pause of a deletion is left to the next pass. The module ends the writers then and hears
         how their feeders end, and a stop that followed that pause is not lost."""
         return person_paused(self.cfg)
+
+    def is_over(self) -> bool:
+        """Whether nothing is to be recorded any more in this pass, for the lookout: the capture
+        module says that the screen is locked, or a feeder has ended for a pause whose flag is still
+        there. That one can be the pause of a deletion, for which no writer asks by itself
+        (`Writer.stopped`)."""
+        pause = self.cfg.get("pause_path")
+        return getattr(self.capture, "is_locked", lambda: False)() or (
+            shared.PAUSED in self.lookout.words and bool(pause) and os.path.exists(pause))
 
     def hear(self) -> None:
         """Tell the capture module of a feeder that has ended with the person's stop by now

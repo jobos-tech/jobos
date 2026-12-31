@@ -50,7 +50,8 @@ is told at once, where `NO_PICTURE` is said only after the time a still screen i
 
 LOCKED, PAUSED = 9, 10
 """The exit codes of a feeder that has ended because the screen has been locked, and of one that has
-because recording has been paused."""
+because recording has been paused. The recorder begins nothing behind such a word before it has
+asked again (`supervisor.Lookout`)."""
 
 PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
 """The variable that tells a feeder where the flag of a pause is."""
@@ -395,7 +396,8 @@ class Capture:
         """Whether the screen has been locked by now. A pass that records asks before each writer
         has its turn, because the computer can have slept since `signal`. It asks twice a second
         while it waits for a program to begin or to close its file, which can take seconds on a busy
-        computer (`supervisor.Lookout`). The recorder also asks when the wait for a pass is over,
+        computer (`supervisor.Lookout`), and at once where a feeder has ended with `LOCKED` or
+        `PAUSED`. The recorder also asks when the wait for a pass is over,
         because what a pass reads from the disk before `signal` can take as long. At a yes the sound
         ends at once, and nothing is recorded until the next pass, which comes at once. So whatever
         else brings that one (`changed`) is no reason for a yes, and `signal` has to find the lock

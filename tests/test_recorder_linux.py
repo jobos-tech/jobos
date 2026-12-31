@@ -107,6 +107,7 @@ class Writer:
         self.renew = False
         self.restarts = self.renewed = 0
         self.reasons = []       # why the module has ended this writer, where it said so
+        self.lookout = supervisor.Lookout()     # that of the supervisor
 
     def alive(self):
         return (self.proc is not None and self.proc.poll() is None
@@ -117,6 +118,7 @@ class Writer:
         self.capture.set_environment(env)
         feed = self.capture.feeder_command(self.name)
         self.feeder = Process(feed, env=env) if feed else None
+        self.lookout.feeders += [self.feeder] if feed else []
         self.proc = Process(self.ffmpeg_command(), env=env)
         self.started_at = self.segment_started_at = time.time()
 
@@ -682,6 +684,29 @@ class Recording(Desktop):
         self.sees_a_lock().returncode = 0
         self.session("5", Active="no", State="online")
         self.assertEqual(self.tick()["gate"], "locked")
+
+    def test_a_feeder_that_ends_behind_the_same_lock_says_nothing_new(self):
+        """At a change of files there are two. The other one can end with the word once the program
+        that waits for the end of the lock runs already, or even once the screen is back."""
+        for late in (False, True):
+            with self.subTest(late=late):
+                other = Process(["the next feeder"])
+                self.video.lookout.feeders.append(other)
+                waits, runs = self.sees_a_lock(), len(self.waiting)
+                other.returncode = None if late else shared.LOCKED
+                self.assertEqual((self.tick()["gate"], len(self.waiting)), ("locked", runs))
+                waits.returncode = 0
+                self.assertEqual((self.tick()["gate"], self.recording()), ("recording", True))
+                other.returncode = shared.LOCKED
+                self.assertEqual((self.capture.changed(), len(self.waiting)), (False, runs))
+
+    def test_the_word_of_a_feeder_does_not_outlast_its_login(self):
+        """The next one can come before any pass has seen that word."""
+        self.tick()
+        self.video.feeder.returncode = shared.LOCKED
+        self.login(sid="6")
+        self.assertEqual((self.tick()["gate"], self.waiting), ("recording", []))
+        self.assertFalse(self.capture.changed())
 
     def test_both_writers_end_in_the_same_time(self):
         """An encoder can take a while to close its film, and the sound does not go on meanwhile."""

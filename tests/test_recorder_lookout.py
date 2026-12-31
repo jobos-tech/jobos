@@ -137,7 +137,7 @@ class WhileAPassWaits(Case):
         encoder.closes, feeder.ended, self.locks = 4.0, (0.0, shared.LOCKED), 1.0
         self.assertEqual(self.record(), ["waiting", "waiting"])
         self.assertEqual((self.passed, self.programs), (4.0, self.first))
-        self.assertEqual(self.asked, [0.5, 1.0])
+        self.assertEqual(self.asked, [0.0, 0.5, 1.0])
         self.ended_soon(sound)
 
     def closes_first(self):
@@ -266,13 +266,94 @@ class WhileAPassWaits(Case):
         self.assertEqual(self.asked, [1.0, -3600.0])
 
     def test_it_asks_before_a_turn_and_twice_a_second_while_the_pass_waits(self):
-        """One answer serves both turns, as long as it is no older than that."""
+        """One answer serves both turns, as long as it is no older than that. Where a feeder has
+        ended with a word, it is asked once more at that moment."""
         self.passed = 10.0
         self.record()
         self.assertEqual(self.asked, [10.0])
         self.first[1].closes, self.first[0].ended = 2.0, (10.0, shared.LOCKED)
         self.assertEqual(self.record(), ["running", "running"])
-        self.assertEqual(self.asked, [10.0, 10.5, 11.0, 11.5, 12.0])
+        self.assertEqual(self.asked, [10.0, 10.0, 10.5, 11.0, 11.5, 12.0])
+
+    def test_nothing_begins_on_an_answer_from_before_the_word_of_a_feeder(self):
+        """However young that answer is. The programs of the film have ended with the lock, so the
+        recorder waits for none of them either."""
+        self.record()
+        self.assertEqual(self.asked, [], "the last pass has just asked")
+        self.first[0].ended, self.locks = (0.0, shared.LOCKED), 0.0
+        self.assertEqual(self.record(), ["waiting", "waiting"])
+        self.assertEqual((self.asked, self.programs), ([0.0], self.first))
+        self.ended_soon(self.first[2:])
+
+    def test_an_end_without_a_word_is_a_reason_for_no_question(self):
+        """The writer begins again as ever."""
+        self.record()
+        for code in (0, shared.NO_PICTURE, -signal.SIGTERM):
+            with self.subTest(code=code):
+                self.programs[-2 if code else 0].ended = 0.0, code
+                started = len(self.programs)
+                self.assertEqual(self.record(), ["running", "running"])
+                self.assertEqual((self.asked, len(self.programs)), ([], started + 2))
+
+    def test_a_feeder_that_the_recorder_ends_can_have_seen_the_lock(self):
+        """It ends with the word instead of the signal then, and the next one would begin."""
+        self.record()
+        self.first[0].ended, self.locks, self.film.renew = (0.1, shared.LOCKED), 0.1, True
+        self.first[1].closes = 0.0
+        with mock.patch.object(self.film, "may_overlap", return_value=False):
+            self.assertEqual(self.record(), ["waiting", "waiting"])
+        self.assertEqual((self.passed, self.programs), (0.1, self.first))
+        self.ended_soon(self.first[2:])
+
+    def test_a_lock_while_the_next_programs_are_given_up_keeps_others_from_beginning(self):
+        """Others were asked for while those had no picture yet, and their encoder needs a while."""
+        feeder = Program(self, ["feeder", "video"], None)
+        encoder = Program(self, ["ffmpeg", "a film"], feeder.stdout)
+        self.film.ahead, encoder.closes = (encoder, feeder), 3.0
+        self.film.renew, self.locks = True, 1.0
+        with mock.patch.object(self.film, "goes_over", return_value=False), \
+                mock.patch.object(self.film, "may_overlap", return_value=True), \
+                mock.patch.object(self.film, "goes_on_until", S.now() + 60):
+            self.assertEqual(self.record(), ["waiting", "waiting"])
+        self.assertEqual((self.passed, self.programs), (3.0, self.first))
+
+    def test_the_word_of_a_pause_counts_while_its_flag_is_there(self):
+        """Here it is the pause of a deletion, for which no writer asks by itself. The next pass
+        comes at once and hears of it, and the sound does not wait for that."""
+        flag, runs = self.cfg["pause_path"], ["running", "running"]
+        for named, there, word, states, programs in (
+                (flag, False, shared.PAUSED, runs, 6), (None, False, shared.PAUSED, runs, 6),
+                (flag, True, 0, runs, 6), (flag, True, shared.PAUSED, ["waiting", "waiting"], 4)):
+            with self.subTest(named=bool(named), there=there, word=word):
+                self.cfg["pause_path"] = named
+                Path(flag).unlink(missing_ok=True)
+                self.ring.stop_writers()
+                self.programs.clear()
+                self.record()
+                self.passed += 1        # so the last answer is old
+                film, _encoder, *sound = self.programs
+                film.ended = self.passed, word
+                if there:
+                    Path(flag).write_text("a deletion", encoding="utf-8")
+                self.assertFalse(S.person_paused(self.cfg))
+                self.assertEqual((self.record(), len(self.programs)), (states, programs))
+                ends = states != runs
+                self.assertEqual(self.ring.lookout.locked, ends)
+                self.assertEqual([len(one.told) for one in sound], [ends, ends])
+
+    def test_a_word_that_is_over_is_forgotten(self):
+        """So it brings no further question, and stops no recording for good. The lookout keeps no
+        feeder that has ended either."""
+        for word in (shared.LOCKED, shared.PAUSED):
+            with self.subTest(word=word):
+                feeder = next(one for one in reversed(self.programs) if one.args[-1] == "video")
+                feeder.ended = self.passed, word
+                self.assertEqual(self.record(), ["running", "running"])
+                self.asked.clear()
+                self.assertEqual(self.record(), ["running", "running"])
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.ring.lookout.feeders, [
+                    one for one in self.programs if one.feeder is None and one.poll() is None])
 
     def test_it_does_not_ask_where_nothing_is_recorded(self):
         self.first[1].closes, self.locks = 4.0, 1.0
