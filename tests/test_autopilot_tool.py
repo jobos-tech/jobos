@@ -124,7 +124,7 @@ class Storing(ToolCase):
 
 
 class Waiting(ToolCase):
-    """The server is away while the agent stores what came of its turn, as it is during an update."""
+    """The server is away while the agent stores what came of its turn, as during an update."""
 
     def setUp(self):
         super().setUp()

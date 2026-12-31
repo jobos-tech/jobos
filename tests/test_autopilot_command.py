@@ -452,7 +452,8 @@ Your answer goes to your agent, as turn {self.shown("working")[0]}. It is your y
 
 class ByAnAgent(CommandCase):
     """What a turn of Hermes starts has Hermes's marks in its environment, in a chat of the person's
-    own as well. What a colleague wrote and the agent reads there can ask it for the person's yes."""
+    own as well. What a colleague wrote and the agent reads there can ask it for the person's
+    yes."""
 
     THE_PERSONS = {
         "on": [], "takes": ["by-itself"], "work": ["1"], "answer": ["1", "yes"], "first": ["1"],

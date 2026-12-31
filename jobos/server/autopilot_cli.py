@@ -46,7 +46,8 @@ in its turn: the chat, for a command in its terminal, and one for the Python of 
 `execute_code` as well, which has not the first."""
 
 NOT_BY_AN_AGENT = ("an agent cannot do this in the person's place: they do it themselves, in a "
-                   "terminal of their own or, where it is there, on the page of JobOS or in its bot.")
+                   "terminal of their own or, where it is there, on the page of JobOS or in its "
+                   "bot.")
 
 TAKES = {taking.HANDED_OVER: "works only what you hand to it",
          taking.BY_ITSELF: "takes by itself what is work for your agent"}
@@ -121,7 +122,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 def _not_by_an_agent(word: str, run: Callable[[argparse.Namespace], int]) -> Callable:
     """The command with this word, refused where a turn of Hermes started it and it is not one of
     `ANYBODYS`. That holds in a chat of the person's own too: what a colleague wrote and the agent
-    reads there can ask it for the person's yes. It is no wall: a program can take the marks away."""
+    reads there can ask it for the person's yes. It is no wall: a program can take the marks
+    away."""
     def command(args: argparse.Namespace) -> int:
         sets = any(getattr(args, name, None) is not None for name in SETS)
         if (sets or word not in ANYBODYS) and any(map(os.environ.get, FROM_HERMES)):

@@ -29,8 +29,8 @@ WAITS, EVERY = 90.0, 3.0
 """For how many seconds a server that is away is waited for, and how often it is tried meanwhile. An
 update has it away for some ten seconds. Hermes Agent 1.1.2 waits 420 seconds for a tool."""
 
-AWAY = ("The JobOS server is away, so nothing was stored. Call this tool again in a minute with the "
-        "same words. If that fails too, say in your answer what came of the task, and end it.")
+AWAY = ("The JobOS server is away, so nothing was stored. Call this tool again in a minute with "
+        "the same words. If that fails too, say in your answer what came of the task, and end it.")
 
 OVER = "The turn is over, and the person reads what you stored. Do nothing more for this task here."
 STEP = ("The yes is used with this. Take that one step now and nothing beyond it, and store what "

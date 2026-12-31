@@ -338,8 +338,8 @@ async function change(name, parts, body) {
 
 /* A sign-in: its key, whether that may change something, and whether the server starts at login. It
    is read out of what the server answered to a ticket and out of what this tab keeps, and is null
-   where there is no key. A server that does not say whether a key may change something gave one that
-   may not. */
+   where there is no key. A server that does not say whether a key may change something gave one
+   that may not. */
 function session(found) {
   return found && typeof found.key === "string"
     ? { key: found.key, changes: found.changes === true, at_login: found.at_login === true }
@@ -864,9 +864,9 @@ function typing() {
    when a view asks for it, and by itself. The page says how many drafts are ready, what else of
    the autopilot needs the person and whether the server has room, and the view that is shown hears
    the answer. Where the job was given another time zone since, by a command or on another page, the
-   view is shown anew by that clock and asks once more, unless something that was typed would go with
-   it. While the person types the page's own lines and the clock stay as they are: they stand above
-   the field, and would move it. */
+   view is shown anew by that clock and asks once more, unless something that was typed would go
+   with it. While the person types the page's own lines and the clock stay as they are: they stand
+   above the field, and would move it. */
 async function look() {
   const mine = ++turn;
   let answers;

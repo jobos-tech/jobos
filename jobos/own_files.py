@@ -76,7 +76,8 @@ UNFINISHED = r"\.[a-z0-9_]{8}\.tmp(?:\.sb-[0-9A-Za-z]+-[0-9A-Za-z]+)?"
 that is ended in the middle of it leaves such a file.
 
 The helper application of a Mac does the same for its own file (`FrontFiles.keep` in `Front.swift`).
-It has macOS write the first one, which macOS does under a name of its own, with `.sb-` behind it."""
+It has macOS write the first one, which macOS does under a name of its own, with `.sb-` behind
+it."""
 
 
 WRITE_SECONDS = 60.0
