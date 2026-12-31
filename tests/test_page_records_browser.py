@@ -372,8 +372,9 @@ class Records(Kept):
         self.assertNotIn("*", seen["text"], "nor is a line without a word")
 
     def test_whoever_shows_less_again_has_the_beginning_in_sight(self):
+        # A browser on macOS came to rest a sixteenth of a pixel beyond the edge.
         top, height = self.seen["top"]
-        self.assertTrue(0 <= top < height, (top, height))
+        self.assertTrue(-1 < top < height, (top, height))
 
     def test_an_answer_for_another_meeting_is_passed_over(self):
         self.assertEqual((self.seen["waiting"]["shown"], self.seen["waiting"]["text"]), (False, ""))
