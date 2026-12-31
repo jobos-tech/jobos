@@ -364,8 +364,8 @@ class Grows(Call):
 
     def test_a_meeting_whose_words_are_all_there_looks_as_one_that_never_was_open(self):
         over = self.seen["over"]
-        self.assertEqual(self.call("over"), [self.spans("12:00", "12:25"),
-                                             "25 min, laptop, transcript ready"])
+        self.assertEqual(self.call("over"), [self.spans("12:00", "12:15"),
+                                             "15 min, laptop, transcript ready"])
         self.assertEqual(over["lines"], self.seen["filled"]["lines"][:-1])
         self.assertEqual(*self.seen["whole"])
         self.assertTrue(self.seen["fresh"], "the list was made anew")
@@ -634,7 +634,7 @@ class Newest(Call):
                          "its transcript: The server goes on when there is more memory.")
 
     def test_a_meeting_that_is_over_holds_no_moment_after_its_end(self):
-        self.assertEqual(self.call("over")[0], self.spans("12:00", "12:05"))
+        self.assertEqual(self.call("over")[0], self.spans("12:00", "12:01"))
         self.assertEqual((self.seen["over"]["heard"], self.seen["over"]["lines"]),
                          ("A moment within a meeting shows here what was said in it.", []))
 
@@ -712,12 +712,12 @@ class Lacks(Call):
 
     def test_what_is_there_stays_where_the_server_cannot_make_more_of_it(self):
         self.assertEqual(self.call("unavailable")[1],
-                         "15 min, laptop, no transcript: No recognizer is installed.")
+                         "10 min, laptop, no transcript: No recognizer is installed.")
         self.assertEqual(self.seen["unavailable"]["lines"], self.seen["between"]["lines"])
 
     def test_the_words_of_another_meeting_come_where_that_one_holds_the_moment_now(self):
         between, joined = self.seen["between"], self.seen["joined"]
-        self.assertEqual(self.call("joined")[0], self.spans("11:55", "12:15", " so far"))
+        self.assertEqual(self.call("joined")[0], self.spans("12:05", "12:15", " so far"))
         self.assertEqual((joined["heard"], joined["lines"]), ("", between["lines"]))
 
     def test_words_that_are_gone_go_from_the_page(self):

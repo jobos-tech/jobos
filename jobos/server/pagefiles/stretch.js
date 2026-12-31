@@ -739,10 +739,12 @@ export function dragging() {
 /* Showing */
 
 /* From when to when a stretch lasts, or a time that lies in it: to the second where both ends lie
-   in one minute. */
+   in one minute, and else by the minute of its beginning and the nearest one to its end. That of a
+   meeting then says what the list says of it. */
 export function ends(stretch) {
-  const says = clock.minute(stretch.from) === clock.minute(stretch.to) ? clock.time : clock.minute;
-  return says(stretch.from) + " to " + says(stretch.to);
+  return clock.minute(stretch.from) === clock.minute(stretch.to)
+    ? clock.time(stretch.from) + " to " + clock.time(stretch.to)
+    : clock.minute(stretch.from) + " to " + clock.minute(clock.nearest(stretch.to));
 }
 
 /* How long a stretch is, in words. */

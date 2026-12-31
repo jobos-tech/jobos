@@ -11,7 +11,7 @@ import {
   SAYS, Trouble, byId, drawn, empty, make, presses, reveal, sentence
 } from "./common.js";
 import {
-  dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
+  dayOf, lastHours, longDay, marks, minute, moved, nearest, shortDay, startOf, time, whose
 } from "./clock.js";
 import * as downloads from "./downloads.js";
 import * as front from "./front.js";
@@ -453,7 +453,7 @@ function taken(clients, found) {
     return one.end > state.start && one.start < state.end;
   });
   state.meetings = found[1].meetings.filter(function (meeting) {
-    return meeting.end > state.start && meeting.start < state.end;
+    return meeting.ended > state.start && meeting.began < state.end;
   });
   draw(stretches, found[0].sound);
   list();
@@ -477,34 +477,30 @@ function meetingOf(id) {
   return state.meetings.filter(function (one) { return one.id === id; })[0];
 }
 
-/* The meeting that holds a moment of a bar, or null. The server finds the meetings pairing by
-   pairing and widens each a little, so two of one computer can hold the same moment. The one whose
-   transcript is shown already stays. One that may still be going on also holds what comes after its
-   sound and is in no other: the pictures go on when a call falls silent, and the newest of them is
-   the moment that the view chooses by itself. */
+/* Whether a meeting went on at a moment. One that may still be going on also has what comes after
+   its sound: the pictures go on when a call falls silent, and the newest of them is the moment that
+   the view chooses by itself. */
+function wentOn(meeting, at) {
+  return meeting.began <= at && (at < meeting.ended || meeting.so_far);
+}
+
+/* The meeting whose transcript belongs to a moment of a bar, or null: one that went on then, or
+   else one that has a recording of it, because something can have been said beside the call. The
+   server finds the meetings pairing by pairing and widens each a little, so two of one computer can
+   hold the same moment. The one whose transcript is shown already stays. */
 function meetingAt(client, at) {
-  const begun = state.known.meetings.filter(function (one) {
-    return barOf(one.client) === client && one.start <= at;
-  });
-  const held = begun.filter(function (one) { return at < one.end; });
-  return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] ||
-    begun.filter(function (one) { return one.so_far; })[0] || null;
+  const own = state.known.meetings.filter(function (one) { return barOf(one.client) === client; });
+  const held = own.filter(function (one) { return one.start <= at && at < one.end; });
+  const on = own.filter(function (one) { return wentOn(one, at); });
+  const ended = on.filter(function (one) { return !one.so_far; });
+  return [ended, held, on].map(function (found) {
+    return found.filter(function (one) { return one.id === state.heard; })[0] || found[0];
+  }).filter(Boolean)[0] || null;
 }
 
-/* The nearest minute to the end of a recording, by which that end is told: a recording can end with
-   the last second of its period. */
-function nearest(moment) {
-  return Math.floor((moment + 30) / 60) * 60;
-}
-
-/* When a meeting ends. That can be with a recording of it. */
-function ended(meeting) {
-  return nearest(meeting.end);
-}
-
-/* From when to when a meeting lasts. */
+/* From when to when a meeting lasts, by the minutes that the server gives everybody for it. */
 function lasts(meeting) {
-  return minute(meeting.start) + " to " + minute(ended(meeting)) +
+  return minute(meeting.began) + " to " + minute(meeting.until) +
     (meeting.so_far ? " so far" : "");
 }
 
@@ -658,11 +654,11 @@ function recorded(client, from, to) {
   return found.length ? Array.from(new Set(found)) : [barOf(client)];
 }
 
-/* The meetings that overlap a stretch, on its bar. */
+/* The meetings that went on in a stretch, on its bar. */
 function overlapping(one) {
   return state.known.meetings.filter(function (meeting) {
     return barOf(meeting.client) === barOf(one.clients[0]) &&
-      meeting.end > one.from && meeting.start < one.to;
+      meeting.ended > one.from && meeting.began < one.to;
   });
 }
 
@@ -756,7 +752,7 @@ function draw(stretches, sound) {
     });
     state.meetings.forEach(function (meeting) {
       if (barOf(meeting.client) === client) {
-        const place = within(meeting.start, meeting.end);
+        const place = within(meeting.began, meeting.ended);
         drawing.appendChild(drawn("rect", "meeting",
           { x: place.x, y: 0, width: place.width, height: 3 }));
       }
@@ -795,7 +791,7 @@ function draw(stretches, sound) {
   under();
 }
 
-/* What a bar holds at a moment, and in which meeting the moment lies, in words. Only what was
+/* What a bar holds at a moment, and which meeting went on then, in words. Only what was
    measured so is called quiet: a low block can also be sound that nobody has measured, or a picture
    without sound. */
 function holds(row, at) {
@@ -806,7 +802,7 @@ function holds(row, at) {
   const recorded = recordings(row.client).some(function (one) { return has(one.start, one.end); });
   const meeting = meetingAt(row.client, at);
   return (span ? HEARD[span[2]] : recorded ? "recorded without sound" : "no recording") +
-    (meeting ? ", meeting " + lasts(meeting) : "");
+    (meeting && wentOn(meeting, at) ? ", meeting " + lasts(meeting) : "");
 }
 
 /* The line under the bars: what a drag marks, or what is under the pointer, and without a pointer
@@ -996,8 +992,7 @@ function entry(meeting, pressed) {
   button.type = "button";
   button.appendChild(make("span", "span", lasts(meeting)));
   button.appendChild(document.createTextNode(" "));
-  let more = Math.round((meeting.end - meeting.start) / 60) + " min, " +
-    nameOf(meeting.client) + ", " + stands(meeting);
+  let more = meeting.minutes + " min, " + nameOf(meeting.client) + ", " + stands(meeting);
   if (meeting.reason) {
     more += ": " + meeting.reason;
   }
@@ -1041,15 +1036,15 @@ function chooseFirst(meeting, from, to, held) {
   if (meeting.id !== state.heard) {
     hear(meeting);
   }
-  const first = Math.max(meeting.start, from);
+  const first = Math.max(meeting.began, from);
   const found = landed(first, 1, recordings(meeting.client), to);
-  return choose(meeting.client, found !== null && found < meeting.end ? found : first, held);
+  return choose(meeting.client, found !== null && found < meeting.ended ? found : first, held);
 }
 
-/* Choose a meeting: the stretch from its start to its end, and the first moment of it that is
+/* Choose a meeting: the stretch from its beginning to its end, and the first moment of it that is
    shown. */
 function chooseMeeting(meeting, held) {
-  stretch.pick(meeting.client, meeting.start, ended(meeting));
+  stretch.pick(meeting.client, meeting.began, meeting.ended);
   const chosen = chooseFirst(meeting, state.start, state.end, held);
   byId("stretch").scrollIntoView({ block: "nearest" });
   return chosen;

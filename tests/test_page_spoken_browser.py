@@ -253,12 +253,14 @@ class Follows(Watched):
                 self.assertAlmostEqual(seen["above"], seen["below"], delta=2,
                                        msg="with what was said before it and after it")
 
-    def test_a_meeting_is_shown_from_its_first_words(self):
-        """Its first moment is chosen, and nobody has spoken by then."""
-        for way in ("the meeting", "the next meeting", "the one before"):
+    def test_a_meeting_is_shown_from_its_beginning(self):
+        """The call of the first one began before anybody had spoken. The computer told of none in
+        the second one, so that begins with its first word."""
+        for way, turn in (("the meeting", None), ("the next meeting", "Good morning."),
+                          ("the one before", None)):
             with self.subTest(way=way):
                 seen = self.seen["by"][way]
-                self.assertEqual((seen["turn"], seen["top"]), (None, 0))
+                self.assertEqual((seen["turn"], seen["top"]), (turn, 0))
 
     def test_the_list_goes_on_with_the_recording_and_the_page_stays(self):
         """Also where the list is out of the window."""

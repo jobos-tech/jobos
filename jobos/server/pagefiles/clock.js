@@ -322,6 +322,12 @@ export function minute(moment) {
   return told("minute", moment);
 }
 
+/* The nearest minute, by which every end is told that is told in minutes: a recording can end with
+   the last second of its period. */
+export function nearest(moment) {
+  return Math.floor((moment + 30) / 60) * 60;
+}
+
 /* A day and a time. */
 export function when(moment) {
   return told("when", moment);
