@@ -1403,6 +1403,10 @@ h2 + * > .field:first-child {
   margin-top: 0.5rem;
 }
 
+.field .quiet.gone {
+  visibility: hidden;
+}
+
 /* The end of a long form. It stands below the last field, and at the lower edge of the window as
    long as that field is further down. */
 .saves {

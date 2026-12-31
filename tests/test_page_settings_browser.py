@@ -663,7 +663,8 @@ class InSettings(Settled):
       return elements.map(function (one) { return one.textContent; });
     }
     function visible(element) {
-      return element.getClientRects().length > 0;
+      return element.getClientRects().length > 0 &&
+        getComputedStyle(element).visibility !== "hidden";
     }
     /* The field or the box that has this label. */
     function field(label) {
@@ -1022,6 +1023,11 @@ class SettingsNotSavedYet(InSettings, Sized):
       return { unsaved: settings().unsaved, buttons: settings().buttons,
                button: inSight(button("Save")), top: button("Save").getBoundingClientRect().top };
     }
+    function below() {
+      return inner(".field").slice(1).map(function (one) {
+        return Math.round(one.getBoundingClientRect().top + window.scrollY);
+      });
+    }
     seen.high = byId("view-settings").getBoundingClientRect().height > window.innerHeight;
     seen.first = row();
     types("Your name", "Sam");
@@ -1059,8 +1065,17 @@ class SettingsNotSavedYet(InSettings, Sized):
     seen.end = row();
     window.scrollTo(0, 0);
 
+    /* The offer of the browser's zone goes, and what stands below it stays where it is. */
+    seen.places = [below()];
     button("Use this").click();
+    seen.places.push(below());
     seen.offered = row();
+    await enter("Time zone");
+    seen.places.push(below());
+    await job("globex");
+    await command({ zone: "UTC" });
+    await job("acme");
+    seen.zoned = [below(), inner(".field .quiet").map(function (one) { return one.hidden; })];
     """
 
     @classmethod
@@ -1098,6 +1113,15 @@ class SettingsNotSavedYet(InSettings, Sized):
         """The room that the browser keeps for it is that of this view alone."""
         self.assertEqual(self.seen["covered"], [])
         self.assertEqual(self.seen["room"], ["144px", "auto"])
+
+    def test_the_fields_stay_where_they_are_when_the_offer_of_a_zone_goes(self):
+        """The next click would land in another field. Where a zone is set from the first, there is
+        no offer, and no empty room for one."""
+        before, pressed, saved = self.seen["places"]
+        self.assertEqual((pressed, saved), (before, before))
+        zoned, hidden = self.seen["zoned"]
+        self.assertEqual(hidden, [True])
+        self.assertLess(zoned[0], before[0] - 40)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

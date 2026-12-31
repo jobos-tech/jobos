@@ -405,14 +405,17 @@ function names(one) {
 }
 
 /* The field of the time zone has the names that the browser lists to choose from. While it is empty
-   a button offers the browser's own zone, and writes it there. It saves nothing. */
+   a button offers the browser's own zone, and writes it there. It saves nothing. Once it was there
+   it leaves its room empty when it goes, or the fields below would move away from the pointer. */
 function zoned(holder, input) {
   const list = holder.appendChild(make("datalist"));
   const own = ownZone();
   const offer = holder.appendChild(make("button", "quiet", "Use this browser's zone, " + own));
   const write = fields.zone.write;
   function offered() {
-    offer.hidden = input.value !== "";
+    const goes = input.value !== "";
+    offer.hidden = offer.hidden && goes;
+    offer.classList.toggle("gone", goes);
   }
   list.id = input.id + "-names";
   input.setAttribute("list", list.id);
@@ -420,6 +423,7 @@ function zoned(holder, input) {
     list.appendChild(make("option")).value = name;
   });
   offer.type = "button";
+  offer.hidden = true;
   offer.addEventListener("click", function () {
     fields.zone.write(own);
     marked();
