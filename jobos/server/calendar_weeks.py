@@ -248,7 +248,7 @@ class Weeks:
             str(monday(days[-1])), client, picture, self._store.clock(), zone,
             [{"day": str(day), "from": _edge(screen, day, begins)[0],
               "to": _edge(screen, day, ends)[-1]} for day in days],
-            sorted(meetings, key=lambda one: (one["start"], one["end"] or 0, one["title"])),
+            sorted(meetings, key=_in_time),
             sorted(all_day, key=lambda one: (one["day"], one["title"])), left_out), job)
         return self.week(job, days[-1])
 
@@ -407,17 +407,10 @@ class Weeks:
         by = clock.of(self._store, job)
         # A meeting that goes on can have begun yesterday.
         first, last = by.date(now - DAY), by.date(now + days * DAY)
-        readings, found = self._readings(job, first, last), []
-        for number in range((last - first).days + 1):
-            shown = _showing(by, readings, first + timedelta(days=number))
-            if shown is None or sure and (
-                    shown.moved(by) or shown.picture < now - SURE_SECONDS):
-                continue
-            begins, ends = by.day(first + timedelta(days=number))
-            found += [{**one, "picture": shown.picture} for one in shown.meetings
-                      if begins <= one["start"] < min(ends, now + days * DAY)
-                      and now < (one["end"] or one["start"] + OPEN_SECONDS)]
-        return found
+        found = _standing(self._readings(job, first, last), by.day(first)[0], now + days * DAY)
+        return [one for reading, one in found
+                if now < (one["end"] or one["start"] + OPEN_SECONDS) and not (
+                    sure and (reading.moved(by) or reading.picture < now - SURE_SECONDS))]
 
     # How it goes.
 
@@ -471,27 +464,56 @@ def _only_on(one: _Reading, other: _Reading) -> dict[str, list[float]]:
     return found
 
 
-def _showing(by: clock.Clock, readings: Iterable[_Reading], day: date) -> _Reading | None:
-    """The reading that counts for a day of the job's clock: of those that show some of it, the one
-    with the latest picture."""
-    begins, ends = by.day(day)
-    return max((one for one in readings if one.seen(begins, ends)),
-               key=lambda one: one.picture, default=None)
+def _standing(readings: list[_Reading], begins: float,
+              ends: float) -> list[tuple[_Reading, dict]]:
+    """The meetings that begin from `begins` up to `ends`, in the order of time: each with the
+    `picture` that has it, beside its reading.
+
+    A picture says what stands at the hours that it shows, so a meeting stands until a later one
+    shows its hour without it."""
+    found = [(one, {**meeting, "picture": one.picture})
+             for one in readings for meeting in one.meetings
+             if begins <= meeting["start"] < ends and not any(
+                 other.picture > one.picture and other.seen(meeting["start"], meeting["start"] + 1)
+                 for other in readings)]
+    return sorted(found, key=lambda pair: _in_time(pair[1]))
 
 
-def _of_day(by: clock.Clock, readings: Iterable[_Reading], day: date) -> dict:
+def _in_time(meeting: dict) -> tuple:
+    return meeting["start"], meeting["end"] or 0, meeting["title"]
+
+
+def _of_day(by: clock.Clock, readings: list[_Reading], day: date) -> dict:
     """What is known of a day: the moment of the `picture` that shows it, None where none does, the
     stretches of it that were `seen`, the entries for the whole day under `all_day`, the `meetings`
-    that begin on it, and what was `left_out` of it."""
-    begins, ends = by.day(day)
-    shown, on = _showing(by, readings, day), str(day)
-    if shown is None:
+    that begin on it (`_standing`), and what was `left_out` of it.
+
+    A week that is taken by another clock than the job's ends in the midst of a day, and the next
+    one begins there. So several pictures can show a day. The latest one that has a column for it
+    says what stands there for the whole day, and is its `picture`."""
+    (begins, ends), on = by.day(day), str(day)
+    showing = [one for one in readings if one.seen(begins, ends)]
+    if not showing:
         return {"day": on, "picture": None, "seen": [], "all_day": [], "meetings": [],
                 "left_out": []}
-    return {"day": on, "picture": shown.picture, "seen": shown.seen(begins, ends),
-            "all_day": [one for one in shown.all_day if one["day"] <= on <= one["end_day"]],
-            "meetings": [one for one in shown.meetings if begins <= one["start"] < ends],
-            "left_out": [one["what"] for one in shown.left_out if one["day"] == on]}
+    whole = max(showing, key=lambda one: (any(column["day"] == on for column in one.days),
+                                          one.picture))
+    return {"day": on, "picture": whole.picture,
+            "seen": _joined(part for one in showing for part in one.seen(begins, ends)),
+            "all_day": [one for one in whole.all_day if one["day"] <= on <= one["end_day"]],
+            "meetings": [one for _, one in _standing(readings, begins, ends)],
+            "left_out": [one["what"] for one in whole.left_out if one["day"] == on]}
+
+
+def _joined(parts: Iterable[list[float]]) -> list[list[float]]:
+    """These stretches in the order of time, with those as one that overlap or touch."""
+    found: list[list[float]] = []
+    for begins, ends in sorted(parts):
+        if found and begins <= found[-1][1]:
+            found[-1][1] = max(found[-1][1], ends)
+        else:
+            found.append([begins, ends])
+    return found
 
 
 # How what an agent says is read.

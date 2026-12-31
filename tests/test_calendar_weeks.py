@@ -22,17 +22,18 @@ HOUR, DAY = 3600, 24 * 3600
 CASE = {case.name: case for case in CASES}
 
 
-def timed(title: str, start: str, end: str | None = None) -> dict:
+def timed(title: str, start: str, end: str | None = None,
+          picture: str = "2026-12-28T11:59") -> dict:
     """A meeting as the records give it, whose times are written by UTC."""
-    return {"title": title, "start": at(start), "end": end and at(end)}
+    return {"title": title, "start": at(start), "end": end and at(end), "picture": at(picture)}
 
 
 class AWeek(Case):
     def test_it_is_given_back_as_it_was_read(self):
-        self.keeps(picture=at("2026-12-28T11:58"))
+        self.keeps()
         week = self.week()
         self.assertEqual({key: week[key] for key in week if key != "days"}, {
-            "week": "2026-12-28", "state": "read", "picture": at("2026-12-28T11:58"),
+            "week": "2026-12-28", "state": "read", "picture": at("2026-12-28T11:59"),
             "read_at": self.now, "client": self.client.id, "zone": "UTC", "moved": False,
             "left_out": [], "failed": None})
         self.assertEqual([one["day"] for one in week["days"]], DAYS)
@@ -250,15 +251,17 @@ class WhichWeek(Case):
 
     def test_of_two_that_show_the_same_sunday_the_later_picture_counts(self):
         on = {"day": "2027-01-03"}
-        older, newer = {**COUNT, **on}, {**REVIEW, **on}
+        older, newer = ({**COUNT, **on}, {**CLOSED, **on}), {**REVIEW, **on}
         for first, second, stands in (
-                (said(older), self.sundays("2027-01-03", newer), "Review of the count"),
-                (self.sundays("2027-01-03", older), said(newer), "Review of the count")):
+                (said(*older), self.sundays("2027-01-03", newer), "Review of the count"),
+                (self.sundays("2027-01-03", *older), said(newer), "Review of the count")):
             with self.subTest(second=second["days"][0]):
                 self.now += HOUR
                 self.keeps(first, picture=self.now - 120)
                 self.keeps(second, picture=self.now - 60)
                 self.assertEqual(self.titles(), {"2027-01-03": [stands]})
+                sunday = self.calendar.day("acme", date(2027, 1, 3))
+                self.assertEqual((sunday["all_day"], sunday["picture"]), ([], self.now - 60))
                 self.assertEqual([one["title"] for one in self.calendar.coming(
                     "acme", at("2027-01-02T12:00"))], [stands])
 
@@ -659,6 +662,55 @@ class WhoseClock(Case):
         self.assertEqual(self.week("2027-01-04")["days"][0]["seen"],
                          [[at("2027-01-04T00:00"), at("2027-01-04T04:00")]])
 
+    def test_two_pictures_of_a_day_each_count_for_the_hours_that_they_show(self):
+        """The Sunday of the one week ends on the Monday of the next one by the job's clock. A later
+        picture of it says nothing about the afternoon of that Monday."""
+        blurred = "a block whose title is too small to read"
+        monday = shifted(said({**STAND_UP, "begin": "10:00", "end": "10:15"},
+                              {**CLOSED, "day": "2026-12-28"}, zone="GMT-08",
+                              left_out=[{"what": blurred, "day": "2026-12-28"}]), 7)
+        sunday = said({**COUNT, "day": "2027-01-03", "begin": "17:00", "end": "17:30"},
+                      zone="GMT-08")
+        for first, second in ((monday, sunday), (sunday, monday)):
+            with self.subTest(second=second["days"][0]):
+                self.now += HOUR
+                self.keeps(first, picture=self.now - 120)
+                self.keeps(second, picture=self.now - 60)
+                day = self.calendar.day("acme", date(2027, 1, 4))
+                self.assertEqual([one["title"] for one in day["meetings"]],
+                                 ["Stock count, north", "Stand-up"])
+                self.assertEqual(day["seen"], [[at("2027-01-04T00:00"), at("2027-01-04T04:00")],
+                                               [at("2027-01-04T15:00"), at("2027-01-05T00:00")]])
+                # Of the day itself says the picture that has it in a column.
+                its = self.now - (120 if first is monday else 60)
+                self.assertEqual(day["picture"], its)
+                self.assertEqual([one["title"] for one in day["all_day"]], ["Office closed"])
+                self.assertEqual(day["left_out"], [blurred])
+                self.assertEqual(
+                    [(one["title"], one["start"], one["picture"]) for one in
+                     self.calendar.coming("acme", at("2027-01-03T20:00"), sure=True)],
+                    [("Stock count, north", at("2027-01-04T01:00"),
+                      self.now - (60 if first is monday else 120)),
+                     ("Stand-up", at("2027-01-04T18:00"), its)])
+
+    def test_what_two_pictures_of_a_day_show_is_said_as_one(self):
+        """One of them shows the Sunday in a week from Monday on, the other one in the next week."""
+        on, days = {"day": "2027-01-03"}, [str(date(2027, 1, 3) + timedelta(days=number))
+                                           for number in range(7)]
+        for first, second in ((("12:00", "18:00"), ("08:00", "14:00")),
+                              (("08:00", "18:00"), ("09:00", "10:00"))):
+            with self.subTest(first), self.subTest(second):
+                self.now += HOUR
+                for (begins, ends), shows, meeting in (
+                        (first, DAYS, REVIEW), (second, days, STAND_UP)):
+                    self.now += 1
+                    self.keeps(said({**meeting, **on}, days=shows, **{"from": begins, "to": ends}),
+                               picture=self.now)
+                day = self.calendar.day("acme", date(2027, 1, 3))
+                self.assertEqual(day["seen"], [[at("2027-01-03T08:00"), at("2027-01-03T18:00")]])
+                self.assertEqual([one["title"] for one in day["meetings"]],
+                                 ["Stand-up", "Review of the count"])
+
     def test_the_job_s_own_where_it_is_the_same(self):
         for named in ("GMT", "UTC", "GMT+00", "+00:00", "", None):
             self.keeps(said(STAND_UP, zone=named))
@@ -763,8 +815,7 @@ class WhatIsStillToCome(Case):
         self.assertEqual(self.coming("2026-12-28T08:00"), [
             "Stand-up", "Stock count, north", "Review of the count", "New Year at the lake"])
         [first, *_] = self.calendar.coming("acme", at("2026-12-28T08:00"))
-        self.assertEqual(first, {**timed("Stand-up", "2026-12-28T09:00", "2026-12-28T09:15"),
-                                 "picture": self.now - 60})
+        self.assertEqual(first, timed("Stand-up", "2026-12-28T09:00", "2026-12-28T09:15"))
 
     def test_one_that_goes_on_is_among_them_until_its_end(self):
         self.assertEqual(self.coming("2026-12-28T09:14")[0], "Stand-up")

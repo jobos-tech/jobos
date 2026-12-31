@@ -139,6 +139,14 @@ class WhatThePersonIsTold(Case):
         self.assertEqual(self.asks("?week=2027-01-11")[1:],
                          [("Example", "calendar", PICTURE + 60, PICTURE + 60)])
 
+    def test_also_of_two_that_show_the_same_day(self):
+        """The older one has a column for the Monday, and the later one shows its first hours."""
+        self.keeps(shifted(said(STAND_UP, zone="GMT-08"), 14), picture=PICTURE)
+        self.keeps(shifted(said({**COUNT, "day": "2027-01-03", "begin": "17:00", "end": "17:30"},
+                                zone="GMT-08"), 7), picture=PICTURE + 60)
+        self.assertEqual(self.asks("?week=2027-01-11"),
+                         [("Example", "calendar", PICTURE + 60, PICTURE + 60)])
+
     def test_the_plan_of_a_deletion_counts_it(self):
         self.keeps(said(COUNT), picture=PICTURE)
         self.asks()

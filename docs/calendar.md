@@ -80,7 +80,8 @@ Times are acme's clock, UTC.
 
 The times are those of the job's clock ([What you set for a job](job.md#what-you-set-for-a-job)).
 Where the calendar itself names another one, as Google Calendar does in the corner of the grid,
-they are taken by that one.
+they are taken by that one. Its weeks then begin and end within a day of the job's, and two pictures
+can show that day. Each counts for the hours that stood on it, and the later one where both did.
 
 ## How well an agent reads it
 
