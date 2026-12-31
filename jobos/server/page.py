@@ -272,6 +272,7 @@ FILES = {
     "/page/reads.js": ("reads.js", "text/javascript; charset=utf-8"),
     "/page/reads.css": ("reads.css", "text/css; charset=utf-8"),
     "/page/records.css": ("records.css", "text/css; charset=utf-8"),
+    "/page/records.js": ("records.js", "text/javascript; charset=utf-8"),
     "/page/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
     "/page/ask.css": ("ask.css", "text/css; charset=utf-8"),
     "/page/answer.js": ("answer.js", "text/javascript; charset=utf-8"),

@@ -90,6 +90,7 @@ const ADDRESSES = {
   pieces: "/v1/owner/jobs/{job}/pieces",
   meetings: "/v1/owner/jobs/{job}/meetings",
   transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
+  record: "/v1/owner/jobs/{job}/record",
   search: "/v1/owner/jobs/{job}/search",
   said: "/v1/owner/jobs/{job}/said",
   activity: "/v1/owner/jobs/{job}/activity",

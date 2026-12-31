@@ -40,12 +40,13 @@ SIZES = {
     "page.js": 47_000,
     "settings.js": 18_000,
     "tasks.js": 91_000,
-    "timeline.js": 62_000,
+    "timeline.js": 63_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
     "reads.css": 2_000,
     "reads.js": 13_000,
-    "records.css": 1_000,
+    "records.css": 2_000,
+    "records.js": 6_000,
     "computers.js": 10_000,
     "computers.css": 1_000,
     "search.css": 6_000,
@@ -317,7 +318,6 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
-            "/v1/owner/jobs/acme/record",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (

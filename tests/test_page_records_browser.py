@@ -1,5 +1,5 @@
-"""What the server's page shows of the records that an agent wrote, in a headless Chrome: the title of
-a meeting in the list and over its words.
+"""What the server's page shows of the records that an agent wrote, in a headless Chrome: the title
+of a meeting in the list and over its words, and the record of it there.
 
 The page, its clock and the requests by which a test changes what the server has are those of
 `tests/test_so_far_page.py`. The page is open at 12:21 of the 14th by UTC, the clock of the job is
@@ -10,11 +10,14 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import json
 import subprocess
+import tempfile
 import types
 import unittest
 from unittest import mock
 
-from jobos.server import transcribe
+from jobos import ring
+from jobos.server import deletion, meetings, transcribe
+from jobos.server.archive import Archive
 from tests import test_page_browser
 from tests.test_page2_bars import DAY
 from tests.test_page_browser import MARKUP, chrome
@@ -29,6 +32,23 @@ TITLES = {"markup": f"Weekly <b>planning</b> {MARKUP}", "long": "W" * 200,
           "hebrew": "תכנון שבועי", "older": "Returns"}
 
 
+SCRIPT = "<script>document.title = 'it ran'</script>"
+ADDRESS = "https://example.com/list"
+
+LONG = " ".join(f"Sentence {number:04} of a long record." for number in range(1000))[:30_000]
+
+TEXTS = {
+    "markup": "\n".join([
+        "Decided:",
+        f"- **Returns** are booked by <b>nobody</b> {SCRIPT}",
+        f"- {MARKUP} [the list]({ADDRESS}), {ADDRESS} and <a href='{ADDRESS}'>here</a>",
+        "- At [16:07](jobos:2026-03-13T16:07) the shelves, and [16:07](jobos:2026-03-13T16:09)",
+        "- On [Monday](jobos:2026-03-16T10:00) the rest, `as it says`"]),
+    "long": LONG,
+    "hebrew": "הוחלט:\n- המדפים ב-16:07\n- Returns",
+    "older": "They spoke about the returns."}
+
+
 def at(time: str) -> int:
     """A time of the 14th by UTC."""
     hours, minutes = map(int, time.split(":"))
@@ -39,7 +59,7 @@ class Kept(Call):
     """The meetings of `SPANS` with their words, and a record of each but one. After that of the
     last one was written, its sound became another one."""
 
-    TEXTS = {name: f"What was said of {name}." for name in TITLES}
+    TEXTS = TEXTS
     WROTE = at("10:12")         # when the agent wrote them
 
     STEPS = """
@@ -84,7 +104,13 @@ class Kept(Call):
     def began(cls):
         cls.paired("tower", "tower", "f00000")
         cls.recorded("tower", "04:00", "09:30")
-        cls.store.notes.clock = lambda: cls.WROTE
+        cls.recorded("laptop", "04:00", "04:20")
+        for start in range(at("04:00"), at("04:20"), ring.PERIOD):
+            name = ring.segment_name("a", start)
+            cls.store.record_segment(cls.who["tower"], "acme", name, "a", start, 1000, "0" * 64,
+                                     ended=start + ring.PERIOD - 1)
+            cls.store.note_sound(cls.who["tower"], "acme", name, start, "0" * 64,
+                                 {"far": 900_000, "near": 60_000, "seconds": 299.2})
         sounds = {name: "1" * 64 for name in SPANS}
         cls.meets(sounds)
         for name, title in TITLES.items():
@@ -108,7 +134,8 @@ class Kept(Call):
             cls.store.mark_meeting("acme", identifier, "ready")
 
     @classmethod
-    def writes(cls, name, title, text, sound="1" * 64):
+    def writes(cls, name, title, text, sound="1" * 64, wrote=None):
+        cls.store.notes.clock = lambda: wrote or cls.WROTE
         cls.store.notes.write("acme", {"kind": "meeting", "title": title, "text": text,
                                        "meeting": cls.ids[name], "input": sound})
 
@@ -116,6 +143,243 @@ class Kept(Call):
     def removes(cls, name):
         [note] = cls.store.notes.listed("acme", meeting=cls.ids[name])[0]
         cls.store.notes.remove("acme", note["id"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Records(Kept):
+    """The record of each meeting over its words, and what becomes of it while the page is open."""
+
+    BUDGET = 1_200_000
+
+    BEGIN = Kept.BEGIN + """
+    const place = byId("record");
+    function read() {
+      const text = place.querySelector(".answer");
+      const more = place.querySelector("button");
+      return Object.assign(over(), {
+        shown: shows(place), line: shows(place) ? place.querySelector(".hint").textContent : null,
+        text: text && text.textContent, html: text && text.innerHTML,
+        more: more && shows(more) ? [more.textContent, more.getAttribute("aria-expanded")] : null,
+        links: Array.from(place.querySelectorAll("a")).map(function (one) {
+          return [one.textContent, one.getAttribute("href")];
+        }),
+        order: [byId("told"), place, byId("turns")].map(function (one) {
+          return one.getBoundingClientRect().top;
+        }),
+        within: place.closest("section").querySelector("h2").textContent
+      });
+    }
+    async function record(name) {
+      await pick(name);
+      return read();
+    }
+    const ONES = "1".repeat(64);
+    const MANY = Array.from({ length: 20 }, function (_, index) { return "line " + (index + 1); });
+    async function press() {
+      await sleep(600);
+      place.querySelector("button").click();
+      return read();
+    }
+    """
+
+    STEPS = Kept.STEPS + """
+    seen.unchosen = read();
+    asked.length = 0;
+    seen.markup = await record("markup");
+    seen.asked = asked.filter(function (one) { return one[0] === "record"; });
+    seen.long = await record("long");
+    seen.whole = await press();
+    seen.less = await press();
+    await press();
+    seen.hebrew = await record("hebrew");
+    seen.ways = Array.from(place.querySelectorAll(".answer > *")).map(function (one) {
+      return getComputedStyle(one).direction;
+    });
+    seen.anew = (await record("long")).more;
+    asked.length = 0;
+    seen.none = await record("none");
+    seen["asked for none"] = asked.filter(function (one) { return one[0] === "record"; });
+    seen.older = await record("older");
+
+    /* A moment leads to it, on the bar of the computer of the meeting. */
+    await record("markup");
+    await after(function () { place.querySelector("a").click(); });
+    seen.led = read();
+    seen.words = words();
+    seen.moment = byId("moment").textContent;
+
+    /* What is there already stays the element that it is, with what is marked in it. */
+    const item = place.querySelector("strong").firstChild;
+    getSelection().setBaseAndExtent(item, 1, item, 4);
+    await next();
+    seen.marked = [getSelection().toString(), place.contains(item)];
+
+    /* The agent writes it anew. */
+    await call("writes", "markup", "Weekly planning", "It was planned anew.", ONES, /*NOW*/);
+    seen.anew_written = await next().then(read);
+    await call("writes", "markup", "Many lines", MANY.join("\\n"));
+    seen.lines = await next().then(read);
+    await call("writes", "markup", "Many items", "- " + MANY.join("\\n- "));
+    seen.items = await next().then(read);
+    await call("writes", "markup", "No blank", "One " + "W".repeat(1000));
+    seen.unbroken = await next().then(read);
+    await call("writes", "markup", "Nearly whole", "word ".repeat(180));
+    seen.nearly = await next().then(read);
+    await call("writes", "markup", "Weekly planning", /*LONG*/);
+    await next();
+    await press();
+    byId("turns").scrollIntoView();
+    await press();
+    seen.top = [place.getBoundingClientRect().top, innerHeight];
+    await press();
+    await call("writes", "markup", "Weekly planning", /*LONG*/ .slice(1000));
+    seen.stays = await next().then(read);
+
+    /* An answer that comes when another meeting was chosen is passed over. */
+    let answer = null;
+    late.record = new Promise(function (resolve) { answer = resolve; });
+    tower()[NAMES.indexOf("older")].click();
+    await sleep(500);
+    const slow = late.record;
+    late.record = null;
+    await sleep(100);
+    seen.waiting = read();
+    tower()[NAMES.indexOf("hebrew")].click();
+    await sleep(500);
+    answer();
+    await slow;
+    await sleep(500);
+    seen.crossed = read();
+    seen.spoken = await record("markup");
+
+    /* No answer comes for a while, and what stands there stays. */
+    const real_fetch = window.fetch;
+    window.fetch = function (address, more) {
+      return String(address).indexOf("/record") > 0 ? Promise.reject(new TypeError("gone"))
+        : real_fetch(address, more);
+    };
+    seen.silent = await next().then(read);
+    seen.failed = await record("older");
+    window.fetch = real_fetch;
+
+    /* The view is left and comes again. The browser keeps nothing of it. */
+    await record("older");
+    await chosen("Tasks");
+    seen.left = [place.querySelector(".hint").textContent, read().html, place.hidden];
+    seen.kept = JSON.stringify(Object.assign({}, sessionStorage)) + localStorage.length;
+    await chosen("Timeline");
+    await until("the meetings", function () { return tower().length > 5; });
+    """
+
+    @classmethod
+    def given(cls):
+        given = super().given()
+        given["MOMENTS"].update({str(moment): moment for moment in (cls.WROTE, cls.NOW)})
+        return {**given, "LONG": LONG, "NOW": cls.NOW}
+
+    def test_the_record_stands_between_the_title_and_the_words_of_its_meeting(self):
+        self.assertEqual((self.seen["unchosen"]["shown"], self.seen["unchosen"]["text"]),
+                         (False, ""))
+        seen = self.seen["markup"]
+        self.assertEqual((seen["shown"], seen["within"]), (True, "Transcript"))
+        self.assertEqual(seen["order"], sorted(seen["order"]))
+        self.assertEqual(self.seen["asked"], [["record", {"meeting": self.ids["markup"]}]])
+        self.assertEqual(self.seen["hebrew"]["text"], TEXTS["hebrew"].replace("\n- ", ""))
+
+    def test_a_line_says_that_the_agent_wrote_it_and_when(self):
+        when = self.seen["writes"][str(self.WROTE)]["when"]
+        for name in ("markup", "long", "hebrew"):
+            self.assertEqual(self.seen[name]["line"], f"Your agent wrote this on {when}.")
+        self.assertEqual(self.seen["older"]["line"],
+                         f"Your agent wrote this on {when}. More of the meeting's words have come "
+                         "since.")
+
+    def test_what_is_no_link_and_no_markup_there_stays_text(self):
+        seen = self.seen["markup"]
+        self.assertEqual((seen["markup"], seen["tab"][:15]), (0, "JobOS: Acme Ltd"))
+        for text in ("<b>nobody</b>", SCRIPT, MARKUP, f"[the list]({ADDRESS}), {ADDRESS} and ",
+                     f"<a href='{ADDRESS}'>here</a>", "On Monday the rest"):
+            self.assertIn(text, seen["text"])
+        self.assertIn("<strong>Returns</strong>", seen["html"])
+        self.assertIn("<code>as it says</code>", seen["html"])
+        self.assertEqual([words for words, _ in seen["links"]], ["16:07"],
+                         "nothing but a moment that has been, with the time that it says")
+
+    def test_a_moment_leads_to_it_on_the_timeline(self):
+        [[_, address]] = self.seen["markup"]["links"]
+        self.assertRegex(address, r"\A[^/]*#")
+        self.assertEqual((self.seen["words"]["at"], self.seen["words"]["client"]),
+                         (str(at("04:07")), self.who["tower"]))
+        self.assertEqual(self.seen["words"].get("day"), None, "the last hours stay")
+        self.assertTrue(self.seen["moment"].startswith("tower, "), self.seen["moment"])
+        self.assertEqual(self.seen["led"]["text"], self.seen["markup"]["text"], "it stays")
+
+    def test_a_long_one_shows_its_first_lines_and_all_of_it_when_that_is_asked_for(self):
+        first, whole, less = (self.seen[name] for name in ("long", "whole", "less"))
+        self.assertEqual((first["more"], whole["more"], less["more"]), (
+            ["Show all", "false"], ["Show less", "true"], ["Show all", "false"]))
+        self.assertEqual(whole["text"], LONG)
+        text, sign = first["text"][:-2], first["text"][-2:]
+        self.assertEqual(sign, " \N{HORIZONTAL ELLIPSIS}")
+        self.assertTrue(LONG.startswith(text + " "), text[-60:])
+        self.assertTrue(550 < len(text) <= 600, len(text))
+        self.assertEqual(less["text"], first["text"])
+        self.assertEqual(self.seen["anew"], ["Show all", "false"], "another choice begins anew")
+        for name in ("markup", "hebrew", "older"):
+            self.assertIsNone(self.seen[name]["more"], name)
+
+    def test_eight_lines_are_the_first_ones_too_and_a_few_more_are_no_reason_to_hide_any(self):
+        lines = [f"line {number}" for number in range(1, 9)]
+        for name, between in (("lines", "\n"), ("items", "")):
+            seen = self.seen[name]
+            self.assertEqual((seen["text"], seen["more"]),
+                             (between.join(lines), ["Show all", "false"]), name)
+        self.assertNotIn("<li></li>", self.seen["items"]["html"])
+        self.assertEqual(self.seen["unbroken"]["text"],
+                         "One " + "W" * 596 + " \N{HORIZONTAL ELLIPSIS}")
+        nearly = self.seen["nearly"]
+        self.assertEqual((nearly["text"], nearly["more"]), (("word " * 180).strip(), None))
+
+    def test_whoever_shows_less_again_has_the_beginning_in_sight(self):
+        top, height = self.seen["top"]
+        self.assertTrue(0 <= top < height, (top, height))
+
+    def test_an_answer_for_another_meeting_is_passed_over(self):
+        self.assertEqual((self.seen["waiting"]["shown"], self.seen["waiting"]["text"]), (False, ""))
+        crossed = self.seen["crossed"]
+        self.assertEqual((crossed["over"], crossed["text"]),
+                         (TITLES["hebrew"], self.seen["hebrew"]["text"]))
+
+    def test_the_question_of_the_minute_leaves_alone_what_is_the_same(self):
+        self.assertEqual(self.seen["marked"], ["etu", True])
+
+    def test_one_that_is_written_from_the_right_reads_so(self):
+        self.assertEqual(self.seen["ways"], ["rtl", "rtl"])
+
+    def test_a_meeting_without_one_has_nothing_there_and_nothing_is_asked(self):
+        self.assertEqual((self.seen["none"]["shown"], self.seen["none"]["text"]), (False, ""))
+        self.assertEqual(self.seen["asked for none"], [])
+
+    def test_a_record_that_is_written_anew_takes_the_place_of_the_one_before(self):
+        seen = self.seen["anew_written"]
+        self.assertEqual((seen["text"], seen["over"]), ("It was planned anew.", "Weekly planning"))
+        self.assertEqual(seen["line"], "Your agent wrote this at "
+                         f"{self.seen['writes'][str(self.NOW)]['minute']}.", "it is of today")
+        stays = self.seen["stays"]
+        self.assertEqual((stays["text"], stays["more"]), (LONG[1000:].strip(), ["Show less", "true"]),
+                         "whoever reads all of it goes on doing so")
+
+    def test_without_an_answer_the_record_stays_and_a_new_one_says_why_it_is_not_there(self):
+        self.assertEqual({**self.seen["silent"], "order": None},
+                         {**self.seen["spoken"], "order": None})
+        failed = self.seen["failed"]
+        self.assertEqual((failed["text"], failed["more"]), ("", None))
+        self.assertTrue(failed["line"].startswith("The JobOS server does not answer."), failed)
+
+    def test_the_page_keeps_nothing_of_it(self):
+        self.assertEqual(self.seen["left"], ["", "", True])
+        self.assertNotIn("returns", self.seen["kept"])
+        self.assertTrue(self.seen["kept"].endswith("0"), "nothing in the lasting store")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -178,9 +442,100 @@ class Titles(Kept):
         self.assertEqual((came["titles"]["none"], came["over"]), ("Late <i>title</i>",) * 2)
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Deleted(Kept):
+    """The page is open on the day before, which is over, and is asked nothing of by itself."""
+
+    BUDGET = 1_200_000
+
+    STEPS = Kept.STEPS + """
+    function stands() {
+      return {
+        titles: Array.from(tower()).map(function (one) {
+          const title = one.querySelector(".titled");
+          return title && title.textContent;
+        }),
+        over: over().over, words: over().words, record: byId("record").textContent,
+        shown: shows(byId("record"))
+      };
+    }
+    async function passes() {
+      asked.length = 0;
+      await later();
+      return Object.assign(stands(), {
+        asked: Array.from(new Set(asked.map(function (one) { return one[0]; }))).sort()
+      });
+    }
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    await until("the meetings", function () { return tower().length > 5; });
+    seen.unchosen = await passes();
+    await pick("older");
+    seen.before = await passes();
+    await call("removes", "older");
+    seen.removed = await passes();
+    seen.after = await passes();
+
+    await pick("markup");
+    await after(function () { byId("record").querySelector("a").click(); });
+    seen.day = [byId("day").value, words().at];
+    byId("record").querySelector("a").focus();
+    await call("deletes", "04:00", "04:20");
+    seen.deleted = await passes();
+    seen.focus = document.activeElement.id;
+    seen.text = document.body.textContent.indexOf("nobody") >= 0;
+    """
+
+    @classmethod
+    def deletes(cls, first, after):
+        """The owner deletes what was recorded from one time to another."""
+        archive, state = Archive(cls.root), cls.root / "state"
+        made = deletion.Deletions(
+            cls.store, archive,
+            meetings.Pass(cls.store, archive,
+                          maker=transcribe.Maker(cls.store, archive, state, {})),
+            state, clock=lambda: cls.NOW)
+        asked = {"from": at(first), "to": at(after)}
+        # It looks for pictures of the job in the temporary directory as well.
+        with mock.patch.object(tempfile, "tempdir", str(cls.root)):
+            removed = made.by_owner("acme", {**asked, "dry": True})["removed"]
+            made.by_owner("acme", {**asked, "within": removed})
+
+    LISTED = [TITLES["markup"], TITLES["long"], TITLES["hebrew"], None, None, TITLES["older"]]
+
+    def test_a_record_that_is_removed_is_gone_within_the_minute_with_its_title(self):
+        before, removed = self.seen["before"], self.seen["removed"]
+        self.assertEqual((before["titles"], before["over"]), (self.LISTED, TITLES["older"]))
+        self.assertIn(TEXTS["older"], before["record"])
+        self.assertEqual((removed["titles"], removed["over"]), ([*self.LISTED[:5], None], None))
+        self.assertNotIn(TEXTS["older"], removed["record"])
+        self.assertEqual((removed["shown"], removed["words"]), (False, ["The words of older."]))
+
+    def test_one_that_a_deletion_takes_goes_with_the_meeting_and_its_words(self):
+        deleted = self.seen["deleted"]
+        self.assertEqual(deleted["titles"], [*self.LISTED[1:5], None])
+        self.assertEqual((deleted["over"], deleted["words"], deleted["shown"]), (None, [], False))
+        self.assertFalse(self.seen["text"], "a word of it is somewhere on the page")
+        self.assertEqual(self.seen["focus"], "title", "the keyboard's place was in it")
+
+    def test_a_moment_leads_to_it_in_the_day_that_is_shown(self):
+        self.assertEqual(self.seen["day"], ["2026-03-13", str(at("04:07"))])
+
+    def test_a_day_that_is_over_is_asked_for_only_once_its_record_is_another_one(self):
+        """Every minute the page asks for the open tasks and the computers, whatever it shows, and
+        for the downloads."""
+        always = ["clients", "downloads", "tasks"]
+        for name in ("unchosen", "after"):
+            self.assertEqual(self.seen[name]["asked"], always, name)
+        self.assertEqual(self.seen["before"]["asked"], sorted([*always, "record"]))
+        self.assertLessEqual({"meetings", "timeline", self.ids["older"]},
+                             set(self.seen["removed"]["asked"]))
+
+
 class Sized(Kept):
-    """The titles in a window of the size `WINDOW`. No Chrome has a window narrower than 500 pixels,
-    so the page is made as wide as `PAGE` in one."""
+    """The titles and the records in a window of the size `WINDOW`. No Chrome has a window narrower
+    than 500 pixels, so the page is made as wide as `PAGE` in one."""
+
+    TEXTS = {**TEXTS, "long": "\n".join(["W" * 700, "- " + "W" * 700, "```", "W" * 700, "```"])}
 
     WINDOW, PAGE = (1280, 800), None
     BUDGET = 300_000
@@ -192,7 +547,7 @@ class Sized(Kept):
     const wide = /*PAGE*/ || document.documentElement.clientWidth;
     /* What stands beyond the page, or is wider than what holds it. A title that is cut is. */
     function beyond() {
-      return Array.from(document.querySelectorAll("#meetings *, .transcript *"))
+      return Array.from(document.querySelectorAll("#meetings *, #within *, .transcript *"))
         .filter(function (one) {
           const box = one.getBoundingClientRect();
           return shows(one) && (box.left < -0.5 || box.right > wide + 0.5 ||
@@ -217,6 +572,10 @@ class Sized(Kept):
       seen.beyond[name] = beyond();
       seen[name] = lines(document.querySelector("#told .titled"));
     }
+    await pick("long");
+    await sleep(600);
+    byId("record").querySelector("button").click();
+    seen.beyond.whole = beyond();
     seen.page = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     """
 
@@ -234,7 +593,8 @@ class Sized(Kept):
             return super().opened()
 
     def lies(self):
-        self.assertEqual(self.seen["beyond"], {"markup": [], "long": [], "hebrew": []})
+        self.assertEqual(self.seen["beyond"],
+                         dict.fromkeys(("markup", "long", "hebrew", "whole"), []))
         self.assertEqual(self.seen["page"], 0, "it can be moved to the side")
         for each in (*self.seen["list"], *(self.seen[name] for name in ("markup", "long"))):
             self.assertLess(each, 1.5, "a title takes one line")
@@ -245,13 +605,13 @@ class Sized(Kept):
 class Narrow(Sized):
     WINDOW, PAGE = (500, 844), 390
 
-    def test_each_title_has_one_line_within_the_page_at_390_pixels(self):
+    def test_all_is_within_the_page_at_390_pixels_and_each_title_has_one_line(self):
         self.lies()
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Wide(Sized):
-    def test_each_title_has_one_line_within_the_page_at_1280_pixels(self):
+    def test_all_is_within_the_page_at_1280_pixels_and_each_title_has_one_line(self):
         self.lies()
 
 

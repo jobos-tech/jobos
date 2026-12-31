@@ -15,6 +15,7 @@ import {
 } from "./clock.js";
 import * as downloads from "./downloads.js";
 import * as front from "./front.js";
+import * as records from "./records.js";
 import * as stretch from "./stretch.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
@@ -76,8 +77,9 @@ const NOW = {
   unreadable: "report not readable"
 };
 
-/* What the entry module gives this view (`init`). */
+/* What the entry module gives this view (`init`), and the place of the record over the words. */
 let page = null;
+let record = null;
 
 const state = {
   fresh: true,          /* whether nothing was asked for since the view came into sight, or no
@@ -135,6 +137,10 @@ export function init(given) {
   page = given;
   page.minute(again, missed);
   page.keys(keyed);
+  record = records.room(page, byId("record"), function (at) {
+    const { client } = state.known.meetings.find(function (one) { return one.id === state.heard; });
+    return page.link("timeline", { client: client, at: at, day: state.day && dayOf(at) });
+  });
   downloads.init({ page: page, name: nameOf, ends: stretch.ends });
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
@@ -376,14 +382,15 @@ function runs() {
    Where `load` had no answer it is called again, and while it waits for one it is let be. While a
    bar is dragged over it is not drawn anew, and the next minute does it. The chosen moment stays.
    Where nothing was recorded until now, one is chosen as when the range is opened. The words that
-   are shown of a meeting are asked for again as well: there can be more of them. */
+   are shown of a meeting are asked for again as well: there can be more of them. A day that is over
+   is asked for again once the record that is shown is another one, or gone with a deletion. */
 async function again(found) {
   const first = !state.answered;
   state.answered = true;
   if (!first) {
     downloads.again();
   }
-  if (first || !runs()) {
+  if (first || !runs() && !await record.again()) {
     return;
   }
   if (state.fresh) {
@@ -1514,10 +1521,11 @@ function spelled(lines, client) {
   }
 }
 
-/* Say over the words of a meeting what it was about, by the title of its record. Of a meeting
-   without a record there is nothing to say, and of none (null). */
+/* Say over the words of a meeting what it was about: the title of its record, and the record. Of a
+   meeting without one there is nothing to say, and of none (null). */
 function titled(meeting) {
   const holder = byId("told");
+  record.show(meeting && meeting.note ? { meeting: meeting.id } : null);
   empty(holder);
   holder.hidden = !(meeting && meeting.title);
   if (!holder.hidden) {

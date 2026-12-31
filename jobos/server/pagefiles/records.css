@@ -1,4 +1,5 @@
-/* What an agent wrote of a meeting and of a day. The colors and the type are those of `page.css`. */
+/* What an agent wrote of a meeting and of a day. The colors and the type are those of `page.css`,
+   and the text is laid out as an answer of the agent is (`ask.css`). */
 
 /* The title of a meeting takes one line, in the list and over its words. One that is wider than its
    place is cut there. */
@@ -17,6 +18,33 @@
   margin-right: 0.75rem;
 }
 
+/* The list in the panel of a stretch would grow with it. */
+.panel .meetings {
+  min-width: 0;
+}
+
 .told-by {
   margin-top: 0.25rem;
+}
+
+/* A record stands on a ground of its own, so that nobody takes it for what was said. */
+.record {
+  max-width: 46rem;
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.875rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--surface);
+}
+
+.record .hint {
+  margin-top: 0;
+}
+
+.record .answer:empty {
+  display: none;
+}
+
+.record .quiet {
+  margin-top: 0.75rem;
 }
