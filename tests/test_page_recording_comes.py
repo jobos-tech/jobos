@@ -97,7 +97,10 @@ class Waiting(Watched):
       byId("watch").click();
     }, press("watch"));
     seen.listed = await waits("pieces", press("watch"));
-    /* The player comes to the end of a file, and the next one is late. */
+    /* The player comes to the end of a file, and the next one is late. It can be sent there only
+       once it has read the file. How long that takes by the clock of the page is chance, so the
+       file has to play before. */
+    await plays(function () { }, 1);
     seen.next = await waits("play", function () { player.currentTime = 299.9; });
 
     /* What comes at once needs no word. */
